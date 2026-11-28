@@ -8306,3 +8306,14 @@ What must hold: a lead starts only in the folder that was attached, or the start
 Where: the identity of a folder that the client saves at attachment in `src/client/internal/folders/`, and its comparison at the start in `src/client/internal/runner/`.
 It does not block the build of sprint 5.
 
+## 1719. A test of the machine records fails under load because it waits 20 milliseconds for a lock
+
+Found on 2026-11-28 in a run of the whole test gate while eleven workers used the computer.
+
+`TestKeyedCallsReplay/lock_timeout_can_be_retried` in `src/server/internal/machines/records_test.go` installs a trigger that sets a lock timeout of 20 milliseconds. After the test releases its lock, the repeated call can still time out when the computer is busy, and the test then reports that the database was busy.
+The test passed three times out of three when it ran alone, and in the run of the server's packages alone. The code under test is not at fault.
+
+What must hold: the repeated call of the test does not depend on a wait of 20 milliseconds on a busy computer.
+Where: the fixture trigger of that test.
+It does not block the build.
+
