@@ -230,7 +230,15 @@ func testWatchRestoredRequestsReset(t *testing.T) {
 	head := f.head(t)
 	run := fixtureStreamID(t)
 	lost := submitHistoryAdmission(t, f, wire, target.id, target.key, run, 1, 0, 0, nil)
-	awaitAdmissionPublication(t, f, target.id)
+	var replacement string
+	storetest.Poll(t, "the reset run's committed stream", func() bool {
+		replacement = storetest.Scalar[string](t, f.obs, `SELECT COALESCE((
+			SELECT c.stream_id FROM link_connections c JOIN link_machines m USING (machine_id)
+			WHERE m.machine_id=$1 AND m.admitted_run_id=$2 AND c.stream_id<>$3
+		), '')`, target.id, run, target.stream)
+		return replacement != ""
+	})
+	awaitHeld(t, f.hub, target.id, replacement)
 	ref := historyMachineRef(t, f, head, target.id, "saved")
 	scanNotice := readHistoryNotice(t, f, scan.id, historyScanKind)
 	secondNotice := readHistoryNotice(t, f, secondScan.id, historyScanKind)

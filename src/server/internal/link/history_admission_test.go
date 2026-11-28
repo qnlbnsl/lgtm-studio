@@ -99,9 +99,13 @@ func TestAdmissionRaisesHistoryMark(t *testing.T) {
 		t.Fatal("The fixture could not register the downstream admission callback.")
 	}
 
-	// The handshake-only route leaves the incumbent's queued commands alone.
+	// The incumbent answers heartbeats without claiming queued commands.
+	incumbentFixture := *f
+	incumbentFixture.svc = NewStreamingService(t.Context(), f.s, f.tokens, f.r, f.state, f.hub,
+		f.svc.streaming.key, Options{Logger: logger})
+	incumbentWire := steadyWire(t, &incumbentFixture, streamTestOptions{timeout: 30 * time.Second})
+	incumbent := submitAdmission(t, f, incumbentWire, m.ID, key, run, 6)
 	idle := f.wire(t, handshakeWireOptions{})
-	incumbent := submitAdmission(t, f, idle, m.ID, key, run, 6)
 	requireAdmissionWelcome(t, incumbent, 5)
 	awaitAdmissionPublication(t, f, m.ID)
 	otherPeer := submitAdmission(t, f, idle, other.ID, otherKey, fixtureStreamID(t), 5)
@@ -194,16 +198,17 @@ func TestAdmissionRaisesHistoryMark(t *testing.T) {
 func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 	for _, fence := range []string{"pending boundary", "waiting result"} {
 		for _, tc := range []struct {
-			name                                     string
-			mark, first, acknowledged, last, welcome uint64
-			reset, sameRun                           bool
+			name                                                 string
+			mark, first, acknowledged, last, welcome, priorFence uint64
+			reset, sameRun                                       bool
 		}{
-			{"last below fence", 10, 12, 0, 11, 10, true, false},
-			{"first at fence", 10, 13, 0, 15, 10, true, false},
-			{"own prefix ready", 10, 11, 0, 11, 10, true, false},
-			{"fit above fence", 10, 14, 0, 15, 10, false, false},
-			{"raise and reset", 5, 11, 8, 12, 8, true, false},
-			{"latest reconnect", 10, 12, 0, 11, 10, true, true},
+			{"last below fence", 10, 12, 0, 11, 10, 13, true, false},
+			{"first at fence", 10, 13, 0, 15, 10, 13, true, false},
+			{"own prefix ready", 10, 11, 0, 11, 10, 13, true, false},
+			{"fit above fence", 10, 14, 0, 15, 10, 13, false, false},
+			{"raise and reset", 5, 11, 8, 12, 8, 13, true, false},
+			{"raise and reset on first below fence", 5, 8, 9, 15, 9, 12, true, false},
+			{"latest reconnect", 10, 12, 0, 11, 10, 13, true, true},
 		} {
 			// A run's own first number and last number cannot satisfy this case for its own pending fence.
 			if tc.sameRun && fence == "pending boundary" {
@@ -220,7 +225,7 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				a, b := fixtureStreamID(t), fixtureStreamID(t)
 				first := tc.mark + 1
 				if fence == "pending boundary" {
-					first = 14
+					first = tc.priorFence + 1
 				} else if tc.sameRun {
 					first = tc.first
 				}
@@ -230,7 +235,7 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				stream := f.current(t, m.ID).StreamID
 				var stage claimFixtureRow
 				if fence == "waiting result" {
-					stage = historyStage(t, f.presenceFixture, m.ID, stream, 13, "interrupted")
+					stage = historyStage(t, f.presenceFixture, m.ID, stream, int64(tc.priorFence), "interrupted")
 				}
 				if tc.sameRun {
 					b = a
@@ -238,7 +243,8 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				queued := queueSendRestart(t, f.presenceFixture, m.ID, 0)
 				peer := submitHistoryAdmission(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, b,
 					tc.first, tc.acknowledged, tc.last, nil)
-				if requireWelcome(t, peer).GetLastEventNumber() != tc.welcome {
+				if requireWelcome(t, peer).GetLastEventNumber() != tc.welcome ||
+					eventMark(t, f.presenceFixture, m.ID) != tc.welcome {
 					t.Fatal("The admission did not preserve or raise the mark before applying its own replay gate.")
 				}
 				if tc.reset {
@@ -250,12 +256,12 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				if stage.id != "" {
 					if tc.reset {
 						requireSettlementTerminal(t, f.presenceFixture, stage.id, "interrupted")
-					} else if !hasSettlementStage(t, f.presenceFixture, stage.id, "interrupted", 13) {
+					} else if !hasSettlementStage(t, f.presenceFixture, stage.id, "interrupted", int64(tc.priorFence)) {
 						t.Error("The fit admission consumed a retained stage.")
 					}
 				}
 				requireClaimStored(t, f.presenceFixture, queued.id, "", 1)
-				if tc.first == tc.welcome+1 {
+				if tc.first <= tc.welcome+1 {
 					requireAdmissionRun(t, f, m.ID, b, b, tc.first)
 					recoveryHeartbeat(t, peer)
 				}
