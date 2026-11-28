@@ -232,6 +232,15 @@ func TestFreezeCheckFailsClosed(t *testing.T) {
 	git("commit", "-q", "-m", "change the hash of revision 1")
 	expect("a changed line of revision 1", freeze, 1, "")
 	expect("a changed line of revision 1 with no baseline", "", 1, frozenMessage)
+
+	// A shallow boundary hides the earlier freeze from the search of HEAD's parents.
+	tip := git("rev-parse", "HEAD")
+	write(".git/shallow", tip+"\n", 0o644)
+	if git("rev-parse", "--is-shallow-repository") != "true" {
+		t.Fatal("the scratch repository is not shallow")
+	}
+	expect("a shallow repository with an explicit baseline", tip, 0, "")
+	expect("a shallow repository with no baseline", "", 1, frozenMessage)
 }
 
 func TestLinkFreezeAppendIsDocumented(t *testing.T) {
@@ -240,6 +249,7 @@ func TestLinkFreezeAppendIsDocumented(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.ToLower(spaces.ReplaceAllString(strings.ReplaceAll(string(raw), "`", ""), " "))
+	amendedRevisionTwo := `(amended revision 2|amendment (of|to) revision 2)`
 	for _, rule := range []struct{ name, pattern string }{
 		{"hashes include comments", `(hash|digest)[^.]*includ[^.]*comment`},
 		{"old lines keep their bytes and positions", `(old|prior|previous|existing|frozen)[^.]*line[^.]*byte[- ]for[- ]byte[^.]*original line number`},
@@ -249,6 +259,8 @@ func TestLinkFreezeAppendIsDocumented(t *testing.T) {
 		{"the 2026-11-28 exception amends revision 2 in place", `2026-11-28[^.]*(amend[^.]*revision 2|revision 2[^.]*amend)[^.]*in place|revision 2[^.]*amend[^.]*in place[^.]*2026-11-28`},
 		{"the gate uses the exact reviewed amendment commit as its base", `lgtm_link_base[^.]*exact reviewed amendment commit|exact reviewed amendment commit[^.]*lgtm_link_base`},
 		{"the shared base pointer moves when the amendment lands", `(move|update|advance)[^.]*(shared (base|baseline)|link-base\.txt)[^.]*(when|after)[^.]*amendment[^.]*lands|(shared (base|baseline)|link-base\.txt)[^.]*(moves|advances)[^.]*(when|after)[^.]*amendment[^.]*lands`},
+		{"revision 3 is compared against amended revision 2", `revision 3[^.]*(against|base)[^.]*` + amendedRevisionTwo + `|(against|base)[^.]*` + amendedRevisionTwo + `[^.]*revision 3|` + amendedRevisionTwo + `[^.]*base[^.]*revision 3`},
+		{"the baseline moves to revision 3 after the reviewed freeze lands", `(move|advance|update)[^.]*base[^.]*revision 3[^.]*after[^.]*reviewed[^.]*land|base[^.]*(moves|advances)[^.]*revision 3[^.]*after[^.]*reviewed[^.]*land|after[^.]*reviewed[^.]*revision 3[^.]*land[^.]*(move|advance|update)[^.]*base`},
 	} {
 		if !regexp.MustCompile(rule.pattern).MatchString(text) {
 			t.Errorf("README.md does not explain that %s", rule.name)
@@ -314,4 +326,31 @@ func TestLinkFreezeAppendAgainstPriorBaseline(t *testing.T) {
 		writeRecord(tc.body)
 		expect(tc.name, amendment, 1, frozenLineMessage)
 	}
+
+	three := `  ,{"revision": 3, "files": {"link.proto": "` + strings.Repeat("e", 64) + `"}}`
+	writeRecord(record(one, changedTwo, three))
+	git("add", path)
+	git("commit", "-q", "-m", "freeze revision 3")
+	revisionThree := git("rev-parse", "HEAD")
+	expect("a leading-comma revision 3 against amended revision 2", amendment, 0, "")
+	expect("the same revision 3 against unamended revision 2", revisionTwo, 1, frozenLineMessage)
+
+	for _, tc := range []struct{ name, body string }{
+		{"a trailing comma on amended revision 2", record(one, changedTwo+",", "  "+strings.TrimPrefix(three, "  ,"))},
+		{"a moved revision 1 line before revision 3", record("", one, changedTwo, three)},
+		{"a moved amended revision 2 line before revision 3", record(one, "", changedTwo, three)},
+		{"a replaced revision 1 line before revision 3", record(changedOne, changedTwo, three)},
+		{"a replaced amended revision 2 line before revision 3", record(one, two, three)},
+	} {
+		writeRecord(tc.body)
+		expect(tc.name, amendment, 1, frozenLineMessage)
+	}
+	writeRecord(record(one, changedTwo, three))
+
+	expect("the reviewed revision 3 commit against itself", revisionThree, 0, "")
+	git("commit", "--allow-empty", "-q", "-m", "later work after revision 3")
+	expect("a descendant against the reviewed revision 3 commit", revisionThree, 0, "")
+	changedThree := strings.Replace(three, strings.Repeat("e", 64), strings.Repeat("f", 64), 1)
+	writeRecord(record(one, changedTwo, changedThree))
+	expect("a changed revision 3 line after advancing the base", revisionThree, 1, frozenLineMessage)
 }
