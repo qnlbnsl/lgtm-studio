@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
@@ -200,28 +201,38 @@ func TestHistoryStoreWelcomeBoundaries(t *testing.T) {
 		}
 	})
 
-	t.Run("damage below the mark leaves the file alone", func(t *testing.T) {
-		folder, _ := newState(t)
-		path := folder.Paths().Store
-		payload := fixtureFactsPayload(t, "valid retained row")
-		historySeedStore(t, mustCreate(t, folder, StoreOptions{}), [][]byte{payload, {0xff}}, 0)
-		before := historyFileBytes(t, path)
-		s := mustOpen(t, folder, StoreOptions{})
-		cached := s.events
-		calls := 0
-		restore := swapCommit(func(db *bolt.DB, write func(*bolt.Tx) error) error {
-			calls++
-			return db.Update(write)
+	for _, tc := range []struct {
+		name       string
+		damagedRow int
+		mark       uint64
+	}{
+		{"damage below the mark leaves the file alone", 2, 9},
+		{"damage in the second validation batch leaves the file alone", 33, 43},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			folder, _ := newState(t)
+			path := folder.Paths().Store
+			payload := fixtureFactsPayload(t, "valid retained row")
+			rows := append(slices.Repeat([][]byte{payload}, tc.damagedRow-1), []byte{0xff})
+			historySeedStore(t, mustCreate(t, folder, StoreOptions{}), rows, 0)
+			before := historyFileBytes(t, path)
+			s := mustOpen(t, folder, StoreOptions{})
+			cached := s.events
+			calls := 0
+			restore := swapCommit(func(db *bolt.DB, write func(*bolt.Tx) error) error {
+				calls++
+				return db.Update(write)
+			})
+			defer restore()
+			adopted, err := s.adoptWelcomeMark(t.Context(), tc.mark, NewOutgoingFilter(), nil)
+			if adopted || !errors.Is(err, ErrStoreDamaged) {
+				t.Fatal("the higher mark did not reject the malformed retained row as damage")
+			}
+			if calls != 0 || s.events != cached || s.Close() != nil || !bytes.Equal(before, historyFileBytes(t, path)) {
+				t.Fatal("adoption changed a damaged history")
+			}
 		})
-		defer restore()
-		adopted, err := s.adoptWelcomeMark(t.Context(), 9, NewOutgoingFilter(), nil)
-		if adopted || !errors.Is(err, ErrStoreDamaged) {
-			t.Fatal("the higher mark did not reject the malformed retained row as damage")
-		}
-		if calls != 0 || s.events != cached || s.Close() != nil || !bytes.Equal(before, historyFileBytes(t, path)) {
-			t.Fatal("adoption changed a damaged history")
-		}
-	})
+	}
 
 	t.Run("last legal mark remains exhausted after reopen", func(t *testing.T) {
 		folder, _ := newState(t)

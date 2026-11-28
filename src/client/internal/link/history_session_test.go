@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -294,37 +295,51 @@ func TestHistoryWelcomeRetries(t *testing.T) {
 }
 
 func TestHistoryWelcomeCoveredDamage(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newRunPeerFixture(t, protocols[0])
-		f.seed(t, fixtureFactsPayload(t, "good row"), []byte{1, 0xff})
-		putReceipts(t, f.file(), map[string]string{
-			scanCommand(1, 1, tNow).GetId(): revisionTwoReceiptJSON(tNow, receiptStarted, `,"last_event_number":null`),
-		})
-		before := historyFileBytes(t, f.file())
-		handoffs := watchHistoryHandoffs(t)
-		cancel, done := f.start(t)
-		defer cancel()
-		leg := f.next(t, 0)
-		requireHistoryHello(t, f, leg, 3, 0, 2)
-		leg.send(t, welcomeFrame(runWelcome(approvedApproval, 1, 9)))
-		read := receiveNow(t, leg.read(), "the client did not close the stream after detecting covered damage")
-		if read.err == nil {
-			t.Fatal("the peer received a post-Welcome frame before the damage stop")
-		}
-		requireRecoveryStop(t, f, done, false)
-		stops := 0
-		for _, line := range f.diagnostics(t) {
-			if line.Msg == "link_stopped" {
-				stops++
-				if line.Code != "store_failed" || !recoveryRemedy(line.Message, false) {
-					t.Error("the covered damage did not use the existing damage diagnostic")
+	for _, tc := range []struct {
+		name       string
+		damagedRow int
+		mark       uint64
+	}{
+		{"first validation batch", 2, 9},
+		{"second validation batch", 33, 43},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRunPeerFixture(t, protocols[0])
+				payload := fixtureFactsPayload(t, "good row")
+				rows := append(slices.Repeat([][]byte{payload}, tc.damagedRow-1), []byte{1, 0xff})
+				f.seed(t, rows...)
+				putReceipts(t, f.file(), map[string]string{
+					scanCommand(1, 1, tNow).GetId(): revisionTwoReceiptJSON(tNow, receiptStarted, `,"last_event_number":null`),
+				})
+				before := historyFileBytes(t, f.file())
+				handoffs := watchHistoryHandoffs(t)
+				cancel, done := f.start(t)
+				defer cancel()
+				leg := f.next(t, 0)
+				requireHistoryHello(t, f, leg, uint64(tc.damagedRow)+1, 0, uint64(tc.damagedRow))
+				leg.send(t, welcomeFrame(runWelcome(approvedApproval, 1, tc.mark)))
+				read := receiveNow(t, leg.read(), "the client did not close the stream after detecting covered damage")
+				if read.err == nil {
+					t.Fatal("the peer received a post-Welcome frame before the damage stop")
 				}
-			}
-		}
-		if stops != 1 || handoffs.Load() != 0 || !bytes.Equal(before, historyFileBytes(t, f.file())) {
-			t.Fatal("covered damage did not stop once before any frame or durable change")
-		}
-	})
+				requireRecoveryStop(t, f, done, false)
+				stops := 0
+				for _, line := range f.diagnostics(t) {
+					if line.Msg == "link_stopped" {
+						stops++
+						const damageMessage = "Restore the original client.db history or remove this machine and enroll again with fresh state."
+						if line.Level != "ERROR" || line.Code != "store_failed" || line.Message != damageMessage {
+							t.Error("the covered damage did not use the existing damage diagnostic")
+						}
+					}
+				}
+				if stops != 1 || handoffs.Load() != 0 || !bytes.Equal(before, historyFileBytes(t, f.file())) {
+					t.Fatal("covered damage did not stop once before any frame or durable change")
+				}
+			})
+		})
+	}
 }
 
 func TestHistoryWelcomeRestartsAtCommit(t *testing.T) {

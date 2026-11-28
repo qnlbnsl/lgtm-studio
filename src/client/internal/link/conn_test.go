@@ -389,6 +389,7 @@ func TestOpenProofFixture(t *testing.T) {
 			var order []string
 			var mu sync.Mutex
 			note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+			welcomeRecorded := make(chan struct{})
 			welcome := goodWelcome()
 			welcome.LinkRevision = 2
 			s, client, server, cred := startScene(t, p, func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -423,15 +424,23 @@ func TestOpenProofFixture(t *testing.T) {
 					return err
 				}
 				note("welcome")
+				close(welcomeRecorded)
 				// Keep the stream open until the client has sent one more frame.
 				_, err = stream.Receive()
 				return err
 			})
+			deadline, cancel := context.WithTimeout(t.Context(), openCeiling)
+			defer cancel()
 			before, beforeErr := elapsedClock()
 			sess, err := open(t, client, server, cred)
 			after, afterErr := elapsedClock()
 			if err != nil {
 				t.Fatalf("openSession: %v", err)
+			}
+			select {
+			case <-welcomeRecorded:
+			case <-deadline.Done():
+				t.Fatal("the peer did not record Welcome within the ceiling")
 			}
 			mu.Lock()
 			got := append([]string(nil), order...)
