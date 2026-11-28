@@ -5,20 +5,20 @@
 | Source | Reading used in the plan |
 |---|---|
 | `AGENTS.md`, “What this project is”, “Habits” and “Writing style for documents”. | The work uses Go, respects the contract boundary and keeps coordination in the authorized files. |
-| `docs/specs/2026-11-28-server-authority-on-history-design.md`, “How the two sides compare their numbers”, “What the client stops doing” and “How it is proven”. | The design supplies the two new numbers, the three Welcome cases, the history-file stop policy and twelve checks. |
+| `docs/specs/2026-11-28-server-authority-on-history-design.md`, “How the two sides compare their numbers”, “What the client stops doing” and “How it is proven”. | The design supplies the two new numbers, the three Welcome cases, the history-file stop policy and checks H1 to H13 in the amended design. |
 | `docs/specs/2026-11-25-go-rewrite-foundation-design.md`, “The link between the server and a machine”, “Rules that every later part follows” and “How wave 1 is proven done”. | The underlying proof, durable numbers, receipt semantics, client retry and real-server test requirements remain the basis of the plan. |
 | `docs/specs/2026-11-27-running-an-agent-design.md`, the command result and event-ordering rules at lines 90 to 97 and sprint 4 proofs R5, R6, R9, R10 and R11. | Results still carry their original ordering barrier. The current design supersedes the earlier history stops. |
 | `.plans/epics/go-rewrite/epic.md`, “The teams, and what each may edit”, “Plans” and the sprint 4 proof section. | Client owns edits under `src/client/`. The built client already has the process pair and revision 1 coverage. |
 | `docs/specs/2026-11-05-build-loop-design.md`, phase 4, especially “Build subitems”. | Named assertions fail before the build. The reviewed test files are frozen and risky ordering changes require mutation proof. |
 | `docs/issues.md`, issues 1632 to 1635, 1701 and 1702 point 1. | Keep the current joining and testing seams. The new design owns history reconciliation. Contract owns the wire limit wording. |
-| `.foundry/go-rewrite/tasks/plan-go-hist-client.md`, `.foundry/go-rewrite/common-planner.md`, and `.foundry/go-rewrite/names-history.md`. | These fix the bounded assignment, wire names, ownership and build order. |
+| `.foundry/go-rewrite/tasks/plan-go-hist-client.md`, `.foundry/go-rewrite/common-planner.md`, and `.foundry/go-rewrite/names-history.md`. | These fix the bounded assignment, wire names and ownership. The later fold rulings govern the build order. |
 | `.plans/plans/go-s4-client-folders/plan.md`, first three items and post-build checks, and `attack/round-1-findings.md` in that plan. | Keep the immutable pair, pre-dial checks, required suffix screening and receipt replay fences established in sprint 4. |
 | `.plans/plans/go-s4-client-folders/attack/post-build-1.md`, `post-build-2.md`, `post-build-3c.md`, `post-build-8.md` and `post-build-11c.md`. | The established tests cover the waiting prefix, receipt validation, terminal fencing and the read-versus-damage distinction. The stream still joins the outage worker before replay so a late append cannot change the preflight range halfway through setup. |
 | `floorplan/plan.json`, the Client Link and outbox entries, and the planning skill's template, self-check and model sheet. | The implementation stays in the built client. Each unit has one work area, one scope and a named observation. |
 
 ## Current code and test anchors
 
-The source below was read at commit `181e4f44`. The supplied scout read `459fe15e`. A comparison confirmed 184 linked line anchors across 71 files. The only changed cited file was the issue record, and its cited lines still matched. The tables below use the current checkout.
+The source below was read at commit `181e4f44`. The supplied scout read `459fe15e`. A comparison confirmed 184 linked line anchors across 71 files. The only changed cited file was the issue record, and its cited lines still matched. The original anchors are retained below, with fold evidence recorded separately.
 
 | File and symbol | What the source establishes |
 |---|---|
@@ -60,8 +60,7 @@ The source below was read at commit `181e4f44`. The supplied scout read `459fe15
 - The private-detail check returned exit zero. The new files also received a separate content review because the script reads tracked files.
 - The baseline build, `go build ./...`, returned exit zero with a writable Go build cache.
 - The Go gate was attempted with the checked-in history base and the optional paired database unset. A writable Go build cache under the temporary directory got the run past the initial cache error. The baseline tests then failed because the sandbox represents the root directory as owned by neither root nor the process user. `checkParent` rejects the temporary state folder from that environment. Native Linux and macOS acceptance and the real paired run are future build evidence.
-- The epic exists and has no `go-hist-client` row yet. This assignment reserves that edit for the orchestrator. The plan can enter review with its existing `epic` field.
-- The local planning allowance is unavailable. Repository ledger entries describe prior runs. The orchestrator must use the current vendor allowance before launch.
+- The epic now links `go-hist-client` at line 183. Its active status agrees with the linked plan in status `attack`.
 
 | Gate | Self-check evidence |
 |---|---|
@@ -71,7 +70,28 @@ The source below was read at commit `181e4f44`. The supplied scout read `459fe15
 | 4 | The source universe and each assignment point, design check and owning team appear in the traceability fold. |
 | 5 | Each item records failure, severity and mitigation. Risky items have assertion-level mutation evidence specified. |
 | 6 | Each item has a named native Linux and macOS command. The rollout has one order and separates the Client gate from the real database paired gate. |
-| 7 | The bounded assignment ends at the start of review. The attack-log row is pending for the orchestrator. |
+| 7 | The attack-log row points to the register for the two round 1 reports. The register accounts for each major and minor finding. |
 | 8 | The task anchors are present above. The store transaction, replay entry and executable entry were checked directly against source. |
 | 9 | The guardrail fold names the repository rules in use. The plan and this record stay inside the assigned folder. |
-| 10 | Four backend units have low or medium complexity and a passing scope. Launch counts are bounded to one vendor. The allowance check belongs to dispatch. |
+| 10 | Four backend units have low or medium complexity. The builder task grants the edit scope. The plan gives the single-vendor launch count. |
+
+
+## Round 1 evidence at commit `5d8d91db`
+
+The amendment, both reviewer reports and the three other teams' requests were read against the source below.
+
+| File and symbol | Finding checked |
+|---|---|
+| `src/client/internal/app/revision_two_process_test.go`, `TestRevisionTwoExecutableStop` at lines 106 and 166. `src/client/internal/link/revision_two_store_read_review_test.go`, `TestRevisionTwoStoreMetadataRead` at line 76. | Damage uses exit zero. A real read failure uses exit one and its current diagnostic. Both service definitions retain their current restart behavior. |
+| `src/client/internal/link/store.go`, `openStore` at line 98 and `storeOpenError` at line 421. | Both opening phases go through the same existing classification. `CreateStore` already distinguishes an absent name from an existing unreadable file. |
+| `src/client/internal/link/replay.go`, `validateReplayBatch` at line 91. `src/client/internal/link/outbox.go`, `Store.appendAtNext` at line 68. | Replay verifies consecutive rows and checks the decoded payload. The store lock can keep those checks and adoption ordered with append. |
+| `src/client/internal/link/session.go`, `clientRun.watchOutage` at line 286, `stopLocal` at line 233, and `liveSession.serve` at line 436. `src/client/internal/link/retry.go`, `supervise` at line 28. | Outage work appends and handles command completions. The delay applies when the attempt has not called the Welcome callback. Actual handoff and command processing start after replay setup. |
+| `src/client/internal/link/report.go`, `reporter.captureFacts` at line 103, `reporter.scanHarnesses` at line 143 and `reporter.publish` at line 174. `src/client/internal/link/commands.go`, `startScan` at line 280, `settleScan` at line 310 and `stopScan` at line 325. | Both report producers allocate capture order before probing. Publication checks it and context under one lock. A requested scan outlives its stream and already has a cancel, join and settlement path. |
+| `src/client/internal/link/receipts.go`, `prepareRun` at line 169, `recordResult` at line 267 and `writeFinishedReceipt` at line 347. `src/client/internal/link/session.go`, `liveSession.serve` at lines 570 and 737. | The current seal takes its number from next. The adoption must record the inherited number before restart can observe the higher next. Result creation already records the durable finish number, and handoff sends the stored result. |
+| `src/client/internal/link/outbox.go`, `Store.appendFilteredReport` at line 26. `src/client/internal/link/session.go`, `stopForStore` at line 398. | When the next number is exhausted, an outstanding last event can drain before the existing stop. The stop uses `sequence_exhausted` and the nil-error status mapping. |
+| `src/client/internal/link/store_test.go`, `swapCommit`. `src/client/internal/link/revision_two_review_test.go`, `TestRevisionTwoWaitingHoldsEventAtRunBoundary` at line 59. | The existing commit seam can distinguish rollback from a committed but uncertain return. The signed attempt fixture can hold Welcome while the store receives late events. |
+| `src/client/clienttest/clienttest.go`, `Options` at line 14 and `Run` at line 35. | The pair can observe folder start and durable report with the existing callbacks. Client preserves that public seam and the file formats. |
+
+The [round register](attack/round-1-findings.md) records the outcomes and handoffs. The build and post-build checks depend on future implementation.
+
+The round self-check verified four workstreams, 51 task symbols, 20 decision rows, 12 outcomes and the epic link. The nine finding groups total 15 points. The privacy check covered the tracked files and the untracked register. The plan stays in status `attack`.
