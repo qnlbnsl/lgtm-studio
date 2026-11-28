@@ -375,8 +375,8 @@ func TestThreadWindowCarriesItsRevision(t *testing.T) {
 				`(feed (row|key|change)|ordered (feed|change|delivery))[^.]*revision[^.]*(newer|later)|revision[^.]*(feed (row|key|change)|ordered (feed|change|delivery))[^.]*(newer|later)|(newer|later)[^.]*(feed (row|key|change)|ordered (feed|change|delivery))[^.]*revision`},
 			{"that coalescing cannot skip another item's intervening change",
 				`coalesc[^.]*(contiguous|consecutive)[^.]*item|coalesc[^.]*(cannot|never|must not)[^.]*(skip|cross)[^.]*(intervening|another item|different item)`},
-			{"that the website waits for the observed thread revision before applying agent state",
-				`(state[^.]*(only after|until|once)[^.]*thread revision)|(thread revision[^.]*(before|prior to)[^.]*state)`},
+			{"that the website applies agent state only after observing at least the agent's thread revision",
+				`website applies the state only after its watch has observed at least this thread revision\.`},
 		})
 	})
 }

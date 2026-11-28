@@ -261,6 +261,11 @@ func TestLinkFreezeAppendIsDocumented(t *testing.T) {
 		{"the shared base pointer moves when the amendment lands", `(move|update|advance)[^.]*(shared (base|baseline)|link-base\.txt)[^.]*(when|after)[^.]*amendment[^.]*lands|(shared (base|baseline)|link-base\.txt)[^.]*(moves|advances)[^.]*(when|after)[^.]*amendment[^.]*lands`},
 		{"revision 3 is compared against amended revision 2", `revision 3[^.]*(against|base)[^.]*` + amendedRevisionTwo + `|(against|base)[^.]*` + amendedRevisionTwo + `[^.]*revision 3|` + amendedRevisionTwo + `[^.]*base[^.]*revision 3`},
 		{"the baseline moves to revision 3 after the reviewed freeze lands", `(move|advance|update)[^.]*base[^.]*revision 3[^.]*after[^.]*reviewed[^.]*land|base[^.]*(moves|advances)[^.]*revision 3[^.]*after[^.]*reviewed[^.]*land|after[^.]*reviewed[^.]*revision 3[^.]*land[^.]*(move|advance|update)[^.]*base`},
+		{"the exact landed commit passes the gate against amended revision 2 before the shared baseline moves",
+			`for revision 3, set lgtm_link_base to [^.]*` + amendedRevisionTwo + `[^.]*\.(?: [^.]+\.)* ` +
+				`run the gate again against (the same base|` + amendedRevisionTwo + `) on the exact landed commit\. ` +
+				`move the shared baseline to [^.]*revision 3[^.]*only after [^.]*that check passes`},
+		{"the gate is rerun after moving to the new baseline", `move the shared baseline to [^.]*revision 3[^.]*\. rerun the gate with the new baseline`},
 	} {
 		if !regexp.MustCompile(rule.pattern).MatchString(text) {
 			t.Errorf("README.md does not explain that %s", rule.name)
