@@ -75,3 +75,35 @@ The application findings are by reading branch `sprint-0` at `756ad5e0`. The pla
 The mandated privacy script checks tracked files. The planned files were also read for full sentences, relative paths, dated decision sources and public interface strings.
 
 The tracked-file privacy check exited zero with the pinned Node.js. The same predicates exited zero against the three new documents and the result content before the result was written. The structural probe passed for the frontmatter, folds, local links, item files, test descriptions, mutations, check matrix, copied contract text, source anchors and sizing. The test listing is a fixture discovery check only.
+
+## Round 1 fold evidence
+
+The fold compared the frozen plan and three reports with both designs, the reviewed contract names, and the Requests to other plans sections from all six first results. The findings register records the Website's reply to each external plan. The source reads below were refreshed during the fold.
+
+| Source and symbol | Evidence |
+|---|---|
+| Running-agent design lines 452, 487, 540, 648, 657–725 and 768–790. History design lines 86–100 and 114–130. | The thread revision orders the displayed state. The owner can stop a nonfinal lead while the machine is away. Unknown creation retains the form, the design specifies the fallback permission, and restoring an older database is in scope. The bell keeps scan and restart. |
+| `src/server/internal/store/receipts.go:98` at the matching receipt branch and `src/server/internal/store/receipts.go:122` at the fresh write. Contract fold lines 165–176. | By reading, the receipt branch returns before the fresh write. The exact decoded body with optional presence is part of the identity. |
+| `src/frontend/src/dialogs.tsx:170` at `NewProject`, `src/frontend/src/actions.ts:53` at `openDialog`, and `src/frontend/src/screens/service.tsx:650` at `WatchedAddRepository` reconciliation. | By reading, the watched Add to branch requires a known repository. A dialog switch replaces the active form. The saved folder and repository IDs are already checked during attachment. |
+| `src/frontend/src/project-lead.tsx:22` at `useProjectLead`, `src/frontend/src/app.tsx:790` at `emptyWorkspace`, and `src/frontend/src/data.ts:440` at `emptyState`. | By reading, the embedded path reads its own saved setup state. The standalone workspace rebuilds settings with Automatic review and no setup payload. |
+| `src/frontend/src/screens/service.tsx:176` at `MachineDetail`, `src/frontend/src/screens/service.tsx:308` at `Machines`, and `src/frontend/src/screens/center.tsx:317` and `:447` at `Projects` and `RepoCenter`. | By reading, the expanded machine row can count sample worktrees. The real repository widget passes empty project rows. The plan inventories both readers. |
+| `src/frontend/src/screens/auth.tsx:73` at the Login and disconnect feedback and `src/frontend/src/ui.tsx:71` and `:1037` at `Rich` and `Composer`. | By reading, reused login, disconnect and drop text would bring imperatives onto the real path. Rich reference parsing can add a route link even without a terminal callback. |
+| `src/frontend/src/server/sync.ts:170` at `followWatch`, `src/frontend/src/lib.tsx:46` at `store` and `update`, and `src/frontend/e2e/support/repository-server.ts` at `observeBrowserCalls`, `buildWebsite`, `serveWebsite` and `controlledWatch`. | By reading, the sequential transport loop cannot prove a retired application callback on its own. The fixture can serve small Vite browser entries. The production store notifies after a synchronous update. The new focused entries drive the same modules as the application. |
+| `src/frontend/e2e/support/agent-records.probe.ts`, `agent-choices.probe.ts`, `agent-thread.probe.ts` and `agent-actions.probe.ts`. | New browser-entry targets. Use the existing Vite fixture and per-page probe pattern. Item 1 owns the common fixture. |
+| `src/frontend/e2e/agent-records.test.ts`, `agent-choices.test.ts`, `agent-thread.test.ts`, `agent-actions.test.ts` and `agent-transcript.spec.ts`. | New test targets. Follow `repository-watch.spec.ts` for controlled frames, `folder-calls.spec.ts` for held replies and `repository-routes.spec.ts` for both widths. The updated plan supersedes the original `agent-thread.spec.ts` and `agent-composer.spec.ts` targets. |
+
+### Tier M probes for the fold
+
+| Gate | Fold observation |
+|---|---|
+| 1. Decisions | Decisions 1–19 remain in order. Decisions 20–28 record the updated scope, permission, actions, rollback and assumptions. The owner approval and the two authorized kinds of bell entry are tied to the dated designs and rulings. |
+| 2. Acceptance | Eight independent item gates name the files and expected observations. Mutations target the same assertions. Item 4 proves the address before the shell exists. Item 7 proves its rendered goal and controls. |
+| 3. Design artifacts | The running-agent and history text briefs exist. The real view inventory and fixed copy remain in the plan. |
+| 4. Traceability | The matrix covers A1–A22 and H1–H13 under the named source universe. Website and Stack proofs are explicit. |
+| 5. Risks | Each workstream has its risk, severity and mitigation. The lead stop's gate is independent of displayed thread state. |
+| 6. Verification | One rollout order covers the separate merge gates, the integrated browser gate and both host roles. The installed adapter preflight and deployed A22 are separate steps. |
+| 7. Adversarial review | Three reports contain 29 numbered findings. The register records all 29 outcomes and computes 39 points from 17 distinct groups. |
+| 8. Anchors | Source and proposed-path anchors above were inspected. Existing discovery, machine, alert and attachment specs listed 156 cases at both widths. The listing is a discovery probe. |
+| 9. Guardrails | The proposed build writes under `src/frontend/` only. The mock handler and contract are read-only inputs. The plan preserves the signed earlier-revision refusal and the existing two sample paths. |
+| 10. Sizing | Eight medium items name the Website scope and their prerequisites. The orchestrator still owns the scope check and vendor allowance before dispatch. The scope tool reports the Website scope file is absent. |
+| Format and linkage | The plan retains the frontmatter, five folds and `attack` status. The epic's Website row is still planned. The bounded task assigns the link edit to the orchestrator. |
