@@ -389,6 +389,37 @@ Whenever the server fails a lead without one of the two reports, it asks the cli
 A lead that is shown as failed can therefore still hold its folder. The state of the lead says what the owner sees. The reservation says what may run.
 A folder on a machine that never returns stays reserved until the owner removes the machine.
 
+A report that ends a reservation is sent only after the client has seen the process group gone and has durably refused later use of that start.
+This holds for a failed start, for an ended lead and for a confirmed stop.
+The runner starts a lead in the exact folder that was reserved, and it refuses a start while a process it manages still owns the same folder on disk.
+
+### The client reports the starts it holds after every connect
+
+Settled on 2026-11-28, in the review of the contract plan of sprint 5.
+The rule follows from the history design: a server whose database is older than the machine must learn what the machine still runs.
+
+- After the retained events are replayed on each usable approved Welcome, the client sends one fresh report of the starts it holds, beside Facts and HarnessesFound. A stream that waits for approval sends it on approval. Each entry names the agent, the start, the producing run and whether the process group lives.
+- The server stores and offers no start for the machine before it has applied the report of the current stream.
+- The server stops a held start that it does not know. The folder stays unavailable until the client confirms the cleanup, also when the server lost the reservation.
+- When the server holds a living lead whose start is absent from the report, it fails the lead and ends its active turn with a note. The reservation ends only by the client's confirmation or by removal of the machine.
+- A result that the server already recorded keeps its outcome. A finished prompt or cancellation never proves that the turn has ended.
+
+### What a failed command of sprint 5 shows after a restore
+
+The history design fails a command that was handed to an older state of the client and has no result.
+The list of failed commands on a machine keeps its two kinds, the harness scan and the restart, and the bell shows only those.
+A failed command of sprint 5 shows where it happened, from records the website already watches.
+
+| Command | What the owner sees |
+|---|---|
+| Start a lead | The reason on the project's lead. A new project can be created once the folder is free. |
+| Send a message | A note beside the sent message that its outcome is unknown. |
+| Cancel a reply | A note on that reply. "Stop this reply" stays available while the reply is active. |
+| Stop a lead | The lead stays "Stopping" while the server keeps trying. |
+| Make a repository | The dialog keeps the entered name and says that the outcome is unknown. |
+
+This placement was proposed to the owner on 2026-11-28 and is built as proposed. It waits for the owner's answer.
+
 ### An agent, as the website receives it
 
 | Field | Meaning |
@@ -764,4 +795,7 @@ It can write slowly, answer at once, pause before it reads, ask for a permission
 
 ## What waits for the owner
 
-Nothing. The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint 5 can be planned.
+The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint 5 is planned.
+
+One placement waits: whether a failed command of sprint 5 after a restore shows where it happened, as its section above proposes, or on the bell as well. The proposal is built until the owner answers.
+The fixed sentences of the new refusals and failures of sprint 5 are proposed copy and are shown to the owner before the website of sprint 5 is built.

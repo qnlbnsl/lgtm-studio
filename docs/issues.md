@@ -8294,3 +8294,15 @@ Found on 2026-11-28 in the fold of the plan `go-hist-server`.
 
 Neither blocks the build.
 Where: `src/server/internal/link/handshake.go` for point 1, and the projection of the machine record in `src/server/internal/machines/` for point 2.
+
+## 1718. A folder replaced at the same path with the same first commit is not detected before a lead starts
+
+Found on 2026-11-28 in the review of the plan `go-s5-contract`.
+
+Sprint 5 refuses a start when the reserved folder was redirected to another folder, and when a managed process already owns the folder on disk. The runner opens the reserved folder and starts the lead in that opened folder.
+It does not notice a folder that was deleted and made again at the same canonical path from a clone with the same first commit, between the attachment and a later start.
+
+What must hold: a lead starts only in the folder that was attached, or the start is refused with the reason that the folder changed.
+Where: the identity of a folder that the client saves at attachment in `src/client/internal/folders/`, and its comparison at the start in `src/client/internal/runner/`.
+It does not block the build of sprint 5.
+
