@@ -140,9 +140,10 @@ type LinkServiceClient interface {
 	//     number if the server is behind. It settles covered waiting results with their own outcomes.
 	//   - The client is behind, and the server resets, when the client's last number is below the
 	//     mark, below the number of a waiting result, or below the earlier pending run's boundary
-	//     minus one. The same reset applies when a run that is new to the server starts at or below
-	//     one of those numbers, except that a start at or below a mark raised in this same admission
-	//     is simply ready. No admission is refused because of history.
+	//     minus one. For a run new to the server, starting at or below the mark also causes a reset
+	//     unless the mark was raised in this admission. Starting at or below the number of a waiting
+	//     result or the earlier pending run's boundary minus one still causes a reset for a new run,
+	//     even when this admission raises the mark. No admission is refused because of history.
 	//   - A reset keeps the mark and settles commands and folder operations in the admitting write.
 	//     It drops the pending boundary of the earlier run. See commands.proto for settlement.
 	//     Otherwise the stream uses ordinary replay. The server logs the advance once with the
@@ -336,9 +337,10 @@ type LinkServiceHandler interface {
 	//     number if the server is behind. It settles covered waiting results with their own outcomes.
 	//   - The client is behind, and the server resets, when the client's last number is below the
 	//     mark, below the number of a waiting result, or below the earlier pending run's boundary
-	//     minus one. The same reset applies when a run that is new to the server starts at or below
-	//     one of those numbers, except that a start at or below a mark raised in this same admission
-	//     is simply ready. No admission is refused because of history.
+	//     minus one. For a run new to the server, starting at or below the mark also causes a reset
+	//     unless the mark was raised in this admission. Starting at or below the number of a waiting
+	//     result or the earlier pending run's boundary minus one still causes a reset for a new run,
+	//     even when this admission raises the mark. No admission is refused because of history.
 	//   - A reset keeps the mark and settles commands and folder operations in the admitting write.
 	//     It drops the pending boundary of the earlier run. See commands.proto for settlement.
 	//     Otherwise the stream uses ordinary replay. The server logs the advance once with the

@@ -15,12 +15,16 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // Every call needs a session.
 service ClientService {
   // WatchClients sends every client once, and then each change as it happens.
-  // It publishes the list when an entry arrives and when it expires ten minutes after the failure.
   // Entries come from person-requested scans and restarts that ended as history_restored.
-  // When a same-kind command is stored for that machine after the failure, the server hides
-  // the entry and publishes the change. Machine write order decides equal recorded times.
+  // The server derives entries from its command records. Each entry carries the command
+  // identifier, its kind and the server's recorded failure time.
+  // WatchClients publishes the list when an entry arrives and when it expires ten minutes
+  // after the failure. Among command stores, only a command of the same kind stored for that
+  // machine after the failure hides the entry. The server publishes that change.
+  // Machine write order decides equal recorded times.
   // A same-kind command already queued when the failure happened leaves the entry visible.
-  // Machine removal uses the existing removed_id arm.
+  // Storing a command of a different kind after the failure leaves the entry visible.
+  // Removing the machine clears its entries through the existing removed_id arm.
   rpc WatchClients(WatchClientsRequest) returns (stream WatchClientsResponse);
   // CreateClientToken makes a token that one new client uses once to join this server.
   // The server's own command `lgtm-server join-token` makes the same kind of token.
@@ -80,9 +84,16 @@ message Client {
   // behind the committed mark. Only a later successful admission that becomes ready or
   // machine removal clears it. Traffic from a previously admitted stream never clears it.
   bool event_history_needs_recovery = 19;
-  // Failures of person-requested scans and restarts that ended as history_restored.
+  // Entries come from person-requested scans and restarts that ended as history_restored.
   // The server derives entries from its command records. Each entry carries the command
   // identifier, its kind and the server's recorded failure time.
+  // WatchClients publishes the list when an entry arrives and when it expires ten minutes
+  // after the failure. Among command stores, only a command of the same kind stored for that
+  // machine after the failure hides the entry. The server publishes that change.
+  // Machine write order decides equal recorded times.
+  // A same-kind command already queued when the failure happened leaves the entry visible.
+  // Storing a command of a different kind after the failure leaves the entry visible.
+  // Removing the machine clears its entries through the existing removed_id arm.
   repeated FailedClientRequest failed_requests = 20;
 }
 

@@ -147,9 +147,16 @@ export declare type Client = Message<"lgtm.v1.Client"> & {
   eventHistoryNeedsRecovery: boolean;
 
   /**
-   * Failures of person-requested scans and restarts that ended as history_restored.
+   * Entries come from person-requested scans and restarts that ended as history_restored.
    * The server derives entries from its command records. Each entry carries the command
    * identifier, its kind and the server's recorded failure time.
+   * WatchClients publishes the list when an entry arrives and when it expires ten minutes
+   * after the failure. Among command stores, only a command of the same kind stored for that
+   * machine after the failure hides the entry. The server publishes that change.
+   * Machine write order decides equal recorded times.
+   * A same-kind command already queued when the failure happened leaves the entry visible.
+   * Storing a command of a different kind after the failure leaves the entry visible.
+   * Removing the machine clears its entries through the existing removed_id arm.
    *
    * @generated from field: repeated lgtm.v1.FailedClientRequest failed_requests = 20;
    */
@@ -616,12 +623,16 @@ export declare const ClientStateSchema: GenEnum<ClientState>;
 export declare const ClientService: GenService<{
   /**
    * WatchClients sends every client once, and then each change as it happens.
-   * It publishes the list when an entry arrives and when it expires ten minutes after the failure.
    * Entries come from person-requested scans and restarts that ended as history_restored.
-   * When a same-kind command is stored for that machine after the failure, the server hides
-   * the entry and publishes the change. Machine write order decides equal recorded times.
+   * The server derives entries from its command records. Each entry carries the command
+   * identifier, its kind and the server's recorded failure time.
+   * WatchClients publishes the list when an entry arrives and when it expires ten minutes
+   * after the failure. Among command stores, only a command of the same kind stored for that
+   * machine after the failure hides the entry. The server publishes that change.
+   * Machine write order decides equal recorded times.
    * A same-kind command already queued when the failure happened leaves the entry visible.
-   * Machine removal uses the existing removed_id arm.
+   * Storing a command of a different kind after the failure leaves the entry visible.
+   * Removing the machine clears its entries through the existing removed_id arm.
    *
    * @generated from rpc lgtm.v1.ClientService.WatchClients
    */

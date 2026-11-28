@@ -1,4 +1,4 @@
 [
   {"revision": 1, "files": {"commands.proto": "58d61c6e0c96d1f5aba38a306a0b59aa0961520c93e14504b963a33709e440b4", "events.proto": "a1195291122a29163df5e59e2bce3b3d7ede107885b809aa9bce40a006da806b", "link.proto": "87c3060e128e549a2e2915640b60130c222e2edda72e7165f4386edddbc6b876"}}
-  ,{"revision": 2, "files": {"commands.proto": "9266f9a378593fc60b4072f5dba9f23c6a9cc7f3a4cf336a52cc2e76098b75e2", "events.proto": "299d386368d94c5f4c604b933e95513085a1ce99f5850874fde4aabbe56fda81", "folders.proto": "30916034956f336ec16567e8da5f15c6f950c1c92c4ed6d4f4a25c2ea168bc9f", "link.proto": "eca1c804067682147be86e3c254ab484646e347931a1b3c5aaea73651fa30092"}}
+  ,{"revision": 2, "files": {"commands.proto": "9266f9a378593fc60b4072f5dba9f23c6a9cc7f3a4cf336a52cc2e76098b75e2", "events.proto": "299d386368d94c5f4c604b933e95513085a1ce99f5850874fde4aabbe56fda81", "folders.proto": "30916034956f336ec16567e8da5f15c6f950c1c92c4ed6d4f4a25c2ea168bc9f", "link.proto": "16c22c50bf3afee2bdc4780dfc1b9545993c6a8ce9e63970c9bb2b77bc67893c"}}
 ]

@@ -175,9 +175,16 @@ type Client struct {
 	// behind the committed mark. Only a later successful admission that becomes ready or
 	// machine removal clears it. Traffic from a previously admitted stream never clears it.
 	EventHistoryNeedsRecovery bool `protobuf:"varint,19,opt,name=event_history_needs_recovery,json=eventHistoryNeedsRecovery,proto3" json:"event_history_needs_recovery,omitempty"`
-	// Failures of person-requested scans and restarts that ended as history_restored.
+	// Entries come from person-requested scans and restarts that ended as history_restored.
 	// The server derives entries from its command records. Each entry carries the command
 	// identifier, its kind and the server's recorded failure time.
+	// WatchClients publishes the list when an entry arrives and when it expires ten minutes
+	// after the failure. Among command stores, only a command of the same kind stored for that
+	// machine after the failure hides the entry. The server publishes that change.
+	// Machine write order decides equal recorded times.
+	// A same-kind command already queued when the failure happened leaves the entry visible.
+	// Storing a command of a different kind after the failure leaves the entry visible.
+	// Removing the machine clears its entries through the existing removed_id arm.
 	FailedRequests []*FailedClientRequest `protobuf:"bytes,20,rep,name=failed_requests,json=failedRequests,proto3" json:"failed_requests,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
