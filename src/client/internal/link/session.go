@@ -33,6 +33,8 @@ type RunOptions struct {
 
 	OnFolderInspectionStart func(context.Context, string, string)
 	AfterFolderReport       func(context.Context, uint64) error
+	// AfterHistoryAdoption is a stub of the test writer for the test-only callback.
+	AfterHistoryAdoption func(context.Context)
 }
 
 type RunOutcome uint8

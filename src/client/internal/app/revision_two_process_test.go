@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		t.Fatal("could not build the client command")
 	}
 
-	for _, name := range []string{"missing history", "invalid counter", "invalid required event", "verified revision refusal"} {
+	for _, name := range []string{"invalid counter", "invalid required event", "verified revision refusal"} {
 		t.Run(name, func(t *testing.T) {
 			const peerDetail = "private fixture transport detail"
 			var opens atomic.Int32
@@ -76,10 +77,6 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			wantOpens := int32(0)
 			var before []byte
 			switch name {
-			case "missing history":
-				if os.Remove(paths.Store) != nil {
-					t.Fatal("could not remove the fixture store")
-				}
 			case "invalid counter":
 				editRecoveryProcessStore(t, paths.Store, func(tx *bolt.Tx) error {
 					return tx.Bucket([]byte("meta")).Put([]byte("next"), binary.BigEndian.AppendUint64(nil, uint64(math.MaxInt64)+2))
@@ -136,9 +133,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			if got := opens.Load(); got != wantOpens {
 				t.Errorf("terminal history opened %d streams, want %d", got, wantOpens)
 			}
-			if before == nil {
-				noAppFile(t, paths.Store)
-			} else if !bytes.Equal(before, appFile(t, paths.Store)) {
+			if !bytes.Equal(before, appFile(t, paths.Store)) {
 				t.Error("terminal history changed the disputed database bytes")
 			}
 			if !bytes.Equal(identity, appFile(t, paths.Identity)) || !bytes.Equal(key, appFile(t, paths.Key)) {
@@ -146,6 +141,158 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("missing history resumes", func(t *testing.T) {
+		var opens atomic.Int32
+		announcements := make(chan [3]uint64, 1)
+		reports := make(chan error, 1)
+		p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) (peerErr error) {
+			if opens.Add(1) != 1 {
+				return errors.New("the client made an unexpected second connection")
+			}
+			observed := false
+			defer func() {
+				if !observed {
+					reports <- peerErr
+				}
+			}()
+			if err := p.welcome(stream, 7, true); err != nil {
+				return err
+			}
+			var facts, inventory bool
+			for number := uint64(8); number <= 9; {
+				frame, err := stream.Receive()
+				if err != nil {
+					return err
+				}
+				if frame.GetHeartbeat() != nil {
+					continue
+				}
+				event := frame.GetEvent()
+				if event.GetNumber() != number {
+					return errors.New("the recreated store did not send reports eight and nine")
+				}
+				facts = facts || event.GetFacts() != nil
+				inventory = inventory || event.GetHarnessesFound() != nil
+				number++
+			}
+			if !facts || !inventory {
+				return errors.New("the recreated store did not send current Facts and HarnessesFound")
+			}
+			observed = true
+			reports <- nil
+			for {
+				if _, err := stream.Receive(); err != nil {
+					return err
+				}
+			}
+		})
+		p.observeHello = func(hello *linkv1.Hello) {
+			announcements <- [3]uint64{hello.GetFirstEventNumber(), hello.GetAcknowledgedEventNumber(), hello.GetLastEventNumber()}
+		}
+
+		opts, _ := appOptions(t)
+		seedApp(t, opts, p, false)
+		paths := state.PathsIn(opts.StateDir)
+		identity, key := appFile(t, paths.Identity), appFile(t, paths.Key)
+		if os.Remove(paths.Store) != nil {
+			t.Fatal("could not remove only the fixture history")
+		}
+		ctx := appContext(t)
+		cmd := exec.CommandContext(ctx, binaryPath, "run")
+		home := opts.Getenv("HOME")
+		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_CLIENT_STATE_DIR=" + opts.StateDir}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if cmd.Start() != nil {
+			t.Fatal("could not start the client command")
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		waited := false
+		defer func() {
+			if !waited {
+				_ = cmd.Process.Kill()
+				<-done
+			}
+		}()
+		select {
+		case err := <-reports:
+			if err != nil {
+				t.Fatal("the peer did not observe both fresh reports above mark seven")
+			}
+		case <-done:
+			waited = true
+			t.Fatal("the process stopped before recreating history and reporting")
+		case <-ctx.Done():
+			t.Fatal("the peer did not receive both fresh reports before the fixture deadline")
+		}
+		select {
+		case hello := <-announcements:
+			if hello != [3]uint64{1, 0, 0} {
+				t.Error("the recreated history did not announce first one and both bounds zero")
+			}
+		default:
+			t.Error("the peer missed the recreated history announcement")
+		}
+		if cmd.Process.Signal(syscall.SIGTERM) != nil {
+			t.Fatal("could not request a clean process stop after both reports")
+		}
+		err := <-done
+		waited = true
+		if err != nil {
+			t.Fatal("the recreated client did not exit cleanly after termination")
+		}
+		p.checkRedaction(t, stdout.String()+stderr.String(), key)
+		for _, line := range appLogs(t, &stderr) {
+			if line.Msg == "link_stopped" {
+				t.Error("the recreated client emitted a history-stop diagnostic")
+			}
+		}
+		if !bytes.Equal(identity, appFile(t, paths.Identity)) || !bytes.Equal(key, appFile(t, paths.Key)) {
+			t.Error("the recreated client changed the saved enrollment")
+		}
+		folder := appFolder(t, opts.StateDir)
+		defer closeAppFolder(t, folder)
+		store, err := link.OpenStore(folder, link.StoreOptions{})
+		if err != nil {
+			t.Fatal("the recreated history did not reopen")
+		}
+		next := store.Next()
+		if store.Close() != nil || next != 10 {
+			t.Fatal("the recreated history did not save the two fresh reports' next number")
+		}
+	})
+
+	t.Run("missing history without usable enrollment", func(t *testing.T) {
+		for _, mismatch := range []bool{false, true} {
+			name := "missing identity"
+			if mismatch {
+				name = "mismatched key"
+			}
+			t.Run(name, func(t *testing.T) {
+				var opens atomic.Int32
+				p := newAppPeer(t, nil, func(*appPeer, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
+					opens.Add(1)
+					return errors.New("unexpected connection without usable enrollment")
+				})
+				opts, _ := appOptions(t)
+				seedApp(t, opts, p, mismatch)
+				paths := state.PathsIn(opts.StateDir)
+				key := appFile(t, paths.Key)
+				if os.Remove(paths.Store) != nil || !mismatch && os.Remove(paths.Identity) != nil {
+					t.Fatal("could not prepare the missing history and unusable enrollment")
+				}
+				stdout, stderr, status := runRecoveryProcess(t, binaryPath, opts)
+				p.checkRedaction(t, stdout.String()+stderr.String(), key)
+				record := oneAppLog(t, appLogs(t, stderr), "client_start_failed", "")
+				if status != 1 || record.Level != "ERROR" || opens.Load() != 0 {
+					t.Fatal("unusable enrollment did not prevent history startup and transport")
+				}
+				noAppFile(t, paths.Store)
+			})
+		}
+	})
 
 	t.Run("unreadable store", func(t *testing.T) {
 		if os.Geteuid() == 0 {

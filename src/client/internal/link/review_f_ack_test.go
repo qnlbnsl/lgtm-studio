@@ -96,7 +96,7 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 	acked := watchFixtureAcks(t)
 	log := new(reportLog)
 	opts := RunOptions{Server: server, Credential: credential, Folder: folder}
-	r := &clientRun{ctx: ctx, cancel: cancel, opts: opts, store: store, logger: log.logger()}
+	r := &clientRun{ctx: ctx, cancel: cancel, opts: opts, store: store, logger: log.logger(), announcement: newRunIdentity(store.Next())}
 	r.reports = newReporterWithContextAppend(opts.Settings, opts.Version, opts.ScanOptions, store.appendContext, r.logger, fixtureReportProbes())
 	r.commands = newCommandHandler(store, r.reports.scanHarnesses, r.queueResult, nil, r.logger)
 	done := make(chan error, 1)
@@ -132,13 +132,13 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 	case <-acked:
 		t.Fatal("the owner applied an acknowledgement that arrived before event two was handed off")
 	case <-time.After(time.Second):
-		t.Fatal("the queued acknowledgement did not stop the stream with impossible_ack")
+		t.Fatal("the queued acknowledgement did not stop the stream with a protocol error")
 	}
 	if live.replay.ceiling != 2 {
 		t.Fatal("the owner did not hand off event two before processing the acknowledgement")
 	}
-	if !errors.Is(r.fault, ErrAckAhead) {
-		t.Fatal("the queued acknowledgement did not stop the stream with impossible_ack")
+	if !errors.Is(err, errInvalidFrame) || r.fault != nil {
+		t.Fatal("the queued acknowledgement did not stop the stream with a protocol error")
 	}
 	var end streamEnd
 	if !errors.As(err, &end) || end.at.Before(arrived.before) || end.at.After(arrived.after) {
@@ -148,12 +148,11 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 	if readErr != nil || len(events) != 2 || events[0].Seq != 1 || events[1].Seq != 2 {
 		t.Fatal("the premature acknowledgement removed saved events")
 	}
-	_, _ = stopForStore(r.logger, r.fault)
 	f := runPeerFixture{peer: &wirePeer{keys: peer.keys}, log: log}
 	if records := f.diagnostics(t); !slices.ContainsFunc(records, func(record sessionDiagnostic) bool {
-		return record.Msg == "link_stopped" && record.Code == "impossible_ack"
+		return record.Msg == "link_disconnected" && record.Code == "invalid_frame"
 	}) {
-		t.Fatal("the store stop did not produce the impossible_ack diagnostic")
+		t.Fatal("the invalid acknowledgement did not produce a stream disconnect diagnostic")
 	}
 }
 

@@ -115,14 +115,11 @@ func TestReplayPreservesSequenceAndCaptureTime(t *testing.T) {
 	}
 }
 
-func TestReplayRejectsImpossibleMarks(t *testing.T) {
+func TestReplayRejectsUnhandedAcknowledgement(t *testing.T) {
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	for range 3 {
 		appendLinkFixture(t, store, storedReport(t, replayFacts(tNow)))
-	}
-	if _, err := newReplay(store, store.Next()); !errors.Is(err, ErrAckAhead) {
-		t.Errorf("impossible welcome: %v, want ErrAckAhead", err)
 	}
 	cursor := startReplay(t, store, 1)
 	nextReplay(t, cursor, 2)

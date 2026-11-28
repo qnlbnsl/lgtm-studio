@@ -186,3 +186,19 @@ func (s *Store) Bytes() int64 {
 
 // Changed signals appends without blocking and is closed by Close.
 func (s *Store) Changed() <-chan struct{} { return s.changed }
+
+// historyBounds is a stub of the test writer for the committed Hello snapshot.
+type historyBounds struct {
+	acknowledged uint64
+	last         uint64
+}
+
+// historyBounds is a stub of the test writer for item one.
+func (s *Store) historyBounds() historyBounds {
+	return historyBounds{}
+}
+
+// adoptWelcomeMark is a stub of the test writer for item two.
+func (s *Store) adoptWelcomeMark(ctx context.Context, mark uint64, filter *OutgoingFilter, inheritedThrough *uint64) (adopted bool, err error) {
+	return false, nil
+}

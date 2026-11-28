@@ -523,39 +523,6 @@ func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
 			},
 			finalCode: "sequence_exhausted",
 		},
-		{
-			name: "impossible welcome mark",
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				f.seed(t, fixtureFactsPayload(t, "saved"))
-			},
-			onStream: func(t *testing.T, f *runPeerFixture) {
-				f.welcome(t, f.next(t, 0), runWelcome(waitingApproval, 1, 2))
-			},
-			finalCode: "impossible_ack",
-			recovery:  true,
-		},
-		{
-			name: "impossible live mark for an event in the store",
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				payload := fixtureFactsPayload(t, "saved")
-				f.seed(t, payload, payload)
-				useSessionIO(t, func(ctx context.Context, _ *session, wire runSessionIO) runSessionIO {
-					// Park the sender so the second saved event stays above the handoff ceiling.
-					wire.send = func(*linkv1.OpenRequest) error {
-						<-ctx.Done()
-						return ctx.Err()
-					}
-					return wire
-				})
-			},
-			onStream: func(t *testing.T, f *runPeerFixture) {
-				leg := f.next(t, 0)
-				f.welcome(t, leg, runWelcome(waitingApproval, 1, 0))
-				leg.send(t, ackEvent(2))
-			},
-			finalCode: "impossible_ack",
-			recovery:  true,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

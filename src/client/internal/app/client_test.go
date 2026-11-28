@@ -52,6 +52,8 @@ type appPeer struct {
 	token  string
 	join   func(*appPeer, *linkv1.JoinRequest) (*linkv1.JoinResponse, error)
 	open   func(*appPeer, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error
+
+	observeHello func(*linkv1.Hello)
 }
 
 func newAppPeer(t *testing.T, join func(*appPeer, *linkv1.JoinRequest) (*linkv1.JoinResponse, error), open func(*appPeer, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error) *appPeer {
@@ -118,6 +120,9 @@ func (p *appPeer) challenge(stream *connect.BidiStream[linkv1.OpenRequest, linkv
 	first := hello.GetFirstEventNumber()
 	if !appRunIDPattern.MatchString(hello.GetRunId()) || first == 0 || first > 1<<63 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid run announcement"))
+	}
+	if p.observeHello != nil {
+		p.observeHello(hello)
 	}
 	nonce := randBytes()
 	message := append([]byte("lgtm-link-v1 server\x00"), byte(len(appMachineID)))
@@ -710,62 +715,38 @@ func TestAppRunStoreStatus(t *testing.T) {
 		}
 		closeAppFolder(t, appFolder(t, opts.StateDir))
 	})
-	for _, tc := range []struct {
-		name     string
-		code     string
-		mark     uint64
-		approved bool
-	}{
-		{"sequence exhaustion", "sequence_exhausted", math.MaxInt64, true},
-		{"impossible welcome mark", "impossible_ack", 1, false},
-		{"impossible live mark", "impossible_ack", 0, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			opts, log := appOptions(t)
-			p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
-				if err := p.welcome(stream, tc.mark, tc.approved); err != nil {
+	t.Run("sequence exhaustion", func(t *testing.T) {
+		opts, log := appOptions(t)
+		p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
+			if err := p.welcome(stream, math.MaxInt64, true); err != nil {
+				return err
+			}
+			for {
+				if _, err := stream.Receive(); err != nil {
 					return err
 				}
-				if tc.name == "impossible live mark" {
-					if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{
-						EventAck: &linkv1.EventAck{Through: 1},
-					}}); err != nil {
-						return err
-					}
-				}
-				for {
-					if _, err := stream.Receive(); err != nil {
-						return err
-					}
-				}
-			})
-			seedApp(t, opts, p, false)
-			paths := state.PathsIn(opts.StateDir)
-			if tc.approved {
-				seedExhaustedAppStore(t, paths.Store)
 			}
-			before := appFile(t, paths.Store)
-			ctx := appContext(t)
-			if got := Run(ctx, opts); got != 0 || ctx.Err() != nil {
-				t.Errorf("fatal store condition returned %d, want 0 before cancellation", got)
-			}
-			record := oneAppLog(t, appLogs(t, log), "link_stopped", tc.code)
-			if record.Level != "ERROR" {
-				t.Error("the fatal store condition did not log an error")
-			}
-			if tc.code == "sequence_exhausted" {
-				if record.Message != "An owner must decide how to recover this machine's saved events before restarting." {
-					t.Error("sequence exhaustion changed its diagnostic")
-				}
-			} else {
-				requireAppRecoveryInstruction(t, log)
-			}
-			if !bytes.Equal(before, appFile(t, paths.Store)) {
-				t.Error("fatal store condition changed client.db")
-			}
-			closeAppFolder(t, appFolder(t, opts.StateDir))
 		})
-	}
+		seedApp(t, opts, p, false)
+		paths := state.PathsIn(opts.StateDir)
+		seedExhaustedAppStore(t, paths.Store)
+		before := appFile(t, paths.Store)
+		ctx := appContext(t)
+		if got := Run(ctx, opts); got != 0 || ctx.Err() != nil {
+			t.Errorf("fatal store condition returned %d, want 0 before cancellation", got)
+		}
+		record := oneAppLog(t, appLogs(t, log), "link_stopped", "sequence_exhausted")
+		if record.Level != "ERROR" {
+			t.Error("the fatal store condition did not log an error")
+		}
+		if record.Message != "An owner must decide how to recover this machine's saved events before restarting." {
+			t.Error("sequence exhaustion changed its diagnostic")
+		}
+		if !bytes.Equal(before, appFile(t, paths.Store)) {
+			t.Error("fatal store condition changed client.db")
+		}
+		closeAppFolder(t, appFolder(t, opts.StateDir))
+	})
 }
 
 func seedExhaustedAppStore(t *testing.T, path string) {

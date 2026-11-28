@@ -30,17 +30,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 		prepare func(*testing.T, *runPeerFixture)
 		mark    uint64
 		welcome bool
-		missing bool
 	}{
-		{
-			name: "missing database", missing: true,
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				f.seed(t)
-				if os.Remove(f.file()) != nil {
-					t.Fatal("could not remove the fixture database")
-				}
-			},
-		},
 		{
 			name: "corrupt receipt",
 			prepare: func(t *testing.T, f *runPeerFixture) {
@@ -56,31 +46,6 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 				editStore(t, f.file(), func(tx *bolt.Tx) error {
 					return tx.Bucket(eventsBucket).Delete(be(2))
 				})
-			},
-		},
-		{
-			name: "empty suffix below floor", welcome: true, mark: 1,
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				f.seed(t)
-				setNext(t, f.file(), 3)
-			},
-		},
-		{
-			name: "welcome at next", welcome: true, mark: 2,
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				f.seed(t, fixtureFactsPayload(t, "saved"))
-			},
-		},
-		{
-			name: "welcome below retained floor", welcome: true, mark: 1,
-			prepare: func(t *testing.T, f *runPeerFixture) {
-				f.seed(t)
-				setNext(t, f.file(), 3)
-				store := mustOpen(t, f.opts.Folder, StoreOptions{})
-				appendLinkFixture(t, store, fixtureFactsPayload(t, "saved"))
-				if store.Close() != nil {
-					t.Fatal("could not close the fixture database")
-				}
 			},
 		},
 		{
@@ -139,10 +104,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 				dials := countRecoveryDials(t)
 				frames := observeRecoveryFrames(t)
 				tc.prepare(t, f)
-				var before []byte
-				if !tc.missing {
-					before = readBytes(t, f.file())
-				}
+				before := readBytes(t, f.file())
 
 				cancel, done := f.start(t)
 				defer cancel()
@@ -162,11 +124,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 					t.Error("history recovery handed off an event or result")
 				default:
 				}
-				if tc.missing {
-					if _, err := os.Lstat(f.file()); !errors.Is(err, os.ErrNotExist) {
-						t.Error("history recovery published a replacement database")
-					}
-				} else if !bytes.Equal(before, readBytes(t, f.file())) {
+				if !bytes.Equal(before, readBytes(t, f.file())) {
 					t.Error("history recovery changed the retained database bytes")
 				}
 			})
@@ -366,6 +324,23 @@ func testRecoveryWriteFence(t *testing.T) {
 			return nil
 		}
 
+		acked := watchFixtureAcks(t)
+		commitAck := commit
+		t.Cleanup(swapCommit(func(db *bolt.DB, write func(*bolt.Tx) error) error {
+			return commitAck(db, func(tx *bolt.Tx) error {
+				rows := tx.Bucket(eventsBucket)
+				key := numberKey(3)
+				missing := rows.Get(key[:]) == nil
+				if err := write(tx); err != nil {
+					return err
+				}
+				if missing && rows.Get(key[:]) != nil {
+					return rows.Put(key[:], []byte{1, 0xff})
+				}
+				return nil
+			})
+		}))
+
 		cancel, done := f.start(t)
 		defer cancel()
 		released := false
@@ -382,6 +357,11 @@ func testRecoveryWriteFence(t *testing.T) {
 			}
 			first.send(t, ackEvent(number))
 		}
+		for number := uint64(1); number <= 2; number++ {
+			if receiveNow(t, acked, "the good prefix was not acknowledged durably") != number {
+				t.Fatal("the wrong startup event was acknowledged")
+			}
+		}
 		scan := scanCommand(3, 1, time.Now().Add(time.Minute))
 		first.send(t, commandFrame(scan))
 		receiveNow(t, started, "the requested scan never reached its held probe")
@@ -393,8 +373,8 @@ func testRecoveryWriteFence(t *testing.T) {
 		hello := second.hello(t)
 		before := readBytes(t, f.file())
 		f.peer.prove(t, second, hello)
-		// The reconnect is authenticated but claims an impossible event mark.
-		second.send(t, welcomeFrame(runWelcome(waitingApproval, 2, math.MaxInt64)))
+		// The authenticated peer still requires the unreadable outage event.
+		second.send(t, welcomeFrame(runWelcome(waitingApproval, 2, 2)))
 		receiveNow(t, second.closed, "recovery did not close the invalid stream")
 		close(release)
 		released = true
