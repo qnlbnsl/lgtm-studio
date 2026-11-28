@@ -55,3 +55,32 @@ The Sprint 5 contract artifacts and other planning assignments use their own fil
 | 10 | Nine medium backend items use the passing scope. Dependencies and parallel work are named. The launch estimate records the one-vendor exception and the remaining allowance check at dispatch. |
 
 The canonical frontmatter and section order were checked. The intended Epic row is present. Its transition to linked and continued scope checks belong to the orchestrator. The structure probe passed for the canonical order, all 22 Sprint 5 checks, all 13 History checks, 19 decisions, nine scoped items and current source links. The original tracked-only privacy gate exited zero. Its same rules exited zero when applied directly to the three untracked plan files. The plan moved to `attack` after the planner probes. Runtime and review evidence remain downstream.
+
+## Round 1 fold on 2026-11-28
+
+The previous sections record the original planner’s evidence. The four [review reports](attack/) and the [findings register](attack/round-1-findings.md) record this fold. The fold uses the two later designs, the reviewed contract names, the 2026-11-28 fold rulings and the first results of all six other Sprint 5 plans. The Server Link and Server Projects results both publish the combined readiness read. Server Link publishes `CurrentRepositoryRoot`. Server Projects publishes `WithAgentLifecycle`, `ErrLeadChoiceUnavailable` and `SettleMakeRepository`. The register records the disposition of incoming requests.
+
+| Changed boundary | Source read during the fold |
+|---|---|
+| Release identity and run replay | [applyEvent](../../../src/server/internal/link/inbox.go#L35) verifies the current stream, applies one event and commits its mark with the handlers. [promoteRun](../../../src/server/internal/link/admission.go#L80) follows the replay boundary. `dispatchReport` in [parts.go](../../../src/server/internal/link/parts.go#L94) passes the authenticated machine to its callback. The release proof removes the proposed run lookup. |
+| Stop retry and timeout | [dispatchAdmission](../../../src/server/internal/link/presence.go#L116) runs before hub publication. [held presence](../../../src/server/internal/link/hub.go#L199) treats the admitting stream differently. [EnqueueCommand](../../../src/server/internal/link/outbox.go#L33) uses database time and records one wake. [RunCommandSweep](../../../src/server/internal/link/outbox_sweep.go#L162) is the worker pattern. New `stop_intents.go` uses the lead’s transaction, and `sweep.go` uses the existing database clock pattern. |
+| Deferred and ordinary fanout | [settleCoveredResults](../../../src/server/internal/link/inbox.go#L94) settles every covered command in one write. [Tx.Record and Tx.RecordOnce](../../../src/server/internal/store/feed.go#L73) impose the bound and deduplicate matching references. [ApplyFacts](../../../src/server/internal/machines/store.go#L245) is the stored capacity normalization point. New `history.go` follows [finishCommand](../../../src/server/internal/link/outbox_result.go#L93). |
+| Output identity and watches | [Store.Snapshot](../../../src/server/internal/store/read_feed.go#L45) couples item rows and feed head. [Source and readChange](../../../src/server/internal/watch/watch.go#L19) provide the scope and authorization boundaries. New `thread_watch.go` and `collection_watch.go` follow [WatchRepositories](../../../src/server/internal/projects/watch.go#L58). |
+| Decode, routing and startup | [redactMalformedJSON and isMalformedJSON](../../../src/server/internal/api/session_decode.go#L28) use a marker for JSON. [NewHandler and serveWeb](../../../src/server/internal/api/server.go#L126) install the protected routes. [startup.run](../../../src/server/internal/app/start.go#L156) wires migration and [startup.release](../../../src/server/internal/app/start.go#L370) joins workers. The item 9 test targets follow [BeforeEventCommit](../../../src/server/servertest/server.go#L50) and the [Projects removal fixture](../../../src/server/internal/app/projects_test.go#L854). The isolated create fixture reaches the [outbox insert](../../../src/server/internal/link/outbox.go#L67) after the proposed lead write. |
+
+## Fold self-check
+
+| Gate | Observation |
+|---|---|
+| 1 | Thirty dated decisions are closed or carry an explicit assumption. New decisions identify the earlier choice they refine. Dated design and assignment sources bound scope. |
+| 2 | Nine observations and risk mutations identify tests. The router, cutoff, inventory and composition tests have independent failing observations. |
+| 3 | The plan is server-only. The sprint website brief governs supplied data. |
+| 4 | The source universe and mapping cover A1–A22, H1–H13 and the inherited foundation and review sources. |
+| 5 | Three workstreams carry named risks, severities and mitigations. |
+| 6 | Each workstream has a gate and environment. There is one rollout order. All four PostgreSQL commands now have the required separator. The missing-separator negative command returned exit 2 with the usage line. `bash -n deploy/test/with-postgres.sh` passed. Runtime PostgreSQL, paired and browser evidence is assigned to the private host stack. |
+| 7 | All 33 numbered findings have one outcome. Four ungraded architect checks have host observations. The deduplicated total is 49, with no stuck statement. The plan stays in `attack` for orchestration. |
+| 8 | The fold spot-checked `EnqueueCommand`, `Registry.ApplyFacts`, `readChange`, `redactMalformedJSON` and `startup.run`. New files have named neighboring patterns. |
+| 9 | The plan names actual repository, design and build-loop guardrails. It assigns work to the allowed server paths. The repository privacy check also applies directly to the untracked deliverables. |
+| 10 | Nine medium backend items use the checked `server/backend` scope. The scope command returned `ok: server/backend`. The plan records the single-vendor exception and leaves live allowance and Epic linkage to the orchestrator. |
+
+The fold ran `go test ./src/server/... -run '^$' -count=1` against the baseline and it exited zero. The new runtime is a planned deliverable, so this command established baseline compilation. No worker ran an installed adapter or a provider. The Epic still lists the plan as planned, pending the orchestrator’s link and close step.
