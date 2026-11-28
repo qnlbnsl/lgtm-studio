@@ -111,3 +111,21 @@ The fold read the plan, original assignment and handoff, four review reports, th
 | 10. Sizing | Nine medium backend items have writers, scope, dependencies, test gates and reasons. A fresh scope check returned `ok: client/backend`. The orchestrator checks the single vendor's allowance at dispatch. |
 | Format and linkage | The plan retains tier M, status `attack`, the divider and all five folds. The epic row is still `planned`. Its linkage is an orchestrator edit outside the assigned paths. |
 | Privacy | The tracked private-text check exited zero. The new register and result require the same rules to be applied directly because they are untracked. |
+
+## Alignment evidence and tier M self-check
+
+The alignment on 2026-11-28 read the Sprint 5 seam report, the two orchestrator rulings and the previous fold. The source scan at `9a7dd329` showed revision 2 still active at `src/client/internal/link/conn.go:22`. The epic linked this plan in row 26. Confirmed source anchors include `clienttest.Options`, `clienttest.Join` and `clienttest.Run` in `src/client/clienttest/clienttest.go`, `openAnchoredDirectory` in `src/client/internal/folders/checkout.go`, `commandHandler.handle` in `src/client/internal/link/commands.go`, and `Store.appendAtNext` and `clientRun.attempt` in `src/client/internal/link/`. The fixture callbacks follow the existing `AfterHistoryAdoption` injection. The new lifecycle callbacks run around the proposed append and refusal boundaries. The existing `TestRevisionTwoTerminalHistory` at `src/client/internal/link/revision_two_recovery_test.go:27` owns the active late-scan case. (seam 4) (seam 11)
+
+| Gate | Alignment evidence |
+|---|---|
+| 1. Decisions | Verified append-only rows 30–33 and the explicit assumptions in each unanswered row. Rows 31 and 33 supersede the earlier open decisions on the initial goal and timer. (seam 6) (seam 12) |
+| 2. Acceptance | The nine criteria still name tests or a named operator step. The amended tests assert exact interrupted and done receipts, a durable latch, actual before and after numbers and ten seconds under saturation. Each ordering change retains a named red control. (seam 4) (seam 6) (seam 12) |
+| 3. Design artifacts | The design references stand. The alignment adds no screen changes. |
+| 4. Traceability | Verified A1–A22, H1–H13, decisions 1–33 and the link to the seam report. The paired and browser proof owners follow its matrix. (seam 11) |
+| 5. Risks | Each of the three workstreams still names a risk, severity and mitigation. The timing and release controls cover their changed failure paths. (seam 4) (seam 12) |
+| 6. Verification | The three Verify blocks and one rollout order retain the narrow, native, paired and deployed observations. The previous-peer freeze, joint cutover and final candidate have separate PostgreSQL gates. (seam 11) (seam 12) |
+| 7. Review | The existing round and 41 dispositions remain recorded. The plan links the formerly open initial-goal and timer findings to their closing decisions. This assignment ends after the self-check. (seam 6) (seam 12) |
+| 8. Anchors | The file and symbol probes above passed. The new fixture names have writers in items 2, 7, 8 and 9 and reuse the existing command, append and test configuration boundaries. (seam 4) |
+| 9. Guardrails | Checked the client-only scope, contract ownership, private-text rules, tests-first rule and host boundaries. Other plans own the scope, runtime changes and acceptance observations outside the client. (seam 11) |
+| 10. Sizing | The plan keeps nine medium backend items. The scope checker printed `ok: client/backend`. The 27 future build assignments and the dispatch-time allowance check remain recorded. (seam 11) |
+| Format and privacy | Checked the frontmatter, section order, divider and five folds. `git diff --check` and `node scripts/check-private.mjs` passed. Runtime tests, service preflight and PostgreSQL gates remain assigned build observations. |
