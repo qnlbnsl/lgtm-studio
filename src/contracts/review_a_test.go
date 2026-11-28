@@ -1,14 +1,8 @@
 package contracts_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
-
-	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestWelcomeHistoryReconciliationIsWritten(t *testing.T) {
@@ -65,58 +59,4 @@ func TestRemovalEndsReplayingStreamWithoutSendingACommand(t *testing.T) {
 		{"best-effort removal SetState goes only to a ready stream",
 			`the server may send a best-effort setstate with approval_removed only to a ready stream before it ends (that|the) stream\.`},
 	})
-}
-
-func TestClientRecoveryFlagKeepsItsWatchJSONName(t *testing.T) {
-	const jsonName = "eventHistoryNeedsRecovery"
-	client := &lgtmv1.Client{EventHistoryNeedsRecovery: true}
-	flag := messageField(t, client.ProtoReflect(), "event_history_needs_recovery")
-	if got := flag.JSONName(); got != jsonName {
-		t.Errorf("the recovery flag JSON name is %q, want %q", got, jsonName)
-	}
-
-	for _, tc := range []struct {
-		arm      string
-		watch    *lgtmv1.WatchClientsResponse
-		wantJSON string
-	}{
-		{
-			arm: "all",
-			watch: &lgtmv1.WatchClientsResponse{
-				Change: &lgtmv1.WatchClientsResponse_All{
-					All: &lgtmv1.ClientList{Clients: []*lgtmv1.Client{client}},
-				},
-			},
-			wantJSON: `{"all":{"clients":[{"eventHistoryNeedsRecovery":true}]}}`,
-		},
-		{
-			arm: "saved",
-			watch: &lgtmv1.WatchClientsResponse{
-				Change: &lgtmv1.WatchClientsResponse_Saved{Saved: client},
-			},
-			wantJSON: `{"saved":{"eventHistoryNeedsRecovery":true}}`,
-		},
-	} {
-		t.Run(tc.arm, func(t *testing.T) {
-			raw, err := protojson.Marshal(tc.watch)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, raw); err != nil {
-				t.Fatal(err)
-			}
-			if got := compact.String(); got != tc.wantJSON {
-				t.Errorf("the watch sends %s, want %s", got, tc.wantJSON)
-			}
-
-			var decoded lgtmv1.WatchClientsResponse
-			if err := protojson.Unmarshal(raw, &decoded); err != nil {
-				t.Fatal(err)
-			}
-			if !proto.Equal(tc.watch, &decoded) {
-				t.Errorf("the watch JSON round trip returned %v, want %v", &decoded, tc.watch)
-			}
-		})
-	}
 }

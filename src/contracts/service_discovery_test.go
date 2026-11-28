@@ -180,81 +180,6 @@ func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
 	})
 }
 
-func TestClientHistoryRecoveryIsAdditive(t *testing.T) {
-	client := newMessage(t, "lgtm.v1.Client")
-	requireWebsiteFields(t, client, []string{
-		"id string", "name string", "state lgtm.v1.ClientState", "hosts_server bool", "address string",
-		"workspace string", "os string", "version string", "agent_limit uint32", "cores uint32", "memory_gigabytes uint32",
-		"cpu_percent uint32 optional", "memory_percent uint32 optional", "last_seen google.protobuf.Timestamp",
-		"connected_at google.protobuf.Timestamp", "harnesses_scanned bool", "harnesses lgtm.v1.InstalledHarness repeated",
-		"token_id string", "event_history_needs_recovery bool", "failed_requests lgtm.v1.FailedClientRequest repeated",
-	})
-	flag := messageField(t, client, "event_history_needs_recovery")
-	if flag.Kind() != protoreflect.BoolKind || flag.IsList() {
-		t.Fatal("Client.event_history_needs_recovery must be a singular bool")
-	}
-	old := oldWebsiteMessage(t, client, 19)
-	const oldJSON = `{
-		"id":"0193a2b4-0000-7000-8000-000000000001","name":"machine",
-		"state":"CLIENT_STATE_WAITING_FOR_APPROVAL","hostsServer":true,"address":"127.0.0.1",
-		"workspace":"~/work","os":"Linux","version":"0.9.0","agentLimit":4,"cores":8,"memoryGigabytes":32,
-		"cpuPercent":0,"memoryPercent":87,"lastSeen":"2026-11-27T02:03:04Z","connectedAt":"2026-11-27T02:00:00Z",
-		"harnessesScanned":true,"harnesses":[{"harness":"codex","version":"1.0"}],
-		"tokenId":"0193a2b4-0000-7000-8000-000000000002"
-	}`
-	if err := protojson.Unmarshal([]byte(oldJSON), old.Interface()); err != nil {
-		t.Fatal(err)
-	}
-	decodeWebsiteBinary(t, client, encodeWebsiteBinary(t, old), false)
-	if client.Get(flag).Bool() || client.Has(flag) || len(client.GetUnknown()) != 0 {
-		t.Error("an old Client must decode with a false recovery flag")
-	}
-	client.Set(flag, protoreflect.ValueOfBool(true))
-
-	for _, arm := range []string{"all", "saved"} {
-		t.Run(arm, func(t *testing.T) {
-			watch := fixtureMessage(t, "lgtm.v1.WatchClientsResponse", "position: {value: 11}")
-			change := messageField(t, watch, arm)
-			if arm == "all" {
-				snapshot := watch.Mutable(change).Message()
-				snapshot.Mutable(messageField(t, snapshot, "clients")).List().Append(protoreflect.ValueOfMessage(client))
-			} else {
-				watch.Set(change, protoreflect.ValueOfMessage(client))
-			}
-			record := requiredMessage(t, wireRoundTrip(t, watch), arm)
-			if arm == "all" {
-				list := record.Get(messageField(t, record, "clients")).List()
-				if list.Len() != 1 {
-					t.Fatalf("the Machines snapshot has %d clients, want 1", list.Len())
-				}
-				record = list.Get(0).Message()
-			}
-			if !record.Get(flag).Bool() {
-				t.Error("the Machines watch lost the true recovery flag")
-			}
-			oldRecord := old.New()
-			decodeWebsiteBinary(t, oldRecord, encodeWebsiteBinary(t, record), true)
-			if !proto.Equal(old.Interface(), oldRecord.Interface()) {
-				t.Errorf("the revision 1 descriptor lost existing values from the %s watch record", arm)
-			}
-		})
-	}
-
-	raw, err := os.ReadFile("proto/lgtm/v1/clients.proto")
-	if err != nil {
-		t.Fatal(err)
-	}
-	comment := normalize(commentBefore(t, strings.Split(string(raw), "\n"), "bool event_history_needs_recovery"))
-	requireWrittenRules(t, "Client.event_history_needs_recovery", comment, [][2]string{
-		{"refusal behind the committed mark sets the flag",
-			`refus[^.]*admission[^.]*history[^.]*behind[^.]*committed mark|admission[^.]*refus[^.]*behind[^.]*committed mark`},
-		{"only a later successful ready admission or removal clears the flag",
-			`(clear|clears)[^.]*only[^.]*later successful[^.]*admission[^.]*ready[^.]*remov|only[^.]*later successful[^.]*admission[^.]*ready[^.]*remov[^.]*clear`},
-		{"traffic from a previously admitted stream never clears the flag",
-			`(previously admitted|incumbent|admitted before)[^.]*stream[^.]*(never|cannot|does not) clear|stream[^.]*(previously admitted|admitted before)[^.]*(never|cannot|does not) clear`},
-	})
-}
-
 func TestClientFailedRequestsAreAdditive(t *testing.T) {
 	client := newMessage(t, "lgtm.v1.Client")
 	requests := messageField(t, client, "failed_requests")
@@ -265,10 +190,9 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 	if got := client.Get(requests).List().Len(); got != 0 {
 		t.Errorf("a default Client has %d failed requests, want zero", got)
 	}
-	warning := messageField(t, client, "event_history_needs_recovery")
-	if warning.Number() != 19 || warning.Kind() != protoreflect.BoolKind || warning.IsList() || warning.HasPresence() {
-		t.Error("Client.event_history_needs_recovery must still be a singular bool at tag 19")
-	}
+	t.Run("reservation", func(t *testing.T) {
+		requireClientHistoryReservation(t, client.Descriptor())
+	})
 
 	entry := dynamicpb.NewMessage(requests.Message())
 	requireWebsiteFields(t, entry, []string{
