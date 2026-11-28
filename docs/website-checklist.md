@@ -6,7 +6,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 ## How this list is kept
 
-- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It has 247 lines.
+- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It has 248 lines.
 - "When" names the sprint that makes a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md).
 - A line with two sprints is ticked when its last part is real.
 - "After sprint 10" names a later design that the design for running an agent already lists.
@@ -19,7 +19,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 | State | Lines |
 |---|---:|
-| Real today | 14 |
+| Real today | 15 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
 | The sprint 4 part is real, the rest waits for a later sprint | 3 |
@@ -35,7 +35,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 | After sprint 10, in a later design that is already named | 81 |
 | Not assigned yet | 73 |
 | Old engine only | 8 |
-| Total | 247 |
+| Total | 248 |
 
 ## Signing in and connecting to the server
 
@@ -107,6 +107,8 @@ A line is ticked when the feature works against the Go server, or when it needs 
       Where: Settings → Machines → Scan harnesses again. When: real today.
 - [x] Request a reconnect for an offline machine and see any refusal.
       Where: Settings → Machines → Try to reconnect. When: real today.
+- [x] See a harness scan or a restart that did not finish because the machine's history was restored, and ask for it again.
+      Where: Open requests (the bell). When: real today, since 2026-11-28.
 - [x] Remove a worker machine after reviewing the affected projects, agents, and accounts.
       Where: Remove machine. When: real today.
 
