@@ -657,30 +657,69 @@ func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
 		peer := target.reset(t, f, wire, fixtureStreamID(t))
 		control.reset(t, f, wire, fixtureStreamID(t))
 		historyOnline(t, peer, 10)
-		expireHistoryNotices(t, f, scan.id)
-		expireHistoryNotices(t, f, controlRow.id)
+		watch := openHistoryWatch(t, route)
+		checkHistoryNotices(t, recoverySnapshot(t, watch, target.id), target.id, readHistoryNotice(t, f, scan.id, historyScanKind))
+		dueAt := folderDatabaseNow(t, f)
+		expireHistoryNoticesAt(t, f, dueAt.Add(-time.Second), scan.id)
+		expireHistoryNoticesAt(t, f, dueAt, controlRow.id)
 		entered, release := historyExpiryHold(t, &probe.lock, target.id)
 		defer release()
-		stop := startHistoryExpiryWorker(t, f)
-		storetest.Receive(t, "expiry selecting the due scan before its no-wait lock", entered)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// Disconnect cleanup takes the same no-wait lock. Start expiry on its own.
+		expiry := storetest.Start(t, func() struct{} {
+			f.state.runFailedRequestExpiry(ctx, func() { t.Error("The failed-request expiry pass failed.") })
+			return struct{}{}
+		})
+		storetest.ReceiveFrom(t, expiry, "expiry selecting the due scan before its no-wait lock", entered)
 		head := f.head(t)
 		if err := historyScanRequest(t, route, target.id, fixtureStreamID(t)); err != nil {
 			t.Fatalf("The signed retry did not win the race. Received code %s.", connect.CodeOf(err))
 		}
-		if !historyNoticesCleared(t, f, target.id) {
-			t.Error("The signed retry did not clear the selected scan deadline.")
-		}
-		departure := f.head(t)
-		if historyMachineRef(t, f, head, target.id, "saved") == 0 {
-			t.Error("The retry did not publish the selected deadline's departure.")
-		}
+		// The cleared scan, new retry and saved reference must share a write.
+		departure := storetest.Scalar[int64](t, f.obs, `SELECT COALESCE(min(f.position),0)
+			FROM link_commands failed JOIN link_commands retry
+				ON retry.machine_id=failed.machine_id AND retry.action=failed.action AND retry.seq>failed.seq AND retry.xmin=failed.xmin
+			JOIN feed f ON f.key=retry.machine_id AND f.xmin=retry.xmin
+			WHERE failed.id=$1 AND failed.failed_request_until IS NULL
+				AND f.topic='machines' AND f.scope='' AND f.change='saved' AND f.position>$2`, scan.id, head)
+		checkHistoryNotices(t, historyWatchFrame(t, watch, departure).GetSaved(), target.id)
 		release()
 		storetest.Poll(t, "the expiry worker moving past the retried row to the later control", func() bool {
 			return historyNoticesCleared(t, f, control.id)
 		})
-		stop()
+		cancel()
+		expiry.Wait(t)
 		if historyMachineRef(t, f, departure, target.id, "saved") != 0 {
 			t.Error("The expiry worker republished a departure after the retry had already cleared it.")
+		}
+	})
+
+	t.Run("one pass clears both request kinds", func(t *testing.T) {
+		f := newServerStreamFixture(t, handshakeFixtureOptions{})
+		wire := steadyWire(t, f, streamTestOptions{timeout: 30 * time.Second})
+		target := historyWatchMachine(t, f, wire, "two due requests")
+		scan := target.seed(t, f, scanAction())
+		restart := target.seed(t, f, restartAction())
+		target.reset(t, f, wire, fixtureStreamID(t))
+		dueAt := folderDatabaseNow(t, f)
+		ids := []string{scan.id, restart.id}
+		expireHistoryNoticesAt(t, f, dueAt, ids...)
+		if got := storetest.Scalar[int64](t, f.obs, `SELECT count(*) FROM link_commands
+			WHERE id=ANY($1) AND failed_request_until=$2`, ids, dueAt); got != 2 {
+			t.Fatalf("The fixture made %d requests due for the same machine. Want two.", got)
+		}
+		head := f.head(t)
+		if err := f.state.expireFailedRequests(t.Context()); err != nil {
+			t.Fatal("The single failed-request expiry pass failed.")
+		}
+		if got := storetest.Scalar[int64](t, f.obs, `SELECT count(*) FROM link_commands
+			WHERE id=ANY($1) AND failed_request_until IS NULL`, ids); got != 2 {
+			t.Error("One expiry pass left a due request on the machine.")
+		}
+		if got := storetest.Scalar[int64](t, f.obs, `SELECT count(*) FROM feed
+			WHERE topic='machines' AND scope='' AND key=$1 AND change='saved' AND position>$2`, target.id, head); got != 1 {
+			t.Errorf("One expiry pass published %d departures for the same machine. Want one.", got)
 		}
 	})
 }
