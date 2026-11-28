@@ -1,0 +1,175 @@
+rpc lgtm.v1.AgentService.WatchAgents lgtm.v1.WatchAgentsRequest stream lgtm.v1.WatchAgentsResponse
+rpc lgtm.v1.AgentService.WatchThread lgtm.v1.WatchThreadRequest stream lgtm.v1.WatchThreadResponse
+rpc lgtm.v1.AgentService.WatchHarnessChoices lgtm.v1.WatchHarnessChoicesRequest stream lgtm.v1.WatchHarnessChoicesResponse
+rpc lgtm.v1.AgentService.SendMessage lgtm.v1.SendMessageRequest lgtm.v1.SendMessageResponse
+rpc lgtm.v1.AgentService.CancelReply lgtm.v1.CancelReplyRequest lgtm.v1.CancelReplyResponse
+rpc lgtm.v1.AgentService.StopAgent lgtm.v1.StopAgentRequest lgtm.v1.StopAgentResponse
+message lgtm.v1.WatchAgentsRequest
+message lgtm.v1.WatchAgentsResponse
+  1 all lgtm.v1.AgentList oneof=change
+  2 saved lgtm.v1.Agent oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.AgentList
+  1 agents lgtm.v1.Agent repeated
+message lgtm.v1.Agent
+  1 id string
+  2 project_id string
+  3 client_id string
+  4 role lgtm.v1.AgentRole
+  5 name string
+  6 harness string
+  7 model_id string optional
+  8 effort_id string optional
+  9 permission_level lgtm.v1.PermissionLevel
+  10 state lgtm.v1.AgentState
+  11 active_turn uint64 optional
+  12 stopping bool
+  13 failure lgtm.v1.AgentFailure
+  14 thread_revision uint64
+  15 started_at google.protobuf.Timestamp
+  16 last_output_at google.protobuf.Timestamp
+  17 holds_folder bool
+enum lgtm.v1.AgentRole
+  0 AGENT_ROLE_UNSPECIFIED
+  1 AGENT_ROLE_PROJECT_LEAD
+enum lgtm.v1.AgentState
+  0 AGENT_STATE_UNSPECIFIED
+  1 AGENT_STATE_STARTING
+  2 AGENT_STATE_WORKING
+  3 AGENT_STATE_IDLE
+  4 AGENT_STATE_STOPPED
+  5 AGENT_STATE_FAILED
+message lgtm.v1.AgentFailure
+  1 reason lgtm.v1.AgentFailureReason
+  2 before_start bool
+enum lgtm.v1.AgentFailureReason
+  0 AGENT_FAILURE_REASON_UNSPECIFIED
+  1 AGENT_FAILURE_REASON_ADAPTER_MISSING
+  2 AGENT_FAILURE_REASON_SIGNED_OUT
+  3 AGENT_FAILURE_REASON_CHOICE_REFUSED
+  4 AGENT_FAILURE_REASON_START_TIMED_OUT
+  5 AGENT_FAILURE_REASON_START_NOT_DELIVERED
+  6 AGENT_FAILURE_REASON_START_INTERRUPTED
+  7 AGENT_FAILURE_REASON_FOLDER_MISSING
+  8 AGENT_FAILURE_REASON_FOLDER_CHANGED
+  9 AGENT_FAILURE_REASON_PROCESS_ENDED
+  10 AGENT_FAILURE_REASON_CANCEL_IGNORED
+  11 AGENT_FAILURE_REASON_CLIENT_RESTARTED
+  12 AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER
+  13 AGENT_FAILURE_REASON_MACHINE_REMOVED
+  14 AGENT_FAILURE_REASON_OTHER
+  15 AGENT_FAILURE_REASON_HISTORY_RESTORED
+  16 AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED
+message lgtm.v1.WatchThreadRequest
+  1 agent_id string
+message lgtm.v1.WatchThreadResponse
+  1 all lgtm.v1.ThreadItemList oneof=change
+  2 saved lgtm.v1.ThreadItem oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.ThreadItemList
+  1 items lgtm.v1.ThreadItem repeated
+  2 thread_revision uint64
+  3 has_older_items bool
+message lgtm.v1.ThreadItem
+  1 number uint64
+  2 turn uint64
+  3 began_at google.protobuf.Timestamp
+  4 kind lgtm.v1.ThreadItemKind
+  5 thread_revision uint64
+  6 text string oneof=content
+  7 tool lgtm.v1.ThreadTool oneof=content
+  8 note lgtm.v1.ThreadNote oneof=content
+message lgtm.v1.ThreadTool
+  1 title string
+  2 status lgtm.v1.ToolStatus
+message lgtm.v1.ThreadNote
+  1 kind lgtm.v1.ThreadNoteKind
+  2 subject string optional
+enum lgtm.v1.ThreadItemKind
+  0 THREAD_ITEM_KIND_UNSPECIFIED
+  1 THREAD_ITEM_KIND_USER
+  2 THREAD_ITEM_KIND_AGENT
+  3 THREAD_ITEM_KIND_TOOLS
+  4 THREAD_ITEM_KIND_NOTE
+enum lgtm.v1.ThreadNoteKind
+  0 THREAD_NOTE_KIND_UNSPECIFIED
+  1 THREAD_NOTE_KIND_CANCELLED
+  2 THREAD_NOTE_KIND_REFUSED
+  3 THREAD_NOTE_KIND_NO_USAGE_LEFT
+  4 THREAD_NOTE_KIND_SIGNED_OUT
+  5 THREAD_NOTE_KIND_TURN_FAILED
+  6 THREAD_NOTE_KIND_PERMISSION_REFUSED
+  7 THREAD_NOTE_KIND_AGENT_STOPPED
+  8 THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
+  9 THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED
+  10 THREAD_NOTE_KIND_OUTPUT_MISSING
+  11 THREAD_NOTE_KIND_CLIENT_RESTARTED
+  12 THREAD_NOTE_KIND_HISTORY_RESTORED
+  13 THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED
+  14 THREAD_NOTE_KIND_AGENT_FAILED
+message lgtm.v1.WatchHarnessChoicesRequest
+message lgtm.v1.WatchHarnessChoicesResponse
+  1 all lgtm.v1.HarnessChoiceList oneof=change
+  2 saved lgtm.v1.HarnessChoice oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.HarnessChoiceList
+  1 choices lgtm.v1.HarnessChoice repeated
+message lgtm.v1.HarnessChoice
+  1 id string
+  2 client_id string
+  3 harness string
+  4 description lgtm.v1.HarnessDescription oneof=result
+  5 failure lgtm.v1.HarnessDescriptionFailure oneof=result
+message lgtm.v1.HarnessDescription
+  1 adapter_version string
+  2 signed_in bool
+  3 modes lgtm.v1.HarnessOption repeated
+  4 default_model_efforts lgtm.v1.HarnessOption repeated
+  5 models lgtm.v1.HarnessModel repeated
+  6 cut bool
+message lgtm.v1.HarnessOption
+  1 id string
+  2 label string
+message lgtm.v1.HarnessModel
+  1 id string
+  2 label string
+  3 efforts lgtm.v1.HarnessOption repeated
+enum lgtm.v1.HarnessDescriptionFailure
+  0 HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
+  1 HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
+  2 HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
+  3 HARNESS_DESCRIPTION_FAILURE_OTHER
+message lgtm.v1.SendMessageRequest
+  1 agent_id string
+  2 text string
+message lgtm.v1.SendMessageResponse
+  1 turn uint64
+message lgtm.v1.CancelReplyRequest
+  1 agent_id string
+  2 turn uint64
+message lgtm.v1.CancelReplyResponse
+message lgtm.v1.StopAgentRequest
+  1 agent_id string
+message lgtm.v1.StopAgentResponse
+enum lgtm.v1.PermissionLevel
+  0 PERMISSION_LEVEL_UNSPECIFIED
+  1 PERMISSION_LEVEL_READ_ONLY
+  2 PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+  3 PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+  4 PERMISSION_LEVEL_AUTOMATIC_REVIEW
+  5 PERMISSION_LEVEL_FULL_ACCESS
+enum lgtm.v1.ToolStatus
+  0 TOOL_STATUS_UNSPECIFIED
+  1 TOOL_STATUS_PENDING
+  2 TOOL_STATUS_IN_PROGRESS
+  3 TOOL_STATUS_COMPLETED
+  4 TOOL_STATUS_FAILED
+connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
+connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
+connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
+connect AgentServiceSendMessageProcedure /lgtm.v1.AgentService/SendMessage
+connect AgentServiceCancelReplyProcedure /lgtm.v1.AgentService/CancelReply
+connect AgentServiceStopAgentProcedure /lgtm.v1.AgentService/StopAgent

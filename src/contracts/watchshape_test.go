@@ -93,9 +93,12 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 		}
 		all, saved := reply.Fields().ByName("all"), reply.Fields().ByName("saved")
 		if all != nil && saved != nil && all.Message() != nil && saved.Message() != nil {
-			if all.Message().Fields().Len() != 1 {
+			list := all.Message()
+			if name == "lgtm.v1.AgentService.WatchThread" {
+				checkThreadSnapshotShape(t, list)
+			} else if list.FullName() == "lgtm.v1.ThreadItemList" || list.Fields().Len() != 1 {
 				t.Errorf("%s: the type of all must have exactly one field", name)
-			} else if l := all.Message().Fields().Get(0); !l.IsList() || l.Message() == nil || l.Message().FullName() != saved.Message().FullName() {
+			} else if l := list.Fields().Get(0); !l.IsList() || l.Message() == nil || l.Message().FullName() != saved.Message().FullName() {
 				t.Errorf("%s: the one field of all must be a list of %s", name, saved.Message().FullName())
 			}
 		}
@@ -105,6 +108,12 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 	}
 	if !checked["lgtm.v1.ProjectService.WatchRepositories"] {
 		t.Errorf("lgtm.v1.ProjectService.WatchRepositories was not among the methods checked: %v", checked)
+	}
+	for _, name := range []string{"WatchAgents", "WatchThread", "WatchHarnessChoices"} {
+		fullName := "lgtm.v1.AgentService." + name
+		if !checked[fullName] {
+			t.Errorf("%s was not among the methods checked", fullName)
+		}
 	}
 }
 
