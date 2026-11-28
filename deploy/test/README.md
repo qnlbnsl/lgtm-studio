@@ -111,6 +111,10 @@ one website build in the in-page sample, the mock server, and the real
 candidate contexts. The [joint release plan](../../.plans/plans/go-s4-stack-checks/plan.md#rollout-order)
 lists the remaining release gates.
 
+The rule that the server is the authority on a machine's history is proven
+outside this stack. The paired Go tests H1 to H8 and H13 run both programs
+against real PostgreSQL. The browser tests H11 and H12 cover the website.
+
 ## Run the deployed Sprint 4 repository check
 
 The owner runs R14 on the candidate's deployed `web` image. That image

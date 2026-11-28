@@ -14,6 +14,7 @@ project_service=lgtm.v1.ProjectService
 
 # R3, R5 through R10, and the receipt and buffer part of R11 belong to the in-process Go tests.
 # R14 is the owner's check on the deployed stack.
+# History authority after a restore (H1 to H8 and H13) belongs to the in-process Go tests.
 
 fail() {
     printf '%s\n' "$1"
@@ -374,6 +375,7 @@ check_r4() {
     printf '%s\n' 'The second machine attached its differently named checkout and was refused for the different origin.'
 }
 
+# R11 is the revision 1 protocol refusal. A revision 2 client with older saved history is admitted and recovers.
 check_r11() {
     local commit deadline
     [[ -n ${LGTM_REV1_COMMIT:-} ]] || fail 'LGTM_REV1_COMMIT is unset or empty.'

@@ -34,8 +34,11 @@ keep other repository writes off the disposable stack during the run. The
 repository snapshots come through the same application programming interface
 (API) as the website.
 
-R11 extracts the selected commit with `git archive` and builds the old client
-in scratch storage. R12 opens the deployed website before removal and reads
+R11 is the revision 1 protocol refusal. It extracts the selected commit with
+`git archive` and builds the old client in scratch storage. The server refuses
+that archived client with `link_revision_mismatch`. A revision 2 client with
+older saved history is admitted and recovers, which the paired Go tests H1 to
+H8 and H13 prove. R12 opens the deployed website before removal and reads
 its repository store on the same page afterwards. A conflicting request with
 the original operation's request key proves the original call reached the
 server and is still waiting before removal. R13 serves the same unpinned
