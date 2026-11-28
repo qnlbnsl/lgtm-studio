@@ -68,12 +68,15 @@ Use the [Sprint 4 runner prerequisites](README-s4.md#run-the-automated-checks).
 Run these commands from the repository root. Use the reviewed revision 2
 contract commit as the history base and the integrated release commit as the
 candidate.
+Revision 2 was amended on 2026-11-28 for the rule that the server is the
+authority on a machine's history. The history base is the commit of that
+amendment.
 
 ```bash
 (
     set -e
     set +x
-    export S4_CONTRACT_COMMIT=699ce488
+    export S4_CONTRACT_COMMIT=fd44b066
     export S4_CANDIDATE_COMMIT="$(git rev-parse HEAD)"
     export LGTM_REV1_COMMIT=f6cbea30
     git merge-base --is-ancestor "$S4_CONTRACT_COMMIT" "$S4_CANDIDATE_COMMIT"
