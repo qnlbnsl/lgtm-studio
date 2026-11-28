@@ -81,3 +81,16 @@ The fold checked the four review reports against the frozen plan, the two govern
 | Format and linkage. | The frontmatter, divider and folds retain the template order. A and H rows total 35. The epic is active and row 24 is still planned. The task reserves the linkage edit for the orchestrator. |
 
 The private-data check and diff whitespace check apply to this documentation fold. The shell syntax check covers the two named gate scripts. The Go tests remain build acceptance work.
+
+## Cross-plan alignment on 2026-11-28
+
+| Source | Evidence |
+|---|---|
+| [Seam report](../../epics/go-rewrite/sprint-5-seams.md), disagreements 1, 7 and 11 and the shared build order. | The plan keeps the existing constructor and adds one lifecycle setter. Both Projects watches replace their snapshots on bounded publication. The normal startup proofs travel with the joint cutover. |
+| `src/server/internal/projects/service.go`, `CommandLink` and `NewService`, and `src/server/internal/app/projects_hooks.go`, `link.CommandLookAtFolder`. | The command dependency already exists. The Look registration currently adapts the Link settlement to `SettleCommand`. The combined planned handler keeps that dispatch in Projects. |
+| `src/server/internal/projects/reports.go`, `attachRepository`, and `src/server/internal/store/feed.go`, `Tx.RecordOnce`. | Attachment records the ordinary repository save here. Store already deduplicates identical feed references within a write. The planned Link context read selects the shared marker without changing the attachment. |
+| `src/server/internal/watch/watch.go`, `Source` and `readChange`, and [Link item 7](../go-s5-server-link/plan.md). | The shared reader supplies the existing lag path. The planned `watch.Source.RefreshKey` uses it for both Projects topics. `TestServerLinkRevisionThreeFeedBudget` in the planned `src/server/servertest/link_v3_test.go` supplies the assembled threshold. |
+| `src/server/internal/app/projects_test.go`, `TestProjectStartupAndFixedRefusals` and `(*projectApp).requireMigration`, and `src/server/internal/store/storetest/observe.go`, `WaitOnRow`. | The startup assertions and lock witness are available for the existing plan gates. Composition owns the application changes. |
+| [Epic](../../epics/go-rewrite/epic.md), Plans row 24, and [Stack scope](../../scopes/stack/infra/scope.json). | Confirmed live in this checkout, the plan row is linked and the Stack launch scope already includes `src/linktest/**`. Both scope checks pass. |
+
+The tier M self-check covers the 27 decisions, eight medium items, three workstreams and 35 design checks. The earlier review dispositions remain in the findings register. The private-data check, diff whitespace check and syntax checks of the two existing gate scripts pass. The planned `checks-s5.sh` and the PostgreSQL, scripted and owner observations belong to the build.

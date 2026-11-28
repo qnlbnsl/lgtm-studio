@@ -1,6 +1,6 @@
 ---
 topic: go-s5-server-projects
-status: attack
+status: done
 tier: M
 created: 2026-11-28
 updated: 2026-11-28
@@ -15,7 +15,7 @@ Sprint 5 lets the owner make a repository by name and start a lead in a saved ch
 
 Projects reserves the checkout while a lead might still run. Machine removal frees the checkout and keeps the project, repository and conversation history.
 
-A later report can settle an uncertain creation. After a restore, uncertainty appears in the repository dialog. Adding it to the bell awaits the owner’s decision.
+A later report can settle an uncertain creation. After a restore, uncertainty appears in the repository dialog. The bell keeps scan and restart. (seam 11)
 
 ## Key decisions
 
@@ -43,9 +43,11 @@ Publish saved projects and their reported branches. Removal preserves project hi
 
 ## Rollout order
 
-1. Build against the reviewed revision 3 contract and settle the local Go interfaces with Link and Agents. Install the Projects tables through the normal server startup on a clean database.
-2. Exercise project creation, cleanup and repository operations against PostgreSQL. Prove the writes and their rollback before exposing the new routes.
-3. Integrate the protected routes, hooks and watches with the other server parts. Exercise the lost-reply, reconnect and removal cases through the assembled server.
+Land the Contract declarations separately with the previous live peers. Hold all active revision changes for one joint candidate including Stack 1 and 2, Runner 9, Link 1–9 and the required Projects and Agents composition. Only that candidate can pass and publish the revision 3 gate. Before Stack dispatch, add `src/linktest/**` to its launch scope. Website item 1 edits `src/frontend/` only and observes the existing standalone sample; if it needs a producer change, assign a separate explicit scope first. (seam 11)
+
+1. Build from the separately landed declarations. Install the Projects tables through the normal server startup on a clean database. Freeze the app migration assertions with item 1. (seam 11)
+2. Exercise items 2–4 and the initial item 8 watch against PostgreSQL. Finish the hook publication in items 3 and 5 once Link 4 stages `UseFeedRefresh`. Build item 6 on Link’s defer field, then item 7 and item 8’s removal assertion. Prove the writes and their rollback before exposing the routes. (seam 7) (seam 11)
+3. Integrate the protected routes, hooks and watches through Agents 9 in the joint candidate. Exercise lost reply, reconnect, removal and Link 7’s assembled feed proof. Run `deploy/test/with-postgres.sh -- bash scripts/check-go.sh` with the landed history base and `deploy/test/checks-s5.sh --cutover <candidate-commit>` on the same candidate before publication. (seam 7) (seam 11)
 4. Run the paired checks with the scripted agent and the browser checks on the private integrated stack. The owner runs the deployed A22 journey. Client Runner specifies the separate adapter preflight.
 
 ---
@@ -90,6 +92,8 @@ Write `TestSprintFiveProjectSchema` first. Apply the manifest twice to an empty 
 
 Create `src/server/internal/projects/create_project.go` and `create_project_test.go`. In `service.go`, add the Agents dependency, set once by composition before serving. Keep the existing `CommandLink` and `NewService` signatures. The two create methods require their respective Link read on the supplied command dependency and fail closed if it is missing.
 
+Construct Projects with Link as its command dependency. Construct Agents with Projects as its `agents.ProjectLifecycle`. Call `projectsService.SetAgentLifecycle(agentsService)` once before publishing either service. Projects reads readiness through its command dependency's `AllowAgentStart(ctx context.Context, tx *store.Tx, machineID string) (bool, error)`. The same dependency supplies `CurrentRepositoryRoot(ctx context.Context, tx *store.Tx, machineID string) (string, error)`. (seam 1)
+
 ```go
 type AgentLifecycle interface {
     CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error)
@@ -132,7 +136,7 @@ Write these tests first against real PostgreSQL using a signed scripted peer or 
 | Test | Initial red assertion and required observation |
 |---|---|
 | `TestCreateProjectAtomicReplay` | A fresh call must return two nonempty identifiers. Lose the success after commit and reopen the store, then retry after the connection and choices change. Compare both identifiers, goal bytes, lead, first item, hold, one five-minute command and its bound identifier, and one keyed receipt. Include a six-word and multibyte name case and explicit choices with exact command values and presence. Replay a request with omitted permission using the same key and identical inputs except for explicitly supplied `PERMISSION_LEVEL_AUTOMATIC_REVIEW`. Require `already_exists` with That request key was already used for a different request. Require no second command. A different procedure or goal under that key also conflicts. (critic-r1 5) |
-| `TestCreateProjectRollbackAfterLead` | Run a failure after lead and goal insertion and after enqueue, using a failing `BindLeadStart` fixture and an independent database observer. Verify the fixture reached the injected fault. Compare the project, lead, item, hold, outbox, receipt and feed against their pre-call values. A clean retry with the same key commits one of each. |
+| `TestCreateProjectRollbackAfterLead` | Run the isolated post-lead outbox-insert fault after lead and goal insertion. A disposable `BEFORE INSERT` trigger on `link_commands` rejects the `start_agent` action. Observe the specific injected fault and use an independent database observer to compare the project, lead, item, hold, outbox, receipt and feed against their pre-call values. Remove the trigger and retry with the same key to commit one of each. Composition separately faults the post-enqueue bind. (seam 1) |
 | `TestCreateProjectPreconditions` | Put two folders on the same machine for one repository. Insert them opposite identifier order. Verify the start uses the lower identifier's path and saved commit. Seed the first as held or unusable and leave the second usable. Require the exact refusal without falling through. Include a control on another machine, malformed and missing references, offline, stale or missing inventory, unknown-start cleanup pending, at-limit, a final lead with a hold, a final lead after release, and rejected harness choices. Combine adjacent refusal conditions to pin precedence. Return `link.ErrAgentStartsNotReady` from enqueue alone and require the preflight sentence and rollback of all writes. (logic-r1 06) |
 | `TestCreateProjectMachineLock` | Pause the first create inside its write and run a differently keyed competing create. Use `storetest.WaitOnRow` with the known waiting and blocking backend process identifiers. Require one start for the same folder. Repeat with different keys and different repository rows on one machine with one slot left. Observe the second blocked on the machine row and then refused for capacity. (architect-r1 06) |
 | `TestCreateProjectCheckoutEvidence` | Attach folders with the same origin and distinct first commits, and a third with an absent observation. Select each checkout on its own machine. Require its exact saved path and corresponding optional first commit in the command. (architect-r1 01, critic-r1 1, logic-r1 01) |
@@ -140,7 +144,7 @@ Write these tests first against real PostgreSQL using a signed scripted peer or 
 
 This item is risky because concurrent leads could write the same files. Remove the machine lock, fall through to the second folder, bypass the receipt or write the goal outside the transaction. Each must fail its frozen assertion.
 
-**Item 3. Branch and release callbacks.** Medium backend, scope `server/backend`. Two callbacks reuse the report, lock and feed patterns. Needs item 1 and can build beside items 2 and 4. Covers foundation R3, R4, R7 and A5, A6, A9, A11, A12 and A19.
+**Item 3. Branch and release callbacks.** Medium backend, scope `server/backend`. Two callbacks reuse the report, lock and feed patterns. Needs item 1 and can start beside items 2 and 4. Finish refresh publication after the staged Link 4 declaration. Covers foundation R3, R4, R7 and A5, A6, A9, A11, A12 and A19. (seam 7)
 
 Create `src/server/internal/projects/lead_lifecycle.go` and `src/server/internal/projects/lead_lifecycle_test.go`. Agents defines the following consumer interface. Projects provides it through the matching `*Service` methods.
 
@@ -157,11 +161,15 @@ After correlating the authenticated machine, lead, exact start and producer or a
 
 On verified release from an initially unborn checkout, validate the optional commit as nonempty UTF-8 without zero bytes and at most 128 bytes. If absent or in conflict with the saved folder commit, keep existing evidence and release the hold. Otherwise fill absent `repository_folders.first_commit` and `repositories.first_commit` together. Preserve a conflicting existing repository value. Publish a repository save only if its projected value changes. The next lead reads the folder value. (architect-r1 01, critic-r1 1, logic-r1 01)
 
+For a Link hook with `link.UseFeedRefresh(ctx)`, pass that context through every nested lifecycle call. Persist all changes and thread revisions, and record once per affected topic with `Tx.RecordOnce`. Agents uses the global saved key `!refresh` for `agents`, `agent_thread` and `harness_choices`. Projects uses the global saved key `refresh` for `projects` and `repositories`. Each owning watch sets `watch.Source.RefreshKey` to its key. A refresh terminates the watch with the existing aborted response, so a replacement reads the committed snapshot. Keep the separate five-reference removal bound. A deferred creation outcome by itself records no feed reference. Keep ordinary per-record saves when Link does not select refresh. Share the Projects owner rule with items 5–8. (seam 7)
+
 | Test written first | Initial red assertion and required observation |
 |---|---|
 | `TestProjectLeadBranch` | A stored project must pick up the optional branch within the report write. Inspect the row and one saved reference, repeat the value and check for no duplicate, then verify a separate detached checkout keeps an absent branch. Agents' assembled test proves finality and stale-start fencing. |
 | `TestReleaseLeadFolderFirstCommit` | A matching cleanup clears the hold and fills absent commits on both rows in one write. Require one save when the projected commit changes. Include absent, equal and conflicting evidence, and a repository with a distinct existing commit and an unborn-at-start folder. Require the folder’s newly saved commit for the paired successor test. Inject a failure on the repository update, assert that both evidence and hold remain as before, and retry. |
 | `TestReleaseLeadFolderFence` | A matching report releases the first lead. Assign a new lead to the same row, then apply duplicate cleanup and evidence for the old lead, and send cleanup for an unknown lead. The successor hold and saved commit stay intact. Check two different machines with the same resolved path. |
+
+Link item 7’s `TestServerLinkRevisionThreeFeedBudget` in `src/server/servertest/link_v3_test.go` witnesses at least 257 potential references. Require all effects and revisions, one mark and readiness commit, at most seven feed references and affected owner watches reopening on the committed snapshots. Require the global saved `refresh` for each affected Projects topic and no per-record reference for that topic in the same write. Link’s itemized-publication mutation must fail the commit assertion. (seam 7)
 
 This item is risky because stale cleanup can free a live checkout. Remove the matching-holder condition, write the commit before checking the holder or record the default branch. Each mutation must fail.
 
@@ -218,9 +226,11 @@ Wait outside the write for at most 25 seconds or the caller deadline. Timeout wh
 
 This item is risky because replay could repeat a disk change. Move connectivity or root checks before receipt replay, omit the captured root or queue on replay. Each mutation must fail.
 
-**Item 5. Creation evidence and ordinary settlement.** Medium backend, scope `server/backend`. It reuses the attachment and operation write. Needs items 1 and 4 and Link callback types. Build beside items 2 and 3. Covers foundation R3, R4, R6–R10 and A17. (architect-r1 05, critic-r1 4, threat-r1 2)
+**Item 5. Creation evidence and ordinary settlement.** Medium backend, scope `server/backend`. It reuses the attachment and operation write. Needs items 1 and 4, Link callback types and the staged Link 4 refresh declaration. Build beside items 2 and 3. Covers foundation R3, R4, R6–R10 and A17. (architect-r1 05, critic-r1 4, threat-r1 2) (seam 7)
 
-Create `src/server/internal/projects/repository_reports.go`, `repository_settlement.go` and `repository_reports_test.go`. Update `src/server/internal/projects/reports.go`. Projects implements these callbacks. Composition registers them for `link.ReportRepositoryMade` and `link.CommandMakeRepository`. Link calls them with the authenticated machine and its write transaction.
+Create `src/server/internal/projects/repository_reports.go`, `repository_settlement.go` and `repository_reports_test.go`. Update `src/server/internal/projects/reports.go`. Link calls the callbacks with the authenticated machine and its write transaction.
+
+Register the existing Look action and `link.CommandMakeRepository` with `(*projects.Service).SettleRepositoryCommand(ctx context.Context, tx *store.Tx, settlement link.Settlement) error`. Keep the Look report handler and route `link.ReportRepositoryMade` to `(*projects.Service).ApplyRepositoryMade`. Projects dispatches `link.CommandLookAtFolder` through the existing `SettleCommand` with the same context and original outcome. (seam 2)
 
 ```go
 func (s *Service) ApplyRepositoryMade(ctx context.Context, tx *store.Tx, machineID string, made *linkv1.RepositoryMade) error
@@ -238,11 +248,13 @@ func (s *Service) SettleRepositoryCommand(ctx context.Context, tx *store.Tx, set
 
 Both report paths use `attachRepository`. A new folder saves its own optional first commit and publishes one repository save. Path reuse keeps saved identifiers, current facts and hold. The report, reply, membership, feed and Link mark commit together. (architect-r1 01, critic-r1 1, logic-r1 01)
 
+For a Link hook with `link.UseFeedRefresh(ctx)`, pass that context through every nested lifecycle call. In both report paths pass it through `attachRepository` and replace per-repository references with one global saved `repositories` reference at `refresh` via `Tx.RecordOnce`. The attachment and receipt still commit and replay as before. (seam 7)
+
 Lock the matched operation row before checking eligibility. An open row is eligible. An unknown row is eligible only when `clock_timestamp()`, sampled after acquiring the row lock and before changing repository records, is strictly before its first terminal timestamp plus 24 hours. Stamp retention at the first terminal creation write with the database clock. Preserve it on a late resolution. Resolved, removed and retired operations cannot be reopened. Keep the Link ledger outcome and the request-key association. (logic-r1 05, threat-r1 2)
 
 | Test written first | Initial red assertion and required observation |
 |---|---|
-| `TestRepositoryMadeEvidence` | Cover valid success against captured rather than current root, contradictory facts, each fixed refusal, each ordinary outcome and each correlation mismatch. Apply both numbered `FolderSeen` arms through `State.ApplyEvent` on a seeded current stream. The mark advances and the correct creation report can still succeed. Use the reverse report case and both wrong-kind settlements. Seed a removed row and prove it stays closed. Force a write failure and require mark, reply, folder and feed rollback. (logic-r1 04, threat-r1 6) |
+| `TestRepositoryMadeEvidence` | Cover valid success against captured rather than current root, contradictory facts, each fixed refusal, each ordinary outcome and each correlation mismatch. Apply both numbered `FolderSeen` arms through `State.ApplyEvent` on a seeded current stream. The mark advances and the correct creation report can still succeed. Test both real action kinds through `SettleRepositoryCommand`, including the fixed Look reply and both wrong-kind settlements. Use the reverse report case. Seed a removed row and prove it stays closed. Force a write failure and require mark, reply, folder and feed rollback. (logic-r1 04, threat-r1 6) (seam 2) |
 | `TestRepositoryMadeSharesAttachment` | Run manual attachment and delayed creation report in both orders with no target supplied to `AddRepository`. Require the same identities, one membership save and preserved later facts and hold. In the creation-first order, supply an explicit different existing repository as a control. Require `already_exists` with The folder is already saved for another repository. Verify the saved identities and hold. (critic-r1 6) |
 
 This item is risky because an unrelated or expired report could claim a folder. Independently remove a correlation predicate, replace the captured root with current Facts, or replace already saved evidence on reuse. Freeze the red assertion for each. The expiry-clock mutation runs with item 6.
@@ -255,7 +267,9 @@ Create `src/server/internal/projects/repository_history.go` and `repository_hist
 func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineID string, starts *linkv1.AgentStarts) error
 ```
 
-Link writes the actual ledger outcome and the defer flag. Projects stores the outcome in `folder_operations.deferred_outcome` as a marker only for a still-open creation. An applied report clears it and wins. Composition registers the Projects callback with `link.PartHooks.AgentStartsApplied` after Agents. Link invokes it in the fresh inventory write after retained replay, run promotion and Agents reconciliation, before committing readiness. Projects uses the authenticated machine identifier and ignores the inventory payload. Marked open creations without a report become unknown, clear the marker and get their first terminal timestamp. This includes a deferred known expired or unsupported outcome. The cutoff publishes no feed reference per operation. Link and Stack Checks prove ledger preservation and that a lost Welcome or obsolete inventory cannot dispatch the cutoff. The Projects fixture proves the effect of dispatch. (critic-r1 4)
+Link writes the actual ledger outcome and the defer flag. Projects stores the outcome in `folder_operations.deferred_outcome` as a marker only for a still-open creation. An applied report clears it and wins. Composition registers the Projects callback with `link.PartHooks.AgentStartsApplied` after Agents. Link invokes it in the fresh inventory write after retained replay, run promotion and Agents reconciliation, before settling newly covered normal results and committing readiness. Projects uses the authenticated machine identifier and ignores the inventory payload. Marked open creations without a report become unknown, clear the marker and get their first terminal timestamp. This includes a deferred known expired or unsupported outcome. Link and Stack Checks prove ledger preservation and that a lost Welcome or obsolete inventory cannot dispatch the cutoff. The Projects fixture proves the effect of dispatch. (critic-r1 4) (seam 7)
+
+For a Link hook with `link.UseFeedRefresh(ctx)`, pass that context through every nested lifecycle call. A deferred creation outcome by itself records no feed reference. Assert that neither saving the marker nor applying the unknown cutoff emits a feed reference. (seam 7)
 
 | Test written first | Initial red assertion and required observation |
 |---|---|
@@ -300,7 +314,7 @@ One refresh keeps removal bounded and tells the repository watch to replace its 
 
 Change `src/server/internal/projects/removal.go` and `removal_test.go`. Create `sprint_five_removal_test.go`. Keep `func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error` in the Machines removal write. Close this machine’s open or unknown creations as `machine_removed`, including deferred rows and settled commands. Preserve resolved replies and first terminal times, and stamp an absent time on a closed creation.
 
-Lock affected repositories in ascending order. Delete the machine’s folders and holds. Keep repositories with a surviving folder or project, and retain project records and identifiers. Replace the per-repository feed loop and orphan-identifier collection with one global `repositories` save at `refresh` when membership changes. Machines contributes one reference and Agents up to three. The entire write uses at most five and rolls back together.
+Lock affected repositories in ascending order. Delete the machine’s folders and holds. Keep repositories with a surviving folder or project, and retain project records and identifiers. Replace the per-repository feed loop and orphan-identifier collection with one global `repositories` save at `refresh` via `Tx.RecordOnce` when membership changes. For a Link hook with `link.UseFeedRefresh(ctx)`, pass that context through every nested lifecycle call. Keep the separate five-reference removal bound. Machines contributes one reference and Agents up to three. The entire write rolls back together. (seam 7)
 
 Write `TestSprintFiveProjectRemoval` first. Cover a held project folder, a true orphan, a repository with a surviving folder and open, unknown, deferred and resolved operations. Require one refresh for one folder and at least 254 memberships. Race removal and the report on a settled unknown creation. Removal first returns machine removed on the original key. Report first preserves the resolved reply. Preserve an earlier refusal and each existing terminal timestamp. Roll back the removal on a fault. (architect-r1 05) Update only the three superseded removal deltas. Land both assembled removal-test changes with this producer. (architect-r1 03)
 
@@ -308,7 +322,7 @@ This item is risky because an orphan check can remove a live project's repositor
 
 **Item 8. Project watch and repository refresh consumer.** Medium backend, scope `server/backend`. It reuses shared Watch. Needs item 1 and `watch.Source.RefreshKey`. Build beside items 2–6 with seeded rows. The removal assertion follows item 7. Covers foundation R2, R4, R5, R8 and A1, A21, A22. (architect-r1 04, critic-r1 2, logic-r1 03, threat-r1 3)
 
-Create `src/server/internal/projects/project_watch.go` and `project_watch_test.go`. Update `src/server/internal/projects/watch.go`, `repositories.go` and `watch_changes_test.go`. Projects sets `watch.Source.RefreshKey` to `refresh` for repositories. Shared Watch reads it after authorization and before loading a record. Remove the old special case in `loadRepository` in the same candidate. Keep ordinary repository record loading and fixed lag and session-ended error mapping. (architect-r1 08, critic-r1 3, logic-r1 02, threat-r1 5)
+Create `src/server/internal/projects/project_watch.go` and `project_watch_test.go`. Update `src/server/internal/projects/watch.go`, `repositories.go` and `watch_changes_test.go`. Each owning watch sets `watch.Source.RefreshKey` to its key. Projects sets it to `refresh` for both `projects` and `repositories`. Shared Watch reads it after authorization and before loading a record. A refresh terminates the watch with the existing aborted response, so a replacement reads the committed snapshot. Remove the old special case in `loadRepository` in the same candidate. Keep ordinary repository record loading and fixed lag and session-ended error mapping. (architect-r1 08, critic-r1 3, logic-r1 02, threat-r1 5) (seam 7)
 
 ```go
 func (s *Service) WatchProjects(ctx context.Context, req *connect.Request[webv1.WatchProjectsRequest], stream *connect.ServerStream[webv1.WatchProjectsResponse]) error
@@ -318,13 +332,15 @@ Serve global topic `projects` through `watch.Serve`. Read the snapshot ordered b
 
 | Test written first | Initial red assertion and required observation |
 |---|---|
-| `TestWatchProjectsSnapshotAndChanges` | Require an empty snapshot and its position, then a seeded snapshot in order. On the open watch commit a create and a branch report. Require increasing positions and whole projects with the four historical join identifiers and exact goal. |
+| `TestWatchProjectsSnapshotAndChanges` | Require an empty snapshot and its position, then a seeded snapshot in order. On the open watch commit a create and a branch report. Require increasing positions and whole projects with the four historical join identifiers and exact goal. Save a project change and a global `projects` refresh in one write. Require the fixed `aborted` response on the current stream and the committed change in the replacement snapshot. (seam 7) |
 | `TestWatchProjectsSession` | Reject an unauthenticated watch. End a session after its snapshot and commit a change. Require the fixed ended-session response and no further project data. Exceed the shared lag bound using bounded transactions and require the fixed `aborted` response. |
 | `TestRepositoryWatchRemovalRefresh` | Open both watches before removing the machine. In the single-folder and large cases the existing repository stream must end with `aborted` and The watch fell behind and must be reopened. It sends no row for the refresh key. Open a replacement only after that result. Require the retained project repository without the departing membership. On the same open project stream observe a subsequent project save with the original join identifiers. Keep the seeded refresh and ordinary repository assertions in `watch_changes_test.go`. (architect-r1 08, critic-r1 3, logic-r1 02, threat-r1 5) |
 
-This item is risky because a watch can leak history or leave a stale membership visible. Remove session reauthorization or clear only the new repository refresh configuration. Each mutation must fail its corresponding test.
+This item is risky because a watch can leak history or leave a stale record visible. Remove session reauthorization or clear either owner watch’s refresh configuration independently. Each mutation must fail its corresponding test. (seam 7)
 
 **Composition gate for rollout step 3.** Agents and composition own the tests in `src/server/internal/app/projects_test.go`. Use the normal `app.Start` path through the existing signed-peer fixture, real sessions and PostgreSQL. Install the three protected Projects procedures and the malformed-body wrapper for `WatchProjects` after authentication. Advertise `lgtm.v1.ProjectService` and `lgtm.v1.AgentService` only when registered. Set the decoded body cap for `CreateProject` to 262,144 bytes and preserve the existing folder caps. The folded valid binary maximum is 33,146 bytes. The escaped one-byte-over semantic case fits within 198,670 bytes. (architect-r1 04, critic-r1 2, logic-r1 03, threat-r1 3, threat-r1 4)
+
+Composition calls `RegisterPart(hooks link.PartHooks) error` in Agents-then-Projects order, then `SealSprintFiveParts() error` before serving. The joint candidate carries the app migration and removal assertions with Projects items 1 and 7 respectively. (seam 11)
 
 | Composition test | Required observation |
 |---|---|
@@ -334,7 +350,7 @@ This item is risky because a watch can leak history or leave a stale membership 
 | `TestCreateRepositoryIntegratedReport` | Submit the protected call with a real session and a fresh root from a signed scripted machine. Observe `MakeRepository`. Through the signed peer, send both wrong-kind `FolderSeen` arms and check the advancing mark without closure. Apply matching `RepositoryMade` through Link and verify the returned identities, repository watch and same-key replay. Disable the route and the callback separately when testing the rejection of missing registration. Link’s startup failure for the missing callback is an acceptable earlier observation. |
 | `testProjectAppAttachmentAndRemoval` and `testProjectAppQueuedSave` | Land these updates with item 7. Keep the queued save at its original feed position. Both cases must then observe the already open repository stream return the fixed `aborted` response before opening a replacement snapshot. Verify the remaining repository collection there. (architect-r1 03) |
 
-Freeze the composition tests before installing the routes and hooks. Mutate away the protected registration, restore the lower route cap, or omit the bind error return independently. The matching observation must fail. The Projects item 2 fixture still owns the isolated rollback and row-lock race.
+Freeze the composition tests before installing the routes and hooks. Mutate away the protected registration, restore the lower route cap, or omit the bind error return independently. The matching observation must fail. Keep the Projects 2 outbox-insert fault as the isolated proof. In `TestCreateProjectIntegratedAtomicity` use the disposable post-enqueue bind fault, verify no rows or feed commit, then retry with the same key. (seam 1)
 
 **Design artifact.** The Sprint 5 website section governs project joins. Website owns presentation.
 
@@ -369,7 +385,7 @@ On the host run `deploy/test/with-postgres.sh -- go test -race -count=1 ./src/se
 
 <details><summary><b>Traceability (gate 4)</b></summary>
 
-**Source universe.** The [running-agent design](../../../docs/specs/2026-11-27-running-an-agent-design.md) supplies its six shared rules sections and Sprint 5. The [history design](../../../docs/specs/2026-11-28-server-authority-on-history-design.md) supplies admission, settlement and H1–H13. The [foundation design](../../../docs/specs/2026-11-25-go-rewrite-foundation-design.md) supplies R1–R11. The [folded contract](../../../.foundry/go-rewrite/results/fold-go-s5-contract-r1.md) supplies the exact names and Projects requests. The [bounded assignment](../../../.foundry/go-rewrite/tasks/plan-go-s5-server-projects.md) supplies the package boundary and acceptance. The [phase 4 build design](../../../docs/specs/2026-11-05-build-loop-design.md#4-build) supplies the frozen test sequence. The [logic review closing list](../../designs/running-an-agent/round-3-logic.md#for-the-plans) and [fit review closing list](../../designs/running-an-agent/round-3-fit.md#for-the-plans) pass verification requirements to the build. The [review-fold task](../../../.foundry/go-rewrite/tasks/fold-go-s5-server-projects-r1.md) supplies the 2026-11-28 orchestrator rulings. The [decision log](decisions.md) records implementation choices. (critic-r1 8)
+**Source universe.** The [running-agent design](../../../docs/specs/2026-11-27-running-an-agent-design.md) supplies its six shared rules sections and Sprint 5. The [history design](../../../docs/specs/2026-11-28-server-authority-on-history-design.md) supplies admission, settlement and H1–H13. The [foundation design](../../../docs/specs/2026-11-25-go-rewrite-foundation-design.md) supplies R1–R11. The [folded contract](../../../.foundry/go-rewrite/results/fold-go-s5-contract-r1.md) supplies the exact names and Projects requests. The [bounded assignment](../../../.foundry/go-rewrite/tasks/plan-go-s5-server-projects.md) supplies the package boundary and acceptance. The [phase 4 build design](../../../docs/specs/2026-11-05-build-loop-design.md#4-build) supplies the frozen test sequence. The [logic review closing list](../../designs/running-an-agent/round-3-logic.md#for-the-plans) and [fit review closing list](../../designs/running-an-agent/round-3-fit.md#for-the-plans) pass verification requirements to the build. The [review-fold task](../../../.foundry/go-rewrite/tasks/fold-go-s5-server-projects-r1.md) supplies the 2026-11-28 orchestrator rulings. The [cross-plan review](../../epics/go-rewrite/sprint-5-seams.md) supplies the shared build requirements. The [decision log](decisions.md) records implementation choices. (critic-r1 8) (seam 1) (seam 7) (seam 11)
 
 The table abbreviates workstream as WS.
 
@@ -385,7 +401,8 @@ The table abbreviates workstream as WS.
 | Foundation R9–R11. | WS-1, WS-2 and WS-3 | Keep fixed diagnostics, real PostgreSQL gates and source ownership. Stack Checks owns paired proof. The work uses the repository's own patterns. |
 | Both running-agent round-three closing lists. | WS-1, WS-2 and WS-3 | Projects covers atomicity, byte limits and refresh. Paired and browser proofs stay with their owning plans. |
 | Bounded assignment, fold rulings and phase 4. | WS-1, WS-2 and WS-3 | Eight sized units with named files, frozen red tests, mutations and separate worker and host gates. Composition owns the registered proof and the orchestrator owns the private-stack cutover. |
-| Decision log rows 1–24. | WS-1, WS-2 and WS-3 | Scope, implementation choices and explicit deferrals are used below. |
+| [Cross-plan review](../../epics/go-rewrite/sprint-5-seams.md), assigned disagreements 1, 7 and 11. | WS-1, WS-2 and WS-3 | The setter and command dependency, bounded writes and watch replacement, and the joint candidate have named owners and proofs. (seam 1) (seam 7) (seam 11) |
+| Decision log rows 1–27. | WS-1, WS-2 and WS-3 | Scope, implementation choices and explicit deferrals are used below. (seam 1) (seam 7) (seam 11) |
 
 Stack Checks owns the full proofs below. The Projects tests cover the named server subcases.
 
@@ -430,7 +447,7 @@ Stack Checks owns the full proofs below. The Projects tests cover the named serv
 | H12 | WS-2. Creation failure stays in the keyed operation reply. | Rerun bell count, retry and expiry, with no new bell kind. |
 | H13 | WS-2. A known outcome remains recorded while its creation effect waits. | Exercise both higher thresholds with a real reset and the fresh cutoff. |
 
-**Open questions.** The running-agent design leaves adapter preflight to Client Runner, steering to Sprint 6 and tool sandboxing to the tool-secrets design. The history design settles waiting results. Build the dialog placement now. Additional bell placement and proposed fixed copy await the owner. Explicit checkout reverification after a first commit outside confirmed release and identical same-path replacement stay with the orchestrator. (threat-r1 1)
+**Open questions.** The running-agent design leaves adapter preflight to Client Runner, steering to Sprint 6 and tool sandboxing to the tool-secrets design. The history design settles waiting results. Build the dialog placement and keep the two existing bell kinds. The owner may review the proposed fixed copy. Explicit checkout reverification after a first commit outside confirmed release and identical same-path replacement stay with the orchestrator. (threat-r1 1) (seam 11)
 
 </details>
 
@@ -454,14 +471,14 @@ Stack Checks owns the full proofs below. The Projects tests cover the named serv
 |---|---|---|---|---|---|---|
 | 1 | backend | `server/backend` | medium | It extends the schema and existing folder insert to carry checkout evidence. | Yes | None. Land with the composition version assertions. |
 | 2 | backend | `server/backend` | medium | It uses the keyed write and machine lock for a single transaction with defined calls. | Yes | 1 and generated contract. Build beside 3 and 4 with fixtures. |
-| 3 | backend | `server/backend` | medium | Two callbacks use existing report, repository lock and feed patterns. | Yes | 1. Build beside 2 and 4. |
+| 3 | backend | `server/backend` | medium | Two callbacks use existing report, repository lock and feed patterns. | Yes | 1. Start beside 2 and 4. Finish the refresh branch after Link 4 stages the context read. (seam 7) |
 | 4 | backend | `server/backend` | medium | One new operation reuses the existing write and wait pattern. | Yes | 1 and generated contract. Build beside 2 and 3. |
-| 5 | backend | `server/backend` | medium | Correlated creation evidence and ordinary settlement reuse the existing operation write. | Yes | 1, 4 and Link callback types. Build beside 2 and 3. |
+| 5 | backend | `server/backend` | medium | Correlated creation evidence and ordinary settlement reuse the existing operation write. | Yes | 1, 4, the Link callback types and the staged Link refresh declaration. Build beside 2 and 3. (seam 7) |
 | 6 | backend | `server/backend` | medium | One repair cutoff extends settlement and uses the existing paired retirement. | Yes | 5. Build beside 2, 3 and 8’s watch work. |
 | 7 | backend | `server/backend` | medium | Existing machine and repository cleanup gets one orphan guard and bounded publication. | Yes | 5 and 6. Land with composition’s removal assertions. |
-| 8 | backend | `server/backend` | medium | One typed watch and one refresh consumer reuse shared Watch. | Yes | 1 and shared Watch. Start alongside items 2–6. Prove the real removal after 7. |
+| 8 | backend | `server/backend` | medium | One typed watch and two source settings reuse the same shared Watch refresh consumer. | Yes | 1 and shared Watch. Start alongside items 2–6. Prove the real removal after 7. (seam 7) |
 
-**Load.** One vendor supplies two planning launches, four plan reviews, eight test writers, eight builders and one post-build reviewer. The 2026-11-26 staffing decision leaves the cross-vendor rule unmet. The orchestrator checks the seventeen remaining launches against the available allowance at dispatch. The assignment supplies no current allowance.
+**Load.** One vendor supplies three planning launches, four plan reviews, eight test writers, eight builders and one post-build reviewer. The 2026-11-26 staffing decision leaves the cross-vendor rule unmet. The orchestrator checks the seventeen remaining launches against the available allowance at dispatch. The assignment supplies no current allowance. (seam 11)
 
 </details>
 
@@ -469,6 +486,7 @@ Stack Checks owns the full proofs below. The Projects tests cover the named serv
 
 | Round | New findings | Outcome |
 |---|---|---|
-| 1 | 28 findings before grouping. | The [findings register](attack/round-1-findings.md) records every outcome and reviewer verdict. The plan remains in attack for the orchestrator’s cross-plan review. |
+| 1 | 28 findings before grouping. | The [findings register](attack/round-1-findings.md) records every outcome and reviewer verdict. |
+| Cross-plan | Three assigned disagreements. | The [seam report](../../epics/go-rewrite/sprint-5-seams.md) supplies the settlements. Decisions 25–27 record the Projects changes. (seam 1) (seam 7) (seam 11) |
 
 </details>
