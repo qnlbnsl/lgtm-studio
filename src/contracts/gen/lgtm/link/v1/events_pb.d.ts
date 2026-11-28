@@ -1,17 +1,24 @@
 // Events and heartbeats from a machine to the server.
 //
-// An event is a report that the server processes in order and at most once. The machine numbers
-// its events and keeps them on disk until the server acknowledges them. A heartbeat only says
-// that the machine is there, so it is never numbered or kept.
+// An event is a report that the server applies in order and at most once. The machine numbers
+// ordinary appends consecutively. It retains events on disk until they are acknowledged or
+// covered by a reconciled Welcome. A heartbeat only says that the machine is there, so it is
+// never numbered or kept.
 //
 // The order of events. The server alone decides what was applied.
-// - A machine numbers its events from 1, with no gaps, and never reuses or changes a number.
-// - The server keeps the last committed event number for each machine. It writes that number in
-//   the same transaction as any event effect and result settlement.
-// - Welcome.last_event_number is the durable replay mark. The client checks the Welcome mark
-//   against its saved event history before it forgets any event or advances its saved
-//   acknowledgement. Only after that check passes does the client forget events at or below
-//   the mark and send the rest in order from the next number.
+// - In replay the server writes the machine's mark in the same transaction as event effects and
+//   result settlements. Admission can also advance the mark under the rules in link.proto.
+// - Welcome.last_event_number is the durable replay mark. The client checks the mark's range
+//   before adding one or changing history. The client compares the Welcome mark with the
+//   counters it sent in Hello for that attempt and coordinates the write with any local appends.
+//   - From the acknowledged number through the last number, inclusive, the client validates
+//     needed retained rows, forgets the covered prefix and replays the suffix in order.
+//   - The client validates retained rows as a replay would before deleting them. If a retained
+//     row fails, the client stops and leaves the file unchanged. With a mark above the last
+//     number, the client deletes the retained events and sets next to the mark plus one in one
+//     write. The client keeps its receipts and credentials.
+//   - With a mark below the acknowledged number, the client ends the stream and dials again
+//     without applying the mark.
 // - The machine may hand over up to 32 events ahead of Welcome or the latest acknowledgement.
 // - Only the current stream's events count. The server ignores an event of another stream.
 // - The server decides each event of the current stream by this table, which comes before the
@@ -19,29 +26,25 @@
 //   `invalid_argument`. For a decoded event, the server reads only the number, until the last
 //   step:
 //   - A number of 0, or above 2^63 - 1, ends the stream with `invalid_argument`, before any
-//     comparison or arithmetic. At the last applied number 2^63 - 1, every valid number is a
+//     comparison or arithmetic. At the maximum durable mark 2^63 - 1, every valid number is a
 //     repeat.
 //   - A number at or below the mark is a repeat and receives one cumulative EventAck through
 //     that mark, whatever the report holds. Nothing is applied again.
 //   - A number above the next one is a gap and receives no acknowledgement. The server ends
-//     this stream with
-//     `failed_precondition` and the reason event_gap, whatever the report holds. A later stream
-//     that sends the missing number goes on.
+//     this stream with `failed_precondition` and the reason event_gap, whatever the report holds.
+//     After redial the client replays the retained suffix above the mark of a Welcome it can apply.
 //   - At the next number, and only there, the server checks the report's value rules and applies
 //     a valid, eligible report. It consumes an absent, unknown, invalid or approval-blocked report
 //     without applying it. This covers a zero byte in a string, a value above its limit and an
 //     oversized event received within the outer message limit. Every eligible next event receives
 //     one cumulative EventAck after the commit that advances its mark.
 // - Bad numbers, undecodable frames, failed writes and obsolete streams receive no acknowledgement.
-// - One machine id has one outbox. A Welcome mark at or above local next or below the retained
-//   floor minus one is incompatible. The floor is the first retained number, or local next for
-//   an empty queue. An incompatible Welcome mark leaves all state on disk unchanged, including
-//   the retained event bytes and saved acknowledgement. Missing or corrupt required history
-//   stops replay without a fabricated advance. Restore the real prefix or remove the machine
-//   and enroll again. A server database rollback or indistinguishable client history is outside
-//   wave 1.
-// - When it becomes approved on a stream, by a Welcome or by a SetState, the machine sends its
-//   current Facts and HarnessesFound as new events.
+// - There is one outbox per machine identifier. The retained floor is the first retained number,
+//   or next when the queue is empty. A missing history file starts empty when the key and identity
+//   are intact. Unreadable or damaged history still stops the client. The existing log line and
+//   exit status for each case still apply.
+// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts and
+//   HarnessesFound as new events when numbers are available.
 //
 // The complete encoded Command or Event is limited to 49,152 bytes. The server budgets a
 // command before storing it, using the widest attempt it can send. The machine budgets an
@@ -69,8 +72,9 @@ export declare const file_lgtm_link_v1_events: GenFile;
  */
 export declare type Event = Message<"lgtm.link.v1.Event"> & {
   /**
-   * 1 for the machine's first event, and one more for each event after it. An event number above
-   * 2^63 - 1 is refused with `invalid_argument`, and a client never sends one.
+   * Event numbers range from 1 through 2^63 - 1. Each ordinary append uses the next number,
+   * and reconciliation can advance the next number. A client never sends a number outside
+   * that range, and the server refuses it with `invalid_argument`.
    *
    * @generated from field: uint64 number = 1;
    */
@@ -132,7 +136,7 @@ export declare const EventSchema: GenMessage<Event>;
  */
 export declare type EventAck = Message<"lgtm.link.v1.EventAck"> & {
   /**
-   * The last durable event number, including when the acknowledgement answers a repeat.
+   * The acknowledgement is cumulative through the durable replay mark, even for a repeat.
    *
    * @generated from field: uint64 through = 1;
    */

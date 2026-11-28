@@ -15,10 +15,13 @@
 //   a SHA-256 exactly 32 bytes. certificate_key_sha256 may also be empty.
 // - Command.attempt, Event.number and MachineState.revision are at least 1. Event.number is at
 //   most 2^63 - 1, which is 9223372036854775807.
-// - Hello.first_event_number is in [1, 2^63], and CommandResult.last_event_number is in
-//   [0, 2^63 - 1].
-// - The 65,536-byte limit covers the complete Protocol Buffers message wrapper after
-//   decompression and excludes transport framing.
+// - Hello.first_event_number is in [1, 2^63]. For Hello, both acknowledged_event_number and
+//   last_event_number are in [0, 2^63 - 1]. The acknowledged_event_number is at most
+//   last_event_number. The first_event_number minus one is at most last_event_number.
+//   CommandResult.last_event_number is in [0, 2^63 - 1].
+// - The complete Protocol Buffers message, including the outer wrapper, is limited to
+//   65,536 bytes on the wire and to 65,536 bytes after decompression.
+//   Transport framing is outside both measurements.
 // - Facts.cores is at least 1. HarnessesFound holds at most 16 harnesses. Heartbeat.cpu_percent
 //   and Heartbeat.memory_percent, when present, are 0 to 100.
 // - Command.expires_at, Welcome.state and Welcome.server_time are present.
@@ -39,7 +42,7 @@ import { file_lgtm_link_v1_events } from "./events_pb.js";
  * Describes the file lgtm/link/v1/link.proto.
  */
 export const file_lgtm_link_v1_link = /*@__PURE__*/
-  fileDesc("ChdsZ3RtL2xpbmsvdjEvbGluay5wcm90bxIMbGd0bS5saW5rLnYxInkKCUpvaW5Ub2tlbhIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAwSDwoHYWRkcmVzcxgDIAEoCRIZChFzZXJ2ZXJfa2V5X3NoYTI1NhgEIAEoDBIeChZjZXJ0aWZpY2F0ZV9rZXlfc2hhMjU2GAUgASgMImQKC0pvaW5SZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJEhQKDHRva2VuX3NlY3JldBgCIAEoDBIaChJtYWNoaW5lX3B1YmxpY19rZXkYAyABKAwSEQoJaG9zdF9uYW1lGAQgASgJIj0KDEpvaW5SZXNwb25zZRISCgptYWNoaW5lX2lkGAEgASgJEhkKEXNlcnZlcl9wdWJsaWNfa2V5GAIgASgMIuwBCgtPcGVuUmVxdWVzdBIkCgVoZWxsbxgBIAEoCzITLmxndG0ubGluay52MS5IZWxsb0gAEiQKBXByb29mGAIgASgLMhMubGd0bS5saW5rLnYxLlByb29mSAASLAoJaGVhcnRiZWF0GAMgASgLMhcubGd0bS5saW5rLnYxLkhlYXJ0YmVhdEgAEiQKBWV2ZW50GAQgASgLMhMubGd0bS5saW5rLnYxLkV2ZW50SAASNQoOY29tbWFuZF9yZXN1bHQYBSABKAsyGy5sZ3RtLmxpbmsudjEuQ29tbWFuZFJlc3VsdEgAQgYKBGtpbmQi+gEKDE9wZW5SZXNwb25zZRIsCgljaGFsbGVuZ2UYASABKAsyFy5sZ3RtLmxpbmsudjEuQ2hhbGxlbmdlSAASKAoHd2VsY29tZRgCIAEoCzIVLmxndG0ubGluay52MS5XZWxjb21lSAASMwoNaGVhcnRiZWF0X2FjaxgDIAEoCzIaLmxndG0ubGluay52MS5IZWFydGJlYXRBY2tIABIrCglldmVudF9hY2sYBCABKAsyFi5sZ3RtLmxpbmsudjEuRXZlbnRBY2tIABIoCgdjb21tYW5kGAUgASgLMhUubGd0bS5saW5rLnYxLkNvbW1hbmRIAEIGCgRraW5kInUKBUhlbGxvEhIKCm1hY2hpbmVfaWQYASABKAkSFQoNbWFjaGluZV9ub25jZRgCIAEoDBIVCg1saW5rX3JldmlzaW9uGAMgASgNEg4KBnJ1bl9pZBgEIAEoCRIaChJmaXJzdF9ldmVudF9udW1iZXIYBSABKAQiOwoJQ2hhbGxlbmdlEhQKDHNlcnZlcl9ub25jZRgBIAEoDBIYChBzZXJ2ZXJfc2lnbmF0dXJlGAIgASgMIiIKBVByb29mEhkKEW1hY2hpbmVfc2lnbmF0dXJlGAEgASgMIrEBCgdXZWxjb21lEhgKEGNvbm5lY3Rpb25fdG9rZW4YASABKAkSKQoFc3RhdGUYAiABKAsyGi5sZ3RtLmxpbmsudjEuTWFjaGluZVN0YXRlEhkKEWxhc3RfZXZlbnRfbnVtYmVyGAMgASgEEi8KC3NlcnZlcl90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1saW5rX3JldmlzaW9uGAUgASgNMo8BCgtMaW5rU2VydmljZRI9CgRKb2luEhkubGd0bS5saW5rLnYxLkpvaW5SZXF1ZXN0GhoubGd0bS5saW5rLnYxLkpvaW5SZXNwb25zZRJBCgRPcGVuEhkubGd0bS5saW5rLnYxLk9wZW5SZXF1ZXN0GhoubGd0bS5saW5rLnYxLk9wZW5SZXNwb25zZSgBMAFCSVpHZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vbGluay92MTtsaW5rdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_link_v1_commands, file_lgtm_link_v1_events]);
+  fileDesc("ChdsZ3RtL2xpbmsvdjEvbGluay5wcm90bxIMbGd0bS5saW5rLnYxInkKCUpvaW5Ub2tlbhIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAwSDwoHYWRkcmVzcxgDIAEoCRIZChFzZXJ2ZXJfa2V5X3NoYTI1NhgEIAEoDBIeChZjZXJ0aWZpY2F0ZV9rZXlfc2hhMjU2GAUgASgMImQKC0pvaW5SZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJEhQKDHRva2VuX3NlY3JldBgCIAEoDBIaChJtYWNoaW5lX3B1YmxpY19rZXkYAyABKAwSEQoJaG9zdF9uYW1lGAQgASgJIj0KDEpvaW5SZXNwb25zZRISCgptYWNoaW5lX2lkGAEgASgJEhkKEXNlcnZlcl9wdWJsaWNfa2V5GAIgASgMIuwBCgtPcGVuUmVxdWVzdBIkCgVoZWxsbxgBIAEoCzITLmxndG0ubGluay52MS5IZWxsb0gAEiQKBXByb29mGAIgASgLMhMubGd0bS5saW5rLnYxLlByb29mSAASLAoJaGVhcnRiZWF0GAMgASgLMhcubGd0bS5saW5rLnYxLkhlYXJ0YmVhdEgAEiQKBWV2ZW50GAQgASgLMhMubGd0bS5saW5rLnYxLkV2ZW50SAASNQoOY29tbWFuZF9yZXN1bHQYBSABKAsyGy5sZ3RtLmxpbmsudjEuQ29tbWFuZFJlc3VsdEgAQgYKBGtpbmQi+gEKDE9wZW5SZXNwb25zZRIsCgljaGFsbGVuZ2UYASABKAsyFy5sZ3RtLmxpbmsudjEuQ2hhbGxlbmdlSAASKAoHd2VsY29tZRgCIAEoCzIVLmxndG0ubGluay52MS5XZWxjb21lSAASMwoNaGVhcnRiZWF0X2FjaxgDIAEoCzIaLmxndG0ubGluay52MS5IZWFydGJlYXRBY2tIABIrCglldmVudF9hY2sYBCABKAsyFi5sZ3RtLmxpbmsudjEuRXZlbnRBY2tIABIoCgdjb21tYW5kGAUgASgLMhUubGd0bS5saW5rLnYxLkNvbW1hbmRIAEIGCgRraW5kIrMBCgVIZWxsbxISCgptYWNoaW5lX2lkGAEgASgJEhUKDW1hY2hpbmVfbm9uY2UYAiABKAwSFQoNbGlua19yZXZpc2lvbhgDIAEoDRIOCgZydW5faWQYBCABKAkSGgoSZmlyc3RfZXZlbnRfbnVtYmVyGAUgASgEEiEKGWFja25vd2xlZGdlZF9ldmVudF9udW1iZXIYBiABKAQSGQoRbGFzdF9ldmVudF9udW1iZXIYByABKAQiOwoJQ2hhbGxlbmdlEhQKDHNlcnZlcl9ub25jZRgBIAEoDBIYChBzZXJ2ZXJfc2lnbmF0dXJlGAIgASgMIiIKBVByb29mEhkKEW1hY2hpbmVfc2lnbmF0dXJlGAEgASgMIrEBCgdXZWxjb21lEhgKEGNvbm5lY3Rpb25fdG9rZW4YASABKAkSKQoFc3RhdGUYAiABKAsyGi5sZ3RtLmxpbmsudjEuTWFjaGluZVN0YXRlEhkKEWxhc3RfZXZlbnRfbnVtYmVyGAMgASgEEi8KC3NlcnZlcl90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1saW5rX3JldmlzaW9uGAUgASgNMo8BCgtMaW5rU2VydmljZRI9CgRKb2luEhkubGd0bS5saW5rLnYxLkpvaW5SZXF1ZXN0GhoubGd0bS5saW5rLnYxLkpvaW5SZXNwb25zZRJBCgRPcGVuEhkubGd0bS5saW5rLnYxLk9wZW5SZXF1ZXN0GhoubGd0bS5saW5rLnYxLk9wZW5SZXNwb25zZSgBMAFCSVpHZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vbGluay92MTtsaW5rdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_link_v1_commands, file_lgtm_link_v1_events]);
 
 /**
  * Describes the message lgtm.link.v1.JoinToken.
@@ -131,9 +134,9 @@ export const WelcomeSchema = /*@__PURE__*/
  *                                         the server does not speak. Before a verified Challenge,
  *                                         the machine dials again.
  *   Open  failed_precondition  dial again The key `Lgtm-Link-Refusal` holds event_gap, for an
- *                                         event above the next number. It ends only that stream,
- *                                         and on the next the machine sends from the number
- *                                         above Welcome.last_event_number.
+ *                                         event above the next number. It ends only that stream.
+ *                                         On redial the machine replays retained events above
+ *                                         a usable Welcome mark.
  *   Open  unauthenticated      dial again The machine's signature did not verify.
  *   Open  aborted              dial again A newer stream of the same machine replaced this one.
  *   Open  invalid_argument     dial again A message out of order, or one that breaks a value rule.

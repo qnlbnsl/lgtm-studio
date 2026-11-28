@@ -15,10 +15,13 @@
 //   a SHA-256 exactly 32 bytes. certificate_key_sha256 may also be empty.
 // - Command.attempt, Event.number and MachineState.revision are at least 1. Event.number is at
 //   most 2^63 - 1, which is 9223372036854775807.
-// - Hello.first_event_number is in [1, 2^63], and CommandResult.last_event_number is in
-//   [0, 2^63 - 1].
-// - The 65,536-byte limit covers the complete Protocol Buffers message wrapper after
-//   decompression and excludes transport framing.
+// - Hello.first_event_number is in [1, 2^63]. For Hello, both acknowledged_event_number and
+//   last_event_number are in [0, 2^63 - 1]. The acknowledged_event_number is at most
+//   last_event_number. The first_event_number minus one is at most last_event_number.
+//   CommandResult.last_event_number is in [0, 2^63 - 1].
+// - The complete Protocol Buffers message, including the outer wrapper, is limited to
+//   65,536 bytes on the wire and to 65,536 bytes after decompression.
+//   Transport framing is outside both measurements.
 // - Facts.cores is at least 1. HarnessesFound holds at most 16 harnesses. Heartbeat.cpu_percent
 //   and Heartbeat.memory_percent, when present, are 0 to 100.
 // - Command.expires_at, Welcome.state and Welcome.server_time are present.
@@ -264,7 +267,7 @@ export declare type OpenResponse = Message<"lgtm.link.v1.OpenResponse"> & {
     case: "heartbeatAck";
   } | {
     /**
-     * One cumulative acknowledgement through the last committed event number. See events.proto.
+     * One cumulative acknowledgement through the durable replay mark. See events.proto.
      *
      * @generated from field: lgtm.link.v1.EventAck event_ack = 4;
      */
@@ -288,7 +291,7 @@ export declare type OpenResponse = Message<"lgtm.link.v1.OpenResponse"> & {
 export declare const OpenResponseSchema: GenMessage<OpenResponse>;
 
 /**
- * Hello names the machine and gives the server a value to sign.
+ * Hello names the machine, gives the server a value to sign and reports the client's event history.
  *
  * @generated from message lgtm.link.v1.Hello
  */
@@ -329,6 +332,21 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: uint64 first_event_number = 5;
    */
   firstEventNumber: bigint;
+
+  /**
+   * The retained floor minus one. The client reads both counters from one durable snapshot
+   * for each attempt. The omitted counters decode as zero and mean empty history.
+   *
+   * @generated from field: uint64 acknowledged_event_number = 6;
+   */
+  acknowledgedEventNumber: bigint;
+
+  /**
+   * The next number minus one. An empty retained queue can have nonzero counters.
+   *
+   * @generated from field: uint64 last_event_number = 7;
+   */
+  lastEventNumber: bigint;
 };
 
 /**
@@ -412,7 +430,8 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   state?: MachineState | undefined;
 
   /**
-   * The durable replay mark for this machine, or 0 before its first committed event.
+   * The durable replay mark for this machine in [0, 2^63 - 1].
+   * Zero means the mark has never advanced.
    * Events.proto says how the machine resumes from this mark.
    *
    * @generated from field: uint64 last_event_number = 3;
@@ -468,9 +487,9 @@ export declare const WelcomeSchema: GenMessage<Welcome>;
  *                                         the server does not speak. Before a verified Challenge,
  *                                         the machine dials again.
  *   Open  failed_precondition  dial again The key `Lgtm-Link-Refusal` holds event_gap, for an
- *                                         event above the next number. It ends only that stream,
- *                                         and on the next the machine sends from the number
- *                                         above Welcome.last_event_number.
+ *                                         event above the next number. It ends only that stream.
+ *                                         On redial the machine replays retained events above
+ *                                         a usable Welcome mark.
  *   Open  unauthenticated      dial again The machine's signature did not verify.
  *   Open  aborted              dial again A newer stream of the same machine replaced this one.
  *   Open  invalid_argument     dial again A message out of order, or one that breaks a value rule.
@@ -528,9 +547,9 @@ export declare const LinkService: GenService<{
    * The handshake:
    * - The machine sends Hello. The server answers with Challenge. The machine sends Proof. The
    *   server answers with Welcome.
-   * - The server answers every well-formed Hello with a Challenge before it looks the machine up
-   *   or reads its link revision. Then it decides in this order, and may do so before Proof
-   *   arrives:
+   * - The server checks the opening frame, machine identifier and nonce before sending Challenge.
+   *   It sends Challenge before it looks the machine up or reads its link revision.
+   *   Then it decides in this order, and may do so before Proof arrives:
    *   - `unavailable` when it cannot look the machine up.
    *   - `failed_precondition` with unknown_machine when it does not know the machine id.
    *   - `failed_precondition` with link_revision_mismatch when it does not speak the revision.
@@ -544,18 +563,33 @@ export declare const LinkService: GenService<{
    *   of this package ends the stream with `invalid_argument`.
    * - The server ends the stream with `deadline_exceeded` when Hello is not there 10 seconds after
    *   the stream opened.
-   * - The server validates run history after Proof verifies and the revision check passes.
-   *   It defers validation of the Hello run fields until that history check.
-   *   History refusal uses the existing retryable `invalid_argument` and leaves the incumbent
-   *   stream and command ledger intact.
+   * - After verified Proof, the server takes the machine lock, rechecks that the machine exists
+   *   and validates the run identifier and numbers inside the admitting write.
+   *   It checks the bounds in unsigned arithmetic before subtraction,
+   *   addition or conversion. Only the marks and first_event_number minus one may be converted
+   *   to signed storage. The exhausted next number and run boundary may be 2^63.
+   *   Malformed fields and ineligible run identities or pairs use the existing retryable
+   *   `invalid_argument`. They leave the incumbent stream, the mark and the command ledger intact.
    *
    * Run admission and readiness:
    * - Only the latest admitted run may reconnect, even while draining. A reconnect repeats the
    *   exact saved boundary. The server refuses superseded runs before boundary validation, even
    *   after restart and at equal boundaries.
-   * - An unseen run begins above the committed event mark and staged result watermarks, and at
-   *   or above any pending boundary. At a tie between unseen runs, the later successful
-   *   admission takes precedence. The server saves the admitted run and its boundary together.
+   * - The server compares history after the run identity and the fixed boundary of a known run
+   *   pass validation. In the admitting write the server first raises the mark to the acknowledged
+   *   number if the server is behind. It settles covered waiting results with their own outcomes.
+   * - The client is behind, and the server resets, when the client's last number is below the
+   *   mark, below the number of a waiting result, or below the earlier pending run's boundary
+   *   minus one. The same reset applies when a run that is new to the server starts at or below
+   *   one of those numbers, except that a start at or below a mark raised in this same admission
+   *   is simply ready. No admission is refused because of history.
+   * - A reset keeps the mark and settles commands and folder operations in the admitting write.
+   *   It drops the pending boundary of the earlier run. See commands.proto for settlement.
+   *   Otherwise the stream uses ordinary replay. The server logs the advance once with the
+   *   machine and the old and new marks. It logs the reset once with the machine, the mark and
+   *   the client's last number.
+   * - At a tie between unseen runs, the later successful admission takes precedence.
+   *   The server saves the admitted run and its own boundary together.
    * - The run becomes ready once when the durable mark reaches first_event_number - 1. The
    *   server checks readiness on admission and whenever the mark advances.
    *   The latest admitted run is ready at admission if the committed mark is at or past
@@ -569,8 +603,8 @@ export declare const LinkService: GenService<{
    *   That commit both replaces the older stream and lets the server send the new stream's first
    *   frame, its Welcome. From that commit the older stream is not current, even while its end is
    *   in transit, and nothing that arrives on it changes the machine.
-   * - The server reads Welcome.last_event_number after that moment, so it holds every event that
-   *   the older stream committed.
+   * - Welcome.last_event_number is the mark from the committing admission.
+   *   The incumbent's preceding event writes and any advance made in admission are included.
    * - Once a newer admission of the same machine commits, the server does not start to send the
    *   Welcome of an older stream. A Welcome it had already started to send may still arrive. The
    *   older stream ends with `aborted`, also when the newer stream has already ended.
@@ -578,8 +612,13 @@ export declare const LinkService: GenService<{
    *   removal of its machine commits.
    *
    * After Welcome:
-   * - Each encoded message is limited to 65,536 bytes including the outer wrapper, and the
-   *   receive limit applies after decompression. Transport framing is outside this budget.
+   * - The complete Protocol Buffers message, including the outer wrapper, is limited to
+   *   65,536 bytes on the wire and to 65,536 bytes after decompression.
+   *   Transport framing is outside both measurements.
+   * - After a reset the server waits for the first client frame after Welcome before sending
+   *   any command other than SetState. The client sends no frame after Welcome before it has
+   *   saved what the Welcome asks of its history. The first-frame wait lives only in the stream.
+   *   Repeating the reset after a lost Welcome causes no additional failures.
    * - Heartbeats and retained events can travel while the run drains. Events keep the order
    *   that events.proto gives. The server sends replay acknowledgements before gated SetState,
    *   including when approval arrives while replay is finishing.

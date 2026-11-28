@@ -6,7 +6,7 @@
 // - The server sends a pending command on each ready current stream of its machine, with the
 //   next attempt number, until it holds a result. It sends a command other than SetState at most
 //   until 23 hours after expires_at, and never later.
-// - The server's hourly sweep settles a command without a result as timed_out no earlier than
+// - The server's hourly sweep settles a pending command without a result as timed_out no earlier than
 //   24 hours after expires_at. The effect is unknown. SetState stays pending until it has a
 //   result, whatever its expires_at.
 // - The server stages the first eligible result above its committed event mark and excludes
@@ -16,6 +16,17 @@
 //   advances the mark, then settles the staged result. A valid folder report in the same write
 //   wins over command settlement.
 // - Removal ends pending results and commands as removed, including SetState.
+// - A pending command counts as handed over from the server's durable decision to send any
+//   attempt on any stream, committed before transport send. Preparing an attempt alone does not
+//   count as handoff. A later preparation preserves the earlier handoff.
+// - At reset a waiting result settles with its own outcome. A pending handed-over command
+//   without a result ends as history_restored and is never sent again. SetState stays eligible
+//   under its standing rules. Untouched commands stay queued in their order.
+// - At reset an open folder look without its report fails only if its command was handed over
+//   or its waiting result is settled. A waiting website call receives an error. The result
+//   keeps its recorded outcome. A look resolved by its applied report stays resolved.
+//   An untouched look and its open operation stay pending and are sent.
+// - The server ignores late results for commands settled as history_restored.
 // - A command that arrives twice runs once. A machine answers every attempt of a command it
 //   started with the result it recorded, until 24 hours after expires_at by its own clock. The
 //   hour between the server's last attempt and that time is the margin for the two clocks.
@@ -98,7 +109,8 @@ export const CommandOutcomeSchema = /*@__PURE__*/
 /**
  * CommandOutcome is how one command ended.
  * Expired and unsupported are client declines, and a wrong clock can cause a decline after the
- * command ran. The server's timed_out and removed outcomes are recorded only on the server.
+ * command ran. The timed_out, removed and history_restored outcomes are recorded only on the
+ * server. The server writes and reads them in its command ledger.
  *
  * @generated from enum lgtm.link.v1.CommandOutcome
  */

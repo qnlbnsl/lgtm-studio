@@ -67,6 +67,12 @@ const (
 // ClientServiceClient is a client for the lgtm.v1.ClientService service.
 type ClientServiceClient interface {
 	// WatchClients sends every client once, and then each change as it happens.
+	// It publishes the list when an entry arrives and when it expires ten minutes after the failure.
+	// Entries come from person-requested scans and restarts that ended as history_restored.
+	// When a same-kind command is stored for that machine after the failure, the server hides
+	// the entry and publishes the change. Machine write order decides equal recorded times.
+	// A same-kind command already queued when the failure happened leaves the entry visible.
+	// Machine removal uses the existing removed_id arm.
 	WatchClients(context.Context, *connect.Request[v1.WatchClientsRequest]) (*connect.ServerStreamForClient[v1.WatchClientsResponse], error)
 	// CreateClientToken makes a token that one new client uses once to join this server.
 	// The server's own command `lgtm-server join-token` makes the same kind of token.
@@ -206,6 +212,12 @@ func (c *clientServiceClient) RemoveClient(ctx context.Context, req *connect.Req
 // ClientServiceHandler is an implementation of the lgtm.v1.ClientService service.
 type ClientServiceHandler interface {
 	// WatchClients sends every client once, and then each change as it happens.
+	// It publishes the list when an entry arrives and when it expires ten minutes after the failure.
+	// Entries come from person-requested scans and restarts that ended as history_restored.
+	// When a same-kind command is stored for that machine after the failure, the server hides
+	// the entry and publishes the change. Machine write order decides equal recorded times.
+	// A same-kind command already queued when the failure happened leaves the entry visible.
+	// Machine removal uses the existing removed_id arm.
 	WatchClients(context.Context, *connect.Request[v1.WatchClientsRequest], *connect.ServerStream[v1.WatchClientsResponse]) error
 	// CreateClientToken makes a token that one new client uses once to join this server.
 	// The server's own command `lgtm-server join-token` makes the same kind of token.

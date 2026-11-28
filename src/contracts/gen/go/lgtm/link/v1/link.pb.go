@@ -15,10 +15,13 @@
 //   a SHA-256 exactly 32 bytes. certificate_key_sha256 may also be empty.
 // - Command.attempt, Event.number and MachineState.revision are at least 1. Event.number is at
 //   most 2^63 - 1, which is 9223372036854775807.
-// - Hello.first_event_number is in [1, 2^63], and CommandResult.last_event_number is in
-//   [0, 2^63 - 1].
-// - The 65,536-byte limit covers the complete Protocol Buffers message wrapper after
-//   decompression and excludes transport framing.
+// - Hello.first_event_number is in [1, 2^63]. For Hello, both acknowledged_event_number and
+//   last_event_number are in [0, 2^63 - 1]. The acknowledged_event_number is at most
+//   last_event_number. The first_event_number minus one is at most last_event_number.
+//   CommandResult.last_event_number is in [0, 2^63 - 1].
+// - The complete Protocol Buffers message, including the outer wrapper, is limited to
+//   65,536 bytes on the wire and to 65,536 bytes after decompression.
+//   Transport framing is outside both measurements.
 // - Facts.cores is at least 1. HarnessesFound holds at most 16 harnesses. Heartbeat.cpu_percent
 //   and Heartbeat.memory_percent, when present, are 0 to 100.
 // - Command.expires_at, Welcome.state and Welcome.server_time are present.
@@ -527,7 +530,7 @@ type OpenResponse_HeartbeatAck struct {
 }
 
 type OpenResponse_EventAck struct {
-	// One cumulative acknowledgement through the last committed event number. See events.proto.
+	// One cumulative acknowledgement through the durable replay mark. See events.proto.
 	EventAck *EventAck `protobuf:"bytes,4,opt,name=event_ack,json=eventAck,proto3,oneof"`
 }
 
@@ -546,7 +549,7 @@ func (*OpenResponse_EventAck) isOpenResponse_Kind() {}
 
 func (*OpenResponse_Command) isOpenResponse_Kind() {}
 
-// Hello names the machine and gives the server a value to sign.
+// Hello names the machine, gives the server a value to sign and reports the client's event history.
 type Hello struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id from JoinResponse.machine_id.
@@ -561,8 +564,13 @@ type Hello struct {
 	// The client records the next number, in [1, 2^63], before appending any event of this run.
 	// It repeats this immutable boundary on reconnect.
 	FirstEventNumber uint64 `protobuf:"varint,5,opt,name=first_event_number,json=firstEventNumber,proto3" json:"first_event_number,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The retained floor minus one. The client reads both counters from one durable snapshot
+	// for each attempt. The omitted counters decode as zero and mean empty history.
+	AcknowledgedEventNumber uint64 `protobuf:"varint,6,opt,name=acknowledged_event_number,json=acknowledgedEventNumber,proto3" json:"acknowledged_event_number,omitempty"`
+	// The next number minus one. An empty retained queue can have nonzero counters.
+	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -626,6 +634,20 @@ func (x *Hello) GetRunId() string {
 func (x *Hello) GetFirstEventNumber() uint64 {
 	if x != nil {
 		return x.FirstEventNumber
+	}
+	return 0
+}
+
+func (x *Hello) GetAcknowledgedEventNumber() uint64 {
+	if x != nil {
+		return x.AcknowledgedEventNumber
+	}
+	return 0
+}
+
+func (x *Hello) GetLastEventNumber() uint64 {
+	if x != nil {
+		return x.LastEventNumber
 	}
 	return 0
 }
@@ -745,7 +767,8 @@ type Welcome struct {
 	ConnectionToken string `protobuf:"bytes,1,opt,name=connection_token,json=connectionToken,proto3" json:"connection_token,omitempty"`
 	// The machine's standing now. The machine applies it before any command of this stream.
 	State *MachineState `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	// The durable replay mark for this machine, or 0 before its first committed event.
+	// The durable replay mark for this machine in [0, 2^63 - 1].
+	// Zero means the mark has never advanced.
 	// Events.proto says how the machine resumes from this mark.
 	LastEventNumber uint64 `protobuf:"varint,3,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
 	// The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
@@ -855,14 +878,16 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xb5\x01\n" +
+	"\x04kind\"\x9d\x02\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
 	"\rmachine_nonce\x18\x02 \x01(\fR\fmachineNonce\x12#\n" +
 	"\rlink_revision\x18\x03 \x01(\rR\flinkRevision\x12\x15\n" +
 	"\x06run_id\x18\x04 \x01(\tR\x05runId\x12,\n" +
-	"\x12first_event_number\x18\x05 \x01(\x04R\x10firstEventNumber\"Y\n" +
+	"\x12first_event_number\x18\x05 \x01(\x04R\x10firstEventNumber\x12:\n" +
+	"\x19acknowledged_event_number\x18\x06 \x01(\x04R\x17acknowledgedEventNumber\x12*\n" +
+	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

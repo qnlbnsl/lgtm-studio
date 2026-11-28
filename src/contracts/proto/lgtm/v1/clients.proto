@@ -15,6 +15,12 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // Every call needs a session.
 service ClientService {
   // WatchClients sends every client once, and then each change as it happens.
+  // It publishes the list when an entry arrives and when it expires ten minutes after the failure.
+  // Entries come from person-requested scans and restarts that ended as history_restored.
+  // When a same-kind command is stored for that machine after the failure, the server hides
+  // the entry and publishes the change. Machine write order decides equal recorded times.
+  // A same-kind command already queued when the failure happened leaves the entry visible.
+  // Machine removal uses the existing removed_id arm.
   rpc WatchClients(WatchClientsRequest) returns (stream WatchClientsResponse);
   // CreateClientToken makes a token that one new client uses once to join this server.
   // The server's own command `lgtm-server join-token` makes the same kind of token.
@@ -74,6 +80,30 @@ message Client {
   // behind the committed mark. Only a later successful admission that becomes ready or
   // machine removal clears it. Traffic from a previously admitted stream never clears it.
   bool event_history_needs_recovery = 19;
+  // Failures of person-requested scans and restarts that ended as history_restored.
+  // The server derives entries from its command records. Each entry carries the command
+  // identifier, its kind and the server's recorded failure time.
+  repeated FailedClientRequest failed_requests = 20;
+}
+
+// FailedClientRequest is a recent command failure that a person can ask to run again.
+message FailedClientRequest {
+  // The command identifier.
+  string id = 1;
+  // The kind of command that failed.
+  FailedClientRequestKind kind = 2;
+  // The time the server recorded the failure.
+  google.protobuf.Timestamp failed_at = 3;
+}
+
+// FailedClientRequestKind identifies which action the person asked for.
+enum FailedClientRequestKind {
+  // The kind was not set.
+  FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED = 0;
+  // Look for installed harnesses again.
+  FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES = 1;
+  // Restart the client program.
+  FAILED_CLIENT_REQUEST_KIND_RESTART = 2;
 }
 
 enum ClientState {

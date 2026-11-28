@@ -54,6 +54,7 @@ when `sample` is true. Both sample transports leave the repository service unadv
 - The link `lgtm.link.v1` is frozen at revision 2. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
 - The contract between the server and the client defines link revision 2. A later call beside the stream presents the current stream's connection token in the `Lgtm-Link-Token` header.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
+- On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

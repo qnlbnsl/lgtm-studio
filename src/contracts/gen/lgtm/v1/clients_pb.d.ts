@@ -145,6 +145,15 @@ export declare type Client = Message<"lgtm.v1.Client"> & {
    * @generated from field: bool event_history_needs_recovery = 19;
    */
   eventHistoryNeedsRecovery: boolean;
+
+  /**
+   * Failures of person-requested scans and restarts that ended as history_restored.
+   * The server derives entries from its command records. Each entry carries the command
+   * identifier, its kind and the server's recorded failure time.
+   *
+   * @generated from field: repeated lgtm.v1.FailedClientRequest failed_requests = 20;
+   */
+  failedRequests: FailedClientRequest[];
 };
 
 /**
@@ -152,6 +161,40 @@ export declare type Client = Message<"lgtm.v1.Client"> & {
  * Use `create(ClientSchema)` to create a new message.
  */
 export declare const ClientSchema: GenMessage<Client>;
+
+/**
+ * FailedClientRequest is a recent command failure that a person can ask to run again.
+ *
+ * @generated from message lgtm.v1.FailedClientRequest
+ */
+export declare type FailedClientRequest = Message<"lgtm.v1.FailedClientRequest"> & {
+  /**
+   * The command identifier.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The kind of command that failed.
+   *
+   * @generated from field: lgtm.v1.FailedClientRequestKind kind = 2;
+   */
+  kind: FailedClientRequestKind;
+
+  /**
+   * The time the server recorded the failure.
+   *
+   * @generated from field: google.protobuf.Timestamp failed_at = 3;
+   */
+  failedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.FailedClientRequest.
+ * Use `create(FailedClientRequestSchema)` to create a new message.
+ */
+export declare const FailedClientRequestSchema: GenMessage<FailedClientRequest>;
 
 /**
  * One harness a client looked for, such as "claude" or "codex".
@@ -493,6 +536,39 @@ export declare type RemoveClientResponse = Message<"lgtm.v1.RemoveClientResponse
 export declare const RemoveClientResponseSchema: GenMessage<RemoveClientResponse>;
 
 /**
+ * FailedClientRequestKind identifies which action the person asked for.
+ *
+ * @generated from enum lgtm.v1.FailedClientRequestKind
+ */
+export enum FailedClientRequestKind {
+  /**
+   * The kind was not set.
+   *
+   * @generated from enum value: FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Look for installed harnesses again.
+   *
+   * @generated from enum value: FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES = 1;
+   */
+  SCAN_HARNESSES = 1,
+
+  /**
+   * Restart the client program.
+   *
+   * @generated from enum value: FAILED_CLIENT_REQUEST_KIND_RESTART = 2;
+   */
+  RESTART = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.FailedClientRequestKind.
+ */
+export declare const FailedClientRequestKindSchema: GenEnum<FailedClientRequestKind>;
+
+/**
  * @generated from enum lgtm.v1.ClientState
  */
 export enum ClientState {
@@ -540,6 +616,12 @@ export declare const ClientStateSchema: GenEnum<ClientState>;
 export declare const ClientService: GenService<{
   /**
    * WatchClients sends every client once, and then each change as it happens.
+   * It publishes the list when an entry arrives and when it expires ten minutes after the failure.
+   * Entries come from person-requested scans and restarts that ended as history_restored.
+   * When a same-kind command is stored for that machine after the failure, the server hides
+   * the entry and publishes the change. Machine write order decides equal recorded times.
+   * A same-kind command already queued when the failure happened leaves the entry visible.
+   * Machine removal uses the existing removed_id arm.
    *
    * @generated from rpc lgtm.v1.ClientService.WatchClients
    */

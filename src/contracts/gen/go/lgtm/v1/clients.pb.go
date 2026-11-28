@@ -27,6 +27,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// FailedClientRequestKind identifies which action the person asked for.
+type FailedClientRequestKind int32
+
+const (
+	// The kind was not set.
+	FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED FailedClientRequestKind = 0
+	// Look for installed harnesses again.
+	FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES FailedClientRequestKind = 1
+	// Restart the client program.
+	FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_RESTART FailedClientRequestKind = 2
+)
+
+// Enum value maps for FailedClientRequestKind.
+var (
+	FailedClientRequestKind_name = map[int32]string{
+		0: "FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED",
+		1: "FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES",
+		2: "FAILED_CLIENT_REQUEST_KIND_RESTART",
+	}
+	FailedClientRequestKind_value = map[string]int32{
+		"FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED":    0,
+		"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES": 1,
+		"FAILED_CLIENT_REQUEST_KIND_RESTART":        2,
+	}
+)
+
+func (x FailedClientRequestKind) Enum() *FailedClientRequestKind {
+	p := new(FailedClientRequestKind)
+	*p = x
+	return p
+}
+
+func (x FailedClientRequestKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FailedClientRequestKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_clients_proto_enumTypes[0].Descriptor()
+}
+
+func (FailedClientRequestKind) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_clients_proto_enumTypes[0]
+}
+
+func (x FailedClientRequestKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FailedClientRequestKind.Descriptor instead.
+func (FailedClientRequestKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{0}
+}
+
 type ClientState int32
 
 const (
@@ -68,11 +121,11 @@ func (x ClientState) String() string {
 }
 
 func (ClientState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_clients_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_clients_proto_enumTypes[1].Descriptor()
 }
 
 func (ClientState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_clients_proto_enumTypes[0]
+	return &file_lgtm_v1_clients_proto_enumTypes[1]
 }
 
 func (x ClientState) Number() protoreflect.EnumNumber {
@@ -81,7 +134,7 @@ func (x ClientState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ClientState.Descriptor instead.
 func (ClientState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{1}
 }
 
 type Client struct {
@@ -122,8 +175,12 @@ type Client struct {
 	// behind the committed mark. Only a later successful admission that becomes ready or
 	// machine removal clears it. Traffic from a previously admitted stream never clears it.
 	EventHistoryNeedsRecovery bool `protobuf:"varint,19,opt,name=event_history_needs_recovery,json=eventHistoryNeedsRecovery,proto3" json:"event_history_needs_recovery,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// Failures of person-requested scans and restarts that ended as history_restored.
+	// The server derives entries from its command records. Each entry carries the command
+	// identifier, its kind and the server's recorded failure time.
+	FailedRequests []*FailedClientRequest `protobuf:"bytes,20,rep,name=failed_requests,json=failedRequests,proto3" json:"failed_requests,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Client) Reset() {
@@ -289,6 +346,77 @@ func (x *Client) GetEventHistoryNeedsRecovery() bool {
 	return false
 }
 
+func (x *Client) GetFailedRequests() []*FailedClientRequest {
+	if x != nil {
+		return x.FailedRequests
+	}
+	return nil
+}
+
+// FailedClientRequest is a recent command failure that a person can ask to run again.
+type FailedClientRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The command identifier.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The kind of command that failed.
+	Kind FailedClientRequestKind `protobuf:"varint,2,opt,name=kind,proto3,enum=lgtm.v1.FailedClientRequestKind" json:"kind,omitempty"`
+	// The time the server recorded the failure.
+	FailedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=failed_at,json=failedAt,proto3" json:"failed_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FailedClientRequest) Reset() {
+	*x = FailedClientRequest{}
+	mi := &file_lgtm_v1_clients_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FailedClientRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FailedClientRequest) ProtoMessage() {}
+
+func (x *FailedClientRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_clients_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FailedClientRequest.ProtoReflect.Descriptor instead.
+func (*FailedClientRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FailedClientRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *FailedClientRequest) GetKind() FailedClientRequestKind {
+	if x != nil {
+		return x.Kind
+	}
+	return FailedClientRequestKind_FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED
+}
+
+func (x *FailedClientRequest) GetFailedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FailedAt
+	}
+	return nil
+}
+
 // One harness a client looked for, such as "claude" or "codex".
 type InstalledHarness struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -301,7 +429,7 @@ type InstalledHarness struct {
 
 func (x *InstalledHarness) Reset() {
 	*x = InstalledHarness{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[1]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -313,7 +441,7 @@ func (x *InstalledHarness) String() string {
 func (*InstalledHarness) ProtoMessage() {}
 
 func (x *InstalledHarness) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[1]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -326,7 +454,7 @@ func (x *InstalledHarness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstalledHarness.ProtoReflect.Descriptor instead.
 func (*InstalledHarness) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *InstalledHarness) GetHarness() string {
@@ -351,7 +479,7 @@ type WatchClientsRequest struct {
 
 func (x *WatchClientsRequest) Reset() {
 	*x = WatchClientsRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[2]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -363,7 +491,7 @@ func (x *WatchClientsRequest) String() string {
 func (*WatchClientsRequest) ProtoMessage() {}
 
 func (x *WatchClientsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[2]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -376,7 +504,7 @@ func (x *WatchClientsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchClientsRequest.ProtoReflect.Descriptor instead.
 func (*WatchClientsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{3}
 }
 
 type WatchClientsResponse struct {
@@ -395,7 +523,7 @@ type WatchClientsResponse struct {
 
 func (x *WatchClientsResponse) Reset() {
 	*x = WatchClientsResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[3]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +535,7 @@ func (x *WatchClientsResponse) String() string {
 func (*WatchClientsResponse) ProtoMessage() {}
 
 func (x *WatchClientsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[3]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +548,7 @@ func (x *WatchClientsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchClientsResponse.ProtoReflect.Descriptor instead.
 func (*WatchClientsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WatchClientsResponse) GetChange() isWatchClientsResponse_Change {
@@ -498,7 +626,7 @@ type ClientList struct {
 
 func (x *ClientList) Reset() {
 	*x = ClientList{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[4]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -510,7 +638,7 @@ func (x *ClientList) String() string {
 func (*ClientList) ProtoMessage() {}
 
 func (x *ClientList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[4]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -523,7 +651,7 @@ func (x *ClientList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientList.ProtoReflect.Descriptor instead.
 func (*ClientList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ClientList) GetClients() []*Client {
@@ -541,7 +669,7 @@ type CreateClientTokenRequest struct {
 
 func (x *CreateClientTokenRequest) Reset() {
 	*x = CreateClientTokenRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[5]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +681,7 @@ func (x *CreateClientTokenRequest) String() string {
 func (*CreateClientTokenRequest) ProtoMessage() {}
 
 func (x *CreateClientTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[5]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +694,7 @@ func (x *CreateClientTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateClientTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateClientTokenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{6}
 }
 
 type CreateClientTokenResponse struct {
@@ -587,7 +715,7 @@ type CreateClientTokenResponse struct {
 
 func (x *CreateClientTokenResponse) Reset() {
 	*x = CreateClientTokenResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[6]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -599,7 +727,7 @@ func (x *CreateClientTokenResponse) String() string {
 func (*CreateClientTokenResponse) ProtoMessage() {}
 
 func (x *CreateClientTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[6]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -612,7 +740,7 @@ func (x *CreateClientTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateClientTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateClientTokenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateClientTokenResponse) GetTokenId() string {
@@ -652,7 +780,7 @@ type RevokeClientTokenRequest struct {
 
 func (x *RevokeClientTokenRequest) Reset() {
 	*x = RevokeClientTokenRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[7]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +792,7 @@ func (x *RevokeClientTokenRequest) String() string {
 func (*RevokeClientTokenRequest) ProtoMessage() {}
 
 func (x *RevokeClientTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[7]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +805,7 @@ func (x *RevokeClientTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeClientTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeClientTokenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RevokeClientTokenRequest) GetTokenId() string {
@@ -695,7 +823,7 @@ type RevokeClientTokenResponse struct {
 
 func (x *RevokeClientTokenResponse) Reset() {
 	*x = RevokeClientTokenResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[8]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -707,7 +835,7 @@ func (x *RevokeClientTokenResponse) String() string {
 func (*RevokeClientTokenResponse) ProtoMessage() {}
 
 func (x *RevokeClientTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[8]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -720,7 +848,7 @@ func (x *RevokeClientTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeClientTokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeClientTokenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{9}
 }
 
 type ApproveClientRequest struct {
@@ -734,7 +862,7 @@ type ApproveClientRequest struct {
 
 func (x *ApproveClientRequest) Reset() {
 	*x = ApproveClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[9]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +874,7 @@ func (x *ApproveClientRequest) String() string {
 func (*ApproveClientRequest) ProtoMessage() {}
 
 func (x *ApproveClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[9]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +887,7 @@ func (x *ApproveClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveClientRequest.ProtoReflect.Descriptor instead.
 func (*ApproveClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ApproveClientRequest) GetId() string {
@@ -785,7 +913,7 @@ type ApproveClientResponse struct {
 
 func (x *ApproveClientResponse) Reset() {
 	*x = ApproveClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[10]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -797,7 +925,7 @@ func (x *ApproveClientResponse) String() string {
 func (*ApproveClientResponse) ProtoMessage() {}
 
 func (x *ApproveClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[10]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -810,7 +938,7 @@ func (x *ApproveClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveClientResponse.ProtoReflect.Descriptor instead.
 func (*ApproveClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ApproveClientResponse) GetClient() *Client {
@@ -831,7 +959,7 @@ type RenameClientRequest struct {
 
 func (x *RenameClientRequest) Reset() {
 	*x = RenameClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[11]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +971,7 @@ func (x *RenameClientRequest) String() string {
 func (*RenameClientRequest) ProtoMessage() {}
 
 func (x *RenameClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[11]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +984,7 @@ func (x *RenameClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameClientRequest.ProtoReflect.Descriptor instead.
 func (*RenameClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RenameClientRequest) GetId() string {
@@ -881,7 +1009,7 @@ type RenameClientResponse struct {
 
 func (x *RenameClientResponse) Reset() {
 	*x = RenameClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[12]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -893,7 +1021,7 @@ func (x *RenameClientResponse) String() string {
 func (*RenameClientResponse) ProtoMessage() {}
 
 func (x *RenameClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[12]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -906,7 +1034,7 @@ func (x *RenameClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameClientResponse.ProtoReflect.Descriptor instead.
 func (*RenameClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{13}
 }
 
 type ScanClientHarnessesRequest struct {
@@ -918,7 +1046,7 @@ type ScanClientHarnessesRequest struct {
 
 func (x *ScanClientHarnessesRequest) Reset() {
 	*x = ScanClientHarnessesRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[13]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -930,7 +1058,7 @@ func (x *ScanClientHarnessesRequest) String() string {
 func (*ScanClientHarnessesRequest) ProtoMessage() {}
 
 func (x *ScanClientHarnessesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[13]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -943,7 +1071,7 @@ func (x *ScanClientHarnessesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanClientHarnessesRequest.ProtoReflect.Descriptor instead.
 func (*ScanClientHarnessesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ScanClientHarnessesRequest) GetId() string {
@@ -961,7 +1089,7 @@ type ScanClientHarnessesResponse struct {
 
 func (x *ScanClientHarnessesResponse) Reset() {
 	*x = ScanClientHarnessesResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[14]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -973,7 +1101,7 @@ func (x *ScanClientHarnessesResponse) String() string {
 func (*ScanClientHarnessesResponse) ProtoMessage() {}
 
 func (x *ScanClientHarnessesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[14]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -986,7 +1114,7 @@ func (x *ScanClientHarnessesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanClientHarnessesResponse.ProtoReflect.Descriptor instead.
 func (*ScanClientHarnessesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{15}
 }
 
 type ReconnectClientRequest struct {
@@ -998,7 +1126,7 @@ type ReconnectClientRequest struct {
 
 func (x *ReconnectClientRequest) Reset() {
 	*x = ReconnectClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[15]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1010,7 +1138,7 @@ func (x *ReconnectClientRequest) String() string {
 func (*ReconnectClientRequest) ProtoMessage() {}
 
 func (x *ReconnectClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[15]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1023,7 +1151,7 @@ func (x *ReconnectClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectClientRequest.ProtoReflect.Descriptor instead.
 func (*ReconnectClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReconnectClientRequest) GetId() string {
@@ -1041,7 +1169,7 @@ type ReconnectClientResponse struct {
 
 func (x *ReconnectClientResponse) Reset() {
 	*x = ReconnectClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[16]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1181,7 @@ func (x *ReconnectClientResponse) String() string {
 func (*ReconnectClientResponse) ProtoMessage() {}
 
 func (x *ReconnectClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[16]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1194,7 @@ func (x *ReconnectClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectClientResponse.ProtoReflect.Descriptor instead.
 func (*ReconnectClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{17}
 }
 
 type RemoveClientRequest struct {
@@ -1078,7 +1206,7 @@ type RemoveClientRequest struct {
 
 func (x *RemoveClientRequest) Reset() {
 	*x = RemoveClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[17]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1218,7 @@ func (x *RemoveClientRequest) String() string {
 func (*RemoveClientRequest) ProtoMessage() {}
 
 func (x *RemoveClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[17]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1231,7 @@ func (x *RemoveClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveClientRequest.ProtoReflect.Descriptor instead.
 func (*RemoveClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RemoveClientRequest) GetId() string {
@@ -1121,7 +1249,7 @@ type RemoveClientResponse struct {
 
 func (x *RemoveClientResponse) Reset() {
 	*x = RemoveClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[18]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1261,7 @@ func (x *RemoveClientResponse) String() string {
 func (*RemoveClientResponse) ProtoMessage() {}
 
 func (x *RemoveClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[18]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,14 +1274,14 @@ func (x *RemoveClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveClientResponse.ProtoReflect.Descriptor instead.
 func (*RemoveClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{19}
 }
 
 var File_lgtm_v1_clients_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/clients.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xee\x05\n" +
+	"\x15lgtm/v1/clients.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xb5\x06\n" +
 	"\x06Client\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12*\n" +
@@ -1176,9 +1304,14 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x11harnesses_scanned\x18\x10 \x01(\bR\x10harnessesScanned\x127\n" +
 	"\tharnesses\x18\x11 \x03(\v2\x19.lgtm.v1.InstalledHarnessR\tharnesses\x12\x19\n" +
 	"\btoken_id\x18\x12 \x01(\tR\atokenId\x12?\n" +
-	"\x1cevent_history_needs_recovery\x18\x13 \x01(\bR\x19eventHistoryNeedsRecoveryB\x0e\n" +
+	"\x1cevent_history_needs_recovery\x18\x13 \x01(\bR\x19eventHistoryNeedsRecovery\x12E\n" +
+	"\x0ffailed_requests\x18\x14 \x03(\v2\x1c.lgtm.v1.FailedClientRequestR\x0efailedRequestsB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
-	"\x0f_memory_percent\"W\n" +
+	"\x0f_memory_percent\"\x94\x01\n" +
+	"\x13FailedClientRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
+	"\x04kind\x18\x02 \x01(\x0e2 .lgtm.v1.FailedClientRequestKindR\x04kind\x127\n" +
+	"\tfailed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bfailedAt\"W\n" +
 	"\x10InstalledHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1d\n" +
 	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01B\n" +
@@ -1222,7 +1355,11 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x17ReconnectClientResponse\"%\n" +
 	"\x13RemoveClientRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x16\n" +
-	"\x14RemoveClientResponse*\x9f\x01\n" +
+	"\x14RemoveClientResponse*\x9c\x01\n" +
+	"\x17FailedClientRequestKind\x12*\n" +
+	"&FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED\x10\x00\x12-\n" +
+	")FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES\x10\x01\x12&\n" +
+	"\"FAILED_CLIENT_REQUEST_KIND_RESTART\x10\x02*\x9f\x01\n" +
 	"\vClientState\x12\x1c\n" +
 	"\x18CLIENT_STATE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!CLIENT_STATE_WAITING_FOR_APPROVAL\x10\x01\x12\x18\n" +
@@ -1251,64 +1388,69 @@ func file_lgtm_v1_clients_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_clients_proto_rawDescData
 }
 
-var file_lgtm_v1_clients_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_clients_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_lgtm_v1_clients_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_v1_clients_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_lgtm_v1_clients_proto_goTypes = []any{
-	(ClientState)(0),                    // 0: lgtm.v1.ClientState
-	(*Client)(nil),                      // 1: lgtm.v1.Client
-	(*InstalledHarness)(nil),            // 2: lgtm.v1.InstalledHarness
-	(*WatchClientsRequest)(nil),         // 3: lgtm.v1.WatchClientsRequest
-	(*WatchClientsResponse)(nil),        // 4: lgtm.v1.WatchClientsResponse
-	(*ClientList)(nil),                  // 5: lgtm.v1.ClientList
-	(*CreateClientTokenRequest)(nil),    // 6: lgtm.v1.CreateClientTokenRequest
-	(*CreateClientTokenResponse)(nil),   // 7: lgtm.v1.CreateClientTokenResponse
-	(*RevokeClientTokenRequest)(nil),    // 8: lgtm.v1.RevokeClientTokenRequest
-	(*RevokeClientTokenResponse)(nil),   // 9: lgtm.v1.RevokeClientTokenResponse
-	(*ApproveClientRequest)(nil),        // 10: lgtm.v1.ApproveClientRequest
-	(*ApproveClientResponse)(nil),       // 11: lgtm.v1.ApproveClientResponse
-	(*RenameClientRequest)(nil),         // 12: lgtm.v1.RenameClientRequest
-	(*RenameClientResponse)(nil),        // 13: lgtm.v1.RenameClientResponse
-	(*ScanClientHarnessesRequest)(nil),  // 14: lgtm.v1.ScanClientHarnessesRequest
-	(*ScanClientHarnessesResponse)(nil), // 15: lgtm.v1.ScanClientHarnessesResponse
-	(*ReconnectClientRequest)(nil),      // 16: lgtm.v1.ReconnectClientRequest
-	(*ReconnectClientResponse)(nil),     // 17: lgtm.v1.ReconnectClientResponse
-	(*RemoveClientRequest)(nil),         // 18: lgtm.v1.RemoveClientRequest
-	(*RemoveClientResponse)(nil),        // 19: lgtm.v1.RemoveClientResponse
-	(*timestamppb.Timestamp)(nil),       // 20: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                // 21: lgtm.v1.FeedPosition
+	(FailedClientRequestKind)(0),        // 0: lgtm.v1.FailedClientRequestKind
+	(ClientState)(0),                    // 1: lgtm.v1.ClientState
+	(*Client)(nil),                      // 2: lgtm.v1.Client
+	(*FailedClientRequest)(nil),         // 3: lgtm.v1.FailedClientRequest
+	(*InstalledHarness)(nil),            // 4: lgtm.v1.InstalledHarness
+	(*WatchClientsRequest)(nil),         // 5: lgtm.v1.WatchClientsRequest
+	(*WatchClientsResponse)(nil),        // 6: lgtm.v1.WatchClientsResponse
+	(*ClientList)(nil),                  // 7: lgtm.v1.ClientList
+	(*CreateClientTokenRequest)(nil),    // 8: lgtm.v1.CreateClientTokenRequest
+	(*CreateClientTokenResponse)(nil),   // 9: lgtm.v1.CreateClientTokenResponse
+	(*RevokeClientTokenRequest)(nil),    // 10: lgtm.v1.RevokeClientTokenRequest
+	(*RevokeClientTokenResponse)(nil),   // 11: lgtm.v1.RevokeClientTokenResponse
+	(*ApproveClientRequest)(nil),        // 12: lgtm.v1.ApproveClientRequest
+	(*ApproveClientResponse)(nil),       // 13: lgtm.v1.ApproveClientResponse
+	(*RenameClientRequest)(nil),         // 14: lgtm.v1.RenameClientRequest
+	(*RenameClientResponse)(nil),        // 15: lgtm.v1.RenameClientResponse
+	(*ScanClientHarnessesRequest)(nil),  // 16: lgtm.v1.ScanClientHarnessesRequest
+	(*ScanClientHarnessesResponse)(nil), // 17: lgtm.v1.ScanClientHarnessesResponse
+	(*ReconnectClientRequest)(nil),      // 18: lgtm.v1.ReconnectClientRequest
+	(*ReconnectClientResponse)(nil),     // 19: lgtm.v1.ReconnectClientResponse
+	(*RemoveClientRequest)(nil),         // 20: lgtm.v1.RemoveClientRequest
+	(*RemoveClientResponse)(nil),        // 21: lgtm.v1.RemoveClientResponse
+	(*timestamppb.Timestamp)(nil),       // 22: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                // 23: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_clients_proto_depIdxs = []int32{
-	0,  // 0: lgtm.v1.Client.state:type_name -> lgtm.v1.ClientState
-	20, // 1: lgtm.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
-	20, // 2: lgtm.v1.Client.connected_at:type_name -> google.protobuf.Timestamp
-	2,  // 3: lgtm.v1.Client.harnesses:type_name -> lgtm.v1.InstalledHarness
-	5,  // 4: lgtm.v1.WatchClientsResponse.all:type_name -> lgtm.v1.ClientList
-	1,  // 5: lgtm.v1.WatchClientsResponse.saved:type_name -> lgtm.v1.Client
-	21, // 6: lgtm.v1.WatchClientsResponse.position:type_name -> lgtm.v1.FeedPosition
-	1,  // 7: lgtm.v1.ClientList.clients:type_name -> lgtm.v1.Client
-	20, // 8: lgtm.v1.CreateClientTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	1,  // 9: lgtm.v1.ApproveClientResponse.client:type_name -> lgtm.v1.Client
-	3,  // 10: lgtm.v1.ClientService.WatchClients:input_type -> lgtm.v1.WatchClientsRequest
-	6,  // 11: lgtm.v1.ClientService.CreateClientToken:input_type -> lgtm.v1.CreateClientTokenRequest
-	8,  // 12: lgtm.v1.ClientService.RevokeClientToken:input_type -> lgtm.v1.RevokeClientTokenRequest
-	10, // 13: lgtm.v1.ClientService.ApproveClient:input_type -> lgtm.v1.ApproveClientRequest
-	12, // 14: lgtm.v1.ClientService.RenameClient:input_type -> lgtm.v1.RenameClientRequest
-	14, // 15: lgtm.v1.ClientService.ScanClientHarnesses:input_type -> lgtm.v1.ScanClientHarnessesRequest
-	16, // 16: lgtm.v1.ClientService.ReconnectClient:input_type -> lgtm.v1.ReconnectClientRequest
-	18, // 17: lgtm.v1.ClientService.RemoveClient:input_type -> lgtm.v1.RemoveClientRequest
-	4,  // 18: lgtm.v1.ClientService.WatchClients:output_type -> lgtm.v1.WatchClientsResponse
-	7,  // 19: lgtm.v1.ClientService.CreateClientToken:output_type -> lgtm.v1.CreateClientTokenResponse
-	9,  // 20: lgtm.v1.ClientService.RevokeClientToken:output_type -> lgtm.v1.RevokeClientTokenResponse
-	11, // 21: lgtm.v1.ClientService.ApproveClient:output_type -> lgtm.v1.ApproveClientResponse
-	13, // 22: lgtm.v1.ClientService.RenameClient:output_type -> lgtm.v1.RenameClientResponse
-	15, // 23: lgtm.v1.ClientService.ScanClientHarnesses:output_type -> lgtm.v1.ScanClientHarnessesResponse
-	17, // 24: lgtm.v1.ClientService.ReconnectClient:output_type -> lgtm.v1.ReconnectClientResponse
-	19, // 25: lgtm.v1.ClientService.RemoveClient:output_type -> lgtm.v1.RemoveClientResponse
-	18, // [18:26] is the sub-list for method output_type
-	10, // [10:18] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 0: lgtm.v1.Client.state:type_name -> lgtm.v1.ClientState
+	22, // 1: lgtm.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
+	22, // 2: lgtm.v1.Client.connected_at:type_name -> google.protobuf.Timestamp
+	4,  // 3: lgtm.v1.Client.harnesses:type_name -> lgtm.v1.InstalledHarness
+	3,  // 4: lgtm.v1.Client.failed_requests:type_name -> lgtm.v1.FailedClientRequest
+	0,  // 5: lgtm.v1.FailedClientRequest.kind:type_name -> lgtm.v1.FailedClientRequestKind
+	22, // 6: lgtm.v1.FailedClientRequest.failed_at:type_name -> google.protobuf.Timestamp
+	7,  // 7: lgtm.v1.WatchClientsResponse.all:type_name -> lgtm.v1.ClientList
+	2,  // 8: lgtm.v1.WatchClientsResponse.saved:type_name -> lgtm.v1.Client
+	23, // 9: lgtm.v1.WatchClientsResponse.position:type_name -> lgtm.v1.FeedPosition
+	2,  // 10: lgtm.v1.ClientList.clients:type_name -> lgtm.v1.Client
+	22, // 11: lgtm.v1.CreateClientTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 12: lgtm.v1.ApproveClientResponse.client:type_name -> lgtm.v1.Client
+	5,  // 13: lgtm.v1.ClientService.WatchClients:input_type -> lgtm.v1.WatchClientsRequest
+	8,  // 14: lgtm.v1.ClientService.CreateClientToken:input_type -> lgtm.v1.CreateClientTokenRequest
+	10, // 15: lgtm.v1.ClientService.RevokeClientToken:input_type -> lgtm.v1.RevokeClientTokenRequest
+	12, // 16: lgtm.v1.ClientService.ApproveClient:input_type -> lgtm.v1.ApproveClientRequest
+	14, // 17: lgtm.v1.ClientService.RenameClient:input_type -> lgtm.v1.RenameClientRequest
+	16, // 18: lgtm.v1.ClientService.ScanClientHarnesses:input_type -> lgtm.v1.ScanClientHarnessesRequest
+	18, // 19: lgtm.v1.ClientService.ReconnectClient:input_type -> lgtm.v1.ReconnectClientRequest
+	20, // 20: lgtm.v1.ClientService.RemoveClient:input_type -> lgtm.v1.RemoveClientRequest
+	6,  // 21: lgtm.v1.ClientService.WatchClients:output_type -> lgtm.v1.WatchClientsResponse
+	9,  // 22: lgtm.v1.ClientService.CreateClientToken:output_type -> lgtm.v1.CreateClientTokenResponse
+	11, // 23: lgtm.v1.ClientService.RevokeClientToken:output_type -> lgtm.v1.RevokeClientTokenResponse
+	13, // 24: lgtm.v1.ClientService.ApproveClient:output_type -> lgtm.v1.ApproveClientResponse
+	15, // 25: lgtm.v1.ClientService.RenameClient:output_type -> lgtm.v1.RenameClientResponse
+	17, // 26: lgtm.v1.ClientService.ScanClientHarnesses:output_type -> lgtm.v1.ScanClientHarnessesResponse
+	19, // 27: lgtm.v1.ClientService.ReconnectClient:output_type -> lgtm.v1.ReconnectClientResponse
+	21, // 28: lgtm.v1.ClientService.RemoveClient:output_type -> lgtm.v1.RemoveClientResponse
+	21, // [21:29] is the sub-list for method output_type
+	13, // [13:21] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_clients_proto_init() }
@@ -1318,8 +1460,8 @@ func file_lgtm_v1_clients_proto_init() {
 	}
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_clients_proto_msgTypes[0].OneofWrappers = []any{}
-	file_lgtm_v1_clients_proto_msgTypes[1].OneofWrappers = []any{}
-	file_lgtm_v1_clients_proto_msgTypes[3].OneofWrappers = []any{
+	file_lgtm_v1_clients_proto_msgTypes[2].OneofWrappers = []any{}
+	file_lgtm_v1_clients_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchClientsResponse_All)(nil),
 		(*WatchClientsResponse_Saved)(nil),
 		(*WatchClientsResponse_RemovedId)(nil),
@@ -1329,8 +1471,8 @@ func file_lgtm_v1_clients_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_clients_proto_rawDesc), len(file_lgtm_v1_clients_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   19,
+			NumEnums:      2,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
