@@ -168,6 +168,23 @@ async function expectContained(page: Page, label: string) {
   }, label), { message: 'The menu, each row and the unbroken label fit within the viewport.' }).toBe(true);
 }
 
+async function expectRowInsideMenu(row: Locator) {
+  await expect.poll(() => row.evaluate((element) => {
+    const panel = element.closest<HTMLElement>('[role="menu"]')!;
+    const top = panel.getBoundingClientRect().top + panel.clientTop;
+    const bottom = top + panel.clientHeight;
+    const rect = element.getBoundingClientRect();
+    return Math.max(0, top - rect.top, rect.bottom - bottom);
+  }), { message: 'The focused row fits vertically inside the visible menu.' }).toBeLessThanOrEqual(1);
+}
+
+function longFailedMachines(now: number) {
+  return [
+    create(ClientSchema, { ...worker, name: longName, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }),
+    create(ClientSchema, { ...other, name: `Other${longName}`, failedRequests: [failure('scan-2', Kind.SCAN_HARNESSES, now)] }),
+  ];
+}
+
 async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => {
     const channel = new MessageChannel();
@@ -270,6 +287,66 @@ bellTest('keyboard selection follows the failed command', async ({ page, rig }) 
   await expect(restartRow).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(() => retryCalls(rig.server)).toEqual([accepted('restart')]);
+});
+
+bellTest('keyboard navigation keeps the focused bell row in view', async ({ page, rig }) => {
+  await enter(page, rig);
+  const now = await page.evaluate(() => Date.now());
+  await startSession(page, rig, longFailedMachines(now));
+  await ordinaryRequests(page, 6);
+  await openBell(page);
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(9);
+  await expect.poll(() => menu(page).evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(0);
+
+  const footer = menu(page).getByRole('menuitem', { name: 'Open Home', ...exact });
+  await press(page, 'End');
+  await expect(footer).toBeFocused();
+  await expectRowInsideMenu(footer);
+
+  await press(page, 'Home');
+  const first = retryRows(page).first();
+  await expect(first).toBeFocused();
+  await expectRowInsideMenu(first);
+});
+
+bellTest('a watch update keeps the focused bell row in view', async ({ page, rig }) => {
+  await enter(page, rig);
+  const now = await page.evaluate(() => Date.now());
+  const watch = await startSession(page, rig, [worker, other]);
+  await ordinaryRequests(page, 6);
+  await openBell(page);
+
+  const footer = menu(page).getByRole('menuitem', { name: 'Open Home', ...exact });
+  await press(page, 'End');
+  await expect(footer).toBeFocused();
+  await expectRowInsideMenu(footer);
+
+  watch.send(snapshot(longFailedMachines(now), 2n));
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(9);
+  await expect.poll(() => menu(page).evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(0);
+  await page.clock.runFor(128);
+  await expect(footer).toBeFocused();
+  await expectRowInsideMenu(footer);
+});
+
+bellTest('keyboard selection follows an ordinary request after a failed scan arrives', async ({ page, rig }) => {
+  await enter(page, rig);
+  const now = await page.evaluate(() => Date.now());
+  const watch = await startSession(page, rig, [worker]);
+  await ordinaryRequests(page);
+  await openBell(page);
+
+  const ordinary = menu(page).getByRole('menuitem').filter({ hasText: ordinaryTitle });
+  await press(page, 'Home');
+  await expect(ordinary).toBeFocused();
+
+  watch.send(saved(create(ClientSchema, { ...worker, failedRequests: [failure('scan-1', Kind.SCAN_HARNESSES, now)] }), 2n));
+  await expect(menu(page).getByRole('menuitem').first()).toContainText(scanLabel(worker.name));
+  await page.clock.runFor(128);
+  await expect(ordinary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/p\/bell-project\/conversation\/fixture-agent\?req=bell-question-0$/);
+  expect(retryCalls(rig.server)).toEqual([]);
 });
 
 bellTest('failed requests follow watch replacement and session loss', async ({ page, rig }) => {
