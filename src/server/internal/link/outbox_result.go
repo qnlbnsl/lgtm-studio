@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -100,6 +101,16 @@ WHERE id = $1 AND outcome IS NULL`
 		query += `
   AND sent_stream_id = $3 AND attempt = $4 AND dispatched`
 		args = append(args, resultStream, pending.attempt)
+	} else if outcome == OutcomeHistoryRestored && (pending.kind == "scan_harnesses" || pending.kind == "restart") {
+		query = `
+UPDATE link_commands
+SET outcome = $2, finished_at = sampled.finished_at, payload = NULL,
+    staged_outcome = NULL, staged_event_number = NULL,
+    failed_request_until = sampled.finished_at + $3::interval
+FROM (SELECT clock_timestamp() AS finished_at) AS sampled
+WHERE id = $1 AND outcome IS NULL`
+		lifetime := pgtype.Interval{Microseconds: s.failedRequestLifetime.Microseconds(), Valid: true}
+		args = append(args, lifetime)
 	}
 	tag, err := tx.Exec(ctx, query, args...)
 	if err != nil || tag.RowsAffected() == 0 || s.commandSettled[pending.kind] == nil {

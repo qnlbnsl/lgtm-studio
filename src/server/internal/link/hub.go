@@ -33,6 +33,7 @@ type Handle struct {
 	wake                 chan struct{}
 	admissionMark        uint64
 	replayThrough        uint64
+	reset                bool
 	started, finished    bool
 	watchedBeforeWelcome bool
 }

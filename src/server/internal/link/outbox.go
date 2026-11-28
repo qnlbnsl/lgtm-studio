@@ -69,6 +69,19 @@ VALUES ($1, $2, $3, $4, $5, $6)`, id, machineID, kind, payload, createdAt, expir
 	if err != nil {
 		return "", err
 	}
+	if kind == "scan_harnesses" || kind == "restart" {
+		tag, err := tx.Exec(ctx, `
+UPDATE link_commands SET failed_request_until = NULL
+WHERE machine_id = $1 AND action = $2 AND failed_request_until IS NOT NULL`, machineID, kind)
+		if err != nil {
+			return "", err
+		}
+		if tag.RowsAffected() != 0 {
+			if err := s.registry.Touch(ctx, tx, machineID); err != nil {
+				return "", err
+			}
+		}
+	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: outboxTopic, Key: machineID, Change: store.Saved}); err != nil {
 		return "", err
 	}

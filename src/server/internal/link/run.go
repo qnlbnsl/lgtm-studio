@@ -91,6 +91,11 @@ func (s *Service) Run(ctx context.Context, follower *store.Follower) {
 				link.options.Logger.Warn(errCommandSweep.Error())
 			})
 		})
+		workers.Go(func() {
+			state.runFailedRequestExpiry(ctx, func() {
+				link.options.Logger.Warn("link_failed_request_expiry_failed")
+			})
+		})
 	}
 	workers.Wait()
 }

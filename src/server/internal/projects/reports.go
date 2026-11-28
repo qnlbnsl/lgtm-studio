@@ -92,7 +92,7 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, machineID, commandID, outcome string) error {
 	var failure string
 	switch outcome {
-	case "done", "failed":
+	case "done", "failed", "history_restored":
 		failure = "no_answer"
 	case "expired", "unsupported":
 		failure = "not_taken"

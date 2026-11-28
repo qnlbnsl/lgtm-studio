@@ -15,7 +15,7 @@ func Project(machine Machine) *lgtmv1.Client {
 	return ProjectWithPresence(machine, nil)
 }
 
-// ProjectWithPresence adds the saved recovery warning and details from a held stream.
+// ProjectWithPresence adds recent failed requests and details from a held stream.
 func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 	client := &lgtmv1.Client{
 		Id:               machine.ID,
@@ -34,7 +34,7 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Client {
 		client.LastSeen = timestamppb.New(*machine.LastSeenAt)
 	}
 	if presence != nil {
-		client.EventHistoryNeedsRecovery = presence.EventHistoryNeedsRecovery
+		client.FailedRequests = presence.FailedRequests
 	}
 	if presence != nil && presence.Held {
 		client.Address = presence.Address

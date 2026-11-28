@@ -28,13 +28,17 @@ func (s *Service) Open(ctx context.Context, stream *connect.BidiStream[linkv1.Op
 func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan receivedFrame, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 	machineID, streamID := handle.machineID, handle.streamID
 	hooks := s.streaming.options.Commands
+	standingOnly := handle.reset
 	send := func(response *linkv1.OpenResponse) error {
 		return transport.Send(ctx, func() error { return stream.Send(response) })
 	}
 	var session *commandSession
 	var continuation <-chan struct{}
 	if _, persistent := hooks.(*State); persistent {
-		session = &commandSession{handle: handle, continuation: make(chan struct{}, 1)}
+		session = &commandSession{
+			handle: handle, continuation: make(chan struct{}, 1),
+			cursor: commandCursor{standingOnly: standingOnly},
+		}
 		continuation = session.continuation
 		defer s.commandSlots.release(session)
 	}
@@ -97,10 +101,16 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 				return err
 			}
 			replayComplete = replayComplete || ackedMark >= handle.replayThrough
+			if standingOnly {
+				standingOnly = false
+				if session != nil {
+					session.cursor = commandCursor{}
+				}
+			}
 		}
 
 		tryCommand = false
-		if replayComplete && hooks != nil && ctx.Err() == nil {
+		if replayComplete && hooks != nil && (!standingOnly || session != nil) && ctx.Err() == nil {
 			turn := ctx
 			if session != nil {
 				if !s.commandSlots.acquire(session) {

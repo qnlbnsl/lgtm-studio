@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -128,13 +129,19 @@ func (s *State) SendNext(ctx context.Context, machineID, streamID string, send f
 	return sent, nil
 }
 
+const claimedCommandFence = `
+WHERE id = $1 AND machine_id = $2 AND sent_stream_id = $3 AND attempt = $4
+  AND outcome IS NULL AND staged_outcome IS NULL AND NOT dispatched`
+
 func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, command *linkv1.Command, send func(context.Context) error) (bool, error) {
 	budget, cancel := context.WithTimeout(ctx, commandSendLimit)
 	defer cancel()
 
 	var sent bool
 	var sendErr error
-	err := s.store.Write(budget, func(ctx context.Context, tx *store.Tx) error {
+	var marked bool
+	claim := []any{command.GetId(), machineID, streamID, int64(command.GetAttempt())}
+	writeAttempt := func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
 		if err != nil {
 			return err
@@ -143,15 +150,30 @@ func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, com
 		if err != nil || !ready {
 			return err
 		}
+		if !marked && machine.Approval == machines.ApprovalApproved {
+			// Record possible handoff before transport. The next write checks the fence again.
+			grace := pgtype.Interval{Microseconds: commandRetryGrace.Microseconds(), Valid: true}
+			tag, err := tx.Exec(ctx, `
+UPDATE link_commands SET handoff_started = true
+`+claimedCommandFence+`
+  AND action <> 'set_state' AND NOT handoff_started
+  AND expires_at > clock_timestamp() - $5::interval`, append(claim, grace)...)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 0 {
+				marked = true
+				return nil
+			}
+		}
 		var action string
 		var expiresAt, databaseNow time.Time
 		checkedAt := time.Now()
 		err = tx.QueryRow(ctx, `
 SELECT action, expires_at, clock_timestamp()
 FROM link_commands
-WHERE id = $1 AND machine_id = $2 AND sent_stream_id = $3 AND attempt = $4
-  AND outcome IS NULL AND staged_outcome IS NULL AND NOT dispatched`,
-			command.GetId(), machineID, streamID, int64(command.GetAttempt())).Scan(&action, &expiresAt, &databaseNow)
+`+claimedCommandFence+`
+  AND (action = 'set_state' OR handoff_started)`, claim...).Scan(&action, &expiresAt, &databaseNow)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
@@ -175,7 +197,11 @@ WHERE id = $1 AND machine_id = $2 AND sent_stream_id = $3 AND attempt = $4
 		_, err = tx.Exec(ctx, `UPDATE link_commands SET dispatched = true WHERE id = $1`, command.GetId())
 		sent = err == nil
 		return err
-	})
+	}
+	err := s.store.Write(budget, writeAttempt)
+	if err == nil && marked {
+		err = s.store.Write(budget, writeAttempt)
+	}
 	// The store sanitizes callback errors. Keep the transport error for Open's fixed status mapping.
 	if sendErr != nil {
 		return false, sendErr

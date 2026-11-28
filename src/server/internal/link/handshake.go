@@ -221,6 +221,10 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	if hook := link.options.Seams.AfterProof; hook != nil {
 		hook(ctx, machineID)
 	}
+	announcement := RunAnnouncement{
+		ID: hello.GetRunId(), FirstEventNumber: hello.GetFirstEventNumber(),
+		AcknowledgedEventNumber: hello.GetAcknowledgedEventNumber(), LastEventNumber: hello.GetLastEventNumber(),
+	}
 	h.handle = link.hub.Track(machineID, streamID, ctx, cancel)
 	var admitted Stream
 	err = link.hub.Admit(h.handle, func() (int64, bool, error) {
@@ -229,12 +233,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		h.cleanup = true
 		admitted, admissionErr = link.state.BecomeCurrent(ctx, machineID, streamID,
 			peerAddress(h.stream.Peer().Addr, link.options.PrivateStack),
-			RunAnnouncement{ID: hello.GetRunId(), FirstEventNumber: hello.GetFirstEventNumber()})
-		var diagnosticErr *recoveryDiagnosticError
-		if errors.As(admissionErr, &diagnosticErr) {
-			h.cleanup = false
-			return 0, false, errDatabaseUnavailable
-		}
+			announcement)
 		var dbErr *store.Error
 		unknown := errors.As(admissionErr, &dbErr) && dbErr.Outcome() == store.OutcomeUnknown
 		h.cleanup = admissionErr == nil || unknown
@@ -245,6 +244,13 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	}
 	h.handle.admissionMark = admitted.Mark
 	h.handle.replayThrough = admitted.replayThrough
+	h.handle.reset = admitted.reset
+	if admitted.Mark > admitted.previousMark {
+		link.options.Logger.Info("link_history_mark_raised", "machine_id", machineID, "old_mark", admitted.previousMark, "new_mark", admitted.Mark)
+	}
+	if admitted.reset {
+		link.options.Logger.Info("link_history_restored", "machine_id", machineID, "mark", admitted.Mark, "client_last_event_number", announcement.LastEventNumber)
+	}
 	if hook := link.options.Seams.AfterAdmission; hook != nil {
 		hook(ctx, machineID)
 	}

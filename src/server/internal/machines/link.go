@@ -5,10 +5,11 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Presence describes the saved connection, its liveness and the event history warning.
+// Presence describes the saved connection, its liveness and recent failed requests.
 type Presence struct {
 	StreamID                         string
 	Generation                       int64
@@ -17,7 +18,7 @@ type Presence struct {
 	CPUPercent, MemoryPercent        *uint32
 	FactsReceived, HarnessesReceived bool
 	Held                             bool
-	EventHistoryNeedsRecovery        bool
+	FailedRequests                   []*lgtmv1.FailedClientRequest
 }
 
 type Link interface {

@@ -26,7 +26,6 @@ type State struct {
 	hub       *Hub
 	afterLock func(context.Context, string)
 
-	// This lifetime is a stub of the test writer.
 	failedRequestLifetime time.Duration
 
 	commandSettled map[CommandKind]func(context.Context, *store.Tx, Settlement) error
@@ -39,24 +38,26 @@ type Stream struct {
 	Generation      int64
 	Standing        machines.Machine
 	Mark            uint64
+	previousMark    uint64
 	replayThrough   uint64
+	reset           bool
 	ServerTime      time.Time
 	ConnectionToken string
 }
 
 func NewState(s *store.Store, r *machines.Registry, h *Hub) *State {
 	return &State{
-		store:          s,
-		registry:       r,
-		hub:            h,
-		commandSettled: make(map[CommandKind]func(context.Context, *store.Tx, Settlement) error),
-		reportApplied:  make(map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error),
+		store:                 s,
+		registry:              r,
+		hub:                   h,
+		failedRequestLifetime: 10 * time.Minute,
+		commandSettled:        make(map[CommandKind]func(context.Context, *store.Tx, Settlement) error),
+		reportApplied:         make(map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error),
 	}
 }
 
 func (s *State) BecomeCurrent(ctx context.Context, machineID, streamID, address string, announcement RunAnnouncement) (Stream, error) {
 	var stream Stream
-	var recoveryRefusal bool
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if err == machines.ErrNoMachine {
@@ -67,22 +68,12 @@ func (s *State) BecomeCurrent(ctx context.Context, machineID, streamID, address 
 		}
 		s.locked(ctx, machineID)
 		run, err := classifyRun(ctx, tx, machineID, announcement)
-		if err == errRunBehindMark {
-			recoveryRefusal = true
-			if _, err := tx.Exec(ctx, `
-UPDATE link_machines SET recovery_set_generation = stream_generation WHERE machine_id = $1`, machineID); err != nil {
-				return err
-			}
-			if !run.recoverySet {
-				return s.registry.Touch(ctx, tx, machineID)
-			}
-			return nil
-		}
 		if err != nil {
 			return err
 		}
 		stream = Stream{
-			ID: streamID, Standing: machine, Mark: uint64(run.mark), replayThrough: uint64(run.replayThrough),
+			ID: streamID, Standing: machine, Mark: max(uint64(run.mark), announcement.AcknowledgedEventNumber),
+			previousMark: uint64(run.mark), replayThrough: uint64(run.replayThrough),
 		}
 		if machine.Approval == machines.ApprovalApproved {
 			var token [32]byte
@@ -90,10 +81,11 @@ UPDATE link_machines SET recovery_set_generation = stream_generation WHERE machi
 			stream.ConnectionToken = base64.RawURLEncoding.EncodeToString(token[:])
 		}
 		err = tx.QueryRow(ctx, `
-INSERT INTO link_machines (machine_id, stream_generation, admitted_run_id) VALUES ($1, 1, $2)
+INSERT INTO link_machines (machine_id, stream_generation, admitted_run_id, event_mark) VALUES ($1, 1, $2, $3)
 ON CONFLICT (machine_id) DO UPDATE SET
-    stream_generation = link_machines.stream_generation + 1, admitted_run_id = EXCLUDED.admitted_run_id
-RETURNING stream_generation, clock_timestamp()`, machineID, announcement.ID).
+    stream_generation = link_machines.stream_generation + 1, admitted_run_id = EXCLUDED.admitted_run_id,
+    event_mark = EXCLUDED.event_mark
+RETURNING stream_generation, clock_timestamp()`, machineID, announcement.ID, int64(stream.Mark)).
 			Scan(&stream.Generation, &stream.ServerTime)
 		if err != nil {
 			return err
@@ -116,7 +108,11 @@ ON CONFLICT (machine_id) DO UPDATE SET
 		if err != nil {
 			return err
 		}
-		ready := run.mark >= run.replayThrough
+		stream.reset, err = s.reconcileHistory(ctx, tx, machineID, stream.Mark, run, announcement)
+		if err != nil {
+			return err
+		}
+		ready := stream.Mark >= stream.replayThrough
 		if err := s.dispatchAdmission(ctx, tx, Admission{
 			MachineID: machineID, StreamID: streamID, RunID: announcement.ID,
 			FirstEventNumber: announcement.FirstEventNumber, Ready: ready,
@@ -130,12 +126,6 @@ ON CONFLICT (machine_id) DO UPDATE SET
 		}
 		return s.registry.Touch(ctx, tx, machineID)
 	})
-	if recoveryRefusal {
-		if err != nil {
-			return Stream{}, &recoveryDiagnosticError{err}
-		}
-		return Stream{}, ErrInvalidMessage
-	}
 	if err != nil {
 		return Stream{}, err
 	}
@@ -281,8 +271,7 @@ func (s *State) Presence(ctx context.Context, q machines.Querier, ids []string) 
 	rows, err := q.Query(ctx, `
 SELECT m.machine_id, COALESCE(c.stream_id, ''), COALESCE(c.generation, 0),
        c.connected_at, c.last_heard_at, COALESCE(c.address, ''), c.cpu_percent, c.memory_percent,
-       COALESCE(c.facts_received, false), COALESCE(c.harnesses_received, false),
-       m.recovery_set_generation IS NOT NULL
+       COALESCE(c.facts_received, false), COALESCE(c.harnesses_received, false)
 FROM link_machines m
 LEFT JOIN link_connections c ON c.machine_id = m.machine_id
 WHERE m.machine_id = ANY($1)`, ids)
@@ -296,7 +285,7 @@ WHERE m.machine_id = ANY($1)`, ids)
 		var p machines.Presence
 		var connectedAt, lastHeardAt *time.Time
 		if err := rows.Scan(&id, &p.StreamID, &p.Generation, &connectedAt, &lastHeardAt, &p.Address,
-			&p.CPUPercent, &p.MemoryPercent, &p.FactsReceived, &p.HarnessesReceived, &p.EventHistoryNeedsRecovery); err != nil {
+			&p.CPUPercent, &p.MemoryPercent, &p.FactsReceived, &p.HarnessesReceived); err != nil {
 			return nil, err
 		}
 		if p.StreamID != "" {
@@ -305,7 +294,16 @@ WHERE m.machine_id = ANY($1)`, ids)
 		}
 		out[id] = p
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if watching {
+		if err := loadFailedRequests(ctx, q, ids, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func (s *State) Forget(ctx context.Context, tx *store.Tx, machineID string) error {
@@ -321,6 +319,11 @@ ORDER BY seq`, machineID)
 		}
 	}
 	if err := s.dispatchRemoval(ctx, tx, machineID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE link_commands SET failed_request_until = NULL
+WHERE machine_id = $1 AND failed_request_until IS NOT NULL`, machineID); err != nil {
 		return err
 	}
 	var streamID string

@@ -20,13 +20,14 @@ const ReportFolderSeen ReportKind = "folder_seen"
 type SettlementOutcome string
 
 const (
-	OutcomeDone        SettlementOutcome = "done"
-	OutcomeFailed      SettlementOutcome = "failed"
-	OutcomeExpired     SettlementOutcome = "expired"
-	OutcomeUnsupported SettlementOutcome = "unsupported"
-	OutcomeInterrupted SettlementOutcome = "interrupted"
-	OutcomeTimedOut    SettlementOutcome = "timed_out"
-	OutcomeRemoved     SettlementOutcome = "removed"
+	OutcomeDone            SettlementOutcome = "done"
+	OutcomeFailed          SettlementOutcome = "failed"
+	OutcomeExpired         SettlementOutcome = "expired"
+	OutcomeUnsupported     SettlementOutcome = "unsupported"
+	OutcomeInterrupted     SettlementOutcome = "interrupted"
+	OutcomeTimedOut        SettlementOutcome = "timed_out"
+	OutcomeRemoved         SettlementOutcome = "removed"
+	OutcomeHistoryRestored SettlementOutcome = "history_restored"
 )
 
 type Settlement struct {

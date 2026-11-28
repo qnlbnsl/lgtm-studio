@@ -22,6 +22,7 @@ const (
 type commandCursor struct {
 	lastSeq        int64
 	approved       bool
+	standingOnly   bool
 	scanHead       string
 	deferredScan   int64
 	folderHead     string
@@ -54,7 +55,7 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 			return err
 		}
 		if machine.Approval == machines.ApprovalApproved && !next.approved {
-			next = commandCursor{approved: true}
+			next = commandCursor{approved: true, standingOnly: next.standingOnly}
 		}
 
 		var now time.Time
@@ -68,7 +69,7 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 		if err := next.revisitCommandHead(ctx, tx, machineID, streamID, cutoff, &next.folderHead, &next.deferredFolder); err != nil {
 			return err
 		}
-		page, err := readClaimPage(ctx, tx, machineID, next.lastSeq)
+		page, err := readClaimPage(ctx, tx, machineID, next.lastSeq, next.standingOnly)
 		if err != nil {
 			return err
 		}
@@ -105,12 +106,13 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 	return command, more, nil
 }
 
-func readClaimPage(ctx context.Context, tx *store.Tx, machineID string, after int64) ([]commandMetadata, error) {
+func readClaimPage(ctx context.Context, tx *store.Tx, machineID string, after int64, standingOnly bool) ([]commandMetadata, error) {
 	rows, err := tx.Query(ctx, `
 SELECT id, action, coalesce(sent_stream_id, ''), seq, attempt, expires_at, dispatched
 FROM link_commands
 WHERE machine_id = $1 AND outcome IS NULL AND staged_outcome IS NULL AND seq > $2
-ORDER BY seq LIMIT $3`, machineID, after, claimPageSize)
+  AND (NOT $4 OR action = 'set_state')
+ORDER BY seq LIMIT $3`, machineID, after, claimPageSize, standingOnly)
 	if err != nil {
 		return nil, err
 	}
