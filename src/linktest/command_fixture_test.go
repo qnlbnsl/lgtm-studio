@@ -52,7 +52,10 @@ func newCommandFixture(t *testing.T, controls relayControls) *commandFixture {
 	f := new(commandFixture)
 	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
 	f.page = f.server.Clients(t)
-	controls.dropResult = func(noticeResult) bool { return f.dropNext.Swap(false) }
+	dropResult := controls.dropResult
+	controls.dropResult = func(result noticeResult) bool {
+		return (dropResult != nil && dropResult(result)) || f.dropNext.Swap(false)
+	}
 	f.relay = startRelayWithControls(t, f.server.Link(), controls)
 	f.opts = newClient(t, new(diagnostics))
 	f.probe = installVersionProbe(t, &f.opts)

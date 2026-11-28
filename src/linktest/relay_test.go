@@ -24,12 +24,13 @@ type joinReceipt struct {
 }
 
 type relayControls struct {
-	beforeReply    func(context.Context, *linkv1.OpenResponse) bool
-	releaseReports func() <-chan struct{}
-	holdReport     func(reportDelivery) <-chan struct{}
-	holdEvent      func(uint64) <-chan struct{}
-	dropResult     func(noticeResult) bool
-	observeResult  func(*linkv1.CommandResult)
+	beforeReply          func(context.Context, *linkv1.OpenResponse) bool
+	releaseReports       func() <-chan struct{}
+	holdReport           func(reportDelivery) <-chan struct{}
+	holdEvent            func(uint64) <-chan struct{}
+	dropResult           func(noticeResult) bool
+	observeResult        func(*linkv1.CommandResult)
+	observeUpstreamReply func(*linkv1.OpenResponse)
 }
 
 type relay struct {
@@ -157,10 +158,12 @@ type noticeResult struct {
 }
 
 type relayLeg struct {
-	cut          context.CancelFunc
-	done         chan struct{}
-	requestsDone chan struct{}
-	inject       chan *linkv1.Command
+	cut             context.CancelFunc
+	done            chan struct{}
+	requestsDone    chan struct{}
+	repliesDone     chan struct{}
+	inject          chan *linkv1.Command
+	observeUpstream bool
 
 	mu       sync.Mutex
 	trace    legObservation
@@ -197,8 +200,9 @@ func (r *relay) Open(ctx context.Context, downstream *connect.BidiStream[linkv1.
 	defer r.workers.Done()
 	ctx, cancel := context.WithCancel(ctx)
 	leg := &relayLeg{
-		cut: cancel, done: make(chan struct{}), requestsDone: make(chan struct{}),
+		cut: cancel, done: make(chan struct{}), requestsDone: make(chan struct{}), repliesDone: make(chan struct{}),
 		inject: make(chan *linkv1.Command, 1), injected: make(map[commandAttempt]struct{}),
+		observeUpstream: r.controls.observeUpstreamReply != nil,
 	}
 	defer close(leg.done)
 	select {
@@ -232,11 +236,23 @@ func (r *relay) Open(ctx context.Context, downstream *connect.BidiStream[linkv1.
 		frame *linkv1.OpenResponse
 		err   error
 	}
-	replies := make(chan reply)
+	// An upstream observer can see the next replies while downstream delivery is held.
+	var replyBuffer int
+	if r.controls.observeUpstreamReply != nil {
+		replyBuffer = 16
+	}
+	replies := make(chan reply, replyBuffer)
 	r.workers.Go(func() {
+		defer close(leg.repliesDone)
 		defer upstream.CloseResponse()
 		for ctx.Err() == nil {
 			frame, err := upstream.Receive()
+			if err == nil && r.controls.observeUpstreamReply != nil {
+				if command := frame.GetCommand(); command != nil {
+					leg.recordSend(frameSend{kind: "upstream_command", commandID: command.GetId(), attempt: command.GetAttempt()})
+				}
+				r.controls.observeUpstreamReply(frame)
+			}
 			select {
 			case replies <- reply{frame, err}:
 			case <-ctx.Done():
@@ -400,6 +416,8 @@ func (l *relayLeg) sendRequest(ctx context.Context, stream *connect.BidiStreamFo
 	case frame.GetCommandResult() != nil:
 		reply := frame.GetCommandResult()
 		l.recordSend(frameSend{kind: "result", number: reply.GetLastEventNumber(), commandID: reply.GetCommandId(), attempt: reply.GetAttempt()})
+	case frame.GetHeartbeat() != nil && l.observeUpstream:
+		l.recordSend(frameSend{kind: "heartbeat"})
 	}
 	return stream.Send(frame) == nil
 }
