@@ -79,3 +79,35 @@ The installed Go module already includes `golang.org/x/sys` at `v0.50.0`. Its na
 | 10. Sizing | All nine units name one valid work area, complexity, reason, scope and dependencies. The scope checker passed. The plan names the one-vendor count, unmet cross-vendor rule and allowance check at dispatch. Live allowance was unavailable in this assignment. |
 | Format and linkage | The plan uses the canonical header, section order, divider and five folds. The epic is present and active. The orchestrator owns the still-planned row's linkage, which is outside the four-file assignment. |
 | Privacy | The tracked-file script exited zero. The same scanner applied directly to the three untracked plan files also exited zero. The result is checked after its one creation. The planner reviewed the documents for dated decisions, complete sentences, expanded acronyms and private details. |
+
+## Evidence for the round 1 fold
+
+The fold read the plan, original assignment and handoff, four review reports, the two Sprint 5 designs, the foundation rules, the contract fold and the six neighboring request sections. The live source scan was at `d54f0363`. The unresolved source boundaries are listed below.
+
+| Evidence read | What it establishes |
+|---|---|
+| `src/client/internal/folders/checkout.go:465`, `openAnchoredDirectory`, and `src/client/internal/config/config.go:43` and `:69`. | The existing walk can pin a canonical open directory. Settings retain the value alone, which permits the effective-default equality rule without a configuration change. |
+| `src/client/internal/link/session.go:193`, `:244` and `:268`, and `src/client/internal/link/receipts.go:169`. | Hello samples committed bounds. The current reconciliation can compare with live bounds. The store already seals an interrupted receipt using the old last number before new appends. Item 8 fences new runner numbering at these anchors. |
+| `src/client/internal/link/commands.go:169` and `:213`, `src/client/internal/link/outbox.go:26`, `:133` and `:218`, and `src/client/internal/link/replay.go:90` and `:129`. | The existing command screen, busy path and append lock have distinct ownership. Structural decode and current screening currently share a fault return. Items 8 and 9 change those boundaries without changing the wire. |
+| `src/client/internal/link/revision_two_recovery_test.go:307` and `:339`, and `src/client/internal/link/history_hello_test.go:115`. | The live recovery fixture assumes two startup reports. The overlapping-write fixture allows an already committing older append to finish on either side of its committed sample. Keep the existing fixture assertions while adding the fence for new runner reports. |
+| `src/client/clienttest/clienttest.go:24` and `:29`, and `deploy/test/with-postgres.sh:71`. | The published history callback and paired entry points already exist. Item 9 keeps them and adds the fixture. The paired PostgreSQL run is a host gate. |
+| `src/client/internal/state/atomic.go` at `WriteAtomic`, `src/client/cmd/lgtm-client/main.go` at `runContext`, and `src/client/internal/link/clock_darwin.go`. | The supervisor and journal are new. They follow the existing atomic write, private executable dispatch and platform-file boundaries. |
+| The pinned [session failure metadata](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.113.0/docs/air-extensions.md#session-failure). | The opt-in terminal metadata can accompany `end_turn`. The classification used by item 5 must precede generic success. |
+| Linux [child wait and reaping semantics](https://man7.org/linux/man-pages/man2/waitpid.2.html) and Darwin [process identifier allocation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c). | A separate supervisor can retain its direct child without reaping. Darwin also excludes an extant process group from identifier allocation. Actual native process and guard behavior is a build proof. |
+
+## Tier M probes after the fold
+
+| Gate | Observation |
+|---|---|
+| 1. Decisions | The 29 decisions retain dated sources and use closed or unanswered. The new unanswered rows state assumptions. The contract and owner cases have a named disposition and handoff. |
+| 2. Acceptance | The nine Done when rows name runnable test identifiers or adapter preflight. Every work item retains a frozen assertion and an independent mutation. |
+| 3. Artifacts | No screen hierarchy changes. The local design and contract fold are the text brief. |
+| 4. Traceability | The source universe is named. A1–A22 and H1–H13 each map to an existing workstream and assigned proof owner. |
+| 5. Risks | All three workstreams have severity and mitigation rows. The result carries the new residual process, source and repository-path risks. |
+| 6. Verification | The one rollout and three Verify blocks assign direct, subprocess, native, paired and deployed observations. The current direct text-filter case passed. The report and History store cases reached the sandbox ownership refusal before their store assertions. The corresponding host probes remain assigned. No installed service or signed-in harness was used in this fold. |
+| 7. Review | The round register resolves 41 findings from four reviews. The three blockers are marked fixed in the plan. The shared contract and owner choices remain explicitly handed off. |
+| 8. Anchors | Checkout, command, receipt, session, replay, app and fixture anchors were checked this session. Greenfield guard and decoder files name their existing neighbors. |
+| 9. Guardrails | The guardrail table links the allowed folders, frozen contract, privacy, tests-first and host boundaries to this work. |
+| 10. Sizing | Nine medium backend items have writers, scope, dependencies, test gates and reasons. A fresh scope check returned `ok: client/backend`. The orchestrator checks the single vendor's allowance at dispatch. |
+| Format and linkage | The plan retains tier M, status `attack`, the divider and all five folds. The epic row is still `planned`. Its linkage is an orchestrator edit outside the assigned paths. |
+| Privacy | The tracked private-text check exited zero. The new register and result require the same rules to be applied directly because they are untracked. |
