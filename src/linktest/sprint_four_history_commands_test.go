@@ -229,9 +229,22 @@ func waitForEmptyHistoryFailures(t *testing.T, f *commandFixture, watch *history
 
 func testHistoryScans(t *testing.T) {
 	drop := historyResultDrop{action: scanAction}
+	var holdRetry atomic.Bool
+	retryHeld, retryReleased := make(chan string, 1), make(chan struct{})
+	releaseRetry := sync.OnceFunc(func() { close(retryReleased) })
+	defer releaseRetry()
 	f := newCommandFixture(t, relayControls{
-		beforeReply: func(_ context.Context, reply *linkv1.OpenResponse) bool {
+		beforeReply: func(ctx context.Context, reply *linkv1.OpenResponse) bool {
 			drop.capture(reply)
+			cmd := reply.GetCommand()
+			if cmd.GetScanHarnesses() != nil && holdRetry.Swap(false) {
+				retryHeld <- cmd.GetId()
+				select {
+				case <-retryReleased:
+				case <-ctx.Done():
+					return false
+				}
+			}
 			return true
 		},
 		dropResult: drop.drop,
@@ -277,12 +290,20 @@ func testHistoryScans(t *testing.T) {
 	})
 	requireHistoryFailure(t, row, first.id, failedHistoryScan, failedAt)
 
+	holdRetry.Store(true)
 	requestScan(t, f)
-	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool { return len(row.GetFailedRequests()) == 0 })
-	later := waitForCommand(t, reconnected, scanAction, 0)
-	if later.id == first.id || later.id == queued.id {
+	retryID := receive(t, retryHeld, "the later scan to reach the relay gate")
+	if retryID == first.id || retryID == queued.id {
 		t.Fatal("The later scan reused a command identifier.")
 	}
+	waitHistoryMachineSaved(t, watch, f.id, func(row *webv1.Client) bool { return len(row.GetFailedRequests()) == 0 })
+	requireHistoryPending(t, f, retryID, true)
+	releaseRetry()
+	later := waitForCommand(t, reconnected, scanAction, 0)
+	if later.id != retryID {
+		t.Fatal("The released scan did not match the pending retry.")
+	}
+	waitForResult(t, reconnected, later, commandDone)
 	waitForStoredResult(t, f.db, later, "done")
 	stopHistoryClient(t, f, run, reconnected)
 	requireNoHistoryRedelivery(t, reconnected, first.id)
@@ -325,6 +346,30 @@ func testHistoryRestart(t *testing.T) {
 	requireNoHistoryRedelivery(t, recovered, restart.id)
 }
 
+const stagedHistoryOutcome = "interrupted"
+
+// historyScanResult changes the outcome of the original scan on the wire.
+// The real client still writes the report and supplies the attempt and watermark.
+type historyScanResult struct {
+	scanID atomic.Pointer[string]
+}
+
+func (r *historyScanResult) capture(_ context.Context, reply *linkv1.OpenResponse) bool {
+	cmd := reply.GetCommand()
+	if cmd.GetScanHarnesses() != nil {
+		id := cmd.GetId()
+		r.scanID.CompareAndSwap(nil, &id)
+	}
+	return true
+}
+
+func (r *historyScanResult) interrupt(result *linkv1.CommandResult) {
+	if id := r.scanID.Load(); id != nil && result.GetCommandId() == *id &&
+		result.GetAttempt() == 1 && result.GetOutcome() == commandDone {
+		result.Outcome = linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED
+	}
+}
+
 func stageHistoryScan(t *testing.T, f *commandFixture, leg *relayLeg, baseline uint64) commandDelivery {
 	t.Helper()
 	requestScan(t, f)
@@ -336,13 +381,26 @@ func stageHistoryScan(t *testing.T, f *commandFixture, leg *relayLeg, baseline u
 	waitFor(t, 5*time.Second, "the scan to stage its known outcome behind the held event", func() bool {
 		return scalar[bool](t, f.db, `
 SELECT handoff_started AND dispatched AND outcome IS NULL AND finished_at IS NULL
-    AND staged_outcome IS NOT DISTINCT FROM 'done' AND staged_event_number IS NOT DISTINCT FROM $3
-FROM link_commands WHERE machine_id=$1 AND id=$2`, f.id, scan.id, baseline+1)
+    AND staged_outcome IS NOT DISTINCT FROM $4 AND staged_event_number IS NOT DISTINCT FROM $3
+FROM link_commands WHERE machine_id=$1 AND id=$2 AND attempt=$5`, f.id, scan.id, baseline+1, stagedHistoryOutcome, scan.attempt)
 	})
 	if mark(t, f.db, f.id) != baseline {
 		t.Fatal("The held event reached the server before reset.")
 	}
 	return scan
+}
+
+func requireStagedHistoryOutcome(t *testing.T, f *commandFixture, scan commandDelivery, baseline uint64) {
+	t.Helper()
+	if !scalar[bool](t, f.db, `
+SELECT outcome IS NOT DISTINCT FROM $4 AND finished_at IS NOT NULL AND payload IS NULL
+    AND staged_outcome IS NULL AND staged_event_number IS NULL
+FROM link_commands WHERE machine_id=$1 AND id=$2 AND attempt=$3`, f.id, scan.id, scan.attempt, stagedHistoryOutcome) {
+		t.Fatal("Reset did not settle the staged scan as interrupted before releasing the held report.")
+	}
+	if mark(t, f.db, f.id) != baseline {
+		t.Fatal("A report advanced the mark before the staged scan's settlement was checked.")
+	}
 }
 
 func testHistoryFolderOperations(t *testing.T) {
@@ -355,7 +413,10 @@ func testHistoryFolderOperations(t *testing.T) {
 	releaseFolder := sync.OnceFunc(func() { close(holdFolder) })
 	defer releaseScan()
 	defer releaseFolder()
+	var staged historyScanResult
 	f := newProjectFixture(t, servertest.Options{}, relayControls{
+		beforeReply:   staged.capture,
+		observeResult: staged.interrupt,
 		holdEvent: func(number uint64) <-chan struct{} {
 			if first := holdFrom.Load(); first != 0 && number >= first {
 				return holdScan
@@ -400,18 +461,25 @@ func testHistoryFolderOperations(t *testing.T) {
 	if slices.ContainsFunc(original.observe().reports, func(report reportDelivery) bool { return report.folder.commandID == first.command }) {
 		t.Fatal("The held first inspection produced a report before the cut.")
 	}
-	holdFrom.Store(0)
-	releaseScan()
 	secondID.Store(&second.command)
 
 	watch := startHistoryMachineWatch(t, &f.commandFixture)
 	restoreHistory(t, f.opts, saved)
 	f.opts.OnFolderInspectionStart = nil
+	f.opts.AfterHistoryAdoption = func(ctx context.Context) {
+		select {
+		case <-holdScan:
+		case <-ctx.Done():
+		}
+	}
 	f.opts.Version = "0.1.0-linktest"
 	f.probe.setVersion(t, "3.0.0")
 	run = startClient(t, f.opts)
 	recovered := receive(t, f.relay.legs, "the restored folder client to connect")
-	waitForStoredResult(t, f.db, scan, "done")
+	waitForWelcome(t, recovered)
+	requireStagedHistoryOutcome(t, &f.commandFixture, scan, through)
+	holdFrom.Store(0)
+	releaseScan()
 	requireHistoryResult(t, &f.commandFixture, first.command, "history_restored")
 	requireAddRefusal(t, finishAdd(t, firstCall), connect.CodeDeadlineExceeded, "The machine did not answer the folder request.")
 	if time.Since(firstStarted) >= 25*time.Second {
@@ -505,19 +573,14 @@ func isHistoryClientFrame(send frameSend) bool {
 func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 	drop := historyResultDrop{action: scanAction}
 	lost := newLostHistoryWelcome()
-	upstreamStanding := make(chan string, 16)
 	f := newCommandFixture(t, relayControls{
 		beforeReply: func(ctx context.Context, reply *linkv1.OpenResponse) bool {
 			drop.capture(reply)
 			return lost.beforeReply(ctx, reply)
 		},
 		dropResult: drop.drop,
-		observeUpstreamReply: func(reply *linkv1.OpenResponse) {
-			command := reply.GetCommand()
-			if command.GetSetState() != nil {
-				upstreamStanding <- command.GetId()
-			}
-		},
+		// The observer enables the relay's per-leg upstream trace.
+		observeUpstreamReply: func(*linkv1.OpenResponse) {},
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
 	run, original, through := advanceHistoryClient(t, f, baseline, 0)
@@ -573,7 +636,7 @@ func testHistoryLostWelcome(t *testing.T, withStanding bool) {
 	if withStanding {
 		// The rename is sequenced after the queued scan. A writer that ignores
 		// the fence will already have offered the scan when this SetState arrives.
-		waitForHistoryStandingOffer(t, firstReset, upstreamStanding, standing.id)
+		waitForHistoryStandingOffer(t, firstReset, standing.id)
 		waitFor(t, 5*time.Second, "the reset stream to commit the standing delivery", func() bool {
 			return scalar[bool](t, f.db, `
 SELECT outcome IS NULL AND dispatched AND attempt=$2
@@ -600,7 +663,7 @@ FROM link_commands WHERE machine_id=$3 AND id=$1`, standing.id, standing.attempt
 	}
 	receive(t, entered, "the retried client to hold after durable adoption")
 	if withStanding {
-		waitForHistoryStandingOffer(t, retry, upstreamStanding, standing.id)
+		waitForHistoryStandingOffer(t, retry, standing.id)
 	}
 	queued.requireWaiting(t, f)
 	if slices.ContainsFunc(retry.observe().sends, isHistoryClientFrame) {
@@ -649,17 +712,13 @@ func requireHistoryStandingOnly(t *testing.T, leg *relayLeg, standingID string) 
 	}
 }
 
-func waitForHistoryStandingOffer(t *testing.T, leg *relayLeg, upstream <-chan string, id string) {
+func waitForHistoryStandingOffer(t *testing.T, leg *relayLeg, id string) {
 	t.Helper()
 	waitFor(t, 5*time.Second, "the allowed SetState to reach the reset leg before a client frame", func() bool {
 		return slices.ContainsFunc(leg.observe().sends, func(send frameSend) bool {
 			return send.kind == "upstream_command" && send.commandID == id
 		})
 	})
-	// Drain the observer through this keyed command. Earlier legs may have
-	// published the same standing command, so the per-leg trace is the proof.
-	for receive(t, upstream, "the upstream standing observer") != id {
-	}
 }
 
 // saveHistoryAtMark makes a closed copy of the acknowledged prefix before a
@@ -688,8 +747,13 @@ func testHistoryWaitingResult(t *testing.T) {
 	release := sync.OnceFunc(func() { close(hold) })
 	defer release()
 	lost := newLostHistoryWelcome()
+	var staged historyScanResult
 	f := newCommandFixture(t, relayControls{
-		beforeReply: lost.beforeReply,
+		beforeReply: func(ctx context.Context, reply *linkv1.OpenResponse) bool {
+			staged.capture(ctx, reply)
+			return lost.beforeReply(ctx, reply)
+		},
+		observeResult: staged.interrupt,
 		holdEvent: func(number uint64) <-chan struct{} {
 			if first := holdFrom.Load(); first != 0 && number >= first {
 				return hold
@@ -707,11 +771,12 @@ func testHistoryWaitingResult(t *testing.T) {
 	if mark(t, f.db, f.id) != through {
 		t.Fatal("The waiting result setup changed the committed mark.")
 	}
-	release()
 	watch := startHistoryMachineWatch(t, f)
 	run, firstReset := startHistoryAtEqualMark(t, f, lost, saved, through)
-	waitForStoredResult(t, f.db, scan, "done")
+	requireStagedHistoryOutcome(t, f, scan, through)
 	requireHistoryReadyAt(t, f, firstReset.observe().hello.runID)
+	holdFrom.Store(0)
+	release()
 	retry := retryHistoryAtEqualMark(t, f, lost, firstReset, through)
 	waitForFreshHistoryReports(t, f, retry, through+1, "3.0.0")
 	waitForEmptyHistoryFailures(t, f, watch)
@@ -729,6 +794,8 @@ func testHistoryPendingRun(t *testing.T) {
 			return lost.beforeReply(ctx, reply)
 		},
 		dropResult: drop.drop,
+		// The observer enables the relay's per-leg upstream trace.
+		observeUpstreamReply: func(*linkv1.OpenResponse) {},
 	})
 	saved, baseline := saveAcknowledgedHistory(t, f)
 	run, original, through := advanceHistoryClient(t, f, baseline, 0)
@@ -737,6 +804,7 @@ func testHistoryPendingRun(t *testing.T) {
 	requestScan(t, f)
 	scan := waitForCommand(t, original, scanAction, 0)
 	f.probe.heldPID(t)
+	queued := queueHistoryScan(t, f, scan)
 	stopHistoryClient(t, f, run, original)
 	drop.disabled.Store(true)
 	requireHistoryPending(t, f, scan.id, true)
@@ -750,11 +818,20 @@ func testHistoryPendingRun(t *testing.T) {
 	_ = prior.CloseResponse()
 	waitHistoryDisconnect(t, f)
 	requireHistoryPending(t, f, scan.id, true)
+	queued.requireWaiting(t, f)
 	if mark(t, f.db, f.id) != through || !scalar[bool](t, f.db, `
 SELECT NOT EXISTS (SELECT FROM link_commands WHERE machine_id=$1 AND staged_event_number IS NOT NULL)`, f.id) {
 		t.Fatal("The pending-run setup introduced an additional reset trigger.")
 	}
 
+	if _, err := f.page.RenameClient(t.Context(), connect.NewRequest(&webv1.RenameClientRequest{
+		Id: f.id, Name: "Equal-mark standing fixture",
+	})); err != nil {
+		t.Fatal("Could not queue the standing change for the equal-mark writer turn.")
+	}
+	standingID := scalar[string](t, f.db, `
+SELECT id FROM link_commands
+WHERE machine_id=$1 AND action='set_state' AND outcome IS NULL AND seq>$2`, f.id, queued.seq)
 	watch := startHistoryMachineWatch(t, f)
 	run, firstReset := startHistoryAtEqualMark(t, f, lost, saved, through)
 	failedAt := waitForHistoryFailure(t, f, watch, scan.id, failedHistoryScan)
@@ -763,9 +840,23 @@ SELECT NOT EXISTS (SELECT FROM link_commands WHERE machine_id=$1 AND staged_even
 		t.Fatal("The restored client did not announce its own boundary below the pending run.")
 	}
 	script.requireRun(t, restored.runID, restored.runID, through)
+	// The later SetState proves the writer has already had a turn at the earlier scan.
+	waitForHistoryStandingOffer(t, firstReset, standingID)
+	queued.requireWaiting(t, f)
+	requireHistoryStandingOnly(t, firstReset, standingID)
 	retry := retryHistoryAtEqualMark(t, f, lost, firstReset, through)
+	requireHistoryStandingOnly(t, firstReset, standingID)
 	script.requireRun(t, restored.runID, restored.runID, through)
 	waitForFreshHistoryReports(t, f, retry, through+1, "3.0.0")
+	completed := queued.requireDone(t, f, retry)
+	sends := retry.observe().sends
+	firstFrame := slices.IndexFunc(sends, isHistoryClientFrame)
+	result := slices.IndexFunc(sends, func(send frameSend) bool {
+		return send.kind == "result" && send.commandID == completed.id && send.attempt == completed.attempt
+	})
+	if firstFrame < 0 || result <= firstFrame {
+		t.Fatal("The queued scan did not complete after a client frame on the retry.")
+	}
 	requireHistoryFailure(t, waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE), scan.id, failedHistoryScan, failedAt)
 	stopHistoryClient(t, f, run, retry)
 	requireNoHistoryRedelivery(t, firstReset, scan.id)
