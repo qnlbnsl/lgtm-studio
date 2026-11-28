@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -20,12 +21,12 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal("the repository service has no generated projects.proto descriptor")
 	}
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 10 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, ten messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 18 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, eighteen messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
-	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 3 {
-		t.Error("ProjectService must declare exactly three methods")
+	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 6 {
+		t.Error("ProjectService must declare exactly six methods")
 	}
 }
 
@@ -250,5 +251,415 @@ func TestProjectRefusalRulesAreWritten(t *testing.T) {
 			`(add reply|addrepositoryresponse)[^.]*saved identit[^.]*folder[^.]*belong[^.]*repositor`},
 		{"the repository and folder persist together or neither persists even after the call ends",
 			`(both or neither|repository and folder[^.]*same write)[^.]*after the call ends`},
+	})
+}
+
+func TestSprintFiveProjectService(t *testing.T) {
+	t.Run("method declarations", func(t *testing.T) {
+		file, err := protoregistry.GlobalFiles.FindFileByPath("lgtm/v1/projects.proto")
+		if err != nil {
+			t.Fatal("the generated projects.proto descriptor is missing")
+		}
+		service := file.Services().ByName("ProjectService")
+		if service == nil {
+			t.Fatal("ProjectService is missing from projects.proto")
+		}
+		previous := -1
+		for _, name := range []protoreflect.Name{"WatchRepositories", "InspectFolder", "AddRepository"} {
+			method := service.Methods().ByName(name)
+			if method == nil || method.Index() <= previous {
+				t.Fatalf("ProjectService must preserve the Sprint 4 declaration order at %s", name)
+			}
+			previous = method.Index()
+		}
+		for _, name := range []protoreflect.Name{"WatchProjects", "CreateRepository", "CreateProject"} {
+			if service.Methods().ByName(name) == nil {
+				t.Errorf("ProjectService does not declare %s", name)
+			}
+		}
+	})
+	t.Run("watch removal", func(t *testing.T) {
+		const id = "0193a2b4-0000-7000-8000-000000000001"
+		frame := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchProjectsResponse",
+			fmt.Sprintf("removed_id: %q position: {value: 9}", id)))
+		change := frame.Descriptor().Oneofs().ByName("change")
+		if change == nil || frame.WhichOneof(change) != messageField(t, frame, "removed_id") || projectString(t, frame, "removed_id") != id {
+			t.Error("the project watch must carry the removed identifier as the selected change")
+		}
+		position := requiredMessage(t, frame, "position")
+		if position.Get(messageField(t, position, "value")).Uint() != 9 {
+			t.Error("the project removal must carry its feed position")
+		}
+	})
+	t.Run("optional request choices", func(t *testing.T) {
+		for _, choice := range []struct {
+			name, text string
+		}{
+			{"model_id", `model_id: "sample-model"`},
+			{"effort_id", `effort_id: "high"`},
+			{"permission_level", "permission_level: PERMISSION_LEVEL_UNSPECIFIED"},
+		} {
+			request := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateProjectRequest", choice.text))
+			for _, name := range []string{"model_id", "effort_id", "permission_level"} {
+				if request.Has(messageField(t, request, name)) != (name == choice.name) {
+					t.Errorf("setting %s must preserve the presence of %s", choice.name, name)
+				}
+			}
+		}
+	})
+	t.Run("repository request", func(t *testing.T) {
+		const clientID = "0193a2b4-0000-7000-8000-000000000003"
+		request := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateRepositoryRequest",
+			fmt.Sprintf("client_id: %q name: \"new-repository\"", clientID)))
+		if projectString(t, request, "client_id") != clientID || projectString(t, request, "name") != "new-repository" {
+			t.Error("the repository request must identify the machine and name")
+		}
+	})
+	t.Run("request byte boundaries", testCreateProjectWireBoundaries)
+}
+
+func testCreateProjectWireBoundaries(t *testing.T) {
+	const (
+		clientID = "0193a2b4-0000-7000-8000-000000000003"
+		repoID   = "0193a2b4-0000-7000-8000-000000000004"
+		goalMax  = 32_768
+		bodyMax  = 262_144
+	)
+	for _, size := range []int{goalMax, goalMax + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			goal := strings.Repeat("x", size)
+			harness := strings.Repeat("h", 32)
+			model := strings.Repeat("m", 128)
+			effort := strings.Repeat("e", 128)
+			request := fixtureMessage(t, "lgtm.v1.CreateProjectRequest", fmt.Sprintf(
+				"client_id: %q repository_id: %q goal: %q harness: %q model_id: %q effort_id: %q permission_level: PERMISSION_LEVEL_FULL_ACCESS",
+				clientID, repoID, goal, harness, model, effort))
+
+			if got, want := proto.Size(request.Interface()), 33_146+size-goalMax; got != want {
+				t.Errorf("binary request is %d bytes, want %d", got, want)
+			}
+			wireRoundTrip(t, request)
+
+			for _, tc := range []struct{ name, goal, harness, model, effort string }{
+				{"plain", goal, harness, model, effort},
+				{"escaped", strings.Repeat(`\u0078`, size), strings.Repeat(`\u0068`, 32), strings.Repeat(`\u006d`, 128), strings.Repeat(`\u0065`, 128)},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					body := fmt.Sprintf(`{"clientId":%q,"repositoryId":%q,"goal":"%s","harness":"%s","modelId":"%s","effortId":"%s","permissionLevel":"PERMISSION_LEVEL_FULL_ACCESS"}`,
+						clientID, repoID, tc.goal, tc.harness, tc.model, tc.effort)
+					if len(body) > bodyMax || len(body) > 6*(size+32+128+128)+72+256 {
+						t.Errorf("JSON request is %d bytes and exceeds its read budget", len(body))
+					}
+					decoded := request.New()
+					if err := protojson.Unmarshal([]byte(body), decoded.Interface()); err != nil {
+						t.Fatal("the boundary request must decode")
+					}
+					if !proto.Equal(decoded.Interface(), request.Interface()) {
+						t.Error("the decoded request must preserve the entire goal and selected choices")
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSprintFiveProjectIdentities(t *testing.T) {
+	t.Run("project reply joins the watches", testProjectReplyJoinsWatches)
+	t.Run("repository reply identifies its attached folder", testCreateRepositoryReplyFolder)
+}
+
+func projectString(t *testing.T, msg protoreflect.Message, name string) string {
+	t.Helper()
+	return msg.Get(messageField(t, msg, name)).String()
+}
+
+func testProjectReplyJoinsWatches(t *testing.T) {
+	const (
+		projectID = "0193a2b4-0000-7000-8000-000000000001"
+		leadID    = "0193a2b4-0000-7000-8000-000000000002"
+		clientID  = "0193a2b4-0000-7000-8000-000000000003"
+		repoID    = "0193a2b4-0000-7000-8000-000000000004"
+		folderID  = "0193a2b4-0000-7000-8000-000000000005"
+		goal      = "  Check the selected folder and keep\nthis goal exact.  "
+	)
+	reply := newMessage(t, "lgtm.v1.CreateProjectResponse")
+	if err := proto.Unmarshal(wireBytes(wireBytes(nil, 1, []byte(projectID)), 2, []byte(leadID)), reply.Interface()); err != nil {
+		t.Fatal("the project reply must decode")
+	}
+	reply = wireRoundTrip(t, reply)
+	if projectString(t, reply, "project_id") != projectID || projectString(t, reply, "lead_agent_id") != leadID {
+		t.Fatal("the create reply must carry both the project and lead identities")
+	}
+
+	projectText := fmt.Sprintf("id: %q repository_id: %q folder_id: %q client_id: %q lead_agent_id: %q name: %q goal: %q",
+		projectID, repoID, folderID, clientID, leadID, "Check the selected folder and keep", goal)
+	selectedFolder := fmt.Sprintf("folders: {id: %q client_id: %q resolved_path: \"/work/chosen\"}", folderID, clientID)
+	otherFolder := `folders: {id: "0193a2b4-0000-7000-8000-000000000006" client_id: "0193a2b4-0000-7000-8000-000000000007" resolved_path: "/work/other"}`
+	for _, stage := range []struct {
+		name, projectFrame, folders, state, branch string
+		machinePresent                             bool
+	}{
+		{"starting", fmt.Sprintf("all: {projects: {%s}} position: {value: 3}", projectText),
+			otherFolder + " " + selectedFolder, "STARTING", "", true},
+		{"branch reported", fmt.Sprintf("saved: {%s branch: \"work\"} position: {value: 9}", projectText),
+			otherFolder + " " + selectedFolder, "IDLE", "work", true},
+		{"machine removed", fmt.Sprintf("all: {projects: {%s branch: \"work\"}} position: {value: 12}", projectText),
+			otherFolder, "FAILED", "work", false},
+	} {
+		t.Run(stage.name, func(t *testing.T) {
+			frame := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchProjectsResponse", stage.projectFrame))
+			var project protoreflect.Message
+			if frame.Has(messageField(t, frame, "saved")) {
+				project = requiredMessage(t, frame, "saved")
+			} else {
+				all := requiredMessage(t, frame, "all")
+				projects := all.Get(messageField(t, all, "projects")).List()
+				if projects.Len() != 1 {
+					t.Fatal("the project snapshot must keep the created project")
+				}
+				project = projects.Get(0).Message()
+			}
+			for _, pair := range [][2]string{
+				{"id", projectString(t, reply, "project_id")},
+				{"lead_agent_id", projectString(t, reply, "lead_agent_id")},
+				{"client_id", clientID}, {"folder_id", folderID}, {"repository_id", repoID},
+				{"name", "Check the selected folder and keep"}, {"goal", goal},
+			} {
+				if projectString(t, project, pair[0]) != pair[1] {
+					t.Errorf("the project watch lost the expected %s", pair[0])
+				}
+			}
+			branch := messageField(t, project, "branch")
+			if project.Has(branch) != (stage.branch != "") || project.Get(branch).String() != stage.branch {
+				t.Error("the project must preserve presence and value of the reported branch")
+			}
+
+			repos := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchRepositoriesResponse", fmt.Sprintf(
+				"all: {repositories: {id: %q name: \"checkout\" main_branch: \"main\" %s}} position: {value: 12}", repoID, stage.folders)))
+			repoList := requiredMessage(t, repos, "all")
+			repo := repoList.Get(messageField(t, repoList, "repositories")).List().Get(0).Message()
+			if projectString(t, repo, "id") != projectString(t, project, "repository_id") {
+				t.Error("the project must still resolve to its repository")
+			}
+			folders := repo.Get(messageField(t, repo, "folders")).List()
+			found := false
+			for i := 0; i < folders.Len(); i++ {
+				folder := folders.Get(i).Message()
+				if projectString(t, folder, "id") == projectString(t, project, "folder_id") {
+					found = true
+					if projectString(t, folder, "client_id") != projectString(t, project, "client_id") || projectString(t, folder, "resolved_path") != "/work/chosen" {
+						t.Error("the selected folder must resolve to the original machine and checkout")
+					}
+				}
+			}
+			if found != stage.machinePresent {
+				t.Error("the selected folder must resolve only while the machine and its folders remain")
+			}
+
+			failure := ""
+			if !stage.machinePresent {
+				failure = "failure: {reason: AGENT_FAILURE_REASON_MACHINE_REMOVED}"
+			}
+			agents := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchAgentsResponse", fmt.Sprintf(
+				"all: {agents: {id: %q project_id: %q client_id: %q role: AGENT_ROLE_PROJECT_LEAD state: AGENT_STATE_%s holds_folder: %t %s}} position: {value: 12}",
+				leadID, projectID, clientID, stage.state, stage.machinePresent, failure)))
+			agentList := requiredMessage(t, agents, "all")
+			lead := agentList.Get(messageField(t, agentList, "agents")).List().Get(0).Message()
+			if projectString(t, lead, "id") != projectString(t, project, "lead_agent_id") ||
+				projectString(t, lead, "project_id") != projectString(t, project, "id") ||
+				projectString(t, lead, "client_id") != projectString(t, project, "client_id") {
+				t.Error("the project and lead watches must agree on the retained identities")
+			}
+			if !stage.machinePresent {
+				removed := requiredMessage(t, lead, "failure")
+				reason := messageField(t, removed, "reason")
+				want := reason.Enum().Values().ByName("AGENT_FAILURE_REASON_MACHINE_REMOVED")
+				if want == nil || removed.Get(reason).Enum() != want.Number() || lead.Get(messageField(t, lead, "holds_folder")).Bool() {
+					t.Error("the retained lead must carry the reason for removal with its hold cleared")
+				}
+			}
+		})
+	}
+}
+
+func testCreateRepositoryReplyFolder(t *testing.T) {
+	const (
+		repoID   = "0193a2b4-0000-7000-8000-000000000004"
+		folderID = "0193a2b4-0000-7000-8000-000000000005"
+		clientID = "0193a2b4-0000-7000-8000-000000000003"
+	)
+	folderText := fmt.Sprintf("id: %q client_id: %q resolved_path: \"/work/new-repository\"", folderID, clientID)
+	repoText := fmt.Sprintf("id: %q name: \"new-repository\" main_branch: \"main\" folders: {%s}", repoID, folderText)
+	reply := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateRepositoryResponse",
+		fmt.Sprintf("repository: {%s} folder: {%s}", repoText, folderText)))
+	repo := requiredMessage(t, reply, "repository")
+	folder := requiredMessage(t, reply, "folder")
+	folders := repo.Get(messageField(t, repo, "folders")).List()
+	if folders.Len() != 1 || !proto.Equal(folder.Interface(), folders.Get(0).Message().Interface()) {
+		t.Error("the create reply must carry the same specific folder inside its repository")
+	}
+	watch := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchRepositoriesResponse",
+		fmt.Sprintf("saved: {%s} position: {value: 7}", repoText)))
+	if saved := requiredMessage(t, watch, "saved"); !proto.Equal(repo.Interface(), saved.Interface()) {
+		t.Error("the created repository and folder must match the saved watch record")
+	}
+}
+
+func TestSprintFiveProjectRules(t *testing.T) {
+	lines := projectSourceLines(t)
+
+	t.Run("WatchProjects", func(t *testing.T) {
+		comment := normalize(commentBefore(t, lines, "rpc WatchProjects("))
+		requireWrittenRules(t, "WatchProjects", comment, [][2]string{
+			{"a session throughout the watch", `session[^.]*(throughout|duration|lifetime)|session[^.]*(while|until)[^.]*watch`},
+			{"a replacement snapshot first", `replacement snapshot[^.]*first|first[^.]*replacement snapshot`},
+			{"complete saved projects or removed identifiers after the snapshot", `(then|follow|subsequent)[^.]*(full|complete)[^.]*project[^.]*(removed|removal)[^.]*(identifier|id)`},
+			{"the shared FeedPosition rules", `(shared|common)[^.]*feedposition|feedposition[^.]*(shared|common)`},
+			{"reopening an aborted watch with a replacement snapshot", `aborted[^.]*reopen[^.]*replacement snapshot|reopen[^.]*aborted[^.]*replacement snapshot`},
+		})
+	})
+
+	t.Run("request keys and replay", func(t *testing.T) {
+		for _, method := range []string{"CreateProject", "CreateRepository"} {
+			t.Run(method, func(t *testing.T) {
+				comment := normalize(commentBefore(t, lines, "rpc "+method+"("))
+				requireWrittenRules(t, method, comment, [][2]string{
+					{"the call requires Lgtm-Request-Key", `requir[^.]*lgtm-request-key|lgtm-request-key[^.]*requir`},
+				})
+			})
+		}
+		requireWrittenRules(t, "Projects creation requests", normalize(lines), [][2]string{
+			{"exactly one nonempty key with the store text rules and 256-byte cap", `(one|exactly one) non[- ]?empty[^.]*(lgtm-request-key|request key)[^.]*store[^.]*text[^.]*256[- ]byte`},
+			{"request identity includes the caller, procedure and validated semantic request with optional choice presence",
+				`request identity[^.]*caller[^.]*procedure[^.]*(validated|decoded|semantic)[^.]*presence[^.]*optional|request identity[^.]*caller[^.]*procedure[^.]*(validated|decoded|semantic)[^.]*optional[^.]*presence`},
+			{"matching replay precedes mutable preconditions", `(matching|accepted)[^.]*(replay|retry)[^.]*before[^.]*mutable`},
+			{"a conflicting reuse returns already_exists", `(conflicting reuse|different request[^.]*same[^.]*key|same[^.]*key[^.]*different request)[^.]*already_exists`},
+		})
+	})
+
+	t.Run("CreateProject", func(t *testing.T) {
+		comment := normalize(commentBefore(t, lines, "rpc CreateProject("))
+		requireWrittenRules(t, "CreateProject", comment, [][2]string{
+			{"the project, lead, goal, folder reservation and stored StartAgent command commit in one machine-locked write",
+				`(?:^|[.!?] )[^.!?]*project[^.!?]*lead[^.!?]*goal[^.!?]*reserv[^.!?]*startagent[^.!?]*(one|same) write[^.!?]*machine lock|(?:^|[.!?] )[^.!?]*(one|same) write[^.!?]*machine lock[^.!?]*project[^.!?]*lead[^.!?]*goal[^.!?]*reserv[^.!?]*startagent`},
+			{"a matching receipt returns both original identities", `(receipt|replay|retry)[^.]*(first|same|original)[^.]*(project and lead|two identities|both identit)`},
+			{"the folder selector uses the lowest saved folder identifier for the machine and repository",
+				`machine and repository[^.]*lowest[^.]*folder[^.]*identif|lowest[^.]*folder[^.]*identif[^.]*machine and repository`},
+			{"the folder selector orders identifiers by ascending bytes", `identif[^.]*ascending byte order|ascending byte order[^.]*identif`},
+			{"a held or unusable selected folder never falls through to another checkout",
+				`(unusable[^.]*held|held[^.]*unusable)[^.]*(no fallback|without fall(ing)? back|never (choos|select|fall)|does not (choos|select|fall))|(?:never|does not|no) [^.]*(fall back|fallback|second folder)[^.]*(unusable[^.]*held|held[^.]*unusable)`},
+			{"the original goal is preserved exactly", `goal[^.]*(verbatim|exact|unchanged)|(preserve|keep)[^.]*exact[^.]*goal`},
+			{"the name joins the first six whitespace-delimited words with one space", `first six[^.]*whitespace[^.]*words[^.]*(one|single) space`},
+			{"the name is capped at 128 bytes at a character boundary", `128[- ]byte[^.]*(character boundary|complete (character|utf-8))|(character boundary|complete (character|utf-8))[^.]*128[- ]byte`},
+			{"the goal limit is 32,768 decoded bytes", `goal[^.]*(32,768|32768)[^.]*(decoded )?bytes|(32,768|32768)[^.]*decoded bytes[^.]*goal`},
+			{"the decoded request limit is 262,144 bytes", `(decoded[^.]*request|request[^.]*decoded|body read)[^.]*(262,144|262144)[^.]*bytes|(262,144|262144)[^.]*decoded bytes[^.]*(request|body)`},
+			{"omitted choices use defaults", `(omitt|absen)[^.]*choice[^.]*default|default[^.]*when[^.]*(omitt|absen)`},
+			{"an explicitly unspecified permission is invalid", `explicit[^.]*unspecified[^.]*invalid|invalid[^.]*explicit[^.]*unspecified`},
+			{"fresh checks follow connectivity, inventory readiness, folder eligibility, reservation, capacity and choices",
+				`(connectivity|connected)[^.]*(inventory|held starts)[^.]*folder[^.]*reserv[^.]*capacity[^.]*choice`},
+			{"the reported capacity is bounded at 64", `(capacity|limit)[^.]*64|64[^.]*(capacity|limit)`},
+			{"an agent counts until it is final and the folder hold is clear", `(count|capacit)[^.]*final[^.]*(holds_folder[^.]*false|folder[^.]*(free|released))`},
+		})
+	})
+
+	t.Run("release evidence and retained records", func(t *testing.T) {
+		text := normalize(lines)
+		requireWrittenRules(t, "Project reservation and watch", text, [][2]string{
+			{"release requires matching AgentStartFailed or AgentEnded or machine removal",
+				`(release|reserv)[^.]*(only|requires)[^.]*matching[^.]*(agentstartfailed[^.]*agentended|agentended[^.]*agentstartfailed)[^.]*(machine removal|removal of the machine)`},
+			{"the release report follows process-group exit and durable refusal of that start",
+				`(report|confirm)[^.]*process[- ]group[^.]*(exit|gone)[^.]*durabl[^.]*refus[^.]*start`},
+			{"a command outcome or clock cannot release a reservation",
+				`no [^.]*command outcome[^.]*(clock|timeout)[^.]*(release|end|free)|(?:command outcome|clock)[^.]*(never|cannot|does not)[^.]*(release|end|free)[^.]*reserv`},
+			{"matching release can record the first commit observed in the same held checkout opened unborn",
+				`first commit[^.]*(same|exact)[^.]*held checkout[^.]*unborn|unborn[^.]*(same|exact)[^.]*held checkout[^.]*first commit`},
+			{"the first commit and release are recorded in the same write",
+				`first commit[^.]*release[^.]*(one|same) write|release[^.]*first commit[^.]*(one|same) write|(one|same) write[^.]*release[^.]*first commit`},
+			{"the first commit is filled only when absent or accepted when equal, with no replacement on conflict",
+				`(absent|missing)[^.]*first commit[^.]*(equal|same)[^.]*(conflict|different)|first commit[^.]*(absent|missing)[^.]*(equal|same)[^.]*(conflict|different)`},
+			{"a valid AgentStarted supplies an optional checked-out branch", `agentstarted[^.]*checked[- ]out branch|checked[- ]out branch[^.]*agentstarted`},
+			{"the branch stays absent until reported or when detached", `absent[^.]*(until|before)[^.]*report[^.]*detached|absent[^.]*detached[^.]*(until|before)[^.]*report`},
+			{"machine removal preserves the project, repository and lead and the historical machine and folder identifiers",
+				`(machine removal|removal of the machine)[^.]*(preserv|retain|keep)[^.]*project[^.]*repositor[^.]*lead[^.]*\. [^.]*machine[^.]*folder[^.]*identif[^.]*(remain|retain|preserv|historical)|(machine removal|removal of the machine)[^.]*(preserv|retain|keep)[^.]*project[^.]*repositor[^.]*lead[^.]*machine[^.]*folder[^.]*identif`},
+			{"at most five feed references cover a machine removal", `(?:at most|maximum of) five feed references|(?:at most|maximum of) 5 feed references`},
+			{"the repository watch aborts on a global refresh and reopens with a replacement snapshot",
+				`repository watch[^.]*(refresh[^.]*abort|abort[^.]*refresh)[^.]*(\. [^.]*)?reopen[^.]*replacement snapshot`},
+			{"history repairs publish at most one global refresh for each affected project or repository topic",
+				`(one|once)[^.]*global[^.]*refresh[^.]*per[^.]*topic[^.]*projects[^.]*repositories|projects[^.]*repositories[^.]*(one|once)[^.]*global[^.]*refresh[^.]*per[^.]*topic`},
+		})
+	})
+
+	t.Run("CreateRepository", func(t *testing.T) {
+		comment := normalize(commentBefore(t, lines, "rpc CreateRepository("))
+		requireWrittenRules(t, "CreateRepository", comment, [][2]string{
+			{"the durable operation and MakeRepository are saved together", `operation[^.]*makerepository[^.]*(together|one write|same write)|(one write|same write)[^.]*operation[^.]*makerepository`},
+			{"the request receipt identifies the durable operation", `receipt[^.]*(point|identif|reference|holds?)[^.]*operation`},
+			{"replay finds the original operation before live availability checks", `(replay|retry|retries)[^.]*original operation[^.]*before[^.]*availability`},
+			{"at most 25 seconds of call waiting outside the transaction", `(?:at most|up to) 25 seconds[^.]*outside[^.]*(transaction|write)`},
+			{"the creation command expires after 20 seconds", `(command|makerepository)[^.]*expir[^.]*20 seconds|20.second[^.]*expir`},
+			{"a call timeout leaves the operation open", `(wait|call)[^.]*(timeout|times out|elapsed|ends)[^.]*operation[^.]*open`},
+			{"expired or unsupported without a report uses command-not-taken", `expired or unsupported[^.]*(without|no) (a )?report[^.]*(not[- ]taken|did not take)`},
+			{"done, failed, interrupted, timed out and history_restored without a report produce unknown", `done[^.]*failed[^.]*interrupted[^.]*timed out[^.]*history_restored[^.]*(without|no) (a )?report[^.]*unknown`},
+			{"history repair decides a missing report at the fresh AgentStarts cutoff", `(history repair|history settlement|history_restored)[^.]*(fresh[^.]*agentstarts|agentstarts[^.]*cutoff)`},
+			{"a matching late report repairs an open or unknown operation before the 24-hour retention expires", `(matching|correlated)[^.]*late report[^.]*open or unknown[^.]*24[- ]hour`},
+			{"a repair keeps the first terminal retention timestamp", `(preserve|keep|retain)[^.]*first[^.]*(terminal|retention)[^.]*timestamp`},
+			{"the command's ledger outcome is preserved during late report repair", `(keep|retain|preserv)[^.]*(ledger|command)[^.]*outcome|(ledger|command)[^.]*outcome[^.]*(unchanged|preserv|retain)`},
+			{"a late report cannot repair a logically expired operation before the sweep", `(logical expiry|logical expiration|logically expir)[^.]*(even if|before)[^.]*sweep|(?:even if|before)[^.]*sweep[^.]*(logical expiry|logical expiration|logically expir)`},
+			{"the same key reads the same operation without a second creation", `(replay|retry|same key)[^.]*same operation[^.]*(never|without|no|does not)[^.]*(second|new) creat`},
+			{"creation operates locally and refuses an existing entry", `local[^.]*refus[^.]*existing|refus[^.]*existing[^.]*\. [^.]*local`},
+			{"success uses the saved root's canonical direct child at the requested name",
+				`(saved|stored)[^.]*root[^.]*direct child[^.]*requested name|direct child[^.]*(saved|stored)[^.]*root[^.]*requested name`},
+			{"the machine, operation and command must match the report", `(match|correlat)[^.]*machine[^.]*operation[^.]*command|machine[^.]*operation[^.]*command[^.]*(match|correlat)`},
+			{"creation facts give both branches as main, a clean checkout, no first commit or origin and remote_omitted false",
+				`(?:both branch[^.]*main|main[^.]*both branch)[^.]*clean[^.]*(absent|no)[^.]*first commit[^.]*origin[^.]*remote_omitted[^.]*false`},
+			{"a correlated contradictory success gives the path refusal and changes no folder", `contradictory[^.]*(path.unusable|folder path cannot be used)[^.]*(no folder|without changing[^.]*folder)`},
+			{"creation and manual attachment reuse the same machine-locked resolved-path lookup",
+				`(?:creation|createrepository)[^.]*(?:addrepository|manual attachment|add repository)[^.]*same[^.]*machine.lock[^.]*resolved.path lookup`},
+			{"reusing the saved path preserves existing repository and folder identities, later facts and reservations", `(preserv|reus)[^.]*(identifiers|identities)[^.]*later[^.]*facts[^.]*reserv`},
+			{"the repository and folder are stored and published in one write even after the caller leaves",
+				`(store|persist)[^.]*(facts|repository and folder)[^.]*publish[^.]*one write[^.]*after[^.]*(caller|call)`},
+		})
+	})
+
+	t.Run("fixed refusals", func(t *testing.T) {
+		text := normalize(lines)
+		text = spaces.ReplaceAllString(strings.NewReplacer("`", "", "|", " ").Replace(text), " ")
+		for _, row := range []struct{ code, sentence string }{
+			{"unauthenticated", "Sign in to continue."},
+			{"unauthenticated", "Sign in again to reopen this watch."},
+			{"aborted", "The watch fell behind and must be reopened."},
+			{"invalid_argument", "The request body is invalid."},
+			{"unavailable", "The machine is not connected."},
+			{"unavailable", "The machine is checking its running agents."},
+			{"failed_precondition", "The path is not a folder."},
+			{"failed_precondition", "The folder is not a Git repository."},
+			{"failed_precondition", "The folder does not belong to the selected repository."},
+			{"failed_precondition", "The repository has no usable folder on this machine."},
+			{"failed_precondition", "The folder cannot be read."},
+			{"failed_precondition", "The folder path cannot be used."},
+			{"failed_precondition", "The machine could not initialize the repository."},
+			{"already_exists", "The folder is already saved for another repository."},
+			{"already_exists", "A lead already holds this folder."},
+			{"already_exists", "That repository name already exists on the machine."},
+			{"invalid_argument", "The repository name is invalid."},
+			{"invalid_argument", "The goal or message is invalid."},
+			{"invalid_argument", "The identifier, turn, or agent choice is invalid."},
+			{"failed_precondition", "This harness cannot start a lead yet."},
+			{"failed_precondition", "The selected agent choice is not available on this machine."},
+			{"invalid_argument", "The request key is invalid."},
+			{"already_exists", "That request key was already used for a different request."},
+			{"resource_exhausted", "The machine has reached its agent limit."},
+			{"deadline_exceeded", "The machine did not answer the folder request."},
+			{"deadline_exceeded", "The machine did not take the folder command."},
+			{"deadline_exceeded", "The outcome of the folder request is unknown."},
+			{"not_found", "The machine was removed."},
+			{"not_found", "The machine was not found."},
+			{"not_found", "The repository was not found."},
+		} {
+			pattern := `\b` + row.code + `[ :–—-]+["]?` + regexp.QuoteMeta(row.sentence)
+			if !regexp.MustCompile(pattern).MatchString(text) {
+				t.Errorf("projects.proto must pair %s with %q", row.code, row.sentence)
+			}
+		}
 	})
 }

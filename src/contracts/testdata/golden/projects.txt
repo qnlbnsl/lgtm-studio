@@ -1,6 +1,9 @@
 rpc lgtm.v1.ProjectService.WatchRepositories lgtm.v1.WatchRepositoriesRequest stream lgtm.v1.WatchRepositoriesResponse
 rpc lgtm.v1.ProjectService.InspectFolder lgtm.v1.InspectFolderRequest lgtm.v1.InspectFolderResponse
 rpc lgtm.v1.ProjectService.AddRepository lgtm.v1.AddRepositoryRequest lgtm.v1.AddRepositoryResponse
+rpc lgtm.v1.ProjectService.WatchProjects lgtm.v1.WatchProjectsRequest stream lgtm.v1.WatchProjectsResponse
+rpc lgtm.v1.ProjectService.CreateRepository lgtm.v1.CreateRepositoryRequest lgtm.v1.CreateRepositoryResponse
+rpc lgtm.v1.ProjectService.CreateProject lgtm.v1.CreateProjectRequest lgtm.v1.CreateProjectResponse
 message lgtm.v1.WatchRepositoriesRequest
 message lgtm.v1.WatchRepositoriesResponse
   1 all lgtm.v1.RepositoryList oneof=change
@@ -42,3 +45,37 @@ message lgtm.v1.AddRepositoryRequest
 message lgtm.v1.AddRepositoryResponse
   1 repository lgtm.v1.Repository
   2 folder lgtm.v1.RepositoryFolder
+message lgtm.v1.WatchProjectsRequest
+message lgtm.v1.WatchProjectsResponse
+  1 all lgtm.v1.ProjectList oneof=change
+  2 saved lgtm.v1.Project oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.ProjectList
+  1 projects lgtm.v1.Project repeated
+message lgtm.v1.Project
+  1 id string
+  2 repository_id string
+  3 folder_id string
+  4 client_id string
+  5 lead_agent_id string
+  6 name string
+  7 goal string
+  8 branch string optional
+message lgtm.v1.CreateRepositoryRequest
+  1 client_id string
+  2 name string
+message lgtm.v1.CreateRepositoryResponse
+  1 repository lgtm.v1.Repository
+  2 folder lgtm.v1.RepositoryFolder
+message lgtm.v1.CreateProjectRequest
+  1 client_id string
+  2 repository_id string
+  3 goal string
+  4 harness string
+  5 model_id string optional
+  6 effort_id string optional
+  7 permission_level lgtm.v1.PermissionLevel optional
+message lgtm.v1.CreateProjectResponse
+  1 project_id string
+  2 lead_agent_id string
