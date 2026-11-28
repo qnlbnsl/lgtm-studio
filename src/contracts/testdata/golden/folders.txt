@@ -21,3 +21,18 @@ enum lgtm.link.v1.FolderRefusal
   2 FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY
   3 FOLDER_REFUSAL_NOT_READABLE
   4 FOLDER_REFUSAL_PATH_NOT_USABLE
+message lgtm.link.v1.MakeRepository
+  1 operation_id string
+  2 name string
+  3 expected_root string
+message lgtm.link.v1.RepositoryMade
+  1 operation_id string
+  2 command_id string
+  3 facts lgtm.link.v1.FolderFacts oneof=result
+  4 refusal lgtm.link.v1.RepositoryRefusal oneof=result
+enum lgtm.link.v1.RepositoryRefusal
+  0 REPOSITORY_REFUSAL_UNSPECIFIED
+  1 REPOSITORY_REFUSAL_NAME_EXISTS
+  2 REPOSITORY_REFUSAL_PATH_NOT_USABLE
+  3 REPOSITORY_REFUSAL_NOT_READABLE
+  4 REPOSITORY_REFUSAL_INITIALIZATION_FAILED

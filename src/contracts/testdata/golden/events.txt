@@ -4,6 +4,14 @@ message lgtm.link.v1.Event
   10 facts lgtm.link.v1.Facts oneof=report
   11 harnesses_found lgtm.link.v1.HarnessesFound oneof=report
   12 folder_seen lgtm.link.v1.FolderSeen oneof=report
+  16 agent_started lgtm.link.v1.AgentStarted oneof=report
+  17 agent_start_failed lgtm.link.v1.AgentStartFailed oneof=report
+  18 thread_output lgtm.link.v1.ThreadOutput oneof=report
+  19 turn_ended lgtm.link.v1.TurnEnded oneof=report
+  20 agent_ended lgtm.link.v1.AgentEnded oneof=report
+  21 harness_described lgtm.link.v1.HarnessDescribed oneof=report
+  22 repository_made lgtm.link.v1.RepositoryMade oneof=report
+  23 agent_starts lgtm.link.v1.AgentStarts oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts
@@ -13,6 +21,7 @@ message lgtm.link.v1.Facts
   4 client_version string
   5 workspace string
   6 agent_limit uint32
+  7 repository_root string optional
 message lgtm.link.v1.HarnessesFound
   1 harnesses lgtm.link.v1.Harness repeated
 message lgtm.link.v1.Harness

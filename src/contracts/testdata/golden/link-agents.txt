@@ -1,0 +1,143 @@
+message lgtm.link.v1.AgentStarts
+  1 starts lgtm.link.v1.HeldAgentStart repeated
+message lgtm.link.v1.HeldAgentStart
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 process_alive bool
+message lgtm.link.v1.StartAgent
+  1 agent_id string
+  2 harness string
+  3 resolved_path string
+  4 first_commit string optional
+  5 permission_level lgtm.link.v1.PermissionLevel
+  6 model_id string optional
+  7 effort_id string optional
+  8 goal string
+message lgtm.link.v1.Prompt
+  1 agent_id string
+  2 start_id string
+  3 turn uint64
+  4 text string
+message lgtm.link.v1.CancelTurn
+  1 agent_id string
+  2 start_id string
+  3 turn uint64
+message lgtm.link.v1.StopAgent
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.DescribeHarness
+  1 harness string
+message lgtm.link.v1.HarnessDescribed
+  1 command_id string
+  2 harness string
+  3 description lgtm.link.v1.HarnessDescription oneof=result
+  4 failure lgtm.link.v1.HarnessDescriptionFailure oneof=result
+message lgtm.link.v1.HarnessDescription
+  1 adapter_version string
+  2 signed_in bool
+  3 modes lgtm.link.v1.HarnessOption repeated
+  4 default_model_efforts lgtm.link.v1.HarnessOption repeated
+  5 models lgtm.link.v1.HarnessModel repeated
+  6 cut bool
+message lgtm.link.v1.HarnessOption
+  1 id string
+  2 label string
+message lgtm.link.v1.HarnessModel
+  1 id string
+  2 label string
+  3 efforts lgtm.link.v1.HarnessOption repeated
+enum lgtm.link.v1.HarnessDescriptionFailure
+  0 HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
+  1 HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
+  2 HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
+  3 HARNESS_DESCRIPTION_FAILURE_OTHER
+message lgtm.link.v1.AgentStarted
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 session_id string
+  5 checked_out_branch string optional
+  6 model_id string optional
+  7 effort_id string optional
+  8 mode_id string optional
+message lgtm.link.v1.AgentStartFailed
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 reason lgtm.link.v1.AgentReportReason
+  5 first_commit string optional
+message lgtm.link.v1.ThreadOutput
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 turn uint64
+  5 item_id string
+  6 kind lgtm.link.v1.ThreadOutputKind
+  7 text lgtm.link.v1.OutputText oneof=part
+  8 tool lgtm.link.v1.OutputTool oneof=part
+  9 note lgtm.link.v1.OutputNote oneof=part
+message lgtm.link.v1.OutputText
+  1 position uint32
+  2 text string
+message lgtm.link.v1.OutputTool
+  1 title string
+  2 revision uint64
+  3 status lgtm.link.v1.ToolStatus
+message lgtm.link.v1.OutputNote
+  1 kind lgtm.link.v1.OutputNoteKind
+  2 subject string optional
+enum lgtm.link.v1.ThreadOutputKind
+  0 THREAD_OUTPUT_KIND_UNSPECIFIED
+  1 THREAD_OUTPUT_KIND_AGENT
+  2 THREAD_OUTPUT_KIND_TOOLS
+  3 THREAD_OUTPUT_KIND_NOTE
+enum lgtm.link.v1.OutputNoteKind
+  0 OUTPUT_NOTE_KIND_UNSPECIFIED
+  1 OUTPUT_NOTE_KIND_PERMISSION_REFUSED
+message lgtm.link.v1.TurnEnded
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 turn uint64
+  5 outcome lgtm.link.v1.TurnOutcome
+enum lgtm.link.v1.TurnOutcome
+  0 TURN_OUTCOME_UNSPECIFIED
+  1 TURN_OUTCOME_FINISHED
+  2 TURN_OUTCOME_CANCELLED
+  3 TURN_OUTCOME_REFUSED
+  4 TURN_OUTCOME_NO_USAGE_LEFT
+  5 TURN_OUTCOME_SIGNED_OUT
+  6 TURN_OUTCOME_FAILED
+message lgtm.link.v1.AgentEnded
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 reason lgtm.link.v1.AgentReportReason
+  5 first_commit string optional
+enum lgtm.link.v1.AgentReportReason
+  0 AGENT_REPORT_REASON_UNSPECIFIED
+  1 AGENT_REPORT_REASON_ADAPTER_MISSING
+  2 AGENT_REPORT_REASON_SIGNED_OUT
+  3 AGENT_REPORT_REASON_CHOICE_REFUSED
+  4 AGENT_REPORT_REASON_START_TIMED_OUT
+  5 AGENT_REPORT_REASON_FOLDER_MISSING
+  6 AGENT_REPORT_REASON_FOLDER_CHANGED
+  7 AGENT_REPORT_REASON_PROCESS_ENDED
+  8 AGENT_REPORT_REASON_CANCEL_IGNORED
+  9 AGENT_REPORT_REASON_CLIENT_RESTARTED
+  10 AGENT_REPORT_REASON_STOPPED
+  11 AGENT_REPORT_REASON_OTHER
+enum lgtm.link.v1.PermissionLevel
+  0 PERMISSION_LEVEL_UNSPECIFIED
+  1 PERMISSION_LEVEL_READ_ONLY
+  2 PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+  3 PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+  4 PERMISSION_LEVEL_AUTOMATIC_REVIEW
+  5 PERMISSION_LEVEL_FULL_ACCESS
+enum lgtm.link.v1.ToolStatus
+  0 TOOL_STATUS_UNSPECIFIED
+  1 TOOL_STATUS_PENDING
+  2 TOOL_STATUS_IN_PROGRESS
+  3 TOOL_STATUS_COMPLETED
+  4 TOOL_STATUS_FAILED

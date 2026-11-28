@@ -433,8 +433,8 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`after a reset[^.]*(no command other than setstate|only setstate)[^.]*(before|until)[^.]*(receiv|arriv)[^.]*frame[^.]*client[^.]*after[^.]*welcome|after a reset[^.]*wait[^.]*first[^.]*client[^.]*frame[^.]*after[^.]*welcome[^.]*before[^.]*(ordinary command|command other than setstate)`},
 		{"the client sends no frame after Welcome before saving its requested history changes",
 			`client[^.]*(sends no frame|does not send any frame)[^.]*after[^.]*welcome[^.]*(before|until)[^.]*(saved|saving|committed)[^.]*history`},
-		{"the wait belongs to the current stream only",
-			`(first-frame wait|wait)[^.]*(in the stream|stream-local|in memory)[^.]*(not stored|not persisted)|first-frame wait[^.]*lives only in the stream`},
+		{"the pending wait survives a lost Welcome and keeps the standing exception",
+			`after a reset, when its welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying client frame after that stream's welcome\. setstate retains its standing exception\.`},
 		{"repeating a reset after a lost Welcome adds no failures",
 			`repeat[^.]*reset[^.]*lost welcome[^.]*no (additional|new|further) failures|lost welcome[^.]*repeat[^.]*reset[^.]*no (additional|new|further) failures`},
 	})
