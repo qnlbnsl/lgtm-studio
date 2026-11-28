@@ -8284,3 +8284,13 @@ The server sends only entries with a valid identifier, a known kind and a valid 
 The website's handling of an entry outside that promise, such as an unknown kind from a later server, is not written down.
 What must hold: an entry the website cannot read is left out of the bell and of its count, and nothing else on the page changes.
 Where: the bell in `src/frontend/src/app.tsx` and the reading of the machine record in `src/frontend/src/server/sync.ts`.
+
+## 1717. Two limits of the server's history reset that the plan leaves outside the build
+
+Found on 2026-11-28 in the fold of the plan `go-hist-server`.
+
+1. The log line of a reset or of a raised mark is written after the admitting write is confirmed. When the database commits and its answer is lost, the write holds and the line is missing. The next admission reads the committed state and finds nothing to do, so it writes no line either. What must hold, if this matters to an operator: a reset can be found afterwards, from the command records that ended as `history_restored`, without the log.
+2. A watch that resumes from an earlier position gets the machine's record as it is now, with the failed-request list of now. It does not get the list as it was at each earlier position. This is how the Machines watch works for every field. An entry that arrived and left while a page was away is never shown to that page.
+
+Neither blocks the build.
+Where: `src/server/internal/link/handshake.go` for point 1, and the projection of the machine record in `src/server/internal/machines/` for point 2.

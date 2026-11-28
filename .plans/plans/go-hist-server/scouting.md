@@ -55,7 +55,7 @@ The planner read the repository at commit `181e4f44` on 2026-11-28. The working 
 | `src/server/internal/link/failed_requests.go`. | `src/server/internal/link/presence.go` · `State.Presence`, and `src/server/internal/link/outbox_sweep.go` · `State.sweepCommandBatch`, `State.RunCommandSweep`. |
 | `src/server/internal/link/failed_requests_test.go`. | `src/server/internal/link/recovery_v2_test.go` · `newRecoveryMachinesClient`, and `src/server/internal/link/outbox_sweep_test.go` · `TestCommandSweepStops`. |
 
-## Frozen tests and the standalone build boundary
+## Frozen Server tests and the earlier build boundary
 
 The inventory below was checked against the existing `frozen-*.sha256` lists in `.foundry/go-rewrite/`. These are the affected file freezes. The plan names the tests and reasons.
 
@@ -65,21 +65,22 @@ The inventory below was checked against the existing `frozen-*.sha256` lists in 
 | `internal/link/recovery_v2_test.go`. | `s4-link-3`, `s4-link-4`, `s4-link-7`. |
 | `internal/link/migration_v2_test.go`. | `s4-link-2`, `s4-link-3`, `s4-link-7`. |
 | `internal/link/settlement_joined_v2_test.go`. | `s4-link-3`, `s4-link-6`, `s4-link-7`. |
+| `internal/link/settlement_v2_test.go`. | `s4-link-3`, `s4-link-6p`, `s4-link-7`. |
 | `internal/link/run_gate_test.go`. | `s4-link-3`, `s4-link-5`, `s4-link-7`. |
 | `internal/app/projects_test.go`. | `s4-projects-8`. |
 
 The paired tests are outside Server ownership. `src/linktest/sprint_four_history_test.go` · `TestSprintFourHistoryRecovery` and `src/linktest/sprint_four_run_test.go` · `TestSprintFourPendingRun` are frozen in `s4-paired-1`. They use the old warning column. The paired helpers `pairedScript.attempt` and the scripted Hello in `src/linktest/outbox_test.go` send only the original first number. Those files, `relay_test.go` and `relay_controls_test.go` are a handoff for updating paired probes and controls. The old real client also sends the earlier Hello fields.
 
-`scripts/check-go.sh` runs formatting, module, diagnostics, Go tests and the frozen-link check. `deploy/test/with-postgres.sh` sets `LGTM_TEST_POSTGRES`. `src/server/internal/store/storetest/postgres.go` and `src/linktest/fixture_test.go` skip PostgreSQL tests when that setting is absent. The standalone gate and separate PostgreSQL server suite therefore check the Server slice without exercising the old mixed protocol. The final PostgreSQL gate runs after the paired changes.
+`scripts/check-go.sh` runs formatting, module, diagnostics, Go tests and the frozen-link check. `deploy/test/with-postgres.sh` sets `LGTM_TEST_POSTGRES`. `src/server/internal/store/storetest/postgres.go` and `src/linktest/fixture_test.go` skip PostgreSQL tests when that setting is absent. The prior draft proposed a split gate. The fold below records the replacement Server boundary.
 
-## Planner self-check evidence
+## Original planner self-check evidence
 
 The planner ran repository status and whitespace checks, verified the scout links and scoped source anchors with `rg` and `git diff`, inspected affected freeze entries, and ran the scope checker on `server/backend`. The shape probe checked four work items, 13 decisions, 11 acceptance criteria, 14 tasks and 60 task symbols. The source read and shape probes concern the plan deliverable. The build commands in the plan are acceptance checks for future code. The private-data check passed on tracked files and its rules were also applied directly to the planning artifacts.
 
 | Probe | Evidence |
 |---|---|
 | 1. Decisions. | The decision log has closed rows and unanswered rows with assumptions. Scope decisions cite the approved history design and bounded task. The settlement scope names the included and excluded command classes. |
-| 2. Acceptance. | Eleven criteria point to exact tests. Each workstream names the behavior and the observation that gates it. |
+| 2. Acceptance. | At the first draft, eleven criteria pointed to exact tests. Each workstream names the behavior and the observation that gates it. |
 | 3. Design artifact. | The server work changes no screen hierarchy. The history document supplies the server behavior and the Website plan owns the bell. |
 | 4. Traceability. | The named source universe maps its six deliveries, twelve history checks, foundation decisions, rules, checks and issue to workstreams or their respective plan owners. |
 | 5. Risks. | The four workstreams have risk, severity and mitigation cells. The concurrency-sensitive tests have mutation expectations. |
@@ -89,3 +90,43 @@ The planner ran repository status and whitespace checks, verified the scout link
 | 9. Guardrails. | The guardrails table refers to the current repository rule headings and habits. |
 | 10. Sizing. | Four units have one accepted work area, scope, complexity and reason. The one-vendor load is counted. The dependency column and file lists show the only parallel pair. |
 | Format and linkage. | The frontmatter and headings follow the tier M template and the overview precedes the implementation divider. The scope check passed. The epic exists and still awaits the orchestrator's history-plan row. |
+
+## Round-one evidence read on 2026-11-28
+
+The fold rechecked sources at `5d8d91db`. The plan matched `attack/plan-v1.md` before editing. The amended history design, the fold task and `.foundry/go-rewrite/extra-hist.md` govern the new seams. The Contract, Client and Website requests came from their original result files.
+
+| Anchor | Evidence from the tree |
+|---|---|
+| `src/server/internal/link/admission.go:35–79` and `presence.go:54–129`. | The built classifier can refuse an unseen run against the mark or an older pending or staged threshold. The transaction already holds the machine row lock across run storage, promotion and the machine feed write. |
+| `src/server/internal/link/handshake.go:224–263` and `hub.go:28`, `Handle`. | Handshake carries admission results to the per-stream handle and sends Welcome before the writer runs. The diagnostic error branch is a Server reader of the removed warning. |
+| `src/server/internal/link/stream.go:28–124`, `Service.serve` and `Service.dispatch`. | The same writer handles a client frame and its reply before trying a command. Send can start with no frame on a ready stream. This is the local wait boundary. |
+| `src/server/internal/link/outbox_claim.go:40–114`, `commandCursor`, `claimNext`, `readClaimPage` and `assignCommand`. | The cursor is copied and can reset on an approval change. The future SetState-only mode must survive that reset until the first frame. Assignment clears the attempt disposition, and the page covers pending unstaged rows. |
+| `src/server/internal/link/outbox_send.go:89–183`, `State.SendNext` and `State.sendClaimed`. | One writer uses the after-claim seam before send. The current send rechecks the stream under lock, writes transport, then records dispatch in the same transaction. |
+| `src/server/internal/link/settlement_v2_test.go:21–95`, `TestStagedResultSurvivesRestartAndSweep`, and `presence_test.go:92–109`, `admitFixtureRun` and `presenceFixture.admit`. | The preserved fixture reopens at mark 5 with stages at 7 and 9. Its existing helper always announces first 1 and leaves the two new counters empty. The test keeps its original run and reports the held range explicitly. |
+| `src/server/internal/link/run_gate_test.go:215–245`, `:580–598` and `:690–752`. | The two direct setup admissions, and the literals in `testLatestAdmittedRun` and `testStaleReplayAck`, need last numbers at their replay boundaries. |
+| `src/server/internal/link/handshake_test.go:145–193`, `handshakeWireOptions` and `handshakeFixture.startRunner`. | A test transport wrapper can hold a delivered Welcome between server and peer. The fixture starts maintenance and joins it at cleanup. |
+| `src/server/internal/link/outbox_integration_test.go:459–479`, `integrationRemovalRoutes`. | The signed-in fixture registers both Link presence and command storage. This lets a watch test drive retry and removal through the signed-in routes. |
+| `src/server/internal/machines/watch.go`, `WatchClients` and `WatchingPresence`, and `src/server/internal/watch/watch.go:119–174`, `Serve` and `readChange`. | Saved references reload the current record after authorization. The foundation design dated 2026-11-25 specifies this behavior under “How every Watch call works.” |
+| `src/server/internal/app/projects_hooks.go:12–25` and `src/server/internal/projects/reports.go:91–109`. | The application’s Link hook supplies the outcome to Projects. The existing default ignores an unknown outcome. The folder test observes the matched open operation and its caller. |
+| `src/server/internal/projects/errors.go:85–88` and `operations.go`, `readFolderResult`, `Service.waitFolderOperation`. | The stored no-answer error already returns the fixed website status and sentence. |
+| `src/server/servertest/server.go:76` and `:138`, `Start` and `Server.Clients`. | Website’s paired tests can start the app and get signed-in watch access without a test interface change. |
+| `src/linktest/sprint_four_run_test.go:36` and `:97–121`, `pairedScript.attempt` and `RestartMidDrain`. | The Website retirement item owns the ready and pending scripted ranges and removes the archived warning observation before the Server ships its schema change. |
+| `src/linktest/sprint_four_waiting_test.go:137`, `sprint_four_settlement_test.go:358`, and `outbox_test.go:448`. | The paired fencing and late folder report reuse the scripted helper. Outbox has a distinct signed Hello helper. |
+| `src/client/internal/link/conn.go:119`, `src/linktest/link_test.go:86` and `commands_test.go:26`, `:258`. | The current Client omits the new numbers. The current real-client replay tests depend on the Client commit before the Server can use those numbers. |
+| `scripts/check-go.sh:16`, `deploy/test/with-postgres.sh` and `src/linktest/fixture_test.go:27`. | The wrapper supplies the database setting that runs the paired cases. The whole-tree gate at the Server boundary follows the Client commit and Website retirement item. |
+
+### Fold self-check evidence
+
+| Probe | Evidence |
+|---|---|
+| 1. Decisions. | The log is append-only. Every row is closed or names an assumption. Rows 14–20 record superseding decisions and dated sources. |
+| 2. Acceptance. | Eleven criteria name executable tests. The four work items identify the red observation and a mutation that must break the promised behavior. |
+| 3. Design artifact. | Server changes affect admission, the ledger and the watch payload. Website owns the screen design. |
+| 4. Traceability. | The source matrix covers all six Server deliveries, H1 to H13, the named foundation rules and checks, and issue 1714. |
+| 5. Risks. | Four work items name risks with severity and a mitigation the tests observe. |
+| 6. Verification. | The four Verify lines specify PostgreSQL. One rollout order places the complete Server batch after the Client commit, with a whole-tree PostgreSQL gate. |
+| 7. Adversarial review. | The register accounts for all three reports, with the outcome of each finding and proposed post-build check. |
+| 8. Anchors. | Task symbols resolve in the existing source or in the named patterns for new files. During the fold, `classifyRun`, `State.sendClaimed`, `Service.serve`, `Service.SettleCommand` and `integrationRemovalRoutes` were checked in the tree. |
+| 9. Guardrails. | The plan keeps source paths under `src/server/`. It names the repository rules for part ownership, credit, integration and private details. |
+| 10. Sizing. | Four Server work items keep the backend work area, low or medium complexity, and their execution dependencies. The fold’s rulings delegate launch allowance and folder grants to dispatch. |
+| Format and linkage. | The plan retains tier M, status `attack`, its implementation divider and gate folds. The epic already lists `go-hist-server` as linked. |
