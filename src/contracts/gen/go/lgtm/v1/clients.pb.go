@@ -171,10 +171,6 @@ type Client struct {
 	Harnesses        []*InstalledHarness `protobuf:"bytes,17,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
 	// The token it joined with. Set only while it waits for approval.
 	TokenId string `protobuf:"bytes,18,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
-	// The server sets this when it refuses admission because the client's event history is
-	// behind the committed mark. Only a later successful admission that becomes ready or
-	// machine removal clears it. Traffic from a previously admitted stream never clears it.
-	EventHistoryNeedsRecovery bool `protobuf:"varint,19,opt,name=event_history_needs_recovery,json=eventHistoryNeedsRecovery,proto3" json:"event_history_needs_recovery,omitempty"`
 	// Entries come from person-requested scans and restarts that ended as history_restored.
 	// The server derives entries from its command records. Each entry carries the command
 	// identifier, its kind and the server's recorded failure time.
@@ -344,13 +340,6 @@ func (x *Client) GetTokenId() string {
 		return x.TokenId
 	}
 	return ""
-}
-
-func (x *Client) GetEventHistoryNeedsRecovery() bool {
-	if x != nil {
-		return x.EventHistoryNeedsRecovery
-	}
-	return false
 }
 
 func (x *Client) GetFailedRequests() []*FailedClientRequest {
@@ -1288,7 +1277,7 @@ var File_lgtm_v1_clients_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/clients.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xb5\x06\n" +
+	"\x15lgtm/v1/clients.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\x98\x06\n" +
 	"\x06Client\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12*\n" +
@@ -1310,11 +1299,10 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\fconnected_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vconnectedAt\x12+\n" +
 	"\x11harnesses_scanned\x18\x10 \x01(\bR\x10harnessesScanned\x127\n" +
 	"\tharnesses\x18\x11 \x03(\v2\x19.lgtm.v1.InstalledHarnessR\tharnesses\x12\x19\n" +
-	"\btoken_id\x18\x12 \x01(\tR\atokenId\x12?\n" +
-	"\x1cevent_history_needs_recovery\x18\x13 \x01(\bR\x19eventHistoryNeedsRecovery\x12E\n" +
+	"\btoken_id\x18\x12 \x01(\tR\atokenId\x12E\n" +
 	"\x0ffailed_requests\x18\x14 \x03(\v2\x1c.lgtm.v1.FailedClientRequestR\x0efailedRequestsB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
-	"\x0f_memory_percent\"\x94\x01\n" +
+	"\x0f_memory_percentJ\x04\b\x13\x10\x14R\x1cevent_history_needs_recovery\"\x94\x01\n" +
 	"\x13FailedClientRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .lgtm.v1.FailedClientRequestKindR\x04kind\x127\n" +
