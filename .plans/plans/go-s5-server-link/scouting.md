@@ -78,3 +78,38 @@ The branch's `projects_hooks.go` registers a single folder report and settlement
 | Format, epic and privacy. | The plan uses the canonical section order, frontmatter, divider and five folds. The epic contains the corresponding planned row. The orchestrator owns linking it after the bounded handoff. The pinned Node privacy command exited 0 against tracked files. The same scanner exited 0 on the three new files when given their paths explicitly. A manual review checked plain dated prose and the writing rules. |
 
 These are planning probes. The proposed runtime tests require the generated revision 3 contract and the implementation. No runtime pass is claimed here.
+
+## Round 1 fold evidence
+
+On 2026-11-28 the fold compared the four independent reports to the frozen plan, the history and Sprint 5 designs, the reviewed contract material and the five sibling handoffs. The source probes below used the planning checkout with head `d54f0363`. The [register](attack/round-1-findings.md) records the dispositions and inbound requests.
+
+| Anchor read during the fold | What it establishes |
+|---|---|
+| `src/server/internal/link/parts.go:65`, `RegisterPart`, `dispatchSettlement`, `dispatchReport`, and `src/server/internal/link/outbox_result.go:93`, `State.finishCommand`. | Routing currently permits absent owners. The settlement path has its own early return. Item 9 must guard that path as well as dispatch. Its new test file follows `parts_test.go` at `TestLinkPartRegistration`. |
+| `src/server/internal/app/start.go:252`, `startWithLinkSeams`, and `src/server/internal/app/projects_hooks.go:12`, `registerProjectHooks`. | The app composes the existing Projects routes before the listener. It has a place to seal the full owner set before Link workers start. |
+| `src/server/internal/link/handshake.go:91`, the deferred teardown in `Service.open`, and `src/server/internal/link/hub.go:195`, `Hub.Holds`. | Teardown unregisters before queued row deletion. The existing exact handle predicate also checks cancellation and completed Welcome. |
+| `src/server/internal/link/presence.go:266`, `State.Presence`, `src/server/internal/machines/link.go:13`, `Presence`, and `src/server/internal/machines/store.go:245`, `Registry.ApplyFacts`. | Facts presence and the saved Facts blob are distinct. The writer reconstructs the blob. Item 8's new `sprint_five_repository_root_test.go` follows `inbox_test.go` for report fixtures and `presence_test.go` for the transactional reads. |
+| `src/server/internal/link/inbox.go:57`, `State.applyEvent`, and `:94`, `State.settleCoveredResults`, and `src/server/internal/store/feed.go:71`, `Tx.Record`. | Duplicate numbers short-circuit. The contiguous applying write can cover arbitrarily many stages. A 257th reference aborts the transaction. |
+| `src/server/internal/link/admission.go:80`, `State.promoteRun`, `src/server/internal/link/presence.go:309`, `State.Forget`, and `src/server/internal/link/outbox_sweep.go:124`, `State.sweepCommandBatch`. | Promotion, removal and timeout settlement also enter owner hooks under the lock. Machine removal already has its own bounded publication agreement. |
+| `src/server/internal/link/stream.go:98`, `Service.serve`, `:139`, `Service.dispatch`, and `src/server/internal/link/outbox_send.go:136`, `State.sendClaimed`. | Successful dispatch can ignore a frame. Claim-to-handoff and handoff-to-transport are independent observation points. |
+| `src/server/internal/api/link_decode.go:30`, `linkOpenProto.Unmarshal`, and `src/server/internal/link/folders_v2_test.go:417`, `folderWireCodec`. | The current decoder counts merged Event bytes and discards oversize reports. The existing raw codec is private to Link tests, so item 7 puts its analogue in Server Test. |
+| `src/server/servertest/link_v2_test.go:81`, `testFixtureLinkPoolRestart`, `src/server/internal/app/commands_test.go:272`, and `src/server/internal/app/review_commands_test.go:233`. | Active manifest assertions belong in the coordinated revision 3 promotion. |
+| `src/server/internal/link/handshake.go:196`, `Service.handshake`, `:408`, `linkRefusal`, and `src/linktest/outbox_test.go:440`. | The signed handshake can refuse a revision before checking Proof. Connect error metadata reaches the paired peer in the trailer. |
+
+### Fold self-check
+
+| Probe | Fold evidence |
+|---|---|
+| 1. Decisions and scope | The 21 rows have closed decisions or explicit assumptions. Rows 15–21 record the fold's assumptions, unchanged work boundary and exact machine-lock set. Row 20 records the repository's exception to quoting a person. |
+| 2. Acceptance | Each done row points to an observed test or a named joint proof. Nine items have first tests and scoped mutation assertions. |
+| 3. Design artifact | The plans change no screen. The two designs and reviewed contract still define the visible effects. |
+| 4. Traceability | The source table covers the original design universe, the fold rulings and the register. The plan preserves 22 Sprint checks and 13 history checks. |
+| 5. Risks | The three workstreams each name severity and an observable mitigation. |
+| 6. Verification | The command table, three Verify paragraphs and one rollout section name worker, host and owner environments and distinguish local tests from promotion. |
+| 7. Attack | The single round has four reports and the register accounts for all 28 findings. The plan stays at attack for the orchestrator's seam check. |
+| 8. Anchors | The source and neighboring-pattern tables identify the existing routes, fixture and Store functions and the new files' patterns. |
+| 9. Guardrails | The fold stays in the bounded assignment, preserves the Go contract and cites the repo rules governing privacy, implementation and landing. |
+| 10. Sizing | Nine backend items are medium and scoped to `server/backend`. The scope probe exited 0. The planning workspace provides no live vendor allowance, so the sizing table leaves that dispatch probe pending. |
+| Format and linkage | The plan preserves its frontmatter, owner sections, divider and five folds. The epic's matching row is still planned. The orchestrator owns its linkage. |
+
+The tracked privacy scan and scoped diff check exited 0. The fold also checked the register count, duplicate-group scores, patch markers, scoped anchors and Markdown tables. The baseline Link and Server Test packages also compiled with `go test ./src/server/internal/link/... ./src/server/servertest -run '^$'` after assigning a writable temporary Go build cache. The default cache was read-only in this sandbox. Runtime acceptance and temporary fault probes belong to the build and the coordinated host gate.
