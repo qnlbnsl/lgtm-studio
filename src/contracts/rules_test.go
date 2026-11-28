@@ -398,10 +398,6 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`(rais|advanc)[^.]*mark[^.]*\.\s*[^.]*(covered|at or below)[^.]*settl[^.]*outcome|settl[^.]*(covered|at or below)[^.]*result[^.]*outcome`},
 		{"reset applies when the client's last number is below the mark, waiting-result number or earlier pending boundary minus one",
 			`reset[^.]*(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)|(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)[^.]*reset`},
-		{"the same reset applies for a new run starting at or below those same numbers",
-			`(same|reset)[^.]*(new|unseen) (to the server |)run[^.]*start[^.]*at or below[^.]*(those|same|any|one)|run[^.]*new to the server[^.]*start[^.]*at or below[^.]*(those|same|any|one)`},
-		{"a new run starting at or below a mark raised in that admission is ready",
-			`start[^.]*at or below[^.]*mark[^.]*rais[^.]*(same|this|that) admission[^.]*ready`},
 		{"history mismatches reset the run instead of refusing admission",
 			`no admission is refused because of history|history mismatch[^.]*reset[^.]*(instead of|rather than)[^.]*refus|reset[^.]*(rather than|instead of)[^.]*refus[^.]*history`},
 		{"otherwise the stream uses ordinary replay",
@@ -413,6 +409,17 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"the admitted run and its own boundary are saved together",
 			`save[^.]*run[^.]*boundar[^.]*together`},
 	})
+	// Check the complete reset paragraph so an extra exception cannot override its comparisons.
+	const resetStart = "The client is behind, and the server resets,"
+	const resetRule = resetStart + " when the client's last number is below the mark, below the number of a waiting result, or below the earlier pending run's boundary minus one. " +
+		"For a run new to the server, starting at or below the mark also causes a reset unless the mark was raised in this admission. " +
+		"Starting at or below the number of a waiting result or the earlier pending run's boundary minus one still causes a reset for a new run, even when this admission raises the mark. " +
+		"No admission is refused because of history."
+	_, resetText, hasReset := strings.Cut(admission, "- "+resetStart)
+	resetText, _, _ = strings.Cut(resetText, " - ")
+	if !hasReset || resetStart+resetText != resetRule {
+		t.Error("LinkService.Open must limit the same-admission raise exception to the mark comparison and keep both other new-run reset comparisons")
+	}
 	if regexp.MustCompile(`history refusal|refus[^.]*(when|if|because)[^.]*(waiting result|staged (result|watermark)|pending (run )?boundar)`).MatchString(strings.ToLower(open)) {
 		t.Error("LinkService.Open still describes a refusal based on a history mismatch")
 	}
@@ -432,15 +439,32 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`repeat[^.]*reset[^.]*lost welcome[^.]*no (additional|new|further) failures|lost welcome[^.]*repeat[^.]*reset[^.]*no (additional|new|further) failures`},
 	})
 	header := normalize(commentBefore(t, link, "syntax ="))
+	const wireSizeLimit = `\b(is limited to|and to) 65,?536 bytes on the wire\b`
+	const decompressedSizeLimit = `\b(is limited to|and to) 65,?536 bytes after decompression\b`
 	sizeRules := [][2]string{
 		{"the complete Protocol Buffers message budget includes the outer wrapper",
 			`(complete[^.]*message[^.]*wrapper|including the (outer )?wrapper)[^.]*65,?536|65,?536[^.]*(complete[^.]*wrapper|including the (outer )?wrapper)`},
-		{"the 65,536-byte limit applies on the wire", `65,?536[^.]*on the wire|on the wire[^.]*65,?536|65,?536[^.]*\.\s*the same (size |byte )?(limit|budget)[^.]*on the wire`},
-		{"the 65,536-byte limit applies after decompression", `65,?536[^.]*after decompression|after decompression[^.]*65,?536|65,?536[^.]*\.\s*the same (size |byte )?(limit|budget)[^.]*after decompression`},
+		{"the 65,536-byte limit applies on the wire", wireSizeLimit},
+		{"the 65,536-byte limit applies after decompression", decompressedSizeLimit},
 		{"transport framing is outside the budget", `transport framing[^.]*(outside|excluded)|excludes transport framing`},
 	}
 	requireWrittenRules(t, "the link package header", header, sizeRules)
 	requireWrittenRules(t, "LinkService.Open", open, sizeRules)
+	for _, tc := range []struct {
+		name         string
+		text         string
+		missingLimit string
+		presentLimit string
+	}{
+		{"unlimited on the wire", "the outer wrapper is limited to 65,536 bytes after decompression and is unlimited on the wire.", wireSizeLimit, decompressedSizeLimit},
+		{"unlimited after decompression", "the outer wrapper is limited to 65,536 bytes on the wire and is unlimited after decompression.", decompressedSizeLimit, wireSizeLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if regexp.MustCompile(tc.missingLimit).MatchString(tc.text) || !regexp.MustCompile(tc.presentLimit).MatchString(tc.text) {
+				t.Error("the size assertions must recognize only the measurement that has a cap")
+			}
+		})
+	}
 	requireWrittenRules(t, "the link package header", header, [][2]string{
 		{"Hello.first_event_number is at least one and at most 2^63",
 			`hello\.first_event_number[^.]*\[1,\s*2\^63\]`},

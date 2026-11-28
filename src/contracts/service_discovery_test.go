@@ -306,25 +306,22 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 	lines := strings.Split(string(raw), "\n")
 	field := normalize(commentBefore(t, lines, "repeated FailedClientRequest failed_requests"))
 	watch := normalize(commentBefore(t, lines, "rpc WatchClients("))
-	requireWrittenRules(t, "Client.failed_requests and WatchClients", field+" "+watch, [][2]string{
-		{"only person-requested scans and restarts settled as history_restored enter the list",
-			`(person.requested|requested by (a person|the owner))[^.]*scan[^.]*restart[^.]*(ended|settled|failed)[^.]*history_restored|scan[^.]*restart[^.]*requested by (a person|the owner)[^.]*(ended|settled|failed)[^.]*history_restored`},
-		{"the server derives entries from its command records",
-			`server[^.]*(deriv|project|build)[^.]*entr[^.]*command records`},
-		{"an entry carries its command identifier, kind and recorded server failure time",
-			`command (id|identifier)[^.]*kind[^.]*server[^.]*recorded[^.]*failure time|command (id|identifier)[^.]*kind[^.]*failure time[^.]*recorded[^.]*server`},
-		{"only a same-kind command stored for that machine after the failure hides its entry early",
-			`(same-kind command|command of the same kind)[^.]*stored[^.]*machine[^.]*after[^.]*failure[^.]*(hide|remov)|(?:hide|remov)[^.]*(same-kind command|command of the same kind)[^.]*stor[^.]*machine[^.]*after[^.]*failure`},
-		{"machine write order decides equal recorded times",
-			`machine[^.]*write order[^.]*equal[^.]*times|equal[^.]*times[^.]*machine[^.]*write order`},
-		{"a same-kind command already queued at the failure leaves the entry visible",
-			`(same-kind command|command of the same kind)[^.]*already queued[^.]*fail[^.]*((leaves|keeps)[^.]*visible|does not hide)`},
-	})
-	requireWrittenRules(t, "ClientService.WatchClients", watch, [][2]string{
-		{"WatchClients publishes an entry when it arrives and when it expires at ten minutes",
-			`(publish|send)[^.]*arriv[^.]*expir[^.]*(ten|10) minutes|(publish|send)[^.]*arriv[^.]*(ten|10) minutes[^.]*expir`},
-		{"machine removal uses the existing removed arm", `machine removal[^.]*removed(_id| arm)|removed(_id| arm)[^.]*machine removal`},
-	})
+	// Check both comments independently so neither can add another reason to hide an entry.
+	const visibility = "Entries come from person-requested scans and restarts that ended as history_restored. " +
+		"The server derives entries from its command records. Each entry carries the command identifier, its kind and the server's recorded failure time. " +
+		"WatchClients publishes the list when an entry arrives and when it expires ten minutes after the failure. " +
+		"Among command stores, only a command of the same kind stored for that machine after the failure hides the entry. The server publishes that change. " +
+		"Machine write order decides equal recorded times. " +
+		"A same-kind command already queued when the failure happened leaves the entry visible. " +
+		"Storing a command of a different kind after the failure leaves the entry visible. " +
+		"Removing the machine clears its entries through the existing removed_id arm."
+	const watchIntro = "WatchClients sends every client once, and then each change as it happens. "
+	if field != visibility {
+		t.Error("Client.failed_requests must state the full visibility rules, including expiry and which commands leave an entry visible")
+	}
+	if watch != watchIntro+visibility {
+		t.Error("ClientService.WatchClients must state the full visibility rules, including expiry and which commands leave an entry visible")
+	}
 
 	generated, err := os.ReadFile("gen/go/lgtm/v1/lgtmv1connect/clients.connect.go")
 	if err != nil {
