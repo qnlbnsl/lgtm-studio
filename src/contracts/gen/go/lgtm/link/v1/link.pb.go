@@ -556,7 +556,7 @@ type Hello struct {
 	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// 32 random bytes, new for each stream.
 	MachineNonce []byte `protobuf:"bytes,2,opt,name=machine_nonce,json=machineNonce,proto3" json:"machine_nonce,omitempty"`
-	// The revision of this package that the client speaks, which is 2. A server refuses a
+	// The revision of this package that the client speaks, which is 3. A server refuses a
 	// revision it does not speak with `failed_precondition`.
 	LinkRevision uint32 `protobuf:"varint,3,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -774,7 +774,7 @@ type Welcome struct {
 	// The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
-	// The revision of this package that the server speaks, which is 2.
+	// The revision of this package that the server speaks, which is 3.
 	LinkRevision  uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

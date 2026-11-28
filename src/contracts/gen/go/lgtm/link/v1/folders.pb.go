@@ -91,6 +91,67 @@ func (FolderRefusal) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{0}
 }
 
+// RepositoryRefusal gives the server a reason to choose a fixed display sentence.
+type RepositoryRefusal int32
+
+const (
+	// An unspecified reason is invalid.
+	RepositoryRefusal_REPOSITORY_REFUSAL_UNSPECIFIED RepositoryRefusal = 0
+	// An entry with the given name already exists.
+	RepositoryRefusal_REPOSITORY_REFUSAL_NAME_EXISTS RepositoryRefusal = 1
+	// The root, path or resulting facts cannot be safely used or reported.
+	RepositoryRefusal_REPOSITORY_REFUSAL_PATH_NOT_USABLE RepositoryRefusal = 2
+	// The runner could not read the repository root or folder.
+	RepositoryRefusal_REPOSITORY_REFUSAL_NOT_READABLE RepositoryRefusal = 3
+	// The runner could not initialize the repository.
+	RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED RepositoryRefusal = 4
+)
+
+// Enum value maps for RepositoryRefusal.
+var (
+	RepositoryRefusal_name = map[int32]string{
+		0: "REPOSITORY_REFUSAL_UNSPECIFIED",
+		1: "REPOSITORY_REFUSAL_NAME_EXISTS",
+		2: "REPOSITORY_REFUSAL_PATH_NOT_USABLE",
+		3: "REPOSITORY_REFUSAL_NOT_READABLE",
+		4: "REPOSITORY_REFUSAL_INITIALIZATION_FAILED",
+	}
+	RepositoryRefusal_value = map[string]int32{
+		"REPOSITORY_REFUSAL_UNSPECIFIED":           0,
+		"REPOSITORY_REFUSAL_NAME_EXISTS":           1,
+		"REPOSITORY_REFUSAL_PATH_NOT_USABLE":       2,
+		"REPOSITORY_REFUSAL_NOT_READABLE":          3,
+		"REPOSITORY_REFUSAL_INITIALIZATION_FAILED": 4,
+	}
+)
+
+func (x RepositoryRefusal) Enum() *RepositoryRefusal {
+	p := new(RepositoryRefusal)
+	*p = x
+	return p
+}
+
+func (x RepositoryRefusal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositoryRefusal) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_folders_proto_enumTypes[1].Descriptor()
+}
+
+func (RepositoryRefusal) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_folders_proto_enumTypes[1]
+}
+
+func (x RepositoryRefusal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositoryRefusal.Descriptor instead.
+func (RepositoryRefusal) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{1}
+}
+
 // LookAtFolder performs read-only inspection of local repository facts without network access
 // or execution of repository-controlled programs. The client commits FolderSeen before
 // recording its result.
@@ -379,6 +440,205 @@ func (x *FolderFacts) GetRemoteOmitted() bool {
 	return false
 }
 
+// MakeRepository creates one empty repository directly under the configured repository root.
+// The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
+// The server snapshots the root from fresh approved Facts when storing the command. Creation
+// returns the fixed path-unusable reply when there is no such root.
+// Compare the expected root with the opened configured root before mutation. The exact joined
+// path must fit 8,192 bytes. Refuse an existing name, regardless of what it refers to.
+//
+// An applied valid report resolves the operation. Expired or unsupported without a report
+// returns command not taken. Done, failed, interrupted, timed out or history_restored without
+// a report returns unknown. If settlement is deferred by history repair and the operation
+// still lacks an applied report at the fresh inventory cutoff, return unknown. Machine removal
+// ends an open or unknown operation as removed. A call whose wait elapses while an operation
+// is open returns no answer for that call and leaves the operation open.
+type MakeRepository struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server's version 7 UUID for the keyed folder operation.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The name, from 1 through 128 American Standard Code for Information Interchange (ASCII)
+	// bytes. Allow letters, digits, dots, dashes and underscores, excluding the names . and ..
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The canonical configured root that the server saved for this command.
+	ExpectedRoot  string `protobuf:"bytes,3,opt,name=expected_root,json=expectedRoot,proto3" json:"expected_root,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MakeRepository) Reset() {
+	*x = MakeRepository{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MakeRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MakeRepository) ProtoMessage() {}
+
+func (x *MakeRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MakeRepository.ProtoReflect.Descriptor instead.
+func (*MakeRepository) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *MakeRepository) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *MakeRepository) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MakeRepository) GetExpectedRoot() string {
+	if x != nil {
+		return x.ExpectedRoot
+	}
+	return ""
+}
+
+// RepositoryMade reports the result of a specific creation command. Under the machine lock,
+// the server checks the authenticated machine, operation and command. A mismatch is consumed
+// without changing the operation. An absent result, zero refusal or unknown refusal is invalid.
+// Success has the exact requested name and resolved path of a canonical direct child of the
+// stored root, with both branches main, clean true, absent first commit and origin, and
+// remote_omitted=false. Contradictory creation facts yield REPOSITORY_REFUSAL_PATH_NOT_USABLE
+// for the eligible operation and change no folder. Creation and manual attachment reuse the
+// machine-locked resolved-path lookup. Return the existing identifiers at that path and
+// preserve later saved facts and reservations. A fixed refusal guarantees this attempt left
+// no usable new folder. If an error might have left one, send no fixed refusal.
+//
+// A matching valid late report can repair an open or unknown operation while its key and
+// operation are retained. The 24-hour retention starts at the first terminal write and keeps
+// that timestamp on repair. At or after logical expiry, a late report cannot repair the
+// operation even before the sweep deletes it. A replay of the original key retrieves the
+// current result, including a subsequent matching report, without starting a second creation.
+// A late report cannot change a closed success or refusal, a removed or retired operation,
+// or a settled command outcome.
+type RepositoryMade struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The operation identifier from MakeRepository.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The identifier of the specific Command that asked for this report.
+	CommandId string `protobuf:"bytes,2,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// Exactly one arm gives creation facts or the fixed refusal.
+	//
+	// Types that are valid to be assigned to Result:
+	//
+	//	*RepositoryMade_Facts
+	//	*RepositoryMade_Refusal
+	Result        isRepositoryMade_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryMade) Reset() {
+	*x = RepositoryMade{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryMade) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryMade) ProtoMessage() {}
+
+func (x *RepositoryMade) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryMade.ProtoReflect.Descriptor instead.
+func (*RepositoryMade) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RepositoryMade) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *RepositoryMade) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *RepositoryMade) GetResult() isRepositoryMade_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *RepositoryMade) GetFacts() *FolderFacts {
+	if x != nil {
+		if x, ok := x.Result.(*RepositoryMade_Facts); ok {
+			return x.Facts
+		}
+	}
+	return nil
+}
+
+func (x *RepositoryMade) GetRefusal() RepositoryRefusal {
+	if x != nil {
+		if x, ok := x.Result.(*RepositoryMade_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return RepositoryRefusal_REPOSITORY_REFUSAL_UNSPECIFIED
+}
+
+type isRepositoryMade_Result interface {
+	isRepositoryMade_Result()
+}
+
+type RepositoryMade_Facts struct {
+	// The facts of the new empty repository.
+	Facts *FolderFacts `protobuf:"bytes,3,opt,name=facts,proto3,oneof"`
+}
+
+type RepositoryMade_Refusal struct {
+	// The fixed reason the creation was refused.
+	Refusal RepositoryRefusal `protobuf:"varint,4,opt,name=refusal,proto3,enum=lgtm.link.v1.RepositoryRefusal,oneof"`
+}
+
+func (*RepositoryMade_Facts) isRepositoryMade_Result() {}
+
+func (*RepositoryMade_Refusal) isRepositoryMade_Result() {}
+
 var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
@@ -407,13 +667,30 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmittedB\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
-	"\r_first_commit*\xbe\x01\n" +
+	"\r_first_commit\"l\n" +
+	"\x0eMakeRepository\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
+	"\rexpected_root\x18\x03 \x01(\tR\fexpectedRoot\"\xcc\x01\n" +
+	"\x0eRepositoryMade\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
+	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x12;\n" +
+	"\arefusal\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.RepositoryRefusalH\x00R\arefusalB\b\n" +
+	"\x06result*\xbe\x01\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
 	"#FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY\x10\x02\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
-	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04*\xd6\x01\n" +
+	"\x11RepositoryRefusal\x12\"\n" +
+	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +
+	"\"REPOSITORY_REFUSAL_PATH_NOT_USABLE\x10\x02\x12#\n" +
+	"\x1fREPOSITORY_REFUSAL_NOT_READABLE\x10\x03\x12,\n" +
+	"(REPOSITORY_REFUSAL_INITIALIZATION_FAILED\x10\x04BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_folders_proto_rawDescOnce sync.Once
@@ -427,22 +704,27 @@ func file_lgtm_link_v1_folders_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_folders_proto_rawDescData
 }
 
-var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_lgtm_link_v1_folders_proto_goTypes = []any{
-	(FolderRefusal)(0),   // 0: lgtm.link.v1.FolderRefusal
-	(*LookAtFolder)(nil), // 1: lgtm.link.v1.LookAtFolder
-	(*FolderSeen)(nil),   // 2: lgtm.link.v1.FolderSeen
-	(*FolderFacts)(nil),  // 3: lgtm.link.v1.FolderFacts
+	(FolderRefusal)(0),     // 0: lgtm.link.v1.FolderRefusal
+	(RepositoryRefusal)(0), // 1: lgtm.link.v1.RepositoryRefusal
+	(*LookAtFolder)(nil),   // 2: lgtm.link.v1.LookAtFolder
+	(*FolderSeen)(nil),     // 3: lgtm.link.v1.FolderSeen
+	(*FolderFacts)(nil),    // 4: lgtm.link.v1.FolderFacts
+	(*MakeRepository)(nil), // 5: lgtm.link.v1.MakeRepository
+	(*RepositoryMade)(nil), // 6: lgtm.link.v1.RepositoryMade
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
-	3, // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
+	4, // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
 	0, // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	4, // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
+	1, // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -455,13 +737,17 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*FolderSeen_Refusal)(nil),
 	}
 	file_lgtm_link_v1_folders_proto_msgTypes[2].OneofWrappers = []any{}
+	file_lgtm_link_v1_folders_proto_msgTypes[4].OneofWrappers = []any{
+		(*RepositoryMade_Facts)(nil),
+		(*RepositoryMade_Refusal)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_folders_proto_rawDesc), len(file_lgtm_link_v1_folders_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   3,
+			NumEnums:      2,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

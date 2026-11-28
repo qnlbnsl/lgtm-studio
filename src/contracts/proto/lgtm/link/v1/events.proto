@@ -43,8 +43,9 @@
 //   or next when the queue is empty. A missing history file starts empty when the key and identity
 //   are intact. Unreadable or damaged history still stops the client. The existing log line and
 //   exit status for each case still apply.
-// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts and
-//   HarnessesFound as new events when numbers are available.
+// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts,
+//   HarnessesFound and AgentStarts as new events after the retained suffix when numbers are
+//   available. The AgentStarts report must satisfy the fresh-inventory rule in agents.proto.
 //
 // The complete encoded Command or Event is limited to 49,152 bytes. The server budgets a
 // command before storing it, using the widest attempt it can send. The machine budgets an
@@ -55,6 +56,7 @@ syntax = "proto3";
 package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/link/v1/agents.proto";
 import "lgtm/link/v1/folders.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -76,6 +78,25 @@ message Event {
     HarnessesFound harnesses_found = 11;
     // The facts or refusal for a specific folder command.
     FolderSeen folder_seen = 12;
+    // The initial goal was written and the session started.
+    AgentStarted agent_started = 16;
+    // The start failed and cleanup is confirmed.
+    AgentStartFailed agent_start_failed = 17;
+    // A text piece, tool revision or note from the producing run.
+    ThreadOutput thread_output = 18;
+    // The exact turn ended.
+    TurnEnded turn_ended = 19;
+    // The lead's process group is gone and the start is durably refused.
+    AgentEnded agent_ended = 20;
+    // The harness choices or a fixed refusal for a description request.
+    HarnessDescribed harness_described = 21;
+    // Creation facts or a fixed refusal for a repository command.
+    RepositoryMade repository_made = 22;
+    // The complete snapshot of held starts.
+    AgentStarts agent_starts = 23;
+
+    // Leave 13–15 unassigned. Sprint 6 may use 24–31 for steering, resume and compaction,
+    // and Sprint 7 may use 32–39 for permissions. Leave 40 onward open.
   }
 }
 
@@ -88,8 +109,9 @@ message EventAck {
   uint64 through = 1;
 }
 
-// Facts describe the machine, as the machine reports them. The server shows them and trusts
-// nothing in them.
+// Facts describe the machine, as the machine reports them. The server displays reported
+// facts and uses the root from fresh approved Facts as the expected root for creation.
+// The client and server check the root again under the rules of MakeRepository.
 message Facts {
   // The operating system, such as "Linux" or "macOS". At most 64 bytes.
   string os = 1;
@@ -104,6 +126,9 @@ message Facts {
   string workspace = 5;
   // How many agents the machine may run at once.
   uint32 agent_limit = 6;
+  // The canonical usable configured repository root, at most 8,192 bytes. It is separate
+  // from the display workspace. Omit it when unsafe or unavailable.
+  optional string repository_root = 7;
 }
 
 // HarnessesFound lists each harness the machine looked for. The server counts the machine's

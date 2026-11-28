@@ -1,0 +1,488 @@
+// Agent commands and reports on the machine link.
+//
+// Correlation identifiers use canonical version 7 universally unique identifiers (UUIDs).
+// The server derives the machine from the authenticated stream. An agent report carries its
+// producing run even on replay. The stored StartAgent command identifier is the start.
+// ThreadOutput must match the agent, start and producing run and name a known turn.
+// TurnEnded must match the agent, start and producing run and name a known turn.
+//
+// Only a matching AgentStartFailed or AgentEnded release report or machine removal releases
+// the reservation. A lost command or other command outcome alone never frees the checkout.
+// A final lead keeps its stop intent and reservation until cleanup is confirmed or the machine
+// is removed. Cleanup carries first_commit only when the start opened an unborn checkout and
+// the first commit was observed in the same held directory. After matching machine and start,
+// record the first commit and release together. Fill an absent first commit or accept the same
+// saved value. A conflicting value never replaces the saved identity. An absent report field
+// leaves the saved commit unchanged.
+//
+// Run one streaming filter before logging or buffering, including for an early harness
+// description. Screen the client key, connection tokens and readable harness sign-in values.
+// Mask display text, including the adapter version, and screen session identifiers as keys.
+// Withhold unsafe keys and refuse folders whose required name, path, branch or commit is unsafe.
+// Strip origin credentials before checking the origin. Keep harness standard error local.
+// Use fixed reason values so the server can choose the public sentence.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// AgentStarts is the complete snapshot of held starts. On each approved, usable Welcome, send
+// one fresh AgentStarts alongside Facts and HarnessesFound. A waiting stream sends it on approval.
+// Queue the snapshot after the retained suffix. Serialize capture and numbering with start
+// and teardown tracking. Discard an unnumbered snapshot if its stream is replaced.
+// Include preparation and cleanup until release confirmation is buffered. Both count against
+// the local slots. Send an empty list when there are no held starts and never exceed 64.
+// Order the entries by start identifier. Use canonical version 7 identifiers for each
+// correlation. Reject duplicate agents or starts.
+//
+// Apply only the first valid inventory on the current approved stream above both
+// Hello.last_event_number and Welcome.last_event_number.
+// Admission closes the start gate. Retained inventory cannot open that gate.
+// Until the current report commits, the server stores or offers no StartAgent
+// for the machine. A queued, unoffered start waits in link order. A new project request while
+// the gate is closed commits no partial state.
+// Settle the snapshot in the applying write after replay and run promotion with the machine
+// locked. A held start missing from the server gets a durable cleanup stop even if it has not
+// spawned. This blocks new starts on the machine until matching cleanup confirms. The client
+// refuses a queued start in a held checkout until it buffers the cleanup confirmation.
+// Continue the stop loop for final leads with held starts. A recorded live lead whose exact
+// start and producing run are absent or no longer live fails with
+// AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED. End its active turn with THREAD_NOTE_KIND_AGENT_FAILED.
+// Keep an existing final state or prior run-change failure. A known starting lead that was never
+// handed over remains eligible. An applied release wins over inventory inference. Inventory
+// alone never releases a reservation.
+message AgentStarts {
+  // Every start the client still holds on this machine.
+  repeated HeldAgentStart starts = 1;
+}
+
+// HeldAgentStart reports a locally held start, including one still preparing or cleaning up.
+message HeldAgentStart {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The producing client run, or the current run for a start preparing to spawn.
+  string run_id = 3;
+  // Whether any process in the managed group lives.
+  bool process_alive = 4;
+}
+
+// StartAgent runs the initial turn of a new lead. The command expires after 5 minutes.
+// Done means the goal was written and AgentStarted was buffered. A failed start normally
+// buffers AgentStartFailed before its result.
+//
+// Open the exact saved checkout. Check its working-tree root and first commit and launch in the
+// same opened directory. For an unborn checkout compare an absent commit to an absent commit.
+// Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
+// redirected root, a different first commit or an existing claim on the same physical checkout.
+// Aliases share the claim. Keep that claim through process-group exit and until release
+// confirmation is buffered. Serialize spawn with durable refusal.
+message StartAgent {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The selected harness slug, at most 32 bytes. Sprint 5 uses claude.
+  string harness = 2;
+  // The exact saved working-tree root, at most 8,192 bytes.
+  string resolved_path = 3;
+  // The saved first commit, at most 128 bytes. Absent for an unborn checkout.
+  optional string first_commit = 4;
+  // The permission level resolved by the server.
+  PermissionLevel permission_level = 5;
+  // The model identifier, at most 128 bytes. Absent for the adapter default.
+  optional string model_id = 6;
+  // The effort identifier, at most 128 bytes. Absent for the adapter default.
+  optional string effort_id = 7;
+  // The nonblank goal for the initial turn, at most 32,768 bytes.
+  string goal = 8;
+}
+
+// Prompt sends a message to an idle agent. The command expires after 2 minutes.
+// Done means the text was written or a partial write led to confirmed teardown and a buffered
+// AgentEnded. A done prompt leaves the turn's completion to a matching terminal report.
+// If the exact turn is still active at the repair cutoff for history_restored, add one
+// THREAD_NOTE_KIND_HISTORY_RESTORED on that turn. Keep the turn active for a matching
+// terminal report or a fresh cancellation of that exact turn.
+message Prompt {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to which the prompt belongs.
+  string start_id = 2;
+  // The thread item number that began this turn.
+  uint64 turn = 3;
+  // The nonblank message, at most 32,768 bytes.
+  string text = 4;
+}
+
+// CancelTurn cancels one turn without changing any successor. The command expires after
+// 2 minutes. Done means the exact turn received cancellation, its unwritten prompt was
+// withheld, or it already ended. A done cancellation leaves the turn's completion to a
+// matching terminal report.
+// If the exact turn is still active at the repair cutoff for history_restored, add one
+// THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED on that turn. Keep the turn active.
+//
+// A fresh cancellation for a turn that already ended buffers the matching terminal TurnEnded
+// again before done. Retain the last terminal observation of a live session until a newer turn
+// supersedes it. If the runner can neither cancel the named turn nor prove its end and has no
+// evidence of a newer turn, confirm teardown with AgentEnded and AGENT_REPORT_REASON_OTHER
+// before answering. An older target never alters its successor.
+//
+// The server sends no cancellation before it applies the start. If cancellation of turn 1
+// still arrives before any initial goal byte is written, withhold the goal, exclude concurrent
+// spawn, end and verify the full group, and durably refuse the start. Complete StartAgent as
+// interrupted and CancelTurn as done. Emit no AgentStarted, first-turn TurnEnded or competing
+// failure report. Preserve the hold until matching cleanup or machine removal.
+// Once cancellation is delivered to a written turn, allow ten seconds of wall-clock time,
+// including while output backpressure pauses reads. A terminal reply already observed at
+// expiry wins. Otherwise confirm group exit and drain accepted output before reporting
+// AgentEnded with AGENT_REPORT_REASON_CANCEL_IGNORED. Bound a blocked cancel write separately.
+message CancelTurn {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to which the turn belongs.
+  string start_id = 2;
+  // The exact thread item number that began the turn.
+  uint64 turn = 3;
+}
+
+// StopAgent requests cleanup of one start, including one the server recovered from inventory.
+// The command expires after 2 minutes. Done means the start was durably refused, the process
+// group was confirmed gone, and AgentEnded was buffered.
+// A reset or history_restored preserves the attributed stop intent and the owner's stopping
+// state on a live lead. A done stop keeps the intent until separate cleanup confirmation.
+// Keep the stop intent separate from the unsettled command. Under the machine lock, ready
+// admission and the sweep enqueue a fresh stop when confirmation is needed, the machine is
+// connected and no unsettled stop for the start exists.
+message StopAgent {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to refuse and clean up.
+  string start_id = 2;
+}
+
+// DescribeHarness asks for a machine's available harness choices. The command expires after
+// 5 minutes. Done means HarnessDescribed was buffered. Apply only a report for the newest
+// command for that machine and harness. After history repair, keep the latest stored description
+// unless a valid inventory or a later matching description changes its selectability.
+message DescribeHarness {
+  // The harness slug, at most 32 bytes. Sprint 5 uses claude.
+  string harness = 1;
+}
+
+// HarnessDescribed carries the description or a fixed failure for the named command.
+// The command identifier, harness and result wrapper count toward the 49,152-byte complete
+// Event limit. The outer link limit applies independently.
+message HarnessDescribed {
+  // The identifier of the DescribeHarness command.
+  string command_id = 1;
+  // The harness slug from the command.
+  string harness = 2;
+  // Exactly one arm states the result of the description request.
+  oneof result {
+    // The choices the machine can describe, including whether it is signed in.
+    HarnessDescription description = 3;
+    // The fixed reason the machine could not describe the harness.
+    HarnessDescriptionFailure failure = 4;
+  }
+}
+
+// HarnessDescription holds the valid choice prefix from the adapter.
+// The 32,768-byte limit measures the encoded nested HarnessDescription, including cut.
+// Charge the base and cut before taking whole entries in this order, with recognized
+// permission modes first, then default-model efforts, the default model when identified,
+// and the remaining models in adapter order. Preserve source order within each group.
+// Keep each group's longest fitting prefix, then try the next group. Once its identifier
+// and label fit, a model keeps its own longest fitting effort prefix.
+// Exclude invalid identifiers and keep the first occurrence of each choice identifier in its
+// list. Set cut for size omissions. Omitted choices select adapter defaults even when the
+// model or effort was cut. Explicit choices must occur in the latest selectable description
+// for their model or its default. The server checks again when creating the project.
+// A newer refusal or a valid inventory without the harness clears selectability.
+// A signed-in base with the required auto mode remains usable with empty optional lists.
+// Report OTHER if the signed-in base or its required mode cannot be represented.
+// Signed-out with choices is descriptive only. Signed-out without choices yields a fixed refusal.
+message HarnessDescription {
+  // The masked adapter version, at most 128 bytes.
+  string adapter_version = 1;
+  // Whether the adapter reports an active sign-in.
+  bool signed_in = 2;
+  // Recognized permission modes.
+  repeated HarnessOption modes = 3;
+  // Efforts available with the adapter's default model.
+  repeated HarnessOption default_model_efforts = 4;
+  // The models with their own available efforts.
+  repeated HarnessModel models = 5;
+  // True when the encoded size limit omitted choices.
+  bool cut = 6;
+}
+
+// HarnessOption is one permission mode or effort choice.
+message HarnessOption {
+  // The unshortened identifier, at most 128 bytes.
+  string id = 1;
+  // The masked label, at most 128 bytes, trimmed at a character boundary.
+  string label = 2;
+}
+
+// HarnessModel describes a model and its available efforts.
+message HarnessModel {
+  // The unshortened model identifier, at most 128 bytes.
+  string id = 1;
+  // The masked label, at most 128 bytes, trimmed at a character boundary.
+  string label = 2;
+  // The efforts that may be selected for this model.
+  repeated HarnessOption efforts = 3;
+}
+
+// HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.
+enum HarnessDescriptionFailure {
+  // An unspecified reason is invalid.
+  HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED = 0;
+  // The required adapter is missing.
+  HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING = 1;
+  // The adapter is signed out and supplied no choices.
+  HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT = 2;
+  // The description could not be made or safely represented.
+  HARNESS_DESCRIPTION_FAILURE_OTHER = 3;
+}
+
+// AgentStarted reports a session whose goal was written. AgentStarted is numbered before
+// the first output. A matching late AgentStarted can bind the producing run and initial turn
+// for historical output even when the lead is final. Keep the first binding on repetition.
+// A conflicting producer cannot replace it. The late binding preserves the final state,
+// failure phase, active turn, branch, stop intent and reservation. Store valid late output once.
+message AgentStarted {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The client run that produced the start evidence.
+  string run_id = 3;
+  // The required session identifier, screened as a key and bounded at 256 bytes.
+  string session_id = 4;
+  // The checked-out branch, at most 1,024 bytes. Omit it when unavailable or unsafe.
+  optional string checked_out_branch = 5;
+  // The effective model identifier, at most 128 bytes. Omit it when unavailable or unsafe.
+  optional string model_id = 6;
+  // The effective effort identifier, at most 128 bytes. Omit it when unavailable or unsafe.
+  optional string effort_id = 7;
+  // The effective mode identifier, at most 128 bytes. Omit it when unavailable or unsafe.
+  optional string mode_id = 8;
+}
+
+// AgentStartFailed confirms cleanup of a start that never succeeded.
+// Before launch, durably refuse later use of the start and exclude concurrent spawn before
+// reporting. During startup failure, also cancel or join the spawn and verify that the guard
+// and the full managed process group are gone before reporting.
+message AgentStartFailed {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The client run that produced the failure evidence.
+  string run_id = 3;
+  // The fixed start failure reason.
+  AgentReportReason reason = 4;
+  // The first commit observed at release in the same held, initially unborn checkout.
+  // Omit it without that evidence. Its limit is 128 bytes.
+  optional string first_commit = 5;
+}
+
+// ThreadOutput is a text append, tool update or fixed note for a matching known turn.
+// Number accepted output before TurnEnded and AgentEnded. Buffer every required report before
+// its command result. At a full buffer, pause reading and hold at most 65,536 pending bytes per
+// agent. A stop still kills the process. Drain accepted output before AgentEnded. Put the stop
+// note on the active or last turn, including turn 1 during startup. Use the restarted note if
+// the client dies before buffering the output.
+//
+// Keep the streaming filter active across input pieces. Timer flushes preserve the filter's
+// pending character or possible match. Apply the filter before counting offsets, batch filtered
+// text for 300 milliseconds, and replace every zero or malformed display byte with U+FFFD
+// before measuring, including on a final flush. Cut at the longest complete UTF-8 prefix
+// within the remaining piece and item caps. The next item starts at offset zero with a new
+// identifier.
+//
+// Bind each item identifier to its producer, start, turn and kind on first use. Reject
+// conflicting bindings, empty pieces and appends that would exceed a total of 32,768 bytes in
+// the same write, checking without arithmetic wrap. Ignore a wholly stored equal slice.
+// Any other offset mismatch preserves the item and adds THREAD_NOTE_KIND_OUTPUT_MISSING.
+// Keep the highest tool revision. Ignore a conflicting equal revision with a fixed diagnostic.
+// Map pending, in-progress, completed and failed to their named statuses and map cancelled to
+// failed. Omit an unrecognized tool state with a fixed local diagnostic.
+message ThreadOutput {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start that owns the output.
+  string start_id = 2;
+  // The producing run, including when the report is replayed.
+  string run_id = 3;
+  // The exact known turn.
+  uint64 turn = 4;
+  // The stable identity of the item being appended or updated.
+  string item_id = 5;
+  // The kind that must match the selected part.
+  ThreadOutputKind kind = 6;
+  // The content of this output.
+  oneof part {
+    // An append to agent text.
+    OutputText text = 7;
+    // A tool call status update.
+    OutputTool tool = 8;
+    // A note with a fixed kind.
+    OutputNote note = 9;
+  }
+}
+
+// OutputText appends one complete character sequence to an agent text item.
+message OutputText {
+  // The byte offset in the filtered text item, at most 32,768.
+  uint32 position = 1;
+  // The nonempty text piece, at most 16,384 bytes. A text item holds at most 32,768 bytes.
+  string text = 2;
+}
+
+// OutputTool gives one revision of a tool item.
+message OutputTool {
+  // The masked title, at most 512 bytes. A shortened title ends in one ellipsis within the cap.
+  string title = 1;
+  // The item revision, from 1 through 2^63 - 1.
+  uint64 revision = 2;
+  // The fixed status of the tool call.
+  ToolStatus status = 3;
+}
+
+// OutputNote carries a fixed note and an optional display subject.
+message OutputNote {
+  // The fixed kind of note.
+  OutputNoteKind kind = 1;
+  // The masked subject, at most 1,024 bytes, trimmed at a character boundary.
+  optional string subject = 2;
+}
+
+// ThreadOutputKind identifies what the output part contains.
+enum ThreadOutputKind {
+  THREAD_OUTPUT_KIND_UNSPECIFIED = 0;
+  // The agent wrote text.
+  THREAD_OUTPUT_KIND_AGENT = 1;
+  // A tool call changed.
+  THREAD_OUTPUT_KIND_TOOLS = 2;
+  // The runner reported a note.
+  THREAD_OUTPUT_KIND_NOTE = 3;
+}
+
+// OutputNoteKind identifies a note the runner can emit.
+enum OutputNoteKind {
+  OUTPUT_NOTE_KIND_UNSPECIFIED = 0;
+  // The runner refused a tool permission request.
+  OUTPUT_NOTE_KIND_PERMISSION_REFUSED = 1;
+}
+
+// TurnEnded reports the terminal observation for one exact turn, after its accepted output.
+message TurnEnded {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start that owns the turn.
+  string start_id = 2;
+  // The producing run, including on replay.
+  string run_id = 3;
+  // The thread item number that began the turn.
+  uint64 turn = 4;
+  // The fixed result of the turn.
+  TurnOutcome outcome = 5;
+}
+
+// TurnOutcome gives the observed end of a turn.
+enum TurnOutcome {
+  TURN_OUTCOME_UNSPECIFIED = 0;
+  // The turn completed normally.
+  TURN_OUTCOME_FINISHED = 1;
+  // The named turn was cancelled.
+  TURN_OUTCOME_CANCELLED = 2;
+  // The harness refused the turn.
+  TURN_OUTCOME_REFUSED = 3;
+  // The harness reported its usage was exhausted.
+  TURN_OUTCOME_NO_USAGE_LEFT = 4;
+  // The harness could not answer while signed out.
+  TURN_OUTCOME_SIGNED_OUT = 5;
+  // The turn ended with another failure.
+  TURN_OUTCOME_FAILED = 6;
+}
+
+// AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
+// client excludes concurrent launch, observes the guard and the full managed group gone
+// and durably refuses later use of the start.
+// A new run can confirm an earlier or unknown start after checking saved guards, excluding
+// in-flight launch and durably refusing use of that start. This is cleanup only and supplies
+// no producer binding or permission to revive the lead.
+message AgentEnded {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start whose cleanup is confirmed.
+  string start_id = 2;
+  // The client run that produced this evidence, including on replay.
+  string run_id = 3;
+  // The fixed end reason.
+  AgentReportReason reason = 4;
+  // The first commit observed at release in the same held, initially unborn checkout.
+  // Omit it without that evidence. Its limit is 128 bytes.
+  optional string first_commit = 5;
+}
+
+// AgentReportReason contains client observations. The server keeps its own state reasons.
+// A start failure uses adapter missing, signed out, choice refused, start timed out, folder
+// missing, folder changed, process ended or other. An end uses signed out, process ended,
+// cancel ignored, client restarted, stopped or other.
+enum AgentReportReason {
+  AGENT_REPORT_REASON_UNSPECIFIED = 0;
+  // The required adapter was unavailable.
+  AGENT_REPORT_REASON_ADAPTER_MISSING = 1;
+  // The harness was signed out.
+  AGENT_REPORT_REASON_SIGNED_OUT = 2;
+  // The harness could not use a requested choice.
+  AGENT_REPORT_REASON_CHOICE_REFUSED = 3;
+  // The start did not finish before its local deadline.
+  AGENT_REPORT_REASON_START_TIMED_OUT = 4;
+  // The saved checkout was absent.
+  AGENT_REPORT_REASON_FOLDER_MISSING = 5;
+  // The saved checkout failed validation or was already held.
+  AGENT_REPORT_REASON_FOLDER_CHANGED = 6;
+  // The managed process ended unexpectedly.
+  AGENT_REPORT_REASON_PROCESS_ENDED = 7;
+  // The harness failed to end the turn during the cancellation grace.
+  AGENT_REPORT_REASON_CANCEL_IGNORED = 8;
+  // A later client run confirmed cleanup of an older run's start.
+  AGENT_REPORT_REASON_CLIENT_RESTARTED = 9;
+  // The client confirmed a requested stop.
+  AGENT_REPORT_REASON_STOPPED = 10;
+  // No more specific fixed reason applies.
+  AGENT_REPORT_REASON_OTHER = 11;
+}
+
+// PermissionLevel is the server's resolved permission choice for the harness.
+enum PermissionLevel {
+  PERMISSION_LEVEL_UNSPECIFIED = 0;
+  // The server selected read-only access.
+  PERMISSION_LEVEL_READ_ONLY = 1;
+  // The server selected approval before every change.
+  PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE = 2;
+  // The server selected edits without asking.
+  PERMISSION_LEVEL_EDIT_WITHOUT_ASKING = 3;
+  // The server selected automatic review.
+  PERMISSION_LEVEL_AUTOMATIC_REVIEW = 4;
+  // The server selected full access.
+  PERMISSION_LEVEL_FULL_ACCESS = 5;
+}
+
+// ToolStatus is the fixed status of a tool call.
+enum ToolStatus {
+  TOOL_STATUS_UNSPECIFIED = 0;
+  // The tool has yet to begin.
+  TOOL_STATUS_PENDING = 1;
+  // The tool call is running.
+  TOOL_STATUS_IN_PROGRESS = 2;
+  // The tool call completed.
+  TOOL_STATUS_COMPLETED = 3;
+  // The tool call failed or was cancelled.
+  TOOL_STATUS_FAILED = 4;
+}

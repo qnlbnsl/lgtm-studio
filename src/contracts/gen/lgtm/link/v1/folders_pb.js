@@ -17,7 +17,7 @@ import { enumDesc, fileDesc, messageDesc, tsEnum } from "@bufbuild/protobuf/code
  * Describes the file lgtm/link/v1/folders.proto.
  */
 export const file_lgtm_link_v1_folders = /*@__PURE__*/
-  fileDesc("ChpsZ3RtL2xpbmsvdjEvZm9sZGVycy5wcm90bxIMbGd0bS5saW5rLnYxIjIKDExvb2tBdEZvbGRlchIUCgxvcGVyYXRpb25faWQYASABKAkSDAoEcGF0aBgCIAEoCSKcAQoKRm9sZGVyU2VlbhIUCgxvcGVyYXRpb25faWQYASABKAkSEgoKY29tbWFuZF9pZBgCIAEoCRIqCgVmYWN0cxgDIAEoCzIZLmxndG0ubGluay52MS5Gb2xkZXJGYWN0c0gAEi4KB3JlZnVzYWwYBCABKA4yGy5sZ3RtLmxpbmsudjEuRm9sZGVyUmVmdXNhbEgAQggKBnJlc3VsdCLyAQoLRm9sZGVyRmFjdHMSFQoNcmVzb2x2ZWRfcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC21haW5fYnJhbmNoGAMgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgEIAEoCUgAiAEBEhMKBnJlbW90ZRgFIAEoCUgBiAEBEhkKDGZpcnN0X2NvbW1pdBgGIAEoCUgCiAEBEg0KBWNsZWFuGAcgASgIEhYKDnJlbW90ZV9vbWl0dGVkGAggASgIQhUKE19jaGVja2VkX291dF9icmFuY2hCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0Kr4BCg1Gb2xkZXJSZWZ1c2FsEh4KGkZPTERFUl9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASHwobRk9MREVSX1JFRlVTQUxfTk9UX0FfRk9MREVSEAESJwojRk9MREVSX1JFRlVTQUxfTk9UX0FfR0lUX1JFUE9TSVRPUlkQAhIfChtGT0xERVJfUkVGVVNBTF9OT1RfUkVBREFCTEUQAxIiCh5GT0xERVJfUkVGVVNBTF9QQVRIX05PVF9VU0FCTEUQBEJJWkdnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS9saW5rL3YxO2xpbmt2MWIGcHJvdG8z");
+  fileDesc("ChpsZ3RtL2xpbmsvdjEvZm9sZGVycy5wcm90bxIMbGd0bS5saW5rLnYxIjIKDExvb2tBdEZvbGRlchIUCgxvcGVyYXRpb25faWQYASABKAkSDAoEcGF0aBgCIAEoCSKcAQoKRm9sZGVyU2VlbhIUCgxvcGVyYXRpb25faWQYASABKAkSEgoKY29tbWFuZF9pZBgCIAEoCRIqCgVmYWN0cxgDIAEoCzIZLmxndG0ubGluay52MS5Gb2xkZXJGYWN0c0gAEi4KB3JlZnVzYWwYBCABKA4yGy5sZ3RtLmxpbmsudjEuRm9sZGVyUmVmdXNhbEgAQggKBnJlc3VsdCLyAQoLRm9sZGVyRmFjdHMSFQoNcmVzb2x2ZWRfcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC21haW5fYnJhbmNoGAMgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgEIAEoCUgAiAEBEhMKBnJlbW90ZRgFIAEoCUgBiAEBEhkKDGZpcnN0X2NvbW1pdBgGIAEoCUgCiAEBEg0KBWNsZWFuGAcgASgIEhYKDnJlbW90ZV9vbWl0dGVkGAggASgIQhUKE19jaGVja2VkX291dF9icmFuY2hCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0IksKDk1ha2VSZXBvc2l0b3J5EhQKDG9wZXJhdGlvbl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhUKDWV4cGVjdGVkX3Jvb3QYAyABKAkipAEKDlJlcG9zaXRvcnlNYWRlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgpjb21tYW5kX2lkGAIgASgJEioKBWZhY3RzGAMgASgLMhkubGd0bS5saW5rLnYxLkZvbGRlckZhY3RzSAASMgoHcmVmdXNhbBgEIAEoDjIfLmxndG0ubGluay52MS5SZXBvc2l0b3J5UmVmdXNhbEgAQggKBnJlc3VsdCq+AQoNRm9sZGVyUmVmdXNhbBIeChpGT0xERVJfUkVGVVNBTF9VTlNQRUNJRklFRBAAEh8KG0ZPTERFUl9SRUZVU0FMX05PVF9BX0ZPTERFUhABEicKI0ZPTERFUl9SRUZVU0FMX05PVF9BX0dJVF9SRVBPU0lUT1JZEAISHwobRk9MREVSX1JFRlVTQUxfTk9UX1JFQURBQkxFEAMSIgoeRk9MREVSX1JFRlVTQUxfUEFUSF9OT1RfVVNBQkxFEAQq1gEKEVJlcG9zaXRvcnlSZWZ1c2FsEiIKHlJFUE9TSVRPUllfUkVGVVNBTF9VTlNQRUNJRklFRBAAEiIKHlJFUE9TSVRPUllfUkVGVVNBTF9OQU1FX0VYSVNUUxABEiYKIlJFUE9TSVRPUllfUkVGVVNBTF9QQVRIX05PVF9VU0FCTEUQAhIjCh9SRVBPU0lUT1JZX1JFRlVTQUxfTk9UX1JFQURBQkxFEAMSLAooUkVQT1NJVE9SWV9SRUZVU0FMX0lOSVRJQUxJWkFUSU9OX0ZBSUxFRBAEQklaR2dpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL2xpbmsvdjE7bGlua3YxYgZwcm90bzM");
 
 /**
  * Describes the message lgtm.link.v1.LookAtFolder.
@@ -41,6 +41,20 @@ export const FolderFactsSchema = /*@__PURE__*/
   messageDesc(file_lgtm_link_v1_folders, 2);
 
 /**
+ * Describes the message lgtm.link.v1.MakeRepository.
+ * Use `create(MakeRepositorySchema)` to create a new message.
+ */
+export const MakeRepositorySchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 3);
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryMade.
+ * Use `create(RepositoryMadeSchema)` to create a new message.
+ */
+export const RepositoryMadeSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 4);
+
+/**
  * Describes the enum lgtm.link.v1.FolderRefusal.
  */
 export const FolderRefusalSchema = /*@__PURE__*/
@@ -53,4 +67,18 @@ export const FolderRefusalSchema = /*@__PURE__*/
  */
 export const FolderRefusal = /*@__PURE__*/
   tsEnum(FolderRefusalSchema);
+
+/**
+ * Describes the enum lgtm.link.v1.RepositoryRefusal.
+ */
+export const RepositoryRefusalSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_link_v1_folders, 1);
+
+/**
+ * RepositoryRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.RepositoryRefusal
+ */
+export const RepositoryRefusal = /*@__PURE__*/
+  tsEnum(RepositoryRefusalSchema);
 

@@ -27,6 +27,33 @@
 //   keeps its recorded outcome. A look resolved by its applied report stays resolved.
 //   An untouched look and its open operation stay pending and are sent.
 // - The server ignores late results for commands settled as history_restored.
+//
+// Settlement of Sprint 5 work:
+// - When admission raises the mark or resets history, defer domain effects for newly settled
+//   StartAgent, Prompt, CancelTurn and MakeRepository. Keep the actual ledger outcome in the
+//   admitting write. Retained reports apply first. RunChanged owns the prior live run's
+//   failure and turn note. Pending effects survive a lost Welcome and stream replacement.
+// - The next accepted fresh AgentStarts is the evidence cutoff. After reconciling liveness,
+//   apply each deferred effect once before opening the start gate. Coalesce a pending history
+//   note of the same kind on the exact turn. Record the effects in the existing agent, thread
+//   and folder-operation records. The machine bell still lists only scan and restart.
+// - For a lost or known done start without applied evidence, if still starting at the repair
+//   cutoff, fail it before start with AGENT_FAILURE_REASON_HISTORY_RESTORED, close the initial
+//   turn with THREAD_NOTE_KIND_AGENT_FAILED and request cleanup. Keep the project and
+//   reservation. Preserve a start already applied and any final state.
+// - An ordinary covered done start still lacking its report fails with OTHER and keeps the
+//   hold pending cleanup. Use HISTORY_RESTORED only for an unresolved repair cutoff.
+// - For a still-active start with no applied report, failed yields OTHER, expired or
+//   unsupported yields start not delivered, and interrupted yields start interrupted.
+//   Preserve the eight-minute timeout failure and its requested stop.
+// - A machine-wide watermark proves neither a particular report nor a turn end. A failed,
+//   expired or unsupported prompt leaves the active lead idle with
+//   THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED. A timed-out prompt fails the lead with machine did
+//   not answer and requests a stop. A failed, expired, unsupported or timed-out cancellation
+//   leaves a note and keeps the same turn active. An interrupted prompt or cancellation
+//   leaves the run-change callback in charge.
+//
+// Receipt and expiry rules:
 // - A command that arrives twice runs once. A machine answers every attempt of a command it
 //   started with the result it recorded, until 24 hours after expires_at by its own clock. The
 //   hour between the server's last attempt and that time is the margin for the two clocks.
@@ -51,7 +78,8 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { LookAtFolder } from "./folders_pb.js";
+import type { LookAtFolder, MakeRepository } from "./folders_pb.js";
+import type { CancelTurn, DescribeHarness, Prompt, StartAgent, StopAgent } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/commands.proto.
@@ -123,6 +151,54 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: LookAtFolder;
     case: "lookAtFolder";
+  } | {
+    /**
+     * Start a lead in the saved checkout and deliver its goal.
+     *
+     * @generated from field: lgtm.link.v1.StartAgent start_agent = 16;
+     */
+    value: StartAgent;
+    case: "startAgent";
+  } | {
+    /**
+     * Deliver the next message to the lead.
+     *
+     * @generated from field: lgtm.link.v1.Prompt prompt = 17;
+     */
+    value: Prompt;
+    case: "prompt";
+  } | {
+    /**
+     * Cancel the named turn.
+     *
+     * @generated from field: lgtm.link.v1.CancelTurn cancel_turn = 18;
+     */
+    value: CancelTurn;
+    case: "cancelTurn";
+  } | {
+    /**
+     * Refuse later execution of the start and confirm cleanup.
+     *
+     * @generated from field: lgtm.link.v1.StopAgent stop_agent = 19;
+     */
+    value: StopAgent;
+    case: "stopAgent";
+  } | {
+    /**
+     * Report the harness choices on the machine.
+     *
+     * @generated from field: lgtm.link.v1.DescribeHarness describe_harness = 20;
+     */
+    value: DescribeHarness;
+    case: "describeHarness";
+  } | {
+    /**
+     * Make an empty repository under the configured root.
+     *
+     * @generated from field: lgtm.link.v1.MakeRepository make_repository = 21;
+     */
+    value: MakeRepository;
+    case: "makeRepository";
   } | { case: undefined; value?: undefined };
 };
 

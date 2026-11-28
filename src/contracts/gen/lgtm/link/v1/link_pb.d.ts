@@ -311,7 +311,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   machineNonce: Uint8Array;
 
   /**
-   * The revision of this package that the client speaks, which is 2. A server refuses a
+   * The revision of this package that the client speaks, which is 3. A server refuses a
    * revision it does not speak with `failed_precondition`.
    *
    * @generated from field: uint32 link_revision = 3;
@@ -447,7 +447,7 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   serverTime?: Timestamp | undefined;
 
   /**
-   * The revision of this package that the server speaks, which is 2.
+   * The revision of this package that the server speaks, which is 3.
    *
    * @generated from field: uint32 link_revision = 5;
    */
@@ -618,7 +618,10 @@ export declare const LinkService: GenService<{
    *   Transport framing is outside both measurements.
    * - After a reset the server waits for the first client frame after Welcome before sending
    *   any command other than SetState. The client sends no frame after Welcome before it has
-   *   saved what the Welcome asks of its history. The first-frame wait lives only in the stream.
+   *   saved what the Welcome asks of its history.
+   *   After a reset, when its Welcome is lost, the server carries the pending first-frame wait
+   *   to the succeeding stream until it has received a qualifying client frame after that
+   *   stream's Welcome. SetState retains its standing exception.
    *   Repeating the reset after a lost Welcome causes no additional failures.
    * - Heartbeats and retained events can travel while the run drains. Events keep the order
    *   that events.proto gives. The server sends replay acknowledgements before gated SetState,

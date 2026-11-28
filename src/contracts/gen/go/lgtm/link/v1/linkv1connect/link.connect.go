@@ -178,7 +178,10 @@ type LinkServiceClient interface {
 	//     Transport framing is outside both measurements.
 	//   - After a reset the server waits for the first client frame after Welcome before sending
 	//     any command other than SetState. The client sends no frame after Welcome before it has
-	//     saved what the Welcome asks of its history. The first-frame wait lives only in the stream.
+	//     saved what the Welcome asks of its history.
+	//     After a reset, when its Welcome is lost, the server carries the pending first-frame wait
+	//     to the succeeding stream until it has received a qualifying client frame after that
+	//     stream's Welcome. SetState retains its standing exception.
 	//     Repeating the reset after a lost Welcome causes no additional failures.
 	//   - Heartbeats and retained events can travel while the run drains. Events keep the order
 	//     that events.proto gives. The server sends replay acknowledgements before gated SetState,
@@ -375,7 +378,10 @@ type LinkServiceHandler interface {
 	//     Transport framing is outside both measurements.
 	//   - After a reset the server waits for the first client frame after Welcome before sending
 	//     any command other than SetState. The client sends no frame after Welcome before it has
-	//     saved what the Welcome asks of its history. The first-frame wait lives only in the stream.
+	//     saved what the Welcome asks of its history.
+	//     After a reset, when its Welcome is lost, the server carries the pending first-frame wait
+	//     to the succeeding stream until it has received a qualifying client frame after that
+	//     stream's Welcome. SetState retains its standing exception.
 	//     Repeating the reset after a lost Welcome causes no additional failures.
 	//   - Heartbeats and retained events can travel while the run drains. Events keep the order
 	//     that events.proto gives. The server sends replay acknowledgements before gated SetState,

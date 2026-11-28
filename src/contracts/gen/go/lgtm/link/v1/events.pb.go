@@ -43,8 +43,9 @@
 //   or next when the queue is empty. A missing history file starts empty when the key and identity
 //   are intact. Unreadable or damaged history still stops the client. The existing log line and
 //   exit status for each case still apply.
-// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts and
-//   HarnessesFound as new events when numbers are available.
+// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts,
+//   HarnessesFound and AgentStarts as new events after the retained suffix when numbers are
+//   available. The AgentStarts report must satisfy the fresh-inventory rule in agents.proto.
 //
 // The complete encoded Command or Event is limited to 49,152 bytes. The server budgets a
 // command before storing it, using the widest attempt it can send. The machine budgets an
@@ -92,6 +93,14 @@ type Event struct {
 	//	*Event_Facts
 	//	*Event_HarnessesFound
 	//	*Event_FolderSeen
+	//	*Event_AgentStarted
+	//	*Event_AgentStartFailed
+	//	*Event_ThreadOutput
+	//	*Event_TurnEnded
+	//	*Event_AgentEnded
+	//	*Event_HarnessDescribed
+	//	*Event_RepositoryMade
+	//	*Event_AgentStarts
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -175,6 +184,78 @@ func (x *Event) GetFolderSeen() *FolderSeen {
 	return nil
 }
 
+func (x *Event) GetAgentStarted() *AgentStarted {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentStarted); ok {
+			return x.AgentStarted
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetAgentStartFailed() *AgentStartFailed {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentStartFailed); ok {
+			return x.AgentStartFailed
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetThreadOutput() *ThreadOutput {
+	if x != nil {
+		if x, ok := x.Report.(*Event_ThreadOutput); ok {
+			return x.ThreadOutput
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetTurnEnded() *TurnEnded {
+	if x != nil {
+		if x, ok := x.Report.(*Event_TurnEnded); ok {
+			return x.TurnEnded
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetAgentEnded() *AgentEnded {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentEnded); ok {
+			return x.AgentEnded
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetHarnessDescribed() *HarnessDescribed {
+	if x != nil {
+		if x, ok := x.Report.(*Event_HarnessDescribed); ok {
+			return x.HarnessDescribed
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetRepositoryMade() *RepositoryMade {
+	if x != nil {
+		if x, ok := x.Report.(*Event_RepositoryMade); ok {
+			return x.RepositoryMade
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetAgentStarts() *AgentStarts {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentStarts); ok {
+			return x.AgentStarts
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -194,11 +275,67 @@ type Event_FolderSeen struct {
 	FolderSeen *FolderSeen `protobuf:"bytes,12,opt,name=folder_seen,json=folderSeen,proto3,oneof"`
 }
 
+type Event_AgentStarted struct {
+	// The initial goal was written and the session started.
+	AgentStarted *AgentStarted `protobuf:"bytes,16,opt,name=agent_started,json=agentStarted,proto3,oneof"`
+}
+
+type Event_AgentStartFailed struct {
+	// The start failed and cleanup is confirmed.
+	AgentStartFailed *AgentStartFailed `protobuf:"bytes,17,opt,name=agent_start_failed,json=agentStartFailed,proto3,oneof"`
+}
+
+type Event_ThreadOutput struct {
+	// A text piece, tool revision or note from the producing run.
+	ThreadOutput *ThreadOutput `protobuf:"bytes,18,opt,name=thread_output,json=threadOutput,proto3,oneof"`
+}
+
+type Event_TurnEnded struct {
+	// The exact turn ended.
+	TurnEnded *TurnEnded `protobuf:"bytes,19,opt,name=turn_ended,json=turnEnded,proto3,oneof"`
+}
+
+type Event_AgentEnded struct {
+	// The lead's process group is gone and the start is durably refused.
+	AgentEnded *AgentEnded `protobuf:"bytes,20,opt,name=agent_ended,json=agentEnded,proto3,oneof"`
+}
+
+type Event_HarnessDescribed struct {
+	// The harness choices or a fixed refusal for a description request.
+	HarnessDescribed *HarnessDescribed `protobuf:"bytes,21,opt,name=harness_described,json=harnessDescribed,proto3,oneof"`
+}
+
+type Event_RepositoryMade struct {
+	// Creation facts or a fixed refusal for a repository command.
+	RepositoryMade *RepositoryMade `protobuf:"bytes,22,opt,name=repository_made,json=repositoryMade,proto3,oneof"`
+}
+
+type Event_AgentStarts struct {
+	// The complete snapshot of held starts.
+	AgentStarts *AgentStarts `protobuf:"bytes,23,opt,name=agent_starts,json=agentStarts,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
 
 func (*Event_FolderSeen) isEvent_Report() {}
+
+func (*Event_AgentStarted) isEvent_Report() {}
+
+func (*Event_AgentStartFailed) isEvent_Report() {}
+
+func (*Event_ThreadOutput) isEvent_Report() {}
+
+func (*Event_TurnEnded) isEvent_Report() {}
+
+func (*Event_AgentEnded) isEvent_Report() {}
+
+func (*Event_HarnessDescribed) isEvent_Report() {}
+
+func (*Event_RepositoryMade) isEvent_Report() {}
+
+func (*Event_AgentStarts) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -249,8 +386,9 @@ func (x *EventAck) GetThrough() uint64 {
 	return 0
 }
 
-// Facts describe the machine, as the machine reports them. The server shows them and trusts
-// nothing in them.
+// Facts describe the machine, as the machine reports them. The server displays reported
+// facts and uses the root from fresh approved Facts as the expected root for creation.
+// The client and server check the root again under the rules of MakeRepository.
 type Facts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The operating system, such as "Linux" or "macOS". At most 64 bytes.
@@ -265,9 +403,12 @@ type Facts struct {
 	// The folder that holds the machine's repositories, such as "~/projects". At most 256 bytes.
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// How many agents the machine may run at once.
-	AgentLimit    uint32 `protobuf:"varint,6,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentLimit uint32 `protobuf:"varint,6,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
+	// The canonical usable configured repository root, at most 8,192 bytes. It is separate
+	// from the display workspace. Omit it when unsafe or unavailable.
+	RepositoryRoot *string `protobuf:"bytes,7,opt,name=repository_root,json=repositoryRoot,proto3,oneof" json:"repository_root,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Facts) Reset() {
@@ -340,6 +481,13 @@ func (x *Facts) GetAgentLimit() uint32 {
 		return x.AgentLimit
 	}
 	return 0
+}
+
+func (x *Facts) GetRepositoryRoot() string {
+	if x != nil && x.RepositoryRoot != nil {
+		return *x.RepositoryRoot
+	}
+	return ""
 }
 
 // HarnessesFound lists each harness the machine looked for. The server counts the machine's
@@ -546,7 +694,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/folders.proto\"\x99\x02\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\xbe\x06\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -555,10 +703,20 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	" \x01(\v2\x13.lgtm.link.v1.FactsH\x00R\x05facts\x12G\n" +
 	"\x0fharnesses_found\x18\v \x01(\v2\x1c.lgtm.link.v1.HarnessesFoundH\x00R\x0eharnessesFound\x12;\n" +
 	"\vfolder_seen\x18\f \x01(\v2\x18.lgtm.link.v1.FolderSeenH\x00R\n" +
-	"folderSeenB\b\n" +
+	"folderSeen\x12A\n" +
+	"\ragent_started\x18\x10 \x01(\v2\x1a.lgtm.link.v1.AgentStartedH\x00R\fagentStarted\x12N\n" +
+	"\x12agent_start_failed\x18\x11 \x01(\v2\x1e.lgtm.link.v1.AgentStartFailedH\x00R\x10agentStartFailed\x12A\n" +
+	"\rthread_output\x18\x12 \x01(\v2\x1a.lgtm.link.v1.ThreadOutputH\x00R\fthreadOutput\x128\n" +
+	"\n" +
+	"turn_ended\x18\x13 \x01(\v2\x17.lgtm.link.v1.TurnEndedH\x00R\tturnEnded\x12;\n" +
+	"\vagent_ended\x18\x14 \x01(\v2\x18.lgtm.link.v1.AgentEndedH\x00R\n" +
+	"agentEnded\x12M\n" +
+	"\x11harness_described\x18\x15 \x01(\v2\x1e.lgtm.link.v1.HarnessDescribedH\x00R\x10harnessDescribed\x12G\n" +
+	"\x0frepository_made\x18\x16 \x01(\v2\x1c.lgtm.link.v1.RepositoryMadeH\x00R\x0erepositoryMade\x12>\n" +
+	"\fagent_starts\x18\x17 \x01(\v2\x19.lgtm.link.v1.AgentStartsH\x00R\vagentStartsB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
-	"\athrough\x18\x01 \x01(\x04R\athrough\"\xb6\x01\n" +
+	"\athrough\x18\x01 \x01(\x04R\athrough\"\xf8\x01\n" +
 	"\x05Facts\x12\x0e\n" +
 	"\x02os\x18\x01 \x01(\tR\x02os\x12\x14\n" +
 	"\x05cores\x18\x02 \x01(\rR\x05cores\x12!\n" +
@@ -566,7 +724,9 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x0eclient_version\x18\x04 \x01(\tR\rclientVersion\x12\x1c\n" +
 	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12\x1f\n" +
 	"\vagent_limit\x18\x06 \x01(\rR\n" +
-	"agentLimit\"E\n" +
+	"agentLimit\x12,\n" +
+	"\x0frepository_root\x18\a \x01(\tH\x00R\x0erepositoryRoot\x88\x01\x01B\x12\n" +
+	"\x10_repository_root\"E\n" +
 	"\x0eHarnessesFound\x123\n" +
 	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"H\n" +
 	"\aHarness\x12\x12\n" +
@@ -605,18 +765,34 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*HeartbeatAck)(nil),          // 6: lgtm.link.v1.HeartbeatAck
 	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
 	(*FolderSeen)(nil),            // 8: lgtm.link.v1.FolderSeen
+	(*AgentStarted)(nil),          // 9: lgtm.link.v1.AgentStarted
+	(*AgentStartFailed)(nil),      // 10: lgtm.link.v1.AgentStartFailed
+	(*ThreadOutput)(nil),          // 11: lgtm.link.v1.ThreadOutput
+	(*TurnEnded)(nil),             // 12: lgtm.link.v1.TurnEnded
+	(*AgentEnded)(nil),            // 13: lgtm.link.v1.AgentEnded
+	(*HarnessDescribed)(nil),      // 14: lgtm.link.v1.HarnessDescribed
+	(*RepositoryMade)(nil),        // 15: lgtm.link.v1.RepositoryMade
+	(*AgentStarts)(nil),           // 16: lgtm.link.v1.AgentStarts
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
-	7, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
-	2, // 1: lgtm.link.v1.Event.facts:type_name -> lgtm.link.v1.Facts
-	3, // 2: lgtm.link.v1.Event.harnesses_found:type_name -> lgtm.link.v1.HarnessesFound
-	8, // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
-	4, // 4: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	7,  // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
+	2,  // 1: lgtm.link.v1.Event.facts:type_name -> lgtm.link.v1.Facts
+	3,  // 2: lgtm.link.v1.Event.harnesses_found:type_name -> lgtm.link.v1.HarnessesFound
+	8,  // 3: lgtm.link.v1.Event.folder_seen:type_name -> lgtm.link.v1.FolderSeen
+	9,  // 4: lgtm.link.v1.Event.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	10, // 5: lgtm.link.v1.Event.agent_start_failed:type_name -> lgtm.link.v1.AgentStartFailed
+	11, // 6: lgtm.link.v1.Event.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	12, // 7: lgtm.link.v1.Event.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	13, // 8: lgtm.link.v1.Event.agent_ended:type_name -> lgtm.link.v1.AgentEnded
+	14, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
+	15, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
+	16, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
+	4,  // 12: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -624,12 +800,22 @@ func file_lgtm_link_v1_events_proto_init() {
 	if File_lgtm_link_v1_events_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
 	file_lgtm_link_v1_events_proto_msgTypes[0].OneofWrappers = []any{
 		(*Event_Facts)(nil),
 		(*Event_HarnessesFound)(nil),
 		(*Event_FolderSeen)(nil),
+		(*Event_AgentStarted)(nil),
+		(*Event_AgentStartFailed)(nil),
+		(*Event_ThreadOutput)(nil),
+		(*Event_TurnEnded)(nil),
+		(*Event_AgentEnded)(nil),
+		(*Event_HarnessDescribed)(nil),
+		(*Event_RepositoryMade)(nil),
+		(*Event_AgentStarts)(nil),
 	}
+	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[4].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

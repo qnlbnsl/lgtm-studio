@@ -27,6 +27,33 @@
 //   keeps its recorded outcome. A look resolved by its applied report stays resolved.
 //   An untouched look and its open operation stay pending and are sent.
 // - The server ignores late results for commands settled as history_restored.
+//
+// Settlement of Sprint 5 work:
+// - When admission raises the mark or resets history, defer domain effects for newly settled
+//   StartAgent, Prompt, CancelTurn and MakeRepository. Keep the actual ledger outcome in the
+//   admitting write. Retained reports apply first. RunChanged owns the prior live run's
+//   failure and turn note. Pending effects survive a lost Welcome and stream replacement.
+// - The next accepted fresh AgentStarts is the evidence cutoff. After reconciling liveness,
+//   apply each deferred effect once before opening the start gate. Coalesce a pending history
+//   note of the same kind on the exact turn. Record the effects in the existing agent, thread
+//   and folder-operation records. The machine bell still lists only scan and restart.
+// - For a lost or known done start without applied evidence, if still starting at the repair
+//   cutoff, fail it before start with AGENT_FAILURE_REASON_HISTORY_RESTORED, close the initial
+//   turn with THREAD_NOTE_KIND_AGENT_FAILED and request cleanup. Keep the project and
+//   reservation. Preserve a start already applied and any final state.
+// - An ordinary covered done start still lacking its report fails with OTHER and keeps the
+//   hold pending cleanup. Use HISTORY_RESTORED only for an unresolved repair cutoff.
+// - For a still-active start with no applied report, failed yields OTHER, expired or
+//   unsupported yields start not delivered, and interrupted yields start interrupted.
+//   Preserve the eight-minute timeout failure and its requested stop.
+// - A machine-wide watermark proves neither a particular report nor a turn end. A failed,
+//   expired or unsupported prompt leaves the active lead idle with
+//   THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED. A timed-out prompt fails the lead with machine did
+//   not answer and requests a stop. A failed, expired, unsupported or timed-out cancellation
+//   leaves a note and keeps the same turn active. An interrupted prompt or cancellation
+//   leaves the run-change callback in charge.
+//
+// Receipt and expiry rules:
 // - A command that arrives twice runs once. A machine answers every attempt of a command it
 //   started with the result it recorded, until 24 hours after expires_at by its own clock. The
 //   hour between the server's last attempt and that time is the margin for the two clocks.
@@ -48,6 +75,7 @@ syntax = "proto3";
 package lgtm.link.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/link/v1/agents.proto";
 import "lgtm/link/v1/folders.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -71,6 +99,21 @@ message Command {
     Restart restart = 12;
     // Read local facts about a folder.
     LookAtFolder look_at_folder = 13;
+    // Start a lead in the saved checkout and deliver its goal.
+    StartAgent start_agent = 16;
+    // Deliver the next message to the lead.
+    Prompt prompt = 17;
+    // Cancel the named turn.
+    CancelTurn cancel_turn = 18;
+    // Refuse later execution of the start and confirm cleanup.
+    StopAgent stop_agent = 19;
+    // Report the harness choices on the machine.
+    DescribeHarness describe_harness = 20;
+    // Make an empty repository under the configured root.
+    MakeRepository make_repository = 21;
+
+    // Leave 14–15 and 22–23 unassigned. Sprint 6 may use 24–31 for steering, resume and
+    // compaction, and Sprint 7 may use 32–39 for permissions. Leave 40 onward open.
   }
 }
 

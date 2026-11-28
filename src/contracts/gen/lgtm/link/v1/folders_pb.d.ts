@@ -185,6 +185,120 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
 export declare const FolderFactsSchema: GenMessage<FolderFacts>;
 
 /**
+ * MakeRepository creates one empty repository directly under the configured repository root.
+ * The command expires after 20 seconds. Done means a success or fixed refusal was buffered.
+ * The server snapshots the root from fresh approved Facts when storing the command. Creation
+ * returns the fixed path-unusable reply when there is no such root.
+ * Compare the expected root with the opened configured root before mutation. The exact joined
+ * path must fit 8,192 bytes. Refuse an existing name, regardless of what it refers to.
+ *
+ * An applied valid report resolves the operation. Expired or unsupported without a report
+ * returns command not taken. Done, failed, interrupted, timed out or history_restored without
+ * a report returns unknown. If settlement is deferred by history repair and the operation
+ * still lacks an applied report at the fresh inventory cutoff, return unknown. Machine removal
+ * ends an open or unknown operation as removed. A call whose wait elapses while an operation
+ * is open returns no answer for that call and leaves the operation open.
+ *
+ * @generated from message lgtm.link.v1.MakeRepository
+ */
+export declare type MakeRepository = Message<"lgtm.link.v1.MakeRepository"> & {
+  /**
+   * The server's version 7 UUID for the keyed folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The name, from 1 through 128 American Standard Code for Information Interchange (ASCII)
+   * bytes. Allow letters, digits, dots, dashes and underscores, excluding the names . and ..
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The canonical configured root that the server saved for this command.
+   *
+   * @generated from field: string expected_root = 3;
+   */
+  expectedRoot: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MakeRepository.
+ * Use `create(MakeRepositorySchema)` to create a new message.
+ */
+export declare const MakeRepositorySchema: GenMessage<MakeRepository>;
+
+/**
+ * RepositoryMade reports the result of a specific creation command. Under the machine lock,
+ * the server checks the authenticated machine, operation and command. A mismatch is consumed
+ * without changing the operation. An absent result, zero refusal or unknown refusal is invalid.
+ * Success has the exact requested name and resolved path of a canonical direct child of the
+ * stored root, with both branches main, clean true, absent first commit and origin, and
+ * remote_omitted=false. Contradictory creation facts yield REPOSITORY_REFUSAL_PATH_NOT_USABLE
+ * for the eligible operation and change no folder. Creation and manual attachment reuse the
+ * machine-locked resolved-path lookup. Return the existing identifiers at that path and
+ * preserve later saved facts and reservations. A fixed refusal guarantees this attempt left
+ * no usable new folder. If an error might have left one, send no fixed refusal.
+ *
+ * A matching valid late report can repair an open or unknown operation while its key and
+ * operation are retained. The 24-hour retention starts at the first terminal write and keeps
+ * that timestamp on repair. At or after logical expiry, a late report cannot repair the
+ * operation even before the sweep deletes it. A replay of the original key retrieves the
+ * current result, including a subsequent matching report, without starting a second creation.
+ * A late report cannot change a closed success or refusal, a removed or retired operation,
+ * or a settled command outcome.
+ *
+ * @generated from message lgtm.link.v1.RepositoryMade
+ */
+export declare type RepositoryMade = Message<"lgtm.link.v1.RepositoryMade"> & {
+  /**
+   * The operation identifier from MakeRepository.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * Exactly one arm gives creation facts or the fixed refusal.
+   *
+   * @generated from oneof lgtm.link.v1.RepositoryMade.result
+   */
+  result: {
+    /**
+     * The facts of the new empty repository.
+     *
+     * @generated from field: lgtm.link.v1.FolderFacts facts = 3;
+     */
+    value: FolderFacts;
+    case: "facts";
+  } | {
+    /**
+     * The fixed reason the creation was refused.
+     *
+     * @generated from field: lgtm.link.v1.RepositoryRefusal refusal = 4;
+     */
+    value: RepositoryRefusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryMade.
+ * Use `create(RepositoryMadeSchema)` to create a new message.
+ */
+export declare const RepositoryMadeSchema: GenMessage<RepositoryMade>;
+
+/**
  * FolderRefusal gives the server a reason to choose a fixed display sentence.
  *
  * @generated from enum lgtm.link.v1.FolderRefusal
@@ -230,4 +344,51 @@ export enum FolderRefusal {
  * Describes the enum lgtm.link.v1.FolderRefusal.
  */
 export declare const FolderRefusalSchema: GenEnum<FolderRefusal>;
+
+/**
+ * RepositoryRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.RepositoryRefusal
+ */
+export enum RepositoryRefusal {
+  /**
+   * An unspecified reason is invalid.
+   *
+   * @generated from enum value: REPOSITORY_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * An entry with the given name already exists.
+   *
+   * @generated from enum value: REPOSITORY_REFUSAL_NAME_EXISTS = 1;
+   */
+  NAME_EXISTS = 1,
+
+  /**
+   * The root, path or resulting facts cannot be safely used or reported.
+   *
+   * @generated from enum value: REPOSITORY_REFUSAL_PATH_NOT_USABLE = 2;
+   */
+  PATH_NOT_USABLE = 2,
+
+  /**
+   * The runner could not read the repository root or folder.
+   *
+   * @generated from enum value: REPOSITORY_REFUSAL_NOT_READABLE = 3;
+   */
+  NOT_READABLE = 3,
+
+  /**
+   * The runner could not initialize the repository.
+   *
+   * @generated from enum value: REPOSITORY_REFUSAL_INITIALIZATION_FAILED = 4;
+   */
+  INITIALIZATION_FAILED = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.RepositoryRefusal.
+ */
+export declare const RepositoryRefusalSchema: GenEnum<RepositoryRefusal>;
 

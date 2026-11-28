@@ -27,6 +27,33 @@
 //   keeps its recorded outcome. A look resolved by its applied report stays resolved.
 //   An untouched look and its open operation stay pending and are sent.
 // - The server ignores late results for commands settled as history_restored.
+//
+// Settlement of Sprint 5 work:
+// - When admission raises the mark or resets history, defer domain effects for newly settled
+//   StartAgent, Prompt, CancelTurn and MakeRepository. Keep the actual ledger outcome in the
+//   admitting write. Retained reports apply first. RunChanged owns the prior live run's
+//   failure and turn note. Pending effects survive a lost Welcome and stream replacement.
+// - The next accepted fresh AgentStarts is the evidence cutoff. After reconciling liveness,
+//   apply each deferred effect once before opening the start gate. Coalesce a pending history
+//   note of the same kind on the exact turn. Record the effects in the existing agent, thread
+//   and folder-operation records. The machine bell still lists only scan and restart.
+// - For a lost or known done start without applied evidence, if still starting at the repair
+//   cutoff, fail it before start with AGENT_FAILURE_REASON_HISTORY_RESTORED, close the initial
+//   turn with THREAD_NOTE_KIND_AGENT_FAILED and request cleanup. Keep the project and
+//   reservation. Preserve a start already applied and any final state.
+// - An ordinary covered done start still lacking its report fails with OTHER and keeps the
+//   hold pending cleanup. Use HISTORY_RESTORED only for an unresolved repair cutoff.
+// - For a still-active start with no applied report, failed yields OTHER, expired or
+//   unsupported yields start not delivered, and interrupted yields start interrupted.
+//   Preserve the eight-minute timeout failure and its requested stop.
+// - A machine-wide watermark proves neither a particular report nor a turn end. A failed,
+//   expired or unsupported prompt leaves the active lead idle with
+//   THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED. A timed-out prompt fails the lead with machine did
+//   not answer and requests a stop. A failed, expired, unsupported or timed-out cancellation
+//   leaves a note and keeps the same turn active. An interrupted prompt or cancellation
+//   leaves the run-change callback in charge.
+//
+// Receipt and expiry rules:
 // - A command that arrives twice runs once. A machine answers every attempt of a command it
 //   started with the result it recorded, until 24 hours after expires_at by its own clock. The
 //   hour between the server's last attempt and that time is the margin for the two clocks.
@@ -50,13 +77,14 @@
 
 import { enumDesc, fileDesc, messageDesc, tsEnum } from "@bufbuild/protobuf/codegenv2";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import { file_lgtm_link_v1_agents } from "./agents_pb.js";
 import { file_lgtm_link_v1_folders } from "./folders_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/commands.proto.
  */
 export const file_lgtm_link_v1_commands = /*@__PURE__*/
-  fileDesc("ChtsZ3RtL2xpbmsvdjEvY29tbWFuZHMucHJvdG8SDGxndG0ubGluay52MSKkAgoHQ29tbWFuZBIKCgJpZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjUKDnNjYW5faGFybmVzc2VzGAogASgLMhsubGd0bS5saW5rLnYxLlNjYW5IYXJuZXNzZXNIABIrCglzZXRfc3RhdGUYCyABKAsyFi5sZ3RtLmxpbmsudjEuU2V0U3RhdGVIABIoCgdyZXN0YXJ0GAwgASgLMhUubGd0bS5saW5rLnYxLlJlc3RhcnRIABI0Cg5sb29rX2F0X2ZvbGRlchgNIAEoCzIaLmxndG0ubGluay52MS5Mb29rQXRGb2xkZXJIAEIICgZhY3Rpb24ijQEKDUNvbW1hbmRSZXN1bHQSEgoKY29tbWFuZF9pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEi0KB291dGNvbWUYAyABKA4yHC5sZ3RtLmxpbmsudjEuQ29tbWFuZE91dGNvbWUSGQoRbGFzdF9ldmVudF9udW1iZXIYBSABKARKBAgEEAVSB21lc3NhZ2UiDwoNU2Nhbkhhcm5lc3NlcyIJCgdSZXN0YXJ0IjUKCFNldFN0YXRlEikKBXN0YXRlGAEgASgLMhoubGd0bS5saW5rLnYxLk1hY2hpbmVTdGF0ZSJYCgxNYWNoaW5lU3RhdGUSKAoIYXBwcm92YWwYASABKA4yFi5sZ3RtLmxpbmsudjEuQXBwcm92YWwSDAoEbmFtZRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoBCrGAQoOQ29tbWFuZE91dGNvbWUSHwobQ09NTUFORF9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGAoUQ09NTUFORF9PVVRDT01FX0RPTkUQARIaChZDT01NQU5EX09VVENPTUVfRkFJTEVEEAISGwoXQ09NTUFORF9PVVRDT01FX0VYUElSRUQQAxIfChtDT01NQU5EX09VVENPTUVfVU5TVVBQT1JURUQQBBIfChtDT01NQU5EX09VVENPTUVfSU5URVJSVVBURUQQBSpnCghBcHByb3ZhbBIYChRBUFBST1ZBTF9VTlNQRUNJRklFRBAAEhQKEEFQUFJPVkFMX1dBSVRJTkcQARIVChFBUFBST1ZBTF9BUFBST1ZFRBACEhQKEEFQUFJPVkFMX1JFTU9WRUQQA0JJWkdnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS9saW5rL3YxO2xpbmt2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_lgtm_link_v1_folders]);
+  fileDesc("ChtsZ3RtL2xpbmsvdjEvY29tbWFuZHMucHJvdG8SDGxndG0ubGluay52MSLRBAoHQ29tbWFuZBIKCgJpZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjUKDnNjYW5faGFybmVzc2VzGAogASgLMhsubGd0bS5saW5rLnYxLlNjYW5IYXJuZXNzZXNIABIrCglzZXRfc3RhdGUYCyABKAsyFi5sZ3RtLmxpbmsudjEuU2V0U3RhdGVIABIoCgdyZXN0YXJ0GAwgASgLMhUubGd0bS5saW5rLnYxLlJlc3RhcnRIABI0Cg5sb29rX2F0X2ZvbGRlchgNIAEoCzIaLmxndG0ubGluay52MS5Mb29rQXRGb2xkZXJIABIvCgtzdGFydF9hZ2VudBgQIAEoCzIYLmxndG0ubGluay52MS5TdGFydEFnZW50SAASJgoGcHJvbXB0GBEgASgLMhQubGd0bS5saW5rLnYxLlByb21wdEgAEi8KC2NhbmNlbF90dXJuGBIgASgLMhgubGd0bS5saW5rLnYxLkNhbmNlbFR1cm5IABItCgpzdG9wX2FnZW50GBMgASgLMhcubGd0bS5saW5rLnYxLlN0b3BBZ2VudEgAEjkKEGRlc2NyaWJlX2hhcm5lc3MYFCABKAsyHS5sZ3RtLmxpbmsudjEuRGVzY3JpYmVIYXJuZXNzSAASNwoPbWFrZV9yZXBvc2l0b3J5GBUgASgLMhwubGd0bS5saW5rLnYxLk1ha2VSZXBvc2l0b3J5SABCCAoGYWN0aW9uIo0BCg1Db21tYW5kUmVzdWx0EhIKCmNvbW1hbmRfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRItCgdvdXRjb21lGAMgASgOMhwubGd0bS5saW5rLnYxLkNvbW1hbmRPdXRjb21lEhkKEWxhc3RfZXZlbnRfbnVtYmVyGAUgASgESgQIBBAFUgdtZXNzYWdlIg8KDVNjYW5IYXJuZXNzZXMiCQoHUmVzdGFydCI1CghTZXRTdGF0ZRIpCgVzdGF0ZRgBIAEoCzIaLmxndG0ubGluay52MS5NYWNoaW5lU3RhdGUiWAoMTWFjaGluZVN0YXRlEigKCGFwcHJvdmFsGAEgASgOMhYubGd0bS5saW5rLnYxLkFwcHJvdmFsEgwKBG5hbWUYAiABKAkSEAoIcmV2aXNpb24YAyABKAQqxgEKDkNvbW1hbmRPdXRjb21lEh8KG0NPTU1BTkRfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhgKFENPTU1BTkRfT1VUQ09NRV9ET05FEAESGgoWQ09NTUFORF9PVVRDT01FX0ZBSUxFRBACEhsKF0NPTU1BTkRfT1VUQ09NRV9FWFBJUkVEEAMSHwobQ09NTUFORF9PVVRDT01FX1VOU1VQUE9SVEVEEAQSHwobQ09NTUFORF9PVVRDT01FX0lOVEVSUlVQVEVEEAUqZwoIQXBwcm92YWwSGAoUQVBQUk9WQUxfVU5TUEVDSUZJRUQQABIUChBBUFBST1ZBTF9XQUlUSU5HEAESFQoRQVBQUk9WQUxfQVBQUk9WRUQQAhIUChBBUFBST1ZBTF9SRU1PVkVEEANCSVpHZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vbGluay92MTtsaW5rdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_link_v1_agents, file_lgtm_link_v1_folders]);
 
 /**
  * Describes the message lgtm.link.v1.Command.

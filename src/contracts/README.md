@@ -40,7 +40,8 @@ when `sample` is true. Both sample transports leave the repository service unadv
 | `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends |
 | `commands.proto` | | Commands the server sends, machine standing, and the results the client sends back |
 | `events.proto` | | Ordered reports from the client, their acknowledgements, and heartbeats |
-| `folders.proto` | | Read-only folder inspection and its facts or refusal |
+| `folders.proto` | | Folder inspection and empty repository creation, with facts or fixed refusals |
+| `agents.proto` | | Agent and harness commands, held-start inventory, and ordered output and cleanup reports |
 
 ## Rules
 
@@ -51,8 +52,8 @@ when `sample` is true. Both sample transports leave the repository service unadv
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchMap` and `WatchPreviews` will adopt this shape when their services are built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 2. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the client defines link revision 2. A later call beside the stream presents the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 3. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the client defines link revision 3. The live peers switch from revision 2 together after the declaration freeze lands. A later call beside the stream presents the current stream's connection token in the `Lgtm-Link-Token` header.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
 - For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.

@@ -183,7 +183,10 @@ service LinkService {
   //   Transport framing is outside both measurements.
   // - After a reset the server waits for the first client frame after Welcome before sending
   //   any command other than SetState. The client sends no frame after Welcome before it has
-  //   saved what the Welcome asks of its history. The first-frame wait lives only in the stream.
+  //   saved what the Welcome asks of its history.
+  //   After a reset, when its Welcome is lost, the server carries the pending first-frame wait
+  //   to the succeeding stream until it has received a qualifying client frame after that
+  //   stream's Welcome. SetState retains its standing exception.
   //   Repeating the reset after a lost Welcome causes no additional failures.
   // - Heartbeats and retained events can travel while the run drains. Events keep the order
   //   that events.proto gives. The server sends replay acknowledgements before gated SetState,
@@ -314,7 +317,7 @@ message Hello {
   string machine_id = 1;
   // 32 random bytes, new for each stream.
   bytes machine_nonce = 2;
-  // The revision of this package that the client speaks, which is 2. A server refuses a
+  // The revision of this package that the client speaks, which is 3. A server refuses a
   // revision it does not speak with `failed_precondition`.
   uint32 link_revision = 3;
   // The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -363,6 +366,6 @@ message Welcome {
   // The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
   // says how the machine uses it.
   google.protobuf.Timestamp server_time = 4;
-  // The revision of this package that the server speaks, which is 2.
+  // The revision of this package that the server speaks, which is 3.
   uint32 link_revision = 5;
 }

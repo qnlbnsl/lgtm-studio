@@ -43,8 +43,9 @@
 //   or next when the queue is empty. A missing history file starts empty when the key and identity
 //   are intact. Unreadable or damaged history still stops the client. The existing log line and
 //   exit status for each case still apply.
-// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts and
-//   HarnessesFound as new events when numbers are available.
+// - On an approved, usable Welcome or approval by SetState, the machine sends fresh Facts,
+//   HarnessesFound and AgentStarts as new events after the retained suffix when numbers are
+//   available. The AgentStarts report must satisfy the fresh-inventory rule in agents.proto.
 //
 // The complete encoded Command or Event is limited to 49,152 bytes. The server budgets a
 // command before storing it, using the widest attempt it can send. The machine budgets an
@@ -58,7 +59,8 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { FolderSeen } from "./folders_pb.js";
+import type { FolderSeen, RepositoryMade } from "./folders_pb.js";
+import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, HarnessDescribed, ThreadOutput, TurnEnded } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/events.proto.
@@ -117,6 +119,70 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: FolderSeen;
     case: "folderSeen";
+  } | {
+    /**
+     * The initial goal was written and the session started.
+     *
+     * @generated from field: lgtm.link.v1.AgentStarted agent_started = 16;
+     */
+    value: AgentStarted;
+    case: "agentStarted";
+  } | {
+    /**
+     * The start failed and cleanup is confirmed.
+     *
+     * @generated from field: lgtm.link.v1.AgentStartFailed agent_start_failed = 17;
+     */
+    value: AgentStartFailed;
+    case: "agentStartFailed";
+  } | {
+    /**
+     * A text piece, tool revision or note from the producing run.
+     *
+     * @generated from field: lgtm.link.v1.ThreadOutput thread_output = 18;
+     */
+    value: ThreadOutput;
+    case: "threadOutput";
+  } | {
+    /**
+     * The exact turn ended.
+     *
+     * @generated from field: lgtm.link.v1.TurnEnded turn_ended = 19;
+     */
+    value: TurnEnded;
+    case: "turnEnded";
+  } | {
+    /**
+     * The lead's process group is gone and the start is durably refused.
+     *
+     * @generated from field: lgtm.link.v1.AgentEnded agent_ended = 20;
+     */
+    value: AgentEnded;
+    case: "agentEnded";
+  } | {
+    /**
+     * The harness choices or a fixed refusal for a description request.
+     *
+     * @generated from field: lgtm.link.v1.HarnessDescribed harness_described = 21;
+     */
+    value: HarnessDescribed;
+    case: "harnessDescribed";
+  } | {
+    /**
+     * Creation facts or a fixed refusal for a repository command.
+     *
+     * @generated from field: lgtm.link.v1.RepositoryMade repository_made = 22;
+     */
+    value: RepositoryMade;
+    case: "repositoryMade";
+  } | {
+    /**
+     * The complete snapshot of held starts.
+     *
+     * @generated from field: lgtm.link.v1.AgentStarts agent_starts = 23;
+     */
+    value: AgentStarts;
+    case: "agentStarts";
   } | { case: undefined; value?: undefined };
 };
 
@@ -150,8 +216,9 @@ export declare type EventAck = Message<"lgtm.link.v1.EventAck"> & {
 export declare const EventAckSchema: GenMessage<EventAck>;
 
 /**
- * Facts describe the machine, as the machine reports them. The server shows them and trusts
- * nothing in them.
+ * Facts describe the machine, as the machine reports them. The server displays reported
+ * facts and uses the root from fresh approved Facts as the expected root for creation.
+ * The client and server check the root again under the rules of MakeRepository.
  *
  * @generated from message lgtm.link.v1.Facts
  */
@@ -198,6 +265,14 @@ export declare type Facts = Message<"lgtm.link.v1.Facts"> & {
    * @generated from field: uint32 agent_limit = 6;
    */
   agentLimit: number;
+
+  /**
+   * The canonical usable configured repository root, at most 8,192 bytes. It is separate
+   * from the display workspace. Omit it when unsafe or unavailable.
+   *
+   * @generated from field: optional string repository_root = 7;
+   */
+  repositoryRoot?: string | undefined;
 };
 
 /**

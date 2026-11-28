@@ -27,6 +27,33 @@
 //   keeps its recorded outcome. A look resolved by its applied report stays resolved.
 //   An untouched look and its open operation stay pending and are sent.
 // - The server ignores late results for commands settled as history_restored.
+//
+// Settlement of Sprint 5 work:
+// - When admission raises the mark or resets history, defer domain effects for newly settled
+//   StartAgent, Prompt, CancelTurn and MakeRepository. Keep the actual ledger outcome in the
+//   admitting write. Retained reports apply first. RunChanged owns the prior live run's
+//   failure and turn note. Pending effects survive a lost Welcome and stream replacement.
+// - The next accepted fresh AgentStarts is the evidence cutoff. After reconciling liveness,
+//   apply each deferred effect once before opening the start gate. Coalesce a pending history
+//   note of the same kind on the exact turn. Record the effects in the existing agent, thread
+//   and folder-operation records. The machine bell still lists only scan and restart.
+// - For a lost or known done start without applied evidence, if still starting at the repair
+//   cutoff, fail it before start with AGENT_FAILURE_REASON_HISTORY_RESTORED, close the initial
+//   turn with THREAD_NOTE_KIND_AGENT_FAILED and request cleanup. Keep the project and
+//   reservation. Preserve a start already applied and any final state.
+// - An ordinary covered done start still lacking its report fails with OTHER and keeps the
+//   hold pending cleanup. Use HISTORY_RESTORED only for an unresolved repair cutoff.
+// - For a still-active start with no applied report, failed yields OTHER, expired or
+//   unsupported yields start not delivered, and interrupted yields start interrupted.
+//   Preserve the eight-minute timeout failure and its requested stop.
+// - A machine-wide watermark proves neither a particular report nor a turn end. A failed,
+//   expired or unsupported prompt leaves the active lead idle with
+//   THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED. A timed-out prompt fails the lead with machine did
+//   not answer and requests a stop. A failed, expired, unsupported or timed-out cancellation
+//   leaves a note and keeps the same turn active. An interrupted prompt or cancellation
+//   leaves the run-change callback in charge.
+//
+// Receipt and expiry rules:
 // - A command that arrives twice runs once. A machine answers every attempt of a command it
 //   started with the result it recorded, until 24 hours after expires_at by its own clock. The
 //   hour between the server's last attempt and that time is the margin for the two clocks.
@@ -215,6 +242,12 @@ type Command struct {
 	//	*Command_SetState
 	//	*Command_Restart
 	//	*Command_LookAtFolder
+	//	*Command_StartAgent
+	//	*Command_Prompt
+	//	*Command_CancelTurn
+	//	*Command_StopAgent
+	//	*Command_DescribeHarness
+	//	*Command_MakeRepository
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -314,6 +347,60 @@ func (x *Command) GetLookAtFolder() *LookAtFolder {
 	return nil
 }
 
+func (x *Command) GetStartAgent() *StartAgent {
+	if x != nil {
+		if x, ok := x.Action.(*Command_StartAgent); ok {
+			return x.StartAgent
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetPrompt() *Prompt {
+	if x != nil {
+		if x, ok := x.Action.(*Command_Prompt); ok {
+			return x.Prompt
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetCancelTurn() *CancelTurn {
+	if x != nil {
+		if x, ok := x.Action.(*Command_CancelTurn); ok {
+			return x.CancelTurn
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetStopAgent() *StopAgent {
+	if x != nil {
+		if x, ok := x.Action.(*Command_StopAgent); ok {
+			return x.StopAgent
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetDescribeHarness() *DescribeHarness {
+	if x != nil {
+		if x, ok := x.Action.(*Command_DescribeHarness); ok {
+			return x.DescribeHarness
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetMakeRepository() *MakeRepository {
+	if x != nil {
+		if x, ok := x.Action.(*Command_MakeRepository); ok {
+			return x.MakeRepository
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -338,6 +425,36 @@ type Command_LookAtFolder struct {
 	LookAtFolder *LookAtFolder `protobuf:"bytes,13,opt,name=look_at_folder,json=lookAtFolder,proto3,oneof"`
 }
 
+type Command_StartAgent struct {
+	// Start a lead in the saved checkout and deliver its goal.
+	StartAgent *StartAgent `protobuf:"bytes,16,opt,name=start_agent,json=startAgent,proto3,oneof"`
+}
+
+type Command_Prompt struct {
+	// Deliver the next message to the lead.
+	Prompt *Prompt `protobuf:"bytes,17,opt,name=prompt,proto3,oneof"`
+}
+
+type Command_CancelTurn struct {
+	// Cancel the named turn.
+	CancelTurn *CancelTurn `protobuf:"bytes,18,opt,name=cancel_turn,json=cancelTurn,proto3,oneof"`
+}
+
+type Command_StopAgent struct {
+	// Refuse later execution of the start and confirm cleanup.
+	StopAgent *StopAgent `protobuf:"bytes,19,opt,name=stop_agent,json=stopAgent,proto3,oneof"`
+}
+
+type Command_DescribeHarness struct {
+	// Report the harness choices on the machine.
+	DescribeHarness *DescribeHarness `protobuf:"bytes,20,opt,name=describe_harness,json=describeHarness,proto3,oneof"`
+}
+
+type Command_MakeRepository struct {
+	// Make an empty repository under the configured root.
+	MakeRepository *MakeRepository `protobuf:"bytes,21,opt,name=make_repository,json=makeRepository,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -345,6 +462,18 @@ func (*Command_SetState) isCommand_Action() {}
 func (*Command_Restart) isCommand_Action() {}
 
 func (*Command_LookAtFolder) isCommand_Action() {}
+
+func (*Command_StartAgent) isCommand_Action() {}
+
+func (*Command_Prompt) isCommand_Action() {}
+
+func (*Command_CancelTurn) isCommand_Action() {}
+
+func (*Command_StopAgent) isCommand_Action() {}
+
+func (*Command_DescribeHarness) isCommand_Action() {}
+
+func (*Command_MakeRepository) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -635,7 +764,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/folders.proto\"\xec\x02\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\xe5\x05\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -645,7 +774,16 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	" \x01(\v2\x1b.lgtm.link.v1.ScanHarnessesH\x00R\rscanHarnesses\x125\n" +
 	"\tset_state\x18\v \x01(\v2\x16.lgtm.link.v1.SetStateH\x00R\bsetState\x121\n" +
 	"\arestart\x18\f \x01(\v2\x15.lgtm.link.v1.RestartH\x00R\arestart\x12B\n" +
-	"\x0elook_at_folder\x18\r \x01(\v2\x1a.lgtm.link.v1.LookAtFolderH\x00R\flookAtFolderB\b\n" +
+	"\x0elook_at_folder\x18\r \x01(\v2\x1a.lgtm.link.v1.LookAtFolderH\x00R\flookAtFolder\x12;\n" +
+	"\vstart_agent\x18\x10 \x01(\v2\x18.lgtm.link.v1.StartAgentH\x00R\n" +
+	"startAgent\x12.\n" +
+	"\x06prompt\x18\x11 \x01(\v2\x14.lgtm.link.v1.PromptH\x00R\x06prompt\x12;\n" +
+	"\vcancel_turn\x18\x12 \x01(\v2\x18.lgtm.link.v1.CancelTurnH\x00R\n" +
+	"cancelTurn\x128\n" +
+	"\n" +
+	"stop_agent\x18\x13 \x01(\v2\x17.lgtm.link.v1.StopAgentH\x00R\tstopAgent\x12J\n" +
+	"\x10describe_harness\x18\x14 \x01(\v2\x1d.lgtm.link.v1.DescribeHarnessH\x00R\x0fdescribeHarness\x12G\n" +
+	"\x0fmake_repository\x18\x15 \x01(\v2\x1c.lgtm.link.v1.MakeRepositoryH\x00R\x0emakeRepositoryB\b\n" +
 	"\x06action\"\xbb\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -699,21 +837,33 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*MachineState)(nil),          // 7: lgtm.link.v1.MachineState
 	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 	(*LookAtFolder)(nil),          // 9: lgtm.link.v1.LookAtFolder
+	(*StartAgent)(nil),            // 10: lgtm.link.v1.StartAgent
+	(*Prompt)(nil),                // 11: lgtm.link.v1.Prompt
+	(*CancelTurn)(nil),            // 12: lgtm.link.v1.CancelTurn
+	(*StopAgent)(nil),             // 13: lgtm.link.v1.StopAgent
+	(*DescribeHarness)(nil),       // 14: lgtm.link.v1.DescribeHarness
+	(*MakeRepository)(nil),        // 15: lgtm.link.v1.MakeRepository
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
-	8, // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
-	4, // 1: lgtm.link.v1.Command.scan_harnesses:type_name -> lgtm.link.v1.ScanHarnesses
-	6, // 2: lgtm.link.v1.Command.set_state:type_name -> lgtm.link.v1.SetState
-	5, // 3: lgtm.link.v1.Command.restart:type_name -> lgtm.link.v1.Restart
-	9, // 4: lgtm.link.v1.Command.look_at_folder:type_name -> lgtm.link.v1.LookAtFolder
-	0, // 5: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7, // 6: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1, // 7: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
+	4,  // 1: lgtm.link.v1.Command.scan_harnesses:type_name -> lgtm.link.v1.ScanHarnesses
+	6,  // 2: lgtm.link.v1.Command.set_state:type_name -> lgtm.link.v1.SetState
+	5,  // 3: lgtm.link.v1.Command.restart:type_name -> lgtm.link.v1.Restart
+	9,  // 4: lgtm.link.v1.Command.look_at_folder:type_name -> lgtm.link.v1.LookAtFolder
+	10, // 5: lgtm.link.v1.Command.start_agent:type_name -> lgtm.link.v1.StartAgent
+	11, // 6: lgtm.link.v1.Command.prompt:type_name -> lgtm.link.v1.Prompt
+	12, // 7: lgtm.link.v1.Command.cancel_turn:type_name -> lgtm.link.v1.CancelTurn
+	13, // 8: lgtm.link.v1.Command.stop_agent:type_name -> lgtm.link.v1.StopAgent
+	14, // 9: lgtm.link.v1.Command.describe_harness:type_name -> lgtm.link.v1.DescribeHarness
+	15, // 10: lgtm.link.v1.Command.make_repository:type_name -> lgtm.link.v1.MakeRepository
+	0,  // 11: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	7,  // 12: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 13: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -721,12 +871,19 @@ func file_lgtm_link_v1_commands_proto_init() {
 	if File_lgtm_link_v1_commands_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
 	file_lgtm_link_v1_commands_proto_msgTypes[0].OneofWrappers = []any{
 		(*Command_ScanHarnesses)(nil),
 		(*Command_SetState)(nil),
 		(*Command_Restart)(nil),
 		(*Command_LookAtFolder)(nil),
+		(*Command_StartAgent)(nil),
+		(*Command_Prompt)(nil),
+		(*Command_CancelTurn)(nil),
+		(*Command_StopAgent)(nil),
+		(*Command_DescribeHarness)(nil),
+		(*Command_MakeRepository)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
