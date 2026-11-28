@@ -5,7 +5,8 @@
  "source": "CLAUDE.md",
  "summary": "Builds the compose stack and its scripts: PostgreSQL, OpenBao, the images of the server and the website, and the installer of the client.",
  "edit": [
-  "deploy/**"
+  "deploy/**",
+  "src/linktest/**"
  ],
  "read_only": [
   "src/server/cmd/**",

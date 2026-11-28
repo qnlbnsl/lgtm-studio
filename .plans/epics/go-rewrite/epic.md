@@ -137,7 +137,7 @@ They meet only in the contract, which sprint 0 writes.
 | Contract | `src/contracts/`, `go.mod`, `go.sum`, `scripts/` | Everything else |
 | Server | `src/server/` | `src/contracts/`, the design |
 | Client | `src/client/` | `src/contracts/`, the design |
-| Stack | `deploy/` | `src/server/cmd/`, `src/client/cmd/`, `src/frontend/`, the design |
+| Stack | `deploy/`, and from sprint 5 the paired tests in `src/linktest/` | `src/server/cmd/`, `src/client/cmd/`, `src/frontend/`, the design |
 | Website, from sprint 4 | `src/frontend/` | `src/contracts/`, `src/mock-server/`, the design |
 
 The link between a server and a machine is frozen when the plan `go-s3-client-link` has cleared its review and the findings of the review of the built contract (issue 1643) and the requests of the other plans are settled, which is before either team builds against it.
