@@ -1,6 +1,6 @@
 ---
 topic: go-s5-web-agents
-status: attack
+status: done
 tier: M
 created: 2026-11-28
 updated: 2026-11-28
@@ -41,10 +41,10 @@ The column shows the end of an answer before idle and sends each stop to its lea
 
 ## Rollout order
 
-1. Generate the reviewed contract. The orchestrator links the epic row and verifies the Website scope and vendor allowance. Record any owner choices before freezing cases that assert them.
+1. Land the Contract declarations separately with the previous live peers. Hold all active revision changes for one joint candidate including Stack 1 and 2, Runner 9, Link 1–9 and the required Projects and Agents composition. Only that candidate can pass and publish the revision 3 gate. Before Stack dispatch, add `src/linktest/**` to its launch scope. Website item 1 edits `src/frontend/` only and observes the existing standalone sample; if it needs a producer change, assign a separate explicit scope first. (seam 11)
 2. Land discovery, collections and the choices boundary as items 1–3. After item 2, item 5 can proceed beside items 3 and 4. Items 4 and 6 write the shared action file in that order.
 3. Land the real route and lead shell after the independent thread and action gates pass. Land transcript rendering last. The table under Verification commands gives the positive gate for each item.
-4. Run the integrated Website gate and the orchestrator's private-stack checks. The installed adapter preflight and the owner's deployed check are separate from the build.
+4. Run the integrated Website gate and the orchestrator's private-stack checks on the joint runtime candidate. The orchestrator verifies the Website scope and vendor allowance before dispatch. Record owner choices before freezing cases that assert them. The installed adapter preflight and the owner's deployed check are separate from the build. (seam 11)
 
 ---
 
@@ -68,14 +68,16 @@ Four initial collections establish the workspace. A historical project keeps its
 
 | Item | Task | Anchor |
 |---|---|---|
-| 1 | Select real-agent mode and record actual discovery at both sample transports. | `src/frontend/src/server/api.ts` at `Api` and `openServer`. `src/frontend/src/server/sync.ts` at `connect`. `src/mock-server/src/engine.ts` at `getServer`. `src/frontend/e2e/support/repository-server.ts` at `observeBrowserCalls`, `serveRepositorySession` and `controlledWatch`. |
+| 1 | Select real-agent mode and record actual discovery at both sample transports. (seam 11) | `src/frontend/src/server/api.ts` at `Api` and `openServer`. `src/frontend/src/server/sync.ts` at `connect`. `src/frontend/e2e/support/repository-server.ts` at `observeBrowserCalls`, `serveRepositorySession` and `controlledWatch`. |
 | 2 | Own the collections, readiness, replacement and session clearing. | `src/frontend/src/server/sync.ts` at `followWatch`, `updateWatchConnection` and `clearRepositorySession`. New `src/frontend/src/server/agent-records.ts` follows `src/frontend/src/server/repositories.ts` at `applyRepositoryChange`. `src/frontend/src/screens/service.tsx` at `Machines`. |
 
 **Item 1. Extend discovery and build the browser fixture**
 
 This medium item starts after the generated website contract. It owns `website/frontend`. The item covers Sprint 5 discovery, the website portion of A20 and A22, Sprint 4 R13 and History H11–H12.
 
-Change `src/frontend/src/server/api.ts`, `src/frontend/src/server/sync.ts`, `src/frontend/src/types.ts`, `src/frontend/e2e/support/repository-server.ts` and `src/frontend/e2e/repository-discovery.spec.ts`. Create `src/frontend/e2e/support/agent-server.ts` and `src/frontend/e2e/agent-discovery.spec.ts`. Reuse the generated `AgentService` via `@lgtm/api/agents`. Add `Api.agents` and a separate `State.server.agentMode` capability. An optional browser state field can use false when absent so existing fixtures and the legacy embed entry point still select their current behavior. Require exact `lgtm.v1.ProjectService` and `lgtm.v1.AgentService` in `GetServerResponse.services` with `sample=false`. Keep the common Connect cookie transport and the existing revision check. The mock handler is a read-only anchor. Both sample checks are in the Website scope. (critic-r1 8)
+Change `src/frontend/src/server/api.ts`, `src/frontend/src/server/sync.ts`, `src/frontend/src/types.ts`, `src/frontend/e2e/support/repository-server.ts` and `src/frontend/e2e/repository-discovery.spec.ts`. Create `src/frontend/e2e/support/agent-server.ts` and `src/frontend/e2e/agent-discovery.spec.ts`. Reuse the generated `AgentService` via `@lgtm/api/agents`. Add `Api.agents` and a separate `State.server.agentMode` capability. An optional browser state field can use false when absent so existing fixtures and the legacy embed entry point still select their current behavior. Require exact `lgtm.v1.ProjectService` and `lgtm.v1.AgentService` in `GetServerResponse.services` with `sample=false`. Keep the common Connect cookie transport and the existing revision check. (critic-r1 8)
+
+Website item 1 edits `src/frontend/` only and observes the existing standalone sample; if it needs a producer change, assign a separate explicit scope first. `repository-discovery.spec.ts` observes both actual sample responses and Project-only control. (seam 11)
 
 The loopback fixture logs bodies and `Lgtm-Request-Key`, controls watches and unary replies, and observes aborts. A lost-reply fixture returns the recorded reply only on exact replay. It provides a test-only `holdDelivery<T>(deliver: (frame: T) => boolean, frame: T): { release(): boolean }` in `agent-server.ts`. The fixture captures the attempt-bound application callback, initializes a replacement independently, then releases the old callback with a unique marker and checks its false result and unchanged application state. The item 2 and 5 tests pass their production callbacks and overlap the session and record identifiers. Item 1 also writes `serveAgentProbe(entry: string): Promise<{ origin: string; stop(): Promise<void> }>` in the fixture for items 2, 3, 5 and 6. It builds the test-owned browser entry with Vite and serves it on loopback, following the existing website fixture. No test page ships in the website. (logic-r1 9)
 
@@ -115,7 +117,9 @@ Count slots from `Agent.client_id`, `Agent.state`, `Agent.holds_folder` and `Cli
 | `workspace refresh replaces collections and keeps historical projects` | The current workspace cannot show a real project. After initialization, reopen each of the five feeds separately. Use an empty replacement in each case to prove scope replacement. In a separate removal case retain the project, repository and lead across a removed machine and folder. In `record watches fence retired attempts`, release a marked old callback after replacement and assert false and no old record. |
 | `machine slots count unreleased leads` | The watched slots show no real leads. Emit starting, working, idle and final-held records and a final-free control. Count the first four. Clear the final hold and require the count to fall without a machine update. Expand the row and follow a real project link. Require the count and absence of invented worktrees. Open Remove machine and check the single consequence line places exit at the next connection. Check visible and accessible text for the replaced pairing instruction. |
 | `workspace drops old sessions and late collection frames` | The new streams are absent. For each new collection force one current expiry and assert return to login, closure of the remaining streams and empty projections. Separately sign out, switch to a second server with overlapping identifiers, and release delayed old snapshots and errors. Only the second scope's records may appear. |
-| `real agents keep the history bell limited to machine requests` | The real lead fixture cannot yet render. Emit a final lead and known scan and restart failure records alongside an unrelated kind. Machines shows ordinary states and the bell contains exactly the two known kinds. Choose the scan action and observe its existing procedure, then remove it by a watched update. Expire a separate entry on a watched update after ten minutes. |
+| `real agents keep the history bell limited to machine requests` | The real lead fixture cannot yet render. Emit a final lead and known scan and restart failure records alongside an unrelated kind. Machines shows ordinary states and omits the retired Out of sync status and its reason. The bell contains exactly the two known kinds. Choose the scan action and observe its existing procedure, then remove it by a watched update. Advance the browser clock past a separate entry's ten-minute deadline and confirm the entry stays visible. Deliver the projected server update and confirm it disappears. (seam 11) |
+
+`machine-status.spec.ts` and `failed-machine-requests.spec.ts` retain absence of Out of sync and its reason. `agent-workspace.spec.ts` proves real-agent mode still uses the existing two-kind bell, retry and expiry on the server update. (seam 11)
 
 This item is risky because readiness and clearing order affect protected records. Independently remove the lead from the readiness predicate, append a reopened snapshot, accept a superseded frame and count all final leads as free. Demand a failure from each corresponding test. Skip clearing the agent collections on expiry in a separate trial and require the session test to fail.
 
@@ -186,6 +190,8 @@ Keep the name and goal in the unknown dialog and show its fixed outcome. The exi
 | `create joins the exact receipt` | Deliver the success and its matching project, correct lead and repository in both orders, with an unrelated lead control. A current replacement that omits the pair leaves the original receipt pending and issues no write. Deliver the exact pair later and observe one navigation. Item 7 checks the rendered goal. |
 
 This item is risky because replay and chained writes can create duplicate work. Mutate the key on retry, apply the fresh gate to replay, chain after an edit, use the repository name as identity and navigate on receipt alone. The named tests independently fail. Trim the goal and require the boundary test to fail.
+
+Retain modified repository attachment and keyed replay in `add-repository.spec.ts` and `add-repository-review.spec.ts`. (seam 11)
 
 **Design artifact.** The [website design](../../../docs/specs/2026-11-27-running-an-agent-design.md#the-website-in-sprint-5) specifies New project. The owner tables give the proposed copy and control outcomes.
 
@@ -345,7 +351,7 @@ The worker runs `pnpm exec playwright test --config src/frontend/playwright.conf
 | 8. Transcript | Website worker. | `agent-transcript.spec.ts`. Thread content, scrolling and restore placement pass at both widths. |
 | Integrated Website | Website worker. | Run the full Playwright command with no selector. Run `pnpm --filter @lgtm/frontend typecheck`, `pnpm --filter @lgtm/mock-server typecheck`, `pnpm --filter @lgtm/frontend build` and `node scripts/check-private.mjs`. Require exit zero and no skips in the frozen Sprint 5 cases. |
 | Host 1 | Orchestrator. | Run `deploy/test/with-postgres.sh -- go test -race -count=1 -timeout 25m -v ./src/linktest/...` on the runtime candidate with the Stack plan's required checks. Require exit zero and no skips for those checks. |
-| Host 2 | Orchestrator. | Prove the revision 3 integration slice on the host's private stack with the scripted agent. Compare both actual sample replies and the real server from the same website build. Use the Stack plan's isolated project name, state folder, image tag and loopback port. |
+| Host 2 | Orchestrator. | Prove the joint revision 3 candidate from the rollout order on the host's private stack with the scripted agent. Compare both actual sample replies and the real server from the same website build. Use the Stack plan's isolated project name, state folder, image tag and loopback port. (seam 11) |
 | Deployed A22 | Owner step. | On the deployed stack, start a lead and observe a growing reply, a sent message, a cancellation, the restored view after reload and a stop of the idle lead. The deployed check and separate installed adapter preflight gate no Website item. |
 
 **Post-build checks**
@@ -374,7 +380,7 @@ The worker runs `pnpm exec playwright test --config src/frontend/playwright.conf
 
 <details><summary><b>Traceability (gate 4)</b></summary>
 
-The source universe is the [foundation design](../../../docs/specs/2026-11-25-go-rewrite-foundation-design.md) decisions D1–D23, rules R1–R11 and checks C1–C13, the [running-agent design](../../../docs/specs/2026-11-27-running-an-agent-design.md) cross-sprint rules and Sprint 5 sections with A1–A22, the [history design](../../../docs/specs/2026-11-28-server-authority-on-history-design.md) and H1–H13, the [contract fold](../../../.foundry/go-rewrite/results/fold-go-s5-contract-r1.md) names and Website requests, the round-3 fit and logic handoffs, and decisions 1–28 in [decisions.md](decisions.md). Foundation numbers follow the source order. Every A and H check is assigned below.
+The source universe is the [foundation design](../../../docs/specs/2026-11-25-go-rewrite-foundation-design.md) decisions D1–D23, rules R1–R11 and checks C1–C13, the [running-agent design](../../../docs/specs/2026-11-27-running-an-agent-design.md) cross-sprint rules and Sprint 5 sections with A1–A22, the [history design](../../../docs/specs/2026-11-28-server-authority-on-history-design.md) and H1–H13, the [contract fold](../../../.foundry/go-rewrite/results/fold-go-s5-contract-r1.md) names and Website requests, the round-3 fit and logic handoffs, the [Sprint 5 seam report](../../epics/go-rewrite/sprint-5-seams.md) and decisions 1–29 in [decisions.md](decisions.md). Foundation numbers follow the source order. Every A and H check is assigned below. (seam 11)
 
 | Source item | Workstream | Status |
 |---|---|---|
@@ -388,7 +394,8 @@ The source universe is the [foundation design](../../../docs/specs/2026-11-25-go
 | Fold Website requests. | 1, 2 and 3 | Items 1–2 pin exact watches, replaced snapshots, no sample AgentService, both actual revision-1 replies and session clearing. Items 3–4 pin choices, receipts, retained inputs and readiness. Items 5–8 pin the exact barrier, local effects, both stops, obsolete replies, two widths and growth scroll. |
 | Round-3 fit and logic handoffs. | 1, 2 and 3 | Carry returned repository identity, obsolete replies, growth scroll, both stops, the view inventory, earlier-items flag and the browser byte fixtures. Server registration, service-user setup and real release, replay and buffer fixtures stay downstream. The send-permit saturation test is a Link and Stack request. |
 | Sprint 4 R13 and the preceding History website work. | 1 | Use the existing discovery, status and bell tests and extend them to the full advertised mode. |
-| Decisions 1–28. | 1, 2 and 3 | Technical assumptions, owner decisions and approval boundaries are logged. |
+| Sprint 5 seam report. | 1, 2 and 3 | Separate declaration landing from the joint cutover. Keep Item 1 within the Website scope and carry forward the existing browser proofs. (seam 11) |
+| Decisions 1–29. | 1, 2 and 3 | Technical assumptions, owner decisions and approval boundaries are logged. (seam 11) |
 
 **Sprint checks and proof owners**
 
@@ -413,14 +420,14 @@ The source universe is the [foundation design](../../../docs/specs/2026-11-25-go
 | A17 | Item 4 proves the body, retained fields, original-key late success and manual attachment. | Actual creation, unborn main, invalid or existing names, and unknown outcome followed by attachment. |
 | A18 | Items 2–4 prove usable cut choices and exclude failed descriptions. | The real description budget, truncation and replacement behavior are proven upstream. |
 | A19 | Items 2 and 4 prove held-final counts and fixed refusal with retained fields. | The real server refuses at capacity and accepts after confirmed release. |
-| A20 | Items 5 and 7 prove the isolated reducer and integrated browser observation, including lower replacement. | Repeat with the real stream, using ordered revisions and a deferred answer. |
+| A20 | Website 7, `lead stays working until the answer is shown` in `agent-views.spec.ts`. Both widths, lower replacement and ordered final thread evidence. Website 2 and 5–8 supply the supporting browser checks. Agents 3 provides the ordered-delivery premise and verifies empty snapshot and reread. (seam 11) | Stack consumes this browser case. |
 | A21 | Items 2 and 7–8 prove retained project, failed lead and thread through replacement after removal. | The removal commit and confirmed client process exit. |
 | A22 | Items 1–8 prove browser steps with scripted responses. The integrated shell runs at both widths. | The owner performs the full flow with deployed real Claude Code. |
 | H1–H4 | No paired proof. Item 2 supplies the existing scan and restart projection regression for H3–H4. | Older or missing history, handed-over scan and restart rejection, and no repeat. |
 | H5 | Item 4 preserves old folder feedback and tests the new creation effect. | The retained result keeps its outcome and a reportless look fails in the real server. |
 | H6–H10 | No paired proof. Item 2 preserves the browser's single-entry projection from H8. | Replay, raised mark, lost Welcome, invalid numbers and unchanged damaged-history stop. |
-| H11 | Item 2 and the machine-status regression directly prove the browser observation. | Retain the deployed smoke check with admitted restored machines. |
-| H12 | Item 2 and the bell regression directly prove the browser count, retry and removal with watched records. | Reproduce H3 and the true ten-minute expiry with the real server. |
+| H11 | Website 2, `failed-machine-requests.spec.ts` and machine-status regression. No Out of sync or reason line in current machine views. (seam 11) | Retain the deployed smoke check with admitted restored machines. |
+| H12 | Website 2, `real agents keep the history bell limited to machine requests` in `agent-workspace.spec.ts`. Keep browser time advancement a negative control, then deliver the real projected update in the combined evidence. (seam 11) | H3 supplies the real restored scan. `TestWatchClientsExpiresRestoredRequestsWhileIdle` supplies server-clock expiry. Use `TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval` for server retry supersession. |
 | H13 | None. | Admit and reset both real pending-boundary cases. |
 
 </details>
@@ -454,7 +461,7 @@ The source universe is the [foundation design](../../../docs/specs/2026-11-25-go
 
 Load. One vendor supplies two planners including the fold, three plan reviewers, eight test writers, eight builders and one post-build reviewer. That is twenty-two launches, with seventeen planned after this fold. The owner chose one vendor on 2026-11-26. Cross-vendor review is unmet. The orchestrator checks allowance.
 
-The orchestrator materializes and validates the absent `website/frontend` scope and links the existing epic row. The scope writes `src/frontend/` and reads the contract and mock implementation.
+The orchestrator materializes and validates the `website/frontend` scope against the linked epic row. The scope writes `src/frontend/` and reads the contract and mock implementation. (seam 11)
 
 </details>
 
@@ -462,7 +469,7 @@ The orchestrator materializes and validates the absent `website/frontend` scope 
 
 | Round | New findings | Outcome |
 |---|---|---|
-| 1 | Three reviews. | The [findings register](attack/round-1-findings.md) records the dispositions. The plan stays at `attack` for the orchestrator. The [scouting record](scouting.md) records the fold probes. |
+| 1 | Three reviews. | The [findings register](attack/round-1-findings.md) records the dispositions. The [scouting record](scouting.md) records the fold probes and the alignment self-check. (seam 11) |
 
 </details>
 

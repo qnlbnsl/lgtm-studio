@@ -107,3 +107,23 @@ The fold compared the frozen plan and three reports with both designs, the revie
 | 9. Guardrails | The proposed build writes under `src/frontend/` only. The mock handler and contract are read-only inputs. The plan preserves the signed earlier-revision refusal and the existing two sample paths. |
 | 10. Sizing | Eight medium items name the Website scope and their prerequisites. The orchestrator still owns the scope check and vendor allowance before dispatch. The scope tool reports the Website scope file is absent. |
 | Format and linkage | The plan retains the frontmatter, five folds and `attack` status. The epic's Website row is still planned. The bounded task assigns the link edit to the orchestrator. |
+
+## Sprint 5 alignment self-check (seam 11)
+
+The [seam report](../../epics/go-rewrite/sprint-5-seams.md#disagreements-that-block-a-build) separates the declarations from the joint revision 3 candidate. The [assignment](../../../.foundry/go-rewrite/tasks/align-go-s5-web-agents.md) limits the edit to this plan. The [orchestrator's contract rulings](../../../.foundry/go-rewrite/tasks/s5-seam-check.md#rulings-of-the-orchestrator-on-the-asks-of-the-contract) leave the Website's generated names intact.
+
+By reading, `src/frontend/src/server/api.ts:47` uses the mock engine via the in-page transport, and `src/mock-server/src/serve.ts:53` mounts the same engine with the standalone transport. The engine's `getServer` at `src/mock-server/src/engine.ts:179` omits the repeated service field. Confirmed live, an in-process Connect call to each engine configuration decoded `contract=1`, `sample=true` and `services=[]`. The standalone browser transport remains a build check.
+
+| Gate | Alignment observation |
+|---|---|
+| 1. Decisions | Decisions 1–28 are preserved. Closed decision 29 records the seam, its dated source and the Website write boundary. The open design choices retain their assumptions. |
+| 2. Acceptance | The three workstreams retain named observations. Item 2 explicitly requires the bell entry to remain after advancing the browser clock, then disappear on the projected update. |
+| 3. Design artifacts | Each workstream still links to its existing design section. The restore placements remain linked from the transcript workstream. |
+| 4. Traceability | The seam report and decision 29 are in the source universe and mapping. All 22 Sprint 5 and 13 History checks remain assigned. |
+| 5. Risks | The three workstreams retain risk, severity and mitigation. |
+| 6. Verification | The single rollout places the frozen declarations before the joint runtime candidate. Host 2 uses that candidate. The named Website proofs align the answer barrier and machine History checks. |
+| 7. Adversarial review | The existing register accounts for 29 findings. The accepted creation with a missing joined pair retains the design's waiting behavior. The bounded read-only alternative remains an owner choice. |
+| 8. Anchors | The existing task anchors and neighboring patterns remain in scouting. `openServer`, `followWatch` and `observeBrowserCalls` were found in the current sources. Playwright listed 156 existing tests across five files and two widths. |
+| 9. Guardrails | All Item 1 write paths start with `src/frontend/`. Both sample checks observe existing producers. The Stack launch scope now lists `src/linktest/**`. |
+| 10. Sizing | Eight medium `mobile-ui` items retain their scope, dependency and rationale. The orchestrator owns the allowance and materialization of the Website launch scope. |
+| Format and linkage | The frontmatter, owner overview, five folds and existing section order remain. The epic already lists the Website row as linked. |
