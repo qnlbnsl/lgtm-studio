@@ -1,0 +1,424 @@
+// Agents, their threads, and the choices that harnesses offer on each machine.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// AgentService follows agents and their threads and lets the owner act on them.
+// Every call requires a website session. A valid session is required throughout each watch.
+// A missing or ended session at entry returns `unauthenticated` with "Sign in to continue."
+// A session that ends during a watch returns `unauthenticated` with
+// "Sign in again to reopen this watch."
+// A watch that falls behind returns `aborted` with "The watch fell behind and must be reopened."
+//
+// Each action requires exactly one nonempty Lgtm-Request-Key of at most 256 bytes that follows
+// the store's text rules. After authentication, validate the body and key before checking
+// for a matching receipt by caller, procedure and decoded request. A matching replay returns
+// the stored reply before checking mutable references. A conflicting reuse returns
+// `already_exists` with "That request key was already used for a different request."
+// A missing or invalid key returns `invalid_argument` with "The request key is invalid."
+// A malformed body returns `invalid_argument` with "The request body is invalid."
+// A malformed identifier, turn or choice returns `invalid_argument` with
+// "The identifier, turn, or agent choice is invalid."
+// An unknown agent returns `not_found` with "The agent was not found."
+service AgentService {
+  // WatchAgents sends every agent, then each change. A lead is retained after its machine is removed.
+  rpc WatchAgents(WatchAgentsRequest) returns (stream WatchAgentsResponse);
+
+  // WatchThread sends the newest window of one agent's thread, then each change.
+  // A reopened watch replaces the previous window.
+  rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse);
+
+  // WatchHarnessChoices sends every machine and harness pair, then each change.
+  rpc WatchHarnessChoices(WatchHarnessChoicesRequest) returns (stream WatchHarnessChoicesResponse);
+
+  // SendMessage requires Lgtm-Request-Key. It stores the user item and the prompt in one write
+  // and returns the turn number. The decoded request body limit is 262,144 bytes.
+  // A blank message, a zero byte or more than 32,768 bytes of decoded text returns
+  // `invalid_argument` with "The goal or message is invalid."
+  // A fresh call resolves the agent before checking connectivity. An offline machine returns
+  // `unavailable` with "The machine is not connected."
+  // A connected agent is checked for final state, a pending stop, startup and an active turn,
+  // in that order. These return `failed_precondition` with "The agent has ended.",
+  // "The agent is stopping.", "The agent is starting." or "The agent is already answering."
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+
+  // CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
+  // before checking the turn. An offline machine returns `unavailable` with
+  // "The machine is not connected."
+  // On a connected machine, the exact active turn queues cancellation once the start has
+  // applied. A known ended or superseded turn succeeds without a command. The saved goal of a
+  // starting lead also receives an empty receipt without a command. A well-formed unknown
+  // or future turn returns `not_found` with "The turn was not found." A thread item that
+  // never opened a turn counts as unknown. These rules also apply with no active turn.
+  rpc CancelReply(CancelReplyRequest) returns (CancelReplyResponse);
+
+  // StopAgent requires Lgtm-Request-Key. It records the owner's intent even when the machine
+  // is offline. An already pending owner stop keeps the same intent. A fresh call for a final
+  // agent returns `failed_precondition` with "The agent has ended."
+  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+}
+
+// WatchAgentsRequest asks for the whole collection of agents.
+message WatchAgentsRequest {}
+
+// WatchAgentsResponse carries a snapshot or one change to the collection of agents.
+message WatchAgentsResponse {
+  oneof change {
+    // The first message replaces the caller's collection.
+    AgentList all = 1;
+    // A complete agent that is new or changed.
+    Agent saved = 2;
+    // The identifier of an agent that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// AgentList holds the agents visible in one snapshot.
+message AgentList {
+  // The agents in the snapshot.
+  repeated Agent agents = 1;
+}
+
+// Agent is the website's record of a lead and its current state.
+message Agent {
+  // The server's identifier for the agent.
+  string id = 1;
+  // The project the agent leads.
+  string project_id = 2;
+  // The machine that runs the agent.
+  string client_id = 3;
+  // The agent's role in its project.
+  AgentRole role = 4;
+  // The agent's display name.
+  string name = 5;
+  // The harness selected for this agent.
+  string harness = 6;
+  // The model reported by the session, or the requested model before a report arrives.
+  // An absent value leaves the adapter's model default in effect.
+  optional string model_id = 7;
+  // The effort reported by the session, or the requested effort before a report arrives.
+  // An absent value leaves the adapter's effort default in effect.
+  optional string effort_id = 8;
+  // The permission level for the lead. An omitted choice at creation uses automatic review.
+  PermissionLevel permission_level = 9;
+  // The server's current state for the agent.
+  AgentState state = 10;
+  // The active turn is present only while that turn is active.
+  optional uint64 active_turn = 11;
+  // True while a live agent has an unconfirmed stop requested by the owner.
+  bool stopping = 12;
+  // The fixed failure reason and phase when the agent is failed.
+  AgentFailure failure = 13;
+  // The thread revision at the last change of state. The server publishes the state
+  // in the same write as its terminal note or last applicable thread change. The website
+  // applies the state only after its watch has observed at least this thread revision.
+  // Feed positions and item numbers have their own independent orderings.
+  uint64 thread_revision = 14;
+  // The server time when the start report was applied.
+  google.protobuf.Timestamp started_at = 15;
+  // The server time when output was last stored.
+  google.protobuf.Timestamp last_output_at = 16;
+  // True while the checkout is reserved for this agent, including during cleanup after failure.
+  bool holds_folder = 17;
+}
+
+// AgentRole describes what an agent does for a project.
+enum AgentRole {
+  AGENT_ROLE_UNSPECIFIED = 0;
+  AGENT_ROLE_PROJECT_LEAD = 1;
+}
+
+// AgentState describes the lifecycle of an agent.
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_STARTING = 1;
+  AGENT_STATE_WORKING = 2;
+  AGENT_STATE_IDLE = 3;
+  AGENT_STATE_STOPPED = 4;
+  AGENT_STATE_FAILED = 5;
+}
+
+// AgentFailure distinguishes failures before and after an applied start.
+message AgentFailure {
+  // The reason the server recorded for the failure.
+  AgentFailureReason reason = 1;
+  // True if the failure was recorded before the start was applied.
+  bool before_start = 2;
+}
+
+// AgentFailureReason selects fixed website text without carrying a harness error.
+enum AgentFailureReason {
+  AGENT_FAILURE_REASON_UNSPECIFIED = 0;
+  AGENT_FAILURE_REASON_ADAPTER_MISSING = 1;
+  AGENT_FAILURE_REASON_SIGNED_OUT = 2;
+  AGENT_FAILURE_REASON_CHOICE_REFUSED = 3;
+  AGENT_FAILURE_REASON_START_TIMED_OUT = 4;
+  AGENT_FAILURE_REASON_START_NOT_DELIVERED = 5;
+  AGENT_FAILURE_REASON_START_INTERRUPTED = 6;
+  AGENT_FAILURE_REASON_FOLDER_MISSING = 7;
+  AGENT_FAILURE_REASON_FOLDER_CHANGED = 8;
+  AGENT_FAILURE_REASON_PROCESS_ENDED = 9;
+  AGENT_FAILURE_REASON_CANCEL_IGNORED = 10;
+  AGENT_FAILURE_REASON_CLIENT_RESTARTED = 11;
+  AGENT_FAILURE_REASON_MACHINE_DID_NOT_ANSWER = 12;
+  AGENT_FAILURE_REASON_MACHINE_REMOVED = 13;
+  AGENT_FAILURE_REASON_OTHER = 14;
+  // The machine's history was restored before the start could be confirmed.
+  AGENT_FAILURE_REASON_HISTORY_RESTORED = 15;
+  // The machine no longer reports this agent running.
+  AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED = 16;
+}
+
+// WatchThreadRequest selects the thread of one agent.
+message WatchThreadRequest {
+  // The agent whose thread the caller wants.
+  string agent_id = 1;
+}
+
+// WatchThreadResponse carries a replacement window or a change within the thread.
+message WatchThreadResponse {
+  oneof change {
+    // The newest window of the thread. It replaces the previous window.
+    ThreadItemList all = 1;
+    // A complete new or changed item with the revision of the ordered delivery.
+    ThreadItem saved = 2;
+    // The shared removal field. Sprint 5 sends no individual thread item removals.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ThreadItemList is a snapshot of the newest chronological suffix of a thread.
+// The same read captures the items, thread revision, cut flag and feed position.
+message ThreadItemList {
+  // The newest suffix within 500 items and 2,097,152 bytes of stored text, tool titles and
+  // note subjects. Items are in ascending number order. Fixed note labels consume no bytes
+  // of this allowance. Stop before including the next older item that would exceed either limit.
+  repeated ThreadItem items = 1;
+  // The snapshot carries the thread revision even when its item list is empty.
+  uint64 thread_revision = 2;
+  // True exactly when the window omitted earlier items.
+  bool has_older_items = 3;
+}
+
+// ThreadItem is a user message, agent output, tool call or fixed note.
+message ThreadItem {
+  // The server's increasing item number within this thread.
+  uint64 number = 1;
+  // The number of the item that began the turn.
+  uint64 turn = 2;
+  // The server time when the item began.
+  google.protobuf.Timestamp began_at = 3;
+  // The kind of item and its corresponding content.
+  ThreadItemKind kind = 4;
+  // Every persisted item change increases the thread revision. A snapshot item carries its
+  // last stored revision. A saved item carries the ordered feed change's revision even if
+  // rereading the item finds newer text. Coalescing may advance the delivery revision only
+  // through a contiguous run of changes for the same item.
+  uint64 thread_revision = 5;
+  oneof content {
+    // The complete text currently stored for a user message or an agent answer.
+    string text = 6;
+    // The title and current status of one tool call.
+    ThreadTool tool = 7;
+    // A note with a fixed kind and an optional masked subject.
+    ThreadNote note = 8;
+  }
+}
+
+// ThreadTool is the display record for one tool call.
+message ThreadTool {
+  // The masked title of the call.
+  string title = 1;
+  // The latest status stored for the call.
+  ToolStatus status = 2;
+}
+
+// ThreadNote records a fixed event that belongs in the conversation.
+message ThreadNote {
+  // The kind that the website uses to choose the note text.
+  ThreadNoteKind kind = 1;
+  // The masked subject of a refused request, when supplied.
+  optional string subject = 2;
+}
+
+// ThreadItemKind distinguishes the text, tool and note content.
+enum ThreadItemKind {
+  THREAD_ITEM_KIND_UNSPECIFIED = 0;
+  THREAD_ITEM_KIND_USER = 1;
+  THREAD_ITEM_KIND_AGENT = 2;
+  THREAD_ITEM_KIND_TOOLS = 3;
+  THREAD_ITEM_KIND_NOTE = 4;
+}
+
+// ThreadNoteKind identifies a fixed sentence that the website renders.
+enum ThreadNoteKind {
+  THREAD_NOTE_KIND_UNSPECIFIED = 0;
+  THREAD_NOTE_KIND_CANCELLED = 1;
+  THREAD_NOTE_KIND_REFUSED = 2;
+  THREAD_NOTE_KIND_NO_USAGE_LEFT = 3;
+  THREAD_NOTE_KIND_SIGNED_OUT = 4;
+  THREAD_NOTE_KIND_TURN_FAILED = 5;
+  THREAD_NOTE_KIND_PERMISSION_REFUSED = 6;
+  // The agent stopped. Some output may be missing.
+  THREAD_NOTE_KIND_AGENT_STOPPED = 7;
+  THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED = 8;
+  THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED = 9;
+  // Some output of the agent is missing here.
+  THREAD_NOTE_KIND_OUTPUT_MISSING = 10;
+  THREAD_NOTE_KIND_CLIENT_RESTARTED = 11;
+  // The machine's history was restored. This message may not have reached the agent.
+  THREAD_NOTE_KIND_HISTORY_RESTORED = 12;
+  // The machine's history was restored before cancellation could be confirmed.
+  THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED = 13;
+  // The agent failed before this turn could finish.
+  THREAD_NOTE_KIND_AGENT_FAILED = 14;
+}
+
+// WatchHarnessChoicesRequest asks for the choices on every machine.
+message WatchHarnessChoicesRequest {}
+
+// WatchHarnessChoicesResponse carries a collection of choices or one change to it.
+message WatchHarnessChoicesResponse {
+  oneof change {
+    // The first message replaces the caller's collection.
+    HarnessChoiceList all = 1;
+    // A complete machine and harness choice record that is new or changed.
+    HarnessChoice saved = 2;
+    // The stable choice identifier of an entry that was removed, including on machine removal.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// HarnessChoiceList holds the choice records visible in one snapshot.
+message HarnessChoiceList {
+  // One choice record for each machine and harness pair.
+  repeated HarnessChoice choices = 1;
+}
+
+// HarnessChoice is the latest result for a unique machine and harness pair.
+message HarnessChoice {
+  // The server's stable identifier for this pair.
+  string id = 1;
+  // The machine that reported this result.
+  string client_id = 2;
+  // The harness the result describes.
+  string harness = 3;
+  oneof result {
+    // The harness description. Only a signed-in description is selectable.
+    HarnessDescription description = 4;
+    // A fixed description failure. The choice is unavailable.
+    HarnessDescriptionFailure failure = 5;
+  }
+}
+
+// HarnessDescription lists the choices reported by a harness adapter.
+message HarnessDescription {
+  // The adapter version for display.
+  string adapter_version = 1;
+  // Whether the harness is signed in and can be selected.
+  bool signed_in = 2;
+  // The permission modes reported by the harness.
+  repeated HarnessOption modes = 3;
+  // The explicit effort choices when using the adapter's default model.
+  repeated HarnessOption default_model_efforts = 4;
+  // The available explicit models and their effort choices.
+  repeated HarnessModel models = 5;
+  // True when the description omitted choices to fit its size limit.
+  // A cut description can still be selectable. Omitted selections use adapter defaults.
+  bool cut = 6;
+}
+
+// HarnessOption is one mode or effort offered by a harness.
+message HarnessOption {
+  // The identifier used to select this option.
+  string id = 1;
+  // The option's masked display label.
+  string label = 2;
+}
+
+// HarnessModel is one model and its explicit effort choices.
+message HarnessModel {
+  // The identifier used to select this model.
+  string id = 1;
+  // The model's masked display label.
+  string label = 2;
+  // The explicit effort choices for this model.
+  repeated HarnessOption efforts = 3;
+}
+
+// HarnessDescriptionFailure gives the fixed reason a choice is unavailable.
+enum HarnessDescriptionFailure {
+  HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED = 0;
+  HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING = 1;
+  HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT = 2;
+  HARNESS_DESCRIPTION_FAILURE_OTHER = 3;
+}
+
+// SendMessageRequest supplies the text of a new turn.
+message SendMessageRequest {
+  // The agent to prompt.
+  string agent_id = 1;
+  // The owner's message.
+  string text = 2;
+}
+
+// SendMessageResponse identifies the accepted turn.
+message SendMessageResponse {
+  // The number of the stored user item that begins the turn.
+  uint64 turn = 1;
+}
+
+// CancelReplyRequest identifies the exact turn to cancel.
+message CancelReplyRequest {
+  // The agent that owns the turn.
+  string agent_id = 1;
+  // The turn that the caller wants to cancel.
+  uint64 turn = 2;
+}
+
+// CancelReplyResponse is the empty receipt for the cancellation request.
+message CancelReplyResponse {}
+
+// StopAgentRequest identifies the agent the owner wants stopped.
+message StopAgentRequest {
+  // The agent to stop.
+  string agent_id = 1;
+}
+
+// StopAgentResponse is the empty receipt for the recorded stop intent.
+message StopAgentResponse {}
+
+// PermissionLevel describes the review and approval policy for a project lead.
+enum PermissionLevel {
+  PERMISSION_LEVEL_UNSPECIFIED = 0;
+  // The lead uses the harness's plan mode.
+  PERMISSION_LEVEL_READ_ONLY = 1;
+  // The lead uses the harness's default mode.
+  PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE = 2;
+  // The lead uses the harness's acceptEdits mode.
+  PERMISSION_LEVEL_EDIT_WITHOUT_ASKING = 3;
+  // The lead uses the harness's auto mode.
+  PERMISSION_LEVEL_AUTOMATIC_REVIEW = 4;
+  // The lead uses the harness's bypassPermissions mode.
+  PERMISSION_LEVEL_FULL_ACCESS = 5;
+}
+
+// ToolStatus describes the progress of a tool call.
+enum ToolStatus {
+  TOOL_STATUS_UNSPECIFIED = 0;
+  TOOL_STATUS_PENDING = 1;
+  TOOL_STATUS_IN_PROGRESS = 2;
+  TOOL_STATUS_COMPLETED = 3;
+  TOOL_STATUS_FAILED = 4;
+}

@@ -10,6 +10,9 @@
 //   }
 //   FeedPosition position = 4; // Where this message stands in the server's change feed.
 //
+// ThreadItemList also carries thread_revision and has_older_items in the snapshot list.
+// Other snapshot lists carry just their repeated records.
+//
 // The test src/contracts/watchshape_test.go checks every Watch call against this shape.
 // WatchMap and WatchPreviews do not follow it yet. They change when their services are built,
 // and that raises the contract revision.
