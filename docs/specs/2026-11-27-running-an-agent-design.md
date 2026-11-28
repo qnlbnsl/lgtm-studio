@@ -49,6 +49,8 @@ The tab "Chat" exists only in the mode of the old engine, and this design does n
 | 2026-11-27 | The owner approved this design, and the four visible changes of sprint 4 that its section lists. |
 | 2026-11-27 | A machine whose saved event history is behind the server's shows the status "Out of sync" on the Machines page, with one line of reason in its opened row: "This machine's saved history is older than the server's." The page gives no instruction. The existing action "Remove machine" is the way out on the website. This is a fifth visible change of sprint 4. |
 | 2026-11-27 | The owner approved the seventeen refusal sentences that the contract of sprint 4 fixes, as the text that the "Add repository" dialog shows when the server refuses a folder. Each states what happened and gives no instruction. The list is in the plan `go-s4-web-repositories`, in the table of website text. |
+| 2026-11-28 | The owner approved the five visible changes of sprint 5 that its section "The website in sprint 5" lists. |
+| 2026-11-28 | The server is the authority on a machine's saved history. The status "Out of sync" of the decision of 2026-11-27 above leaves the website. The design is `docs/specs/2026-11-28-server-authority-on-history-design.md`. |
 
 ## The sprints
 
@@ -674,7 +676,7 @@ A view that would show sample data, or would let the owner change a record that 
 This also holds for the page of a repository that lost its last folder, whose actions "Set up" and "Stop tracking" are simulated today.
 The plan of the website lists every view with the one or the other, and checks the lead's column on a narrow screen. The owner sees that list before the build.
 
-Five things in sprint 5 change what the owner sees, and need the owner's approval before the build:
+Five things in sprint 5 change what the owner sees. The owner approved all five on 2026-11-28:
 
 1. The head of the lead's column gains a menu with "Stop agent". Today an idle lead cannot be stopped from that column.
 2. "Resume" and "Sign in on" answer that they are not connected yet.
@@ -762,4 +764,4 @@ It can write slowly, answer at once, pause before it reads, ask for a permission
 
 ## What waits for the owner
 
-The five visible changes of sprint 5, listed in its section. They are asked before sprint 5 is planned.
+Nothing. The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint 5 can be planned.

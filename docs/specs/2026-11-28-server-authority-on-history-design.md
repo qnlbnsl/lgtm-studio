@@ -31,7 +31,7 @@ Nothing of the Go rewrite has shipped. This design holds no upgrade path and no 
 | 2026-11-28 | The server is the authority on a machine's saved history. An older client is brought to the server's state and does not stop. A newer client reports what the server lacks. |
 | 2026-11-28 | "Out of sync" stops being a state of a machine. The status and its reason line leave the website. |
 | 2026-11-28 | A command that the server handed to an older state of the client, and that has no result, is failed by the server and is never sent again. |
-| 2026-11-28 | The person is told about such a command for a short time and can ask for it again. The bell in the top bar is the place, which is a visible change. |
+| 2026-11-28 | The person is told about such a command for a short time and can ask for it again. The bell in the top bar is the place. The owner approved this visible change on 2026-11-28. |
 | 2026-11-28 | Events that the client wrote under numbers the server has already used are dropped. The client reports its present state as new events instead. |
 | 2026-11-28 | Revision 2 of the link is amended in place. No revision 3 is made for this, because nothing has shipped. |
 
