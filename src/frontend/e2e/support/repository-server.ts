@@ -428,10 +428,11 @@ export const sessionProcedure = {
   approve: `/${ClientService.typeName}/${ClientService.method.approveClient.name}`,
   remove: `/${ClientService.typeName}/${ClientService.method.removeClient.name}`,
   scan: `/${ClientService.typeName}/${ClientService.method.scanClientHarnesses.name}`,
+  restart: `/${ClientService.typeName}/${ClientService.method.reconnectClient.name}`,
 } as const;
 type SessionMethod = keyof typeof sessionProcedure | 'repositories';
 type CookieObservation = 'missing' | 'accepted' | 'unexpected';
-interface SessionCall { listener: string; method: SessionMethod; cookie: CookieObservation }
+interface SessionCall { listener: string; method: SessionMethod; cookie: CookieObservation; machineId?: string }
 
 export function sessionRegistry() {
   return { active: false, value: crypto.randomUUID(), calls: [] as SessionCall[] };
@@ -459,10 +460,11 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   let tokenCount = 0;
   const refusals = new Map<SessionMethod, Code>();
 
-  async function record(method: SessionMethod, headers: Headers, signal: AbortSignal, protect = true) {
+  async function record(method: SessionMethod, headers: Headers, signal: AbortSignal, protect = true, machineId?: string) {
     const cookie = (headers.get('cookie') ?? '').split(/; */).find((pair) => pair.startsWith(cookieName + '='));
     const accepted = registry.active && cookie === cookieName + '=' + registry.value;
-    registry.calls.push({ listener, method, cookie: accepted ? 'accepted' : cookie ? 'unexpected' : 'missing' });
+    registry.calls.push({ listener, method, cookie: accepted ? 'accepted' : cookie ? 'unexpected' : 'missing',
+      ...(machineId === undefined ? {} : { machineId }) });
     if (protect && !accepted) throw new ConnectError('The fixture session is missing.', Code.Unauthenticated);
     const hold = holds.get(method);
     if (hold) {
@@ -533,8 +535,12 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           await record('remove', context.requestHeader, context.signal);
           return {};
         },
-        async scanClientHarnesses(_request, context) {
-          await record('scan', context.requestHeader, context.signal);
+        async scanClientHarnesses(request, context) {
+          await record('scan', context.requestHeader, context.signal, true, request.id);
+          return {};
+        },
+        async reconnectClient(request, context) {
+          await record('restart', context.requestHeader, context.signal, true, request.id);
           return {};
         },
       });
