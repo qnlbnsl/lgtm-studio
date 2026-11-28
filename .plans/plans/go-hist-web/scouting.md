@@ -1,6 +1,6 @@
 # Scouting — go-hist-web
 
-## Decisions and source revision
+## Original plan scouting at revision `181e4f44`
 
 Confirmed live on 2026-11-28, `git rev-parse --short HEAD` returned `181e4f44`. The scoped working tree had no edits at entry. The task and the shared planner instructions authorize only this plan folder and its result. The folder had no previous plan or decision log.
 
@@ -28,7 +28,7 @@ Confirmed live, a Python check resolved all 184 linked lines in the history scou
 | `src/frontend/playwright.config.ts`, `defineConfig`. `src/mock-server/package.json`, `typecheck`. | Both viewport projects run the new browser cases. The standalone package has a separate type check. |
 | `src/mock-server/src/sample.ts`, `sampleClients` at 10. `src/mock-server/src/engine.ts`, `createEngine` at 58, `save` at 128, `watchClients` at 164 and `scanClientHarnesses` at 228. | Buildbox is online. Neither source file currently seeds the warning. The engine publishes a cloned saved record and can expose the seeded failed request through both transports. |
 | `src/contracts/proto/lgtm/v1/clients.proto`, `Client` at 40 and the former field at 76. `src/contracts/buf.gen.yaml`, `plugins`. `src/contracts/package.json`, `generate` and `lint`. | The same schema generates Go and TypeScript. The field exists in the scanned tree. |
-| `src/contracts/service_discovery_test.go`, `TestGetServerServiceDiscoveryIsAdditive` at 92 and `TestClientHistoryRecoveryIsAdditive` at 181. `src/contracts/projects_test.go`, `TestProjectsMatchItsDescription`. | The latter recovery test pins the exact old field list, the bool and its comment. It must be replaced with the additive work. The target `src/contracts/client_history_reservation_test.go` adds a separate final descriptor check. |
+| `src/contracts/service_discovery_test.go`, `TestGetServerServiceDiscoveryIsAdditive` at 92 and `TestClientHistoryRecoveryIsAdditive` at 181. `src/contracts/projects_test.go`, `TestProjectsMatchItsDescription`. | The latter recovery test pins the exact old field list, the bool and its comment. The original plan placed its replacement in the additive work. The target `src/contracts/client_history_reservation_test.go` adds a separate final descriptor check. |
 
 ## Paired fixture anchors
 
@@ -54,6 +54,33 @@ By reading, `scripts/check-go.sh` invokes formatting, module, vet, test and froz
 
 By reading, the freeze lists name the changed files exactly as recorded in the plan's existing-test table. The planners are writing in parallel. This scout did not read another planner's draft.
 
-Confirmed live, `scope.py check . contract/contracts` returned `ok: contract/contracts`. The two Website scope manifests are missing. The epic has no History plan rows yet. Those files and the vendor allowance are orchestrator dependencies under the bounded assignment. The review round is also assigned to the orchestrator.
+Confirmed live, `scope.py check . contract/contracts` returned `ok: contract/contracts`. The two Website scope manifests are missing. The epic did not yet have History plan rows at that revision. Those files and the vendor allowance are orchestrator dependencies under the bounded assignment. The review round is also assigned to the orchestrator.
 
 The planner runs the template probes, reads the new artifacts and runs the repository privacy script. Browser, Go integration and mutation commands in the plan are build acceptance commands.
+
+## Round 1 fold at revision `5d8d91db`
+
+Confirmed live, `git rev-parse --short HEAD` returned `5d8d91db`. The review snapshot matched the starting plan. The amended design names 13 observations. Read the complete design, `extra-hist.md`, both review reports, the original plan assignment and result, and the three cross-plan request sections. The Contract fold now keeps both old field-19 tests and puts its new descriptor and watch-name tests in `service_discovery_test.go`. The epic already links all four plans at lines 181 to 184. Rulings 6 and 7 supersede the original scouting notes about manifests and launch allowance.
+
+| Path and symbol | Fold evidence |
+|---|---|
+| `src/frontend/src/ui.tsx:149`, `MenuItem` and `Menu`; `src/frontend/src/app.tsx:319`, `Bell`. | The rendered key and active selection currently follow position. The optional bell identity belongs in the existing item type. |
+| `src/frontend/src/server/sync.ts:6`, `timestampMs`, and `:153`, `applyClientChange`; `src/frontend/src/lib.tsx:179`, `ago`, and `:199`, `useNow`. | Existing conversion serves the new projection. A saved frame can reorder machines, and the age clock starts at mount. |
+| `src/frontend/src/screens/service.tsx:186`, `MachineDetail`, `:317`, `Machines`, and `:475`, `PairMachine`. | Existing offline, count, removal and pairing branches supply the H11 observations. |
+| `src/mock-server/src/engine.ts:58`, `createEngine`, `:128`, `save`, and `:164`, `watchClients`; `src/frontend/src/server/api.ts:46`, `openServer`. | The in-page engine and its save path let a controlled browser clock exercise expiry. The existing `signOut` and `signIn` in `src/frontend/src/server/sync.ts:311` keep the selected engine and open a fresh watch. |
+| `src/contracts/review_a_test.go:44`, `TestClientRecoveryFlagKeepsItsWatchJSONName`; `src/contracts/service_discovery_test.go:21`, `requireWebsiteFields`, and `:181`, `TestClientHistoryRecoveryIsAdditive`. | The old tests construct the field or pin its value, comment and exact descriptor length. The final reservation target follows the existing descriptor checks in this file and `projects_test.go`. |
+| `src/linktest/relay_test.go:180`, `relay.Open`, `:279`, `beforeReply`, `:291`, `relayLeg.forwardRequests`, and `:412`, `relayLeg.recordSend`. | `blockNew` prevents opening an upstream stream. Record the first upstream Welcome in the callback before dropping it. The proposed observer follows the existing receive worker at line 235, ahead of downstream delivery. |
+| `src/linktest/command_fixture_test.go:50`, `newCommandFixture`, `:230`, `waitForClientToProcessReplies`, and `:357`, `withClosedClientDB`; `src/linktest/commands_test.go:478`, `requireUnclaimedScan`. | The one-shot result hook overrides an injected predicate today. The scan head keeps the second scan queued. The closed-file helper is the pattern for item 4's new `readClosedHistory` in `sprint_four_history_test.go`. |
+| `src/client/clienttest/clienttest.go:14`, `Options`; `src/client/internal/app/client.go:24`, `Options`, and `:128`, `AfterFolderReport`; `src/client/internal/link/session.go:573`, `liveSession.serve`. | The nearest callback pattern is `AfterFolderReport`. The requested `AfterHistoryAdoption` follows this options path and observes the point before fresh report work begins. |
+| `src/linktest/sprint_four_waiting_test.go:22`, `seedPairedEvents`, and `:37`, `retainedPairedEvent`; `src/linktest/outbox_test.go:227`, `installAudit`, and `:257`, `checkAudit`. | The closed-store pattern seeds a numbered suffix. Installing the machine-keyed audit after setup gives a clean replay slice. |
+| `src/server/internal/link/admission.go:66`, `classifyRun`; `src/linktest/sprint_four_run_test.go:36`, `pairedScript.attempt`, and `:99`, `RestartMidDrain`; `src/linktest/sprint_four_settlement_test.go:182`, `testPairedStagedFolder`. | The old classifier treats the staged watermark and pending boundary as separate refusal fences. Existing test fixtures provide independent setup for H13. |
+| `src/server/internal/link/outbox_claim.go:151`, `deferScan` and `deferCommand`; `src/server/internal/projects/operations.go:141`, `startFolderOperation`, and `:185`, `waitFolderOperation`; `src/server/internal/projects/errors.go:85`, `storedFolderFailure`. | The folder head can leave a second operation unhanded. Projects waits on the original operation and maps stored `no_answer` to its existing deadline error. |
+| `src/server/internal/link/presence.go:105`, `BecomeCurrent`; `src/server/internal/machines/commands.go:55`, `queueConnectedAction`. | Fresh report flags reset on a new stream. The follow-up scan in H3 needs both before it can be accepted. |
+
+By reading, all script-created Hellos are in `sprint_four_run_test.go`, `outbox_test.go` and `relay_controls_test.go`. Reads of the warning column in the paired package are confined to the retiring history suite and `RestartMidDrain`. The remaining InvalidArgument checks in `RestartMidDrain` and `EqualReadyBoundary` enforce immutable or superseded run identities.
+
+## Plan self-check
+
+The decisions log is append-only. Its 21 rows are closed or carry an explicit assumption. The four workstreams have observable acceptance, file anchors, verification and risk rows. The website work cites the existing design brief. Traceability includes H1 to H13. The register accounts for 16 findings in 13 groups. Rulings 6 and 7 replace the scope and launch-allowance probes with the builder folder bounds and launch count.
+
+The format and link check confirmed the tier M frontmatter, five folds, one rollout, six work items and the linked epic row. The tracked privacy check and `git diff --check` exited zero. The build and mutation receipts are acceptance checks for the builders.

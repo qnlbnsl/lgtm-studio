@@ -179,9 +179,9 @@ Four small plans, in this order. Each follows the build loop: tests first and fr
 1. **Contract.** The four files of the contract, the frozen record and the history base.
 2. **Server.** The comparison at admission, the reset, the raised mark, the end state, the list of failed commands, and the removal of the warning.
 3. **Client.** The two numbers in Hello, the reading of the Welcome mark, the empty history for a missing file, and the removal of the stop.
-4. **Website and paired tests.** The bell, the removal of "Out of sync", and the paired tests H1 to H8.
+4. **Website and paired tests.** The bell, the removal of "Out of sync", and the paired tests H1 to H8 and H13.
 
-The server and the client can be built side by side after the contract.
+The builds land in this order, so that the whole test gate passes at each step: the contract; the removal of the paired tests that pin the old rule; the client; the server; the website; the new paired tests; the reservation of the old warning field.
 
 ## What is left out
 
