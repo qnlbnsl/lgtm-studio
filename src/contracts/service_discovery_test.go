@@ -1,8 +1,10 @@
 package contracts_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -185,7 +187,7 @@ func TestClientHistoryRecoveryIsAdditive(t *testing.T) {
 		"workspace string", "os string", "version string", "agent_limit uint32", "cores uint32", "memory_gigabytes uint32",
 		"cpu_percent uint32 optional", "memory_percent uint32 optional", "last_seen google.protobuf.Timestamp",
 		"connected_at google.protobuf.Timestamp", "harnesses_scanned bool", "harnesses lgtm.v1.InstalledHarness repeated",
-		"token_id string", "event_history_needs_recovery bool",
+		"token_id string", "event_history_needs_recovery bool", "failed_requests lgtm.v1.FailedClientRequest repeated",
 	})
 	flag := messageField(t, client, "event_history_needs_recovery")
 	if flag.Kind() != protoreflect.BoolKind || flag.IsList() {
@@ -251,4 +253,164 @@ func TestClientHistoryRecoveryIsAdditive(t *testing.T) {
 		{"traffic from a previously admitted stream never clears the flag",
 			`(previously admitted|incumbent|admitted before)[^.]*stream[^.]*(never|cannot|does not) clear|stream[^.]*(previously admitted|admitted before)[^.]*(never|cannot|does not) clear`},
 	})
+}
+
+func TestClientFailedRequestsAreAdditive(t *testing.T) {
+	client := newMessage(t, "lgtm.v1.Client")
+	requests := messageField(t, client, "failed_requests")
+	if requests.Number() != 20 || !requests.IsList() || requests.Message() == nil ||
+		requests.Message().FullName() != "lgtm.v1.FailedClientRequest" {
+		t.Fatal("Client.failed_requests must be a repeated lgtm.v1.FailedClientRequest at tag 20")
+	}
+	if got := client.Get(requests).List().Len(); got != 0 {
+		t.Errorf("a default Client has %d failed requests, want zero", got)
+	}
+	warning := messageField(t, client, "event_history_needs_recovery")
+	if warning.Number() != 19 || warning.Kind() != protoreflect.BoolKind || warning.IsList() || warning.HasPresence() {
+		t.Error("Client.event_history_needs_recovery must still be a singular bool at tag 19")
+	}
+
+	entry := dynamicpb.NewMessage(requests.Message())
+	requireWebsiteFields(t, entry, []string{
+		"id string", "kind lgtm.v1.FailedClientRequestKind", "failed_at google.protobuf.Timestamp",
+	})
+	kind := messageField(t, entry, "kind").Enum()
+	if kind == nil {
+		t.Fatal("FailedClientRequest.kind must be an enum")
+	}
+	kinds := []protoreflect.Name{
+		"FAILED_CLIENT_REQUEST_KIND_UNSPECIFIED",
+		"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES",
+		"FAILED_CLIENT_REQUEST_KIND_RESTART",
+	}
+	if got := kind.Values().Len(); got != len(kinds) {
+		t.Errorf("FailedClientRequestKind has %d values, want %d", got, len(kinds))
+	}
+	for i, name := range kinds {
+		value := kind.Values().ByName(name)
+		if value == nil || value.Number() != protoreflect.EnumNumber(i) {
+			t.Errorf("FailedClientRequestKind.%s must have number %d", name, i)
+		}
+	}
+
+	for _, fixture := range failedRequestWatchFixtures(t) {
+		t.Run(fixture.arm, func(t *testing.T) {
+			wireRoundTrip(t, fixture.watch)
+		})
+	}
+
+	raw, err := os.ReadFile("proto/lgtm/v1/clients.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	field := normalize(commentBefore(t, lines, "repeated FailedClientRequest failed_requests"))
+	watch := normalize(commentBefore(t, lines, "rpc WatchClients("))
+	requireWrittenRules(t, "Client.failed_requests and WatchClients", field+" "+watch, [][2]string{
+		{"only person-requested scans and restarts settled as history_restored enter the list",
+			`(person.requested|requested by (a person|the owner))[^.]*scan[^.]*restart[^.]*(ended|settled|failed)[^.]*history_restored|scan[^.]*restart[^.]*requested by (a person|the owner)[^.]*(ended|settled|failed)[^.]*history_restored`},
+		{"the server derives entries from its command records",
+			`server[^.]*(deriv|project|build)[^.]*entr[^.]*command records`},
+		{"an entry carries its command identifier, kind and recorded server failure time",
+			`command (id|identifier)[^.]*kind[^.]*server[^.]*recorded[^.]*failure time|command (id|identifier)[^.]*kind[^.]*failure time[^.]*recorded[^.]*server`},
+		{"only a same-kind command stored for that machine after the failure hides its entry early",
+			`(same-kind command|command of the same kind)[^.]*stored[^.]*machine[^.]*after[^.]*failure[^.]*(hide|remov)|(?:hide|remov)[^.]*(same-kind command|command of the same kind)[^.]*stor[^.]*machine[^.]*after[^.]*failure`},
+		{"machine write order decides equal recorded times",
+			`machine[^.]*write order[^.]*equal[^.]*times|equal[^.]*times[^.]*machine[^.]*write order`},
+		{"a same-kind command already queued at the failure leaves the entry visible",
+			`(same-kind command|command of the same kind)[^.]*already queued[^.]*fail[^.]*((leaves|keeps)[^.]*visible|does not hide)`},
+	})
+	requireWrittenRules(t, "ClientService.WatchClients", watch, [][2]string{
+		{"WatchClients publishes an entry when it arrives and when it expires at ten minutes",
+			`(publish|send)[^.]*arriv[^.]*expir[^.]*(ten|10) minutes|(publish|send)[^.]*arriv[^.]*(ten|10) minutes[^.]*expir`},
+		{"machine removal uses the existing removed arm", `machine removal[^.]*removed(_id| arm)|removed(_id| arm)[^.]*machine removal`},
+	})
+
+	generated, err := os.ReadFile("gen/go/lgtm/v1/lgtmv1connect/clients.connect.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ClientServiceClient", "ClientServiceHandler"} {
+		_, body, ok := strings.Cut(string(generated), "type "+name+" interface {\n")
+		if !ok {
+			t.Errorf("the generated Go Connect file has no %s interface", name)
+			continue
+		}
+		body, _, _ = strings.Cut(body, "\n}")
+		comment := normalize(commentBefore(t, strings.Split(body, "\n"), "WatchClients("))
+		if comment != watch {
+			t.Errorf("the generated %s.WatchClients comment differs from clients.proto", name)
+		}
+	}
+}
+
+func TestClientFailedRequestsKeepTheirWatchJSONNames(t *testing.T) {
+	const requests = `"failedRequests":[
+		{"id":"0193a2b4-0000-7000-8000-000000000001","kind":"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES","failedAt":"2027-01-15T08:00:00.123Z"},
+		{"id":"0193a2b4-0000-7000-8000-000000000002","kind":"FAILED_CLIENT_REQUEST_KIND_RESTART","failedAt":"2027-01-15T08:01:00Z"}
+	]`
+	for _, fixture := range failedRequestWatchFixtures(t) {
+		t.Run(fixture.arm, func(t *testing.T) {
+			raw, err := protojson.Marshal(fixture.watch.Interface())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantJSON := `{"saved":{` + requests + `},"position":{"value":"11"}}`
+			if fixture.arm == "all" {
+				wantJSON = `{"all":{"clients":[{` + requests + `}]},"position":{"value":"11"}}`
+			}
+			var got, want map[string]any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(wantJSON), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the %s watch JSON has unexpected keys, request kinds, identifiers or timestamps", fixture.arm)
+			}
+			decoded := fixture.watch.New()
+			if err := protojson.Unmarshal(raw, decoded.Interface()); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(fixture.watch.Interface(), decoded.Interface()) {
+				t.Errorf("the %s watch changed on a JSON round trip", fixture.arm)
+			}
+		})
+	}
+}
+
+type failedRequestWatchFixture struct {
+	arm   string
+	watch protoreflect.Message
+}
+
+func failedRequestWatchFixtures(t *testing.T) []failedRequestWatchFixture {
+	t.Helper()
+	messageField(t, newMessage(t, "lgtm.v1.Client"), "failed_requests")
+	client := fixtureMessage(t, "lgtm.v1.Client", `
+		failed_requests: {
+			id: "0193a2b4-0000-7000-8000-000000000001"
+			kind: FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES
+			failed_at: {seconds: 1800000000 nanos: 123000000}
+		}
+		failed_requests: {
+			id: "0193a2b4-0000-7000-8000-000000000002"
+			kind: FAILED_CLIENT_REQUEST_KIND_RESTART
+			failed_at: {seconds: 1800000060}
+		}
+	`)
+	var fixtures []failedRequestWatchFixture
+	for _, arm := range []string{"all", "saved"} {
+		watch := fixtureMessage(t, "lgtm.v1.WatchClientsResponse", "position: {value: 11}")
+		change := messageField(t, watch, arm)
+		if arm == "all" {
+			snapshot := watch.Mutable(change).Message()
+			snapshot.Mutable(messageField(t, snapshot, "clients")).List().Append(protoreflect.ValueOfMessage(client))
+		} else {
+			watch.Set(change, protoreflect.ValueOfMessage(client))
+		}
+		fixtures = append(fixtures, failedRequestWatchFixture{arm: arm, watch: watch})
+	}
+	return fixtures
 }

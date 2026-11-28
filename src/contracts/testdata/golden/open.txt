@@ -17,6 +17,8 @@ message lgtm.link.v1.Hello
   3 link_revision uint32
   4 run_id string
   5 first_event_number uint64
+  6 acknowledged_event_number uint64
+  7 last_event_number uint64
 message lgtm.link.v1.Challenge
   1 server_nonce bytes
   2 server_signature bytes

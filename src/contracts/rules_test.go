@@ -351,18 +351,24 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 	link := readLines(t, "link.proto")
 	open := normalize(commentBefore(t, link, "rpc Open("))
 	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
-		{"history validation follows verified proof and the revision check",
-			`history[^.]*(after|once)[^.]*((proof[^.]*verif|verified proof)[^.]*revision|revision[^.]*(proof[^.]*verif|verified proof))|after [^.]*((proof[^.]*verif|verified proof)[^.]*revision|revision[^.]*(proof[^.]*verif|verified proof))[^.]*history`},
+		{"the opening frame, machine identifier and nonce are checked before Challenge",
+			`(opening|first) (frame|message)[^.]*machine (id|identifier)[^.]*nonce[^.]*before[^.]*challenge|before[^.]*challenge[^.]*(opening|first) (frame|message)[^.]*machine (id|identifier)[^.]*nonce`},
+		{"Challenge precedes lookup and the revision check",
+			`challenge[^.]*before[^.]*(look[^.]*up|lookup)[^.]*revision`},
+		{"the machine lock is taken and existence rechecked after verified Proof",
+			`after (verified proof|proof (is |has )?verif[^ .]*|the server verifies proof)[^.]*lock[^.]*\.?\s*[^.]*recheck[^.]*(exists|existence)`},
+		{"the signed run identifier and numbers are validated only after Proof verifies, inside the admitting write",
+			`(after|once) (verified proof|proof (is |has )?verif[^ .]*|the server verifies proof)[^.]*validat[^.]*run (id|identifier)[^.]*\b(numbers|counters)\b[^.]*(admitting write|admission transaction)|validat[^.]*run (id|identifier)[^.]*\b(numbers|counters)\b[^.]*after (verified proof|proof (is |has )?verif[^ .]*|the server verifies proof)[^.]*(admitting write|admission transaction)`},
+		{"the Hello bounds are checked in unsigned arithmetic before subtraction, addition or conversion",
+			`(check|validat)[^.]*unsigned[^.]*before[^.]*(subtract[^.]*add|arithmetic)[^.]*(convert|conversion)`},
+		{"malformed fields and ineligible run identities or pairs use retryable invalid_argument and leave the incumbent and ledger intact",
+			`malformed[^.]*ineligible[^.]*invalid_argument[^.]*\.\s*[^.]*leav[^.]*incumbent[^.]*ledger[^.]*(intact|unchanged)|malformed[^.]*ineligible[^.]*invalid_argument[^.]*leav[^.]*incumbent[^.]*ledger[^.]*(intact|unchanged)`},
 		{"only the latest admitted run may reconnect, even while draining",
 			`only the (latest|most recent) admitted run[^.]*reconnect[^.]*(drain|pending)`},
 		{"a reconnect repeats the immutable recorded boundary",
 			`reconnect[^.]*(same|saved|recorded|unchanged|exact)[^.]*boundar|reconnect[^.]*boundar[^.]*(immutable|unchanged)`},
 		{"superseded runs are refused before boundary validation, including after restart",
 			`superseded run[^.]*refus[^.]*before[^.]*boundar[^.]*after[^.]*restart|refus[^.]*superseded run[^.]*before[^.]*boundar[^.]*after[^.]*restart`},
-		{"an unseen run begins above the mark and staged watermarks",
-			`unseen run[^.]*above[^.]*mark[^.]*staged[^.]*watermark`},
-		{"an unseen run cannot move behind the pending boundary",
-			`unseen run[^.]*(at or above|at or after|cannot lower|at least)[^.]*pending boundar`},
 		{"a tie goes to the later successful admission",
 			`(tie|equal boundar)[^.]*later successful admission|later successful admission[^.]*(tie|equal boundar)`},
 		{"the run becomes ready once when the mark reaches first_event_number minus one",
@@ -377,12 +383,75 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`replay[^.]*(acknowledg|eventack)[^.]*(before|precede)[^.]*setstate`},
 		{"fresh reports wait for approval",
 			`fresh report[^.]*(wait[^.]*approval|only after approval)`},
-		{"history announcements are refused with the existing retryable invalid_argument",
-			`history[^.]*refus[^.]*invalid_argument|refus[^.]*history[^.]*invalid_argument`},
-		{"history refusal leaves the incumbent and command ledger intact",
-			`refus[^.]*leaves[^.]*incumbent[^.]*command ledger[^.]*(intact|unchanged)`},
-		{"the outer encoded message budget includes the wrapper and applies after decompression",
-			`(65,?536 bytes|64 kibibytes)[^.]*wrapper[^.]*after decompression|wrapper[^.]*(65,?536 bytes|64 kibibytes)[^.]*after decompression`},
+	})
+	_, afterAdmission, hasAdmission := strings.Cut(open, "Run admission and readiness:")
+	admission, _, hasEnd := strings.Cut(afterAdmission, "The current stream:")
+	if !hasAdmission || !hasEnd {
+		t.Error("LinkService.Open must identify the run admission and readiness rules")
+	}
+	requireWrittenRules(t, "LinkService.Open admission", admission, [][2]string{
+		{"the known run identity and saved boundary are checked before reconciliation",
+			`compar[^.]*after[^.]*run identity[^.]*boundar[^.]*validat|reconnect[^.]*(saved|recorded)[^.]*boundar.*first[^.]*rais[^.]*mark`},
+		{"the admitting write first raises a lower mark to the acknowledged number",
+			`(admitting write|admission transaction)[^.]*first[^.]*rais[^.]*mark[^.]*acknowledged|(admitting write|admission transaction)[^.]*first[^.]*mark[^.]*below[^.]*acknowledged[^.]*rais`},
+		{"a raise settles covered waiting results with their own outcomes",
+			`(rais|advanc)[^.]*mark[^.]*\.\s*[^.]*(covered|at or below)[^.]*settl[^.]*outcome|settl[^.]*(covered|at or below)[^.]*result[^.]*outcome`},
+		{"reset applies when the client's last number is below the mark, waiting-result number or earlier pending boundary minus one",
+			`reset[^.]*(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)|(last number|last_event_number)[^.]*below[^.]*mark[^.]*(waiting|staged) result[^.]*(earlier|previous)[^.]*pending[^.]*boundar[^.]*(minus one|-\s*1)[^.]*reset`},
+		{"the same reset applies for a new run starting at or below those same numbers",
+			`(same|reset)[^.]*(new|unseen) (to the server |)run[^.]*start[^.]*at or below[^.]*(those|same|any|one)|run[^.]*new to the server[^.]*start[^.]*at or below[^.]*(those|same|any|one)`},
+		{"a new run starting at or below a mark raised in that admission is ready",
+			`start[^.]*at or below[^.]*mark[^.]*rais[^.]*(same|this|that) admission[^.]*ready`},
+		{"history mismatches reset the run instead of refusing admission",
+			`no admission is refused because of history|history mismatch[^.]*reset[^.]*(instead of|rather than)[^.]*refus|reset[^.]*(rather than|instead of)[^.]*refus[^.]*history`},
+		{"otherwise the stream uses ordinary replay",
+			`otherwise[^.]*replay|(numbers fit|neither[^.]*appl)[^.]*replay`},
+		{"reset keeps the mark, settles commands and folder operations in that write, and drops the earlier pending boundary",
+			`reset[^.]*(keep|preserv)[^.]*mark[^.]*settl[^.]*command[^.]*folder[^.]*write[^.]*\.\s*[^.]*(drop|discard|clear)[^.]*pending boundar|reset[^.]*(keep|preserv)[^.]*mark[^.]*settl[^.]*command[^.]*folder[^.]*write[^.]*(drop|discard|clear)[^.]*pending boundar`},
+		{"advance and reset each log once with their respective numbers",
+			`(log[^.]*advance|advance[^.]*log)[^.]*(once|one)[^.]*machine[^.]*old[^.]*new[^.]*\.\s*[^.]*(log[^.]*reset|reset[^.]*log)[^.]*(once|one)[^.]*machine[^.]*mark[^.]*last number`},
+		{"the admitted run and its own boundary are saved together",
+			`save[^.]*run[^.]*boundar[^.]*together`},
+	})
+	if regexp.MustCompile(`history refusal|refus[^.]*(when|if|because)[^.]*(waiting result|staged (result|watermark)|pending (run )?boundar)`).MatchString(strings.ToLower(open)) {
+		t.Error("LinkService.Open still describes a refusal based on a history mismatch")
+	}
+	if regexp.MustCompile(`before [^.]*proof[^.]*(compar|validat)[^.]*(run (id|identifier)|client's last number|acknowledged number)`).MatchString(strings.ToLower(open)) {
+		t.Error("LinkService.Open describes checking run history before verified Proof")
+	}
+	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
+		{"Welcome includes the mark from the committing admission, including the incumbent's writes and any admission advance",
+			`welcome\.last_event_number[^.]*(admission|admitting write)[^.]*(incumbent|older stream)[^.]*advance|welcome\.last_event_number[^.]*(admission|admitting write)[^.]*\.\s*[^.]*(incumbent|older stream)[^.]*advance`},
+		{"after reset the server waits for a client frame after Welcome before sending any command other than SetState",
+			`after a reset[^.]*(no command other than setstate|only setstate)[^.]*(before|until)[^.]*(receiv|arriv)[^.]*frame[^.]*client[^.]*after[^.]*welcome|after a reset[^.]*wait[^.]*first[^.]*client[^.]*frame[^.]*after[^.]*welcome[^.]*before[^.]*(ordinary command|command other than setstate)`},
+		{"the client sends no frame after Welcome before saving its requested history changes",
+			`client[^.]*(sends no frame|does not send any frame)[^.]*after[^.]*welcome[^.]*(before|until)[^.]*(saved|saving|committed)[^.]*history`},
+		{"the wait belongs to the current stream only",
+			`(first-frame wait|wait)[^.]*(in the stream|stream-local|in memory)[^.]*(not stored|not persisted)|first-frame wait[^.]*lives only in the stream`},
+		{"repeating a reset after a lost Welcome adds no failures",
+			`repeat[^.]*reset[^.]*lost welcome[^.]*no (additional|new|further) failures|lost welcome[^.]*repeat[^.]*reset[^.]*no (additional|new|further) failures`},
+	})
+	header := normalize(commentBefore(t, link, "syntax ="))
+	sizeRules := [][2]string{
+		{"the complete Protocol Buffers message budget includes the outer wrapper",
+			`(complete[^.]*message[^.]*wrapper|including the (outer )?wrapper)[^.]*65,?536|65,?536[^.]*(complete[^.]*wrapper|including the (outer )?wrapper)`},
+		{"the 65,536-byte limit applies on the wire", `65,?536[^.]*on the wire|on the wire[^.]*65,?536|65,?536[^.]*\.\s*the same (size |byte )?(limit|budget)[^.]*on the wire`},
+		{"the 65,536-byte limit applies after decompression", `65,?536[^.]*after decompression|after decompression[^.]*65,?536|65,?536[^.]*\.\s*the same (size |byte )?(limit|budget)[^.]*after decompression`},
+		{"transport framing is outside the budget", `transport framing[^.]*(outside|excluded)|excludes transport framing`},
+	}
+	requireWrittenRules(t, "the link package header", header, sizeRules)
+	requireWrittenRules(t, "LinkService.Open", open, sizeRules)
+	requireWrittenRules(t, "the link package header", header, [][2]string{
+		{"Hello.first_event_number is at least one and at most 2^63",
+			`hello\.first_event_number[^.]*\[1,\s*2\^63\]`},
+		{"both Hello counters are in [0, 2^63 - 1]",
+			`acknowledged_event_number[^.]*last_event_number[^.]*\[0,\s*2\^63\s*-\s*1\]|last_event_number[^.]*acknowledged_event_number[^.]*\[0,\s*2\^63\s*-\s*1\]`},
+		{"the acknowledged number is at most the last number",
+			`acknowledged_event_number\s*(<=|≤)[^.]*last_event_number|acknowledged(_event_number| number)[^.]*(at most|at or below|cannot exceed|no greater than)[^.]*last(_event_number| number)`},
+		{"first minus one is at most last, including equality",
+			`first_event_number\s*-\s*1\s*(<=|≤)[^.]*last_event_number|first(_event_number| number)[^.]*(minus one|-\s*1)[^.]*(at most|at or below|cannot exceed|no greater than)[^.]*last(_event_number| number)|first(_event_number| number)[^.]*(at most|at or below|cannot exceed|no greater than)[^.]*last(_event_number| number)[^.]*(plus one|\+\s*1)`},
+		{"the CommandResult mark keeps its signed storage range",
+			`commandresult\.last_event_number[^.]*\[0,\s*2\^63\s*-\s*1\]`},
 	})
 	hello := normalize(commentBefore(t, link, "string run_id"))
 	requireWrittenRules(t, "Hello.run_id", hello, [][2]string{
@@ -392,7 +461,32 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 	requireWrittenRules(t, "Hello.first_event_number", first, [][2]string{
 		{"the first number is captured before append", `before[^.]*append`},
 		{"the first-number range includes 1 and 2^63", `(\[1, 2\^63\]|(from |between )1 (to|through|and) 2\^63)`},
+		{"reconnect repeats the immutable boundary", `repeat[^.]*immutable boundar[^.]*reconnect`},
 	})
+	t.Run("hello counters", func(t *testing.T) {
+		acknowledged := normalize(commentBefore(t, link, "uint64 acknowledged_event_number"))
+		last := normalize(commentBefore(t, link, "uint64 last_event_number = 7"))
+		requireWrittenRules(t, "Hello history counters", acknowledged+" "+last, [][2]string{
+			{"the acknowledged number is retained floor minus one", `retained floor[^.]*(minus one|-\s*1)`},
+			{"the last number is next minus one", `next( number)?[^.]*(minus one|-\s*1)`},
+			{"both counters come from one durable snapshot for the attempt", `(one|same|single) durable snapshot[^.]*(attempt|both|two)|(attempt|both|two)[^.]*(one|same|single) durable snapshot`},
+			{"the omitted counters mean empty history", `(omitted|absent)[^.]*(zero|\b0\b)[^.]*empty history`},
+			{"an empty retained queue can have nonzero counters", `empty (retained )?queue[^.]*(nonzero|non-zero|above zero)[^.]*(counters|numbers|marks)`},
+		})
+	})
+	welcome := normalize(commentBefore(t, link, "uint64 last_event_number = 3"))
+	requireWrittenRules(t, "Welcome.last_event_number", welcome, [][2]string{
+		{"the mark ranges from zero through 2^63 - 1", `\[0,\s*2\^63\s*-\s*1\]|(0|zero) through 2\^63\s*-\s*1`},
+		{"zero means the mark has never advanced", `(\b0\b|zero)[^.]*mark[^.]*never advanced|mark[^.]*never advanced[^.]*(\b0\b|zero)`},
+	})
+	for _, row := range readTable(t) {
+		if row.call == "Open" && row.code == "failed_precondition" && row.action == "dial again" {
+			requireWrittenRules(t, "LinkService event_gap row", row.text, [][2]string{
+				{"gap recovery replays retained events above a usable Welcome mark",
+					`replay[^.]*retained[^.]*above[^.]*welcome(\.last_event_number)?[^.]*(can apply|usable)|replay[^.]*retained[^.]*above[^.]*usable welcome`},
+			})
+		}
+	}
 
 	events := readLines(t, "events.proto")
 	requireWrittenRules(t, "events.proto", normalize(events), [][2]string{
@@ -404,22 +498,41 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`(bad|invalid) number[^.]*undecodable[^.]*failed writ[^.]*(obsolete|noncurrent)[^.]*(no (eventack|acknowledgement)|receive none)`},
 		{"the client may hand over up to 32 events ahead of Welcome or the latest acknowledgement",
 			`(up to|at most) 32 event[^.]*ahead[^.]*welcome[^.]*(latest|last)[^.]*(acknowledg|eventack)`},
-		{"an incompatible Welcome mark is at or above local next or below the retained floor minus one",
-			`welcome[^.]*mark[^.]*at or above[^.]*local next[^.]*below[^.]*floor\s*(-\s*1|minus one)`},
-		{"missing or corrupt required history stops replay without fabricated advancement",
-			`missing or corrupt[^.]*history[^.]*stop[^.]*replay[^.]*without[^.]*(fabricat|invent|skip)[^.]*advance`},
-		{"recovery uses the real prefix or removal and new enrollment",
-			`(restore|recover)[^.]*real prefix[^.]*or[^.]*remov[^.]*enrol`},
+		{"an out-of-range Event is rejected before comparison or arithmetic",
+			`a number of 0, or above 2\^63 - 1, ends the stream with invalid_argument, before any comparison or arithmetic`},
+		{"every valid number is a repeat at the maximum durable mark",
+			`2\^63\s*-\s*1[^.]*every valid number is a repeat|every valid number is a repeat[^.]*2\^63\s*-\s*1`},
+		{"a repeat gets one cumulative acknowledgement through the mark without reapplying the event",
+			`repeat[^.]*one cumulative (eventack|acknowledgement)[^.]*through[^.]*mark[^.]*\.\s*nothing is applied again`},
+		{"a gap ends the stream with failed_precondition and event_gap",
+			`gap[^.]*\.\s*[^.]*ends[^.]*stream[^.]*failed_precondition[^.]*event_gap|gap[^.]*ends[^.]*stream[^.]*failed_precondition[^.]*event_gap`},
+		{"redial after a gap replays the retained suffix above a Welcome mark the client can apply",
+			`(redial|dials? again|later stream)[^.]*replay[^.]*retained[^.]*above[^.]*welcome[^.]*(mark[^.]*(can apply|usable)|usable[^.]*mark|can apply)`},
+		{"ordinary appends use consecutive numbers, and each event is applied at most once",
+			`appl[^.]*at most once[^.]*\.\s*[^.]*append[^.]*consecutiv|append[^.]*consecutiv[^.]*\.\s*[^.]*appl[^.]*at most once|append[^.]*consecutiv[^.]*appl[^.]*at most once`},
+		{"events are retained until acknowledged or covered by a reconciled Welcome",
+			`(keeps?|retain)[^.]*event[^.]*until[^.]*acknowledg[^.]*or[^.]*covered[^.]*welcome`},
+		{"replay writes the mark with event effects and result settlements, and admission can advance it",
+			`replay[^.]*write[^.]*mark[^.]*event effect[^.]*result settlement[^.]*\.\s*[^.]*admission[^.]*advance`},
+		{"there is one outbox for each machine identifier",
+			`one machine (id|identifier)[^.]*one outbox|one outbox[^.]*per machine`},
 		{"the complete encoded command or event budget is 49,152 bytes",
 			`(command|event)[^.]*(49,?152 bytes|48 kibibytes)|(49,?152 bytes|48 kibibytes)[^.]*(command|event)`},
 	})
-	requireWrittenRules(t, "OpenResponse.event_ack", normalize(commentBefore(t, link, "EventAck event_ack")), [][2]string{
-		{"the acknowledgement is cumulative", `cumulative|through[^.]*last[^.]*number`},
+	requireWrittenRules(t, "Event.number", normalize(commentBefore(t, events, "uint64 number = 1")), [][2]string{
+		{"reconciliation can advance the next number", `reconcil[^.]*(advance|move)[^.]*next (number|event)|next (number|event)[^.]*advanc[^.]*reconcil`},
 	})
+	ackRules := [][2]string{
+		{"the acknowledgement is cumulative through the durable replay mark",
+			`cumulative[^.]*through[^.]*durable replay mark|durable replay mark[^.]*cumulative`},
+	}
+	requireWrittenRules(t, "EventAck.through", normalize(commentBefore(t, events, "uint64 through = 1")), ackRules)
+	requireWrittenRules(t, "OpenResponse.event_ack", normalize(commentBefore(t, link, "EventAck event_ack")), ackRules)
 
 	commands := readLines(t, "commands.proto")
 	requireWrittenRules(t, "commands.proto", normalize(commands), [][2]string{
-		{"the hourly sweep uses server-only timed_out", `(hourly|every hour)[^.]*timed_out[^.]*server|server[^.]*(hourly|every hour)[^.]*timed_out`},
+		{"the hourly sweep uses server-only timed_out for pending commands without a result",
+			`(hourly|every hour)[^.]*pending command[^.]*without a result[^.]*timed_out`},
 		{"SetState keeps its expiry exception", `setstate[^.]*(whatever its expires_at|regardless of [^.]*expiry|without [^.]*expiry)`},
 		{"first results above the mark are staged and excluded from resend and sweep",
 			`stag[^.]*first[^.]*result[^.]*above[^.]*mark[^.]*resend[^.]*sweep|first[^.]*result[^.]*above[^.]*mark[^.]*stag[^.]*resend[^.]*sweep`},
@@ -432,6 +545,35 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"expiry and unsupported are client declines and clock skew can decline a ran command",
 			`expired[^.]*unsupported[^.]*declin[^.]*(clock[^.]*(ran|execut))|clock[^.]*declin[^.]*(ran|execut)`},
 	})
+	commandLife := normalize(commentBefore(t, commands, "syntax ="))
+	requireWrittenRules(t, "the life of a command", commandLife, [][2]string{
+		{"a durable decision to send any attempt on any stream counts as handoff before transport send",
+			`durabl[^.]*decid[^.]*send[^.]*any (attempt|stream)[^.]*before[^.]*send|durabl[^.]*decision[^.]*send[^.]*any (attempt|stream)[^.]*before[^.]*send`},
+		{"preparation alone is insufficient and a later preparation preserves earlier handoff",
+			`prepar[^.]*alone[^.]*(does not|insufficient)[^.]*\.\s*[^.]*later[^.]*prepar[^.]*(preserv|keeps|does not erase)[^.]*hando|later[^.]*prepar[^.]*(preserv|keeps|does not erase)[^.]*hando[^.]*\.\s*[^.]*prepar[^.]*alone[^.]*(does not|insufficient)`},
+		{"a waiting result settled during reset keeps its own outcome",
+			`reset[^.]*(waiting|staged) result[^.]*settl[^.]*own outcome|(waiting|staged) result[^.]*settl[^.]*reset[^.]*own outcome`},
+		{"a handed-over command without a result ends as history_restored and is never sent again",
+			`handed.over command[^.]*without a result[^.]*history_restored[^.]*(never sent again|never resen)|handed.over command[^.]*without a result[^.]*history_restored[^.]*\.\s*[^.]*(never sent again|never resen)`},
+		{"SetState stays eligible under standing rules after reset",
+			`setstate[^.]*stays (pending|eligible)[^.]*standing rules|setstate[^.]*(except|exception)[^.]*\.\s*[^.]*standing rules`},
+		{"untouched commands stay queued in order",
+			`(untouched command|command[^.]*never handed over)[^.]*stay[^.]*queued[^.]*in (their )?order`},
+		{"an open folder look without a report fails only for handoff or settlement of its waiting result",
+			`(open )?(folder )?look[^.]*(missing|without)[^.]*report[^.]*fails? only[^.]*handed over[^.]*(waiting|staged) result[^.]*settl`},
+		{"a look resolved by an applied report stays resolved",
+			`look[^.]*resolved[^.]*applied report[^.]*stays resolved`},
+		{"an untouched look and its open operation stay pending and are sent",
+			`(untouched look|look[^.]*never handed over)[^.]*operation[^.]*stay[^.]*(open|pending)[^.]*sent`},
+		{"late results for a command settled as history_restored are ignored",
+			`ignor[^.]*late result[^.]*history_restored|late result[^.]*history_restored[^.]*ignor`},
+	})
+	outcome := normalize(commentBefore(t, commands, "enum CommandOutcome {"))
+	for _, end := range []string{"history_restored", "timed_out", "removed"} {
+		requireWrittenRules(t, "CommandOutcome", outcome, [][2]string{
+			{end + " is recorded only by the server", end + `[^.]*only (on|by) the server|only (on|by) the server[^.]*` + end},
+		})
+	}
 	result := normalize(commentBefore(t, commands, "message CommandResult {"))
 	watermark := normalize(commentBefore(t, commands, "uint64 last_event_number"))
 	requireWrittenRules(t, "CommandResult", result+" "+watermark, [][2]string{
@@ -447,6 +589,10 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 			`(positively identified|recognized)[^.]*revision 1[^.]*receipt[^.]*(zero|\b0\b)`},
 		{"revision 2 zero is valid for empty history",
 			`revision 2[^.]*receipt[^.]*empty history[^.]*(zero|\b0\b)`},
+		{"a new receipt's durable high-water includes an adopted mark",
+			`(durable[^.]*high[- ]water|new receipt)[^.]*adopted mark`},
+		{"an empty retained queue can have a nonzero high-water",
+			`empty retained queue[^.]*(nonzero|non-zero)[^.]*(high[- ]water|watermark)`},
 		{"missing or damaged revision 2 metadata is a local fault",
 			`missing or (damaged|corrupt)[^.]*revision 2[^.]*metadata[^.]*local fault`},
 		{"result matching still requires the current stream and latest attempt",

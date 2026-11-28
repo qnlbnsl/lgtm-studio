@@ -138,6 +138,56 @@ func wireUint(b []byte, tag protowire.Number, value uint64) []byte {
 	return protowire.AppendVarint(protowire.AppendTag(b, tag, protowire.VarintType), value)
 }
 
+func TestHelloHistoryNumbersOnWire(t *testing.T) {
+	const maxEvent = 1<<63 - 1
+	hello := newMessage(t, "lgtm.link.v1.Hello")
+	fields := []struct {
+		name string
+		tag  protoreflect.FieldNumber
+	}{
+		{"first_event_number", 5},
+		{"acknowledged_event_number", 6},
+		{"last_event_number", 7},
+	}
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+		want    [3]uint64
+	}{
+		{"exhausted", wireUint(wireUint(wireUint(nil, 5, maxEvent+1), 6, maxEvent), 7, maxEvent), [3]uint64{maxEvent + 1, maxEvent, maxEvent}},
+		{"fresh", wireUint(nil, 5, 1), [3]uint64{1, 0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decoded := hello.New()
+			if err := proto.Unmarshal(tc.payload, decoded.Interface()); err != nil {
+				t.Fatalf("cannot decode the Hello history numbers: %v", err)
+			}
+			roundTrip := wireRoundTrip(t, decoded)
+			for i, field := range fields {
+				fd := decoded.Descriptor().Fields().ByName(protoName(field.name))
+				if fd == nil {
+					t.Errorf("Hello has no field named %s", field.name)
+					continue
+				}
+				if fd.Number() != field.tag || fd.Kind() != protoreflect.Uint64Kind || fd.HasPresence() || fd.IsList() {
+					t.Errorf("Hello.%s must be a singular uint64 without presence at tag %d", field.name, field.tag)
+					continue
+				}
+				want := tc.want[i]
+				if got := decoded.Get(fd).Uint(); got != want {
+					t.Errorf("literal Hello tag %d decodes to %d, want %d", field.tag, got, want)
+				}
+				if got := roundTrip.Get(fd).Uint(); got != want {
+					t.Errorf("Hello.%s after a binary round trip is %d, want %d", field.name, got, want)
+				}
+			}
+			if len(decoded.GetUnknown()) != 0 {
+				t.Error("the decoded Hello contains unknown history fields")
+			}
+		})
+	}
+}
+
 func TestRevisionOnePayloadsDecodeUnderRevisionTwo(t *testing.T) {
 	const pkg = "lgtm.link.v1."
 	decode := func(name string, wire []byte) protoreflect.Message {

@@ -80,7 +80,7 @@ func TestLinkIsFrozenAtItsRevision(t *testing.T) {
 		}
 		sum := sha256.Sum256(body)
 		if got, want := hex.EncodeToString(sum[:]), last.Files[n]; got != want {
-			t.Errorf("%s has the SHA-256 %s, but revision %d records %q: a change of the link needs revision %d", n, got, last.Revision, want, last.Revision+1)
+			t.Errorf("%s has the SHA-256 %s, but the reviewed record for revision %d has %q", n, got, last.Revision, want)
 		}
 	}
 
@@ -246,6 +246,9 @@ func TestLinkFreezeAppendIsDocumented(t *testing.T) {
 		{"the new line carries the comma", `(comma|separator) (goes|belongs|starts|appears|is placed) (on|at)[^.]*(the )?new (revision['’]s )?line|new (revision['’]s )?line[^.]* (starts|begins) with[^.]*(comma|separator)|start[^.]*new (revision['’]s )?line with[^.]*(comma|separator)`},
 		{"review uses the previous reviewed commit", `previous reviewed (commit|baseline)`},
 		{"the baseline advances after review", `(advance|move|update)[^.]*baseline[^.]*after (the )?review|after (the )?review[^.]*(advance|move|update)[^.]*baseline|baseline[^.]* (advances|moves)[^.]*after (the )?review`},
+		{"the 2026-11-28 exception amends revision 2 in place", `2026-11-28[^.]*(amend[^.]*revision 2|revision 2[^.]*amend)[^.]*in place|revision 2[^.]*amend[^.]*in place[^.]*2026-11-28`},
+		{"the gate uses the exact reviewed amendment commit as its base", `lgtm_link_base[^.]*exact reviewed amendment commit|exact reviewed amendment commit[^.]*lgtm_link_base`},
+		{"the shared base pointer moves when the amendment lands", `(move|update|advance)[^.]*(shared (base|baseline)|link-base\.txt)[^.]*(when|after)[^.]*amendment[^.]*lands|(shared (base|baseline)|link-base\.txt)[^.]*(moves|advances)[^.]*(when|after)[^.]*amendment[^.]*lands`},
 	} {
 		if !regexp.MustCompile(rule.pattern).MatchString(text) {
 			t.Errorf("README.md does not explain that %s", rule.name)
@@ -293,5 +296,22 @@ func TestLinkFreezeAppendAgainstPriorBaseline(t *testing.T) {
 	} {
 		writeRecord(tc.body)
 		expect(tc.name, tc.base, 1, frozenLineMessage)
+	}
+
+	writeRecord(record(one, changedTwo))
+	git("add", path)
+	git("commit", "-q", "-m", "record the reviewed amendment of revision 2")
+	amendment := git("rev-parse", "HEAD")
+	expect("the amendment against the previous reviewed base", revisionTwo, 1, frozenLineMessage)
+	git("commit", "--allow-empty", "-q", "-m", "later candidate with the reviewed amendment")
+	expect("the unchanged candidate against the exact amendment", amendment, 0, "")
+
+	for _, tc := range []struct{ name, body string }{
+		{"a revision 1 hash edit after the amendment", record(changedOne, changedTwo)},
+		{"a moved revision 1 line after the amendment", record("", one, changedTwo)},
+		{"an edit to the amended revision 2 line", record(one, two)},
+	} {
+		writeRecord(tc.body)
+		expect(tc.name, amendment, 1, frozenLineMessage)
 	}
 }
