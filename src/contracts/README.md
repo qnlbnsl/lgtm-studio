@@ -28,10 +28,11 @@ A browser cannot speak gRPC itself. The website uses the Connect protocol over `
 A server that answers Connect can answer gRPC from the same files.
 
 The website contract stays at revision 1. A real server enables repository mode by listing
-`lgtm.v1.ProjectService` in `GetServerResponse.services`. Entries are case-sensitive, fully
-qualified Protocol Buffers service names without slashes or method suffixes. An empty or omitted
-list enables no opt-in service. The website ignores unknown entries and selects sample behavior
-when `sample` is true. Both sample transports leave the repository service unadvertised.
+`lgtm.v1.ProjectService` in `GetServerResponse.services`. The website enables real-agent mode only
+when a non-sample reply lists `lgtm.v1.ProjectService` and `lgtm.v1.AgentService`. Entries are
+case-sensitive, fully qualified Protocol Buffers service names without slashes or method suffixes.
+An empty or omitted list enables no opt-in service. The website ignores unknown entries and selects
+sample behavior when `sample` is true. Both sample transports omit the service list.
 
 ### The server and client contract in `lgtm.link.v1`
 

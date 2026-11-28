@@ -66,8 +66,10 @@ export declare type GetServerResponse = Message<"lgtm.v1.GetServerResponse"> & {
   /**
    * Each entry is a case-sensitive, fully qualified Protocol Buffers service name without
    * a slash or method suffix. A real server that advertises lgtm.v1.ProjectService enables
-   * repository mode. An empty or omitted list advertises no opt-in service. The website
-   * ignores unknown entries. A reply with sample=true still selects sample mode.
+   * repository mode. The website enables real-agent mode only when a non-sample reply lists
+   * lgtm.v1.ProjectService and lgtm.v1.AgentService. An empty or omitted list advertises no
+   * opt-in service. The website ignores unknown entries. A reply with sample=true still
+   * selects sample mode.
    *
    * @generated from field: repeated string services = 6;
    */

@@ -122,8 +122,10 @@ type GetServerResponse struct {
 	SignedIn bool `protobuf:"varint,5,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
 	// Each entry is a case-sensitive, fully qualified Protocol Buffers service name without
 	// a slash or method suffix. A real server that advertises lgtm.v1.ProjectService enables
-	// repository mode. An empty or omitted list advertises no opt-in service. The website
-	// ignores unknown entries. A reply with sample=true still selects sample mode.
+	// repository mode. The website enables real-agent mode only when a non-sample reply lists
+	// lgtm.v1.ProjectService and lgtm.v1.AgentService. An empty or omitted list advertises no
+	// opt-in service. The website ignores unknown entries. A reply with sample=true still
+	// selects sample mode.
 	Services      []string `protobuf:"bytes,6,rep,name=services,proto3" json:"services,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
