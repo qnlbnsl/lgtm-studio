@@ -50,10 +50,17 @@ The server refuses a Hello with `invalid_argument` when the acknowledged number 
 The server decides at the admission of a stream, after the Proof verified, under the lock of the machine, in the write that admits the stream.
 
 1. **The server is behind.** The mark is below the acknowledged number. The server sets the mark to the acknowledged number.
-2. **The client is behind.** The mark is above the client's last number. The server keeps the mark and does the reset that the next section describes.
+2. **The client is behind.** The client's last number is below a number that the server knows the client once reached. The server keeps the mark and does the reset that the next section describes.
 3. **The numbers fit.** Nothing changes, and the stream replays as today.
 
-Case 1 runs before case 2. After case 1 the mark is never above the client's last number.
+Case 1 runs before case 2.
+
+The server knows three numbers that the client once reached: the mark, the number that a waiting result names, and the boundary of an earlier run minus one.
+The client is behind when its last number is below any of them.
+It is also behind when its run is new to the server and starts at or below one of them, because a client process can only start there after its history went back.
+One exception holds: a new run that starts at or below a mark that was raised in this same admission is no sign of that, and is simply ready.
+
+**No admission is refused because of history.** Where the rules of sprint 4 refused a run for its numbers, the server now resets.
 
 The Welcome carries the mark as today.
 The client reads it by one rule in three parts.
@@ -72,15 +79,17 @@ This is the reset of case 2. All of it happens in the admitting write.
 - **SetState is the exception.** It carries the machine's standing, the Welcome carries the same standing, and repeating it is harmless. It stays pending as today.
 - **Commands that wait and were never handed over stay.** They go out on the admitted stream in their order.
 - **A result that waits for events is settled with its own outcome.** The server received that result, so the outcome is known. The events it waited for do not come any more.
-- **A folder look without its report fails.** The report of a look cannot be made again. The open look ends as a failure, and a website call that waits for it gets an error.
-- **The run is ready at admission.** Its boundary lies at or below the mark. A boundary that an earlier run left pending is dropped.
+- **A folder look without its report fails.** The report of a look cannot be made again. This holds for a look whose command was handed over, and for a look whose waiting result is settled here. The open look ends as a failure, and a website call that waits for it gets an error. A look whose command was never handed over stays open and is sent.
+- **A boundary that an earlier run left pending is dropped.** The admitted run keeps its own boundary, and is ready when the mark reaches it, as today.
+- **Commands wait for the first frame of the client.** After a reset the server sends that stream no command other than SetState before it has received one frame from the client after the Welcome. The client sends no frame after a Welcome before it has saved what the Welcome asks of its history. So a client that lost the Welcome was sent nothing.
 - **The server writes one log line** with the machine, the mark and the client's last number.
 
 The reset is safe to repeat. A client that lost the Welcome and dials again meets no command that could still fail.
 
-The rule on an unseen run changes with this.
-An unseen run whose boundary is at or below the mark is admitted and is ready at once.
-It is not refused, and no warning is set.
+"Handed over" is read on the safe side.
+A command counts as handed over from the moment the server has durably decided to send an attempt of it, on any stream, and it keeps counting after a later attempt was prepared and not sent.
+A command that fails although it never reached the client costs one entry on the bell.
+A command that reached the client and is sent again could run twice, which the rule forbids.
 
 ## What the server does when it is behind
 
@@ -100,6 +109,7 @@ A machine can raise only its own mark, and only with its own key. The security l
 - The client no longer stops on a Welcome mark outside its range. The stop reason `impossible_ack` goes away.
 - A missing history file with an intact key and identity is created empty. The client then dials, and case 2 brings it to the mark.
 - A history file that cannot be read, or that fails its own checks, still stops the client. The log line and the exit status of each such case stay as they are today.
+- The checks come before the deletion. Before the client deletes retained events to take a higher mark, it checks them as a replay would. A row that fails stops the client and leaves the file unchanged.
 - The run's boundary does not change within a process. A reconnect repeats it, as today.
 - Receipts stay as they are on disk. They expire by the rules that hold today.
 
@@ -114,7 +124,8 @@ The server's warning flag and its column go with it.
 - The bell counts it, in the tone of an error.
 - The bell's menu lists it as one entry. The entry's label is the action that asks again, such as "Scan harnesses on build-box again" or "Restart build-box again". Its second line says that it did not finish, and how long ago.
 - Choosing the entry makes the same call as the first time.
-- The entry leaves ten minutes after the failure. It leaves earlier when the same kind of command is asked for that machine again, or when the machine is removed.
+- The entry leaves ten minutes after the failure. It leaves earlier when the same kind of command is asked for that machine after the failure, or when the machine is removed. A command of the same kind that already waited when the failure happened does not hide it.
+- Only a command that ended as `history_restored` is listed. A command that timed out or failed in another way is not.
 
 The website contract carries this as a list on the machine: one entry for each such command, with its kind and the time of the failure.
 The kinds of today are the harness scan and the restart.
@@ -151,11 +162,12 @@ Each line is one observation. The paired tests run a real server and a real clie
 | H5 | A result that waited for events at the restore is settled with its outcome. A folder look without its report fails, and the waiting website call gets an error. |
 | H6 | A server whose mark is older, within what the client retains, gets the events replayed. This holds today and stays green. |
 | H7 | A server whose mark is older than the client's retained floor takes the client's acknowledged number. The client does not stop and becomes Online. |
-| H8 | A client that lost the Welcome of a reset dials again. Nothing more fails, and the bell holds no second entry. |
+| H8 | A client that lost the Welcome of a reset dials again. Nothing more fails, and the bell holds no second entry. A command that waited at the first reset was not sent before the client's first frame. |
 | H9 | A Hello whose acknowledged number is above its last number is refused with `invalid_argument`. So is one whose first number is above its last number plus one. |
 | H10 | A history file that fails its own checks stops the client with the log line and the exit status that it has today. |
 | H11 | The website shows no "Out of sync" status and no reason line for any machine. |
 | H12 | After H3, the bell counts one and lists the scan. Choosing the entry calls the scan again, and the entry leaves. An entry that nobody chooses leaves after ten minutes. |
+| H13 | A client whose last number is at or above the mark and below the number of a waiting result, or below the boundary of an earlier run, is admitted and reset. It is not refused on any attempt. |
 
 The tests that pin the old rule are replaced, not kept beside the new ones.
 They are the paired test `TestSprintFourHistoryRecovery`, the client tests on a terminal history and on impossible marks, the server tests on the recovery warning and on run admission, and the two browser files on machine recovery.
