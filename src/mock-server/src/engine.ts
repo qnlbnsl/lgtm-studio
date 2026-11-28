@@ -1,6 +1,6 @@
 // The mock server's engine: it holds sample data in memory and answers the contract in src/contracts.
 //
-// It has no file, no network and no Node API in it, so the same engine runs in two places.
+// It reads no files and opens no network connections, so the same engine runs in two places.
 // serve.ts puts it behind a network port. The website can also run it inside the page, for
 // design work with no server at all.
 //
@@ -126,19 +126,38 @@ export function createEngine(options: EngineOptions = {}) {
   const previewUrl = options.previewUrl ?? (() => 'data:text/html;charset=utf-8,' + encodeURIComponent(PLACEHOLDER_PRODUCT));
 
   const tell = (change: ClientChange) => { for (const w of watchers) w(change); };
-  const save = (c: Client) => { clients.set(c.id, c); tell({ case: 'saved', value: clone(ClientSchema, c) }); };
+  const failedRequestTimers = new Map<string, Map<string, ReturnType<typeof setTimeout>>>();
+  const clearFailedRequestTimers = (clientId: string, retained: Client['failedRequests'] = []) => {
+    const timers = failedRequestTimers.get(clientId);
+    if (!timers) return;
+    for (const [requestId, timer] of timers) {
+      if (retained.some((request) => request.id === requestId)) continue;
+      clearTimeout(timer);
+      timers.delete(requestId);
+    }
+    if (timers.size === 0) failedRequestTimers.delete(clientId);
+  };
+  const save = (c: Client) => {
+    clearFailedRequestTimers(c.id, c.failedRequests);
+    clients.set(c.id, c);
+    tell({ case: 'saved', value: clone(ClientSchema, c) });
+  };
   for (const { id: clientId, failedRequests } of clients.values()) {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
     for (const failed of failedRequests) {
       if (!failed.failedAt) continue;
       const deadline = timestampMs(failed.failedAt) + FAILED_REQUEST_LIFE;
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         const current = clients.get(clientId);
         if (!current?.failedRequests.some((request) => request.id === failed.id)) return;
         const updated = clone(ClientSchema, current);
         updated.failedRequests = updated.failedRequests.filter((request) => request.id !== failed.id);
         save(updated);
       }, Math.max(0, deadline - Date.now()));
+      timer.unref?.();
+      timers.set(failed.id, timer);
     }
+    if (timers.size > 0) failedRequestTimers.set(clientId, timers);
   }
   const need = (clientId: string): Client => {
     const c = clients.get(clientId);
@@ -266,6 +285,7 @@ export function createEngine(options: EngineOptions = {}) {
         needSession(ctx);
         const c = need(req.id);
         if (c.hostsServer) throw new ConnectError('The machine that runs the server cannot be removed.', Code.FailedPrecondition);
+        clearFailedRequestTimers(c.id);
         clients.delete(c.id);
         tell({ case: 'removedId', value: c.id });
         return {};

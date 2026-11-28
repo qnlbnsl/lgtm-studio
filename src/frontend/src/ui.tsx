@@ -159,6 +159,7 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [active, setActive] = useState<string | number | null>(null);
+  const keyboardSelection = useRef(false);
   const btn = useRef<HTMLButtonElement>(null); const menu = useRef<HTMLDivElement>(null);
   const list = typeof items === 'function' ? (open ? items() : []) : items;
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
@@ -176,10 +177,20 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   // The active item holds the focus, so a screen reader says it as the arrow keys move.
   useEffect(() => {
     if (!open) return;
-    if (activeIndex >= 0) menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.focus({ preventScroll: true });
-    else if (typeof active === 'string') {
+    const container = menu.current;
+    if (activeIndex >= 0) {
+      const row = container?.querySelector<HTMLElement>('[data-active="true"]');
+      if (!container || !row) return;
+      row.focus({ preventScroll: true });
+      if (!keyboardSelection.current) return;
+
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      if (top < container.scrollTop) container.scrollTop = top;
+      else if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight;
+    } else if (typeof active === 'string') {
       setActive(null);
-      menu.current?.focus({ preventScroll: true });
+      container?.focus({ preventScroll: true });
     }
   }, [open, active, activeIndex]);
   // The key listener is attached once for as long as the menu is open, so a fast second press is not lost.
@@ -199,10 +210,10 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btn.current?.focus(); }
       else if (e.key === 'Tab') { btn.current?.focus(); setOpen(false); }
       else if (!idx.length) return;
-      else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-      else if (e.key === 'Home') { e.preventDefault(); select(idx[0]!); }
-      else if (e.key === 'End') { e.preventDefault(); select(idx[idx.length - 1]!); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); keyboardSelection.current = true; move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); keyboardSelection.current = true; move(-1); }
+      else if (e.key === 'Home') { e.preventDefault(); keyboardSelection.current = true; select(idx[0]!); }
+      else if (e.key === 'End') { e.preventDefault(); keyboardSelection.current = true; select(idx[idx.length - 1]!); }
       else if (e.key === 'Enter' && activeIndex >= 0) { e.preventDefault(); const it = list[activeIndex]!; setOpen(false); btn.current?.focus(); it.onSelect?.(); }
     };
     addEventListener('pointerdown', away, true); addEventListener('keydown', key, true); addEventListener('resize', place);
@@ -216,7 +227,7 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
       {header}
       {list.map((it, i) => it.sep ? <div class="menu-sep" key={it.id ?? i} />
         : it.heading ? <div class="menu-label" key={it.id ?? i}>{it.heading}</div>
-        : <button key={it.id ?? i} type="button" role={it.checked != null ? 'menuitemradio' : 'menuitem'} aria-checked={it.checked ?? undefined} disabled={it.disabled} class={cx('menu-item', it.danger && 'danger', !!(it.hint || it.why) && 'two')} data-active={activeIndex === i} onMouseEnter={() => setActive(it.id ?? i)} onClick={() => { setOpen(false); it.onSelect?.(); }}>
+        : <button key={it.id ?? i} type="button" role={it.checked != null ? 'menuitemradio' : 'menuitem'} aria-checked={it.checked ?? undefined} disabled={it.disabled} class={cx('menu-item', it.danger && 'danger', !!(it.hint || it.why) && 'two')} data-active={activeIndex === i} onMouseEnter={() => { keyboardSelection.current = false; setActive(it.id ?? i); }} onClick={() => { setOpen(false); it.onSelect?.(); }}>
           {it.hint || it.why ? <>
               <span class="row">{it.icon && <Icon name={it.icon} size={14} />}<span>{it.label}</span></span>
               <small>{it.why || it.hint}</small>
