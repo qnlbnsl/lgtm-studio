@@ -6,6 +6,7 @@ import * as chat from './live/chat';
 // The application shell: sidebar, top bar, the project tab row, the lead panel, and routing.
 import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { FailedClientRequestKind } from '@lgtm/api/clients';
 import {
   Icon, cx, clamp, store, update, useStore, useRoute, go, href, ago, useNow, useKey, useMedia, HOUR, plural, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
@@ -32,7 +33,7 @@ import { RepoView } from './screens/repo';
 import { ProjectCenter, ProjectWidgets } from './screens/center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow } from './screens/workflow';
-import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, seedService, Saved } from './screens/service';
+import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, seedService, Saved, machineAction } from './screens/service';
 import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
@@ -317,11 +318,35 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
 
 // ---- top bar ------------------------------------------------------------------
 function Bell({ s }: { s: State }) {
-  const now = useNow(); const open = answerableRequests(s);
-  return <Menu class="icon-btn bell" label={open.length ? `${open.length} open ${open.length === 1 ? 'request' : 'requests'}` : 'No open requests'} align="end" width={360} trigger={<><Icon name="bell" size={16} />{open.length > 0 && <span class="count warn">{open.length}</span>}</>} header={<div class="menu-label">{open.length ? 'Open requests, longest wait first' : 'No open requests'}</div>} items={[
-      ...open.slice(0, 6).map((r) => ({ label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
+  const now = useNow();
+  const open = answerableRequests(s);
+  const scope = server.captureSession();
+  const failed = s.machines.flatMap((m) => (m.failedRequests ?? []).map(({ id, kind, failedAt }) => {
+    const scan = kind === FailedClientRequestKind.SCAN_HARNESSES;
+    const age = ago(failedAt, now);
+    return {
+      id: `failed:${JSON.stringify([m.id, id])}`,
+      label: scan ? `Scan harnesses on ${m.name} again` : `Restart ${m.name} again`,
+      hint: age === 'now' ? 'Did not finish just now.' : `Did not finish ${age} ago.`,
+      onSelect: () => {
+        const current = store.state.machines.find((machine) => machine.id === m.id);
+        if (!current?.failedRequests?.some((request) => request.id === id && request.kind === kind)) return;
+        const retry = scan ? server.scanClientHarnesses : server.reconnectClient;
+        machineAction(scope, (scope) => retry(scope, m.id));
+      },
+    };
+  }));
+  const count = open.length + failed.length;
+  const openLabel = open.length ? plural(open.length, 'open request') : 'No open requests';
+  const label = failed.length ? `${plural(failed.length, 'failed request')}, ${openLabel}` : openLabel;
+  return <Menu class="icon-btn bell" label={label} align="end" width={360}
+    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', failed.length ? 'error' : 'warn')}>{count}</span>}</>}
+    items={[
+      ...failed,
+      { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
+      ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
       { sep: true },
-      { label: open.length > 6 ? `View all ${open.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: open.length > 6 ? `View all ${open.length}` : 'Open Home', icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {

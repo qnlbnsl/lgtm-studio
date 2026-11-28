@@ -230,6 +230,7 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--color-
 .menu-item .sub { color: var(--color-muted); font-size: var(--text-sm); margin-left: auto; padding-left: var(--space-4); }
 .menu-item.two { flex-direction: column; align-items: flex-start; gap: 0; padding-block: 5px; white-space: normal; }
 .menu-item.two small { color: var(--color-muted); font-size: var(--text-sm); }
+.topbar .bell + .menu .menu-item.two > .row > span { overflow-wrap: anywhere; }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px) scale(.985); } }
 .scrim { position: fixed; inset: 0; z-index: 70; background: var(--color-scrim); display: grid; place-items: center; padding: var(--space-4); animation: fade var(--motion-fast) var(--ease); }
 @keyframes fade { from { opacity: 0; } }

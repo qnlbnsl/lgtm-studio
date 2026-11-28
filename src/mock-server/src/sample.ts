@@ -2,7 +2,7 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { PreviewSchema, PreviewState, type Preview } from '@lgtm/api/preview';
-import { ClientSchema, ClientState, type Client } from '@lgtm/api/clients';
+import { ClientSchema, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
@@ -19,6 +19,7 @@ export function sampleClients(now: number): Client[] {
       id: 'buildbox', name: 'Buildbox', state: ClientState.ONLINE, address: '192.168.1.24', workspace: '~/Work', os: 'Linux',
       version: '0.9.0', agentLimit: 8, cores: 24, memoryGigabytes: 128, cpuPercent: 21, memoryPercent: 38, lastSeen: timestampFromMs(now - 20_000),
       connectedAt: timestampFromMs(now - (2 * DAY + 4 * HOUR)), harnessesScanned: true, harnesses: both,
+      failedRequests: [{ id: 'buildbox-scan', kind: FailedClientRequestKind.SCAN_HARNESSES, failedAt: timestampFromMs(now) }],
     }),
     create(ClientSchema, {
       id: 'laptop', name: 'Laptop', state: ClientState.OFFLINE, address: '192.168.1.31', workspace: '~/code', os: 'Linux',

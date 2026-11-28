@@ -143,8 +143,9 @@ export function Rich({ text, pid, onCommand }: RichProps) {
 }
 
 // ---- menus --------------------------------------------------------------------
-// items: { label, icon, onSelect, checked, danger, disabled, why, sub, hint } | { sep: true } | { heading }
+// items: { id, label, icon, onSelect, checked, danger, disabled, why, sub, hint } | { sep: true } | { heading }
 export interface MenuItem {
+  id?: string;
   label?: ComponentChildren; icon?: string | undefined; onSelect?: (() => unknown) | undefined; checked?: boolean | null | undefined; danger?: boolean | undefined;
   disabled?: boolean | undefined; why?: ComponentChildren; sub?: ComponentChildren; hint?: ComponentChildren; sep?: boolean; heading?: ComponentChildren;
 }
@@ -157,9 +158,10 @@ export interface MenuProps {
 export function Menu({ trigger, items, align = 'start', side = 'bottom', class: cls, label, width, header, disabled = false, tip }: MenuProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const [active, setActive] = useState(-1);
+  const [active, setActive] = useState<string | number | null>(null);
   const btn = useRef<HTMLButtonElement>(null); const menu = useRef<HTMLDivElement>(null);
   const list = typeof items === 'function' ? (open ? items() : []) : items;
+  const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
     const r = btn.current!.getBoundingClientRect(); const m = menu.current!.getBoundingClientRect();
     let left = align === 'end' ? r.right - m.width : r.left;
@@ -169,25 +171,39 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
     if (top < 8) top = 8;
     setPos({ left, top });
   };
-  const now = useRef({} as { list: MenuItem[]; active: number }); now.current = { list, active };
-  useLayoutEffect(() => { if (open) place(); else { setPos(null); setActive(-1); } }, [open]);
+  const now = useRef({ list, activeIndex }); now.current = { list, activeIndex };
+  useLayoutEffect(() => { if (open) place(); else { setPos(null); setActive(null); } }, [open]);
   // The active item holds the focus, so a screen reader says it as the arrow keys move.
-  useEffect(() => { if (open && active >= 0) menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.focus({ preventScroll: true }); }, [open, active]);
+  useEffect(() => {
+    if (!open) return;
+    if (activeIndex >= 0) menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.focus({ preventScroll: true });
+    else if (typeof active === 'string') {
+      setActive(null);
+      menu.current?.focus({ preventScroll: true });
+    }
+  }, [open, active, activeIndex]);
   // The key listener is attached once for as long as the menu is open, so a fast second press is not lost.
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => { if (!menu.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => {
-      const { list, active } = now.current;
+      const { list, activeIndex } = now.current;
       const idx = list.map((it, i) => (it.sep || it.heading || it.disabled ? -1 : i)).filter((i) => i >= 0);
+      const select = (i: number) => setActive(list[i]!.id ?? i);
+      const move = (step: 1 | -1) => setActive((previous) => {
+        const at = idx.findIndex((i) => (list[i]!.id ?? i) === previous);
+        const next = at < 0 ? (step === 1 ? 0 : idx.length - 1) : (at + step + idx.length) % idx.length;
+        const i = idx[next]!;
+        return list[i]!.id ?? i;
+      });
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btn.current?.focus(); }
       else if (e.key === 'Tab') { btn.current?.focus(); setOpen(false); }
       else if (!idx.length) return;
-      else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => idx[(idx.indexOf(a) + 1) % idx.length]!); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a < 0 ? idx[idx.length - 1]! : idx[(idx.indexOf(a) - 1 + idx.length) % idx.length]!)); }
-      else if (e.key === 'Home') { e.preventDefault(); setActive(idx[0]!); }
-      else if (e.key === 'End') { e.preventDefault(); setActive(idx[idx.length - 1]!); }
-      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); const it = list[active]!; setOpen(false); btn.current?.focus(); it.onSelect?.(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+      else if (e.key === 'Home') { e.preventDefault(); select(idx[0]!); }
+      else if (e.key === 'End') { e.preventDefault(); select(idx[idx.length - 1]!); }
+      else if (e.key === 'Enter' && activeIndex >= 0) { e.preventDefault(); const it = list[activeIndex]!; setOpen(false); btn.current?.focus(); it.onSelect?.(); }
     };
     addEventListener('pointerdown', away, true); addEventListener('keydown', key, true); addEventListener('resize', place);
     return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); removeEventListener('resize', place); };
@@ -196,11 +212,11 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
     <button ref={btn} type="button" class={cls} aria-haspopup="menu" aria-expanded={open} aria-label={label} data-tip={!open && tip ? tip : undefined} disabled={disabled} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
       {trigger}
     </button>
-    {open && <div ref={menu} class="menu" role="menu" style={{ left: (pos?.left ?? -9999) + 'px', top: (pos?.top ?? -9999) + 'px', width: width ? width + 'px' : null }} onClick={(e) => e.stopPropagation()}>
+    {open && <div ref={menu} class="menu" role="menu" tabIndex={-1} style={{ left: (pos?.left ?? -9999) + 'px', top: (pos?.top ?? -9999) + 'px', width: width ? width + 'px' : null }} onClick={(e) => e.stopPropagation()}>
       {header}
-      {list.map((it, i) => it.sep ? <div class="menu-sep" key={i} />
-        : it.heading ? <div class="menu-label" key={i}>{it.heading}</div>
-        : <button key={i} type="button" role={it.checked != null ? 'menuitemradio' : 'menuitem'} aria-checked={it.checked ?? undefined} disabled={it.disabled} class={cx('menu-item', it.danger && 'danger', !!(it.hint || it.why) && 'two')} data-active={active === i} onMouseEnter={() => setActive(i)} onClick={() => { setOpen(false); it.onSelect?.(); }}>
+      {list.map((it, i) => it.sep ? <div class="menu-sep" key={it.id ?? i} />
+        : it.heading ? <div class="menu-label" key={it.id ?? i}>{it.heading}</div>
+        : <button key={it.id ?? i} type="button" role={it.checked != null ? 'menuitemradio' : 'menuitem'} aria-checked={it.checked ?? undefined} disabled={it.disabled} class={cx('menu-item', it.danger && 'danger', !!(it.hint || it.why) && 'two')} data-active={activeIndex === i} onMouseEnter={() => setActive(it.id ?? i)} onClick={() => { setOpen(false); it.onSelect?.(); }}>
           {it.hint || it.why ? <>
               <span class="row">{it.icon && <Icon name={it.icon} size={14} />}<span>{it.label}</span></span>
               <small>{it.why || it.hint}</small>

@@ -2,6 +2,7 @@
 // The sample data is a design aid, not a contract for the engine. The engine's own types live
 // in packages/contracts. Fields that only some records carry are optional.
 import type { ComponentChildren } from 'preact';
+import type { FailedClientRequestKind } from '@lgtm/api/clients';
 import type { UsageState } from './screens/usage';
 import type { ProjectWorkflow } from './screens/workflow';
 import type { TerminalState } from './screens/terminal';
@@ -14,9 +15,14 @@ export type Id = string;
 export type Ms = number;
 
 // ---- the service and its machines -------------------------------------------------
+export interface FailedMachineRequest {
+  id: Id;
+  kind: FailedClientRequestKind.SCAN_HARNESSES | FailedClientRequestKind.RESTART;
+  failedAt: Ms;
+}
 export interface Machine {
   id: Id; name: string; role: 'master' | 'worker' | string; status: 'online' | 'offline' | 'pairing' | string;
-  eventHistoryNeedsRecovery?: boolean;
+  failedRequests?: FailedMachineRequest[];
   here?: boolean; slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
   /** A missing timestamp in repository mode is represented by NaN. */
   lastSeen: Ms;
@@ -212,7 +218,6 @@ export interface ServerState {
 /** A client that used a token and waits for the owner's approval. */
 export interface JoiningClient {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
-  eventHistoryNeedsRecovery: boolean;
 }
 export interface Session { status: 'checking' | 'in' | 'out' | 'rejected' | 'expired' | 'unavailable' | string; firstRun: boolean; [more: string]: unknown }
 export interface Connection {

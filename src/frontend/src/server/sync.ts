@@ -4,13 +4,13 @@
 // it once and then sends each change. Compatibility workspaces also hold sample collections.
 import { Code, ConnectError } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { ClientState, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
+import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
 import { MapState } from '@lgtm/api/map';
 import { PreviewState } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { SignInResult } from '@lgtm/api/session';
 import { FRAMED, persist, store, update } from '../lib';
-import type { JoiningClient, Machine, Repo, State } from '../types';
+import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
 import { applyRepositoryChange } from './repositories';
@@ -18,7 +18,9 @@ import { applyRepositoryChange } from './repositories';
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   id: c.id, name: c.name, role: c.hostsServer ? 'master' : 'worker',
   status: c.state === ClientState.ONLINE ? 'online' : c.state === ClientState.OFFLINE ? 'offline' : 'pairing',
-  eventHistoryNeedsRecovery: c.eventHistoryNeedsRecovery,
+  failedRequests: c.failedRequests?.flatMap<FailedMachineRequest>(({ id, kind, failedAt }) =>
+    id && failedAt && (kind === FailedClientRequestKind.SCAN_HARNESSES || kind === FailedClientRequestKind.RESTART)
+      ? [{ id, kind, failedAt: timestampMs(failedAt) }] : []) ?? [],
   here: c.hostsServer, slots: { used: 0, limit: c.agentLimit },
   lastSeen: c.lastSeen ? timestampMs(c.lastSeen) : repositoryMode ? Number.NaN : 0,
   address: c.address, workspace: c.workspace, os: c.os, connectedFor: c.connectedAt ? Date.now() - timestampMs(c.connectedAt) : 0,
@@ -28,7 +30,6 @@ const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
 });
 const toJoining = (c: Client): JoiningClient => ({
   id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
-  eventHistoryNeedsRecovery: c.eventHistoryNeedsRecovery,
 });
 const waits = (c: Client) => c.state === ClientState.WAITING_FOR_APPROVAL;
 

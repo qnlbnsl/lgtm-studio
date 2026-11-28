@@ -6,9 +6,9 @@
 //
 // The real server is a separate program. It answers the same contract, and nothing here is copied into it.
 import { clone } from '@bufbuild/protobuf';
-import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
-import { ClientSchema, ClientService, ClientState, type Client } from '@lgtm/api/clients';
+import { ClientSchema, ClientService, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
 import { SessionService, SignInResult } from '@lgtm/api/session';
@@ -49,6 +49,7 @@ const COOKIE = 'lgtm_session';
 // The sample has one session, so a restart of the mock server does not sign the owner out.
 const SESSION = 'sample-session';
 const TOKEN_LIFE = 10 * 60_000;
+const FAILED_REQUEST_LIFE = 10 * 60_000;
 
 type ClientChange = { case: 'all'; value: { clients: Client[] } } | { case: 'saved'; value: Client } | { case: 'removedId'; value: string };
 interface Token { id: string; secret: string; expiresAt: number; used: boolean }
@@ -126,6 +127,19 @@ export function createEngine(options: EngineOptions = {}) {
 
   const tell = (change: ClientChange) => { for (const w of watchers) w(change); };
   const save = (c: Client) => { clients.set(c.id, c); tell({ case: 'saved', value: clone(ClientSchema, c) }); };
+  for (const { id: clientId, failedRequests } of clients.values()) {
+    for (const failed of failedRequests) {
+      if (!failed.failedAt) continue;
+      const deadline = timestampMs(failed.failedAt) + FAILED_REQUEST_LIFE;
+      setTimeout(() => {
+        const current = clients.get(clientId);
+        if (!current?.failedRequests.some((request) => request.id === failed.id)) return;
+        const updated = clone(ClientSchema, current);
+        updated.failedRequests = updated.failedRequests.filter((request) => request.id !== failed.id);
+        save(updated);
+      }, Math.max(0, deadline - Date.now()));
+    }
+  }
   const need = (clientId: string): Client => {
     const c = clients.get(clientId);
     if (!c) throw new ConnectError(`No client has the id "${clientId}".`, Code.NotFound);
@@ -230,7 +244,9 @@ export function createEngine(options: EngineOptions = {}) {
         const c = need(req.id);
         if (c.state !== ClientState.ONLINE) throw new ConnectError(`${c.name} is not online.`, Code.FailedPrecondition);
         // The sample's clients find the same harnesses every time.
-        save(clone(ClientSchema, c));
+        const scanned = clone(ClientSchema, c);
+        scanned.failedRequests = scanned.failedRequests.filter((request) => request.kind !== FailedClientRequestKind.SCAN_HARNESSES);
+        save(scanned);
         return {};
       },
       reconnectClient(req, ctx) {
