@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -178,6 +180,85 @@ func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
 		{"unknown entries are ignored", `unknown entr[^.]*ignor|ignor[^.]*unknown entr`},
 		{"sample mode stays selected for sample=true", `sample\s*=\s*true[^.]*sample (mode|behavior)`},
 	})
+}
+
+func TestSprintFiveServiceDiscovery(t *testing.T) {
+	const project = "lgtm.v1.ProjectService"
+	const agent = "lgtm.v1.AgentService"
+	const revision = 1
+
+	source, err := os.ReadFile("proto/lgtm/v1/session.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectName, agentName := regexp.QuoteMeta(project), regexp.QuoteMeta(agent)
+	bothServices := regexp.MustCompile(`(?:^|[^\w./-])(?:` + projectName + ` and ` + agentName + `|` + agentName + ` and ` + projectName + `)(?:$|[^\w./-])`)
+	nonSample := regexp.MustCompile(`(?i)\b(?:non[- ]sample|real (?:server|response|reply)|sample\s*(?:=\s*|is )false)\b`)
+	agentMode := regexp.MustCompile(`(?i)\bagent (?:mode|data path|features)\b`)
+	required := regexp.MustCompile(`(?i)\b(?:only|requires?|required|needs?|must)\b`)
+	for _, doc := range []struct {
+		name string
+		text string
+	}{
+		{"GetServerResponse.services", normalize(commentBefore(t, strings.Split(string(source), "\n"), "repeated string services"))},
+		{"README.md", string(readme)},
+	} {
+		t.Run(doc.name, func(t *testing.T) {
+			text := strings.Join(strings.Fields(strings.ReplaceAll(doc.text, "`", "")), " ")
+			for _, sentence := range strings.Split(text, ". ") {
+				if bothServices.MatchString(strings.TrimSuffix(sentence, ".")) && nonSample.MatchString(sentence) &&
+					agentMode.MatchString(sentence) && required.MatchString(sentence) {
+					return
+				}
+			}
+			t.Errorf("%s must require both %s and %s in a non-sample reply for real-agent mode", doc.name, project, agent)
+		})
+	}
+	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 1(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
+		t.Error("README.md must keep the website contract at revision 1")
+	}
+
+	if lgtmv1connect.AgentServiceName != agent || lgtmv1connect.ProjectServiceName != project {
+		t.Error("the advertised service names must match the generated Connect service names exactly")
+	}
+	services := (&lgtmv1.GetServerResponse{}).ProtoReflect().Descriptor().Fields().ByNumber(6)
+	if services == nil || services.Name() != "services" || services.Kind() != protoreflect.StringKind || !services.IsList() {
+		t.Fatal("GetServerResponse.services must be a repeated string at tag 6")
+	}
+
+	for _, fixture := range []struct {
+		name     string
+		sample   bool
+		services []string
+	}{
+		{name: "real", services: []string{project, agent}},
+		{name: "sample", sample: true},
+		{name: "wrong case", services: []string{project, "lgtm.v1.agentService"}},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			reply := &lgtmv1.GetServerResponse{Contract: revision, Sample: fixture.sample, Services: fixture.services}
+			wireRoundTrip(t, reply.ProtoReflect())
+
+			body, err := protojson.Marshal(reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded lgtmv1.GetServerResponse
+			if err := protojson.Unmarshal(body, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(reply, &decoded) {
+				t.Error("the discovery revision, sample flag or literal service names changed on a JSON round trip")
+			}
+			if fixture.sample && strings.Contains(string(body), `"services"`) {
+				t.Error("the sample fixture must omit the services field from its JSON reply")
+			}
+		})
+	}
 }
 
 func TestClientFailedRequestsAreAdditive(t *testing.T) {
