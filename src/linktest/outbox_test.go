@@ -427,7 +427,10 @@ func testRevisionOneRefusal(t *testing.T) {
 	stream := server.Link().Open(ctx)
 	defer stream.CloseRequest()
 	defer stream.CloseResponse()
-	hello := &linkv1.Hello{MachineId: id, LinkRevision: 1}
+	hello := &linkv1.Hello{
+		MachineId: id, LinkRevision: 1,
+		AcknowledgedEventNumber: 0, LastEventNumber: 0,
+	}
 	challenge := scriptedChallenge(t, stream, server.SigningPublicKey, hello)
 	if err := sendScriptedProof(stream, readMachineKey(t, opts), hello, challenge); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatalf("The revision 1 peer could not send Proof (%s).", connect.CodeOf(err))
@@ -449,7 +452,10 @@ func authenticateScriptedLink(t *testing.T, stream *connect.BidiStreamForClient[
 	serverKey ed25519.PublicKey, opts clienttest.Options, id string, firstEventNumber uint64,
 ) *linkv1.Welcome {
 	t.Helper()
-	hello := &linkv1.Hello{MachineId: id, LinkRevision: 2, FirstEventNumber: firstEventNumber, RunId: newPairedID()}
+	hello := &linkv1.Hello{
+		MachineId: id, LinkRevision: 2, RunId: newPairedID(), FirstEventNumber: firstEventNumber,
+		AcknowledgedEventNumber: firstEventNumber - 1, LastEventNumber: firstEventNumber - 1,
+	}
 	submitScriptedHello(t, stream, serverKey, opts, hello)
 	frame, err := stream.Receive()
 	if err != nil || frame.GetWelcome().GetLinkRevision() != 2 {

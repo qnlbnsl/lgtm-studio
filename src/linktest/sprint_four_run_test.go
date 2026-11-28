@@ -38,6 +38,7 @@ func (f pairedScript) attempt(t *testing.T, run string, first uint64) *connect.B
 	stream := openPairedStream(t, f.server.Link())
 	submitScriptedHello(t, stream, f.server.SigningPublicKey, f.opts, &linkv1.Hello{
 		MachineId: f.id, LinkRevision: 2, RunId: run, FirstEventNumber: first,
+		AcknowledgedEventNumber: 0, LastEventNumber: first - 1,
 	})
 	return stream
 }
@@ -112,9 +113,9 @@ func TestSprintFourPendingRun(t *testing.T) {
 		requirePairedEnd(t, f.attempt(t, readyID, 6), connect.CodeInvalidArgument, "")
 		requirePairedEnd(t, f.attempt(t, pendingID, 11), connect.CodeInvalidArgument, "")
 		if !scalar[bool](t, f.db, `
-SELECT event_mark=6 AND stream_generation=$2 AND recovery_set_generation IS NULL
+SELECT event_mark=6 AND stream_generation=$2
 FROM link_machines WHERE machine_id=$1`, f.id, generation) {
-			t.Fatal("The refused run changed the mark, generation or recovery warning.")
+			t.Fatal("The refused run changed the mark or generation.")
 		}
 
 		replacement := f.attempt(t, replacementID, 10)

@@ -86,7 +86,10 @@ func (r *relay) Join(ctx context.Context, call *connect.Request[linkv1.JoinReque
 }
 
 type legObservation struct {
-	hello           helloObservation
+	hello                   helloObservation
+	acknowledgedEventNumber uint64
+	lastEventNumber         uint64
+
 	challenges      int
 	proofs          int
 	welcomed        bool
@@ -360,6 +363,8 @@ func (l *relayLeg) recordRequest(frame *linkv1.OpenRequest) (reportDelivery, not
 	case frame.GetHello() != nil:
 		hello := frame.GetHello()
 		l.trace.hello = helloObservation{hello.GetMachineId(), hello.GetRunId(), hello.GetLinkRevision(), hello.GetFirstEventNumber()}
+		l.trace.acknowledgedEventNumber = hello.GetAcknowledgedEventNumber()
+		l.trace.lastEventNumber = hello.GetLastEventNumber()
 	case frame.GetProof() != nil:
 		l.trace.proofs++
 	case frame.GetEvent() != nil:

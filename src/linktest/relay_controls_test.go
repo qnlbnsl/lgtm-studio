@@ -130,7 +130,9 @@ func TestRelaySprintFourControls(t *testing.T) {
 		}}
 		r, _, client := startRelayControlFixture(t, relayControls{}, command)
 		stream := openPairedStream(t, client)
-		sendPairedFrame(t, stream, pairedHello(&linkv1.Hello{}))
+		sendPairedFrame(t, stream, pairedHello(&linkv1.Hello{
+			FirstEventNumber: 1, AcknowledgedEventNumber: 0, LastEventNumber: 0,
+		}))
 		leg := receive(t, r.legs, "the relay leg")
 		if receivePairedFrame(t, stream).GetCommand().GetId() != commandID {
 			t.Fatal("The relay did not deliver the folder command.")
@@ -153,6 +155,7 @@ func TestRelaySprintFourControls(t *testing.T) {
 			stream := openPairedStream(t, client)
 			sendPairedFrame(t, stream, pairedHello(&linkv1.Hello{
 				MachineId: pair.machineID, RunId: pair.runID, LinkRevision: pair.revision, FirstEventNumber: pair.first,
+				AcknowledgedEventNumber: 0, LastEventNumber: pair.first - 1,
 			}))
 			leg := receive(t, r.legs, "the relay leg")
 			receive(t, peer.arrived, "Hello to cross the relay")
