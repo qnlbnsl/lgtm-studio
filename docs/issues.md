@@ -8267,3 +8267,20 @@ The server takes the acknowledged number that a client reports in Hello when its
 What must hold: only a stream whose Proof verified can raise a mark, a machine can raise only its own mark, and the raise happens under the lock of that machine in the admitting write. The server checks the reported numbers against each other and against the range of event numbers before it uses them.
 A machine that reports a number it never reached harms only its own record. This is security hardening and does not block the build.
 Where: the admission of a stream in `src/server/internal/link/`, once the server plan of `docs/specs/2026-11-28-server-authority-on-history-design.md` is built.
+
+## 1715. No rule says what a machine shows when its event numbers are used up
+
+Found on 2026-11-28 in the fold of the plan `go-hist-contract`.
+The highest event number is 2^63 - 1. A client that reaches it stops, as it does today, also after a Welcome at that mark.
+The history design of 2026-11-28 gives no standing on the website and no way back for that state.
+A machine does not reach the number by honest work. It can be reached through a raised mark (issue 1714).
+What must hold, once someone decides it: the website says what happened to such a machine, and removing and enrolling it again stays the way out.
+Where: `src/client/internal/link/` and the Machines page.
+
+## 1716. The website has no rule for a malformed entry of the failed-request list
+
+Found on 2026-11-28 in the fold of the plan `go-hist-contract`.
+The server sends only entries with a valid identifier, a known kind and a valid time in `Client.failed_requests`.
+The website's handling of an entry outside that promise, such as an unknown kind from a later server, is not written down.
+What must hold: an entry the website cannot read is left out of the bell and of its count, and nothing else on the page changes.
+Where: the bell in `src/frontend/src/app.tsx` and the reading of the machine record in `src/frontend/src/server/sync.ts`.
