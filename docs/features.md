@@ -2670,3 +2670,12 @@ Recorded on 2026-11-26, when the owner asked whether the rewrite supports the au
 The old TypeScript engine has five permission levels: read only, ask, edit, automatic and full. The level `auto` maps to the harness's own automatic-review mode, in which the harness checks each action itself and asks only for the risky ones. A harness without such a mode uses its edit mode for `auto`, and the settings say so. The code is in `packages/contracts/src/permission.ts` and `packages/contracts/src/harnesses.ts`. The website already shows the five levels in the agent's permission menu, as "Automatic review".
 
 The Go server and the Go client do not have this yet. Waves 0 and 1 cover sign-in, machines and the link, and they start no agent. The wave that starts agents through the Agent Client Protocol must carry the five levels, the mapping of `auto` for each harness, and the default of `auto` for a new agent.
+
+## Cancel the first goal before the agent has started
+
+Found on 2026-11-28, in the review of the plan for the Agents part of sprint 5.
+
+Sprint 5 lets a person cancel a reply while the agent works on it.
+A lead that is still starting has no reply yet, so its first goal cannot be cancelled. The person can stop the agent instead.
+A later sprint could let a person withdraw the first goal while the start is still on its way.
+This needs a decision of the owner on what the lead shows afterwards.
