@@ -29,7 +29,7 @@ type Options struct {
 
 	OnFolderInspectionStart func(context.Context, string, string)
 	AfterFolderReport       func(context.Context, uint64) error
-	// AfterHistoryAdoption is a stub of the test writer for the test-only callback.
+	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)
 }
 
@@ -128,6 +128,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		Filter:                  filter,
 		OnFolderInspectionStart: opts.OnFolderInspectionStart,
 		AfterFolderReport:       opts.AfterFolderReport,
+		AfterHistoryAdoption:    opts.AfterHistoryAdoption,
 	})
 	if err != nil {
 		return 1

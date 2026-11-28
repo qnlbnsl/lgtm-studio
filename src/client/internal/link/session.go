@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
 
@@ -33,7 +34,7 @@ type RunOptions struct {
 
 	OnFolderInspectionStart func(context.Context, string, string)
 	AfterFolderReport       func(context.Context, uint64) error
-	// AfterHistoryAdoption is a stub of the test writer for the test-only callback.
+	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)
 }
 
@@ -81,7 +82,7 @@ type runSessionIO struct {
 
 var wrapRunSessionIO func(context.Context, *session, runSessionIO) runSessionIO
 
-// Run opens the saved outbox and owns the link until cancellation, a final
+// Run opens or creates the outbox and owns the link until cancellation, a final
 // refusal, an accepted restart or a local store fault. The caller owns the folder.
 func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	if ctx.Err() != nil {
@@ -94,7 +95,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	if opts.Filter == nil {
 		opts.Filter = NewOutgoingFilter()
 	}
-	store, err := OpenStore(opts.Folder, StoreOptions{})
+	store, err := CreateStore(opts.Folder, StoreOptions{})
 	if err != nil {
 		if ctx.Err() != nil {
 			return RunStopped, nil
@@ -189,7 +190,8 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		retire = sync.OnceFunc(retire)
 		defer retire()
 	}
-	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, r.store.fenceWrites)
+	bounds := r.store.historyBounds()
+	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
 		if !isRevisionRefusal(err) && r.ctx.Err() == nil {
 			r.reportFailure(linkFailureCode(err))
@@ -197,12 +199,19 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		return err
 	}
 	defer s.close()
+	mark := s.welcome.GetLastEventNumber()
+	if mark < bounds.acknowledged || mark > math.MaxInt64 {
+		if r.ctx.Err() == nil {
+			r.reportFailure(linkFailureCode(errInvalidWelcome))
+		}
+		return errInvalidWelcome
+	}
 	r.opts.Filter.AddSecrets(s.welcome.GetConnectionToken())
 	welcomed()
 
 	live := &liveSession{run: r}
 	r.live = live
-	restart, err := live.serve(ctx, s, retire)
+	restart, err := live.serve(ctx, s, retire, bounds)
 	r.commands.setSession(nil)
 	r.live = nil
 
@@ -230,6 +239,59 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		return streamEnd{error: err, at: live.ended}
 	}
 	return err
+}
+
+func (r *clientRun) reconcileWelcome(ctx context.Context, mark uint64, announced historyBounds) (*replay, error) {
+	retireCaptures := mark > announced.last
+	if retireCaptures {
+		r.reports.mu.Lock()
+	}
+	cursor, err := r.reconcileHistory(ctx, mark)
+	if retireCaptures {
+		if err == nil {
+			r.reports.retireCaptures()
+			if scan := r.commands.active; scan != nil {
+				scan.cancel()
+			}
+		} else if recoveryStoreCode(err) != "" {
+			// Fence a publisher parked on the report lock before releasing it.
+			r.store.fenceWrites()
+		}
+		r.reports.mu.Unlock()
+		if err == nil {
+			_, _, err = r.commands.settleScan(r.commands.stopScan())
+		}
+	}
+	return cursor, err
+}
+
+func (r *clientRun) reconcileHistory(ctx context.Context, mark uint64) (*replay, error) {
+	if mark > r.store.historyBounds().last {
+		var inheritedThrough *uint64
+		if !r.prepared {
+			boundary := r.announcement.firstEventNumber - 1
+			inheritedThrough = &boundary
+		}
+		adopted, err := r.store.adoptWelcomeMark(ctx, mark, r.opts.Filter, inheritedThrough)
+		if err != nil {
+			return nil, err
+		}
+		if adopted {
+			r.prepared = true
+			return &replay{store: r.store, filter: r.opts.Filter, ceiling: mark}, nil
+		}
+	}
+	cursor, err := newReplayWithFilter(r.store, mark, r.opts.Filter)
+	if err != nil {
+		return nil, err
+	}
+	if !r.prepared {
+		if err := r.store.prepareRun(); err != nil {
+			return nil, err
+		}
+		r.prepared = true
+	}
+	return cursor, nil
 }
 
 func (r *clientRun) stopLocal(err error) {
@@ -388,8 +450,6 @@ func (storeFault) Error() string { return "link: client.db operation failed" }
 
 func recoveryStoreCode(err error) string {
 	switch {
-	case errors.Is(err, ErrAckAhead):
-		return "impossible_ack"
 	case errors.Is(err, ErrStoreDamaged), errors.Is(err, ErrStoreMissing):
 		return "store_failed"
 	default:
@@ -435,7 +495,7 @@ func (l *liveSession) approved() bool {
 	return l.run.commands.state.GetApproval() == linkv1.Approval_APPROVAL_APPROVED
 }
 
-func (l *liveSession) serve(ctx context.Context, s *session, retire func()) (restart bool, err error) {
+func (l *liveSession) serve(ctx context.Context, s *session, retire func(), announced historyBounds) (restart bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	wire := runSessionIO{send: s.send, receive: s.receive}
 	if wrapRunSessionIO != nil {
@@ -569,15 +629,15 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func()) (res
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	cursor, err := newReplayWithFilter(l.run.store, s.welcome.GetLastEventNumber(), l.run.opts.Filter)
+	cursor, err := l.run.reconcileWelcome(ctx, handedThrough, announced)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return false, ctx.Err()
+		}
 		return false, storeFault{err}
 	}
-	if !l.run.prepared {
-		if err := l.run.store.prepareRun(); err != nil {
-			return false, storeFault{err}
-		}
-		l.run.prepared = true
+	if l.run.opts.AfterHistoryAdoption != nil {
+		l.run.opts.AfterHistoryAdoption(ctx)
 	}
 	if ctx.Err() != nil {
 		return false, ctx.Err()
@@ -649,7 +709,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func()) (res
 		ack := reply.frame.GetEventAck()
 		if ack != nil && ack.GetThrough() > reply.ackCeiling {
 			l.ended = reply.receivedAt
-			return storeFault{ErrAckAhead}
+			return errInvalidFrame
 		}
 		wasApproved := l.approved()
 		restart, err := l.receive(reply.frame)
@@ -782,6 +842,9 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 	case *linkv1.OpenResponse_EventAck:
 		if msg.EventAck != nil {
 			if err := l.replay.ack(msg.EventAck.GetThrough()); err != nil {
+				if errors.Is(err, ErrAckAhead) {
+					return false, errInvalidFrame
+				}
 				return false, storeFault{err}
 			}
 			return false, nil

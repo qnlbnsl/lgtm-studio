@@ -21,7 +21,7 @@ type Options struct {
 	// AfterFolderReport receives the durable event number before handoff or receipt completion.
 	// Returning an error stops the client and leaves the receipt started.
 	AfterFolderReport func(context.Context, uint64) error
-	// AfterHistoryAdoption is a stub of the test writer for the test-only callback.
+	// AfterHistoryAdoption runs after durable Welcome reconciliation and before any handoff or fresh report.
 	AfterHistoryAdoption func(context.Context)
 }
 

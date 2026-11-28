@@ -84,10 +84,11 @@ func (s *session) close() error {
 // openSession proves both ends on a new stream. Its client must be configured
 // with connect.WithReadMaxBytes(64 << 10) when it is constructed.
 func openSession(ctx context.Context, client linkv1connect.LinkServiceClient, server enroll.Server, credential *enroll.Credential, announcement runIdentity) (*session, error) {
-	return openSessionWithRevisionFence(ctx, client, server, credential, announcement, nil)
+	bounds := historyBounds{last: announcement.firstEventNumber - 1}
+	return openSessionWithRevisionFence(ctx, client, server, credential, announcement, bounds, nil)
 }
 
-func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.LinkServiceClient, server enroll.Server, credential *enroll.Credential, announcement runIdentity, fenceWrites func()) (_ *session, err error) {
+func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.LinkServiceClient, server enroll.Server, credential *enroll.Credential, announcement runIdentity, bounds historyBounds, fenceWrites func()) (_ *session, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -119,6 +120,7 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 	hello := &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: &linkv1.Hello{
 		MachineId: server.MachineID, MachineNonce: machineNonce[:], LinkRevision: linkRevision,
 		RunId: announcement.id, FirstEventNumber: announcement.firstEventNumber,
+		AcknowledgedEventNumber: bounds.acknowledged, LastEventNumber: bounds.last,
 	}}}
 	first, err := s.exchange(streamCtx, hello, false)
 	if err != nil {

@@ -187,18 +187,75 @@ func (s *Store) Bytes() int64 {
 // Changed signals appends without blocking and is closed by Close.
 func (s *Store) Changed() <-chan struct{} { return s.changed }
 
-// historyBounds is a stub of the test writer for the committed Hello snapshot.
+// historyBounds describes the committed event numbers at the start of an attempt.
 type historyBounds struct {
 	acknowledged uint64
 	last         uint64
 }
 
-// historyBounds is a stub of the test writer for item one.
 func (s *Store) historyBounds() historyBounds {
-	return historyBounds{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	last := s.events.next - 1
+	return historyBounds{acknowledged: last - uint64(s.events.count), last: last}
 }
 
-// adoptWelcomeMark is a stub of the test writer for item two.
-func (s *Store) adoptWelcomeMark(ctx context.Context, mark uint64, filter *OutgoingFilter, inheritedThrough *uint64) (adopted bool, err error) {
-	return false, nil
+// adoptWelcomeMark validates retained reports before advancing an older history.
+func (s *Store) adoptWelcomeMark(ctx context.Context, mark uint64, filter *OutgoingFilter, inheritedThrough *uint64) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	unlock := filter.lockSecrets()
+	defer unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ready(); err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	last := s.events.next - 1
+	first := s.events.next - uint64(s.events.count)
+	if mark < first-1 || mark > math.MaxInt64 {
+		return false, errInvalidWelcome
+	}
+	if mark <= last {
+		return false, nil
+	}
+	for number := first; number <= last; number += maxUnackedEvents {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := s.validateReplayBatch(number, maxUnackedEvents, filter); err != nil {
+			return false, err
+		}
+	}
+
+	var seals []receiptSeal
+	if inheritedThrough != nil {
+		var err error
+		seals, err = s.inheritedReceiptSeals(*inheritedThrough, last)
+		if err != nil {
+			return false, err
+		}
+	}
+	next := numberKey(mark + 1)
+	if err := s.updateContext(ctx, func(tx *bolt.Tx) error {
+		events := tx.Bucket(eventsBucket)
+		for number := first; number <= last; number++ {
+			key := numberKey(number)
+			if err := events.Delete(key[:]); err != nil {
+				return err
+			}
+		}
+		if err := tx.Bucket(metaBucket).Put(nextKey, next[:]); err != nil {
+			return err
+		}
+		return writeReceiptSeals(tx, seals)
+	}); err != nil {
+		return false, err
+	}
+	s.events = eventSnapshot{next: mark + 1}
+	return true, nil
 }

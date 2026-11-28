@@ -173,19 +173,29 @@ func (s *Store) prepareRun() error {
 		return err
 	}
 	watermark := s.events.next - 1
-	if watermark > math.MaxInt64 {
-		return ErrStoreDamaged
+	seals, err := s.inheritedReceiptSeals(watermark, watermark)
+	if err != nil || len(seals) == 0 {
+		return err
 	}
+	return s.update(func(tx *bolt.Tx) error { return writeReceiptSeals(tx, seals) })
+}
 
-	type pendingReceipt struct {
-		key  string
-		data []byte
+type receiptSeal struct {
+	key  string
+	data []byte
+}
+
+// inheritedReceiptSeals checks saved receipts and prepares the interrupted ones.
+// The caller holds the store lock.
+func (s *Store) inheritedReceiptSeals(watermark, last uint64) ([]receiptSeal, error) {
+	if watermark > last || last > math.MaxInt64 {
+		return nil, ErrStoreDamaged
 	}
-	var pending []pendingReceipt
-	if err := s.db.View(func(tx *bolt.Tx) error {
+	var seals []receiptSeal
+	err := s.db.View(func(tx *bolt.Tx) error {
 		return tx.Bucket(receiptsBucket).ForEach(func(key, data []byte) error {
 			r, _, valid := readReceipt(data, s.opts.MaxResultBytes)
-			if !validCommandID(string(key)) || !valid || r.watermark() > watermark {
+			if !validCommandID(string(key)) || !valid || r.watermark() > last {
 				return ErrStoreDamaged
 			}
 			if _, running := s.running[string(key)]; running || r.Version != 2 || r.State != receiptStarted {
@@ -197,24 +207,21 @@ func (s *Store) prepareRun() error {
 			if err != nil {
 				return ErrStoreDamaged
 			}
-			pending = append(pending, pendingReceipt{key: string(key), data: sealed})
+			seals = append(seals, receiptSeal{key: string(key), data: sealed})
 			return nil
 		})
-	}); err != nil {
-		return err
-	}
-	if len(pending) == 0 {
-		return nil
-	}
-	return s.update(func(tx *bolt.Tx) error {
-		bucket := tx.Bucket(receiptsBucket)
-		for _, r := range pending {
-			if err := bucket.Put([]byte(r.key), r.data); err != nil {
-				return err
-			}
-		}
-		return nil
 	})
+	return seals, err
+}
+
+func writeReceiptSeals(tx *bolt.Tx, seals []receiptSeal) error {
+	bucket := tx.Bucket(receiptsBucket)
+	for _, seal := range seals {
+		if err := bucket.Put([]byte(seal.key), seal.data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Begin records a new command before returning DecisionRun.

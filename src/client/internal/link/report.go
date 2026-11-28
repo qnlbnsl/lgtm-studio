@@ -212,6 +212,15 @@ func (r *reporter) flush() error {
 	return nil
 }
 
+// retireCaptures discards pending reports and rejects captures already started.
+// The caller holds the publication lock.
+func (r *reporter) retireCaptures() {
+	cutoff := r.order.Load()
+	for i := range r.queues {
+		r.queues[i] = reportQueue{committed: cutoff}
+	}
+}
+
 func (r *reporter) appendSnapshot(ctx context.Context, queue *reportQueue, candidate snapshot) (bool, error) {
 	sequence, err := r.append(ctx, candidate.event)
 	if errors.Is(err, ErrOutboxFull) {
