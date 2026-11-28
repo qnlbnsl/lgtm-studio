@@ -26,6 +26,9 @@ type State struct {
 	hub       *Hub
 	afterLock func(context.Context, string)
 
+	// This lifetime is a stub of the test writer.
+	failedRequestLifetime time.Duration
+
 	commandSettled map[CommandKind]func(context.Context, *store.Tx, Settlement) error
 	reportApplied  map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
 	lifecycleHooks []PartHooks

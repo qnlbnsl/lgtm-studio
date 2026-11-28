@@ -116,17 +116,17 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 	checkOldRows(t)
 
 	if !storetest.Scalar[bool](t, obs, `SELECT to_regclass('link_runs') IS NOT NULL
-		AND (SELECT bool_and(to_jsonb(m) ?& ARRAY['admitted_run_id', 'ready_run_id', 'recovery_set_generation'])
+		AND (SELECT bool_and(to_jsonb(m) ?& ARRAY['admitted_run_id', 'ready_run_id'] AND NOT to_jsonb(m) ? 'recovery_set_generation')
 		     FROM link_machines m)
 		AND (SELECT bool_and(to_jsonb(c) ?& ARRAY['staged_outcome', 'staged_event_number'])
 		     FROM link_commands c)`) {
-		t.Fatal("Link migration version 3 did not add the run, recovery and stage schema.")
+		t.Fatal("Link migration version 3 did not add the run and stage schema or retained the warning column.")
 	}
 	if !storetest.Scalar[bool](t, obs, `SELECT NOT EXISTS (SELECT FROM link_runs)
 		AND NOT EXISTS (SELECT FROM link_machines WHERE admitted_run_id IS NOT NULL
-			OR ready_run_id IS NOT NULL OR recovery_set_generation IS NOT NULL)
+			OR ready_run_id IS NOT NULL)
 		AND NOT EXISTS (SELECT FROM link_commands WHERE staged_outcome IS NOT NULL OR staged_event_number IS NOT NULL)`) {
-		t.Error("The upgrade populated new run, recovery or staging metadata for old rows.")
+		t.Error("The upgrade populated new run or staging metadata for old rows.")
 	}
 
 	t.Run("command stage and indexes", func(t *testing.T) {
@@ -209,17 +209,14 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 		run, superseded := fixtureStreamID(t), fixtureStreamID(t)
 		outboxFixtureExec(t, obs, `INSERT INTO link_runs (machine_id, run_id, replay_through)
 			VALUES ($1, $2, $4), ($1, $3, $4), ($5, $2, 0)`, approved.ID, run, superseded, int64(math.MaxInt64), waiting.ID)
-		outboxFixtureExec(t, obs, `UPDATE link_machines SET admitted_run_id = $2, ready_run_id = $3,
-			recovery_set_generation = 0 WHERE machine_id = $1`, approved.ID, run, superseded)
+		outboxFixtureExec(t, obs, `UPDATE link_machines SET admitted_run_id = $2, ready_run_id = $3 WHERE machine_id = $1`, approved.ID, run, superseded)
 		if !storetest.Scalar[bool](t, obs, `SELECT EXISTS (SELECT FROM link_machines
-			WHERE machine_id = $1 AND admitted_run_id = $2 AND ready_run_id = $3 AND recovery_set_generation = 0)
+			WHERE machine_id = $1 AND admitted_run_id = $2 AND ready_run_id = $3)
 			AND (SELECT count(*) FROM link_runs WHERE machine_id = $1 AND replay_through = $4) = 2
 			AND EXISTS (SELECT FROM link_runs WHERE machine_id = $5 AND run_id = $2 AND replay_through = 0)`,
 			approved.ID, run, superseded, int64(math.MaxInt64), waiting.ID) {
 			t.Error("The schema did not preserve both equal run boundaries or the zero and maximum signed boundaries.")
 		}
-		requireLinkMigrationConstraint(t, obs, "23514", `UPDATE link_machines
-			SET recovery_set_generation = -1 WHERE machine_id = $1`, approved.ID)
 		requireLinkMigrationConstraint(t, obs, "23514", `INSERT INTO link_runs (machine_id, run_id, replay_through)
 			VALUES ($1, $2, -1)`, approved.ID, fixtureStreamID(t))
 		requireLinkMigrationConstraint(t, obs, "23505", `INSERT INTO link_runs (machine_id, run_id, replay_through)
@@ -281,7 +278,7 @@ func linkMigrationOldRows(t *testing.T, obs *pgx.Conn) string {
 		(SELECT jsonb_agg(to_jsonb(m) - ARRAY['admitted_run_id', 'ready_run_id', 'recovery_set_generation']
 			ORDER BY m.machine_id) FROM link_machines m),
 		(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.machine_id) FROM link_connections c),
-		(SELECT jsonb_agg(to_jsonb(c) - ARRAY['staged_outcome', 'staged_event_number'] ORDER BY c.seq)
+		(SELECT jsonb_agg(to_jsonb(c) - ARRAY['staged_outcome', 'staged_event_number', 'handoff_started', 'failed_request_until'] ORDER BY c.seq)
 			FROM link_commands c),
 		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.principal_hash, r.request_key) FROM receipts r),
 		(SELECT jsonb_agg(to_jsonb(f) ORDER BY f.position) FROM feed f)

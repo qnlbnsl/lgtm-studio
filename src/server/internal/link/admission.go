@@ -13,6 +13,8 @@ import (
 type RunAnnouncement struct {
 	ID               string
 	FirstEventNumber uint64
+	// These fields are stubs of the test writer.
+	AcknowledgedEventNumber, LastEventNumber uint64
 }
 
 var (

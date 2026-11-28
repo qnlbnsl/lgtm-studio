@@ -261,7 +261,7 @@ func testJoinedResend(t *testing.T) {
 	ordinary := seedClaimRow(t, before.presenceFixture, m.ID, standingAction(), stagedStanding.expires)
 	f := restartAdmissionFixture(t, before)
 	f.svc.streaming.options.Commands = f.state
-	peer := submitAdmission(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, m.ID, 1)
+	peer := submitHistoryAdmission(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, m.ID, 1, 0, 1, nil)
 	requireAdmissionWelcome(t, peer, 0)
 	readJoinedCommand(t, peer, ordinary, 1)
 	sendHandshake(t, peer, heartbeatFrame(nil, nil))
@@ -335,6 +335,8 @@ func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
 		}
 	}
 	f.svc.streaming.options.Commands = f.state
+	newSettlementAudit(t, f.presenceFixture)
+	registerRestartSettlement(t, f.presenceFixture, recordRestartSettlement)
 	m, key := f.register(t, "result racing a signed admission")
 	f.approve(t, m.ID)
 	seedAdmissionMark(t, f, m.ID, 5)
@@ -346,8 +348,7 @@ func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
 	awaitAdmissionPublication(t, f, m.ID)
 	oldStream := f.current(t, m.ID).StreamID
 	command := seedSettlementCommand(t, f.presenceFixture, m.ID, oldStream, restartAction(), time.Minute)
-	eventSQL(t, f.presenceFixture, "UPDATE link_machines SET recovery_set_generation = stream_generation WHERE machine_id = $1", m.ID)
-	warning := storetest.Scalar[int64](t, f.obs, "SELECT recovery_set_generation FROM link_machines WHERE machine_id = $1", m.ID)
+	historyMarked(t, f.presenceFixture, command)
 	oldResult := settlementFrame(command.id, 1, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, 9)
 	sendResult := func() error {
 		_, err := f.svc.dispatch(t.Context(), m.ID, oldStream, receivedFrame{
@@ -365,12 +366,12 @@ func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
 	if stageFirst {
 		result = storetest.Start(t, sendResult)
 	} else {
-		b = submitAdmission(t, f, client, m.ID, key, runB, 9)
+		b = submitHistoryAdmission(t, f, client, m.ID, key, runB, 1, 0, 0, nil)
 	}
 	storetest.Receive(t, "the winning write holding the machine row", locked)
 	holder := storetest.Receive(t, "the winning registry lock request", lockRequests)
 	if stageFirst {
-		b = submitAdmission(t, f, client, m.ID, key, runB, 9)
+		b = submitHistoryAdmission(t, f, client, m.ID, key, runB, 1, 0, 0, nil)
 	} else {
 		result = storetest.Start(t, sendResult)
 	}
@@ -379,58 +380,33 @@ func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
 	traceLocks.Store(false)
 	release()
 
+	requireAdmissionWelcome(t, b, 5)
+	awaitAdmissionPublication(t, f, m.ID)
+	want := "history_restored"
 	if stageFirst {
 		if result.Wait(t) != nil {
 			t.Fatal("The incumbent could not stage its dispatched result.")
 		}
-		if !hasSettlementStage(t, f.presenceFixture, command.id, "done", 9) {
-			t.Error("The result that won the lock did not survive as a stage for the admission fence.")
-		}
-		requireOpenEnd(t, b, connect.CodeInvalidArgument, openInvalid, "")
-		requireAdmissionRun(t, f, m.ID, runA, runA, 6)
-		requireDispatch(t, f.presenceFixture, command, oldStream, 1, true)
-		sendHandshake(t, a, heartbeatFrame(nil, nil))
-		requireHeartbeatAck(t, a)
-	} else {
-		requireAdmissionWelcome(t, b, 5)
-		awaitAdmissionPublication(t, f, m.ID)
-		if !errors.Is(result.Wait(t), ErrNotCurrent) {
-			t.Error("The replacement that won the lock did not fence the old result frame.")
-		}
-		requireAdmissionRun(t, f, m.ID, runB, runA, 9)
-		requireOpenEnd(t, a, connect.CodeAborted, openReplaced, "")
-		if !storetest.Scalar[bool](t, f.obs, `SELECT outcome IS NULL AND staged_outcome IS NULL
-			AND attempt = 1 AND dispatched AND sent_stream_id = $2 FROM link_commands WHERE id = $1`, command.id, oldStream) {
-			t.Error("The old result changed the pending first attempt after replacement.")
-		}
+		want = "done"
+	} else if !errors.Is(result.Wait(t), ErrNotCurrent) {
+		t.Error("The replacement that won the lock did not fence the old result frame.")
 	}
-	if !storetest.Scalar[bool](t, f.obs, `SELECT recovery_set_generation IS NOT DISTINCT FROM $2
-			AND event_mark = 5 FROM link_machines WHERE machine_id = $1`, m.ID, warning) {
-		t.Error("The admission race changed the recovery warning or event mark.")
-	}
+	requireAdmissionRun(t, f, m.ID, runB, runB, 1)
+	requireOpenEnd(t, a, connect.CodeAborted, openReplaced, "")
+	requireSettlementTerminal(t, f.presenceFixture, command.id, want)
+	var watermark *int64
 	if stageFirst {
-		return
+		value := int64(9)
+		watermark = &value
 	}
-
-	stream := f.current(t, m.ID).StreamID
-	for number := uint64(6); number <= 8; number++ {
-		requireEvent(t, f.presenceFixture, m.ID, stream, &linkv1.Event{Number: number}, number, true)
-	}
-	var cursor commandCursor
-	retry := claimAt(t, f.presenceFixture, m.ID, stream, &cursor)
-	command.requireFrame(t, retry, 2)
-	sent, err := f.state.sendClaimed(t.Context(), m.ID, stream, retry, func(context.Context) error { return nil })
-	if err != nil || !sent {
-		t.Fatal("The current ready stream could not dispatch the eligible new attempt.")
-	}
-	requireResultError(t, f.presenceFixture, m.ID, stream, settlementFrame(command.id, 2, oldResult.GetOutcome(), 9), nil)
-	if !hasSettlementStage(t, f.presenceFixture, command.id, "done", 9) {
-		t.Error("The result was not staged when it finally answered the current dispatched attempt.")
+	requireSettlementAudit(t, f.presenceFixture, command.id, SettlementOutcome(want), watermark, 5)
+	if eventMark(t, f.presenceFixture, m.ID) != 5 {
+		t.Error("The admission race changed the event mark.")
 	}
 }
 
 func TestLinkRemovalSettlesAndCallsParts(t *testing.T) {
-	t.Run("FlaggedMachineRollsBackAndRetries", testJoinedRemoval)
+	t.Run("StagedMachineRollsBackAndRetries", testJoinedRemoval)
 	t.Run("NoCommands", testJoinedRemovalWithoutCommands)
 	t.Run("WaitingTokenRevocation", func(t *testing.T) { testJoinedTokenRevocation(t, false) })
 	t.Run("ApprovedTokenRevocation", func(t *testing.T) { testJoinedTokenRevocation(t, true) })
@@ -557,7 +533,6 @@ func testJoinedRemoval(t *testing.T) {
 	old := seedSettlementCommand(t, f.presenceFixture, m.ID, stream, restartAction(), time.Minute)
 	next := seedClaimRow(t, f.presenceFixture, m.ID, restartAction(), old.expires)
 	seedJoinedStage(t, f.presenceFixture, old.id, "interrupted", 9)
-	eventSQL(t, f.presenceFixture, "UPDATE link_machines SET recovery_set_generation = stream_generation WHERE machine_id = $1", m.ID)
 	original := readAdmissionRows(t, f, m.ID)
 
 	owner := machines.NewService(f.s, nil, f.r, f.tokens).WithLink(f.state)
@@ -575,13 +550,13 @@ func testJoinedRemoval(t *testing.T) {
 	if settlementAuditCount(t, f.presenceFixture, old.id)+settlementAuditCount(t, f.presenceFixture, next.id) != 0 {
 		t.Error("The failed machine removal committed a settlement callback's writes.")
 	}
-	if !storetest.Scalar[bool](t, f.obs, "SELECT recovery_set_generation IS NOT NULL FROM link_machines WHERE machine_id = $1", m.ID) {
-		t.Error("Rollback lost the recovery warning.")
+	if !hasSettlementStage(t, f.presenceFixture, old.id, "interrupted", 9) {
+		t.Error("Rollback lost the staged outcome.")
 	}
 
 	fail.Store(false)
 	if remove() != nil {
-		t.Fatal("Retry could not remove the flagged machine and finish its staged and unfinished commands.")
+		t.Fatal("Retry could not remove the machine and finish its staged and unfinished commands.")
 	}
 	requireJoinedRemovalState(t, f, m.ID, false, 1)
 	for _, command := range []claimFixtureRow{old, next} {

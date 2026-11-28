@@ -66,7 +66,11 @@ func TestStagedResultSurvivesRestartAndSweep(t *testing.T) {
 	reopened := restartAdmissionFixture(t, server)
 	f = reopened.presenceFixture
 	registerRestartSettlement(t, f, recordRestartSettlement)
-	reconnected := f.admit(t, machine.ID, 2)
+	reconnected, err := f.state.BecomeCurrent(t.Context(), machine.ID, fixtureStreamID(t), presenceAddress,
+		RunAnnouncement{ID: machine.ID, FirstEventNumber: 1, AcknowledgedEventNumber: 5, LastEventNumber: 9})
+	if err != nil || reconnected.Generation != 2 {
+		t.Fatal("The original run could not reconnect with its retained suffix.")
+	}
 	if reconnected.Mark != 5 {
 		t.Error("The reopened store did not return the original committed mark on reconnect.")
 	}

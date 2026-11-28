@@ -660,7 +660,9 @@ func testProjectStagedReport(t *testing.T) {
 	f.db.Close()
 	f.db = openOperationStore(t, f.config)
 	f.startServer(t, reportControls{dispatch: true})
-	f.stream = f.open(t, f.peer, 0)
+	replay := *f.peer
+	replay.LastEventNumber = 1
+	f.stream = f.open(t, &replay, 0)
 	f.requireCommand(t, op, command.GetAttempt(), "", "interrupted", new(uint64(1)))
 	f.requireUnchanged(t, op, open)
 
@@ -776,7 +778,9 @@ FROM folder_operations WHERE id = $1`, event.GetFolderSeen().GetOperationId()).S
 	f.requireNoMembership(t)
 
 	fail.Store(false)
-	f.stream = f.open(t, f.peer, 0)
+	replay := *f.peer
+	replay.LastEventNumber = 1
+	f.stream = f.open(t, &replay, 0)
 	sendFolderReport(t, f.stream, 1, op.facts())
 	f.requireAck(t, f.stream, f.machine, 1)
 	saved := f.requireInspect(t, op, expectedReportFacts())

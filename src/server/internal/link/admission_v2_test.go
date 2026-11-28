@@ -32,25 +32,30 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
 			for _, tc := range []struct {
-				name     string
-				revision uint32
-				mark     uint64
-				first    uint64
-				runID    string
-				proof    string
-				code     connect.Code
-				sentence string
-				reason   string
+				name      string
+				revision  uint32
+				mark      uint64
+				first     uint64
+				ack, last uint64
+				runID     string
+				proof     string
+				code      connect.Code
+				sentence  string
+				reason    string
 			}{
 				{
-					name: "RevisionOneRefusal", revision: 1, mark: 5,
+					name: "RevisionOneRefusal", revision: 1, mark: 5, ack: 9, last: 8,
 					code: connect.CodeFailedPrecondition, sentence: "The server speaks revision 2 of the link.",
 					reason: "link_revision_mismatch",
 				},
 				{
-					name: "BadProofPrecedesBehindMark", revision: admissionRevision, mark: 5, first: 5, proof: "bad",
+					name: "BadProofPrecedesBehindMark", revision: admissionRevision, mark: 5, first: 5, last: 4, proof: "bad",
 					code: connect.CodeUnauthenticated, sentence: openSignature,
 				},
+				{name: "BadProofCannotRaise", revision: admissionRevision, mark: 5, first: 10, ack: 8, last: 10,
+					proof: "bad", code: connect.CodeUnauthenticated, sentence: openSignature},
+				{name: "BadProofPrecedesMalformedRange", revision: admissionRevision, mark: 5, first: 6, ack: 9, last: 8,
+					proof: "bad", code: connect.CodeUnauthenticated, sentence: openSignature},
 				{
 					name: "BadProofPrecedesMalformedHistory", revision: admissionRevision, mark: 5,
 					runID: rejectedRunMarker, proof: "bad",
@@ -60,8 +65,9 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 					name: "MalformedProofPrecedesHistory", revision: admissionRevision, mark: 5, first: 5, proof: "short",
 					code: connect.CodeInvalidArgument, sentence: openInvalid,
 				},
-				{name: "Welcome", revision: admissionRevision, mark: 5, first: 6},
-				{name: "InclusiveMaximum", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst},
+				{name: "Welcome", revision: admissionRevision, mark: 5, first: 6, ack: 5, last: 5},
+				{name: "EmptyHistory", revision: admissionRevision, first: 1},
+				{name: "InclusiveMaximum", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst, ack: maxRunFirst - 1, last: maxRunFirst - 1},
 				{
 					name: "InvalidRunVersion", revision: admissionRevision, first: 1,
 					runID: "0193a2b4-5c6d-4e8f-9a0b-1c2d3e4f5a6b", code: connect.CodeInvalidArgument, sentence: openInvalid,
@@ -79,13 +85,16 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 					code: connect.CodeInvalidArgument, sentence: openInvalid,
 				},
 				{
-					name: "AboveMaximum", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst + 1,
+					name: "AboveMaximum", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst + 1, last: maxRunFirst - 1,
 					code: connect.CodeInvalidArgument, sentence: openInvalid,
 				},
-				{
-					name: "AtMaximumMark", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst - 1,
-					code: connect.CodeInvalidArgument, sentence: openInvalid,
-				},
+				{name: "AtMaximumMark", revision: admissionRevision, mark: maxRunFirst - 1, first: maxRunFirst - 1, last: maxRunFirst - 2},
+				{name: "AcknowledgedAboveLast", revision: admissionRevision, mark: 5, first: 6, ack: 9, last: 8, code: connect.CodeInvalidArgument, sentence: openInvalid},
+				{name: "FirstPrefixAboveLast", revision: admissionRevision, mark: 5, first: 7, last: 5, code: connect.CodeInvalidArgument, sentence: openInvalid},
+				{name: "LastAboveMaximum", revision: admissionRevision, first: 1, last: maxRunFirst, code: connect.CodeInvalidArgument, sentence: openInvalid},
+				{name: "AcknowledgedAboveMaximum", revision: admissionRevision, first: 1, ack: maxRunFirst, last: maxRunFirst, code: connect.CodeInvalidArgument, sentence: openInvalid},
+				{name: "UnknownMachinePrecedesHistoryAndRevision", revision: 1, first: 1, ack: 9, last: 8,
+					code: connect.CodeFailedPrecondition, sentence: openUnknown, reason: "unknown_machine"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					logs := new(handshakeLog)
@@ -96,16 +105,27 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 						runID = fixtureStreamID(t)
 					}
 					seedAdmissionMark(t, f, m.ID, tc.mark)
+					client := f.wire(t, handshakeWireOptions{}, protocol.options...)
+					machineID := m.ID
+					if tc.name == "UnknownMachinePrecedesHistoryAndRevision" {
+						machineID = fixtureStreamID(t)
+					}
+					if tc.mark == 5 && tc.code != 0 {
+						incumbent := submitAdmission(t, f, client, m.ID, key, fixtureStreamID(t), 6)
+						requireAdmissionWelcome(t, incumbent, 5)
+						awaitAdmissionPublication(t, f, m.ID)
+						queueSendRestart(t, f.presenceFixture, m.ID, 0)
+					}
 					before := readAdmissionRows(t, f, m.ID)
 					head := f.head(t)
-					client := f.wire(t, handshakeWireOptions{}, protocol.options...)
 					s := startHandshake(t, client, nil)
-					hello := helloFrame(m.ID, tc.revision, 1)
+					hello := helloFrame(machineID, tc.revision, 1)
 					if tc.revision == 1 {
 						runID = ""
 					}
 					hello.GetHello().RunId = runID
 					hello.GetHello().FirstEventNumber = tc.first
+					hello.GetHello().AcknowledgedEventNumber, hello.GetHello().LastEventNumber = tc.ack, tc.last
 					sendHandshake(t, s, hello)
 					challenge := requireChallenge(t, s, f.serverKey, hello.GetHello())
 					proof := proofFrame(key, hello.GetHello(), challenge)
@@ -124,16 +144,6 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 
 					terminal := receiveOpenFrame(s)
 					checkOpenEnd(t, terminal.frame, terminal.err, tc.code, tc.sentence, tc.reason)
-					if tc.name == "AtMaximumMark" {
-						// Item 4 may record a diagnostic for a verified, behind-mark refusal.
-						if f.connectionCount(t, m.ID) != 0 || !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
-							SELECT FROM link_machines WHERE machine_id = $1 AND event_mark = $2 AND stream_generation = 0)`,
-							m.ID, int64(tc.mark)) {
-							t.Error("The behind-mark run changed the generation or mark, or acquired a connection.")
-						}
-						requireAdmissionHistory(t, f, m.ID, 0)
-						return
-					}
 					requireAdmissionUnchanged(t, f, m.ID, head, before)
 					if tc.runID == rejectedRunMarker {
 						var refusal *connect.Error
@@ -164,6 +174,7 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 				}
 				run := RunAnnouncement{ID: peer.RunID, FirstEventNumber: peer.FirstEventNumber}
 				for _, mark := range []uint64{0, 5} {
+					peer.AcknowledgedEventNumber, peer.LastEventNumber = mark, mark
 					if mark != 0 {
 						storetest.Exec(t, f.obs, "UPDATE link_machines SET event_mark = $2 WHERE machine_id = $1", peer.ID, int64(mark))
 					}
@@ -229,29 +240,26 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 		awaitAdmissionPublication(t, f, m.ID)
 		row := f.current(t, m.ID)
 		command := seedResultCommand(t, f.presenceFixture, m.ID, row.StreamID, "restart", 2, true, row.ConnectedAt.Add(2*time.Minute))
-		head, before = f.head(t), readAdmissionRows(t, f, m.ID)
-		requireOpenEnd(t, attempt(c, 9), connect.CodeInvalidArgument, openInvalid, "")
-		requireAdmissionUnchanged(t, f, m.ID, head, before)
-		sendHandshake(t, pending, heartbeatFrame(nil, nil))
-		if got := receiveOpenFrame(pending); got.err != nil || got.frame.GetHeartbeatAck() == nil {
-			t.Fatal("The incumbent could not acknowledge a heartbeat after the pending-fence refusal.")
-		}
-		finishAdmissionPeer(t, pending)
-		replacement := attempt(c, 10)
-		requireAdmissionWelcome(t, replacement, 5)
-		requireAdmissionRun(t, f, m.ID, c, a, 10)
-		finishAdmissionPeer(t, replacement)
+		outboxFixtureExec(t, f.obs, "UPDATE link_commands SET handoff_started=true WHERE id=$1", command)
+		reset := submitHistoryAdmission(t, f, client, m.ID, key, c, 9, 5, 8, nil)
+		requireAdmissionWelcome(t, reset, 5)
+		requireOpenEnd(t, pending, connect.CodeAborted, openReplaced, "")
+		requireAdmissionRun(t, f, m.ID, c, a, 9)
+		finishAdmissionPeer(t, reset)
+
+		fitID := fixtureStreamID(t)
+		fit := attempt(fitID, 10)
+		requireAdmissionWelcome(t, fit, 5)
+		finishAdmissionPeer(t, fit)
 
 		f = restartAdmissionFixture(t, f)
 		client = f.wire(t, handshakeWireOptions{})
 		head, before = f.head(t), readAdmissionRows(t, f, m.ID)
 		requireOpenEnd(t, attempt(b, 10), connect.CodeInvalidArgument, openInvalid, "")
 		requireAdmissionUnchanged(t, f, m.ID, head, before)
-		requireAdmissionRun(t, f, m.ID, c, a, 10)
-		requireAdmissionHistory(t, f, m.ID, 3)
-		if result := readCommandResult(t, f.presenceFixture, command); result.outcome != "" || !result.hasPayload {
-			t.Error("Restart or a fenced admission settled the pending command.")
-		}
+		requireAdmissionRun(t, f, m.ID, fitID, a, 10)
+		requireAdmissionHistory(t, f, m.ID, 4)
+		requireSettlementTerminal(t, f.presenceFixture, command, "history_restored")
 	})
 
 	t.Run("EqualReadyBoundary", func(t *testing.T) {
@@ -306,13 +314,14 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 		otherPeer := submitAdmission(t, f, client, other.ID, otherKey, fixtureStreamID(t), 6)
 		requireAdmissionWelcome(t, otherPeer, 5)
 		finishAdmissionPeer(t, otherPeer)
-		head, before := f.head(t), readAdmissionRows(t, f, m.ID)
-		requireOpenEnd(t, submitAdmission(t, f, client, m.ID, key, b, 8), connect.CodeInvalidArgument, openInvalid, "")
-		requireAdmissionUnchanged(t, f, m.ID, head, before)
-		requireAdmissionHistory(t, f, m.ID, 1)
-		replacement := submitAdmission(t, f, client, m.ID, key, b, 9)
+		replacement := submitHistoryAdmission(t, f, client, m.ID, key, b, 8, 5, 7, nil)
 		requireAdmissionWelcome(t, replacement, 5)
-		requireAdmissionRun(t, f, m.ID, b, a, 9)
+		requireAdmissionRun(t, f, m.ID, b, a, 8)
+		if !storetest.Scalar[bool](t, f.obs, `SELECT count(*)=2 FROM link_commands
+			WHERE machine_id=$1 AND outcome='done' AND staged_event_number IS NULL`, m.ID) {
+			t.Error("The restored run did not settle the two waiting results.")
+		}
+
 		requireOpenEnd(t, incumbent, connect.CodeAborted, openReplaced, "")
 		requireAdmissionHistory(t, f, m.ID, 2)
 	})
@@ -402,10 +411,19 @@ func testAdmissionCallbacks(t *testing.T) {
 
 func submitAdmission(t *testing.T, f *handshakeFixture, client linkv1connect.LinkServiceClient, machineID string, key ed25519.PrivateKey, runID string, first uint64) *openClientStream {
 	t.Helper()
-	s := startHandshake(t, client, nil)
+	mark := storetest.Scalar[uint64](t, f.obs, `SELECT COALESCE((SELECT event_mark FROM link_machines WHERE machine_id=$1), 0)`, machineID)
+	return submitHistoryAdmission(t, f, client, machineID, key, runID, first, mark, max(mark, first-1), nil)
+}
+
+func submitHistoryAdmission(t *testing.T, f *handshakeFixture, client linkv1connect.LinkServiceClient, machineID string, key ed25519.PrivateKey, runID string, first, acknowledged, last uint64, headers map[string]string) *openClientStream {
+	t.Helper()
+
+	s := startHandshake(t, client, headers)
 	hello := helloFrame(machineID, admissionRevision, 1)
 	hello.GetHello().RunId = runID
 	hello.GetHello().FirstEventNumber = first
+	hello.GetHello().AcknowledgedEventNumber = acknowledged
+	hello.GetHello().LastEventNumber = last
 	sendHandshake(t, s, hello)
 	challenge := requireChallenge(t, s, f.serverKey, hello.GetHello())
 	sendHandshake(t, s, proofFrame(key, hello.GetHello(), challenge))

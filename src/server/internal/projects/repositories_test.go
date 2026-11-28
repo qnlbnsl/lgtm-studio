@@ -337,7 +337,9 @@ SELECT EXISTS (SELECT FROM repositories r JOIN repository_folders f ON f.reposit
 	f.db.Close()
 	f.db = openOperationStore(t, f.config)
 	f.startServer(t, controls)
-	f.stream = f.open(t, f.peer, 0)
+	replay := *f.peer
+	replay.LastEventNumber = 1
+	f.stream = f.open(t, &replay, 0)
 	f.requireCommand(t, op, command.GetAttempt(), "", "interrupted", new(uint64(1)))
 	sendFolderReport(t, f.stream, 1, seen)
 	f.requireAck(t, f.stream, f.machine, 1)

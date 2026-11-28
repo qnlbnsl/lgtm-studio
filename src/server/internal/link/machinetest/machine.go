@@ -25,11 +25,12 @@ import (
 const linkRevision = 2
 
 type Machine struct {
-	ID               string
-	Key              ed25519.PrivateKey
-	ServerKey        ed25519.PublicKey
-	RunID            string
-	FirstEventNumber uint64
+	ID                                       string
+	Key                                      ed25519.PrivateKey
+	ServerKey                                ed25519.PublicKey
+	RunID                                    string
+	FirstEventNumber                         uint64
+	AcknowledgedEventNumber, LastEventNumber uint64
 }
 
 var (
@@ -111,6 +112,7 @@ func (m *Machine) handshake(stream *connect.BidiStreamForClient[linkv1.OpenReque
 	hello := &linkv1.Hello{
 		MachineId: m.ID, MachineNonce: nonce[:], LinkRevision: linkRevision,
 		RunId: m.RunID, FirstEventNumber: m.FirstEventNumber,
+		AcknowledgedEventNumber: m.AcknowledgedEventNumber, LastEventNumber: m.LastEventNumber,
 	}
 	if err := stream.Send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: hello}}); err != nil {
 		return nil, err

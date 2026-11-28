@@ -846,7 +846,7 @@ func TestProjectStartupRepositoryWatch(t *testing.T) {
 	t.Run("AttachmentAndRemoval", testProjectAppAttachmentAndRemoval)
 	t.Run("QueuedSaveAfterRemoval", testProjectAppQueuedSave)
 	t.Run("LargeRemoval", func(t *testing.T) { testProjectAppLargeRemoval(t, false) })
-	t.Run("LargeFlaggedRemoval", func(t *testing.T) { testProjectAppLargeRemoval(t, true) })
+	t.Run("LargeStagedRemoval", func(t *testing.T) { testProjectAppLargeRemoval(t, true) })
 	t.Run("LagAtFrameBoundary", testProjectAppFrameBoundaryLag)
 	t.Run("LagDuringSocketWrite", testProjectAppSocketLag)
 }
@@ -1012,13 +1012,13 @@ func seedProjectRemoval(t *testing.T, f *projectApp, count int, removed, remaini
 	return all, shared, survivor
 }
 
-func testProjectAppLargeRemoval(t *testing.T, flagged bool) {
+func testProjectAppLargeRemoval(t *testing.T, staged bool) {
 	f := startProjectApp(t)
 	f.requireMigration(t)
 	machine, remaining := f.join(t), f.join(t)
 	count := 256
 	var command *linkv1.Command
-	if flagged {
+	if staged {
 		count = 257
 		peer := f.online(t, machine)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -1037,21 +1037,10 @@ func testProjectAppLargeRemoval(t *testing.T, flagged bool) {
 		cancel()
 		_ = call.Wait(t)
 
-		gap := *machine
-		gap.RunID, gap.FirstEventNumber = projectTestID(t), peer.mark-1
-		_, _, err := gap.Connect(t.Context(), f.link)
-		if connect.CodeOf(err) != connect.CodeInvalidArgument {
-			t.Fatalf("The signed unseen run behind the mark did not refuse admission. Received code %s.", connect.CodeOf(err))
-		}
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM link_machines
-			WHERE machine_id=$1 AND recovery_set_generation IS NOT NULL AND event_mark=$2)
-			AND NOT EXISTS (SELECT FROM link_runs WHERE machine_id=$1 AND run_id=$3)`, machine.ID, int64(peer.mark), gap.RunID) {
-			t.Fatal("The refused run did not persist the warning while preserving the durable event mark.")
-		}
 		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM folder_operations o JOIN link_commands c ON c.id=o.command_id
 			WHERE o.id=$1 AND o.state='open' AND c.id=$2 AND c.staged_outcome='done' AND c.outcome IS NULL)`,
 			command.GetLookAtFolder().GetOperationId(), command.GetId()) {
-			t.Fatal("The unseen run changed the staged result or closed its Projects operation.")
+			t.Fatal("The prepared result was not staged or its Projects operation was closed.")
 		}
 	}
 
@@ -1075,12 +1064,12 @@ func testProjectAppLargeRemoval(t *testing.T, flagged bool) {
 		t.Fatal("RemoveClient failed before reaching the intended orphan deletion.")
 	}
 	if after := projectRemovalState(t, f); after != before || f.head(t) != head {
-		t.Fatal("The failed removal changed the machine, warning, staged command, operation, membership, or feed.")
+		t.Fatal("The failed removal changed the machine, staged command, operation, membership, or feed.")
 	}
 
 	storetest.Exec(t, f.obs, "DROP TRIGGER project_refuse_orphan_delete ON repositories")
-	if flagged {
-		// Link deletes its machine row, which holds the warning, after the Projects removal callback has run.
+	if staged {
+		// Link deletes its machine row after the Projects removal callback has run.
 		storetest.Exec(t, f.obs, `CREATE SEQUENCE project_removal_link_seen;
 			CREATE FUNCTION project_refuse_link_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
@@ -1139,9 +1128,9 @@ func testProjectAppLargeRemoval(t *testing.T, flagged bool) {
 		OR EXISTS (SELECT FROM link_machines WHERE machine_id=$1)
 		OR EXISTS (SELECT FROM link_runs WHERE machine_id=$1)
 		OR EXISTS (SELECT FROM repository_folders WHERE machine_id=$1)`, machine.ID) {
-		t.Fatal("Committed removal left the removed machine, recovery warning, run or folder membership.")
+		t.Fatal("Committed removal left the removed machine, run or folder membership.")
 	}
-	if flagged {
+	if staged {
 		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
 			SELECT FROM link_commands c JOIN folder_operations o ON o.command_id=c.id
 			WHERE o.id=$1 AND c.id=$2 AND c.outcome='removed' AND c.finished_at IS NOT NULL

@@ -98,7 +98,9 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 	}
 
 	server.Restart(t)
-	reconnected, newWelcome := applicationLinkStream(t, machine, server.Link())
+	replay := *machine
+	replay.AcknowledgedEventNumber, replay.LastEventNumber = 3, 3
+	reconnected, newWelcome := applicationLinkStream(t, &replay, server.Link())
 	if newWelcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED ||
 		newWelcome.GetConnectionToken() == "" || newWelcome.GetLastEventNumber() != 3 {
 		t.Fatal("The restarted application did not admit the approved machine with its report mark.")

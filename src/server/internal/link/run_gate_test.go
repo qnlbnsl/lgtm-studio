@@ -224,12 +224,12 @@ func pendingCommandFixture(t *testing.T) (*presenceFixture, string, string, clai
 	f.approve(t, m.ID)
 	seedAdmissionMark(t, f, m.ID, 5)
 	readyRun := fixtureStreamID(t)
-	if _, err := f.state.BecomeCurrent(t.Context(), m.ID, fixtureStreamID(t), presenceAddress, RunAnnouncement{ID: readyRun, FirstEventNumber: 6}); err != nil {
+	if _, err := f.state.BecomeCurrent(t.Context(), m.ID, fixtureStreamID(t), presenceAddress, RunAnnouncement{ID: readyRun, FirstEventNumber: 6, LastEventNumber: 5}); err != nil {
 		t.Fatal("The pending command fixture could not admit its earlier ready run.")
 	}
 	stream := fixtureStreamID(t)
 	run := fixtureStreamID(t)
-	if _, err := f.state.BecomeCurrent(t.Context(), m.ID, stream, presenceAddress, RunAnnouncement{ID: run, FirstEventNumber: 10}); err != nil {
+	if _, err := f.state.BecomeCurrent(t.Context(), m.ID, stream, presenceAddress, RunAnnouncement{ID: run, FirstEventNumber: 10, LastEventNumber: 9}); err != nil {
 		t.Fatal("The pending command fixture could not admit its stream.")
 	}
 	requireAdmissionRun(t, f, m.ID, run, readyRun, 10)
@@ -584,7 +584,7 @@ func testLatestAdmittedRun(t *testing.T) {
 	oldStream, currentStream := fixtureStreamID(t), fixtureStreamID(t)
 	oldRun, currentRun := fixtureStreamID(t), fixtureStreamID(t)
 	for _, admission := range []struct{ stream, run string }{{oldStream, oldRun}, {currentStream, currentRun}} {
-		pair := RunAnnouncement{ID: admission.run, FirstEventNumber: 7}
+		pair := RunAnnouncement{ID: admission.run, FirstEventNumber: 7, LastEventNumber: 6}
 		if _, err := f.state.BecomeCurrent(t.Context(), m.ID, admission.stream, presenceAddress, pair); err != nil {
 			t.Fatal("The fixture could not admit one of the equal-boundary pending runs.")
 		}
@@ -727,7 +727,7 @@ func testStaleReplayAck(t *testing.T, removed bool) {
 			t.Fatal("The fixture could not remove the machine while holding its acknowledgement.")
 		}
 	} else {
-		if _, err := f.state.BecomeCurrent(t.Context(), m.ID, fixtureStreamID(t), presenceAddress, RunAnnouncement{ID: run, FirstEventNumber: 33}); err != nil {
+		if _, err := f.state.BecomeCurrent(t.Context(), m.ID, fixtureStreamID(t), presenceAddress, RunAnnouncement{ID: run, FirstEventNumber: 33, LastEventNumber: 32}); err != nil {
 			t.Fatal("The fixture could not replace the durable stream while holding its acknowledgement.")
 		}
 	}
