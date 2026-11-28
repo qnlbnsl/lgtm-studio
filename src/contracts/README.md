@@ -3,7 +3,7 @@
 This folder holds the contract of LGTM Studio, written in Protocol Buffers.
 The owner decided on 2026-11-23 to split the product into a website, a server and a client.
 The three parts meet only here, so that one part can be rewritten without the others.
-The owner chose Protocol Buffers and gRPC on 2026-11-12.
+The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls, on 2026-11-12.
 
 ## What is here
 
@@ -55,6 +55,7 @@ when `sample` is true. Both sample transports leave the repository service unadv
 - The contract between the server and the client defines link revision 2. A later call beside the stream presents the current stream's connection token in the `Lgtm-Link-Token` header.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
+- For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages
