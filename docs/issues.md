@@ -8317,3 +8317,11 @@ What must hold: the repeated call of the test does not depend on a wait of 20 mi
 Where: the fixture trigger of that test.
 It does not block the build.
 
+## 1720. A test fixture that runs Git follows Git settings of the environment and can write to the developer's checkout
+
+Found on 2026-11-28. A whole-tree test run was started with the Git directory of a scratch copy in its environment. A fixture that makes a repository for a test then wrote a commit named "Fixture" onto the working branch and the setting `core.worktree` into the shared checkout. The branch and the setting were restored the same quarter of an hour, nothing was pushed, and no work was lost.
+
+What must hold: a fixture that runs Git clears the Git variables it inherits (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the shared configuration overrides) and works only inside its own temporary folder, so that no environment can turn a test into a write to a real repository.
+Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/linktest/` and `deploy/test/`.
+It does not block the build.
+
