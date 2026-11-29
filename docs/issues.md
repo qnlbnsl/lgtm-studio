@@ -8862,6 +8862,8 @@ It blocks check A3 in a real browser on the plain loopback stack. The way out is
 
 Decision of 2026-11-29: the stack gains an HTTPS listener with HTTP/2 on loopback beside the plain one. Decision 30 of the plan `go-s5-stack-checks` holds the details, and items 10a, 10b and 10c of that plan carry the work.
 
+Found on 2026-11-29 by the test writer of item 10c: on the plain listener, a call that waits in the browser for a free connection is dropped when the network of the computer changes. Chromium fails it with `net::ERR_NETWORK_CHANGED`, and the website then shows that the server did not answer. A container network that appears or disappears on the same computer is such a change. Over the HTTPS listener a call does not wait for a connection, so it is not dropped in this way.
+
 ## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
 
 Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
