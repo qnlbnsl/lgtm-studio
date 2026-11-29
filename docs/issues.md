@@ -8851,3 +8851,19 @@ Found on 2026-11-29 by the same review. The first write of a send marks the row 
 What must hold: the first write reads the stored marker and skips the update when it is set, with the two writes kept; and the key is declared beside its use, with the stub file removed.
 Where: `src/server/internal/link/outbox_send.go`; `src/server/internal/link/sprint_five_delivery_stub.go`.
 It does not block the build. The builder of items 8 and 9 moves the key.
+
+## 1788. A visible lead leaves no browser connection for an action over plain loopback HTTP
+
+Found on 2026-11-29 by the review of item 7 of the plan `go-s5-web-agents`. This is issue 1766 reached in one tab. A tab holds five workspace watch streams. A visible lead adds its thread watch. The stack serves the browser over plain HTTP on loopback, where a browser opens six connections to one address. With all six in use, a click on Send is queued in the browser and reaches the server only when a watch closes. The browser tests end the stream of the harness choices to free a connection.
+
+What must hold: with a visible lead and every watch open, Send, Stop this reply and Stop agent reach the server at once, in one tab and in several tabs. A browser gate holds all watches open and requires the three calls at the peer.
+Where: `deploy/Caddyfile`; `src/frontend/src/server/sync.ts`; `src/frontend/src/server/agent-records.ts`; `src/frontend/src/screens/mission.tsx`.
+It blocks check A3 in a real browser on the plain loopback stack. The way out is the owner's choice between serving the stack over HTTPS with HTTP/2 on loopback and combining the watches into fewer streams; the first removes the limit for any number of tabs.
+
+## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
+
+Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
+
+What must hold: the plan says whether the sidebar follows the same presentation barrier as the column; if it does, the avatar takes its state from the thread's eligible agent.
+Where: `src/frontend/src/app.tsx`; `src/frontend/src/screens/mission.tsx`.
+It does not block the build.
