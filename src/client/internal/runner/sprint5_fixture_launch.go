@@ -2,6 +2,10 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -9,11 +13,76 @@ import (
 // ScriptedLaunch returns the launch of the scripted agent for Options.Launch in tests. A start
 // runs adapter with the scenario scripts/<start-id>.json, and the guard checks the adapter
 // against digest before it executes.
-//
-// It is a stub of the test writer for item 9: every start fails as if the adapter were missing.
 func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
-	_, _, _ = adapter, digest, scripts
-	return func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
-		return adapterLaunch{}, errGuardAdapter
+	return func(_ context.Context, start string, request *linkv1.StartAgent) (adapterLaunch, error) {
+		if !filepath.IsAbs(scripts) {
+			return adapterLaunch{}, errGuardAdapter
+		}
+		if request == nil {
+			start = "describe"
+		}
+		return adapterLaunch{
+			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
+			Version: "scripted", Members: map[string][32]byte{adapter: digest},
+		}, nil
 	}
+}
+
+// Describe probes the adapter with the same supervision and screening as a lead.
+// It registers the probe as runner work so shutdown joins its group cleanup.
+func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
+	r.mu.Lock()
+	if r.closing {
+		r.mu.Unlock()
+		return nil, errRunnerStopping
+	}
+	r.workers.Add(1)
+	r.mu.Unlock()
+	defer r.workers.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	detach := context.AfterFunc(r.ctx, cancel)
+	defer detach()
+	d := describer{
+		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
+		filter: r.opts.Filter, start: r.opts.StartGuard,
+	}
+	if r.opts.Launch != nil {
+		d.resolve = func(ctx context.Context, _ bool) (adapterLaunch, error) {
+			return r.opts.Launch(ctx, "", nil)
+		}
+	}
+	return d.Describe(ctx, id, request)
+}
+
+// RecoverDescriptions proves the exit of any orphaned description groups before a dial
+// or before releasing the state folder. These probes have no start receipt or slot.
+func (r *Runner) RecoverDescriptions(ctx context.Context) error {
+	entries, err := os.ReadDir(r.dir)
+	if err != nil {
+		return errGuardJournal
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "describe-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		path := filepath.Join(r.dir, name)
+		cleanup, cancel := context.WithTimeout(ctx, acpCleanupLimit)
+		err := recoverGuard(cleanup, path, nil)
+		cancel()
+		if err != nil {
+			return errGuardUnproved
+		}
+		if err := os.Remove(path); err != nil {
+			return errGuardJournal
+		}
+		if err := os.Remove(path + ".lease"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errGuardJournal
+		}
+		if err := os.RemoveAll(filepath.Join(r.opts.StateDir, strings.TrimSuffix(name, ".json"))); err != nil {
+			return errGuardJournal
+		}
+	}
+	return nil
 }

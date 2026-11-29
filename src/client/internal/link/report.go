@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,10 +12,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -46,13 +49,14 @@ type reportQueue struct {
 }
 
 type reporter struct {
-	settings config.Settings
-	version  string
-	options  harness.ScanOptions
-	append   func(context.Context, *linkv1.Event) (uint64, error)
-	logger   *slog.Logger
-	probes   reportProbes
-	order    atomic.Uint64
+	settings       config.Settings
+	repositoryRoot string
+	version        string
+	options        harness.ScanOptions
+	append         func(context.Context, *linkv1.Event) (uint64, error)
+	logger         *slog.Logger
+	probes         reportProbes
+	order          atomic.Uint64
 
 	// The probes run independently. The publisher serializes appends and logs.
 	mu     sync.Mutex
@@ -102,24 +106,55 @@ func newReporterWithEventAppend(settings config.Settings, version string, option
 
 func (r *reporter) captureFacts() error {
 	order := r.order.Add(1)
-	captured := timestamppb.New(r.probes.now())
-	facts, err := r.probes.readFacts(r.version)
+	event, err := r.factsEvent(context.Background())
 	if err != nil {
-		return errReadFacts
-	}
-	event := &linkv1.Event{
-		HappenedAt: captured,
-		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
-			Os:            facts.OS,
-			Cores:         max(facts.Cores, 1),
-			MemoryBytes:   facts.MemoryBytes,
-			ClientVersion: facts.ClientVersion,
-			Workspace:     reportWorkspace(r.settings.RepositoriesFolder, r.options.Home),
-			AgentLimit:    r.settings.AgentLimit,
-		}},
+		return err
 	}
 	_, err = r.publish(context.Background(), factsReport, order, event, false)
 	return err
+}
+
+func (r *reporter) factsEvent(ctx context.Context) (*linkv1.Event, error) {
+	captured := timestamppb.New(r.probes.now())
+	facts, err := r.probes.readFacts(r.version)
+	if err != nil {
+		return nil, errReadFacts
+	}
+	var root *string
+	if r.repositoryRoot != "" {
+		if dir, canonical, err := folders.OpenRepositoryRoot(ctx, r.repositoryRoot); err == nil {
+			_ = dir.Close()
+			root = proto.String(canonical)
+		}
+	}
+	return &linkv1.Event{
+		HappenedAt: captured,
+		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{
+			Os:             facts.OS,
+			Cores:          max(facts.Cores, 1),
+			MemoryBytes:    facts.MemoryBytes,
+			ClientVersion:  facts.ClientVersion,
+			Workspace:      reportWorkspace(r.settings.RepositoriesFolder, r.options.Home),
+			AgentLimit:     r.settings.AgentLimit,
+			RepositoryRoot: root,
+		}},
+	}, nil
+}
+
+// configuredRepositoryRoot prepares the private default child of the locked state folder.
+func configuredRepositoryRoot(defaultRoot, configured string) string {
+	if filepath.Clean(configured) != defaultRoot {
+		return configured
+	}
+	if err := os.Mkdir(defaultRoot, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return ""
+	}
+	var stat unix.Stat_t
+	if unix.Lstat(defaultRoot, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
+		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+		return ""
+	}
+	return defaultRoot
 }
 
 func (r *reporter) heartbeat(approved bool) *linkv1.Heartbeat {
@@ -145,6 +180,10 @@ func (r *reporter) scanHarnesses(ctx context.Context, requested bool) (bool, err
 		return false, nil
 	}
 	order := r.order.Add(1)
+	return r.publish(ctx, harnessReport, order, r.harnessEvent(ctx), requested)
+}
+
+func (r *reporter) harnessEvent(ctx context.Context) *linkv1.Event {
 	captured := timestamppb.New(r.probes.now())
 	found := r.probes.scan(ctx, r.options)
 	versions := make(map[string]string, len(found))
@@ -162,13 +201,12 @@ func (r *reporter) scanHarnesses(ctx context.Context, requested bool) (bool, err
 		}
 		rows = append(rows, row)
 	}
-	event := &linkv1.Event{
+	return &linkv1.Event{
 		HappenedAt: captured,
 		Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
 			Harnesses: rows,
 		}},
 	}
-	return r.publish(ctx, harnessReport, order, event, requested)
 }
 
 func (r *reporter) publish(ctx context.Context, kind reportKind, order uint64, event *linkv1.Event, requested bool) (bool, error) {

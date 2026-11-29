@@ -25,7 +25,6 @@ type Runtime struct {
 	RunID string
 	Emit  func(context.Context, *linkv1.Event) (uint64, error)
 	// SpaceAvailable is the link's space broadcast for Options.SpaceAvailable.
-	// It is a stub field of the test writer for item 9: the link does not fill it yet.
 	SpaceAvailable func() <-chan struct{}
 }
 

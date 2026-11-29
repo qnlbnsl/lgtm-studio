@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 )
 
@@ -32,13 +33,11 @@ type Options struct {
 	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)
 	// Runner replaces the adapter with a scripted agent in tests. A nil fixture uses normal settings.
-	// It is a stub of the test writer for item 9: Run does not read it yet.
 	Runner *RunnerFixture
 }
 
 // RunnerFixture supplies the built client for private helpers, the scripted adapter and its
 // required Secure Hash Algorithm digest, and scratch inputs.
-// It is a stub of the test writer for item 9.
 type RunnerFixture struct {
 	HelperExecutable string
 	AdapterPath      string
@@ -103,7 +102,7 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 // Run connects a previously enrolled machine and returns its process status.
 func Run(ctx context.Context, opts Options) (status int) {
 	opts = withDefaults(opts)
-	filter := link.NewRefreshingOutgoingFilter(claudeSignInReader(opts.Getenv))
+	filter := link.NewCheckedOutgoingFilter(runnerSignInSource(opts))
 	logger := newOutgoingLogger(opts.Stderr, filter)
 	folder, err := openState(opts)
 	if err != nil {
@@ -141,14 +140,19 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("client_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
-	outcome, err = runLink(ctx, link.RunOptions{
+	linkOptions := link.RunOptions{
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
 		ScanOptions: harness.DefaultScanOptions(opts.Getenv), Version: opts.Version, Logger: logger,
 		Filter:                  filter,
 		OnFolderInspectionStart: opts.OnFolderInspectionStart,
 		AfterFolderReport:       opts.AfterFolderReport,
 		AfterHistoryAdoption:    opts.AfterHistoryAdoption,
-	})
+	}
+	if err := configureRunner(&linkOptions, opts, paths.Dir); err != nil {
+		logger.Error("client_start_failed", "code", "runner_failed")
+		return 1
+	}
+	outcome, err = runLink(ctx, linkOptions)
 	if err != nil {
 		return 1
 	}
@@ -162,6 +166,77 @@ func Run(ctx context.Context, opts Options) (status int) {
 		logger.Error("link_stopped", "code", "invalid_outcome", "message", "The link returned an invalid outcome.")
 		return 1
 	}
+}
+
+func runnerSignInSource(opts Options) func() ([]string, error) {
+	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
+		return claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true)
+	}
+	dir := opts.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home := opts.Getenv("HOME")
+		if home == "" {
+			return nil
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	return claudeRunnerSignInReader(opts.Getenv, filepath.Join(dir, ".credentials.json"), true)
+}
+
+func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
+	filter := linkOptions.Filter
+	settings := runner.Options{
+		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv),
+		Filter: runner.OutputFilter{
+			NewText: func() runner.TextStream { return filter.NewTextStream() },
+			Display: func(text string, limit int) string {
+				text = filter.MaskText(text)
+				if len(text) <= limit {
+					return text
+				}
+				return strings.ToValidUTF8(text[:limit], "")
+			},
+			SafeKey: func(key string) bool { return !filter.ContainsSecret(key) },
+		},
+		Refresh: filter.Refresh,
+	}
+	if fixture := opts.Runner; fixture != nil {
+		settings.HelperExecutable = fixture.HelperExecutable
+		settings.Launch = runner.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
+		settings.Checkpoint = fixture.Checkpoint
+		linkOptions.RunnerCheckpoint = fixture.Checkpoint
+		linkOptions.StoreOptions.MaxBytes = int64(fixture.BufferBytes)
+	}
+	if settings.HelperExecutable == "" {
+		helper, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		settings.HelperExecutable = helper
+	}
+	linkOptions.RunnerHelper = settings.HelperExecutable
+	linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
+		options := settings
+		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
+		return runner.New(ctx, options)
+	}
+	return nil
+}
+
+func runnerEnvironment(getenv func(string) string) []string {
+	names := []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ"}
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "LC_") {
+			names = append(names, name)
+		}
+	}
+	env := make([]string, 0, len(names))
+	for _, name := range names {
+		if value := getenv(name); value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
 }
 
 func withDefaults(opts Options) Options {

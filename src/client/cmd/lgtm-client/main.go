@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 )
 
@@ -30,13 +31,14 @@ func run(args []string, stdout, stderr io.Writer, input ...io.Reader) int {
 }
 
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "agent-guard" {
-		return runner.GuardMain()
-	}
 	opts := app.Options{Version: version, Stderr: stderr}
 	switch len(args) {
 	case 1:
 		switch args[0] {
+		case "agent-guard":
+			return runner.GuardMain()
+		case "folder-init":
+			return folders.InitRepositoryMain()
 		case "version":
 			fmt.Fprintln(stdout, version)
 			return 0

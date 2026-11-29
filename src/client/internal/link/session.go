@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"os"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
@@ -39,13 +41,12 @@ type RunOptions struct {
 	AfterHistoryAdoption func(context.Context)
 
 	// NewRunner composes the process-lifetime runner after the store and run are known.
-	// It is a stub of the test writer for item 9: Run does not call it yet.
 	NewRunner func(context.Context, runner.Runtime) (*runner.Runner, error)
-	// RunnerCheckpoint observes named points of the repository dispatcher.
-	// It is a stub of the test writer for item 9: Run does not read it yet.
+	// RunnerCheckpoint observes recovery before the first dial and repository operations.
 	RunnerCheckpoint func(context.Context, string, string, string, uint64) error
+	// RunnerHelper is the absolute client executable for descriptor-based repository initialization.
+	RunnerHelper string
 	// StoreOptions sizes the outbox that Run opens.
-	// It is a stub of the test writer for item 9: Run does not read it yet.
 	StoreOptions StoreOptions
 }
 
@@ -106,7 +107,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	if opts.Filter == nil {
 		opts.Filter = NewOutgoingFilter()
 	}
-	store, err := CreateStore(opts.Folder, StoreOptions{})
+	store, err := CreateStore(opts.Folder, opts.StoreOptions)
 	if err != nil {
 		if ctx.Err() != nil {
 			return RunStopped, nil
@@ -132,22 +133,41 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	r.commands = newCommandHandler(store, r.reports.scanHarnesses, r.queueResult, nil, logger)
 	r.commands.filter = opts.Filter
 	r.commands.folderHome = opts.ScanOptions.Home
+	if opts.NewRunner != nil {
+		if err := r.startRunner(); err != nil {
+			canceled := ctx.Err() != nil
+			cancel()
+			shutdownErr := r.shutdownRunner()
+			closeErr := store.Close()
+			if canceled && shutdownErr == nil && closeErr == nil {
+				return RunStopped, nil
+			}
+			return runnerFailure(logger, "client_start_failed")
+		}
+	}
 	linkErr := supervise(ctx, r.attempt)
 	revisionStop := isRevisionRefusal(linkErr)
-	if revisionStop {
-		r.cancel()
-	}
+	r.cancel()
 
 	outageErr := r.stopOutage()
 	r.commands.stopFolder()
 	completion := r.commands.stopScan()
-	recoveryErr := errors.Join(r.fault, outageErr)
+	shutdownErr := r.shutdownRunner()
+	var runnerFault error
+	select {
+	case runnerFault = <-r.runnerFault:
+	default:
+	}
+	recoveryErr := errors.Join(r.fault, outageErr, runnerFault)
 	interrupted := errors.Is(recoveryErr, errFolderReportInterrupted)
 	var scanErr error
 	if !revisionStop && !interrupted && recoveryStoreCode(recoveryErr) == "" {
 		_, _, scanErr = r.commands.settleScan(completion)
 	}
 	closeErr := store.Close()
+	if shutdownErr != nil {
+		return runnerFailure(logger, "client_stop_failed")
+	}
 	if revisionStop {
 		r.reportFailure(linkFailureCode(linkErr))
 		return RunRecoveryStop, nil
@@ -155,7 +175,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	if interrupted {
 		return RunStopped, errFolderReportInterrupted
 	}
-	if err := errors.Join(r.fault, outageErr, scanErr, closeErr); err != nil {
+	if err := errors.Join(recoveryErr, scanErr, closeErr); err != nil {
 		return stopForStore(logger, err)
 	}
 	if r.restart {
@@ -174,6 +194,9 @@ type clientRun struct {
 	store    *Store
 	reports  *reporter
 	commands *commandHandler
+	runner   *runner.Runner
+	// runnerFault carries a store failure from an emitter outside the stream owner.
+	runnerFault chan error
 
 	announcement runIdentity
 
@@ -190,9 +213,64 @@ type clientRun struct {
 	numbering sync.Mutex
 	helloHeld bool
 	prepared  bool
+	// priority is the approved stream whose next numbered fresh report is its inventory.
+	priority *approvedReports
+}
+
+func (r *clientRun) startRunner() error {
+	r.holdNumbering()
+	r.runnerFault = make(chan error, 1)
+	var err error
+	r.runner, err = r.opts.NewRunner(r.ctx, runner.Runtime{
+		RunID: r.announcement.id, Emit: r.emitRunner, SpaceAvailable: r.store.spaceAvailable,
+	})
+	if err != nil || r.runner == nil {
+		return errRunnerLifecycle
+	}
+	if linkRevision >= 3 {
+		root := configuredRepositoryRoot(r.opts.Folder.Paths().Repositories, r.opts.Settings.RepositoriesFolder)
+		r.reports.repositoryRoot = root
+		var initRepository func(context.Context, *os.File) error
+		if r.opts.RunnerHelper != "" {
+			initRepository = func(ctx context.Context, dir *os.File) error {
+				return folders.RunRepositoryInit(ctx, r.opts.RunnerHelper, dir)
+			}
+		}
+		r.commands.setRunnerCommands(runnerCommandOptions{
+			admit: r.runner.Admit, describe: r.runner.Describe, repositoryRoot: root,
+			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint,
+		})
+		r.commands.required = r.appendRunnerRequired
+	}
+	if err := r.runner.RecoverDescriptions(r.ctx); err != nil {
+		return err
+	}
+	if err := r.runner.Recover(r.ctx); err != nil {
+		return err
+	}
+	if checkpoint := r.opts.RunnerCheckpoint; checkpoint != nil {
+		return checkpoint(r.ctx, "before-first-dial", "", "", 0)
+	}
+	return nil
+}
+
+var errRunnerLifecycle = errors.New("link: agent runner failed")
+
+func runnerFailure(logger *slog.Logger, event string) (RunOutcome, error) {
+	logger.Error(event, "code", "runner_failed")
+	return RunStopped, errRunnerLifecycle
+}
+
+func (r *clientRun) shutdownRunner() error {
+	if r.runner == nil {
+		return nil
+	}
+	ctx := context.WithoutCancel(r.ctx)
+	return errors.Join(r.runner.Shutdown(ctx), r.runner.RecoverDescriptions(ctx))
 }
 
 func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
+	defer r.releaseNumbering()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -212,7 +290,6 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		r.commands.required = r.appendRequiredEvent
 	}
 	r.holdNumbering()
-	defer r.releaseNumbering()
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
@@ -334,6 +411,21 @@ func (r *clientRun) appendReport(ctx context.Context, payload []byte) (uint64, e
 }
 
 func (r *clientRun) appendEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
+	if r.runner != nil && linkRevision >= 3 {
+		if err := r.opts.Filter.Refresh(); err != nil {
+			return 0, ErrOutboxFull
+		}
+		r.numbering.Lock()
+		defer r.numbering.Unlock()
+		if r.priority != nil {
+			return 0, ErrOutboxFull
+		}
+		number, err := r.appendScreenedReport(ctx, event)
+		if errors.Is(err, ErrCredentialScreening) {
+			return 0, ErrOutboxFull
+		}
+		return number, err
+	}
 	return r.store.appendFilteredReport(ctx, r.opts.Filter, event)
 }
 
@@ -375,6 +467,9 @@ func (r *clientRun) watchOutage(ctx context.Context, ticks <-chan time.Time) err
 		select {
 		case <-ctx.Done():
 		case <-ticks:
+			if r.runner != nil && linkRevision >= 3 {
+				r.store.notifySpace()
+			}
 			if err := r.captureFacts(); err != nil {
 				return err
 			}
@@ -530,6 +625,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	}
 
 	var workers sync.WaitGroup
+	var fresh *approvedReports
+	var cancelReports context.CancelFunc
+	replaceOnApproval := false
 	reportFailed := make(chan error, 1)
 	var sendErr error
 	var timingMu sync.Mutex
@@ -565,6 +663,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			l.run.stopLocal(local.err)
 		} else if isRevisionRefusal(err) {
 			l.run.store.fenceWrites()
+		}
+		if fresh != nil {
+			l.run.retireApprovedReports(fresh)
 		}
 		if l.ended.IsZero() {
 			l.ended = time.Now()
@@ -677,18 +778,27 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	}
 	l.run.commands.setSession(s)
 
-	var cancelInventory context.CancelFunc
 	freshReports := func() {
 		l.run.sawApproval = true
 		scanCtx, stop := context.WithCancel(ctx)
-		cancelInventory = stop
+		cancelReports = stop
+		var generation *approvedReports
+		if l.run.runner != nil && linkRevision >= 3 {
+			generation = &approvedReports{ctx: scanCtx, cancel: stop}
+			fresh = generation
+		}
 		workers.Go(func() {
 			defer stop()
-			err := l.run.captureFacts()
-			if err == nil {
-				_, err = l.run.reports.scanHarnesses(scanCtx, false)
+			var err error
+			if generation != nil {
+				err = l.run.publishApprovedReports(generation)
+			} else {
+				err = l.run.captureFacts()
+				if err == nil {
+					_, err = l.run.reports.scanHarnesses(scanCtx, false)
+				}
 			}
-			if err != nil {
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				select {
 				case reportFailed <- err:
 				default:
@@ -742,6 +852,11 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			return errInvalidFrame
 		}
 		wasApproved := l.approved()
+		// Serialize a standing update with numbering so an obsolete approval cannot commit a snapshot.
+		if fresh != nil && reply.frame.GetCommand().GetSetState() != nil {
+			l.run.numbering.Lock()
+			defer l.run.numbering.Unlock()
+		}
 		restart, err := l.receive(reply.frame)
 		if err != nil {
 			l.ended = reply.receivedAt
@@ -757,11 +872,19 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			restartDeadline = time.After(restartSendBudget)
 		}
 		if !wasApproved && l.approved() {
+			if replaceOnApproval {
+				return errStream
+			}
 			freshReports()
 		}
-		if wasApproved && !l.approved() && cancelInventory != nil {
-			cancelInventory()
-			cancelInventory = nil
+		if wasApproved && !l.approved() && cancelReports != nil {
+			cancelReports()
+			cancelReports = nil
+			if fresh != nil {
+				replaceOnApproval = fresh.numbered
+				l.run.clearInventoryPriority(fresh)
+				fresh = nil
+			}
 		}
 		return nil
 	}
@@ -787,6 +910,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		case <-restartDeadline:
 			return true, nil
 		case <-heartbeats.C:
+			if l.run.runner != nil && linkRevision >= 3 {
+				l.run.store.notifySpace()
+			}
 			// A held retained event is checked again at each heartbeat.
 			if held {
 				held, haveEvents = false, true
