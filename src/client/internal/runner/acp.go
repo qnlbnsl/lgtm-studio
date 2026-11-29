@@ -48,6 +48,8 @@ type acpSession struct {
 	dir     *os.File
 	writer  chan struct{}
 	done    chan struct{}
+	drained chan struct{}
+	readErr error
 
 	mu        sync.Mutex
 	next      uint64
@@ -68,6 +70,7 @@ type acpPending struct {
 	turn      chan linkv1.TurnOutcome
 	output    *acpTurnOutput
 	cancelled bool
+	observed  func()
 }
 
 type sessionChoices struct {
@@ -93,12 +96,14 @@ func openSession(ctx context.Context, process *guardProcess, directory *os.File)
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
 	}
-	s := &acpSession{process: process, dir: directory, writer: make(chan struct{}, 1), done: make(chan struct{})}
+	s := &acpSession{process: process, dir: directory, writer: make(chan struct{}, 1), done: make(chan struct{}), drained: make(chan struct{})}
 	go s.read()
 	succeeded := false
 	defer func() {
 		if !succeeded {
+			_ = process.Input.Close()
 			_ = process.Output.Close()
+			<-s.drained
 		}
 	}()
 
@@ -334,11 +339,21 @@ func (s *acpSession) safeKey(value string) bool {
 	return acpIdentifier(value, 128) && (s.filter.SafeKey == nil || s.filter.SafeKey(value))
 }
 
+type acpPromptHooks struct {
+	beforeWrite func() error
+	failedWrite func(int)
+	observed    func()
+}
+
 func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions) (<-chan linkv1.TurnOutcome, error) {
+	return s.promptWithHooks(ctx, text, opts, acpPromptHooks{})
+}
+
+func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts OutputOptions, hooks acpPromptHooks) (<-chan linkv1.TurnOutcome, error) {
 	if !s.ready {
 		return nil, acpSetupFailed
 	}
-	pending := &acpPending{turn: make(chan linkv1.TurnOutcome, 1)}
+	pending := &acpPending{turn: make(chan linkv1.TurnOutcome, 1), observed: hooks.observed}
 	err := s.withWriter(ctx, func() error {
 		if err := s.checkDirectory(); err != nil {
 			return err
@@ -354,9 +369,9 @@ func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		return s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
+		return s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
 			"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}},
-		}})
+		}}, hooks)
 	})
 	if err != nil {
 		if s.clearPending(pending) || pending.id == 0 {
@@ -368,7 +383,16 @@ func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions
 }
 
 func (s *acpSession) cancel(ctx context.Context) error {
-	return s.withWriter(ctx, func() error {
+	_, err := s.cancelPrompt(ctx, nil)
+	return err
+}
+
+func (s *acpSession) cancelPrompt(ctx context.Context, matches func() bool) (bool, error) {
+	written := false
+	err := s.withWriter(ctx, func() error {
+		if matches != nil && !matches() {
+			return nil
+		}
 		s.mu.Lock()
 		pending := s.pending
 		if pending == nil || pending.turn == nil {
@@ -377,8 +401,11 @@ func (s *acpSession) cancel(ctx context.Context) error {
 		}
 		pending.cancelled = true
 		s.mu.Unlock()
-		return s.write(ctx, acpRequest{Version: "2.0", Method: "session/cancel", Params: map[string]string{"sessionId": s.id}})
+		err := s.write(ctx, acpRequest{Version: "2.0", Method: "session/cancel", Params: map[string]string{"sessionId": s.id}})
+		written = err == nil
+		return err
 	})
+	return written, err
 }
 
 func (s *acpSession) setPending(pending *acpPending) error {
@@ -424,6 +451,10 @@ func (s *acpSession) withWriter(ctx context.Context, write func() error) error {
 }
 
 func (s *acpSession) write(ctx context.Context, request any) error {
+	return s.writeWithHooks(ctx, request, acpPromptHooks{})
+}
+
+func (s *acpSession) writeWithHooks(ctx context.Context, request any, hooks acpPromptHooks) error {
 	frame, err := json.Marshal(request)
 	if err != nil {
 		return acpSetupFailed
@@ -444,18 +475,31 @@ func (s *acpSession) write(ctx context.Context, request any) error {
 		interrupt()
 		close(finished)
 	})
-	n, err := input.Write(frame)
+	var n int
+	var beforeErr error
+	if hooks.beforeWrite != nil {
+		beforeErr = hooks.beforeWrite()
+	}
+	if beforeErr == nil {
+		n, err = input.Write(frame)
+	}
 	if !stop() {
 		<-finished
 		if restoreDeadline != nil {
 			restoreDeadline()
 		}
 	}
+	if beforeErr != nil {
+		return beforeErr
+	}
 	if err == nil && n == len(frame) {
 		return nil
 	}
 	// A partial frame leaves the session unusable. A write interrupted before
 	// its first byte can leave a deadline-capable pipe ready for another turn.
+	if hooks.failedWrite != nil {
+		hooks.failedWrite(n)
+	}
 	if n != 0 || ctx.Err() == nil {
 		_ = input.Close()
 	}
@@ -466,6 +510,7 @@ func (s *acpSession) write(ctx context.Context, request any) error {
 }
 
 func (s *acpSession) read() {
+	defer close(s.drained)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer s.process.Output.Close()
@@ -475,6 +520,7 @@ func (s *acpSession) read() {
 	for err == nil {
 		err = s.readFrame(ctx, reader)
 	}
+	s.readErr = err
 	close(s.done)
 	s.mu.Lock()
 	pending := s.pending

@@ -2,21 +2,571 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Prompt is a stub of the test writer.
-func (*Runner) Prompt(context.Context, *linkv1.Prompt, func() bool) (linkv1.CommandOutcome, error) {
-	return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED, nil
+const cancelGrace = 10 * time.Second
+
+var (
+	errPromptExpired  = errors.New("The agent prompt expired.")
+	errPromptWithheld = errors.New("The agent prompt was withheld.")
+)
+
+type runnerTurn struct {
+	number   uint64
+	previous <-chan struct{}
+	writing  bool
+	partial  bool
+	withheld bool
+	finished bool
+	observed chan struct{}
+	report   *linkv1.Event
+	numbered chan struct{}
+	err      error
+	cancel   *cancelDelivery
 }
 
-// Cancel is a stub of the test writer.
-func (*Runner) Cancel(context.Context, *linkv1.CancelTurn, func() bool) (linkv1.CommandOutcome, error) {
-	return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED, nil
+type cancelDelivery struct {
+	done chan struct{}
+	err  error
 }
 
-// Stop is a stub of the test writer.
-func (*Runner) Stop(context.Context, *linkv1.StopAgent, func() bool) (linkv1.CommandOutcome, error) {
-	return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED, nil
+func newRunnerTurn(number uint64) *runnerTurn {
+	return &runnerTurn{number: number, observed: make(chan struct{}), numbered: make(chan struct{})}
+}
+
+// Prompt admits one exact turn on an idle session.
+func (r *Runner) Prompt(ctx context.Context, request *linkv1.Prompt, canStart func() bool) (linkv1.CommandOutcome, error) {
+	run, err := r.admitPrompt(request, canStart)
+	if err != nil {
+		return actionFailed, err
+	}
+	return run(ctx)
+}
+
+func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (action, error) {
+	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
+		return nil, errRunnerCommand
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closing {
+		return nil, errRunnerStopping
+	}
+	l := r.leads[request.StartId]
+	if l == nil || l.agent != request.AgentId || l.preparing || l.session == nil ||
+		l.endReason != 0 || request.Turn <= l.latest || !l.turn.finished && l.turn.report == nil {
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			return refusedAction(ctx, canStart)
+		}), nil
+	}
+
+	previous := l.turn
+	t := newRunnerTurn(request.Turn)
+	t.previous = previous.numbered
+	l.turn, l.latest = t, t.number
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		return r.runPrompt(ctx, l, t, request.Text, canStart)
+	}), nil
+}
+
+func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text string, canStart func() bool) (linkv1.CommandOutcome, error) {
+	select {
+	case <-ctx.Done():
+		r.finishUnwritten(l, t, ctx.Err())
+		return actionFailed, ctx.Err()
+	case <-t.previous:
+	}
+	reply, err := r.writePrompt(ctx, l, t, l.session, text, canStart)
+	r.mu.Lock()
+	partial := t.partial
+	if err == nil {
+		r.watchTurnLocked(l, t, reply)
+	} else if !t.withheld {
+		r.finishTurnLocked(t, err)
+	}
+	job := l.release
+	if t.writing {
+		l.promptWrites.Done()
+	}
+	r.mu.Unlock()
+
+	switch {
+	case err == nil:
+		return actionDone, nil
+	case partial:
+		return actionDone, waitRelease(ctx, job)
+	case errors.Is(err, errPromptExpired):
+		return actionExpired, nil
+	default:
+		return actionFailed, nil
+	}
+}
+
+func (r *Runner) finishUnwritten(l *lead, t *runnerTurn, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l.turn == t && !t.withheld {
+		r.finishTurnLocked(t, err)
+	}
+}
+
+func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, session *acpSession, text string, canStart func() bool) (<-chan linkv1.TurnOutcome, error) {
+	if err := r.checkpoint(ctx, "before-prompt-write", l, t.number); err != nil {
+		return nil, err
+	}
+	opts := OutputOptions{
+		AgentID: l.agent, StartID: l.id, RunID: l.run, Turn: t.number, Filter: r.opts.Filter,
+		Refresh: r.opts.Refresh, Checkpoint: r.opts.Checkpoint,
+		spaceAvailable: r.opts.SpaceAvailable, haltRead: l.haltRead, abort: l.startAbort, lifetime: r.ctx,
+		TryEmit: func(ctx context.Context, event *linkv1.Event) (bool, error) {
+			select {
+			case <-l.startNumber:
+			case <-l.startAbort:
+				return false, errRunnerReport
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+			number, err := r.opts.Emit(ctx, event)
+			return number > 0, err
+		},
+		StopGroup: func(context.Context) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if l.endReason == 0 && !l.interrupted {
+				r.signalEndLocked(l, reasonOther, true)
+				if !l.preparing {
+					r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+				}
+			}
+			return nil
+		},
+	}
+	return session.promptWithHooks(ctx, text, opts, acpPromptHooks{
+		beforeWrite: func() error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if l.endReason != 0 || l.interrupted || l.turn != t || t.withheld || t.finished {
+				return errPromptWithheld
+			}
+			if !allowed(canStart) {
+				return errPromptExpired
+			}
+			t.writing = true
+			if t.number != 1 {
+				l.promptWrites.Add(1)
+			}
+			return nil
+		},
+		failedWrite: func(n int) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			t.partial = n > 0
+			if t.number == 1 {
+				close(l.startAbort)
+			} else if t.partial {
+				r.signalEndLocked(l, reasonOther, true)
+				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+			}
+		},
+		observed: func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			close(t.observed)
+		},
+	})
+}
+
+func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.TurnOutcome) {
+	l.turnReports.Go(func() {
+		outcome, ok := <-reply
+		select {
+		case <-l.startNumber:
+		case <-l.startAbort:
+			ok = false
+		case <-r.ctx.Done():
+			ok = false
+		}
+		if !ok {
+			r.mu.Lock()
+			r.finishTurnLocked(t, errRunnerReport)
+			r.mu.Unlock()
+			return
+		}
+		_ = r.publishTerminal(l, t, outcome)
+	})
+}
+
+func (r *Runner) finishTurnLocked(t *runnerTurn, err error) {
+	if !t.finished {
+		t.err, t.finished = err, true
+		close(t.numbered)
+	}
+}
+
+func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutcome) error {
+	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{
+		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome},
+	}}
+	r.mu.Lock()
+	t.report = event
+	r.mu.Unlock()
+
+	_, err := r.emit(r.ctx, event)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finishTurnLocked(t, err)
+	if err != nil && l.endReason == 0 {
+		r.signalEndLocked(l, reasonOther, true)
+		if !l.preparing {
+			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+		}
+	}
+	return err
+}
+
+// Cancel addresses only the named start and turn.
+func (r *Runner) Cancel(ctx context.Context, request *linkv1.CancelTurn, canStart func() bool) (linkv1.CommandOutcome, error) {
+	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
+		return actionFailed, errRunnerCommand
+	}
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		return r.cancelTurn(ctx, request, canStart)
+	})(ctx)
+}
+
+func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, canStart func() bool) (linkv1.CommandOutcome, error) {
+	r.mu.Lock()
+	if !allowed(canStart) {
+		r.mu.Unlock()
+		return actionExpired, nil
+	}
+	if ctx.Err() != nil {
+		r.mu.Unlock()
+		return actionFailed, ctx.Err()
+	}
+	l := r.leads[request.StartId]
+	if l == nil || l.agent != request.AgentId {
+		r.mu.Unlock()
+		return actionFailed, nil
+	}
+	if request.Turn < l.latest {
+		r.mu.Unlock()
+		return actionDone, nil
+	}
+
+	t := l.turn
+	switch {
+	case l.interrupted:
+		r.mu.Unlock()
+		return actionDone, r.waitInterrupted(ctx, l)
+	case l.endReason != 0:
+		r.mu.Unlock()
+		return actionDone, r.waitLeadRelease(ctx, l)
+	case request.Turn != l.latest || t == nil || t.finished && t.report == nil:
+		r.signalEndLocked(l, reasonOther, true)
+		if !l.preparing {
+			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+		}
+		r.mu.Unlock()
+		return actionDone, r.waitLeadRelease(ctx, l)
+	case t.report != nil:
+		r.mu.Unlock()
+		if err := waitTerminal(ctx, t); err != nil {
+			return actionFailed, err
+		}
+		_, err := r.emit(ctx, t.report)
+		return actionDone, err
+	case t.withheld || turnObserved(t):
+		r.mu.Unlock()
+		return actionDone, waitTerminal(ctx, t)
+	case !t.writing && l.preparing:
+		l.interrupted = true
+		r.haltReadLocked(l)
+		if l.spawnCancel != nil {
+			l.spawnCancel()
+		}
+		if l.process != nil {
+			_ = l.process.Stop()
+		}
+		r.mu.Unlock()
+		return actionDone, r.waitInterrupted(ctx, l)
+	case !t.writing:
+		t.withheld = true
+		l.turnReports.Add(1)
+		r.mu.Unlock()
+		defer l.turnReports.Done()
+		select {
+		case <-t.previous:
+		case <-r.ctx.Done():
+			return actionFailed, r.ctx.Err()
+		}
+		return actionDone, r.publishTerminal(l, t, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+	case t.cancel != nil:
+		delivery := t.cancel
+		r.mu.Unlock()
+		select {
+		case <-delivery.done:
+			return actionDone, delivery.err
+		case <-ctx.Done():
+			return actionFailed, ctx.Err()
+		}
+	default:
+		delivery := &cancelDelivery{done: make(chan struct{})}
+		t.cancel = delivery
+		r.mu.Unlock()
+		delivery.err = r.deliverCancel(ctx, l, t)
+		close(delivery.done)
+		return actionDone, delivery.err
+	}
+}
+
+func (r *Runner) waitInterrupted(ctx context.Context, l *lead) error {
+	if l.startDone != nil {
+		select {
+		case <-l.startDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !l.record.GroupGone {
+		return errGuardUnproved
+	}
+	return nil
+}
+
+func waitTerminal(ctx context.Context, t *runnerTurn) error {
+	select {
+	case <-t.numbered:
+		return t.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func turnObserved(t *runnerTurn) bool {
+	select {
+	case <-t.observed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn) error {
+	tick, stop := r.opts.NewCancelTimer(cancelGrace)
+	writeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type deliveryResult struct {
+		written bool
+		err     error
+	}
+	written := make(chan deliveryResult, 1)
+	go func() {
+		ok, err := l.session.cancelPrompt(writeCtx, func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return l.turn == t && l.endReason == 0 && !turnObserved(t)
+		})
+		written <- deliveryResult{ok, err}
+	}()
+
+	var result deliveryResult
+	select {
+	case result = <-written:
+		stop()
+	case <-tick:
+		stop()
+		r.endUnansweredTurn(l, t, reasonOther)
+		cancel()
+		<-written
+		return r.waitCancelEvidence(ctx, l, t)
+	case <-ctx.Done():
+		stop()
+		cancel()
+		<-written
+		return ctx.Err()
+	}
+	if result.err != nil {
+		r.endUnansweredTurn(l, t, reasonOther)
+		return r.waitCancelEvidence(ctx, l, t)
+	}
+	if !result.written {
+		return r.waitCancelEvidence(ctx, l, t)
+	}
+	r.mu.Lock()
+	if l.turn == t && l.endReason == 0 && !turnObserved(t) {
+		grace, stopGrace := r.opts.NewCancelTimer(cancelGrace)
+		r.workers.Go(func() {
+			defer stopGrace()
+			select {
+			case <-grace:
+				r.endUnansweredTurn(l, t, linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED)
+			case <-t.observed:
+			case <-l.haltRead:
+			case <-r.ctx.Done():
+			}
+		})
+	}
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *Runner) endUnansweredTurn(l *lead, t *runnerTurn, reason linkv1.AgentReportReason) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l.turn == t && l.endReason == 0 && !turnObserved(t) {
+		r.signalEndLocked(l, reason, true)
+		if !l.preparing {
+			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+		}
+	}
+}
+
+func (r *Runner) waitCancelEvidence(ctx context.Context, l *lead, t *runnerTurn) error {
+	r.mu.Lock()
+	ending, successor := l.endReason != 0, l.turn != t
+	r.mu.Unlock()
+	if ending {
+		return r.waitLeadRelease(ctx, l)
+	}
+	if successor {
+		return nil
+	}
+	return waitTerminal(ctx, t)
+}
+
+// Stop confirms the exit and durable refusal of an exact start.
+func (r *Runner) Stop(ctx context.Context, request *linkv1.StopAgent, canStart func() bool) (linkv1.CommandOutcome, error) {
+	if !validTarget(request.GetAgentId(), request.GetStartId()) {
+		return actionFailed, errRunnerCommand
+	}
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		return r.stopAgent(ctx, request, canStart)
+	})(ctx)
+}
+
+func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canStart func() bool) (linkv1.CommandOutcome, error) {
+	if ctx.Err() != nil {
+		return actionFailed, ctx.Err()
+	}
+
+	r.mu.Lock()
+	if !allowed(canStart) {
+		r.mu.Unlock()
+		return actionExpired, nil
+	}
+	l := r.leads[request.StartId]
+	if l == nil {
+		record, err := readGuardJournal(r.journalPath(request.StartId))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			l = newLead(request.AgentId, request.StartId, r.opts.RunID)
+		case err == nil && record.AgentID == request.AgentId && record.StartID == request.StartId:
+			l = newLead(record.AgentID, record.StartID, record.RunID)
+			l.record = record
+		default:
+			r.mu.Unlock()
+			return actionFailed, errGuardJournal
+		}
+		r.leads[l.id] = l
+	}
+	if l.agent != request.AgentId {
+		r.mu.Unlock()
+		return actionFailed, nil
+	}
+	var latch chan struct{}
+	switch {
+	case l.interrupted && l.startDone != nil && l.release == nil:
+		// The initial action has exclusive ownership of its refusal until it returns.
+		r.mu.Unlock()
+		if err := r.waitInterrupted(ctx, l); err != nil {
+			return actionFailed, err
+		}
+		r.mu.Lock()
+		if r.leads[l.id] != l {
+			r.mu.Unlock()
+			return r.stopAgent(ctx, request, nil)
+		}
+		l.interrupted = false
+	case l.preparing && l.endReason == 0 && !l.spawnAttempted:
+		record := l.record
+		record.Phase, record.GroupGone = guardCleanupPending, true
+		record.ReleaseReason, _ = json.Marshal(releaseEvidence{Reason: reasonStopped, Unheld: !l.held})
+		if r.saveJournal(record) != nil {
+			r.mu.Unlock()
+			return actionFailed, errGuardJournal
+		}
+		l.record = record
+		latch = make(chan struct{})
+		l.stopLatch = latch
+	}
+	r.signalEndLocked(l, reasonStopped, true)
+	if !l.preparing {
+		if l.release != nil {
+			select {
+			case <-l.release.done:
+				l.release = nil
+			default:
+			}
+		}
+		if l.release == nil {
+			r.startReleaseLocked(l, releaseEvidence{Reason: reasonStopped})
+		}
+	}
+	r.mu.Unlock()
+	if latch != nil {
+		err := r.checkpoint(ctx, "stop-latched", l, 0)
+		close(latch)
+		if err != nil {
+			return actionFailed, err
+		}
+	}
+	job, err := r.leadRelease(ctx, l)
+	if err != nil {
+		return actionFailed, err
+	}
+	if err := waitRelease(ctx, job); err != nil {
+		return actionFailed, err
+	}
+	if job.event.GetAgentStartFailed() != nil {
+		return r.stopAgent(ctx, request, nil)
+	}
+	return actionDone, nil
+}
+
+func (r *Runner) waitLeadRelease(ctx context.Context, l *lead) error {
+	job, err := r.leadRelease(ctx, l)
+	if err != nil {
+		return err
+	}
+	return waitRelease(ctx, job)
+}
+
+func (r *Runner) leadRelease(ctx context.Context, l *lead) (*releaseJob, error) {
+	r.mu.Lock()
+	job, start := l.release, l.startDone
+	r.mu.Unlock()
+	if job == nil && start != nil {
+		select {
+		case <-start:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		r.mu.Lock()
+		job = l.release
+		r.mu.Unlock()
+	}
+	if job == nil {
+		return nil, errGuardUnproved
+	}
+	return job, nil
 }

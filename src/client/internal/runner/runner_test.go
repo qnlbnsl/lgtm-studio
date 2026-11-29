@@ -681,12 +681,15 @@ func (f *runnerFixture) script(t *testing.T, start string, steps acpScript, chil
 	f.mu.Unlock()
 }
 
+// runnerText writes the members of a text update in the order of the streaming profile.
+// A map would be encoded with its keys sorted, which puts the content ahead of the update kind.
 func runnerText(text string) acpFields {
-	return acpFields{"method": "session/update", "params": acpFields{
-		"sessionId": acpFixtureSession,
-		"update": acpFields{"sessionUpdate": "agent_message_chunk",
-			"content": acpFields{"type": "text", "text": text}},
-	}}
+	body, err := json.Marshal(text)
+	if err != nil {
+		panic(err)
+	}
+	return acpFields{"method": "session/update", "params": json.RawMessage(
+		`{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":` + string(body) + `}}}`)}
 }
 
 func (f *runnerFixture) marker(t *testing.T, dir, marker string) {

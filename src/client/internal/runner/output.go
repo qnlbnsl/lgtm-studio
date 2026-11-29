@@ -86,6 +86,11 @@ type OutputOptions struct {
 	Diagnostic func(string)
 	Checkpoint func(context.Context, string, string, string, uint64) error
 	Credit     func(int)
+
+	lifetime       context.Context
+	haltRead       <-chan struct{}
+	abort          <-chan struct{}
+	spaceAvailable func() <-chan struct{}
 }
 
 // RunOutput reads validated frames and numbers their visible reports in order.
@@ -226,10 +231,19 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 		s.reportCredit()
 	}()
 
-	stop, ready := s.opts.Stop, s.opts.Ready
+	stop, ready, halt := s.opts.Stop, s.opts.Ready, s.opts.haltRead
 	s.refresh()
 	for {
 		// Give an already received stop priority over ordinary append work.
+		select {
+		case <-halt:
+			s.haltInput()
+			halt = nil
+		default:
+		}
+		if s.opts.spaceAvailable != nil && !s.waitSpace {
+			ready = s.opts.spaceAvailable()
+		}
 		select {
 		case cmd, open := <-stop:
 			if !open {
@@ -277,6 +291,11 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
+		case <-s.opts.abort:
+			return errOutputSend
+		case <-halt:
+			s.haltInput()
+			halt = nil
 		case request := <-requests:
 			if err := s.receive(request); err != nil {
 				return err
@@ -355,7 +374,21 @@ func (s *outputSender) stopGroup(reason linkv1.AgentReportReason) error {
 	return nil
 }
 
+// haltInput discards a parked request before accepting any more bytes.
+func (s *outputSender) haltInput() {
+	s.stopping = true
+	s.cancelRead()
+	if s.parked != nil {
+		s.parked.done <- context.Canceled
+		s.parked = nil
+	}
+}
+
 func (s *outputSender) receive(request outputRequest) error {
+	if s.opts.haltRead != nil && s.stopping && request.kind != outputRelease {
+		request.done <- context.Canceled
+		return nil
+	}
 	switch request.kind {
 	case outputRelease:
 		s.release(request.size)

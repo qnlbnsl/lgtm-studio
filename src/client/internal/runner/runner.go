@@ -2,18 +2,31 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
 	"time"
+	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Runtime is a stub of the test writer for the current run and its durable emitter.
+// Runtime supplies the producing run and its durable emitter.
 type Runtime struct {
 	RunID string
 	Emit  func(context.Context, *linkv1.Event) (uint64, error)
 }
 
-// Options is a stub of the test writer for the runner dependencies.
+// Options supplies the process, screening and numbering boundaries.
 type Options struct {
 	StateDir         string
 	Env              []string
@@ -23,38 +36,937 @@ type Options struct {
 	StartGuard       func(context.Context, guardSpec) (*guardProcess, error)
 	Filter           OutputFilter
 	RunID            string
-	Emit             func(context.Context, *linkv1.Event) (uint64, error)
-	SpaceAvailable   func() <-chan struct{}
-	Checkpoint       func(context.Context, string, string, string, uint64) error
-	NewCancelTimer   func(time.Duration) (<-chan time.Time, func())
+	// Emit tries one append. It calls CommitRelease for cleanup reports.
+	Emit           func(context.Context, *linkv1.Event) (uint64, error)
+	SpaceAvailable func() <-chan struct{}
+	Checkpoint     func(context.Context, string, string, string, uint64) error
+	NewCancelTimer func(time.Duration) (<-chan time.Time, func())
+
+	// Refresh reloads screening inputs before checking keys and numbering output.
+	Refresh func() error
 }
 
-// Runner is a stub of the test writer for per-start lifecycle ownership.
-type Runner struct{}
+const (
+	actionDone        = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+	actionFailed      = linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+	actionExpired     = linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED
+	actionInterrupted = linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED
 
-// New is a stub of the test writer.
-func New(context.Context, Options) (*Runner, error) { return &Runner{}, nil }
+	reasonOther   = linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER
+	reasonStopped = linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED
+	reasonExited  = linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED
+	reasonChanged = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+)
 
-// Recover is a stub of the test writer.
-func (*Runner) Recover(context.Context) error { return nil }
+var (
+	errRunnerOptions  = errors.New("The agent runner configuration is invalid.")
+	errRunnerCommand  = errors.New("The agent command is invalid.")
+	errRunnerReport   = errors.New("The agent report could not be saved.")
+	errRunnerFull     = errors.New("The agent report is waiting for space.")
+	errRunnerBarrier  = errors.New("The agent checkpoint failed.")
+	errRunnerStopping = errors.New("The agent runner is stopping.")
+)
 
-// Shutdown is a stub of the test writer.
-func (*Runner) Shutdown(context.Context) error { return nil }
+type action func(context.Context) (linkv1.CommandOutcome, error)
 
-// Admit is a stub of the test writer.
-func (*Runner) Admit(*linkv1.Command, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
-	return nil, nil
+// Runner owns preparation, live sessions and unnumbered release evidence.
+type Runner struct {
+	opts Options
+	dir  string
+	ctx  context.Context
+	stop context.CancelFunc
+
+	// Numbering callbacks take this lock after the link's numbering gate.
+	// No checkpoint or emitter runs under it.
+	mu      sync.Mutex
+	leads   map[string]*lead
+	claims  checkoutClaims
+	closing bool
+	workers sync.WaitGroup
+	done    chan struct{}
+	fault   error
 }
 
-// Start is a stub of the test writer.
-func (*Runner) Start(context.Context, string, *linkv1.StartAgent, func() bool) (linkv1.CommandOutcome, error) {
-	return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED, nil
+type lead struct {
+	agent, id, run string
+	held           bool
+	record         guardJournal
+	checkout       *folders.Reserved
+
+	preparing      bool
+	startDone      chan struct{}
+	startNumber    chan struct{}
+	startAbort     chan struct{}
+	spawnAttempted bool
+	spawnCancel    context.CancelFunc
+	process        *guardProcess
+	session        *acpSession
+	haltRead       chan struct{}
+	readHalted     bool
+	interrupted    bool
+	endReason      linkv1.AgentReportReason
+	stopLatch      chan struct{}
+	release        *releaseJob
+	turn           *runnerTurn
+	latest         uint64
+	turnReports    sync.WaitGroup
+	promptWrites   sync.WaitGroup
 }
 
-// WithInventory is a stub of the test writer.
-func (*Runner) WithInventory(func(*linkv1.AgentStarts) error) error { return nil }
+type releaseEvidence struct {
+	Reason      linkv1.AgentReportReason
+	BeforeStart bool
+	Unheld      bool
+	Sealed      bool
+}
 
-// CommitRelease is a stub of the test writer.
-func (*Runner) CommitRelease(*linkv1.Event, func() (uint64, error)) (uint64, error) {
-	return 0, nil
+type releaseJob struct {
+	done  chan struct{}
+	event *linkv1.Event
+	err   error
+}
+
+// New opens the private lifecycle directory. Recover proves inherited process exit.
+func New(ctx context.Context, opts Options) (*Runner, error) {
+	if !filepath.IsAbs(opts.StateDir) || !acpIdentifier(opts.RunID, 128) ||
+		opts.Limit < 1 || opts.Limit > 64 || opts.Emit == nil {
+		return nil, errRunnerOptions
+	}
+	opts.Env = append([]string(nil), opts.Env...)
+	if opts.StartGuard == nil {
+		opts.StartGuard = startGuard
+	}
+	if opts.NewCancelTimer == nil {
+		opts.NewCancelTimer = func(d time.Duration) (<-chan time.Time, func()) {
+			timer := time.NewTimer(d)
+			return timer.C, func() { timer.Stop() }
+		}
+	}
+	dir := filepath.Join(opts.StateDir, "runner")
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, errGuardJournal
+	}
+	var stat unix.Stat_t
+	if unix.Lstat(dir, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
+		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+		return nil, errGuardJournal
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	return &Runner{
+		opts: opts, dir: dir, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+	}, nil
+}
+
+func (r *Runner) journalPath(id string) string {
+	return filepath.Join(r.dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(id))))
+}
+
+func newLead(agent, id, run string) *lead {
+	return &lead{
+		agent: agent, id: id, run: run,
+		record:   guardJournal{AgentID: agent, StartID: id, RunID: run},
+		haltRead: make(chan struct{}),
+	}
+}
+
+// Admit reserves preparation and prompt turns before the next command is dispatched.
+func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
+	switch cmd.GetAction().(type) {
+	case *linkv1.Command_StartAgent:
+		return r.admitStart(cmd.GetId(), cmd.GetStartAgent(), canStart)
+	case *linkv1.Command_Prompt:
+		return r.admitPrompt(cmd.GetPrompt(), canStart)
+	case *linkv1.Command_CancelTurn:
+		request := cmd.GetCancelTurn()
+		if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
+			return nil, errRunnerCommand
+		}
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			return r.cancelTurn(ctx, request, canStart)
+		}), nil
+	case *linkv1.Command_StopAgent:
+		request := cmd.GetStopAgent()
+		if !validTarget(request.GetAgentId(), request.GetStartId()) {
+			return nil, errRunnerCommand
+		}
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			return r.stopAgent(ctx, request, canStart)
+		}), nil
+	default:
+		return nil, errRunnerCommand
+	}
+}
+
+func validTarget(agent, start string) bool {
+	return acpIdentifier(agent, 128) && acpIdentifier(start, 128)
+}
+
+func allowed(check func() bool) bool { return check == nil || check() }
+
+func (r *Runner) action(run action) action {
+	return func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		r.mu.Lock()
+		if r.closing {
+			r.mu.Unlock()
+			return actionFailed, errRunnerStopping
+		}
+		r.workers.Add(1)
+		r.mu.Unlock()
+		defer r.workers.Done()
+		ctx, cancel := context.WithCancel(ctx)
+		detach := context.AfterFunc(r.ctx, cancel)
+		defer detach()
+		defer cancel()
+		return run(ctx)
+	}
+}
+
+func refusedAction(ctx context.Context, check func() bool) (linkv1.CommandOutcome, error) {
+	if ctx.Err() != nil {
+		return actionFailed, ctx.Err()
+	}
+	if !allowed(check) {
+		return actionExpired, nil
+	}
+	return actionFailed, nil
+}
+
+// Start admits and runs the initial goal.
+func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgent, canStart func() bool) (linkv1.CommandOutcome, error) {
+	run, err := r.admitStart(id, request, canStart)
+	if err != nil {
+		return actionFailed, err
+	}
+	return run(ctx)
+}
+
+func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
+	if !validTarget(request.GetAgentId(), id) || request.GetHarness() != "claude" {
+		return nil, errRunnerCommand
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closing {
+		return nil, errRunnerStopping
+	}
+	_, exists := r.leads[id]
+	_, err := readGuardJournal(r.journalPath(id))
+	if exists || err == nil {
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			return refusedAction(ctx, canStart)
+		}), nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, errGuardJournal
+	}
+
+	l := newLead(request.AgentId, id, r.opts.RunID)
+	l.preparing, l.held = true, true
+	l.startDone, l.startNumber, l.startAbort = make(chan struct{}), make(chan struct{}), make(chan struct{})
+	l.turn, l.latest = newRunnerTurn(1), 1
+	count := 0
+	for _, current := range r.leads {
+		if current.held {
+			count++
+			if current.agent == l.agent {
+				l.held = false
+			}
+		}
+	}
+	l.held = l.held && count < r.opts.Limit
+	r.leads[id] = l
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		return r.runStart(ctx, l, request, canStart)
+	}), nil
+}
+
+func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) (linkv1.CommandOutcome, error) {
+	defer close(l.startDone)
+
+	// Opening and inspecting a directory can pause. The admission is already visible.
+	setupCtx, endSetup := context.WithTimeout(ctx, guardStartupLimit)
+	defer endSetup()
+	reason := r.prepareStart(setupCtx, l, request, canStart)
+	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED {
+		return actionExpired, nil
+	}
+	if reason != startPrepared {
+		return r.finishStartup(ctx, l, reason)
+	}
+	session, choices, err := r.openStart(setupCtx, l, request)
+	if err != nil {
+		return r.finishStartup(ctx, l, startupReason(err))
+	}
+	initial := l.turn
+	reply, err := r.writePrompt(setupCtx, l, initial, session, request.Goal, nil)
+	if err != nil {
+		return r.finishStartup(ctx, l, startupReason(err))
+	}
+
+	started := &linkv1.AgentStarted{
+		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
+		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
+		ModeId: r.optionalKey(choices.ModeID, 128),
+	}
+	if l.checkout.Branch != nil {
+		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
+	}
+	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
+	r.mu.Lock()
+	r.watchTurnLocked(l, initial, reply)
+	r.mu.Unlock()
+
+	err = r.checkpoint(ctx, "before-agent-started-buffered", l, 0)
+	var number uint64
+	if err == nil {
+		number, err = r.emit(ctx, event)
+	}
+	if number > 0 {
+		close(l.startNumber)
+		err = r.checkpoint(ctx, "after-agent-started-buffered", l, number)
+	}
+
+	r.mu.Lock()
+	l.preparing = false
+	beforeStart := number == 0 && l.endReason == 0
+	if number == 0 {
+		close(l.startAbort)
+		r.signalEndLocked(l, reasonOther, true)
+	}
+	if l.endReason != 0 {
+		r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart})
+	} else {
+		r.watchSessionLocked(l)
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return actionFailed, err
+	}
+	return actionDone, nil
+}
+
+// startPrepared is internal and is never written to the journal or sent on the link.
+const startPrepared linkv1.AgentReportReason = -1
+
+func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) linkv1.AgentReportReason {
+	reason := reasonOther
+	var checkout *folders.Reserved
+	switch {
+	case !l.held:
+	case r.opts.Refresh != nil && r.opts.Refresh() != nil:
+	case !r.safeKey(request.ResolvedPath, 8192),
+		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
+		reason = reasonChanged
+	default:
+		checkout, reason = folders.OpenReserved(ctx, request.ResolvedPath, request.FirstCommit)
+	}
+	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
+		_ = checkout.Dir.Close()
+		checkout, reason = nil, reasonChanged
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if l.endReason != 0 || l.interrupted {
+		if checkout != nil {
+			_ = checkout.Dir.Close()
+		}
+		return reasonOther
+	}
+	if !allowed(canStart) {
+		if checkout != nil {
+			_ = checkout.Dir.Close()
+		}
+		delete(r.leads, l.id)
+		return 0
+	}
+	if ctx.Err() != nil {
+		if checkout != nil {
+			_ = checkout.Dir.Close()
+		}
+		return startupReason(ctx.Err())
+	}
+	if checkout == nil {
+		return reason
+	}
+	var stat unix.Stat_t
+	if unix.Fstat(int(checkout.Dir.Fd()), &stat) != nil {
+		_ = checkout.Dir.Close()
+		return reasonChanged
+	}
+	for _, other := range r.leads {
+		if other != l && other.held && other.record.CheckoutPath != "" &&
+			(other.record.CheckoutPath == checkout.Path ||
+				other.record.Device == uint64(stat.Dev) && other.record.Inode == stat.Ino) {
+			_ = checkout.Dir.Close()
+			return reasonChanged
+		}
+	}
+	if reason := r.claims.claim(l.id, checkout.Path, checkout.Dir); reason != 0 {
+		_ = checkout.Dir.Close()
+		return reason
+	}
+	l.checkout = checkout
+	l.record.CheckoutPath = checkout.Path
+	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
+	l.record.Unborn = checkout.Unborn
+	l.record.Phase = guardPendingLaunch
+	if r.saveJournal(l.record) != nil {
+		return reasonOther
+	}
+	return startPrepared
+}
+
+func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAgent) (*acpSession, sessionChoices, error) {
+	if r.opts.Launch == nil {
+		return nil, sessionChoices{}, errGuardAdapter
+	}
+	launch, err := r.opts.Launch(ctx, l.id, request)
+	if err != nil {
+		return nil, sessionChoices{}, errGuardAdapter
+	}
+	if err := r.checkpoint(ctx, "before-guard-spawn", l, 0); err != nil {
+		return nil, sessionChoices{}, err
+	}
+
+	r.mu.Lock()
+	if l.endReason != 0 || l.interrupted || r.closing {
+		r.mu.Unlock()
+		return nil, sessionChoices{}, errRunnerStopping
+	}
+	spawnCtx, cancelSpawn := context.WithCancel(ctx)
+	l.spawnAttempted, l.spawnCancel = true, cancelSpawn
+	r.mu.Unlock()
+	process, err := r.opts.StartGuard(spawnCtx, guardSpec{
+		Helper: r.opts.HelperExecutable, Launch: launch, Directory: l.checkout.Dir, Env: r.opts.Env,
+		JournalPath: r.journalPath(l.id),
+	})
+	cancelSpawn()
+	r.mu.Lock()
+	l.spawnCancel = nil
+	l.process = process
+	stopping := l.endReason != 0 || l.interrupted
+	if stopping && process != nil {
+		_ = process.Stop()
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return nil, sessionChoices{}, err
+	}
+	if stopping {
+		return nil, sessionChoices{}, errRunnerStopping
+	}
+	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil {
+		return nil, sessionChoices{}, err
+	}
+	if r.opts.Refresh != nil && r.opts.Refresh() != nil {
+		return nil, sessionChoices{}, acpSetupFailed
+	}
+	session, err := openSession(ctx, process, l.checkout.Dir)
+	if err != nil {
+		return nil, sessionChoices{}, err
+	}
+	r.mu.Lock()
+	l.session = session
+	r.mu.Unlock()
+	session.filter = r.opts.Filter
+	choices, err := session.configure(ctx, request)
+	return session, choices, err
+}
+
+func startupReason(err error) linkv1.AgentReportReason {
+	var reason acpStartError
+	switch {
+	case errors.As(err, &reason):
+		return reason.Reason()
+	case errors.Is(err, errGuardAdapter):
+		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING
+	case errors.Is(err, context.DeadlineExceeded):
+		return linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT
+	default:
+		return reasonOther
+	}
+}
+
+func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.AgentReportReason) (linkv1.CommandOutcome, error) {
+	r.mu.Lock()
+	stopping := l.endReason != 0 || l.interrupted
+	process := l.process
+	r.mu.Unlock()
+	if process != nil && !stopping {
+		_ = r.checkpoint(ctx, "before-startup-teardown", l, 0)
+	}
+	r.mu.Lock()
+	l.preparing = false
+	if l.interrupted && l.endReason == 0 {
+		r.mu.Unlock()
+		err := r.sealRelease(l, releaseEvidence{})
+		return actionInterrupted, err
+	}
+
+	beforeStart := l.endReason == 0
+	if beforeStart {
+		r.signalEndLocked(l, reason, true)
+	}
+	job := r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: beforeStart})
+	r.mu.Unlock()
+	return actionFailed, waitRelease(ctx, job)
+}
+
+func (r *Runner) safeKey(value string, limit int) bool {
+	return acpIdentifier(value, limit) && utf8.ValidString(value) &&
+		(r.opts.Filter.SafeKey == nil || r.opts.Filter.SafeKey(value))
+}
+
+func (r *Runner) optionalKey(value string, limit int) *string {
+	if !r.safeKey(value, limit) {
+		return nil
+	}
+	return &value
+}
+
+func (r *Runner) checkpoint(ctx context.Context, name string, l *lead, number uint64) error {
+	if r.opts.Checkpoint != nil && r.opts.Checkpoint(ctx, name, l.agent, l.id, number) != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errRunnerBarrier
+	}
+	return ctx.Err()
+}
+
+func (r *Runner) emit(ctx context.Context, event *linkv1.Event) (uint64, error) {
+	for ctx.Err() == nil {
+		var ready <-chan struct{}
+		if r.opts.SpaceAvailable != nil {
+			ready = r.opts.SpaceAvailable()
+		}
+		number, err := r.opts.Emit(ctx, event)
+		if err != nil {
+			return 0, errRunnerReport
+		}
+		if number != 0 {
+			return number, nil
+		}
+		if ready == nil {
+			return 0, errRunnerReport
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+		}
+	}
+	return 0, ctx.Err()
+}
+
+func (r *Runner) saveJournal(record guardJournal) error {
+	path := r.journalPath(record.StartID)
+	lease, err := openGuardLease(path, false)
+	if err != nil {
+		return errGuardJournal
+	}
+	defer lease.Close()
+	if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil || !validGuardLease(path, lease) {
+		return errGuardJournal
+	}
+	return writeGuardJournal(path, record)
+}
+
+func (r *Runner) watchSessionLocked(l *lead) {
+	r.workers.Go(func() {
+		select {
+		case <-l.session.done:
+		case <-r.ctx.Done():
+			return
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if l.endReason != 0 {
+			return
+		}
+		reason := reasonOther
+		if l.session.readErr == io.EOF {
+			reason = reasonExited
+		}
+		r.signalEndLocked(l, reason, false)
+		r.startReleaseLocked(l, releaseEvidence{Reason: reason})
+	})
+}
+
+// signalEndLocked can run while protocol writes, reads and appends are blocked.
+func (r *Runner) signalEndLocked(l *lead, reason linkv1.AgentReportReason, halt bool) {
+	if l.endReason == 0 {
+		l.endReason = reason
+	}
+	if halt {
+		r.haltReadLocked(l)
+	}
+	if l.spawnCancel != nil {
+		l.spawnCancel()
+	}
+	if l.process != nil {
+		_ = l.process.Stop()
+	}
+}
+
+func (r *Runner) haltReadLocked(l *lead) {
+	if !l.readHalted {
+		l.readHalted = true
+		close(l.haltRead)
+	}
+}
+
+func (r *Runner) startReleaseLocked(l *lead, evidence releaseEvidence) *releaseJob {
+	if l.release != nil {
+		return l.release
+	}
+	job := &releaseJob{done: make(chan struct{})}
+	l.release = job
+	evidence.Unheld = !l.held
+	r.workers.Go(func() {
+		defer close(job.done)
+		if !evidence.Sealed {
+			if err := r.sealRelease(l, evidence); err != nil {
+				r.mu.Lock()
+				r.fault = err
+				r.mu.Unlock()
+				job.err = err
+				return
+			}
+		}
+		job.event = r.releaseEvent(l, evidence)
+		if job.event == nil {
+			return
+		}
+		job.err = r.checkpoint(r.ctx, "before-release-buffered", l, 0)
+		if job.err == nil {
+			var number uint64
+			number, job.err = r.emit(r.ctx, job.event)
+			if job.err == nil {
+				job.err = r.checkpoint(r.ctx, "after-release-buffered", l, number)
+			}
+		}
+	})
+	return job
+}
+
+func waitRelease(ctx context.Context, job *releaseJob) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-job.done:
+		return job.err
+	}
+}
+
+func (r *Runner) sealRelease(l *lead, evidence releaseEvidence) error {
+	ctx, cancel := context.WithTimeout(context.Background(), acpCleanupLimit)
+	defer cancel()
+	r.mu.Lock()
+	process, session, latch := l.process, l.session, l.stopLatch
+	r.mu.Unlock()
+	if latch != nil {
+		select {
+		case <-latch:
+		case <-r.ctx.Done():
+		}
+	}
+
+	path := r.journalPath(l.id)
+	if process != nil {
+		if process.GroupGone(ctx) != nil {
+			return errGuardUnproved
+		}
+		_ = process.Input.Close()
+		r.mu.Lock()
+		halted := l.readHalted
+		r.mu.Unlock()
+		if session == nil || halted {
+			_ = process.Output.Close()
+		}
+	}
+	record, err := readGuardJournal(path)
+	if errors.Is(err, os.ErrNotExist) && process == nil {
+		r.mu.Lock()
+		record = l.record
+		r.mu.Unlock()
+	} else {
+		if err != nil || recoverGuard(ctx, path, nil) != nil {
+			return errGuardUnproved
+		}
+		record, err = readGuardJournal(path)
+		if err != nil {
+			return errGuardJournal
+		}
+	}
+	if record.hasProcessIdentity() && !record.GroupGone || record.AgentID != l.agent ||
+		record.StartID != l.id || record.RunID != l.run {
+		return errGuardUnproved
+	}
+	var saved releaseEvidence
+	if json.Unmarshal(record.ReleaseReason, &saved) != nil || !saved.Sealed {
+		record.FirstCommit = r.firstCommit(ctx, record, l.checkout)
+	}
+	record.Phase, record.GroupGone = guardCleanupPending, true
+	if evidence.Reason != 0 {
+		evidence.Sealed = true
+		record.ReleaseReason, _ = json.Marshal(evidence)
+	}
+	r.mu.Lock()
+	err = r.saveJournal(record)
+	if err == nil {
+		l.record = record
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+
+	if session != nil {
+		<-session.drained
+	}
+	l.promptWrites.Wait()
+	l.turnReports.Wait()
+	return nil
+}
+
+func (r *Runner) firstCommit(ctx context.Context, record guardJournal, checkout *folders.Reserved) *string {
+	if !record.Unborn {
+		return nil
+	}
+	if checkout == nil {
+		fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
+		if err != nil {
+			return nil
+		}
+		dir := os.NewFile(uintptr(fd), record.CheckoutPath)
+		defer dir.Close()
+		if !record.matchesDirectory(dir) {
+			return nil
+		}
+		checkout = &folders.Reserved{Dir: dir, Path: record.CheckoutPath, Unborn: true}
+	}
+	first := checkout.FirstCommitAtRelease(ctx)
+	if first == nil || r.opts.Refresh != nil && r.opts.Refresh() != nil {
+		return nil
+	}
+	return r.optionalKey(*first, 128)
+}
+
+func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
+	if evidence.Reason == 0 {
+		return nil
+	}
+	r.mu.Lock()
+	first := l.record.FirstCommit
+	r.mu.Unlock()
+	if first != nil {
+		first = r.optionalKey(*first, 128)
+	}
+	event := &linkv1.Event{HappenedAt: timestamppb.Now()}
+	if evidence.BeforeStart {
+		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
+			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
+		}}
+	} else {
+		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
+			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
+		}}
+	}
+	return event
+}
+
+// CommitRelease numbers matching durable cleanup and retires the hold in the same boundary.
+func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error)) (uint64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var agent, start, run string
+	var evidence releaseEvidence
+	var first string
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentStartFailed:
+		row := report.AgentStartFailed
+		agent, start, run = row.GetAgentId(), row.GetStartId(), row.GetRunId()
+		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason(), BeforeStart: true}
+	case *linkv1.Event_AgentEnded:
+		row := report.AgentEnded
+		agent, start, run = row.GetAgentId(), row.GetStartId(), row.GetRunId()
+		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason()}
+	default:
+		return 0, errRunnerReport
+	}
+	l := r.leads[start]
+	var saved releaseEvidence
+	if l == nil || l.agent != agent || l.run != run || !l.record.GroupGone ||
+		l.record.Phase != guardCleanupPending || json.Unmarshal(l.record.ReleaseReason, &saved) != nil ||
+		!saved.Sealed || saved.Reason != evidence.Reason || saved.BeforeStart != evidence.BeforeStart ||
+		first != "" && (l.record.FirstCommit == nil || first != *l.record.FirstCommit) {
+		return 0, errRunnerReport
+	}
+	number, err := r.claims.commitRelease(start, func() (uint64, error) {
+		n, err := commit()
+		if n == 0 && err == nil {
+			return 0, errRunnerFull
+		}
+		return n, err
+	})
+	if errors.Is(err, errRunnerFull) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	l.held = false
+	if l.checkout != nil {
+		_ = l.checkout.Dir.Close()
+		l.checkout = nil
+	}
+	l.record.Phase = guardRefused
+	if err := r.saveJournal(l.record); err != nil {
+		// The numbered event wins. Recovery can safely repeat the evidence.
+		r.fault = err
+	}
+	delete(r.leads, start)
+	return number, nil
+}
+
+// WithInventory captures and publishes a fresh snapshot under lifecycle ownership.
+func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	starts := &linkv1.AgentStarts{}
+	for _, l := range r.leads {
+		if !l.held {
+			continue
+		}
+		record, err := readGuardJournal(r.journalPath(l.id))
+		live := false
+		if err == nil && record.hasProcessIdentity() && !record.GroupGone {
+			live, err = guardGroupHasLiveMembers(record.GroupID)
+			if current, readErr := readGuardJournal(r.journalPath(l.id)); readErr != nil {
+				return errGuardJournal
+			} else if current.GroupGone {
+				live, err = false, nil
+			}
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errGuardUnproved
+		}
+		starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
+			AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: live,
+		})
+	}
+	sort.Slice(starts.Starts, func(i, j int) bool { return starts.Starts[i].StartId < starts.Starts[j].StartId })
+	return commit(starts)
+}
+
+// Recover proves all prior groups gone before starting the release senders.
+func (r *Runner) Recover(ctx context.Context) error {
+	entries, err := os.ReadDir(r.dir)
+	if err != nil {
+		return errGuardJournal
+	}
+	type pending struct {
+		lead     *lead
+		evidence releaseEvidence
+	}
+	var releases []pending
+	heldAgents := make(map[string]bool)
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(r.dir, entry.Name())
+		if recoverGuard(ctx, path, nil) != nil {
+			return errGuardUnproved
+		}
+		record, err := readGuardJournal(path)
+		if err != nil || !validTarget(record.AgentID, record.StartID) || !acpIdentifier(record.RunID, 128) ||
+			r.journalPath(record.StartID) != path {
+			return errGuardJournal
+		}
+		if record.Phase == guardRefused {
+			continue
+		}
+
+		var evidence releaseEvidence
+		if len(record.ReleaseReason) != 0 {
+			if json.Unmarshal(record.ReleaseReason, &evidence) != nil || evidence.Reason == 0 {
+				return errGuardJournal
+			}
+		} else if record.Phase != guardCleanupPending {
+			evidence.Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED
+		}
+		l := newLead(record.AgentID, record.StartID, record.RunID)
+		l.record, l.held = record, !evidence.Unheld
+		if l.held {
+			if heldAgents[l.agent] || len(heldAgents) == 64 {
+				return errGuardJournal
+			}
+			heldAgents[l.agent] = true
+		}
+		l.interrupted, l.endReason = evidence.Reason == 0, evidence.Reason
+		if evidence.Reason != 0 && !evidence.Sealed {
+			// Replacement dialing waits for refusal as well as group absence.
+			if err := r.sealRelease(l, evidence); err != nil {
+				return err
+			}
+			evidence.Sealed = true
+		}
+		releases = append(releases, pending{l, evidence})
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if r.closing || len(r.leads) != 0 {
+		return errRunnerStopping
+	}
+	for _, release := range releases {
+		l := release.lead
+		r.leads[l.id] = l
+		if release.evidence.Reason != 0 {
+			r.startReleaseLocked(l, release.evidence)
+		}
+	}
+	return nil
+}
+
+// Shutdown stops managed groups, preserves unnumbered releases and joins the workers.
+func (r *Runner) Shutdown(ctx context.Context) error {
+	r.mu.Lock()
+	if !r.closing {
+		r.closing = true
+		for _, l := range r.leads {
+			if l.interrupted && l.endReason == 0 {
+				continue
+			}
+			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED, true)
+			if !l.preparing && l.release == nil {
+				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+			}
+		}
+		r.stop()
+		go func() {
+			r.workers.Wait()
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			for _, l := range r.leads {
+				if l.checkout != nil {
+					_ = l.checkout.Dir.Close()
+				}
+			}
+			close(r.done)
+		}()
+	}
+	r.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.done:
+		return r.fault
+	}
 }

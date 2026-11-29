@@ -368,6 +368,9 @@ func (s *acpSession) handleReply(pending *acpPending, control acpControl) error 
 		}
 		return nil
 	}
+	if pending.observed != nil {
+		pending.observed()
+	}
 	if err := pending.output.finish(io.EOF); err != nil {
 		return err
 	}
@@ -669,7 +672,11 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 	if opts.TryEmit == nil {
 		return nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := opts.lifetime
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	readCtx, cancelRead := context.WithCancel(ctx)
 	out := &acpTurnOutput{
 		readCtx:  readCtx,
