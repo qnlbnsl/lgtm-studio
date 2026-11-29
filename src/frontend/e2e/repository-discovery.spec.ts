@@ -1,5 +1,8 @@
-import { create } from '@bufbuild/protobuf';
+import { create, fromJson } from '@bufbuild/protobuf';
+import { AgentService } from '@lgtm/api/agents';
 import { ClientSchema, ClientState } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { GetServerResponseSchema } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, startStandaloneMock, test,
@@ -10,6 +13,12 @@ const otherService = 'lgtm.v1.FutureService';
 const compatibilityId = 'console';
 const workerId = 'discovery-worker';
 const simulationPeriod = 4200;
+const sampleDiscovery = { contract: 1, sample: true, services: [] };
+const addedProcedures = new Set([
+  ...Object.values(AgentService.method).map((method) => `/${AgentService.typeName}/${method.name}`),
+  ...[ProjectService.method.watchProjects, ProjectService.method.createRepository, ProjectService.method.createProject]
+    .map((method) => `/${projectService}/${method.name}`),
+]);
 
 const listSlices = [
   'machines', 'joining', 'repos', 'projects', 'teams', 'agents', 'requests', 'tasks', 'epics', 'sprints',
@@ -98,6 +107,26 @@ async function totalTurns(page: Page) {
 
 async function chooseInPageSample(page: Page) {
   await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
+}
+
+async function expectSampleProjectReply(page: Page) {
+  const goal = 'Draft a discovery fixture guide';
+  await navigate(page, '/projects');
+  await page.locator('.main').getByRole('button', { name: 'New project', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
+  await dialog.getByLabel('Goal', { exact: true }).fill(goal);
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result$/);
+
+  const toggle = page.locator('.tab-start');
+  if (await toggle.getAttribute('aria-pressed') === 'false') await toggle.click();
+  const conversation = page.locator('.mc-thread');
+  await expect(conversation.getByText(goal, { exact: true })).toBeVisible();
+  const reply = conversation.locator('.mc-msg:not(.mine) .mc-prose');
+  await expect(reply).toHaveCount(0);
+  await page.clock.runFor(simulationPeriod);
+  await expect(reply).toBeVisible();
+  await expect(reply).toHaveText(/\S/);
 }
 
 test.describe('discovery chooses the workspace and simulation', () => {
@@ -247,16 +276,32 @@ test.describe('discovery chooses the workspace and simulation', () => {
           await expect(page.getByLabel('Server address', { exact: true })).toBeVisible();
           expect.soft(await workspaceCounts(page), 'The chooser starts without a workspace.').toEqual(emptyCounts());
 
+          const standaloneDiscovery = mode === 'standalone mock' && server
+            ? page.waitForResponse((response) => response.url() === server.origin + procedure.discovery &&
+              response.request().method() === 'POST' && response.ok())
+            : undefined;
           if (server) await connect(page, server.origin);
           else await chooseInPageSample(page);
+          if (standaloneDiscovery) {
+            const { contract, sample, services } = fromJson(GetServerResponseSchema, await (await standaloneDiscovery).json());
+            expect.soft({ contract, sample, services }, 'The standalone sample returned this discovery reply.').toEqual(sampleDiscovery);
+          }
           await signIn(page);
           await expectSample(page);
+          if (mode === 'in-page sample') {
+            const replies = await page.evaluate(() => window.discoveryProbe.localDiscoveryReplies);
+            expect.soft(replies[0], 'The in-page sample returned this discovery reply.').toEqual(sampleDiscovery);
+          }
 
           await navigate(page, '/p/console');
           const breadcrumbs = page.getByRole('navigation', { name: 'Where you are' });
           await expect(breadcrumbs.getByText('Agent console', { exact: true })).toBeVisible();
           await navigate(page, '/home');
           await expect(breadcrumbs.getByText('Home', { exact: true })).toBeVisible();
+          if (mode !== 'older server') {
+            await expectSampleProjectReply(page);
+            await navigate(page, '/home');
+          }
           await observeTrackRepository(page);
           expect(await activeIntervals(page)).toBe(1);
           const previousTurns = await totalTurns(page);
@@ -276,10 +321,14 @@ test.describe('discovery chooses the workspace and simulation', () => {
             const localCalls = await page.evaluate(() => window.discoveryProbe.calls);
             expect(localCalls.slice(0, 3)).toEqual(expected);
             expect(localCalls.filter((path) => path.startsWith('/' + projectService + '/'))).toEqual([]);
+            expect(localCalls.filter((path) => addedProcedures.has(path))).toEqual([]);
             expect(trace.calls).toEqual([]);
           } else {
             expect(trace.calls.slice(0, 3)).toEqual(expected);
             expect(trace.calls.filter((path) => path.startsWith('/' + projectService + '/'))).toEqual([]);
+            if (mode === 'standalone mock') {
+              expect(trace.calls.filter((path) => addedProcedures.has(path))).toEqual([]);
+            }
           }
         } finally {
           await server?.stop();

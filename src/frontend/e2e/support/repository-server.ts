@@ -37,6 +37,7 @@ export const procedure = {
 interface DiscoveryProbe {
   calls: string[];
   localDiscovery?: { sample: boolean; services: string[] };
+  localDiscoveryReplies: Pick<GetServerResponse, 'contract' | 'sample' | 'services'>[];
   simulationIntervals: () => number;
   timeouts: Record<number, number>;
   harnessInstalled?: (id: string) => boolean;
@@ -120,8 +121,12 @@ function observeBrowserCalls(): Plugin {
             const path = '/' + request.service.typeName + '/' + request.method.name;
             window.discoveryProbe?.calls.push(path);
             const response = await next(request);
-            const discovery = window.discoveryProbe?.localDiscovery;
-            if (discovery && path === ${JSON.stringify(procedure.discovery)}) Object.assign(response.message, discovery);
+            if (path === ${JSON.stringify(procedure.discovery)} && window.discoveryProbe) {
+              const { contract, sample, services } = response.message;
+              window.discoveryProbe.localDiscoveryReplies.push({ contract, sample, services: [...services] });
+              const discovery = window.discoveryProbe.localDiscovery;
+              if (discovery) Object.assign(response.message, discovery);
+            }
             return response;
           };
           return create(routes, { ...options, transport: {
@@ -400,7 +405,7 @@ export async function observeWebsite(page: Page, origins: string[]) {
     const setInterval = browser.setInterval.bind(browser);
     const clearInterval = browser.clearInterval.bind(browser);
     const setTimeout = browser.setTimeout.bind(browser);
-    window.discoveryProbe = { calls: [], simulationIntervals: () => intervals.size, timeouts };
+    window.discoveryProbe = { calls: [], localDiscoveryReplies: [], simulationIntervals: () => intervals.size, timeouts };
     browser.setInterval = (handler, delay, ...args) => {
       const handle = setInterval(handler, delay, ...args);
       if (delay === 4200) intervals.add(handle);
