@@ -8341,3 +8341,27 @@ Found on 2026-11-28 by the review of item 8 of the plan `go-s5-server-agents`. T
 What must hold: a valid request that carries the marker and unrelated unknown fields reaches its handler with exactly those unrelated fields, including a field whose payload contains bytes shaped like the marker. A decoder that clears all unknown fields on a match must fail a test.
 Where: `TestAgentRouterRoutesAndDiscovery` in `src/server/internal/api/agents_test.go`; the decoder in `src/server/internal/api/session_decode.go`.
 It does not block the build.
+
+## 1726. The test of the link schema of sprint 5 never stages a result for a new action
+
+Found on 2026-11-28 by the review of the schema part of item 1 of the plan `go-s5-server-link`. The migration as built stores a staged result for each of the six new actions. The frozen test probes the staging rule only with the actions of revision 2.
+
+What must hold: for each of the six new actions, a dispatched command can durably stage a result whose last event number is ahead of the mark of the server, and the outcome and the event number read back. A schema that allows staging only for the four older actions must fail a test.
+Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
+It does not block the build.
+
+## 1727. The test of the unique holder of a folder covers only folders without a saved first commit
+
+Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-projects`. The index as built is unique for every holder that is set. The frozen fixture leaves the first commit absent on every row, so an index limited to rows without a first commit would also pass.
+
+What must hold: two folders with saved first commits cannot have the same holder, and neither can a folder with a saved first commit and one without. Both attempts fail with the unique violation of PostgreSQL.
+Where: `TestSprintFiveProjectSchema/UniqueHolder` and `/Indexes` in `src/server/internal/projects/sprint_five_schema_test.go`.
+It does not block the build.
+
+## 1728. Two cases of the project schema test depend on a sibling case for their setup
+
+Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-projects`. The schema is installed inside the case `Manifest`. Selecting `UniqueHolder` or `HistoricalReferences` alone fails at a missing column, which can be mistaken for the proof of a mutation.
+
+What must hold: the parent fixture applies the manifest, the case `Manifest` keeps the check of the repeated application, and every case passes when selected alone.
+Where: `TestSprintFiveProjectSchema` in `src/server/internal/projects/sprint_five_schema_test.go`.
+It does not block the build.
