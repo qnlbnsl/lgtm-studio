@@ -8979,3 +8979,11 @@ Found on 2026-11-29 by the same review. One flag keeps a `session/update` record
 What must hold: a case whose output record passes 32,768 bytes before its update kind is known, and stays below the bound of a control reply, gets the outcome of the output path. The case fails when the flag is not set.
 Where: `readACPFrame` and the field `frameRecord` in `src/client/internal/runner/acp_decode.go`; the output tests in `src/client/internal/runner/output_test.go`.
 It does not block the build. Issue 1802 carries it.
+
+## 1804. A kill of the client's whole process group leaves the machine unable to reconnect
+
+Found on 2026-11-29 while the paired restart scenarios were repaired for the joint cutover. The supervisor of an agent's guard runs in the client's own process group. A signal that kills that whole group kills the supervisor with the client, while the guard and the agent live on in their own group. The next client finds the guard's lease held and its supervisor gone. It cannot prove that the old agent has ended, so it refuses to connect and exits with `client_start_failed code=runner_failed`. The plan accepts this state and keeps the folder held. Nothing tells the person at the machine which processes are in the way.
+
+What must hold: the person learns from the client's own output that an earlier agent of this machine is still running and which process group it is. The owner decides whether the supervisor moves out of the client's process group, or whether the next client may end a group that its own record names.
+Where: `startGuardHelper`, `superviseGuard` and `recoverGuard` in `src/client/internal/runner/guard.go`; the call of `Runner.Recover` in `src/client/internal/link/session.go`.
+It does not block the build. A kill of the client's process alone, as in a crash, recovers as designed.

@@ -69,10 +69,14 @@ const (
 	lifecycleStartLimit = 8 * time.Minute
 	lifecycleSweep      = 30 * time.Second
 
-	// The saturated prefix exceeds the 48-kibibyte buffer and the runner's
-	// 64 kibibytes of memory, and its remainder fits a Linux pipe of 64 kibibytes,
-	// so the script reaches its cancel step while the reader is parked.
-	lifecycleFullFrames     = 36
+	// The saturated prefix of 96 kibibytes exceeds the 48-kibibyte buffer and what
+	// the runner accepts before it parks, about 70 kibibytes. The unread remainder
+	// must fit the agent's output pipe, or the script never reaches its cancel step.
+	// A Linux pipe has 16 page slots, and frames of about 4,260 bytes use three slots
+	// for every two writes, so it holds about 45 kibibytes of them, not 64. The
+	// remainder of about 27 kibibytes leaves the script free to reach its cancel step
+	// while the reader is parked.
+	lifecycleFullFrames     = 24
 	lifecycleFullFrameBytes = 4 << 10
 
 	lifecycleAnswer       = "working on the lifecycle goal"
@@ -182,10 +186,18 @@ func lifecycleScript(start *linkv1.StartAgent, marker func(string) string, failS
 	return script
 }
 
+// lifecycleText writes one text update as ordered raw JSON. The runner's preflight reads the
+// method, the session, the update kind and the content type before the text, so the frame
+// cannot go through a Go map, whose keys json.Marshal sorts.
 func lifecycleText(script *itemSevenScript, text string) {
-	script.notify("session/update", map[string]any{"sessionId": itemSevenSessionID, "update": map[string]any{
-		"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": text},
-	}})
+	encoded, err := json.Marshal(text)
+	session, sessionErr := json.Marshal(itemSevenSessionID)
+	if err != nil || sessionErr != nil {
+		panic("the fixture text cannot be encoded")
+	}
+	script.step("write_frame", json.RawMessage(fmt.Sprintf(
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%s,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":%s}}}}`,
+		session, encoded)))
 }
 
 func lifecycleFullPrefix() []string {
@@ -1035,14 +1047,18 @@ func (p *lifecycleProcess) exited() bool {
 	}
 }
 
-// kill ends the verified client group without warning.
+// kill ends the verified client process without warning, as a crash does. Only the
+// client's own process is signalled. The guard's supervisor runs outside the agent's
+// group but inside the client's, and the design has it survive the client's death so
+// that it ends the agent's group when its pipe closes. A signal to the whole client
+// group would kill that supervisor too, which the design does not cover.
 func (p *lifecycleProcess) kill(t *testing.T) {
 	t.Helper()
 	if !p.verified || p.exited() {
 		t.Fatal("The client subprocess was not running when the test killed it.")
 	}
-	if unix.Kill(-p.pid, unix.SIGKILL) != nil {
-		t.Fatal("Could not signal the client subprocess group.")
+	if unix.Kill(p.pid, unix.SIGKILL) != nil {
+		t.Fatal("Could not signal the client subprocess.")
 	}
 	receive(t, p.done, "the killed client subprocess to exit")
 	status, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
@@ -1932,9 +1948,10 @@ func testLifecycleCancelIgnoredWhileFull(t *testing.T) {
 	if slices.ContainsFunc(f.gate.observed(lifecycleOutputBackoff), func(call itemSevenCall) bool { return call.number != 0 }) {
 		t.Fatal("The parked-reader signal carried a number.")
 	}
-	buffered, _ := readSprintFiveBuffer(t, f.opts.StateDir)
-	occupancy := sprintFiveBufferOccupancy(buffered)
-	if occupancy > sprintFiveOutputSmallBuffer || occupancy <= sprintFiveOutputSmallBuffer-sprintFiveOutputEventAllowance {
+	// The first park comes from the runner's credit in memory, before its first flush. The durable
+	// buffer is a separate witness, so wait until it reaches its bound.
+	occupancy := waitSprintFiveBufferBound(t, f.opts.StateDir)
+	if occupancy > sprintFiveOutputSmallBuffer {
 		t.Fatalf("The durable buffer held %d bytes, want the configured bound of %d.", occupancy, sprintFiveOutputSmallBuffer)
 	}
 	whole := strings.Join(lifecycleFullPrefix(), "")
@@ -2152,6 +2169,12 @@ func testLifecycleRemoveWorkingMachine(t *testing.T) {
 	f.waitMarker(t, start, "answered")
 	group, _ := f.requireGuarded(t, lead, start)
 	f.log.wait(t, 45*time.Second, "the lead to work on its goal", lead, lifecycleWorking)
+	// The runner batches text for 300 milliseconds after the agent writes it, so the
+	// answer is witnessed on the server before the cut. Otherwise it can still be in
+	// the client's buffer when the machine is removed, and no thread could hold it.
+	f.waitThread(t, lead, "the answer before the cut", func(items []*webv1.ThreadItem) bool {
+		return strings.Contains(sprintFiveJoinedText(sprintFiveAgentItems(items, 0)), lifecycleAnswer)
+	})
 
 	f.cut(t)
 	waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_OFFLINE)
@@ -2251,10 +2274,11 @@ func testLifecycleRestart(t *testing.T, position string) {
 	release.wait(t)
 	requireLifecycleHeldThroughout(t, f.log.of(lead), "the restart until its release applied")
 	release.open()
-	reason, beforeStart := webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED, false
-	if position == lifecycleBeforeStarted {
-		reason, beforeStart = webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_INTERRUPTED, true
-	}
+	// The replacement seals AgentEnded with the restarted reason before it dials, and the
+	// server sends the start's next attempt only after the fresh inventory that follows it.
+	// So the release always applies first, and a kill before AgentStarted fails the lead as
+	// restarted before its start. The interrupted start result then finds a final lead.
+	reason, beforeStart := webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED, position == lifecycleBeforeStarted
 	f.log.wait(t, 45*time.Second, "the lead to fail and release its folder after cleanup", lead, lifecycleFailed(reason, beforeStart, false))
 	if position != lifecycleBeforeStarted {
 		if run := scalar[string](t, f.db, "SELECT coalesce((SELECT run_id FROM agents WHERE id=$1), '')", lead); run != oldRun {
@@ -2364,8 +2388,8 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	}) {
 		t.Fatal("The machine was not offline when its lead timed out.")
 	}
-	_, err := f.createProject(t.Context(), newPairedID(), "paired second project goal")
-	requireItemSevenRefusal(t, err, connect.CodeAlreadyExists, itemSevenFolderHeld, "A second CreateProject for the held folder")
+	// The plan asks for the refusal of a new creation on reconnect, below. While the
+	// machine is away, a creation is refused as not connected before the folder is read.
 
 	release := f.holds.hold(t, lead, lifecycleReleaseKinds...)
 	f.reopen(t)
@@ -2389,7 +2413,7 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	if agent := f.log.latest(lead); agent == nil || !agent.GetHoldsFolder() {
 		t.Fatal("The timed-out lead released its folder before its release report applied.")
 	}
-	_, err = f.createProject(t.Context(), newPairedID(), "paired second project goal")
+	_, err := f.createProject(t.Context(), newPairedID(), "paired second project goal")
 	requireItemSevenRefusal(t, err, connect.CodeAlreadyExists, itemSevenFolderHeld, "A CreateProject during the held release")
 	if !retained {
 		for _, command := range f.delivered(lifecycleStartCommandKind, lead) {

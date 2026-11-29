@@ -366,7 +366,7 @@ func testItemSevenCutAndUnusable(t *testing.T) {
 		t.Fatal("The forwarded oversize description was not 32,769 nested bytes.")
 	}
 	waitFor(t, 20*time.Second, "the machine mark to cover the oversize report", func() bool {
-		return scalar[int64](t, f.db, "SELECT event_mark FROM link_machines WHERE id=$1", f.id) >= int64(oversize.number)
+		return scalar[int64](t, f.db, "SELECT event_mark FROM link_machines WHERE machine_id=$1", f.id) >= int64(oversize.number)
 	})
 	if !bytes.Equal(stored(), applied) {
 		t.Fatal("The oversize description replaced the stored choice.")

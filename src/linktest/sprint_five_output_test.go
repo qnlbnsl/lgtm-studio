@@ -421,7 +421,7 @@ func buildSprintFiveOutputAgent(t *testing.T) string {
 	agent := filepath.Join(t.TempDir(), "scripted-agent")
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-o", agent, "../client/clienttest/testdata/scripted-agent")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../client/clienttest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the scripted agent.")
@@ -925,6 +925,66 @@ func readSprintFiveBuffer(t *testing.T, stateDir string) ([]sprintFiveBuffered, 
 	return buffered, data
 }
 
+// waitSprintFiveBufferBound polls a copy of client.db until the durable buffer holds more than
+// the configured bound less one event allowance, which is the bound in the sense of the design:
+// the next piece does not fit. A copy taken while the live client writes can be torn, so a poll
+// that cannot read its copy tries again. It returns the occupancy it observed.
+func waitSprintFiveBufferBound(t *testing.T, stateDir string) int {
+	t.Helper()
+	occupancy := 0
+	waitFor(t, 30*time.Second, "the durable buffer at its configured bound", func() bool {
+		buffered, ok := trySprintFiveBuffer(t, stateDir)
+		if !ok {
+			return false
+		}
+		occupancy = sprintFiveBufferOccupancy(buffered)
+		return occupancy > sprintFiveOutputSmallBuffer-sprintFiveOutputEventAllowance
+	})
+	return occupancy
+}
+
+// trySprintFiveBuffer is readSprintFiveBuffer for a poll: a copy that cannot be read reports false.
+func trySprintFiveBuffer(t *testing.T, stateDir string) (buffered []sprintFiveBuffered, ok bool) {
+	t.Helper()
+	// A torn copy can make the database library panic on a page it cannot read.
+	defer func() {
+		if recover() != nil {
+			buffered, ok = nil, false
+		}
+	}()
+	data, err := os.ReadFile(filepath.Join(stateDir, "client.db"))
+	if err != nil {
+		return nil, false
+	}
+	copyPath := filepath.Join(t.TempDir(), "client.db")
+	if os.WriteFile(copyPath, data, 0o600) != nil {
+		return nil, false
+	}
+	defer os.Remove(copyPath)
+	db, err := bolt.Open(copyPath, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	if err != nil {
+		return nil, false
+	}
+	defer db.Close()
+	if db.View(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket([]byte("events"))
+		if bucket == nil {
+			return errors.New("the events bucket is missing")
+		}
+		return bucket.ForEach(func(key, body []byte) error {
+			event := new(linkv1.Event)
+			if len(key) != 8 || len(body) < 2 || body[0] != 1 || proto.Unmarshal(body[1:], event) != nil {
+				return errors.New("the stored report is invalid")
+			}
+			buffered = append(buffered, sprintFiveBuffered{binary.BigEndian.Uint64(key), len(body), event})
+			return nil
+		})
+	}) != nil {
+		return nil, false
+	}
+	return buffered, true
+}
+
 func sprintFiveBufferOccupancy(buffered []sprintFiveBuffered) int {
 	total := 0
 	for _, event := range buffered {
@@ -1396,7 +1456,7 @@ func buildSprintFiveOutputHelper(t *testing.T) string {
 	helper := filepath.Join(t.TempDir(), "lgtm-client")
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-o", helper, "../client/cmd/lgtm-client")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../client/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the client helper.")
@@ -2064,9 +2124,10 @@ func testSprintFiveOutputPressure(t *testing.T, stop bool) {
 	if parked, _ := f.checkpoints.find(sprintFiveOutputBackoff, lead); parked.number != 0 {
 		t.Fatal("The parked-reader signal carried a number.")
 	}
-	buffered, _ := readSprintFiveBuffer(t, f.opts.StateDir)
-	occupancy := sprintFiveBufferOccupancy(buffered)
-	if occupancy > sprintFiveOutputSmallBuffer || occupancy <= sprintFiveOutputSmallBuffer-sprintFiveOutputEventAllowance {
+	// The first park comes from the runner's credit in memory, before its first flush. The durable
+	// buffer is a separate witness, so wait until it reaches its bound.
+	occupancy := waitSprintFiveBufferBound(t, f.opts.StateDir)
+	if occupancy > sprintFiveOutputSmallBuffer {
 		t.Fatalf("The durable buffer held %d bytes, want the configured bound of %d.", occupancy, sprintFiveOutputSmallBuffer)
 	}
 	accepted := f.checkpoints.accepted(lead)
