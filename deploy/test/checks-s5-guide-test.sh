@@ -67,13 +67,32 @@ if (($#)); then
 fi
 
 write_guide_fixture() {
-    local variant=$1 index=0 step
+    local variant=$1 index=0 step omitted_label=''
     local reload='**Reload the project**. The same address showed both saved answers, the goal, and the cancellation note.'
+    local stop='**Stop the lead**. The lead had process group identifier 31415.'
     local -a browser_steps=(
         '**First answer**. The saved goal was visible while the answer grew.'
         '**Second answer**. The lead answered a new message in full.'
         '**Cancel a separate reply**. A third reply was active when it was cancelled. The thread showed a cancellation note.'
     )
+
+    case $variant in
+        missing-first-answer) omitted_label='First answer' ;;
+        missing-second-answer) omitted_label='Second answer' ;;
+        missing-cancel) omitted_label='Cancel a separate reply' ;;
+        missing-idle) omitted_label='Idle after cancel' ;;
+        missing-stop) omitted_label='Stop the lead' ;;
+    esac
+
+    if [[ $variant == unpaired-stop ]]; then
+        stop+=' Separate process listings showed the group alive and later confirmed its exit.'
+        stop+=' The operator checked the website at other times and saw the stop in progress and later the stopped state.'
+    else
+        stop+=' The operator recorded the exact group liveness alongside the website state throughout the stop.'
+        stop+=' The group was alive before the stop and as it began, then gone while the stop was still in progress.'
+        stop+=' The website showed the stopped state afterward.'
+    fi
+    stop+=' The checkout was released. If the observations cannot establish the order, mark the order pending.'
 
     if [[ $variant == reordered-reload ]]; then
         browser_steps+=("$reload")
@@ -82,19 +101,37 @@ write_guide_fixture() {
     if [[ $variant != missing-reload && $variant != reordered-reload ]]; then
         browser_steps+=("$reload")
     fi
-    browser_steps+=('**Stop the lead**. The idle lead stopped after confirmed exit. The checkout was released.')
+    browser_steps+=("$stop")
 
     printf '%s\n\n' '# Sample Sprint 5 evidence' '## Adapter preflight'
-    printf '%s\n\n' 'The [adapter preflight](../../.plans/plans/go-s5-client-runner/preflight.md) records native evidence separately.'
+    if [[ $variant != missing-preflight-procedure ]]; then
+        printf '%s\n\n' 'The [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md#L147) describes the native run.'
+    else
+        printf '%s\n\n' 'The procedure is described in `../../.plans/plans/go-s5-client-runner/plan.md#L147`.'
+    fi
+    if [[ $variant != missing-preflight-record ]]; then
+        printf '%s\n\n' 'The [adapter preflight](../../.plans/plans/go-s5-client-runner/preflight.md) records native evidence separately.'
+    else
+        printf '%s\n\n' 'The native evidence record is named `../../.plans/plans/go-s5-client-runner/preflight.md`.'
+    fi
     if [[ $variant != missing-native-start ]]; then
         printf '%s\n\n' '1. **Native service start**. The installed service account opened a session and received an answer.'
     fi
 
     printf '%s\n\n' '## A22. First real lead'
+    if [[ $variant == commented-browser-steps ]]; then
+        printf '%s\n' '<!--'
+    fi
     for step in "${browser_steps[@]}"; do
+        if [[ -n $omitted_label && $step == "**$omitted_label**."* ]]; then
+            continue
+        fi
         index=$((index + 1))
         printf '%d. %s\n' "$index" "$step"
     done
+    if [[ $variant == commented-browser-steps ]]; then
+        printf '%s\n' '-->'
+    fi
 
     # These labels in a different section cannot supply evidence for either check.
     printf '\n%s\n\n' '## Other records'
@@ -122,7 +159,12 @@ trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-tests=(complete missing-native-start missing-reload reordered-reload)
+tests=(
+    complete missing-native-start missing-reload reordered-reload
+    unpaired-stop commented-browser-steps
+    missing-first-answer missing-second-answer missing-cancel missing-idle missing-stop
+    missing-preflight-procedure missing-preflight-record
+)
 printf '1..%d\n' "${#tests[@]}"
 result=0
 number=0
@@ -137,7 +179,12 @@ for variant in "${tests[@]}"; do
     case $variant in
         complete) diagnostic='' ;;
         missing-native-start) diagnostic='The guide lacks the native service start evidence step.' ;;
-        missing-reload|reordered-reload) diagnostic='The guide lacks the required browser evidence order.' ;;
+        missing-reload|reordered-reload|commented-browser-steps|\
+        missing-first-answer|missing-second-answer|missing-cancel|missing-idle|missing-stop)
+            diagnostic='The guide lacks the required browser evidence order.'
+            ;;
+        unpaired-stop) diagnostic='The guide lacks paired process group and website observations across the stop.' ;;
+        missing-preflight-procedure|missing-preflight-record) diagnostic='The guide lacks the required adapter preflight links.' ;;
     esac
     if assert_guide_fixture "$guide_file" "$diagnostic"; then
         printf 'ok %d - %s\n' "$number" "$variant"
