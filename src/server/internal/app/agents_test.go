@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -149,6 +150,48 @@ func TestAgentAppRegistration(t *testing.T) {
 		}
 		requireClosed(t, cfg.ListenAddr)
 	})
+
+	// Repair of item 9, finding 1 of the review post-build-item-9: both registrations succeed,
+	// so only the startup seal can refuse these owner sets before the listener opens.
+	t.Run("IncompleteOwnerRefusesStartup", func(t *testing.T) {
+		ctx := withAgentHookEdit(t.Context(), func(hooks *link.PartHooks) {
+			// The seal alone requires this report owner; the stream has no fallback refusal for it.
+			delete(hooks.ReportApplied, link.ReportHarnessesFound)
+		})
+		requireAppSealRefusal(t, ctx)
+	})
+	t.Run("MisassignedOwnerRefusesStartup", func(t *testing.T) {
+		seams := agentAppSeams{beforeAgentHooks: func(state *link.State) error {
+			// A third inventory participant collides with no route, so its registration succeeds.
+			return state.RegisterPart(link.PartHooks{
+				AgentStartsApplied: func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error { return nil },
+			})
+		}}
+		requireAppSealRefusal(t, withAgentAppSeams(t.Context(), seams))
+	})
+}
+
+// appSealRefusal is the fixed diagnostic of the startup seal for an incomplete or misassigned owner set.
+const appSealRefusal = "The link part owners are incomplete or misassigned."
+
+// requireAppSealRefusal starts the application through its normal entry point and requires the
+// seal's refusal, no readiness line and a closed listener.
+func requireAppSealRefusal(t *testing.T, ctx context.Context) {
+	t.Helper()
+	cfg, _ := appConfig(t)
+	output := new(fixtureLog)
+	server, err := Start(ctx, cfg, slog.New(slog.NewJSONHandler(output, nil)))
+	if server != nil {
+		_ = server.Close()
+		t.Error("Startup admitted an incomplete or misassigned owner set.")
+	}
+	if err == nil || !strings.Contains(err.Error(), appSealRefusal) {
+		t.Error("Startup did not return the fixed refusal of the owner seal.")
+	}
+	if strings.Contains(output.String(), readyMessage) {
+		t.Error("Startup reported readiness with an incomplete or misassigned owner set.")
+	}
+	requireClosed(t, cfg.ListenAddr)
 }
 
 func describeAppHarness(t *testing.T, f *projectApp, peer *projectPeer, machineID string) {
@@ -192,7 +235,7 @@ func describeAppHarness(t *testing.T, f *projectApp, peer *projectPeer, machineI
 }
 
 func TestAgentAppShutdown(t *testing.T) {
-	cfg, _ := appConfig(t)
+	cfg, obs := appConfig(t)
 	release, unblock := storetest.Signal(t)
 	returned := make(chan *store.Store, 1)
 	exited := make(chan struct{})
@@ -221,6 +264,8 @@ func TestAgentAppShutdown(t *testing.T) {
 	if !watch.Receive() || watch.Msg().GetAll() == nil {
 		t.Fatal("The idle protected lead watch did not send its initial snapshot.")
 	}
+	// Repair of item 9, finding 3: the shared follower's feed listener is the observed lifetime.
+	storetest.Poll(t, "the shared follower's feed listener opening", func() bool { return appFeedListeners(t, obs) == 1 })
 
 	cancel()
 	db := storetest.Receive(t, "the Agents sweep returning after cancellation", returned)
@@ -241,11 +286,34 @@ func TestAgentAppShutdown(t *testing.T) {
 	}); err != nil {
 		t.Fatal("Startup closed the shared Store while its Agents sweep was held.")
 	}
+	// Release begins once the listener has closed, so the follower must outlive this window.
+	storetest.Poll(t, "the application listener closing during shutdown", func() bool {
+		c, err := net.DialTimeout("tcp", cfg.ListenAddr, time.Second)
+		if err == nil {
+			_ = c.Close()
+		}
+		return err != nil
+	})
+	for observed := 0; observed < 10; observed++ {
+		if appFeedListeners(t, obs) != 1 {
+			t.Fatal("Startup closed the shared follower while its Agents sweep was held.")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 	unblock()
 	storetest.Receive(t, "the held Agents sweep exiting", exited)
 	if stopped.Wait(t) != nil {
 		t.Fatal("The application did not finish draining after its sweep exited.")
 	}
+	storetest.Poll(t, "the shared follower closing after its sweep exited", func() bool { return appFeedListeners(t, obs) == 0 })
+}
+
+// appFeedListeners counts the database sessions of this test database that listen for feed changes.
+// The shared follower holds exactly one such session from its start until Close returns.
+func appFeedListeners(t *testing.T, obs *pgx.Conn) int64 {
+	t.Helper()
+	return storetest.Scalar[int64](t, obs, `SELECT count(*) FROM pg_stat_activity
+		WHERE datname = current_database() AND pid <> pg_backend_pid() AND query = 'LISTEN lgtm_feed_changed'`)
 }
 
 // SprintFiveAppReleaseFixture identifies the real project start used by the rollback check.
@@ -273,4 +341,77 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 	}
 	start := requireAppLeadStart(t, f, peer, reply.Msg, message.Goal)
 	return SprintFiveAppReleaseFixture{Machine: machine, Stream: peer.stream, Mark: peer.mark, AgentID: reply.Msg.GetLeadAgentId(), StartID: start}
+}
+
+// TestAgentAppMachineRemoval is check A21 through the assembled application: the owner removes the
+// machine of a working lead with no pending command. Repair of item 9, finding 2 of the review
+// post-build-item-9: only the installed Agents removal callback fails the lead, closes its turn and
+// clears its hold, while the project, the goal and the thread stay.
+func TestAgentAppMachineRemoval(t *testing.T) {
+	f := startProjectApp(t)
+	machine, peer, message := prepareAppLead(t, f)
+	message.Goal = "Keep the conversation after the machine is removed."
+	reply, err := f.web.CreateProject(t.Context(), projectRequest(message, "integrated-removal-working-lead"))
+	if err != nil || reply == nil {
+		t.Fatal("The protected create did not start the lead for the removal check.")
+	}
+	agentID, projectID := reply.Msg.GetLeadAgentId(), reply.Msg.GetProjectId()
+	start := requireAppLeadStart(t, f, peer, reply.Msg, message.Goal)
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+		AgentId: agentID, StartId: start, RunId: machine.RunID, SessionId: "integrated-removal-session",
+	}}})
+	peer.result(t, &linkv1.Command{Id: start, Attempt: 1}, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+	storetest.Poll(t, "the start settling before the removal", func() bool {
+		return storetest.Scalar[bool](t, f.obs, `SELECT NOT EXISTS (
+			SELECT FROM link_commands WHERE machine_id=$1 AND outcome IS NULL)`, machine.ID)
+	})
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM agents
+		WHERE id=$1 AND state='working' AND active_turn=1 AND holds_folder)`, agentID) ||
+		!storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM repository_folders WHERE held_by_agent_id=$1)", agentID) {
+		t.Fatal("The fixture lead was not working on turn 1 with its folder held before the removal.")
+	}
+
+	f.remove(t, machine.ID, "integrated-removal-of-working-lead")
+
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM agents
+		WHERE id=$1 AND project_id=$2 AND machine_id=$3 AND state='failed' AND failure_reason='machine_removed'
+		  AND NOT failure_before_start AND active_turn IS NULL AND NOT holds_folder)`, agentID, projectID, machine.ID) {
+		t.Error("Removing the machine did not record the working lead as failed by removal with its turn closed and hold clear.")
+	}
+	if storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM repository_folders WHERE held_by_agent_id=$1)", agentID) {
+		t.Error("Removing the machine left a folder held by the failed lead.")
+	}
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM projects
+		WHERE id=$1 AND lead_agent_id=$2 AND goal=$3)`, projectID, agentID, message.Goal) {
+		t.Error("Removing the machine did not keep the project and its goal.")
+	}
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM thread_items
+		WHERE agent_id=$1 AND number=1 AND turn=1 AND kind='user' AND text=$2)`, agentID, message.Goal) ||
+		storetest.Scalar[int64](t, f.obs, `SELECT count(*) FROM thread_items
+		WHERE agent_id=$1 AND turn=1 AND kind='note' AND note_kind=$2`,
+			agentID, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)) != 1 {
+		t.Error("Removing the machine did not keep the thread and close its turn with one failure note.")
+	}
+
+	// The protected lead watch reads the same final lead from the committed snapshot.
+	leads, err := lgtmv1connect.NewAgentServiceClient(f.http, f.cfg.PublicURL).
+		WatchAgents(t.Context(), connect.NewRequest(&webv1.WatchAgentsRequest{}))
+	if err != nil {
+		t.Fatal("The protected lead watch did not open after the removal.")
+	}
+	defer leads.Close()
+	if !leads.Receive() || leads.Msg().GetAll() == nil {
+		t.Fatal("The protected lead watch did not send its snapshot after the removal.")
+	}
+	var lead *webv1.Agent
+	for _, agent := range leads.Msg().GetAll().GetAgents() {
+		if agent.GetId() == agentID {
+			lead = agent
+		}
+	}
+	if lead == nil || lead.GetProjectId() != projectID || lead.GetState() != webv1.AgentState_AGENT_STATE_FAILED ||
+		lead.GetFailure().GetReason() != webv1.AgentFailureReason_AGENT_FAILURE_REASON_MACHINE_REMOVED ||
+		lead.GetFailure().GetBeforeStart() || lead.GetHoldsFolder() {
+		t.Error("The lead watch did not show the lead as failed by machine removal with its folder free.")
+	}
 }

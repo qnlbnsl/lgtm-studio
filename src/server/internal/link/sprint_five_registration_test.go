@@ -19,6 +19,11 @@ type settlementHook = func(context.Context, *store.Tx, Settlement) error
 func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 	settle := func(context.Context, *store.Tx, Settlement) error { return nil }
 	report := func(context.Context, *store.Tx, string, *linkv1.Event) error { return nil }
+	// The lifecycle callbacks that item 9 attaches: Agents run change, ready admission and removal,
+	// and Projects removal. The repair of item 9 (finding 2) makes the seal require them.
+	admitted := func(context.Context, *store.Tx, Admission) error { return nil }
+	runChanged := func(context.Context, *store.Tx, RunChange) error { return nil }
+	removed := func(context.Context, *store.Tx, string) error { return nil }
 	agents = PartHooks{
 		CommandSettled: map[CommandKind]settlementHook{
 			CommandStartAgent: settle, CommandPrompt: settle, CommandCancelTurn: settle,
@@ -31,6 +36,9 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 		},
 		AgentStartsApplied: sprintFiveAgentsInventory,
 		AllowAgentStart:    sprintFiveCleanupClear,
+		StreamAdmitted:     admitted,
+		RunChanged:         runChanged,
+		MachineRemoved:     removed,
 	}
 	projects = PartHooks{
 		CommandSettled: map[CommandKind]settlementHook{
@@ -38,6 +46,7 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 		},
 		ReportApplied:      map[ReportKind]reportHook{ReportRepositoryMade: report, ReportFolderSeen: report},
 		AgentStartsApplied: sprintFiveProjectsInventory,
+		MachineRemoved:     removed,
 	}
 	return agents, projects
 }
@@ -120,6 +129,51 @@ func TestSprintFivePartRegistration(t *testing.T) {
 	})
 	t.Run("CompleteThenFrozen", testSprintFiveSealedRegistration)
 	t.Run("FailedRegistrationIsAtomic", testSprintFiveFailedRegistrationAtomic)
+}
+
+// TestSprintFiveLifecycleRegistration is the repair of item 9, finding 2 of the review
+// post-build-item-9. The plan attaches Agents run change, ready admission and removal plus Projects
+// removal, and missing hooks prevent readiness, so the seal refuses an owner set without one of them.
+// A callback that only a block outside the two inventory owners carries does not count. The plan
+// requires no run change or ready admission of Projects, so the complete fixture omits both.
+func TestSprintFiveLifecycleRegistration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// change edits the two owners and may give a third block, registered after them, a callback.
+		change func(agents, projects, extra *PartHooks)
+	}{
+		{"MissingAgentsRunChange", func(agents, _, _ *PartHooks) { agents.RunChanged = nil }},
+		{"MissingAgentsReadyAdmission", func(agents, _, _ *PartHooks) { agents.StreamAdmitted = nil }},
+		{"MissingAgentsRemoval", func(agents, _, _ *PartHooks) { agents.MachineRemoved = nil }},
+		{"MissingProjectsRemoval", func(_, projects, _ *PartHooks) { projects.MachineRemoved = nil }},
+		{"AgentsRunChangeOutsideOwners", func(agents, _, extra *PartHooks) {
+			extra.RunChanged, agents.RunChanged = agents.RunChanged, nil
+		}},
+		{"AgentsReadyAdmissionOutsideOwners", func(agents, _, extra *PartHooks) {
+			extra.StreamAdmitted, agents.StreamAdmitted = agents.StreamAdmitted, nil
+		}},
+		{"AgentsRemovalOutsideOwners", func(agents, _, extra *PartHooks) {
+			extra.MachineRemoved, agents.MachineRemoved = agents.MachineRemoved, nil
+		}},
+		{"ProjectsRemovalOutsideOwners", func(_, projects, extra *PartHooks) {
+			extra.MachineRemoved, projects.MachineRemoved = projects.MachineRemoved, nil
+		}},
+		// The single start gate is already required by the built seal; this case guards it.
+		{"StartGateOutsideOwners", func(agents, _, extra *PartHooks) {
+			extra.AllowAgentStart, agents.AllowAgentStart = agents.AllowAgentStart, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agents, projects := sprintFiveRegistrationParts()
+			var extra PartHooks
+			tc.change(&agents, &projects, &extra)
+			parts := []PartHooks{agents, projects}
+			if extra.RunChanged != nil || extra.StreamAdmitted != nil || extra.MachineRemoved != nil || extra.AllowAgentStart != nil {
+				parts = append(parts, extra)
+			}
+			requireSprintFiveSealRefused(t, parts...)
+		})
+	}
 }
 
 func requireSprintFiveSealRefused(t *testing.T, parts ...PartHooks) {
@@ -380,4 +434,94 @@ func testInventoryOwnerWrite(t *testing.T, missing string, callbackError bool) {
 	}
 	requireDeliveryUnoffered(t, f.presenceFixture, "after the rejected inventory", pending)
 	requireInventoryStartRefused(t, f.presenceFixture, m.ID, ErrAgentStartsNotReady)
+}
+
+// TestSprintFiveRepositoryOwnerRollsBack is minor 2 of the review post-build-item-8-9 of the link plan.
+// Repository creation (check A17) uses the same write-path owner guards as the agent routes, so
+// omitting the Projects owner of RepositoryMade or MakeRepository fails the applying write.
+func TestSprintFiveRepositoryOwnerRollsBack(t *testing.T) {
+	t.Run("RepositoryReport", testMissingRepositoryReportOwner)
+	t.Run("ImmediateCreationSettlement", testMissingImmediateCreationOwner)
+	t.Run("CoveredCreationSettlement", testMissingCoveredCreationOwner)
+}
+
+func sprintFiveCreationCase(t *testing.T) sprintFiveActionCase {
+	t.Helper()
+	for _, tc := range sprintFiveActionCases() {
+		if tc.kind == CommandMakeRepository {
+			return tc
+		}
+	}
+	t.Fatal("The fixture has no repository creation command.")
+	return sprintFiveActionCase{}
+}
+
+func testMissingRepositoryReportOwner(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "missing repository report owner")
+	f.approve(t, m.ID)
+	agents, projects := sprintFiveRegistrationParts()
+	delete(projects.ReportApplied, ReportRepositoryMade)
+	registerSprintFiveTestParts(t, f.state, agents, projects)
+	peer, _ := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
+	head := f.head(t)
+	requireUnacknowledgedOwnerWrite(t, peer, numberedReport(repositoryMadeReport(), 1))
+	if eventMark(t, f.presenceFixture, m.ID) != 0 {
+		t.Error("The repository report without an owner advanced the durable event mark.")
+	}
+	f.requireSaved(t, head)
+}
+
+func testMissingImmediateCreationOwner(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "missing immediate creation owner")
+	f.approve(t, m.ID)
+	agents, projects := sprintFiveRegistrationParts()
+	delete(projects.CommandSettled, CommandMakeRepository)
+	registerSprintFiveTestParts(t, f.state, agents, projects)
+	_, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
+	creation := sprintFiveCreationCase(t)
+	row := seedSettlementCommand(t, f.presenceFixture, m.ID, stream, creation.action, time.Hour)
+	head := f.head(t)
+	result := &linkv1.CommandResult{CommandId: row.id, Attempt: 1, Outcome: creation.result}
+	// The Store answers the missing owner with its fixed rolled-back error and no database state.
+	var refusal *store.Error
+	if err := f.state.AcceptResult(t.Context(), m.ID, stream, result); !errors.As(err, &refusal) ||
+		refusal.Outcome() != store.OutcomeRolledBack || refusal.SQLState != "" {
+		t.Error("An immediately covered creation result without its owner did not fail with the fixed error.")
+	}
+	if !hasSettlementStage(t, f.presenceFixture, row.id, "", 0) {
+		t.Error("The rejected creation result changed the live ledger row.")
+	}
+	if eventMark(t, f.presenceFixture, m.ID) != 0 {
+		t.Error("The rejected creation result changed the durable event mark.")
+	}
+	f.requireSaved(t, head)
+}
+
+func testMissingCoveredCreationOwner(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "missing covered creation owner")
+	f.approve(t, m.ID)
+	agents, projects := sprintFiveRegistrationParts()
+	delete(projects.CommandSettled, CommandMakeRepository)
+	newInventoryJournal(t, f.presenceFixture)
+	agents.AgentStartsApplied = journalInventoryHook("agents", nil)
+	projects.AgentStartsApplied = journalInventoryHook("projects", nil)
+	registerSprintFiveTestParts(t, f.state, agents, projects)
+	peer, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
+	creation := sprintFiveCreationCase(t)
+	row := seedSettlementCommand(t, f.presenceFixture, m.ID, stream, creation.action, time.Hour)
+	result := &linkv1.CommandResult{CommandId: row.id, Attempt: 1, Outcome: creation.result, LastEventNumber: 1}
+	if err := f.state.AcceptResult(t.Context(), m.ID, stream, result); err != nil ||
+		!hasSettlementStage(t, f.presenceFixture, row.id, string(creation.outcome), 1) {
+		t.Fatal("The fixture could not stage the creation result before its covering event.")
+	}
+
+	head := f.head(t)
+	requireUnacknowledgedOwnerWrite(t, peer, inventoryEvent(1))
+	if !hasSettlementStage(t, f.presenceFixture, row.id, string(creation.outcome), 1) {
+		t.Error("The covering event settled a creation result without its owner.")
+	}
+	requireRejectedInventoryWrite(t, f.presenceFixture, m.ID, stream, head)
 }

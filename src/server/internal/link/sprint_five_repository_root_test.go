@@ -300,3 +300,40 @@ func testRepositoryRootSuccessor(t *testing.T) {
 	requireRepositoryRootRow(t, f.presenceFixture, m.ID, next, true, false, true)
 	requireCurrentRepositoryRoot(t, f.presenceFixture, m.ID, *newRoot)
 }
+
+// TestSprintFiveRepositoryRootStoredInvalid is minor 3 of the review post-build-item-8-9 of the link
+// plan. The lookup screens the stored root itself: with approval, the flag and the exact welcomed
+// handle all in place, an invalid stored path still gives an empty result.
+func TestSprintFiveRepositoryRootStoredInvalid(t *testing.T) {
+	for _, tc := range []struct{ name, root string }{
+		{"Empty", ""},
+		{"Relative", "fixture/repositories"},
+		{"Unclean", "/fixture/../repositories"},
+		{"TrailingSeparator", fixtureRepositoryRoot + "/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServerStreamFixture(t, handshakeFixtureOptions{})
+			m, _ := f.register(t, "stored invalid root")
+			f.approve(t, m.ID)
+			stream := f.admit(t, m.ID, 1)
+			seedRepositoryFacts(t, f.presenceFixture, m.ID, proto.String(fixtureRepositoryRoot))
+			outboxFixtureExec(t, f.obs, "UPDATE link_connections SET repository_root_received=true WHERE machine_id=$1", m.ID)
+
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			handle := f.hub.Track(m.ID, stream.ID, ctx, cancel)
+			defer f.hub.Unregister(handle)
+			publishHubStream(t, f.hub, handle, stream.Generation)
+			finishHubWelcome(t, f.hub, handle)
+			// The control proves that approval, the flag and the live handle admit a valid root.
+			requireCurrentRepositoryRoot(t, f.presenceFixture, m.ID, fixtureRepositoryRoot)
+
+			seedRepositoryFacts(t, f.presenceFixture, m.ID, proto.String(tc.root))
+			if !f.hub.Holds(m.ID, stream.ID) {
+				t.Fatal("The welcomed handle ended before the stored root was checked.")
+			}
+			requireRepositoryRootRow(t, f.presenceFixture, m.ID, stream.ID, true, false, false)
+			requireCurrentRepositoryRoot(t, f.presenceFixture, m.ID, "")
+		})
+	}
+}
