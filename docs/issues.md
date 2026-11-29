@@ -8697,3 +8697,19 @@ Found on 2026-11-28 by the same review. The runner reads the guard journal on ad
 What must hold: no journal read or write runs while a numbering callback can wait for the same lock, or the code states the bound.
 Where: `src/client/internal/runner/runner.go`; `src/client/internal/runner/turn.go`.
 It does not block the build.
+
+## 1769. No test tells the order of covered results by watermark from the order by sequence
+
+Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-link`. The link reads the covered results of a raised mark ordered by their staged event number and then by sequence. The built code does this. Every test passes when the order is by sequence alone, because no fixture enqueues the later-staged command first.
+
+What must hold: a case covers a prompt and a cancellation of the same turn that were enqueued in the opposite order of their staged event numbers, and requires that the owner receives them by staged event number.
+Where: `src/server/internal/link/sprint_five_settlement_test.go`; `src/server/internal/link/inbox.go`.
+It does not block the build.
+
+## 1770. The publication bound of one machine write is proved only with doubles of the owners
+
+Found on 2026-11-28 by the same review. The plan names the test `TestServerLinkRevisionThreeFeedBudget` for the real application: a held start, a stored lead that the inventory does not report, and a deferred creation, in one write. No file holds that test. The link's own tests use doubles of the agents part and the project part. Both real owners already read the refresh marker and the defer flag, so the composed test can be written.
+
+What must hold: the composed test exists and shows that one machine write of the real application stays inside the publication bound of the feed.
+Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-s5-server-link/plan.md`.
+It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
