@@ -154,6 +154,47 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 	})
 }
 
+func TestRepositoryWatchRemovalRefresh(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		memberships int
+	}{{"SingleFolder", 1}, {"LargeMembership", 254}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newRemovalFixture(t, false)
+			project, repository := seedHeldRemovalProject(t, f.reportFixture)
+			peer := f.registerPeer(t, "Machine with the remaining checkout")
+			survivor := f.addFolder(t, repository.Id, peer.ID, "/workspace/remaining-checkout")
+			repository.Folders = append(repository.Folders, survivor)
+			initial := append(seedRemovalOrphans(t, f, scenario.memberships-1), repository)
+			sessions := auth.NewSessions(f.db, auth.Password{})
+			base, _ := watchSessionContext(t, sessions)
+			client, _ := serveProjectWatch(t, f.db, sessions, base)
+			head := projectWatchHead(t, f.db)
+			repositories := openProjectWatch(t, client)
+			projects := openProjectsWatch(t, client)
+			requireProjectWatchSnapshot(t, nextProjectWatch(t, repositories, "the repository snapshot before machine removal"), head, initial...)
+			requireWatchedProjectSnapshot(t, nextWatchedProject(t, projects, "the project snapshot before machine removal"), head, project)
+
+			requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
+			requireProjectWatchAborted(t, repositories, "machine removal")
+			reopened := openProjectWatch(t, client)
+			retained := proto.CloneOf(repository)
+			retained.Folders = []*webv1.RepositoryFolder{survivor}
+			requireProjectWatchSnapshot(t, nextProjectWatch(t, reopened, "the replacement snapshot after machine removal"),
+				projectWatchHead(t, f.db), retained)
+
+			project.Branch = new("work/later-save")
+			position := writeWatchSeed(t, f.db, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET branch = $2 WHERE id = $1", project.Id, project.Branch); err != nil {
+					return err
+				}
+				return tx.Record(store.ChangeRef{Topic: watchedProjectTopic, Key: project.Id, Change: store.Saved})
+			})
+			requireWatchedProjectSave(t, nextWatchedProject(t, projects, "a later save on the original project stream"), position, project)
+		})
+	}
+}
+
 func TestProjectWatchSeededRemoval(t *testing.T) {
 	for _, scenario := range []struct {
 		name     string

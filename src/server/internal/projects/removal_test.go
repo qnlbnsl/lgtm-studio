@@ -39,7 +39,7 @@ func testProjectRemovalWithoutCommands(t *testing.T) {
 	other := f.registerPeer(t, "Surviving machine")
 	origin := repositoryOrigin{remote: new("https://example.test/shared.git")}
 	shared, survivor := seedRepository(t, f.reportFixture, other.ID, origin)
-	orphan, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
+	seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	f.open(t, other, 0)
 	otherOpen, _ := startRepositoryAdd(t, f.reportFixture, other.ID, nil, "~/other folder")
 	otherRow := f.row(t, otherOpen)
@@ -79,8 +79,7 @@ func testProjectRemovalWithoutCommands(t *testing.T) {
 	f.requireRemovedMachine(t, f.machine)
 	requireRepositoryCounts(t, f.reportFixture, 1, 1)
 	requireRemovalSurvivor(t, f, shared, survivor)
-	f.requireFeed(t, head, removalMachineRef(f.machine),
-		removalRepositoryRef(shared.Id, store.Saved), removalRepositoryRef(orphan.Id, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 
 	reopened := openOperationStore(t, f.config)
 	service := f.operationFixture.service(t, reopened, link.NewState(reopened, f.registry, link.NewHub()))
@@ -93,8 +92,7 @@ func testProjectRemovalWithoutCommands(t *testing.T) {
 	f.requireUnchanged(t, inspect, inspectRow)
 	f.requireUnchanged(t, failed, failedRow)
 	f.requireUnchanged(t, otherOpen, otherRow)
-	f.requireFeed(t, head, removalMachineRef(f.machine),
-		removalRepositoryRef(shared.Id, store.Saved), removalRepositoryRef(orphan.Id, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 }
 
 func requireRemovalSurvivor(t *testing.T, f *removalFixture, repository *webv1.Repository, folder *webv1.RepositoryFolder) {
@@ -110,19 +108,13 @@ func testProjectRemovalFeedBudget(t *testing.T, count int) {
 	shared, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	survivor := f.addFolder(t, shared.Id, other.ID, "/workspace/survivor")
 	f.addFolder(t, shared.Id, f.machine, "/workspace/second-checkout")
-	ordinary := []store.ChangeRef{removalMachineRef(f.machine), removalRepositoryRef(shared.Id, store.Saved)}
 	for index := 1; index < count; index++ {
-		orphan, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
-		ordinary = append(ordinary, removalRepositoryRef(orphan.Id, store.Removed))
+		seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	}
 	pending := f.admit(t, "pending at removal", true)
 	head := repositoryFeedHead(t, f.reportFixture)
 	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
-	if count <= 254 {
-		f.requireFeed(t, head, ordinary...)
-	} else {
-		f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
-	}
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 	f.requireRemovedMachine(t, f.machine)
 	f.requireRemovedCommand(t, pending, 1)
 	f.requireFailure(t, pending, "machine_removed", connect.CodeNotFound, removalMachineMessage)
@@ -132,7 +124,7 @@ func testProjectRemovalFeedBudget(t *testing.T, count int) {
 
 func testProjectRemovalRollback(t *testing.T) {
 	f := newRemovalFixture(t, true)
-	orphan, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
+	seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	pending := f.admit(t, "staged at removal", true)
 	command := f.deliver(t, pending)
 	sendReportResult(t, f.stream, pending.command, command.GetAttempt(), linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, 1)
@@ -165,12 +157,12 @@ FOR EACH ROW EXECUTE FUNCTION fail_removal_orphan_delete()`)
 	f.requireRemovedCommand(t, pending, command.GetAttempt())
 	f.requireFailure(t, pending, "machine_removed", connect.CodeNotFound, removalMachineMessage)
 	requireRepositoryCounts(t, f.reportFixture, 0, 0)
-	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef(orphan.Id, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 }
 
 func testProjectRemovalFencesReport(t *testing.T) {
 	f := newRemovalFixture(t, false)
-	orphan, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
+	seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	op := f.admit(t, "report after removal", true)
 	stream := repositoryStreamID(t, f.reportFixture, f.machine)
 	head := repositoryFeedHead(t, f.reportFixture)
@@ -190,7 +182,7 @@ func testProjectRemovalFencesReport(t *testing.T) {
 	f.requireRemovedCommand(t, op, 1)
 	f.requireFailure(t, op, "machine_removed", connect.CodeNotFound, removalMachineMessage)
 	requireRepositoryCounts(t, f.reportFixture, 0, 0)
-	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef(orphan.Id, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 }
 
 func TestProjectConcurrentOrphanRemoval(t *testing.T) {
@@ -219,8 +211,8 @@ func testProjectTwoFinalRemovals(t *testing.T) {
 	f.requireRemovedMachine(t, f.machine)
 	f.requireRemovedMachine(t, other.ID)
 	requireRepositoryCounts(t, f.reportFixture, 0, 0)
-	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef(shared.Id, store.Saved),
-		removalMachineRef(other.ID), removalRepositoryRef(shared.Id, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved),
+		removalMachineRef(other.ID), removalRepositoryRef("refresh", store.Saved))
 }
 
 func testProjectRemovalLockOrder(t *testing.T) {
@@ -257,8 +249,7 @@ func testProjectRemovalLockOrder(t *testing.T) {
 	}
 	requireRemovalSuccess(t, removal.Wait(t))
 	requireRepositoryCounts(t, f.reportFixture, 0, 0)
-	f.requireFeed(t, head, removalMachineRef(f.machine),
-		removalRepositoryRef(lower, store.Removed), removalRepositoryRef(higher, store.Removed))
+	f.requireFeed(t, head, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 }
 
 func TestProjectAttachAgainstRemoval(t *testing.T) {
@@ -305,7 +296,7 @@ func testProjectAttachAgainstRemoval(t *testing.T, attachmentFirst bool) {
 		requireOperationRefusal(t, caller.Wait(t), connect.CodeNotFound, removalTargetMessage)
 		f.requireFailure(t, op, "repository_not_found", connect.CodeNotFound, removalTargetMessage)
 		requireRepositoryCounts(t, f.reportFixture, 0, 0)
-		f.requireFeed(t, head, reportReference, removalMachineRef(f.machine), removalRepositoryRef(shared.Id, store.Removed))
+		f.requireFeed(t, head, reportReference, removalMachineRef(f.machine), removalRepositoryRef("refresh", store.Saved))
 		return
 	}
 
@@ -324,5 +315,5 @@ func testProjectAttachAgainstRemoval(t *testing.T, attachmentFirst bool) {
 	requireOperationReply(t, op.call.run(t.Context(), f.service, op.call.key), row.reply)
 	f.requireUnchanged(t, op, row)
 	f.requireFeed(t, head, reportReference, removalMachineRef(f.machine),
-		removalRepositoryRef(shared.Id, store.Saved), removalRepositoryRef(shared.Id, store.Saved))
+		removalRepositoryRef(shared.Id, store.Saved), removalRepositoryRef("refresh", store.Saved))
 }
