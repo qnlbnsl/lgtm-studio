@@ -2,7 +2,7 @@
 
 This file records the adapter preflight that the plan names as a step outside its work items.
 The orchestrator ran it on 2026-11-28, on a native Linux host and a native macOS host.
-The Linux recipe is accepted. The macOS recipe waits for one rerun after the owner signs in to Claude Code on that host.
+The Linux recipe is accepted. On macOS every control is run and matches Linux. The prompt under the LaunchAgent waits for a sign-in made in the desktop session of that host; the rerun of 2026-11-29 below says why.
 
 ## What was run
 
@@ -79,6 +79,24 @@ What this means for items 5 and 7: a description can report signed in while the 
 | Stop | One process was still alive two seconds after the adapter exited in the service run, and none in a run outside the service. The rerun records which. |
 
 Still to run on macOS after the sign-in: the prompt, the wrong-digest control, and the moved-folder controls.
+
+### Rerun of 2026-11-29, after the owner signed in over a remote shell
+
+| Fact | Observation |
+|---|---|
+| Sign-in | Claude Code on the host reports signed in with a subscription. |
+| Prompt in a remote shell, outside the LaunchAgent | Ended with `end_turn` in about thirteen seconds. The reply held the content of the file in the scratch folder. |
+| Prompt under the LaunchAgent | Failed with the error code -32000 and the message "Authentication required", in the same minute, with the same binaries and the same user. |
+| Wrong digest, under the LaunchAgent | The driver refused, and the execution marker was absent. |
+| Folder moved before the session, outside the LaunchAgent | `session/new` with the old name was refused with the error code -32602, as on Linux. A relative `cwd` was refused too: it must be an absolute path. |
+| Folder moved after the session, outside the LaunchAgent | The prompt ended with `end_turn` and the reply did not hold the content of the file, as on Linux. |
+| Stop | In the remote shell run, one process of the adapter's group was still alive two seconds after the adapter exited. It was the second child, which is not the companion: the tool server from the user's own setup. It was gone shortly afterwards. The clean launch of issue 1723 removes that child. |
+
+The LaunchAgent does not see a sign-in that was made in a remote shell.
+The remote shell cannot open the login keychain of the host, and the sign-in there wrote a credentials file instead.
+The likely cause is that a process of the desktop session reads the keychain first and finds the expired entry. This cause is inferred, not proven. Issue 1811 records it.
+
+Still to run on macOS: the prompt under the LaunchAgent, after a sign-in that is made in the desktop session of that host.
 
 ## What the items may freeze now
 

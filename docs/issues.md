@@ -9045,3 +9045,11 @@ Decision of the owner on 2026-11-29: every thread on the website is one componen
 What must hold: one component draws every thread from one row model. The sample data and the records of the server are each mapped into that model. Text of an agent is formatted with no link and no action. The decisions on issues 1743, 1797 and 1807 land in that one component.
 Where: `Conversation`, `LeadRows` and `LeadText` in `src/frontend/src/screens/mission.tsx`; `Thread`, `ToolGroup` and `Rich` in `src/frontend/src/ui.tsx`.
 It does not block the close of sprint 5. It is the first website item after it.
+
+## 1811. On macOS, a sign-in to Claude Code made in a remote shell is not seen by the client's background service
+
+Found on 2026-11-29 by the rerun of the adapter preflight on the macOS host. The owner signed in to Claude Code over a remote shell. A prompt through the pinned adapter then passed in that remote shell and failed under the LaunchAgent with "Authentication required", in the same minute and with the same binaries. The client on macOS runs under a LaunchAgent, so a lead on that machine would end signed out. The remote shell cannot open the login keychain, and the sign-in there wrote a credentials file. The likely cause is that a process of the desktop session reads the keychain first and finds an expired entry; this is inferred.
+
+What must hold: the guide of the macOS client says that the sign-in to Claude Code is made in the desktop session of that Mac, in its own Terminal, not over a remote shell. A first goal that ends signed out on such a machine shows the reason signed out, as issue 1724 already asks.
+Where: the macOS part of the client's guide in `deploy/README.md`; `deploy/dev.lgtmstudio.client.plist`; the record in `.plans/plans/go-s5-client-runner/preflight.md`.
+It does not block the build. It blocks the macOS half of the adapter pin until the owner signs in at the Mac's own screen.
