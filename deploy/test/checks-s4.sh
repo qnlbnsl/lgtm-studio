@@ -174,6 +174,8 @@ enroll_machine() {
     local -a fixture_env
     need timeout
     state_home=$scratch/state-$label
+    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    s5_client_environment "$state_home/lgtm-client" || exit 1
     rpc ClientService/CreateClientToken '{}' && [[ $http_code == 200 ]] ||
         fail 'CreateClientToken did not issue a join token.'
     token_id=$(jq -er '.tokenId | strings | select(length > 0)' <<< "$body") ||
@@ -183,8 +185,6 @@ enroll_machine() {
         fail 'CreateClientToken did not return a join token.'
 
     open_watch ClientService/WatchClients || fail 'WatchClients did not return its first machine list.'
-    source deploy/test/checks-s5.sh && s5_client_environment "$state_home/lgtm-client" ||
-        fail 'The private client environment could not be prepared.'
     timeout --kill-after=2s 15s env -i "${fixture_env[@]}" \
         "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 ||
         fail 'The fixture client did not join with the fresh token within 15 seconds.'
@@ -202,8 +202,8 @@ enroll_machine() {
 
 start_client() {
     local -a fixture_env
-    source deploy/test/checks-s5.sh && s5_client_environment "$state_home/lgtm-client" ||
-        fail 'The private client environment could not be prepared.'
+    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    s5_client_environment "$state_home/lgtm-client" || exit 1
     client_log=$scratch/client-$1.log
     env -i "${fixture_env[@]}" "$client_bin" run >"$client_log" 2>&1 &
     client_pid=$!

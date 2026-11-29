@@ -237,8 +237,8 @@ new_token() {
 client_join() {
     local pid deadline=$((SECONDS + 15))
     local -a fixture_env
-    source deploy/test/checks-s5.sh && s5_client_environment "$1/lgtm-client" ||
-        fail 'The private client environment could not be prepared.'
+    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    s5_client_environment "$1/lgtm-client" || exit 1
     env -i "${fixture_env[@]}" "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
@@ -254,8 +254,8 @@ client_join() {
 
 start_client() {
     local -a fixture_env
-    source deploy/test/checks-s5.sh && s5_client_environment "$state_home/lgtm-client" ||
-        fail 'The private client environment could not be prepared.'
+    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    s5_client_environment "$state_home/lgtm-client" || exit 1
     env -i "${fixture_env[@]}" "$client_bin" run >"$scratch/client.log" 2>&1 &
     client_pid=$!
 }
@@ -313,6 +313,8 @@ waiting='(.state == "CLIENT_STATE_WAITING_FOR_APPROVAL" or .state == 1)'
 
 watch_join() {
     state_home=$scratch/state-$1
+    source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
+    s5_smoke_git_dir >/dev/null || fail 'The smoke check requires a trusted Git-only directory.'
     new_token
     open_watch || fail "WatchClients did not send its initial machine list."
     client_join "$state_home" || fail "lgtm-client join refused a fresh token."

@@ -4,7 +4,7 @@ s5_fixture_open() {
     # The mounted files in the candidate checkout must be readable by container users.
     umask 022
     sprint4_fixture_open "$s5_root" "$1" || return 1
-    trap - EXIT
+    # Keep the allocation trap until selection and ownership checks have passed.
     umask 077
     sprint4_select 4
 }
@@ -72,8 +72,108 @@ s5_fixture_action() {
     esac
 }
 
+s5_cutover_receipt() {
+    # Only this fixed set of observed fields may reach the retained file.
+    python3 - "$s5_commit" "$s4_dir" 3<<<"$1" 4<<<"$2" 2>/dev/null <<'PY'
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid cutover evidence.")
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result)
+        result[key] = value
+    return result
+
+
+def observed_welcome(phase):
+    require(type(phase["join"]["status"]) is int and phase["join"]["status"] == 0)
+    opens = set()
+    for frame in phase["relay"]:
+        if frame["action"] != "forwarded":
+            continue
+        if frame["frame"] not in ("open", "welcome"):
+            continue
+        connection, stream = frame["connection_id"], frame["stream_id"]
+        require(type(connection) is int and connection > 0 and isinstance(stream, str) and stream)
+        identity = (connection, stream, frame.get("machine_id"))
+        if type(frame["link_revision"]) is not int or frame["link_revision"] != 3:
+            continue
+        if frame["direction"] == "up" and frame["frame"] == "open":
+            opens.add(identity)
+        if frame["direction"] == "down" and frame["frame"] == "welcome" and identity in opens:
+            return {"welcome_revision": frame["link_revision"]}
+    raise ValueError("Missing observed Welcome.")
+
+
+commit, fixture_dir = sys.argv[1:]
+require(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit))
+with os.fdopen(3) as evidence:
+    records = json.load(evidence)
+require(len(records) == 1)
+admission = json.loads(records[0], object_pairs_hook=unique_fields)
+require(set(admission) == {
+    "candidate_commit", "link_revision", "refusal", "welcome", "retained_cutoff", "fresh_report_number",
+})
+require(admission["candidate_commit"] == commit)
+require(type(admission["link_revision"]) is int and admission["link_revision"] == 3)
+require(admission["refusal"] == {
+    "code": "failed_precondition",
+    "reason": "link_revision_mismatch",
+    "message": "The server speaks revision 3 of the link.",
+})
+welcome = admission["welcome"]
+require(set(welcome) == {"link_revision", "last_event_number"})
+require(type(welcome["link_revision"]) is int and welcome["link_revision"] == admission["link_revision"])
+mark, cutoff, fresh = welcome["last_event_number"], admission["retained_cutoff"], admission["fresh_report_number"]
+require(all(type(number) is int and 0 <= number < (1 << 63) for number in (mark, cutoff, fresh)))
+require(fresh > max(mark, cutoff))
+
+with os.fdopen(4) as evidence:
+    certificate = json.load(evidence, object_pairs_hook=unique_fields)
+require(certificate["candidate_commit"] == commit)
+rotated = certificate["rotated"]
+status, refusal, forwarded = rotated["join"]["status"], rotated["join"]["refusal"], rotated["forwarded_requests"]
+require(type(status) is int and status > 0 and refusal == "certificate_key_mismatch")
+require(type(forwarded) is int and forwarded == 0 and rotated["relay"] == [])
+admission["certificate"] = {
+    "initial": observed_welcome(certificate["initial"]),
+    "rotated": {"refusal": refusal, "forwarded_requests": forwarded},
+    "restored": observed_welcome(certificate["restored"]),
+}
+
+base = os.environ.get("LGTM_S5_RECEIPT_DIR")
+if not base:
+    base = Path.home() / ".local/state/lgtm-studio/sprint5-receipts"
+destination = Path(base).resolve() / commit
+require(Path(fixture_dir).resolve() not in (destination, *destination.parents))
+destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+info = destination.lstat()
+require(not destination.is_symlink() and info.st_uid == os.geteuid() and not info.st_mode & 0o022)
+with tempfile.NamedTemporaryFile(mode="w", dir=destination, delete=False) as output:
+    temporary = Path(output.name)
+    try:
+        json.dump(admission, output, indent=2)
+        output.write("\n")
+        output.close()
+        os.replace(temporary, destination / "cutover.json")
+    finally:
+        temporary.unlink(missing_ok=True)
+PY
+}
+
 s5_driver() (
-    local mode=$1 completion=$2 test_name certificate_observation='' certificate_reason=''
+    local mode=$1 completion=$2 test_name admission_records certificate_observation='' certificate_reason=''
     local -a required
     export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS=
     unset LGTM_TEST_POSTGRES
@@ -115,24 +215,34 @@ source "$s4_library" && source "$s5_launcher" && s5_restart
 SH
     chmod 0700 "$LGTM_S5_RESTART" || exit 1
 
-    s5_owned running &&
+    admission_records=$(
+        s5_owned running &&
         sprint4_fixture_run bash -c '
             cd -- "$S4_CANDIDATE_ROOT" &&
                 exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/linktest
         ' bash "$test_name" 2>/dev/null |
-        jq -c --arg test "$test_name" '
+        jq -c --arg test "$test_name" --arg mode "$mode" '
             select(.Test == $test or (.Test // "" | startswith($test + "/"))) |
-            select(.Action == "run" or .Action == "pass" or .Action == "skip" or .Action == "fail") |
-            {Test, Action}
+            if .Action == "run" or .Action == "pass" or .Action == "skip" or .Action == "fail" then
+                {Test, Action}
+            elif $mode == "cutover" and .Test == $test and .Action == "output" and
+                (.Output | type == "string" and startswith("S5_CUTOVER_RECEIPT ")) then
+                {receipt: (.Output | ltrimstr("S5_CUTOVER_RECEIPT "))}
+            else empty end
         ' 2>/dev/null |
-        jq -es --args '
-            . as $events | $ARGS.positional |
-            all(.[]; . as $name |
+        jq -ces --args '
+            . as $events |
+            select(all($ARGS.positional[]; . as $name |
                 [$events[] | select(.Test == $name) | .Action] == ["run", "pass"]) and
-            all($events[]; .Action != "skip" and .Action != "fail")
-        ' "${required[@]}" >/dev/null 2>&1 ||
+                all($events[]; .Action != "skip" and .Action != "fail")) |
+            [$events[] | select(has("receipt")) | .receipt]
+        ' "${required[@]}" 2>/dev/null
+    ) ||
         { s4_fail 'The private Sprint 5 driver did not execute and pass its required tests.'; exit 1; }
 
+    if [[ $mode == cutover ]]; then
+        s5_cutover_receipt "$admission_records" "$certificate_observation" || exit 1
+    fi
     printf 'Executed and passed %s\n' "${required[@]}"
     printf '%s\n' "$s5_commit" >"$completion"
 )
@@ -141,7 +251,9 @@ s5_finish() {
     local status=$1
     trap - EXIT
     trap '' HUP INT TERM
-    if ! s5_owned available || ! s5_fixture_action cleanup; then
+    # Teardown checks the reserved resources even when the driver changed the source.
+    if ! [[ -f $s4_dir/objects && -O $s4_dir/objects && ! -L $s4_dir/objects ]] ||
+        ! s4_inventory selected available 2>/dev/null || ! s5_fixture_action cleanup; then
         s4_fail 'The private Sprint 5 stack could not be cleaned up.' || :
         exit 1
     fi
@@ -175,27 +287,81 @@ s5_launch() (
         s4_fail 'The private Sprint 5 driver did not leave a completion result.'
 )
 
+s5_git_path_read_only() {
+    python3 - "$1" 2>/dev/null <<'PY'
+import os
+import sys
+
+sys.exit(not (os.statvfs(sys.argv[1]).f_flag & os.ST_RDONLY))
+PY
+}
+
+s5_trusted_git_entry() {
+    local path=$1 metadata owner permissions
+    s5_git_path_read_only "$path" && return 0
+    [[ $EUID != 0 ]] || return 1
+    metadata=$(stat -c '%u %a' -- "$path" 2>/dev/null) ||
+        metadata=$(stat -f '%u %Lp' "$path" 2>/dev/null) || return 1
+    read -r owner permissions <<<"$metadata"
+    [[ $owner == 0 && $permissions =~ ^[0-7]{1,4}$ && ! -w $path ]] &&
+        (( (8#$permissions & 022) == 0 ))
+}
+
+# Walk each component as the client's checkout inspection does, including link targets.
+s5_trusted_git_executable() {
+    local pending=${1#/} path=/ next part target links=0
+    s5_trusted_git_entry / || return 1
+    while [[ -n $pending ]]; do
+        part=${pending%%/*}
+        if [[ $pending == */* ]]; then pending=${pending#*/}; else pending=; fi
+        case $part in
+            ''|.) continue ;;
+            ..) path=${path%/*}; path=${path:-/}; continue ;;
+        esac
+        next=${path%/}/$part
+        if [[ -L $next ]]; then
+            ((++links <= 40)) || return 1
+            target=$(readlink -- "$next" 2>/dev/null && printf '.') || return 1
+            target=${target%$'\n.'}
+            [[ -n $target && $target != *[$'\r\n']* ]] || return 1
+            [[ $target != /* ]] || path=/
+            pending=$target/$pending
+        else
+            [[ -e $next ]] && s5_trusted_git_entry "$next" || return 1
+            [[ -z $pending || -d $next ]] || return 1
+            path=$next
+        fi
+    done
+    [[ -f $path && -x $path ]]
+}
+
+s5_smoke_git_dir() (
+    local tool_path=${LGTM_SMOKE_GIT_DIR:-}
+    local -a entries
+    tool_path=${tool_path%/}
+    [[ $tool_path == /* && $tool_path != *[:$'\r\n']* ]] || return 1
+    s5_trusted_git_executable "$tool_path/git" || return 1
+    unset GLOBIGNORE
+    set +f
+    shopt -u failglob
+    shopt -s dotglob nullglob
+    entries=("$tool_path"/*)
+    [[ ${#entries[@]} == 1 && ${entries[0]} == "$tool_path/git" ]] || return 1
+    printf '%s\n' "$tool_path"
+)
+
 # Prepare the environment array used by the smoke scripts for each client process.
 s5_client_environment() {
-    local state=$1 area git_path tool_path
-    local -a entries
-    area=$(mktemp -d "$scratch/client-env.XXXXXXXX") &&
-        mkdir -p -- "$area"/{home,config/claude,config/codex,bin,tmp} || return 1
-
-    tool_path=$area/bin
-    if [[ -n ${LGTM_SMOKE_GIT_DIR:-} ]]; then
-        # The repository checks need a Git path the client can trust.
-        tool_path=${LGTM_SMOKE_GIT_DIR%/}
-        [[ $tool_path == /* && $tool_path != *:* && -f $tool_path/git && -x $tool_path/git ]] &&
-            (
-                shopt -s dotglob nullglob
-                entries=("$tool_path"/*)
-                [[ ${#entries[@]} == 1 && ${entries[0]} == "$tool_path/git" ]]
-            ) || return 1
-    elif git_path=$(type -P git); then
-        git_path=$(realpath -- "$git_path") &&
-            ln -s -- "$git_path" "$tool_path/git" || return 1
+    local state=$1 area tool_path
+    if ! tool_path=$(s5_smoke_git_dir); then
+        printf '%s\n' 'The smoke check requires a trusted Git-only directory.'
+        return 1
     fi
+    area=$(mktemp -d "$scratch/client-env.XXXXXXXX" 2>/dev/null) &&
+        mkdir -p -- "$area"/{home,config/claude,config/codex,tmp} 2>/dev/null || {
+        printf '%s\n' 'The private client environment could not be prepared.'
+        return 1
+    }
 
     fixture_env=(
         "HOME=$area/home" "XDG_CONFIG_HOME=$area/config"

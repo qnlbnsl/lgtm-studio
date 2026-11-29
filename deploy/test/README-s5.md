@@ -22,6 +22,20 @@ Run the guide check from the repository root.
 bash deploy/test/checks-s5-guide-test.sh --check deploy/test/README-s5.md
 ```
 
+Export `LGTM_SMOKE_GIT_DIR` before running the Foundation and Sprint 4 smoke
+checks. Use an absolute path to a directory containing only the executable
+`git` or a link to it. Each directory and the executable must be on a
+read-only mount or owned by root and unwritable by the smoke user, group,
+and others. For a link, the same rules apply along the path to its target.
+The smoke checks verify this path before enrolling a client.
+
+On the private cutover host, export `LGTM_S5_RECEIPT_DIR` to select an evidence
+directory outside the disposable fixture. The default is
+`${HOME}/.local/state/lgtm-studio/sprint5-receipts`. A successful
+`checks-s5.sh --cutover <candidate-commit>` writes
+`<candidate-commit>/cutover.json` there before teardown. Keep that file
+with the candidate's release evidence.
+
 ## Adapter preflight
 
 Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md#L147)
