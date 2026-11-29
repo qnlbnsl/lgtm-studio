@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf';
+import { AgentService } from '@lgtm/api/agents';
 import type { WatchClientsResponseSchema } from '@lgtm/api/clients';
 import type { WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
-import { expect } from '@playwright/test';
-import { holdDelivery, serveAgentProbe } from './support/agent-server';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentUnary, holdDelivery, serveAgentProbe, serveAgentServer } from './support/agent-server';
 import {
   controlledWatch, observeWebsite, procedure, serveRepositorySession, serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
@@ -126,5 +127,112 @@ test('the browser probe serves a bundled test entry on loopback', async ({ page 
     await expect(page.locator('body')).toHaveAttribute('data-probe-service', 'lgtm.v1.SessionService');
   } finally {
     await probe.stop();
+  }
+});
+
+function agentProcedureUrl(origin: string, method: DescMethodUnary) {
+  return origin + '/' + method.parent.typeName + '/' + method.name;
+}
+
+function sendWithoutTransportRetry(page: Page, origin: string, key: string, body: { agentId: string; text: string }) {
+  // Chromium can resend after a dropped connection. The first call must make exactly one attempt.
+  return page.request.post(agentProcedureUrl(origin, AgentService.method.sendMessage), {
+    data: body,
+    headers: { 'Connect-Protocol-Version': '1', 'Lgtm-Request-Key': key },
+    maxRetries: 0,
+  }).then(() => true, () => false);
+}
+
+function callAgentProcedure(page: Page, origin: string, method: DescMethodUnary, key: string, body: object) {
+  return page.evaluate(async ({ url, key, body }) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Connect-Protocol-Version': '1',
+        'Lgtm-Request-Key': key,
+      },
+      body: JSON.stringify(body),
+    }).catch(() => undefined);
+    if (!response) return undefined;
+    const reply: { turn?: string; code?: string; message?: string } | null = await response.json().catch(() => null);
+    return { status: response.status, reply };
+  }, { url: agentProcedureUrl(origin, method), key, body });
+}
+
+test('an overlapping retry replays the committed reply whose connection was lost', async ({ page, website }) => {
+  const sendMessage = AgentService.method.sendMessage;
+  const send = controlledAgentUnary(sendMessage);
+  const key = 'fixture-receipt';
+  const message = { agentId: 'lead', text: 'Continue the work.' };
+  const web = await serveWebsite(website);
+  try {
+    const server = await serveAgentServer({ pageOrigin: web.origin, routes: send.register });
+    try {
+      await page.goto(web.origin + '/#/home');
+      const first = sendWithoutTransportRetry(page, server.origin, key, message);
+      await expect.poll(() => send.calls.length).toBe(1);
+      const retry = callAgentProcedure(page, server.origin, sendMessage, key, {
+        text: message.text, agentId: message.agentId,
+      });
+      await expect.poll(() => send.calls.length).toBe(2);
+
+      const [original, overlapping] = send.calls;
+      expect(original!.loseReply({ turn: 2n }), 'The first call commits turn 2 and loses its reply.').toBe(true);
+      expect(await first, 'The first connection ends without a response.').toBe(false);
+      const released = overlapping!.reply({ turn: 3n });
+      const result = await retry;
+
+      expect.soft(released, 'The retry cannot be released as a fresh write.').toBe(false);
+      expect.soft(overlapping!.replayed, 'The fixture marks the overlapping call as replayed.').toBe(true);
+      expect.soft(result?.status).toBe(200);
+      expect(result?.reply?.turn === '2', 'The retry receives the first committed turn.').toBe(true);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await web.stop();
+  }
+});
+
+test('a different procedure conflicts with the key of a committed reply', async ({ page, website }) => {
+  const { sendMessage, cancelReply } = AgentService.method;
+  const send = controlledAgentUnary(sendMessage);
+  const cancel = controlledAgentUnary(cancelReply);
+  const key = 'fixture-receipt';
+  const agentId = 'lead';
+  const web = await serveWebsite(website);
+  try {
+    const server = await serveAgentServer({
+      pageOrigin: web.origin,
+      routes(router) {
+        send.register(router);
+        cancel.register(router);
+      },
+    });
+    try {
+      await page.goto(web.origin + '/#/home');
+      const first = sendWithoutTransportRetry(page, server.origin, key, { agentId, text: 'Continue the work.' });
+      await expect.poll(() => send.calls.length).toBe(1);
+      expect(send.calls[0]!.loseReply({ turn: 2n }), 'The send call commits before the cancellation.').toBe(true);
+      expect(await first, 'The first connection ends without a response.').toBe(false);
+
+      const second = callAgentProcedure(page, server.origin, cancelReply, key, { agentId, turn: '2' });
+      await expect.poll(() => cancel.calls.length).toBe(1);
+      const released = cancel.calls[0]!.reply({});
+      const result = await second;
+
+      expect.soft(released, 'The cancellation cannot be released as a fresh write.').toBe(false);
+      expect.soft(result?.status, 'The browser receives a conflict.').toBe(409);
+      expect.soft(result?.reply?.code === 'already_exists', 'The reply uses the conflict code.').toBe(true);
+      expect(
+        result?.reply?.message === 'That request key was already used for a different request.',
+        'The reply gives the fixed request conflict message.',
+      ).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await web.stop();
   }
 });
