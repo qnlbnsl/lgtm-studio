@@ -35,6 +35,7 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 	t.Cleanup(func() { _ = obs.Close(context.Background()) })
 
 	old := linkMigrationManifestThrough(t, "0001_link.sql", "0002_link_commands.sql")
+	revisionTwo := linkMigrationManifestThrough(t, "0001_link.sql", "0002_link_commands.sql", "0003_link_revision_two.sql")
 	if s.Migrate(ctx, machines.Migrations(), old) != nil ||
 		storetest.Scalar[int](t, obs, "SELECT version FROM schema_migrations WHERE part = 'link'") != 2 {
 		t.Fatal("The fixture did not start at Link migration version 2.")
@@ -85,8 +86,8 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if s.Migrate(ctx, machines.Migrations(), Migrations()) != nil {
-			t.Fatal("The current Link manifest did not apply to the version 2 schema.")
+		if s.Migrate(ctx, machines.Migrations(), revisionTwo) != nil {
+			t.Fatal("The revision 2 Link manifest did not apply to the version 2 schema.")
 		}
 		if storetest.Scalar[int](t, obs, "SELECT version FROM schema_migrations WHERE part = 'link'") != 3 {
 			t.Fatal("The upgrade did not record Link migration version 3.")
@@ -102,8 +103,8 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 	if reopened.Migrate(ctx, machines.Migrations(), old) == nil {
 		t.Error("The version 2 manifest was accepted after the upgrade.")
 	}
-	if reopened.Migrate(ctx, machines.Migrations(), Migrations()) != nil {
-		t.Fatal("The current manifest did not reopen the upgraded schema after the version 2 refusal.")
+	if reopened.Migrate(ctx, machines.Migrations(), revisionTwo) != nil {
+		t.Fatal("The revision 2 manifest did not reopen the upgraded schema after the version 2 refusal.")
 	}
 	reexecuted := false
 	saved, err := reopened.WriteOnce(ctx, request, func(context.Context, *store.Tx) ([]byte, error) {
