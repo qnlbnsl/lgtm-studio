@@ -293,6 +293,58 @@ func TestLeadReleaseTransaction(t *testing.T) {
 	t.Run("FinalStartFailureOnlyReleases", testLeadFinalStartFailureOnlyReleases)
 	t.Run("ReplayedInterveningRunRollsBackAndKeepsProducer", testLeadReplayedCleanup)
 	t.Run("StartupStopBeforeInterruptedSettlement", testLeadStartupStopWatermark)
+	t.Run("ReplayAfterRunPromotionKeepsProducer", func(t *testing.T) {
+		testLeadCleanupReplay(t, true)
+	})
+	t.Run("OwnerStopOnLaterTurn", testLeadStopOnLaterTurn)
+}
+
+func testLeadStopOnLaterTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		idle bool
+	}{
+		{"Active", false},
+		{"Idle", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLeadReportsFixture(t)
+			lead := f.lead(t, f.machine(t), "working", true)
+			f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				if err := insertUserItem(ctx, tx, lead.agent, 2, 2, "The next scripted message."); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, `
+UPDATE agents SET state = 'working', active_turn = 2, last_turn = 2, last_item_number = 2,
+    thread_revision = 2, state_thread_revision = 2 WHERE id = $1`, lead.agent)
+				return err
+			})
+			if tc.idle {
+				f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+				f.requireLead(t, lead, "idle", lead.run, 0, "", false, true, 2)
+			} else {
+				f.requireLead(t, lead, "working", lead.run, 2, "", false, true, 2)
+			}
+			intent := f.intent(t, lead, false, true)
+			const earlierItems = `
+SELECT jsonb_agg(to_jsonb(i) ORDER BY number)::text
+FROM thread_items i WHERE agent_id = $1 AND number <= 2`
+			before := storetest.Scalar[string](t, f.observer, earlierItems, lead.agent)
+
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentEnded(ctx, tx, lead.machine,
+					lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+			})
+			f.requireLead(t, lead, "stopped", lead.run, 0, "", false, false, 3)
+			f.requireNote(t, lead, 3, 2, 3, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+			if storetest.Scalar[string](t, f.observer, earlierItems, lead.agent) != before {
+				t.Error("The attributed stop changed an earlier thread item.")
+			}
+			f.requireCheckout(t, lead, false, nil)
+			f.requireIntent(t, intent, false)
+		})
+	}
 }
 
 func testLeadExactStopIntentLookup(t *testing.T) {
@@ -382,6 +434,10 @@ func testLeadFinalStartFailureOnlyReleases(t *testing.T) {
 }
 
 func testLeadReplayedCleanup(t *testing.T) {
+	testLeadCleanupReplay(t, false)
+}
+
+func testLeadCleanupReplay(t *testing.T, promote bool) {
 	f := newLeadReportsFixture(t)
 	peer, serverKey := f.signedMachine(t)
 	lead := f.lead(t, peer.ID, "starting", true)
@@ -399,6 +455,10 @@ func testLeadReplayedCleanup(t *testing.T) {
 		}
 		return nil
 	}, nil)
+	if promote {
+		requireRecordsWrite(t, state.RegisterPart(link.PartHooks{RunChanged: f.service.RunChanged}),
+			"The fixture could not register the Agents run-change callback.")
+	}
 
 	original := connectLeadReportPeer(t, peer, wire, 0)
 	sendLeadReportEvent(t, original, lead.reportCarrier(1))
@@ -406,15 +466,27 @@ func testLeadReplayedCleanup(t *testing.T) {
 	f.requireLead(t, lead, "working", initialRun, 1, "", false, true, 1)
 	f.requireBranch(t, lead, start.CheckedOutBranch)
 
+	var intent reportIntent
+	if promote {
+		intent = f.intent(t, lead, false, false)
+	}
 	peer.RunID, peer.FirstEventNumber = cleanupRun, 2
 	peer.AcknowledgedEventNumber, peer.LastEventNumber = 1, 1
 	connectLeadReportPeer(t, peer, wire, 1)
 	staleStream := f.streamID(t, peer.ID)
+	if promote {
+		f.requireLead(t, lead, "failed", initialRun, 0, "client_restarted", false, true, 2)
+		f.requireCheckout(t, lead, true, nil)
+		f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
+	}
 
 	// The scripted peer retains report 2 from the intervening run and replays it before run 3's boundary.
 	peer.RunID, peer.FirstEventNumber, peer.LastEventNumber = replayRun, 3, 2
 	replacement := connectLeadReportPeer(t, peer, wire, 1)
-	intent := f.installIntentCommand(t, f.intent(t, lead, false, false))
+	if !promote {
+		intent = f.intent(t, lead, false, false)
+	}
+	intent = f.installIntentCommand(t, intent)
 	before := f.snapshot(t, lead)
 	if _, err := state.ApplyEvent(t.Context(), peer.ID, staleStream, lead.reportCarrier(2)); !errors.Is(err, link.ErrNotCurrent) {
 		t.Fatal("The replaced stream could still apply the retained cleanup.")
@@ -444,6 +516,11 @@ func testLeadReplayedCleanup(t *testing.T) {
 	}
 	f.requireLead(t, lead, "failed", initialRun, 0, "client_restarted", false, false, 2)
 	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
+	if promote && storetest.Scalar[int64](t, f.observer, `
+SELECT count(*) FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note_kind = $2`,
+		lead.agent, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED) != 1 {
+		t.Error("The thread did not keep exactly one restart note after the release.")
+	}
 	f.requireBranch(t, lead, start.CheckedOutBranch)
 	f.requireCheckout(t, lead, false, cleanup.FirstCommit)
 	f.requireIntent(t, intent, false)
@@ -614,6 +691,51 @@ SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id
 	f.requireNote(t, working, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
 	f.requireCheckout(t, working, false, nil)
 	f.requireIntent(t, owner, false)
+
+	t.Run("KeepsInstalledOwnerStop", testLeadPromotionKeepsOwnerStop)
+}
+
+func testLeadPromotionKeepsOwnerStop(t *testing.T) {
+	f := newLeadReportsFixture(t)
+	lead := f.lead(t, f.machine(t), "working", true)
+	state := link.NewState(f.db, f.registry, link.NewHub())
+	f.service = NewService(f.db, nil, f.registry, state, f.projects, nil, t.Context())
+	intent := f.intent(t, lead, false, true)
+	var commandID string
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		command := &linkv1.Command{Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+			AgentId: lead.agent, StartId: lead.start,
+		}}}
+		var err error
+		commandID, err = state.EnqueueCommand(ctx, tx, lead.machine, command, 2*time.Minute)
+		if err != nil {
+			return err
+		}
+		return f.service.installStopCommand(ctx, tx, lead.machine, lead.agent, lead.start, commandID)
+	})
+	intent.command = &commandID
+	f.requireIntent(t, intent, true)
+	const unsettledCommand = `
+SELECT to_jsonb(c)::text FROM link_commands c WHERE id = $1 AND outcome IS NULL`
+	original := storetest.Scalar[string](t, f.observer, unsettledCommand, commandID)
+
+	nextRun := recordsID(t)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.RunChanged(ctx, tx, link.RunChange{
+			MachineID: lead.machine, PreviousRunID: lead.run, RunID: nextRun, FirstEventNumber: 2,
+		})
+	})
+	f.requireLead(t, lead, "failed", lead.run, 0, "client_restarted", false, true, 2)
+	f.requireCheckout(t, lead, true, nil)
+	f.requireIntent(t, intent, true)
+	if storetest.Scalar[string](t, f.observer, unsettledCommand, commandID) != original {
+		t.Error("Promotion changed the installed unsettled stop command.")
+	}
+	if got := storetest.Scalar[int64](t, f.observer, `
+SELECT count(*) FROM link_commands WHERE machine_id = $1 AND action = $2`,
+		lead.machine, link.CommandStopAgent); got != 1 {
+		t.Errorf("The only lead's machine has %d stop commands after promotion, want 1.", got)
+	}
 }
 
 // runPromotionCommandDouble supplies an approved stream and captures stops before item 9 composes Link.
