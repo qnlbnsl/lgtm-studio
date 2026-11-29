@@ -74,7 +74,8 @@ export function AgentLine({ s, agent, link = true }: AgentLineProps) {
 
 // ---- text ---------------------------------------------------------------------
 // A safe Markdown subset: paragraphs, lists, fenced code, **bold**, `code`, and internal references.
-function inline(text: string, pid: Id | undefined) {
+// In the inert mode a reference keeps its source text exactly as written, so text that a model wrote opens nothing.
+function inline(text: string, pid: Id | undefined, inert: boolean) {
   const out: (string | VNode)[] = []; let rest = text; let k = 0;
   const re = /(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[\[(\w+):([\w-]+)\|([^\]]+)\]\])/;
   while (rest) {
@@ -83,6 +84,7 @@ function inline(text: string, pid: Id | undefined) {
     if (m.index) out.push(rest.slice(0, m.index));
     if (m[1]) out.push(<b key={k++} style="font-weight:var(--weight-strong)">{m[2]}</b>);
     else if (m[3]) out.push(<code key={k++}>{m[4]}</code>);
+    else if (inert) out.push(m[0]);
     else {
       const to = m[6] === 'task' ? taskPathById(pid!, m[7]!) : m[6] === 'sprint' ? `/p/${pid}/sprint/${m[7]}` : m[6] === 'tab' ? `/p/${pid}/${m[7]}`
         : m[6] === 'agent' ? `/p/${pid}/conversation/${m[7]}` : m[6] === 'post' ? `/p/${pid}/message-board/post/${m[7]}` : `/p/${pid}/board`;
@@ -94,13 +96,21 @@ function inline(text: string, pid: Id | undefined) {
 }
 // `onCommand` takes the text of a fenced shell block. With it, the block gets a button that pastes the command.
 const SHELLS = ['sh', 'bash', 'zsh', 'shell', 'console'];
-export interface RichProps { text: string | null | undefined; pid?: Id | undefined; onCommand?: ((command: string) => void) | undefined }
-export function Rich({ text, pid, onCommand }: RichProps) {
+// The caller always chooses the mode. The active mode makes references links and can offer the terminal action.
+// The inert mode formats the same text with no link and no action, and it accepts neither `pid` nor `onCommand`.
+export type RichProps =
+  | { mode: 'active'; text: string | null | undefined; pid?: Id | undefined; onCommand?: ((command: string) => void) | undefined }
+  | { mode: 'inert'; text: string | null | undefined; pid?: never; onCommand?: never };
+export function Rich(props: RichProps) {
+  const { text } = props;
+  const inert = props.mode === 'inert';
+  const pid = props.mode === 'active' ? props.pid : undefined;
+  const onCommand = props.mode === 'active' ? props.onCommand : undefined;
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const blocks: VNode[] = []; let i = 0;
   const list = (line: string) => /^(\s*)([-+*]|\d+[.)])\s+(.*)$/.exec(line);
   const fence = (line: string) => /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-  const phrasing = (value: string) => value.split('\n').map((line, n) => [n > 0 && <br />, inline(line, pid)]);
+  const phrasing = (value: string) => value.split('\n').map((line, n) => [n > 0 && <br />, inline(line, pid, inert)]);
   const readList = (indent: number): VNode => {
     const ordered = /^\d/.test(list(lines[i]!)![2]!); const entries: VNode[] = [];
     const start = ordered ? Number.parseInt(list(lines[i]!)![2]!, 10) : null;
@@ -489,8 +499,8 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
   };
   if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id}>
     <b>{brief}</b>
-    <Rich text={r.body} pid={r.project} />
-    {recShort && <p class="qc-rec"><Rich text={recShort} pid={r.project} /></p>}
+    <Rich mode="active" text={r.body} pid={r.project} />
+    {recShort && <p class="qc-rec"><Rich mode="active" text={recShort} pid={r.project} /></p>}
     <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>
   </section>;
   // An answered card keeps everything it showed. The answer buttons leave, and one line says
@@ -516,7 +526,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
       {r.blocks && <span>{tx('ui.brief_card.blocks', { blocks: r.blocks })}</span>}
       {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
-    {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich text={r.body} pid={r.project} /></section>}
+    {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich mode="active" text={r.body} pid={r.project} /></section>}
     {!isQ && <section class="qc-part">
         <h5>{tx('ui.brief_card.command')}</h5>
         {r.command ? <CodeBox text={r.command} label={tx('ui.brief_card.command_2')} /> : <p class="flat">{tx('ui.brief_card.hidden_by_the_harness_you_cannot')}</p>}
@@ -556,8 +566,8 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
       <b class="qc-q" id={about}>{brief}</b>
       {done ? <span class="qc-age">{clock(isQ ? r.createdAt : r.answeredAt!)}</span> : <span class={cx('qc-age', waited >= HOUR && 'long')}>{ago(r.createdAt, now)}</span>}
     </div>
-    {summary && <div class="qc-sum"><Rich text={summary} pid={r.project} /></div>}
-    {isQ && r.body && !summary && r.body !== brief && <div class="qc-sum"><Rich text={r.body} pid={r.project} /></div>}
+    {summary && <div class="qc-sum"><Rich mode="active" text={summary} pid={r.project} /></div>}
+    {isQ && r.body && !summary && r.body !== brief && <div class="qc-sum"><Rich mode="active" text={r.body} pid={r.project} /></div>}
     {recShort && <p class={cx('qc-rec', declined && 'declined')}>
       <Icon name="sparkles" size={14} class="qc-star" />
       <span>{recShort}</span>
@@ -876,7 +886,7 @@ export function Thread({ s, agentId, center, focusReq, onOpenThread }: ThreadPro
           body = <div class="msg mine" key={it.id}>
             <div class="meta"><time>{clock(it.ts)}</time></div>
             <div class="body">
-              {it.text && <Rich text={it.text} pid={a.project} />}
+              {it.text && <Rich mode="active" text={it.text} pid={a.project} />}
               <Attachments files={it.files} sent={true} />
               {it.context?.length! > 0 && <div class="row" style="flex-wrap:wrap;gap:4px">{it.context!.map((c) => <span class="tag">{c as string}</span>)}</div>}
             </div>
@@ -886,13 +896,13 @@ export function Thread({ s, agentId, center, focusReq, onOpenThread }: ThreadPro
           body = <div class="msg peer" key={it.id}>
             <Avatar agent={from} s={s} status={false} />
             <div class="meta"><span class="who">{agentLabel(s, from, { withTeam: true })}</span><time>{clock(it.ts)}</time></div>
-            <div class="body"><Rich text={it.text} pid={a.project} /></div>
+            <div class="body"><Rich mode="active" text={it.text} pid={a.project} /></div>
           </div>;
         } else if (it.type === 'agent') {
           body = <div class="msg" key={it.id}>
             <Avatar agent={a} s={s} status={false} />
             <div class="meta"><span class="who">{a.name}</span><time>{clock(it.ts)}</time></div>
-            <div class="body"><Rich text={it.text} pid={a.project} /></div>
+            <div class="body"><Rich mode="active" text={it.text} pid={a.project} /></div>
             {it.requests?.length! > 0 && <div class="req-stack">
               {it.requests!.map((id) => {
               const r = byId(s.requests, id); if (!r) return null;

@@ -164,10 +164,14 @@ export function bindRealLeadActions(
   function readiness() {
     const view = thread();
     const shown = view.eligibleAgent;
-    const agent = currentLead(scope, agentId)?.agent;
-    const final = agent?.state === AgentState.STOPPED || agent?.state === AgentState.FAILED;
-    const showStop = agent?.state === AgentState.STARTING || agent?.state === AgentState.WORKING || agent?.state === AgentState.IDLE;
-    if (agent?.stopping || final) state.stopAcknowledged = false;
+    const current = currentLead(scope, agentId);
+    const agent = current?.agent;
+    // While the agents watch reconnects there is no current record. Stop agent then follows the last
+    // record the thread kept, and a stop that cannot be delivered errors through the usual path.
+    const record = current ? agent : shown;
+    const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
+    const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
+    if (record?.stopping || final) state.stopAcknowledged = false;
     // The accepted turn may already have finished by the time the unary reply arrives.
     if (view.ready && state.acceptedTurn !== undefined) {
       const accepted = state.acceptedTurn;
@@ -185,7 +189,7 @@ export function bindRealLeadActions(
       !agent.stopping && !localStop;
     const canCancel = cancelTurn !== undefined && (exactTurnReady && !state.cancellations.get(cancelTurn)?.pending ||
       replayable(state.cancellations.get(cancelTurn)));
-    const canStop = active && showStop && !agent.stopping && !state.stop?.pending && !state.stopAcknowledged;
+    const canStop = active && !!record && showStop && !record.stopping && !state.stop?.pending && !state.stopAcknowledged;
     return { canSend, cancelTurn, canCancel, showStop: active && showStop, canStop };
   }
 

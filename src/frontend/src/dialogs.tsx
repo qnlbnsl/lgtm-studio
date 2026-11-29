@@ -447,8 +447,6 @@ function RealNewProject({ s, d }: DialogProps) {
   const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
   const offered = options.find((choice) => choice.harness === LEAD_HARNESS)?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
-  // The machine and harness pair is an entry once it is described, also when the description is not usable.
-  const described = !!choices?.some((choice) => choice.clientId === clientId && choice.harness === LEAD_HARNESS);
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
   const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
@@ -472,7 +470,7 @@ function RealNewProject({ s, d }: DialogProps) {
     </>}>
     <div class="field">
       <label for="np-goal">{tx('dialogs.real_new_project.goal')}</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} placeholder={tx('dialogs.real_new_project.make_a_mock_for_the_lgtm')} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
     </div>
     <div class="new-project-rows">
       <div class="field new-project-row">
@@ -495,7 +493,7 @@ function RealNewProject({ s, d }: DialogProps) {
     </div>
     {isNew && <div class="field new-project-row">
       <label for="np-newrepo">{tx('dialogs.real_new_project.new_repository_name')}</label>
-      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} placeholder={tx('dialogs.real_new_project.notes_site')} />
+      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} />
     </div>}
     {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <Icon name="triangle-alert" size={15} />
@@ -510,8 +508,8 @@ function RealNewProject({ s, d }: DialogProps) {
     <div class="field new-project-lead">
       <span class="label">{tx('dialogs.real_new_project.project_lead')}</span>
       <div class="new-project-lead-row" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
-        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.subscription')} disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
+        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!description} trigger={trigger(harnessName)} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label={tx('dialogs.real_new_project.subscription')} disabled={!description} trigger={trigger(harnessName)} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
         <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
@@ -566,7 +564,7 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
     </>}>
     <div class="field">
       <label for="np-goal">{tx('dialogs.compatibility_new_project.goal')}</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => { setGoal(e.currentTarget.value); setUnavailable(false); }} placeholder={tx('dialogs.compatibility_new_project.make_a_mock_for_the_lgtm')} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => { setGoal(e.currentTarget.value); setUnavailable(false); }} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
     </div>
     <div class="new-project-rows">
       <div class="field new-project-row">
@@ -589,7 +587,7 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
     </div>
     {isNew && <div class="field new-project-row">
       <label for="np-newrepo">{tx('dialogs.compatibility_new_project.new_repository_name')}</label>
-      <input id="np-newrepo" class="input" value={newRepo} onInput={(e) => { setNewRepo(e.currentTarget.value); setUnavailable(false); }} placeholder={tx('dialogs.compatibility_new_project.notes_site')} />
+      <input id="np-newrepo" class="input" value={newRepo} onInput={(e) => { setNewRepo(e.currentTarget.value); setUnavailable(false); }} />
     </div>}
     {!hasRepo && r && m && <div class="callout warn" style={repositoryMode ? { minWidth: 0, overflowWrap: 'anywhere' } : undefined}>
       <Icon name="triangle-alert" size={15} />

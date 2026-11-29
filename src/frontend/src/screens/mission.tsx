@@ -295,7 +295,7 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
             {it.about && <button type="button" class="mc-ref" onClick={() => jump(`mc-st-${project.id}-${it.about}`, 'doc')}>
               {tx('mission.conversation.about_statement_about', { about: it.about })}
             </button>}
-            <div class="mc-prose">{it.text && <Rich text={it.text} pid={project.id} />}<Attachments files={it.files} sent={true} /></div>
+            <div class="mc-prose">{it.text && <Rich mode="active" text={it.text} pid={project.id} />}<Attachments files={it.files} sent={true} /></div>
             <time>{clock(it.ts)}</time>
           </div>;
         } else if (it.type === 'agent' || it.type === 'user') {
@@ -304,7 +304,7 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
           body = <div class="mc-msg" key={it.id}>
             {meta && <div class="mc-who"><Avatar agent={from} s={s} size="sm" status={false} /><b>{from?.name}</b><time>{clock(it.ts)}</time></div>}
             <div class="mc-prose">
-              <Rich text={it.text} pid={project.id} onCommand={(cmd: string) => { pasteCommand(s, project, cmd); go(`/p/${project.id}/terminal`); }} />
+              <Rich mode="active" text={it.text} pid={project.id} onCommand={(cmd: string) => { pasteCommand(s, project, cmd); go(`/p/${project.id}/terminal`); }} />
             </div>
             {it.requests?.some((id) => { const r = byId(s.requests, id); return r && !(recut(r) && r.status === 'open' && !r.heldBy); }) && <div class="mc-asks">{it.requests!.map((id) => { const r = byId(s.requests, id); return r ? block(r) : null; })}</div>}
           </div>;
@@ -435,33 +435,6 @@ function placeLeadNotes(items: readonly LeadItem[]): readonly LeadItem[] {
   return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
 }
 
-// Fences format code, including an unfinished block in a growing answer. All
-// other text is literal, including references and links.
-function LeadText({ text }: { text: string }) {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const fence = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-  const blocks: ComponentChildren[] = [];
-  let proseStart = 0;
-  const addProse = (end: number) => {
-    const prose = lines.slice(proseStart, end).join('\n');
-    if (prose) blocks.push(<p key={proseStart}>{prose}</p>);
-  };
-  for (let index = 0; index < lines.length; index++) {
-    const marker = fence.exec(lines[index]!)?.[1];
-    if (!marker) continue;
-    addProse(index);
-    const start = index++;
-    for (; index < lines.length; index++) {
-      const closing = fence.exec(lines[index]!);
-      if (closing?.[1]?.startsWith(marker) && !closing[2]?.trim()) break;
-    }
-    blocks.push(<pre class="code" key={start}><code>{lines.slice(start + 1, index).join('\n')}</code></pre>);
-    proseStart = index + 1;
-  }
-  addProse(lines.length);
-  return <div class="mc-prose">{blocks}</div>;
-}
-
 function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
   const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true);
   const rows = useMemo(() => placeLeadNotes(view.items), [view.items]);
@@ -480,6 +453,7 @@ function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
   let lastSpeaker: ThreadItemKind | null = null;
   return <div ref={box} class="mc-thread mc-lead-thread" onScroll={onScroll} tabindex={0} aria-label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}>
     <div class="mc-col">
+      {view.hasOlderItems && <div class="mc-note" data-older>{tx('mission.lead_rows.earlier_messages_are_outside_this_view')}</div>}
       {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')}</strong></div>}
       {rows.map((item) => {
         const { content } = item;
@@ -507,7 +481,7 @@ function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
         lastSpeaker = item.kind;
         return <div class={cx('mc-msg', mine && 'mine')} key={key}>
           {meta && <div class="mc-who"><Avatar agent={lead} size="sm" status={false} /><b>{lead.name}</b></div>}
-          <LeadText text={content.value} />
+          <div class="mc-prose"><Rich mode="inert" text={content.value} /></div>
         </div>;
       })}
     </div>

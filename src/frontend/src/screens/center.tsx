@@ -315,10 +315,15 @@ function repoFacts(s: State, r: Repo, now: number) {
 type RepoFacts = ReturnType<typeof repoFacts>;
 interface RW { s: State; r: Repo; f: RepoFacts; now: number }
 
-// `joined` says a real repository has projects whose list the website does not show yet. Its tree links open them.
-function Projects({ r, rows = [], joined = false }: { r: Repo; rows?: RepoFacts['rows']; joined?: boolean }) {
-  return <Widget title={t('center.projects.projects')} n={rows.length} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
-    {joined ? <NotConnected what="This page" /> : rows.length === 0 ? <None>{t('center.projects.no_projects')}</None> : <table class="cc-table">
+// `real` holds the projects of a real repository. They show as a plain list of names, each a link to its End result.
+function Projects({ r, rows = [], real }: { r: Repo; rows?: RepoFacts['rows']; real?: Project[] }) {
+  const n = real ? real.length : rows.length;
+  return <Widget title={t('center.projects.projects')} n={n} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
+    {n === 0 ? <None>{t('center.projects.no_projects')}</None> : real ? <ul class="cc-rows">
+      {real.map((p) => <li key={p.id}>
+        <a class="cc-row" href={href(`/p/${p.id}/end-result`)}><span class="what truncate">{p.name}</span></a>
+      </li>)}
+    </ul> : <table class="cc-table">
       <thead><tr><th>{t('center.projects.project')}</th><th>{t('center.projects.phase')}</th><th>{t('center.projects.sprints')}</th><th>{t('center.projects.activity')}</th></tr></thead>
       <tbody>
         {rows.map(({ p, f: pf, st }) => <tr key={p.id}>
@@ -449,7 +454,7 @@ function SampleRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
 export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
   return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
-    projects: <Projects r={r} joined={s.projects.some((p) => p.repo === r.id)} />,
+    projects: <Projects r={r} real={s.projects.filter((p) => p.repo === r.id && !p.archived)} />,
     needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,
     plan: <Widget title={t('center.repo_center.plan')} wide><NotConnected what="This page" /></Widget>,
     merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,

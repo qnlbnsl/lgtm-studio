@@ -41,7 +41,6 @@ export function Login({ s }: ScreenProps) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [empty, setEmpty] = useState(false);
   const [caps, setCaps] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const insecure = insecureOrigin(s);
@@ -58,8 +57,7 @@ export function Login({ s }: ScreenProps) {
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
-    if (blocked || busy) return;
-    if (!pw) { setEmpty(true); field.current?.focus(); return; }
+    if (blocked || busy || !pw) return;
     setBusy(true);
     act.signIn(pw, () => go(live.on ? alertsLive.afterSignIn(s.session.firstRun) : s.session.firstRun ? '/setup' : '/home')).then((next) => {
       setBusy(false);
@@ -67,8 +65,8 @@ export function Login({ s }: ScreenProps) {
     });
   };
   const retry = () => { setRetrying(true); act.retryService().then(() => setRetrying(false)); };
-  const typed = (e: TargetedEvent<HTMLInputElement>) => { setPw(e.currentTarget.value); setEmpty(false); if (status === 'rejected') act.setSession('out'); };
-  const error = empty ? (plain ? null : t('auth.login.enter_the_password')) : status === 'rejected' ? t('auth.login.that_password_is_wrong_nothing_was') : null;
+  const typed = (e: TargetedEvent<HTMLInputElement>) => { setPw(e.currentTarget.value); if (status === 'rejected') act.setSession('out'); };
+  const error = status === 'rejected' ? t('auth.login.that_password_is_wrong_nothing_was') : null;
 
   return <main class="auth">
     <div class="auth-card">
@@ -107,7 +105,7 @@ export function Login({ s }: ScreenProps) {
         <div class="field">
           <label for="login-password">{t('auth.login.password')}</label>
           <div class="auth-pass">
-            <input ref={field} id="login-password" class={cx('input lg', (error || empty) && 'invalid')} type={(show ? 'text' : 'password') as 'text'} value={pw} autocomplete="current-password" aria-invalid={!!error || empty} aria-describedby="login-note" disabled={blocked || busy} onInput={typed} onKeyUp={(e) => setCaps(!!e.getModifierState?.('CapsLock'))} />
+            <input ref={field} id="login-password" class={cx('input lg', error && 'invalid')} type={(show ? 'text' : 'password') as 'text'} value={pw} autocomplete="current-password" aria-invalid={!!error} aria-describedby="login-note" disabled={blocked || busy} onInput={typed} onKeyUp={(e) => setCaps(!!e.getModifierState?.('CapsLock'))} />
             <button type="button" class="icon-btn" aria-label={show ? t('auth.login.hide_the_password') : t('auth.login.show_the_password')} aria-pressed={show} disabled={blocked} onClick={() => { setShow(!show); field.current?.focus(); }}>
               <Icon name={show ? 'eye-off' : 'eye'} size={15} />
             </button>
@@ -120,7 +118,7 @@ export function Login({ s }: ScreenProps) {
           ? <button type="button" class="btn lg block" disabled={retrying} onClick={retry}>
             {retrying ? <><Spinner /><span>{t('auth.login.trying')}</span></> : <><Icon name="refresh-cw" size={14} /><span>{t('auth.login.try_again')}</span></>}
           </button>
-          : <button type="submit" class="btn primary lg block" disabled={blocked || busy}>
+          : <button type="submit" class="btn primary lg block" disabled={blocked || busy || !pw}>
             {busy ? <><Spinner /><span>{t('auth.login.signing_in')}</span></> : <span>{t('auth.login.sign_in')}</span>}
           </button>}
       </form>

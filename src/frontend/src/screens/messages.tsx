@@ -208,10 +208,10 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
         {p.to.length > 0 && <span class="to truncate"><Icon name="arrow-right" size={11} />{p.to.map((id) => whoName(s, id, wide)).join(', ')}</span>}
         {grouped && <ReplyWord s={s} p={p} now={now} />}
       </div>}
-      <div class="post-text"><Rich text={linkify(s, pid, p.text)} pid={pid} /></div>
+      <div class="post-text"><Rich mode="active" text={linkify(s, pid, p.text)} pid={pid} /></div>
       {(p.blocks || req) && p.kind !== 'done' && <div class={cx('post-block', reqOpen && 'needs-you')}>
         <Icon name={reqOpen ? 'bell-ring' : 'lock'} size={13} />
-        {p.blocks && <span>{tx('messages.post.blocks')}<Rich text={linkify(s, pid, p.blocks)} pid={pid} /></span>}
+        {p.blocks && <span>{tx('messages.post.blocks')}<Rich mode="active" text={linkify(s, pid, p.blocks)} pid={pid} /></span>}
         {req && <a class="link" href={href(routeForRequest(s, req))}>
           {reqOpen ? tx('messages.post.kind_label_waits_for_you_title', { kind_label: KIND_LABEL[req.kind], title: req.title }) : `${KIND_LABEL[req.kind]} ${String(req.answer || 'answered').toLowerCase()}: ${req.title}`}
         </a>}
