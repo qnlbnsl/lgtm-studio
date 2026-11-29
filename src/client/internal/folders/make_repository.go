@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,9 +23,9 @@ type RepositoryOptions struct {
 	BeforeRootRecheck func(context.Context) error
 	AfterPublish      func(context.Context) error
 
-	// BeforeStageOpen is the test writer's stub for injecting a failure after staging creation and before open.
+	// BeforeStageOpen runs after the new staging entry is identified and before it is opened.
 	BeforeStageOpen func(parent int, name string) error
-	// SyncDirectory is the test writer's stub for observing or failing a directory flush.
+	// SyncDirectory overrides the directory flush when supplied.
 	SyncDirectory func(*os.File) error
 }
 
@@ -75,7 +76,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	}
 	// Leave room for staging even when the requested name uses the last byte of the path budget.
 	stageNameLimit := maxResolvedFolderBytes - len(path) + len(name)
-	stage, stagingName, err := makeRepositoryStage(ctx, rootFD, stageNameLimit)
+	stage, stagingName, err := makeRepositoryStage(ctx, rootFD, stageNameLimit, opts.BeforeStageOpen)
 	if err != nil {
 		return nil, repositoryInitRefusal, nil
 	}
@@ -93,14 +94,22 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if opts.BeforeRootRecheck != nil && opts.BeforeRootRecheck(ctx) != nil {
 		return nil, noRepositoryRefusal, errRepositoryUnknown
 	}
-	if !repositoryRootMatches(ctx, configured, canonical, root) || !repositoryEntryMatches(rootFD, stagingName, stage) {
-		return nil, repositoryPathRefusal, nil
-	}
-	if opts.CanPublish == nil || !opts.CanPublish() {
-		return nil, noRepositoryRefusal, ErrRepositoryExpired
-	}
+	matches, rootErr := repositoryRootMatches(ctx, configured, canonical, root)
 	if ctx.Err() != nil {
 		return nil, noRepositoryRefusal, errRepositoryUnknown
+	}
+	if rootErr != nil {
+		return nil, repositoryReadRefusal, nil
+	}
+	if !matches || !repositoryEntryMatches(rootFD, stagingName, stage) {
+		return nil, repositoryPathRefusal, nil
+	}
+	canPublish := opts.CanPublish != nil && opts.CanPublish()
+	if ctx.Err() != nil {
+		return nil, noRepositoryRefusal, errRepositoryUnknown
+	}
+	if !canPublish {
+		return nil, noRepositoryRefusal, ErrRepositoryExpired
 	}
 
 	if err := publishRepository(rootFD, stagingName, name); err != nil {
@@ -119,8 +128,15 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if opts.AfterPublish != nil && opts.AfterPublish(ctx) != nil {
 		return nil, noRepositoryRefusal, errRepositoryUnknown
 	}
-	if stage.Sync() != nil || root.Sync() != nil ||
-		!repositoryRootMatches(ctx, configured, canonical, root) || !repositoryEntryMatches(rootFD, name, stage) {
+	syncDirectory := opts.SyncDirectory
+	if syncDirectory == nil {
+		syncDirectory = (*os.File).Sync
+	}
+	if syncDirectory(stage) != nil || syncDirectory(root) != nil {
+		return nil, noRepositoryRefusal, errRepositoryUnknown
+	}
+	matches, rootErr = repositoryRootMatches(ctx, configured, canonical, root)
+	if rootErr != nil || !matches || !repositoryEntryMatches(rootFD, name, stage) || ctx.Err() != nil {
 		return nil, noRepositoryRefusal, errRepositoryUnknown
 	}
 
@@ -147,18 +163,30 @@ func validRepositoryName(name string) bool {
 	return true
 }
 
-func repositoryRootMatches(ctx context.Context, configured, canonical string, held *os.File) bool {
+func repositoryRootMatches(ctx context.Context, configured, canonical string, held *os.File) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	named, resolved, err := OpenRepositoryRoot(ctx, configured)
+	if errors.Is(err, errFolderUnusable) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, errFolderUnreadable
 	}
 	defer named.Close()
+	if resolved != canonical {
+		return false, nil
+	}
 	heldInfo, heldErr := held.Stat()
 	namedInfo, namedErr := named.Stat()
-	return resolved == canonical && heldErr == nil && namedErr == nil && os.SameFile(heldInfo, namedInfo)
+	if heldErr != nil || namedErr != nil {
+		return false, errFolderUnreadable
+	}
+	return os.SameFile(heldInfo, namedInfo), nil
 }
 
-func makeRepositoryStage(ctx context.Context, rootFD, nameLimit int) (*os.File, string, error) {
+func makeRepositoryStage(ctx context.Context, rootFD, nameLimit int, beforeOpen func(int, string) error) (*os.File, string, error) {
 	for _, marker := range "~@+=,%" {
 		if ctx.Err() != nil {
 			break
@@ -175,25 +203,52 @@ func makeRepositoryStage(ctx context.Context, rootFD, nameLimit int) (*os.File, 
 		if err != nil {
 			break
 		}
-		fd, err := unix.Openat(rootFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
+		stage := openRepositoryStage(rootFD, name, beforeOpen)
+		if stage == nil {
 			break
 		}
-		var info unix.Stat_t
-		if unix.Fstat(fd, &info) != nil || info.Uid != uint32(os.Geteuid()) || info.Mode&0o077 != 0 {
-			_ = unix.Close(fd)
-			break
-		}
-		return os.NewFile(uintptr(fd), name), name, nil
+		return stage, name, nil
 	}
 	return nil, "", errFolderUnreadable
 }
 
+func openRepositoryStage(parent int, name string, beforeOpen func(int, string) error) (stage *os.File) {
+	var created unix.Stat_t
+	if unix.Fstatat(parent, name, &created, unix.AT_SYMLINK_NOFOLLOW) != nil ||
+		created.Mode&unix.S_IFMT != unix.S_IFDIR || created.Uid != uint32(os.Geteuid()) || created.Mode&0o077 != 0 {
+		return nil
+	}
+	defer func() {
+		// Until initialization begins, remove only the empty entry whose identity was recorded at creation.
+		if stage == nil && repositoryEntryMatchesStat(parent, name, &created) {
+			_ = unix.Unlinkat(parent, name, unix.AT_REMOVEDIR)
+		}
+	}()
+	if beforeOpen != nil && beforeOpen(parent, name) != nil {
+		return nil
+	}
+	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	var opened unix.Stat_t
+	if unix.Fstat(fd, &opened) != nil || opened.Dev != created.Dev || opened.Ino != created.Ino ||
+		opened.Uid != uint32(os.Geteuid()) || opened.Mode&0o077 != 0 {
+		_ = unix.Close(fd)
+		return nil
+	}
+	return os.NewFile(uintptr(fd), name)
+}
+
 func repositoryEntryMatches(parent int, name string, held *os.File) bool {
-	var opened, named unix.Stat_t
-	return unix.Fstat(int(held.Fd()), &opened) == nil &&
-		unix.Fstatat(parent, name, &named, unix.AT_SYMLINK_NOFOLLOW) == nil &&
-		named.Mode&unix.S_IFMT == unix.S_IFDIR && opened.Dev == named.Dev && opened.Ino == named.Ino
+	var opened unix.Stat_t
+	return unix.Fstat(int(held.Fd()), &opened) == nil && repositoryEntryMatchesStat(parent, name, &opened)
+}
+
+func repositoryEntryMatchesStat(parent int, name string, expected *unix.Stat_t) bool {
+	var named unix.Stat_t
+	return unix.Fstatat(parent, name, &named, unix.AT_SYMLINK_NOFOLLOW) == nil &&
+		named.Mode&unix.S_IFMT == unix.S_IFDIR && expected.Dev == named.Dev && expected.Ino == named.Ino
 }
 
 func retireRepositoryStage(parent int, name string, held *os.File) bool {
@@ -254,38 +309,96 @@ func InitRepositoryMain() int {
 	if unix.Fchdir(repositoryInitDescriptor) != nil {
 		return 1
 	}
-	// The working directory pins the inode. Git does not need the descriptor itself.
+	// Only this helper changes its working directory. Its working directory still pins the inode.
 	_ = unix.Close(repositoryInitDescriptor)
-	root, err := os.Getwd()
-	if err != nil {
-		return 1
+	root, _ := os.Getwd()
+	// Trusted Git must be installed outside the staging directory. If the directory
+	// has no usable absolute name, rely on the install path's ownership checks.
+	excluded := root
+	if excluded == "" {
+		excluded = "."
 	}
-	gitDir := filepath.Join(root, ".git")
-	git := installedFolderGit(checkoutPaths{root: root, gitDir: gitDir, commonDir: gitDir})
+	git := installedFolderGit(checkoutPaths{root: excluded, gitDir: excluded, commonDir: excluded})
 	if git == "" {
 		return 1
 	}
-	if unix.Mkdir(".git", 0o700) != nil {
-		return 1
+	if root != "" && len(root)+len("/.git/refs/heads/main.lock") < unix.PathMax {
+		if unix.Mkdir(".git", 0o700) == nil && runRepositoryGitInit(git, ".") {
+			return 0
+		}
+	} else if initLongRepository(git) == nil {
+		return 0
 	}
+	return 1
+}
 
-	// Apply the same isolation as runFolderGit, with the held worktree as the current directory.
-	cmd := exec.Command(git, "--no-optional-locks", "--git-dir=.git", "--work-tree=.",
-		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull,
+func runRepositoryGitInit(git, workTree string) bool {
+	args := []string{"--no-optional-locks", "--git-dir=" + filepath.Join(workTree, ".git"), "--work-tree=" + workTree,
+		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.untrackedCache=false", "-c", "core.commitGraph=false",
-		"init", "--quiet", "--template=", "--initial-branch=main")
+		"init", "--quiet", "--template=", "--initial-branch=main"}
+	if workTree != "." {
+		// The explicit directory lets Git enter the short worktree before resolving its paths.
+		args = append(args, workTree)
+	}
+	cmd := exec.Command(git, args...)
 	cmd.Env = []string{
-		"PATH=" + filepath.Dir(git), "HOME=.", "XDG_CONFIG_HOME=.", "LC_ALL=C",
+		"PATH=" + filepath.Dir(git), "HOME=" + workTree, "XDG_CONFIG_HOME=" + workTree, "LC_ALL=C",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0",
 	}
 	var diagnostic folderGitDiagnostic
 	cmd.Stderr = &diagnostic
-	if cmd.Run() != nil || diagnostic.reported {
-		return 1
+	return cmd.Run() == nil && !diagnostic.reported
+}
+
+func initLongRepository(git string) error {
+	// Git canonicalizes its worktree and metadata paths. Generate the empty metadata in
+	// a short private directory, then install it through the pinned staging directory.
+	stage, err := os.OpenRoot(".")
+	if err != nil {
+		return err
 	}
-	return 0
+	defer stage.Close()
+	scratch, err := os.MkdirTemp("", "lgtm-git-init-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	if !runRepositoryGitInit(git, scratch) {
+		return errFolderUnreadable
+	}
+	if err := stage.Mkdir(".git", 0o700); err != nil {
+		return err
+	}
+	metadata := os.DirFS(filepath.Join(scratch, ".git"))
+	return fs.WalkDir(metadata, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == "." {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(".git", path)
+		if entry.IsDir() {
+			return stage.Mkdir(dst, info.Mode().Perm())
+		}
+		if !info.Mode().IsRegular() {
+			return errFolderUnreadable
+		}
+		content, err := fs.ReadFile(metadata, path)
+		if err != nil {
+			return err
+		}
+		file, err := stage.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(content)
+		return errors.Join(err, file.Close())
+	})
 }
 
 // RunRepositoryInit passes a held directory to the absolute client helper executable.
