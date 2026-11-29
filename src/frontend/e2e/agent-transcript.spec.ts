@@ -1,0 +1,599 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code } from '@connectrpc/connect';
+import {
+  AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus,
+  type AgentSchema, type ThreadItemSchema,
+} from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+// The tests of item 8 of the plan `go-s5-web-agents`: the transcript of a real lead.
+// Every case runs in one browser tab. Each fresh peer is a new loopback server, as in `agent-views.spec.ts`.
+
+type Agent = MessageInitShape<typeof AgentSchema>;
+type Item = MessageInitShape<typeof ThreadItemSchema>;
+const exact = { exact: true };
+const machine = { id: 'transcript-machine', name: 'Transcript machine', state: ClientState.ONLINE, agentLimit: 3 };
+const folder = { id: 'transcript-folder', clientId: machine.id, resolvedPath: '/fixture/transcript' };
+const repository = { id: 'transcript-repository', name: 'Transcript repository', mainBranch: 'main', folders: [folder] };
+const project = {
+  id: 'transcript-project', name: 'Transcript project', goal: 'Show the whole transcript of the lead.',
+  leadAgentId: 'transcript-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id,
+};
+const lead = {
+  id: project.leadAgentId, name: 'Transcript lead', role: AgentRole.PROJECT_LEAD, projectId: project.id,
+  clientId: machine.id, harness: 'claude', holdsFolder: true,
+  startedAt: timestampFromMs(Date.UTC(2026, 10, 29, 9)),
+};
+const endResult = '/p/' + project.id + '/end-result';
+
+// The fixed sentences that the contract and the plan's copy table name for the notes and reasons of item 8.
+const promptRestored = "The machine's history was restored. This message may not have reached the agent.";
+const cancelUnconfirmed = "The machine's history was restored before cancellation could be confirmed.";
+const turnFailed = 'The agent failed before this turn could finish.';
+const agentStopped = 'The agent stopped. Some output may be missing.';
+const permissionRefused = "The agent's permission request was refused.";
+const startRestored = "The machine's history was restored before the start could be confirmed.";
+const notReported = 'The machine no longer reports this agent running.';
+
+const idle = (threadRevision: bigint): Agent => ({ ...lead, state: AgentState.IDLE, threadRevision });
+const working = (threadRevision: bigint, activeTurn: bigint): Agent =>
+  ({ ...lead, state: AgentState.WORKING, threadRevision, activeTurn });
+const said = (kind: ThreadItemKind, number: bigint, turn: bigint, value: string, threadRevision: bigint): Item =>
+  ({ number, turn, threadRevision, kind, content: { case: 'text', value } });
+const user = (number: bigint, turn: bigint, value: string, threadRevision: bigint) =>
+  said(ThreadItemKind.USER, number, turn, value, threadRevision);
+const answer = (number: bigint, turn: bigint, value: string, threadRevision: bigint) =>
+  said(ThreadItemKind.AGENT, number, turn, value, threadRevision);
+const tool = (number: bigint, turn: bigint, title: string, status: ToolStatus, threadRevision: bigint): Item =>
+  ({ number, turn, threadRevision, kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title, status } } });
+const note = (number: bigint, turn: bigint, kind: ThreadNoteKind, threadRevision: bigint, subject?: string): Item => ({
+  number, turn, threadRevision, kind: ThreadItemKind.NOTE,
+  content: { case: 'note', value: subject === undefined ? { kind } : { kind, subject } },
+});
+const goal = user(1n, 1n, project.goal, 1n);
+
+async function serveTranscriptPeer(pageOrigin: string) {
+  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
+  const projects = controlledAgentWatch(ProjectService.method.watchProjects);
+  const agents = controlledAgentWatch(AgentService.method.watchAgents);
+  const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const send = controlledAgentUnary(AgentService.method.sendMessage);
+  const cancel = controlledAgentUnary(AgentService.method.cancelReply);
+  const stop = controlledAgentUnary(AgentService.method.stopAgent);
+  let choicesClosed = 0;
+  const server = await serveAgentServer({
+    pageOrigin,
+    routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName],
+      }));
+      for (const endpoint of [clients, repositories, projects, agents, thread, send, cancel, stop]) endpoint.register(router);
+      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+        yield { change: { case: 'all', value: { choices: [] } } };
+        // The choices stream ends, so one loopback connection stays free for a write beside the five watches.
+        choicesClosed++;
+      });
+    },
+  });
+  return {
+    origin: server.origin, close: server.stop, clients, repositories, projects, agents, thread, send, cancel, stop,
+    choicesClosed: () => choicesClosed,
+  };
+}
+
+type Peer = Awaited<ReturnType<typeof serveTranscriptPeer>> & { bookmark: string };
+const transcriptTest = test.extend<{ rig: { web: string; freshPeer(): Promise<Peer> } }>({
+  rig: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    const peers: Peer[] = [];
+    const allowed = new Set([web.origin]);
+    await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    try {
+      await use({
+        web: web.origin,
+        async freshPeer() {
+          const peer = {
+            ...await serveTranscriptPeer(web.origin),
+            bookmark: web.origin + '/?visit=' + (peers.length + 1) + '#' + endResult,
+          };
+          allowed.add(peer.origin);
+          peers.push(peer);
+          await page.evaluate((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+          return peer;
+        },
+      });
+    } finally {
+      await Promise.all([...peers.map((peer) => peer.close()), web.stop()]);
+    }
+  },
+});
+
+const region = (page: Page) => page.getByRole('region', { name: lead.name, ...exact });
+const toggle = (page: Page) => page.getByRole('button', { name: /^(Show|Hide) the conversation with the project lead$/i });
+const sendButton = (page: Page) => region(page).getByRole('button', { name: 'Send', ...exact });
+const cancelButton = (page: Page) => region(page).getByRole('button', { name: 'Stop this reply', ...exact });
+const status = (page: Page, word: string) => region(page).getByText(word, exact);
+const shows = (page: Page, word: string) => status(page, word).first();
+const bell = (page: Page) => page.locator('.topbar button.bell');
+
+async function openProject(page: Page, peer: Peer, agent: Agent) {
+  // A new browser document opens the exact bookmark of the remembered peer.
+  await page.goto(peer.bookmark);
+  await expect.poll(() => page.evaluate(() => Boolean(window.lgtm))).toBe(true);
+  await expect.poll(() => [peer.clients, peer.repositories, peer.projects, peer.agents].map(({ attempts }) => attempts.length))
+    .toEqual([1, 1, 1, 1]);
+  await expect.poll(() => peer.choicesClosed()).toBeGreaterThan(0);
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository] } } });
+  peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
+  peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [agent] } } });
+  await expect(toggle(page)).toBeVisible();
+  if (await toggle(page).getAttribute('aria-pressed') === 'false') await toggle(page).click();
+  await expect(region(page)).toBeVisible();
+}
+
+function saveAgent(peer: Peer, agent: Agent, attempt = 0) {
+  peer.agents.attempts[attempt]!.send({ change: { case: 'saved', value: agent } });
+}
+
+async function threadAttempt(peer: Peer, index: number) {
+  await expect.poll(() => peer.thread.calls.length, { message: 'One thread watch opens for the shown lead.' }).toBe(index + 1);
+  expect(peer.thread.calls[index]!.body.agentId).toBe(lead.id);
+  return peer.thread.attempts[index]!;
+}
+
+let feed = 1000n;
+async function threadSnapshot(peer: Peer, index: number, threadRevision: bigint, items: Item[], hasOlderItems = false) {
+  const attempt = await threadAttempt(peer, index);
+  attempt.send({ change: { case: 'all', value: { threadRevision, items, hasOlderItems } }, position: { value: feed++ } });
+}
+
+function threadChange(peer: Peer, index: number, item: Item) {
+  peer.thread.attempts[index]!.send({ change: { case: 'saved', value: item }, position: { value: feed++ } });
+}
+
+/** The text of the lead's column in document order, and where each given text starts in it. */
+async function columnText(page: Page, texts: string[]) {
+  return region(page).evaluate((column, texts) => {
+    const all = column.textContent ?? '';
+    return texts.map((text) => {
+      const first = all.indexOf(text);
+      return { text, at: first, count: first < 0 ? 0 : all.split(text).length - 1 };
+    });
+  }, texts);
+}
+
+/** Requires each text exactly once in the column, in the given order. */
+async function inOrder(page: Page, texts: string[], message: string) {
+  const found = await columnText(page, texts);
+  for (const { text, count } of found) expect(count, message + ' The text appears once: ' + text).toBe(1);
+  const positions = found.map(({ at }) => at);
+  expect(positions, message).toEqual([...positions].sort((a, b) => a - b));
+}
+
+async function frames(page: Page, count = 4) {
+  await page.evaluate((count) => new Promise<void>((done) => {
+    const next = (left: number) => left ? requestAnimationFrame(() => next(left - 1)) : done();
+    next(count);
+  }), count);
+}
+
+interface Reading {
+  found: boolean; top: number; height: number; client: number; fromEnd: number;
+  scrollWidth: number; clientWidth: number; textInside: boolean; pageInside: boolean;
+}
+
+/** Reads the scrolling box of the transcript: the outermost vertical scroller in the column that holds the marker. */
+async function reading(page: Page, marker: string, wide?: string): Promise<Reading> {
+  return region(page).evaluate((column, { marker, wide }) => {
+    const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) => {
+      const style = getComputedStyle(element);
+      return /(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1
+        && (element.textContent ?? '').includes(marker);
+    });
+    if (!box) {
+      return { found: false, top: 0, height: 0, client: 0, fromEnd: 0, scrollWidth: 0, clientWidth: 0, textInside: false, pageInside: false };
+    }
+    let textInside = true;
+    if (wide) {
+      const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      const outer = box.getBoundingClientRect();
+      let seen = false;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!(node.nodeValue ?? '').includes(wide)) continue;
+        seen = true;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of Array.from(range.getClientRects())) {
+          if (rect.left < outer.left - 1 || rect.right > outer.left + box.clientWidth + 1) textInside = false;
+        }
+      }
+      textInside &&= seen;
+    }
+    return {
+      found: true, top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight,
+      fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight,
+      scrollWidth: box.scrollWidth, clientWidth: box.clientWidth, textInside,
+      pageInside: document.documentElement.scrollWidth <= innerWidth + 1,
+    };
+  }, { marker, wide });
+}
+
+/** Moves the transcript as a reader does, without the smooth animation, and lets the page see the scroll. */
+async function scrollTranscript(page: Page, marker: string, where: 'middle' | 'end') {
+  await region(page).evaluate((column, { marker, where }) => new Promise<void>((done) => {
+    const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
+      /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1
+      && (element.textContent ?? '').includes(marker))!;
+    const top = where === 'end' ? box.scrollHeight : Math.round((box.scrollHeight - box.clientHeight) / 2);
+    box.addEventListener('scroll', () => requestAnimationFrame(() => done()), { once: true });
+    box.scrollTo({ top, behavior: 'instant' });
+  }), { marker, where });
+  await frames(page);
+}
+
+async function atEnd(page: Page, marker: string, message: string) {
+  await expect.poll(async () => {
+    const now = await reading(page, marker);
+    return now.found && now.fromEnd <= 2;
+  }, { message }).toBe(true);
+}
+
+/** Marks the innermost element that holds the text, so a later read can tell whether the row was rebuilt. */
+async function markText(page: Page, text: string) {
+  await region(page).evaluate((column, text) => {
+    const holders = Array.from(column.querySelectorAll<HTMLElement>('*')).filter((element) => (element.textContent ?? '').includes(text));
+    const inner = holders.find((element) => !Array.from(element.children).some((child) => (child.textContent ?? '').includes(text)));
+    if (inner) (inner as HTMLElement & { transcriptMark?: true }).transcriptMark = true;
+  }, text);
+}
+
+async function stillMarked(page: Page, text: string) {
+  return region(page).evaluate((column, text) => {
+    const holders = Array.from(column.querySelectorAll<HTMLElement>('*')).filter((element) => (element.textContent ?? '').includes(text));
+    return holders.some((element) => (element as HTMLElement & { transcriptMark?: true }).transcriptMark === true);
+  }, text);
+}
+
+/**
+ * What a reader and a screen reader get from one tool row: its text, labels and titles. The row is the largest
+ * element around the title that holds no text of the neighbouring items, so times elsewhere cannot change it.
+ */
+async function toolRow(page: Page, title: string, neighbours: string[]) {
+  return region(page).evaluate((column, { title, neighbours }) => {
+    const holders = Array.from(column.querySelectorAll<HTMLElement>('*')).filter((element) => (element.textContent ?? '').includes(title));
+    let row = holders.find((element) => !Array.from(element.children).some((child) => (child.textContent ?? '').includes(title)));
+    if (!row) return '';
+    while (row.parentElement && row.parentElement !== column
+      && !neighbours.some((text) => (row!.parentElement!.textContent ?? '').includes(text))) row = row.parentElement;
+    const named = [row, ...Array.from(row.querySelectorAll<HTMLElement>('*'))]
+      .flatMap((element) => ['aria-label', 'title', 'alt', 'aria-description'].map((name) => element.getAttribute(name) ?? ''))
+      .filter(Boolean);
+    return [row.textContent ?? '', ...named].join(' | ');
+  }, { title, neighbours });
+}
+
+async function controlsClosed(page: Page) {
+  await expect(region(page).locator('button:enabled').and(sendButton(page).or(cancelButton(page)))).toHaveCount(0);
+}
+
+transcriptTest('lead follows growth at the end', async ({ page, rig }) => {
+  test.setTimeout(90_000);
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const items: Item[] = [];
+  for (let index = 0n; index < 24n; index++) {
+    const turn = 2n * index + 1n;
+    items.push(user(turn, turn, 'Question ' + (index + 1n) + ' about the fixture.', 2n));
+    items.push(answer(turn + 1n, turn, 'Answer ' + (index + 1n) + ' explains one part of the fixture. '
+      + 'It has a second sentence so that the row takes some room. A third sentence keeps the thread tall.', 2n));
+  }
+  const toolTitle = 'Read fixture/transcript/notes.txt';
+  const start = 'The growing answer starts.';
+  const neighbours = ['Read the notes and report.', start];
+  items.push(user(49n, 49n, 'Read the notes and report.', 3n));
+  items.push(tool(50n, 49n, toolTitle, ToolStatus.IN_PROGRESS, 4n));
+  items.push(answer(51n, 49n, start, 5n));
+  await openProject(page, peer, working(5n, 49n));
+  await threadSnapshot(peer, 0, 5n, items);
+  await expect(region(page).getByText(start, exact)).toBeVisible();
+  await expect(shows(page, 'Working')).toBeVisible();
+  await atEnd(page, start, 'The transcript opens at its end.');
+
+  const longToken = 'unbroken' + '0123456789abcdef'.repeat(40);
+  const grown = start + ' ' + 'It adds a sentence that makes the answer longer. '.repeat(12) + longToken;
+  await test.step('Grow the last item while the reader is at the end', async () => {
+    const before = await reading(page, start);
+    await markText(page, start);
+    threadChange(peer, 0, answer(51n, 49n, grown, 6n));
+    await expect(region(page).getByText(longToken, { exact: false })).toBeVisible();
+    const after = await reading(page, start, longToken);
+    expect(after.height, 'The grown item makes the transcript taller.').toBeGreaterThan(before.height + 100);
+    await atEnd(page, longToken, 'A reader at the end follows the growth of the last item.');
+    expect((await columnText(page, [start]))[0]!.count, 'The growth replaces the item and appends no row.').toBe(1);
+    expect(await stillMarked(page, longToken), 'The grown item keeps its rendered row.').toBe(true);
+    expect(after.scrollWidth, 'The transcript does not scroll sideways.').toBeLessThanOrEqual(after.clientWidth + 1);
+    expect(after.textInside, 'The long unbroken text stays inside the transcript.').toBe(true);
+    expect(after.pageInside, 'The page does not scroll sideways.').toBe(true);
+  });
+
+  await test.step('Update the tool and stay at the end', async () => {
+    const title = region(page).getByText(toolTitle, { exact: false });
+    await expect(title, 'The tool row shows its title.').toHaveCount(1);
+    const running = await toolRow(page, toolTitle, neighbours);
+    expect(running, 'The tool row stands apart from its neighbours.').not.toBe('');
+    threadChange(peer, 0, tool(50n, 49n, toolTitle, ToolStatus.COMPLETED, 7n));
+    await expect.poll(() => toolRow(page, toolTitle, neighbours), { message: 'The tool row shows its new status.' }).not.toBe(running);
+    const completed = await toolRow(page, toolTitle, neighbours);
+    threadChange(peer, 0, tool(50n, 49n, toolTitle, ToolStatus.FAILED, 8n));
+    await expect.poll(() => toolRow(page, toolTitle, neighbours), { message: 'A failed tool reads differently from a completed one.' })
+      .not.toBe(completed);
+    await expect(title).toHaveCount(1);
+    await atEnd(page, longToken, 'The reader stays at the end through the tool update.');
+  });
+
+  const above = grown + ' Words that arrive while the reader is above. ' + 'More text arrives below the reader. '.repeat(10);
+  await test.step('Grow the last item while the reader is above the end', async () => {
+    await scrollTranscript(page, start, 'middle');
+    const away = await reading(page, start);
+    expect(away.fromEnd, 'The reader has left the end.').toBeGreaterThan(200);
+    threadChange(peer, 0, answer(51n, 49n, above, 9n));
+    await expect(region(page).getByText('Words that arrive while the reader is above.', { exact: false })).toHaveCount(1);
+    await frames(page, 8);
+    const after = await reading(page, start, longToken);
+    expect(after.height, 'The item grew below the reader.').toBeGreaterThan(away.height);
+    expect(Math.abs(after.top - away.top), 'The reader keeps their position above the end.').toBeLessThanOrEqual(1);
+    const failed = await toolRow(page, toolTitle, neighbours);
+    threadChange(peer, 0, tool(50n, 49n, toolTitle, ToolStatus.COMPLETED, 10n));
+    await expect.poll(() => toolRow(page, toolTitle, neighbours)).not.toBe(failed);
+    await frames(page, 8);
+    expect(Math.abs((await reading(page, start)).top - away.top), 'A tool update keeps the reader in place.').toBeLessThanOrEqual(1);
+    expect(after.scrollWidth).toBeLessThanOrEqual(after.clientWidth + 1);
+    expect(after.textInside).toBe(true);
+  });
+
+  await test.step('Return to the end and follow the next growth', async () => {
+    await scrollTranscript(page, start, 'end');
+    await atEnd(page, start, 'The reader is back at the end.');
+    const final = 'The final words reach the end.';
+    threadChange(peer, 0, answer(51n, 49n, above + final, 11n));
+    await expect(region(page).getByText(final, { exact: false })).toBeVisible();
+    await atEnd(page, final, 'A reader who returned to the end follows the growth again.');
+    expect(await stillMarked(page, final), 'The item keeps its rendered row through every growth.').toBe(true);
+    const done = await reading(page, start, longToken);
+    expect(done.scrollWidth).toBeLessThanOrEqual(done.clientWidth + 1);
+    expect(done.pageInside).toBe(true);
+  });
+});
+
+/** Records whether the column shows Stopping at each DOM delivery. A later assertion alone could miss a gap. */
+async function recordStopping(page: Page) {
+  await page.evaluate((leadName) => {
+    const record = window as unknown as { stoppingFrames?: { frames: boolean[]; stop(): void } };
+    record.stoppingFrames?.stop();
+    const frames: boolean[] = [];
+    const read = () => {
+      const column = Array.from(document.querySelectorAll('[aria-label]'))
+        .find((element) => element.getAttribute('aria-label') === leadName && element.getClientRects().length);
+      if (!column) return;
+      frames.push(Array.from(column.querySelectorAll<HTMLElement>('*'))
+        .some((node) => node.getClientRects().length && node.children.length === 0 && node.textContent?.trim() === 'Stopping'));
+    };
+    const watch = new MutationObserver(read);
+    watch.observe(document.body, { childList: true, attributes: true, characterData: true, subtree: true });
+    read();
+    record.stoppingFrames = { frames, stop: () => watch.disconnect() };
+  }, lead.name);
+}
+
+transcriptTest('restore effects stay with their action', async ({ page, rig }) => {
+  test.setTimeout(120_000);
+  await page.goto(rig.web);
+
+  await test.step('The prompt and cancellation notes stay at their own turns', async () => {
+    const peer = await rig.freshPeer();
+    const earlier = 'Send the earlier message whose delivery is unknown.';
+    const later = 'Send the later message that is answered now.';
+    const reply = 'The current reply is under way.';
+    await openProject(page, peer, working(4n, 5n));
+    await threadSnapshot(peer, 0, 4n, [
+      goal, answer(2n, 1n, 'The goal was read.', 2n), user(3n, 3n, earlier, 3n), user(5n, 5n, later, 4n), answer(6n, 5n, reply, 4n),
+    ]);
+    await expect(region(page).getByText(reply, exact)).toBeVisible();
+    threadChange(peer, 0, note(7n, 3n, ThreadNoteKind.HISTORY_RESTORED, 5n));
+    threadChange(peer, 0, note(8n, 5n, ThreadNoteKind.CANCELLATION_UNCONFIRMED, 6n));
+    await expect(region(page).getByText(promptRestored, exact)).toBeVisible();
+    await expect(region(page).getByText(cancelUnconfirmed, exact)).toBeVisible();
+    await inOrder(page, [earlier, promptRestored, later, reply, cancelUnconfirmed],
+      'The prompt note sits beside its own earlier message, and the cancellation note on its reply.');
+    await expect(region(page).getByText(earlier, exact), 'The send is not recreated.').toHaveCount(1);
+    expect(peer.send.calls.length, 'No message is sent again.').toBe(0);
+
+    // The reply grows after the note. The note stays once, on its reply.
+    threadChange(peer, 0, answer(6n, 5n, reply + ' More words of the same reply.', 7n));
+    await expect(region(page).getByText('More words of the same reply.', { exact: false })).toBeVisible();
+    await inOrder(page, [earlier, promptRestored, later, reply, cancelUnconfirmed],
+      'Growth of the reply keeps both notes at their turns.');
+    await expect(cancelButton(page), 'Stop this reply stays while the same turn is active and connected.').toBeEnabled();
+    await cancelButton(page).click();
+    await expect.poll(() => peer.cancel.calls.length).toBe(1);
+    expect(peer.cancel.calls[0]!.body.agentId).toBe(lead.id);
+    expect(peer.cancel.calls[0]!.body.turn).toBe(5n);
+    expect(peer.cancel.calls[0]!.commitReply({})).toBe(true);
+    await expect(bell(page), 'The restore adds no bell entry.').toHaveAccessibleName('No open requests');
+  });
+
+  await test.step('A note whose turn is outside the window keeps its place in time', async () => {
+    const peer = await rig.freshPeer();
+    const inside = 'A message inside the window.';
+    const insideAnswer = 'An answer inside the window.';
+    const next = 'A later message after the note.';
+    const nextAnswer = 'A later answer after the note.';
+    await openProject(page, peer, idle(9n));
+    await threadSnapshot(peer, 0, 9n, [
+      user(40n, 40n, inside, 5n), answer(41n, 40n, insideAnswer, 6n),
+      note(42n, 12n, ThreadNoteKind.HISTORY_RESTORED, 7n),
+      user(43n, 43n, next, 8n), answer(44n, 43n, nextAnswer, 9n),
+    ], true);
+    await expect(region(page).getByText(nextAnswer, exact)).toBeVisible();
+    await expect(shows(page, 'Idle')).toBeVisible();
+    await inOrder(page, [inside, insideAnswer, promptRestored, next, nextAnswer],
+      'A note whose turn is outside the window sits at its own place in the thread, once.');
+    await expect(bell(page)).toHaveAccessibleName('No open requests');
+  });
+
+  await test.step('A start that failed before it was confirmed keeps the project readable', async () => {
+    const peer = await rig.freshPeer();
+    const { startedAt: _started, ...unstarted } = lead;
+    await openProject(page, peer, {
+      ...unstarted, state: AgentState.FAILED, threadRevision: 2n, holdsFolder: false,
+      failure: { beforeStart: true, reason: AgentFailureReason.HISTORY_RESTORED },
+    });
+    await threadSnapshot(peer, 0, 2n, [goal, note(2n, 1n, ThreadNoteKind.AGENT_FAILED, 2n)]);
+    await expect(region(page).getByText(startRestored, exact), 'The failed composer gives the reason.').toBeVisible();
+    await expect(region(page).getByText(lead.name + ' failed to start.', exact)).toBeVisible();
+    await expect(shows(page, 'Failed')).toBeVisible();
+    await inOrder(page, [project.goal, turnFailed], 'The failure note sits on the goal that began the turn.');
+    await controlsClosed(page);
+    if ((page.viewportSize()?.width ?? 0) < 1100) await toggle(page).click();
+    const result = page.getByRole('complementary', { name: 'End result', ...exact });
+    await expect(result.getByText(project.goal, exact), 'The project stays readable.').toBeVisible();
+    await expect(bell(page)).toHaveAccessibleName('No open requests');
+  });
+
+  await test.step('A lead that is no longer reported fails after its start and keeps late output', async () => {
+    const peer = await rig.freshPeer();
+    const asked = 'Check the folder again.';
+    const partial = 'Checking the folder now.';
+    await openProject(page, peer, working(3n, 3n));
+    await threadSnapshot(peer, 0, 3n, [goal, answer(2n, 1n, 'The goal was read.', 2n), user(3n, 3n, asked, 3n), answer(4n, 3n, partial, 3n)]);
+    await expect(shows(page, 'Working')).toBeVisible();
+    threadChange(peer, 0, note(5n, 3n, ThreadNoteKind.AGENT_FAILED, 4n));
+    saveAgent(peer, { ...lead, state: AgentState.FAILED, threadRevision: 4n, failure: { beforeStart: false, reason: AgentFailureReason.PROCESS_NOT_REPORTED } });
+    await expect(region(page).getByText(notReported, exact), 'The stopped composer gives the reason.').toBeVisible();
+    await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
+    await expect(shows(page, 'Failed')).toBeVisible();
+    await inOrder(page, [asked, partial, turnFailed], 'The failure note sits on the turn that it ended.');
+
+    const late = 'Late words after the end.';
+    threadChange(peer, 0, answer(4n, 3n, partial + ' ' + late, 5n));
+    threadChange(peer, 0, answer(6n, 3n, 'A late line after the failure.', 6n));
+    await expect(region(page).getByText(late, { exact: false }), 'Late watched output is shown.').toBeVisible();
+    await expect(region(page).getByText('A late line after the failure.', exact)).toBeVisible();
+    await expect(shows(page, 'Failed'), 'Late output does not revive the final lead.').toBeVisible();
+    await expect(status(page, 'Working')).toHaveCount(0);
+    await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
+    await controlsClosed(page);
+    await expect(region(page).getByText(turnFailed, exact)).toHaveCount(1);
+    await expect(bell(page)).toHaveAccessibleName('No open requests');
+  });
+
+  await test.step('A refused permission shows its masked subject as data', async () => {
+    const peer = await rig.freshPeer();
+    const asked = 'Edit the settings file.';
+    const subject = 'Edit **/fixture/transcript/settings.json** as `owner` [[task:fixture-task|a task]]';
+    await openProject(page, peer, idle(4n));
+    await threadSnapshot(peer, 0, 3n, [goal, answer(2n, 1n, 'The goal was read.', 2n), user(3n, 3n, asked, 3n)]);
+    await expect(region(page).getByText(asked, exact)).toBeVisible();
+    threadChange(peer, 0, note(4n, 3n, ThreadNoteKind.PERMISSION_REFUSED, 4n, subject));
+    await expect(region(page).getByText(permissionRefused, exact)).toBeVisible();
+    await expect(shows(page, 'Idle')).toBeVisible();
+    await inOrder(page, [asked, permissionRefused], 'The refusal note follows the message of its turn.');
+    const [sentence, masked] = await columnText(page, [permissionRefused, subject]);
+    expect(masked!.count, 'The masked subject appears once, character for character.').toBe(1);
+    expect(Math.abs(masked!.at - (sentence!.at + permissionRefused.length)) <= 40
+      || Math.abs(sentence!.at - (masked!.at + subject.length)) <= 40, 'The subject belongs to the refusal note.').toBe(true);
+    await expect(region(page).getByRole('link'), 'The subject is not a link.').toHaveCount(0);
+    await expect(bell(page)).toHaveAccessibleName('No open requests');
+  });
+
+  await test.step('A watched stop stays Stopping through a replacement', async () => {
+    const peer = await rig.freshPeer();
+    const asked = 'Keep working until the stop.';
+    const words = 'Words before the stop.';
+    const stopping: Agent = { ...working(3n, 3n), stopping: true };
+    await openProject(page, peer, stopping);
+    const items = [goal, answer(2n, 1n, 'The goal was read.', 2n), user(3n, 3n, asked, 3n), answer(4n, 3n, words, 3n)];
+    await threadSnapshot(peer, 0, 3n, items);
+    await expect(shows(page, 'Stopping')).toBeVisible();
+    await recordStopping(page);
+
+    peer.thread.attempts[0]!.send(Code.Aborted);
+    await threadSnapshot(peer, 1, 3n, items);
+    peer.agents.attempts[0]!.send(Code.Aborted);
+    await expect.poll(() => peer.agents.attempts.length).toBe(2);
+    peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [stopping] } } });
+    await expect(region(page).getByText(words, exact)).toHaveCount(1);
+    await expect(shows(page, 'Stopping')).toBeVisible();
+    await frames(page);
+    const seen = await page.evaluate(() => (window as unknown as { stoppingFrames: { frames: boolean[] } }).stoppingFrames.frames);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(Boolean), 'The line says Stopping in every render across the replacement.').toBe(true);
+    await page.evaluate(() => (window as unknown as { stoppingFrames: { stop(): void } }).stoppingFrames.stop());
+
+    threadChange(peer, 1, note(5n, 3n, ThreadNoteKind.AGENT_STOPPED, 4n));
+    saveAgent(peer, { ...lead, state: AgentState.STOPPED, holdsFolder: false, threadRevision: 4n }, 1);
+    await expect(region(page).getByText(lead.name + ' is stopped.', exact), 'The final state comes from the watch.').toBeVisible();
+    await expect(status(page, 'Stopping')).toHaveCount(0);
+    await expect(region(page).getByText(agentStopped, exact)).toHaveCount(1);
+    await inOrder(page, [asked, words, agentStopped], 'The stop note sits on the turn that it ended.');
+    expect(peer.stop.calls.length, 'The browser sends no stop of its own.').toBe(0);
+    await expect(bell(page)).toHaveAccessibleName('No open requests');
+  });
+});
+
+/** The links, buttons and other controls of the column, by name, in document order. */
+async function columnActions(page: Page) {
+  return region(page).evaluate((column) => Array.from(column.querySelectorAll<HTMLElement>(
+    'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="menuitem"], [onclick], [contenteditable="true"]',
+  )).map((element) => element.tagName.toLowerCase() + ':' + (element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '')));
+}
+
+transcriptTest('real thread text has no application actions', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, 'The goal was read.', 2n)]);
+  await expect(region(page).getByText('The goal was read.', exact)).toBeVisible();
+  await expect(shows(page, 'Idle')).toBeVisible();
+  const before = await columnActions(page);
+
+  const command = 'pnpm --filter @lgtm/frontend build';
+  const references = [
+    '[[task:fixture-task|the fixture task]]', '[[tab:files|Files]]', '[[agent:transcript-lead|the lead]]',
+    '[[sprint:fixture-sprint|the sprint]]', 'https://example.invalid/report', '[the notes](https://example.invalid/notes)',
+  ];
+  const asked = 'Compare with ' + references[2] + ' please.';
+  const said = 'Open ' + references[0] + ' or ' + references[1] + ' next.\n'
+    + 'The report is at ' + references[4] + ' and ' + references[5] + '.\n\n'
+    + '```sh\n' + command + '\n```\n\nThat is the build command.';
+  const toolTitle = 'Open ' + references[3];
+  threadChange(peer, 0, user(3n, 3n, asked, 3n));
+  threadChange(peer, 0, tool(4n, 3n, toolTitle, ToolStatus.COMPLETED, 4n));
+  threadChange(peer, 0, answer(5n, 3n, said, 5n));
+  saveAgent(peer, idle(5n));
+  await expect(region(page).getByText('That is the build command.', { exact: false })).toBeVisible();
+
+  await expect(page.getByText(/paste in terminal/i), 'Shell text offers no terminal action.').toHaveCount(0);
+  await expect(page.getByRole('button', { name: /paste in terminal/i })).toHaveCount(0);
+  await expect(region(page).getByRole('link'), 'Agent text supplies no link.').toHaveCount(0);
+  expect(await columnActions(page), 'The thread text adds no control to the column.').toEqual(before);
+  await expect(region(page).locator('pre, code').filter({ hasText: command }).first(),
+    'The fenced shell text is shown as code.').toBeVisible();
+  const found = await columnText(page, [...references, command]);
+  for (const { text, count } of found) expect(count, 'The text is shown as plain text: ' + text).toBeGreaterThan(0);
+  await expect(region(page).getByText(toolTitle, { exact: false }), 'The tool title is shown as plain text.').toHaveCount(1);
+
+  await region(page).getByText(references[0]!, { exact: false }).first().click();
+  await region(page).getByText(command, { exact: false }).first().click();
+  await frames(page);
+  expect(new URL(page.url()).hash, 'A click on agent text does not navigate.').toBe('#' + endResult);
+});
