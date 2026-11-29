@@ -8867,3 +8867,11 @@ Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar re
 What must hold: the plan says whether the sidebar follows the same presentation barrier as the column; if it does, the avatar takes its state from the thread's eligible agent.
 Where: `src/frontend/src/app.tsx`; `src/frontend/src/screens/mission.tsx`.
 It does not block the build.
+
+## 1790. No test fixes the order of subscribing before a required report is appended
+
+Found on 2026-11-29 by the review of the repair of item 8 of the plan `go-s5-client-runner`. The built emitter of required action reports takes the signal for freed room before each attempt to append, which is correct. Every test also passes when the emitter appends first and subscribes afterwards. That order can miss the only signal and leave the receipt of a completed action started for good.
+
+What must hold: a case frees room between the refused append and the wait, and requires the report and the done receipt.
+Where: `src/client/internal/link/sprint5_dispatch_repair_test.go`; `src/client/internal/link/runner_commands.go`.
+It does not block the build.
