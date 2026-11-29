@@ -8899,3 +8899,11 @@ Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. T
 What must hold: the adapter pin wires the cache into the normal client, with a test that a client without a fixture reaches the cache.
 Where: `configureRunner` in `src/client/internal/app/client.go`; `openStart` in `src/client/internal/runner/runner.go`.
 It is carried by the adapter pin together with issue 1777. It blocks check A1 on a signed-in machine, and it does not block the joint cutover, whose checks use the scripted agent.
+
+## 1794. An unsealed link counts inventory callbacks without checking their owners
+
+Found on 2026-11-29 by the review of items 8 and 9 of the plan `go-s5-server-link`. The startup seal checks which registration owns each inventory callback, and the server always seals before it listens. The guard on the write path only counts the callbacks. In an unsealed test fixture, an unrelated registration can take the place of a missing Projects participant, and the fresh inventory then commits its mark and opens start storage.
+
+What must hold: each inventory registration carries an explicit Agents or Projects role, and the write path requires those roles in order before the first callback, also in an unsealed fixture. A PostgreSQL case replaces a missing participant with an unrelated registration and requires no callback, acknowledgement, mark, readiness or outbox wake.
+Where: `dispatchAgentStarts` and `SealSprintFiveParts` in `src/server/internal/link/parts.go`; the two registrations in `src/server/internal/app/`.
+It does not block the build. No path of the running server reaches it, because startup refuses an owner set that fails the seal.
