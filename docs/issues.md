@@ -8875,3 +8875,27 @@ Found on 2026-11-29 by the review of the repair of item 8 of the plan `go-s5-cli
 What must hold: a case frees room between the refused append and the wait, and requires the report and the done receipt.
 Where: `src/client/internal/link/sprint5_dispatch_repair_test.go`; `src/client/internal/link/runner_commands.go`.
 It does not block the build.
+
+## 1791. The file screened for the sign-in secret can differ from the file the agent reads
+
+Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. The client takes the folder of the sign-in file from one environment variable and falls back to the home folder. The environment that the agent receives does not carry that variable, so the agent always reads the file in the home folder. When the service environment names another folder, the filter screens a different file, or none.
+
+What must hold: the file that the outgoing filter reads is the file that the environment of the adapter resolves. The names and the values of the locale variables in that environment come from one source.
+Where: `runnerSignInSource` and `runnerEnvironment` in `src/client/internal/app/client.go`.
+It does not block the build. It is also on the security list.
+
+## 1792. A failed runner shutdown hides a store fault and a close error
+
+Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. When the shutdown of the runner fails, the client returns the runner failure alone. The error of closing the store, the recovery error and the scan error are dropped, so the log names only the runner.
+
+What must hold: the joined store errors are logged before the return, or the store stop is returned when it has a fault code.
+Where: the stop path of `src/client/internal/link/session.go`.
+It does not block the build.
+
+## 1793. The normal client has no launch, so every real start ends as adapter missing
+
+Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. The runner receives a launch only from the test fixture. The adapter cache of the second half of item 3 is not built, so a client without a fixture reports a usable harness list and cannot start an agent. No test fails. This is the state the plan describes, and decision 34 already moves the proof of the adapter to that half of item 3.
+
+What must hold: the adapter pin wires the cache into the normal client, with a test that a client without a fixture reaches the cache.
+Where: `configureRunner` in `src/client/internal/app/client.go`; `openStart` in `src/client/internal/runner/runner.go`.
+It is carried by the adapter pin together with issue 1777. It blocks check A1 on a signed-in machine, and it does not block the joint cutover, whose checks use the scripted agent.
