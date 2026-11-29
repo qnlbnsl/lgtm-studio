@@ -8302,3 +8302,10 @@ What must hold: a fixture that runs Git clears the Git variables it inherits (`G
 Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/linktest/` and `deploy/test/`.
 It does not block the build.
 
+## 1721. The test of service discovery accepts a comment that says the opposite
+
+Found on 2026-11-28 by the review of item 5 of the contract of sprint 5. The test of the comment on the list of services looks for the two service names, a reply that is not a sample, real-agent mode and a requirement word in one sentence. It does not check which way the sentence points. A comment that says the two names disable real-agent mode passes.
+
+What must hold: the test pins the clause that says the two names enable real-agent mode, as one unit, and a comment that reverses it fails.
+Where: `src/contracts/service_discovery_test.go`, the test `TestSprintFiveServiceDiscovery`.
+It does not block the build. The comment in the contract is correct today.

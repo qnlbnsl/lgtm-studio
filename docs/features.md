@@ -1898,6 +1898,12 @@ A repository can be public, so a report in it publishes those details.
 The owner also decided on 2026-11-25 against a commit hook that scans for such details.
 A pattern check cannot find every private detail, so the reports must not reach the repository at all.
 
+### An open point of 2026-11-28
+
+The owner raised on 2026-11-28 that keeping the reports in the repository may stay as an option that a user turns on.
+The data store stays the default.
+Whether the option exists is decided when this work is planned.
+
 ### The problem
 
 Session reports are stored in the repository today.
