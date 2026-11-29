@@ -20,13 +20,14 @@ import (
 )
 
 const (
-	maxPendingOutput = 65536
-	maxOutputPiece   = 16384
-	maxOutputItem    = 32768
-	outputWorkspace  = maxOutputPiece + 16
-	outputInterval   = 300 * time.Millisecond
-	outputRecordRoom = 8 << 10
-	outputToolSlots  = 8
+	maxPendingOutput      = 65536
+	maxOutputPiece        = 16384
+	maxOutputItem         = 32768
+	outputWorkspace       = maxOutputPiece + 16
+	outputInterval        = 300 * time.Millisecond
+	outputRecordRoom      = 8 << 10
+	outputToolSlots       = 8
+	omittedToolDiagnostic = "The agent returned an unknown tool status."
 	// This reserves the map, the retained titles and identifiers, and a
 	// replacement title while the previous title is still referenced.
 	outputToolStorage = outputToolSlots*(512+160) + 256 + 512
@@ -94,7 +95,7 @@ func RunOutput(ctx context.Context, reader *bufio.Reader, opts OutputOptions) er
 	defer cancelSink()
 	readCtx, cancelRead := context.WithCancel(sinkCtx)
 	defer cancelRead()
-	s := outputSink{ctx: sinkCtx, readCtx: readCtx, requests: make(chan outputRequest)}
+	s := outputSink{ctx: sinkCtx, requests: make(chan outputRequest)}
 	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace}
 	if opts.Filter.NewText != nil {
 		sender.stream = opts.Filter.NewText()
@@ -103,6 +104,10 @@ func RunOutput(ctx context.Context, reader *bufio.Reader, opts OutputOptions) er
 	finished := make(chan error, 1)
 	go func() {
 		for {
+			if err := readCtx.Err(); err != nil && reader.Buffered() == 0 {
+				finished <- err
+				return
+			}
 			if err := readACPFrame(readCtx, reader, opts.SessionID, &s); err != nil {
 				finished <- err
 				return
@@ -131,7 +136,6 @@ type outputRequest struct {
 
 type outputSink struct {
 	ctx      context.Context
-	readCtx  context.Context
 	requests chan outputRequest
 }
 
@@ -160,11 +164,8 @@ func (s *outputSink) Record(record json.RawMessage) error {
 
 func (s *outputSink) request(request outputRequest) error {
 	request.done = make(chan error, 1)
-	ctx := s.readCtx
-	if request.kind == outputText {
-		// The chunk already has room and belongs to the drain after a stop.
-		ctx = s.ctx
-	}
+	// The read context stops refills. Requests for buffered data can still
+	// use credit and reach the sender until the drain finishes.
 	select {
 	case s.requests <- request:
 		// The decoder owns the bytes until the sender answers or cancels
@@ -175,8 +176,8 @@ func (s *outputSink) request(request outputRequest) error {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
 		}
-	case <-ctx.Done():
-		return ctx.Err()
+	case <-s.ctx.Done():
+		return s.ctx.Err()
 	}
 }
 
@@ -246,19 +247,22 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 		if !s.paused && !s.waitSpace && (final || s.flush) {
 			progress, err := s.send(final)
 			if err != nil {
-				return err
+				if !errors.Is(err, errOutputSend) {
+					return err
+				}
+				if !s.stopping {
+					if stopErr := s.stopGroup(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER); stopErr != nil {
+						return stopErr
+					}
+				}
+				return s.finish(err)
 			}
 			if progress {
 				continue
 			}
 		}
 		if s.closed && !s.paused && !s.waitSpace && s.visible == nil && len(s.raw) == 0 && s.spill == "" {
-			if s.stop != linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED && s.opts.End != nil {
-				if err := s.opts.End(s.ctx, s.stop); err != nil {
-					return errOutputSend
-				}
-			}
-			return s.readErr
+			return s.finish(s.readErr)
 		}
 
 		select {
@@ -301,6 +305,15 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 	}
 }
 
+func (s *outputSender) finish(err error) error {
+	if s.stop != linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED && s.opts.End != nil {
+		if s.opts.End(s.ctx, s.stop) != nil {
+			return errOutputSend
+		}
+	}
+	return err
+}
+
 func (s *outputSender) refresh() {
 	s.paused = s.opts.Refresh != nil && s.opts.Refresh() != nil
 }
@@ -322,10 +335,6 @@ func (s *outputSender) handleStop(cmd *linkv1.StopAgent) error {
 func (s *outputSender) stopGroup(reason linkv1.AgentReportReason) error {
 	s.stopping = true
 	s.cancelRead()
-	if s.parked != nil && s.parked.kind != outputText {
-		s.parked.done <- context.Canceled
-		s.parked = nil
-	}
 	if s.opts.StopGroup == nil {
 		// A caller without a process boundary cannot confirm a release.
 		return nil
@@ -342,10 +351,6 @@ func (s *outputSender) receive(request outputRequest) error {
 	case outputRelease:
 		s.release(request.size)
 	case outputAcquire, outputPrepareText, outputRecord, outputText:
-		if s.stopping && request.kind != outputText {
-			request.done <- context.Canceled
-			return nil
-		}
 		if request.kind == outputRecord {
 			// Unmarshalling may allocate both an unescaped buffer and
 			// decoded strings. An invalid byte can expand to three bytes.
@@ -500,12 +505,8 @@ func (s *outputSender) send(final bool) (bool, error) {
 func (s *outputSender) sendText(final bool) (bool, error) {
 	limit := min(maxOutputPiece, maxOutputItem-s.position)
 	text, consumed, rest, err := s.screenText(final, limit)
-	if err != nil {
-		s.refresh()
-		if s.paused {
-			return false, nil
-		}
-		return false, errOutputSend
+	if err != nil || s.paused {
+		return false, err
 	}
 	if text == "" {
 		if s.position == 0 {
@@ -528,9 +529,9 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 	}
 	fingerprint := sha256.Sum256([]byte(text))
 	if s.rejected == fingerprint {
-		// A fresh screen can still derive the rejected bytes, for example
-		// if a registered value occurs within the replacement marker.
-		return false, nil
+		// A fresh screen can still derive the rejected bytes if a
+		// registered value occurs within the replacement marker.
+		return false, errOutputSend
 	}
 	event := s.outputEvent(s.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT)
 	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{
@@ -563,7 +564,15 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 
 func (s *outputSender) screenText(final bool, limit int) (string, int, string, error) {
 	if pieceFilter, ok := s.stream.(outputPieceFilter); ok {
-		return pieceFilter.ScreenOutput(s.raw, final, s.spill, limit)
+		text, consumed, rest, err := pieceFilter.ScreenOutput(s.raw, final, s.spill, limit)
+		if err == nil {
+			return text, consumed, rest, nil
+		}
+		s.refresh()
+		if s.paused {
+			return "", 0, "", nil
+		}
+		return "", 0, "", errOutputSend
 	}
 	if s.opts.Filter.NewText == nil {
 		text := string(s.raw[:outputPrefix(s.raw, limit)])
@@ -702,9 +711,7 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 		record := frame.Params.Update.toolRecord
 		status := outputToolStatus(record.Status)
 		if status == linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED {
-			if s.opts.Diagnostic != nil {
-				s.opts.Diagnostic("The agent returned an unknown tool status.")
-			}
+			s.reportOmittedTool()
 			return nil
 		}
 		if record.ID == "" || s.opts.Filter.SafeKey != nil && !s.opts.Filter.SafeKey(record.ID) {
@@ -790,20 +797,27 @@ func (s *outputSender) sendVisible() (bool, error) {
 				visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED,
 		}
 	}
-	s.finishVisible(nil)
+	s.finishVisible()
 	return true, nil
 }
 
 func (s *outputSender) rejectVisible() (bool, error) {
-	s.finishVisible(errACPFrame)
+	s.reportOmittedTool()
+	s.finishVisible()
 	return true, nil
 }
 
-func (s *outputSender) finishVisible(err error) {
+func (s *outputSender) reportOmittedTool() {
+	if s.opts.Diagnostic != nil {
+		s.opts.Diagnostic(omittedToolDiagnostic)
+	}
+}
+
+func (s *outputSender) finishVisible() {
 	visible := s.visible
 	s.visible = nil
 	s.release(visible.credit)
-	visible.done <- err
+	visible.done <- nil
 }
 
 func (s *outputSender) display(text string, limit int) string {

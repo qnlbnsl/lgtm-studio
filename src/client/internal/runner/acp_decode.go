@@ -39,7 +39,10 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 	}
 	defer sink.Release(reserved)
 
-	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID}
+	// The output sender only needs display fields. A protocol dispatcher
+	// can still receive permission options and other request parameters.
+	_, outputOnly := sink.(*outputSink)
+	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID, outputOnly: outputOnly}
 	defer d.releaseRecord()
 	if _, err := d.space(); err != nil {
 		if err == io.EOF {
@@ -74,13 +77,15 @@ const (
 	acpParams
 	acpUpdate
 	acpContent
+	acpPermissionTool
 )
 
 type acpDecoder struct {
-	ctx       context.Context
-	reader    *bufio.Reader
-	sink      acpFrameSink
-	sessionID string
+	ctx        context.Context
+	reader     *bufio.Reader
+	sink       acpFrameSink
+	sessionID  string
+	outputOnly bool
 
 	record         []byte
 	recordOverflow bool
@@ -114,10 +119,7 @@ func (d *acpDecoder) releaseRecord() {
 }
 
 func (d *acpDecoder) read() (byte, error) {
-	if err := d.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if err := d.flushBeforeRefill(1); err != nil {
+	if err := d.beforeRead(1); err != nil {
 		return 0, err
 	}
 	b, err := d.reader.ReadByte()
@@ -157,18 +159,25 @@ func (d *acpDecoder) recordByte(b byte) error {
 	return nil
 }
 
-func (d *acpDecoder) flushBeforeRefill(n int) error {
-	if d.beforeRefill != nil && d.reader.Buffered() < n {
-		return d.beforeRefill()
+func (d *acpDecoder) beforeRead(n int) error {
+	// The reader already holds credit for buffered bytes. A stop only
+	// prevents a refill, including after a flush that had to wait for room.
+	if d.reader.Buffered() >= n {
+		return nil
 	}
-	return nil
+	if err := d.ctx.Err(); err != nil {
+		return err
+	}
+	if d.beforeRefill != nil {
+		if err := d.beforeRefill(); err != nil {
+			return err
+		}
+	}
+	return d.ctx.Err()
 }
 
 func (d *acpDecoder) peekBytes(n int) ([]byte, error) {
-	if err := d.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := d.flushBeforeRefill(n); err != nil {
+	if err := d.beforeRead(n); err != nil {
 		return nil, err
 	}
 	return d.reader.Peek(n)
@@ -307,7 +316,7 @@ func acpField(kind acpObject, key string) uint8 {
 
 func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 	if d.ignoresField(kind, key) {
-		// Keep the surrounding record valid for a later non-text update.
+		// Keep the surrounding record valid without copying this value.
 		d.skipRecording = true
 		err := d.value(depth)
 		d.skipRecording = false
@@ -339,7 +348,8 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 			}
 			d.hasID = true
 		case "params":
-			if d.method == "" || d.method == "session/update" {
+			if d.method == "" || d.method == "session/update" ||
+				d.outputOnly && d.method == "session/request_permission" {
 				if next, _ := d.peek(); next == '{' {
 					return d.object(acpParams, depth)
 				}
@@ -351,6 +361,12 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 			return d.discriminator(&d.session, 256)
 		case "update":
 			return d.object(acpUpdate, depth)
+		case "toolCall":
+			if d.outputOnly {
+				if next, _ := d.peek(); next == '{' {
+					return d.object(acpPermissionTool, depth)
+				}
+			}
 		}
 	case acpUpdate:
 		switch key {
@@ -389,6 +405,34 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 }
 
 func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
+	if d.outputOnly {
+		switch kind {
+		case acpEnvelope:
+			return acpField(kind, key) == 0 && (d.method == "session/update" || d.method == "session/request_permission")
+		case acpParams:
+			switch d.method {
+			case "session/request_permission":
+				return key != "sessionId" && key != "toolCall"
+			case "":
+				return key != "sessionId" && key != "update" && key != "toolCall"
+			}
+		case acpUpdate:
+			if d.method == "" || d.method == "session/update" {
+				if d.update == "agent_message_chunk" {
+					return acpField(kind, key) == 0
+				}
+				switch key {
+				case "sessionUpdate", "toolCallId", "title", "status":
+					return false
+				case "content":
+					return d.update != ""
+				}
+				return true
+			}
+		case acpPermissionTool:
+			return key != "title"
+		}
+	}
 	if d.method != "session/update" || acpField(kind, key) != 0 {
 		return false
 	}
@@ -564,7 +608,7 @@ func (d *acpDecoder) escape() (rune, error) {
 		}
 		// Look ahead only as far as needed to distinguish a low surrogate.
 		for i, match := range []string{"\\", "u", "dD", "cCdDeEfF"} {
-			prefix, err := d.reader.Peek(i + 1)
+			prefix, err := d.peekBytes(i + 1)
 			if err != nil || !containsACPByte(match, prefix[i]) {
 				return utf8.RuneError, nil
 			}
