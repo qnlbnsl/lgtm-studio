@@ -8663,3 +8663,11 @@ Found on 2026-11-28 by the same review. The agents part writes the request time 
 What must hold: the request time is written from the database clock, or from the reading the sweep took, and one sentence in the code says which clock owns the column.
 Where: `src/server/internal/agents/settlement.go`; `src/server/internal/agents/sweep.go`.
 It does not block the build.
+
+## 1765. Two properties of the machine removal write have no test
+
+Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-projects`. The removal records its feed refresh once per write, and it stamps the terminal time only on creation operations. The built code does both. Every test passes when the refresh is recorded without the once-per-write guard, and when every kind of operation is stamped.
+
+What must hold: a case with a second hook in the same write that records the same reference requires one refresh; and a case requires that a closed inspection and a closed attachment stay unstamped, or the plan says that their stamp does not matter.
+Where: `src/server/internal/projects/sprint_five_removal_test.go`; `src/server/internal/projects/removal.go`.
+It does not block the build.
