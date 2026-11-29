@@ -22,7 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
-const linkRevision = 2
+const linkRevision = 3
 
 type Machine struct {
 	ID                                       string
@@ -36,7 +36,7 @@ type Machine struct {
 var (
 	errJoinKey = errors.New("The server's signing key did not match the join token.")
 	errProof   = errors.New("The server's Challenge did not verify.")
-	errWelcome = errors.New("The server did not send a revision 2 Welcome.")
+	errWelcome = errors.New("The server did not send a revision 3 Welcome.")
 )
 
 func NewServer(t testing.TB, handler http.Handler, timeout time.Duration) *httptest.Server {
