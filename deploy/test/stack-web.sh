@@ -181,16 +181,25 @@ images_are_built_from_the_pinned_files() {
     done
 }
 
+# The example lists the password and both ports, each once and under its own comment. The comment of
+# LGTM_WEB_PORT calls it the plain port, and the comment of LGTM_WEB_HTTPS_PORT names HTTPS.
 example_settings_list_every_setting() {
     awk '
-        /^[[:space:]]*$/ { comment = 0; next }
-        /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = 1; next }
+        /^[[:space:]]*$/ { comment = ""; next }
+        /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = comment " " $0; next }
         {
-            if (!comment || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_PORT=8787")) bad = 1
+            if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_PORT=8787" &&
+                $0 != "LGTM_WEB_HTTPS_PORT=8788")) bad = 1
             count[$0]++
-            comment = 0
+            above[$0] = comment
+            comment = ""
         }
-        END { exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_PORT=8787"] != 1) }
+        END {
+            exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_PORT=8787"] != 1 ||
+                count["LGTM_WEB_HTTPS_PORT=8788"] != 1 ||
+                tolower(above["LGTM_WEB_PORT=8787"]) !~ /(^|[^a-z])plain([^a-z]|$)/ ||
+                above["LGTM_WEB_HTTPS_PORT=8788"] !~ /HTTPS/)
+        }
     ' "$web_root/deploy/example.env"
 }
 

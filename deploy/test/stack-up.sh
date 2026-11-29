@@ -348,6 +348,27 @@ up_names_a_taken_port() {
         curl --noproxy '*' -sS --max-time 5 --output /dev/null "http://127.0.0.1:$web_port/"
 }
 
+# The lines that name an address or the copied root.
+address_lines() { grep -Eq '^the website (over HTTPS )?is at |^the website root certificate is at ' "$output"; }
+
+# Equal web ports collide only when Docker binds the second one, after four phases. The launcher
+# refuses them before the first phase, whether they come from the settings file or the environment.
+equal_ports_sentence='LGTM_WEB_PORT and LGTM_WEB_HTTPS_PORT name the same port.'
+refused_equal_ports() {
+    ((rc > 0 && rc < 124)) && [[ -z $(phase_lines) && $(last_line) == "$equal_ports_sentence" ]] &&
+        ! address_lines &&
+        has_no_container postgres && has_no_container openbao && has_no_container server && has_no_container web
+}
+
+up_refuses_equal_web_ports() {
+    setup && stand_in_server 'exec caddy respond --listen :8080 ok' || return 1
+    sed -i -e "s/^LGTM_WEB_HTTPS_PORT=.*/LGTM_WEB_HTTPS_PORT=$web_port/" -- "$COMPOSE_ENV_FILES" &&
+        grep -Fxq "LGTM_WEB_HTTPS_PORT=$web_port" "$COMPOSE_ENV_FILES" || return 1
+    run_up && refused_equal_ports || return 1
+    settings "$web_password" || return 1
+    LGTM_WEB_HTTPS_PORT=$web_port run_up && refused_equal_ports
+}
+
 up_is_idempotent() {
     needs_real_server && setup && safe_model && run_up && ((rc == 0)) || return 1
     local server_before web_before
@@ -648,19 +669,84 @@ up_prints_the_https_address_and_copies_only_the_root() {
     done
 }
 
+# The stand-in answers the launcher's reads of the web server's root through 'compose exec'.
+# The first reads given by $1 fail, odd ones with an error and even ones with nothing; the rest
+# reach the web container. With 'all', every read fails. Every other call goes to Docker.
+root_read_stand_in() {
+    local docker_path
+    docker_path=$(command -v docker) || return 1
+    export WEB_TEST_DOCKER=$docker_path WEB_TEST_ROOT_READS=$web_folder/root-reads WEB_TEST_ROOT_FAILS=$1
+    : >"$WEB_TEST_ROOT_READS" && mkdir -p -- "$web_folder/bin" || return 1
+    cat >"$web_folder/bin/docker" <<'EOF_DOCKER'
+#!/usr/bin/env bash
+if [[ ${1:-} == compose && " $* " == *' exec '* && " $* " == *' web '* &&
+    " $* " == *' /data/caddy/pki/authorities/local/root.crt '* ]]; then
+    printf 'read\n' >>"$WEB_TEST_ROOT_READS"
+    reads=$(wc -l <"$WEB_TEST_ROOT_READS")
+    if [[ $WEB_TEST_ROOT_FAILS == all ]] || ((reads <= WEB_TEST_ROOT_FAILS)); then
+        if ((reads % 2)); then
+            printf 'stand-in: the root is not written yet\n' >&2
+            exit 1
+        fi
+        exit 0
+    fi
+fi
+exec "$WEB_TEST_DOCKER" "$@"
+EOF_DOCKER
+    chmod +x "$web_folder/bin/docker" || return 1
+    export PATH=$web_folder/bin:$PATH
+}
+
+root_reads() { wc -l <"$WEB_TEST_ROOT_READS"; }
+
+# The state folder holds the copied root and no other file, and the copy is the web server's root.
+holds_the_copied_root() {
+    local root=$LGTM_STACK_STATE_DIR/web-root.crt files id inside
+    files=$(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) &&
+        [[ $files == "$root" && -f $root && ! -L $root && -s $root ]] &&
+        [[ $(grep -c -- '^-----BEGIN CERTIFICATE-----$' "$root") == 1 ]] &&
+        id=$(cid web) && inside=$(docker exec "$id" cat /data/caddy/pki/authorities/local/root.crt) &&
+        [[ -n $inside && $inside == "$(<"$root")" ]]
+}
+
+# A web server whose root is not readable at first: one read errors and one returns nothing.
+up_retries_the_root_copy() {
+    setup && stand_in_server 'exec caddy respond --listen :8080 ok' && root_read_stand_in 2 || return 1
+    run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" && healthy web &&
+        [[ $(root_reads) == 3 ]] && holds_the_copied_root &&
+        website_line && https_lines "$web_https_port" &&
+        ! grep -Fq 'Could not copy the website root certificate.' "$output"
+}
+
+# When no read gives the root, the launcher fails with its message, names no certificate path,
+# and leaves no copy: neither a partial file nor the copy of an earlier run.
+up_fails_when_the_root_cannot_be_copied() {
+    setup && stand_in_server 'exec caddy respond --listen :8080 ok' && root_read_stand_in 0 || return 1
+    run_up && ((rc == 0)) && holds_the_copied_root || return 1
+    export WEB_TEST_ROOT_FAILS=all
+    : >"$WEB_TEST_ROOT_READS" || return 1
+    run_up && ((rc > 0 && rc < 124)) && (($(root_reads) > 1)) &&
+        grep -Fxq 'Could not copy the website root certificate.' "$output" &&
+        ! grep -Fq 'web-root.crt' "$output" && ! address_lines &&
+        [[ ! -e $LGTM_STACK_STATE_DIR/web-root.crt && ! -L $LGTM_STACK_STATE_DIR/web-root.crt ]] &&
+        [[ -z $(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) ]]
+}
+
 settings_assertions=(up_uses_the_working_folder_settings_with_compose_file
     up_cleans_up_settings_when_terminated_while_waiting_for_the_lock
     up_keeps_changed_settings_password_out_of_its_output)
 assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
-    up_prints_the_https_address_and_copies_only_the_root up_starts_everything_in_order
+    up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
+    up_fails_when_the_root_cannot_be_copied up_starts_everything_in_order
     up_starts_no_server_before_the_vault up_waits_for_a_slow_server up_stops_on_a_failed_server
-    up_names_a_taken_port up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
+    up_names_a_taken_port up_refuses_equal_web_ports up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
     "${settings_assertions[@]}")
 
 if [[ $* == --stand-ins ]]; then
     assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
-        up_prints_the_https_address_and_copies_only_the_root up_starts_no_server_before_the_vault
-        up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port
+        up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
+        up_fails_when_the_root_cannot_be_copied up_starts_no_server_before_the_vault
+        up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port up_refuses_equal_web_ports
         up_keeps_the_password_out_of_its_output "${settings_assertions[@]}")
 elif (($#)); then
     printf 'Usage: %s [--stand-ins]\n' "$0" >&2
