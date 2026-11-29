@@ -30,6 +30,7 @@ func (s *State) Enqueue(ctx context.Context, tx *store.Tx, machineID string, act
 
 // EnqueueCommand stores an action and its wake in the caller's write.
 // The caller must lock the machine first and keep the returned identifier only on commit.
+// A start is refused with ErrAgentStartsNotReady while the machine's start gate is closed.
 func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		return "", ErrInvalidMessage
@@ -47,6 +48,11 @@ func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID stri
 			return "", ErrUnknownMachine
 		}
 		return "", err
+	}
+	if kind == string(CommandStartAgent) {
+		if err := s.requireAgentStartsReady(ctx, tx, machineID); err != nil {
+			return "", err
+		}
 	}
 	id, err := store.NewID()
 	if err != nil {

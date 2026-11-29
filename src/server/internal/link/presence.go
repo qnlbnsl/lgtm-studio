@@ -98,14 +98,19 @@ INSERT INTO link_runs (machine_id, run_id, replay_through) VALUES ($1, $2, $3)`,
 				return err
 			}
 		}
+		// Only an inventory above both sides' last numbers can describe this connection.
+		freshReportAfter := max(announcement.LastEventNumber, stream.Mark)
 		_, err = tx.Exec(ctx, `
-INSERT INTO link_connections (machine_id, stream_id, generation, connected_at, last_heard_at, address)
-VALUES ($1, $2, $3, $4, $4, $5)
+INSERT INTO link_connections (machine_id, stream_id, generation, connected_at, last_heard_at, address, fresh_report_after)
+VALUES ($1, $2, $3, $4, $4, $5, $6)
 ON CONFLICT (machine_id) DO UPDATE SET
     stream_id = EXCLUDED.stream_id, generation = EXCLUDED.generation,
     connected_at = EXCLUDED.connected_at, last_heard_at = EXCLUDED.last_heard_at,
     address = EXCLUDED.address, cpu_percent = NULL, memory_percent = NULL,
-    facts_received = false, harnesses_received = false`, machineID, streamID, stream.Generation, stream.ServerTime, address)
+    facts_received = false, harnesses_received = false,
+    fresh_report_after = EXCLUDED.fresh_report_after,
+    agent_starts_received = false, repository_root_received = false`,
+			machineID, streamID, stream.Generation, stream.ServerTime, address, int64(freshReportAfter))
 		if err != nil {
 			return err
 		}

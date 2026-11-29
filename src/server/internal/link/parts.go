@@ -174,3 +174,25 @@ func (s *State) dispatchRemoval(ctx context.Context, tx *store.Tx, machineID str
 	}
 	return nil
 }
+
+// dispatchAgentStarts calls the accepted inventory hooks in registration order.
+func (s *State) dispatchAgentStarts(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarts) error {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.AgentStartsApplied != nil {
+			if err := hooks.AgentStartsApplied(ctx, tx, machineID, report); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// cleanupProvider returns the single registered cleanup readiness provider, or nil.
+func (s *State) cleanupProvider() func(context.Context, *store.Tx, string) (bool, error) {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.AllowAgentStart != nil {
+			return hooks.AllowAgentStart
+		}
+	}
+	return nil
+}

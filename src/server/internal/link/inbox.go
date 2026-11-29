@@ -44,10 +44,12 @@ func (s *State) applyEvent(ctx context.Context, machineID, streamID string, even
 		}
 		s.locked(ctx, machineID)
 
-		var mark uint64
+		var mark, cutoff uint64
+		var inventoryReceived bool
 		err = tx.QueryRow(ctx, `
-SELECT m.event_mark FROM link_machines m JOIN link_connections c USING (machine_id)
-WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark)
+SELECT m.event_mark, c.fresh_report_after, c.agent_starts_received
+FROM link_machines m JOIN link_connections c USING (machine_id)
+WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, &cutoff, &inventoryReceived)
 		if err == pgx.ErrNoRows {
 			return ErrNotCurrent
 		}
@@ -73,11 +75,21 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark)
 		if err != nil {
 			return err
 		}
-		if len(commands) >= 2 || promotion.RunID != "" {
+		fresh := freshInventory(machine, event, number, cutoff, inventoryReceived)
+		if fresh || len(commands) >= 2 || promotion.RunID != "" {
 			ctx = withFeedRefresh(ctx)
 		}
 
-		if err := s.applyReport(ctx, tx, machine, event); err != nil {
+		if fresh {
+			// Replay and promotion precede the evidence of the current connection.
+			if err := s.promoteRun(ctx, tx, promotion); err != nil {
+				return err
+			}
+			promotion = RunChange{}
+			if err := s.applyInventory(ctx, tx, machineID, event.GetAgentStarts()); err != nil {
+				return err
+			}
+		} else if err := s.applyReport(ctx, tx, machine, event); err != nil {
 			return err
 		}
 		if beforeCommit != nil {
