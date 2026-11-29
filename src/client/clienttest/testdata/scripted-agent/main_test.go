@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -114,6 +116,18 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 			before: `{"write_frame":` + permission + `},`,
 			input:  `{"jsonrpc":"2.0","id":73,"result":{"outcome":{"outcome":"selected","optionId":"allow"}}}`,
 		},
+		{
+			name:   "wrong permission reply version member case",
+			step:   `{"expect_response":` + refusal + `}`,
+			before: `{"write_frame":` + permission + `},`,
+			input:  `{"JSONRPC":"2.0","id":73,"result":` + refusal + `}`,
+		},
+		{
+			name:   "null permission reply method",
+			step:   `{"expect_response":` + refusal + `}`,
+			before: `{"write_frame":` + permission + `},`,
+			input:  `{"jsonrpc":"2.0","id":73,"method":null,"result":` + refusal + `}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -148,18 +162,64 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 		if identity.PID <= 1 || identity.PID == p.pid || identity.PGID != p.pid {
 			t.Fatal("the marker did not identify a distinct child in the fixture process group")
 		}
+		child, err := os.FindProcess(identity.PID)
+		if err != nil {
+			t.Fatal("could not open the marked child process")
+		}
+		t.Cleanup(func() { _ = child.Release() })
 		if group, err := syscall.Getpgid(identity.PID); err != nil || group != p.pid {
 			t.Fatal("the marked child was not running in the fixture process group")
 		}
-		if err := syscall.Kill(identity.PID, syscall.SIGTERM); err != nil {
-			t.Fatal("could not stop the marked child")
-		}
+		t.Cleanup(func() { stopScriptedChild(t, child, identity.PGID) })
+
 		writeFixtureFile(t, release, "")
 		if err := p.wait(t); err != nil {
 			t.Fatal("the fixture did not exit after releasing the parent")
 		}
+		if group, err := syscall.Getpgid(identity.PID); err != nil || group != identity.PGID {
+			t.Fatal("the marked child did not remain in its original process group after the adapter exited")
+		}
+		// A dead child can retain its process group until it is reaped.
+		output, err := exec.CommandContext(p.ctx, "ps", "-o", "state=", "-p", strconv.Itoa(identity.PID)).Output()
+		state := strings.TrimSpace(string(output))
+		if err != nil || state == "" || strings.ContainsAny(state[:1], "ZX") {
+			t.Fatal("the marked child was no longer live in its original process group after the adapter exited")
+		}
 		p.expectEOF(t)
 	})
+}
+
+func stopScriptedChild(t *testing.T, child *os.Process, group int) {
+	t.Helper()
+	pid := child.Pid
+	if actual, err := syscall.Getpgid(pid); errors.Is(err, syscall.ESRCH) {
+		return
+	} else if err != nil || actual != group {
+		t.Error("could not verify the marked child for cleanup")
+		return
+	}
+	if err := child.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		t.Error("could not stop the marked child")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if actual, err := syscall.Getpgid(pid); errors.Is(err, syscall.ESRCH) || (err == nil && actual != group) {
+			return
+		} else if err != nil {
+			t.Error("could not check whether the marked child was reaped")
+			return
+		}
+		select {
+		case <-poll.C:
+		case <-ctx.Done():
+			t.Error("the marked child was not reaped during cleanup")
+			return
+		}
+	}
 }
 
 type scriptedProcess struct {
