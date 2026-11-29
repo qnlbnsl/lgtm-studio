@@ -631,6 +631,80 @@ transcriptTest('the lead menu stays open during an agents watch reconnect', asyn
     'The same open menu survives the replacement.').toBe(true);
 });
 
+transcriptTest('the lead menu survives an agents reconnect before the first thread snapshot', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const agent = idle(2n);
+  await openProject(page, peer, agent);
+  await threadAttempt(peer, 0);
+  await region(page).getByRole('button', { name: 'Agent actions', ...exact }).click();
+  const menu = region(page).getByRole('menu');
+  const stop = menu.getByRole('menuitem', { name: 'Stop agent', ...exact });
+  await expect(menu).toBeVisible();
+  await expect(stop).toBeEnabled();
+  const original = await menu.elementHandle();
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  await expect(menu, 'The menu stays open while both snapshots are withheld.').toBeVisible();
+  await expect(stop, 'The last idle agents record still allows a stop.').toBeEnabled();
+
+  peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [agent] } } });
+  await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
+  await expect(menu).toBeVisible();
+  await expect(stop).toBeEnabled();
+  expect(await menu.evaluate((element, original) => element === original, original),
+    'The same open menu survives the replacement without a thread snapshot.').toBe(true);
+});
+
+transcriptTest('an agents reconnect keeps Stop agent disabled when the last agents record was stopping', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadSnapshot(peer, 0, 2n, [goal]);
+  const menu = await openLeadMenu(page);
+  const stop = menu.getByRole('menuitem', { name: 'Stop agent', ...exact });
+  await expect(stop).toBeEnabled();
+
+  const stopping = { ...idle(3n), stopping: true };
+  saveAgent(peer, stopping);
+  await expect(stop).toBeDisabled();
+  await expect(shows(page, 'Idle'), 'The thread is still showing its earlier idle record.').toBeVisible();
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  await expect(menu).toBeVisible();
+  await expect(stop, 'The last stopping agents record still prevents a stop.').toBeDisabled();
+
+  peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [stopping] } } });
+  await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
+  await expect(menu).toBeVisible();
+  await expect(stop).toBeDisabled();
+});
+
+transcriptTest('a fresh agents snapshot without the lead removes the retained menu', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadAttempt(peer, 0);
+  const trigger = region(page).getByRole('button', { name: 'Agent actions', ...exact });
+  await trigger.click();
+  const menu = region(page).getByRole('menu');
+  await expect(menu).toBeVisible();
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  await expect.soft(menu, 'The menu stays open until the fresh agents snapshot arrives.').toBeVisible();
+
+  peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [] } } });
+  await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
+  await expect(menu, 'The fresh snapshot removes the open menu.').toHaveCount(0);
+  await expect(trigger).toHaveCount(0);
+});
+
 transcriptTest('an undelivered lead stop during a reconnect shows the usual error', async ({ page, rig }) => {
   await page.goto(rig.web);
   const peer = await rig.freshPeer();
@@ -668,6 +742,28 @@ transcriptTest('a real lead formats lists, bold, inline code and a growing fence
   threadChange(peer, 0, answer(2n, 1n, text + '\n```\n\nThe fence is complete.', 3n));
   await expect(prose.getByText('The fence is complete.', exact)).toBeVisible();
   await expect(fence).toHaveText(command);
+});
+
+transcriptTest('a real lead formats an indented fence under a bullet as it grows and closes', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const bullet = 'Run the transcript command:';
+  const text = ['- ' + bullet, '  ```sh', '  if true; then', '    echo transcript', '  fi'].join('\n');
+  // A shared left margin may be removed, but the middle line keeps two extra spaces.
+  const codeText = /^( *)if true; then\n\1  echo transcript\n\1fi\n?$/;
+  await openProject(page, peer, working(2n, 1n));
+  await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, text, 2n)]);
+
+  const prose = region(page).locator('.mc-msg:not(.mine) .mc-prose');
+  const item = prose.getByRole('listitem').filter({ hasText: bullet });
+  const fence = prose.locator('pre > code');
+  await expect(item).toBeVisible();
+  await expect.soft(fence, 'The unfinished fence is code and preserves relative indentation.').toHaveText(codeText);
+
+  threadChange(peer, 0, answer(2n, 1n, text + '\n  ```\n\nThe fence is complete.', 3n));
+  await expect(prose.getByText('The fence is complete.', exact)).toBeVisible();
+  await expect(item).toBeVisible();
+  await expect(fence, 'The closed fence is code and preserves relative indentation.').toHaveText(codeText);
 });
 
 transcriptTest('rich text in both real thread messages keeps references and shell text inert', async ({ page, rig }) => {

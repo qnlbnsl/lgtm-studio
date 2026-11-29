@@ -1539,7 +1539,7 @@ creationTest('real New project leaves Goal and repository name without examples'
   await expectBlankProjectFields(page);
 });
 
-test('sample New project names Claude Code and leaves both blank fields without examples', async ({ page, website }) => {
+test('sample New project names the selected harness and account and leaves both blank fields without examples', async ({ page, website }) => {
   const web = await serveWebsite(website);
   try {
     await page.route('**/*', (route) => new URL(route.request().url()).origin === web.origin ? route.continue() : route.abort());
@@ -1547,7 +1547,15 @@ test('sample New project names Claude Code and leaves both blank fields without 
     await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
     await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
     await openProject(page, { text: '' });
-    await expectClaudeCodeControls(page);
+    const harness = dialog(page).getByRole('button', { name: 'Harness', ...exact });
+    const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
+    await expect.soft(harness, 'Harness displays Claude Code.').toHaveText('Claude Code');
+    await expect.soft(subscription, 'Subscription displays the selected Claude Code account.').toHaveText('Max');
+
+    await harness.click();
+    await dialog(page).getByRole('menuitemradio', { name: 'Codex', ...exact }).click();
+    await expect(harness).toHaveText('Codex');
+    await expect.soft(subscription, 'Subscription displays the selected Codex account.').toHaveText('Pro');
     await expectBlankProjectFields(page);
   } finally {
     await web.stop();
