@@ -2,18 +2,202 @@ package agents
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
-// WatchAgents is a stub of the test writer.
-func (s *Service) WatchAgents(context.Context, *connect.Request[webv1.WatchAgentsRequest], *connect.ServerStream[webv1.WatchAgentsResponse]) error {
-	return nil
+const agentCollectionRefreshKey = "!refresh"
+
+const agentCollectionSelect = `
+SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort_id,
+       a.permission_level, a.state, a.active_turn, a.failure_reason, a.failure_before_start,
+       a.state_thread_revision, a.started_at, a.last_output_at, a.holds_folder,
+       a.state NOT IN ('failed', 'stopped') AND EXISTS (
+           SELECT 1 FROM agent_stop_intents AS stop
+           WHERE stop.machine_id = a.machine_id AND stop.agent_id = a.id AND stop.start_id = a.start_id
+             AND NOT stop.unknown_start AND stop.owner_requested_by IS NOT NULL
+       )
+FROM agents AS a`
+
+const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
+
+var errAgentWatchStopping = errors.New("The server is stopping.")
+
+// WatchAgents streams the full lead collection and its committed changes.
+func (s *Service) WatchAgents(ctx context.Context, _ *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
+	source := agentCollectionSource("agents", agentCollectionSelect+" ORDER BY a.id", agentCollectionSelect+" WHERE a.id = $1", scanAgentCollectionRecord)
+	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.Agent]) error {
+		response := &webv1.WatchAgentsResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
+		switch {
+		case message.Snapshot != nil:
+			response.Change = &webv1.WatchAgentsResponse_All{All: &webv1.AgentList{Agents: message.Snapshot.Records}}
+		case message.Saved != nil:
+			response.Change = &webv1.WatchAgentsResponse_Saved{Saved: *message.Saved}
+		default:
+			response.Change = &webv1.WatchAgentsResponse_RemovedId{RemovedId: message.RemovedKey}
+		}
+		return stream.Send(response)
+	})
 }
 
-// WatchHarnessChoices is a stub of the test writer.
-func (s *Service) WatchHarnessChoices(context.Context, *connect.Request[webv1.WatchHarnessChoicesRequest], *connect.ServerStream[webv1.WatchHarnessChoicesResponse]) error {
-	return nil
+// WatchHarnessChoices streams visible machine and harness pairs and their committed changes.
+func (s *Service) WatchHarnessChoices(ctx context.Context, _ *connect.Request[webv1.WatchHarnessChoicesRequest], stream *connect.ServerStream[webv1.WatchHarnessChoicesResponse]) error {
+	source := agentCollectionSource(choiceTopic, choiceCollectionSelect+" ORDER BY id", choiceCollectionSelect+" AND id = $1", scanHarnessChoiceRecord)
+	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.HarnessChoice]) error {
+		response := &webv1.WatchHarnessChoicesResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
+		switch {
+		case message.Snapshot != nil:
+			response.Change = &webv1.WatchHarnessChoicesResponse_All{All: &webv1.HarnessChoiceList{Choices: message.Snapshot.Records}}
+		case message.Saved != nil:
+			response.Change = &webv1.WatchHarnessChoicesResponse_Saved{Saved: *message.Saved}
+		default:
+			response.Change = &webv1.WatchHarnessChoicesResponse_RemovedId{RemovedId: message.RemovedKey}
+		}
+		return stream.Send(response)
+	})
+}
+
+func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Row) (T, error)) watch.Source[T] {
+	return watch.Source[T]{
+		Topic: topic, RefreshKey: agentCollectionRefreshKey,
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]T, error) {
+			rows, err := tx.Query(ctx, snapshot)
+			if err != nil {
+				return nil, err
+			}
+			return pgx.CollectRows(rows, func(row pgx.CollectableRow) (T, error) {
+				return scan(row)
+			})
+		},
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (T, bool, error) {
+			record, err := scan(tx.QueryRow(ctx, load, id))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return record, false, nil
+			}
+			return record, err == nil, err
+		},
+	}
+}
+
+func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
+	agent := &webv1.Agent{Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD}
+	var state string
+	var failure *string
+	var beforeStart bool
+	var started, lastOutput *time.Time
+	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
+		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
+		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping)
+	if err != nil {
+		return nil, err
+	}
+	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
+	if failure != nil {
+		reason, ok := webv1.AgentFailureReason_value["AGENT_FAILURE_REASON_"+strings.ToUpper(*failure)]
+		if !ok {
+			reason = int32(webv1.AgentFailureReason_AGENT_FAILURE_REASON_OTHER)
+		}
+		agent.Failure = &webv1.AgentFailure{Reason: webv1.AgentFailureReason(reason), BeforeStart: beforeStart}
+	}
+	if started != nil {
+		agent.StartedAt = timestamppb.New(*started)
+	}
+	if lastOutput != nil {
+		agent.LastOutputAt = timestamppb.New(*lastOutput)
+	}
+	return agent, nil
+}
+
+func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {
+	var id, machineID, harness string
+	var result []byte
+	if err := row.Scan(&id, &machineID, &harness, &result); err != nil {
+		return nil, err
+	}
+	var choice webv1.HarnessChoice
+	if err := proto.Unmarshal(result, &choice); err != nil {
+		return nil, err
+	}
+	choice.Id, choice.ClientId, choice.Harness = id, machineID, harness
+	return &choice, nil
+}
+
+func serveAgentCollection[T any](ctx context.Context, s *Service, source watch.Source[T], send func(watch.Message[T]) error) error {
+	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
+
+	verifier, ok := api.SessionVerifier(ctx)
+	if !ok {
+		return agentCollectionWatchError(watch.ErrWatchUnauthorized, false)
+	}
+	if s.watchShutdown != nil {
+		if s.watchShutdown.Err() != nil {
+			return agentCollectionWatchError(errAgentWatchStopping, false)
+		}
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		stop := context.AfterFunc(s.watchShutdown, func() { cancel(errAgentWatchStopping) })
+		defer stop()
+	}
+	if s.follower == nil {
+		return agentCollectionWatchError(store.ErrFeedUnavailable, false)
+	}
+	source.Authorize = func(ctx context.Context, tx *store.ReadTx) error {
+		err := s.sessions.CheckInRead(ctx, tx, verifier)
+		if errors.Is(err, auth.ErrNoSession) {
+			return watch.ErrWatchUnauthorized
+		}
+		return err
+	}
+	sentSnapshot := false
+	err := watch.Serve(ctx, s.store, s.follower, source, func(ctx context.Context, message watch.Message[T]) error {
+		err := transport.Send(ctx, func() error { return send(message) })
+		if err == nil && message.Snapshot != nil {
+			sentSnapshot = true
+		}
+		return err
+	})
+	return agentCollectionWatchError(err, sentSnapshot)
+}
+
+func agentCollectionWatchError(err error, sentSnapshot bool) error {
+	var dbErr *store.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, watch.ErrWatchUnauthorized):
+		if !sentSnapshot {
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("Sign in to continue."))
+		}
+		return connect.NewError(connect.CodeUnauthenticated, watch.ErrWatchUnauthorized)
+	case errors.Is(err, watch.ErrAuthorizationUnavailable):
+		return connect.NewError(connect.CodeUnavailable, watch.ErrAuthorizationUnavailable)
+	case errors.Is(err, store.ErrWatchLagged):
+		return connect.NewError(connect.CodeAborted, store.ErrWatchLagged)
+	case errors.Is(err, store.ErrFeedUnavailable):
+		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
+	case errors.Is(err, errAgentWatchStopping):
+		return connect.NewError(connect.CodeUnavailable, errAgentWatchStopping)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
+	case errors.As(err, &dbErr) && dbErr.Retryable():
+		return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
+	default:
+		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+	}
 }

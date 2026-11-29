@@ -52,6 +52,15 @@ type Machine struct {
 	LastAddress      string
 }
 
+// RepositoryRoot returns the saved root when the client reported one.
+func (m Machine) RepositoryRoot() *string {
+	var facts linkv1.Facts
+	if proto.Unmarshal(m.Facts, &facts) != nil {
+		return nil
+	}
+	return facts.RepositoryRoot
+}
+
 // NewMachine is what a join gives the registry.
 type NewMachine struct {
 	PublicKey   []byte
@@ -243,10 +252,14 @@ func lockMachine(ctx context.Context, tx *store.Tx, id, lock string) (Machine, e
 
 // ApplyFacts stores the declared facts of a validated report.
 func (r *Registry) ApplyFacts(ctx context.Context, tx *store.Tx, id string, facts *linkv1.Facts) error {
-	data, err := proto.Marshal(&linkv1.Facts{
+	saved := &linkv1.Facts{
 		Os: facts.GetOs(), Cores: facts.GetCores(), MemoryBytes: facts.GetMemoryBytes(),
-		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: facts.GetAgentLimit(),
-	})
+		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), 64),
+	}
+	if facts != nil {
+		saved.RepositoryRoot = facts.RepositoryRoot
+	}
+	data, err := proto.Marshal(saved)
 	if err != nil {
 		return err
 	}
