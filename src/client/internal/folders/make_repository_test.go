@@ -215,22 +215,33 @@ func TestSprint5MakeRepository(t *testing.T) {
 		}
 		requireDeepCheckoutFixture(t, dir.MkdirAll(relative, 0o700))
 		root := filepath.Join(f.base, relative)
-		initialized := false
-		opts.InitGit = func(context.Context, *os.File) error {
-			initialized = true
-			return errRepositoryFixture
-		}
-		facts, refusal, err := makeRepositoryForTest(t, root, root, "r", opts)
-		requireMakeRepositoryRefusal(t, facts, refusal, err, repositoryInitFailed)
-		if !initialized {
-			t.Error("a path at the byte limit did not reach initialization")
-		}
-		requireRepositoryPreflightRefusal(t, root, root, "rr", opts, repositoryBadPath)
-		for _, name := range []string{"r", "rr"} {
-			if _, err := dir.Lstat(filepath.Join(relative, name)); !errors.Is(err, fs.ErrNotExist) {
+		t.Run("at limit", func(t *testing.T) {
+			child := filepath.Join(relative, "r")
+			requireDeepCheckoutFixture(t, dir.Mkdir(child, 0o700))
+			if err := dir.Remove(child); err != nil {
+				t.Fatalf("remove the path limit probe: %T", err)
+			}
+			initialized := false
+			initOpts := opts
+			initOpts.InitGit = func(context.Context, *os.File) error {
+				initialized = true
+				return errRepositoryFixture
+			}
+			facts, refusal, err := makeRepositoryForTest(t, root, root, "r", initOpts)
+			requireMakeRepositoryRefusal(t, facts, refusal, err, repositoryInitFailed)
+			if !initialized {
+				t.Error("a path at the byte limit did not reach initialization")
+			}
+			if _, err := dir.Lstat(child); !errors.Is(err, fs.ErrNotExist) {
 				t.Error("the boundary check left a final entry")
 			}
-		}
+		})
+		t.Run("one byte over", func(t *testing.T) {
+			requireRepositoryPreflightRefusal(t, root, root, "rr", opts, repositoryBadPath)
+			if _, err := dir.Lstat(filepath.Join(relative, "rr")); !errors.Is(err, fs.ErrNotExist) {
+				t.Error("the boundary check left a final entry")
+			}
+		})
 	})
 }
 
