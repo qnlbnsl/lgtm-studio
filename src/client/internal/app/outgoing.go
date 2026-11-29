@@ -216,3 +216,8 @@ func maskJSONValue(value any, mask func(string) string) any {
 	}
 	return value
 }
+
+// claudeRunnerSignInReader is a stub of the test writer for the selected launch recipe.
+func claudeRunnerSignInReader(_ func(string) string, _ string, _ bool) func() ([]string, error) {
+	return func() ([]string, error) { return nil, nil }
+}

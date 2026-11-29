@@ -1,0 +1,595 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	outputAgent   = "019ad000-0000-7000-8000-000000000001"
+	outputStart   = "019ad000-0000-7000-8000-000000000002"
+	outputRun     = "019ad000-0000-7000-8000-000000000003"
+	outputSession = "fixture-session"
+	outputHead    = `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"`
+	outputTail    = "\"}}}}\n"
+	outputBudget  = 65_536
+)
+
+var outputItemID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func TestSprint5OutputLimits(t *testing.T) {
+	t.Run("timer and character rollover", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			input, script := io.Pipe()
+			defer script.Close()
+			var events []*linkv1.Event
+			done := startOutputFixture(ctx, input, outputFixtureOptions(&events))
+			first := strings.Repeat("a", 16_383)
+			bulk := strings.Repeat("b", 16_381)
+			runeBytes := "雪"
+			writeOutputScript(t, done, script, outputHead+first+runeBytes[:1])
+
+			time.Sleep(299 * time.Millisecond)
+			synctest.Wait()
+			if len(events) != 0 {
+				t.Error("text was numbered before the first 300 millisecond tick")
+			}
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			requireOutputText(t, events, first, []int{16_383}, []uint32{0})
+
+			suffix := "山\"\\\n\uFFFD\uFFFD!"
+			encodedSuffix := "山" + `\"\\\n\u0000` + string([]byte{0xff}) + "!"
+			writeOutputScript(t, done, script, runeBytes[1:]+bulk+encodedSuffix+outputTail)
+			time.Sleep(300 * time.Millisecond)
+			synctest.Wait()
+			requireOutputText(t, events, first+runeBytes+bulk+suffix,
+				[]int{16_383, 16_384, len(suffix)}, []uint32{0, 16_383, 0})
+			script.Close()
+			requireOutputDone(t, done)
+		})
+	})
+
+	t.Run("exact limits and visible records", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			title := strings.Repeat("界", 200)
+			subject := strings.Repeat("雪", 400)
+			text := strings.Repeat("a", 32_768) + "last text 雪"
+			var script strings.Builder
+			script.WriteString(outputTextFrame(text))
+			script.WriteString(outputUpdate(`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hidden thought"}}`))
+			script.WriteString(outputUpdate(`{"sessionUpdate":"plan","entries":[]}`))
+			for i, status := range []string{"pending", "unknown-fixture-status", "in_progress", "completed", "failed", "cancelled"} {
+				tag := "tool_call_update"
+				if i == 0 {
+					tag = "tool_call"
+				}
+				script.WriteString(outputUpdate(`{"sessionUpdate":"` + tag + `","toolCallId":"fixture-tool","title":` +
+					outputJSON(title) + `,"status":` + outputJSON(status) + `}`))
+			}
+			script.WriteString(`{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","options":[],"toolCall":{"toolCallId":"fixture-tool","title":` +
+				outputJSON(subject) + "}}}\n")
+			script.WriteString(outputTextFrame("after tool and note"))
+
+			var events []*linkv1.Event
+			var diagnostics []string
+			opts := outputFixtureOptions(&events)
+			opts.Diagnostic = func(message string) { diagnostics = append(diagnostics, message) }
+			requireOutputDone(t, startOutputFixture(ctx, strings.NewReader(script.String()), opts))
+			if len(events) != 10 {
+				t.Fatalf("got %d numbered events, want three text pieces, five tool revisions, a note and later text", len(events))
+			}
+			requireOutputText(t, events[:3], text, []int{16_384, 16_384, len("last text 雪")}, []uint32{0, 16_384, 0})
+			toolID := events[3].GetThreadOutput().GetItemId()
+			var revision uint64
+			for i, status := range []linkv1.ToolStatus{
+				linkv1.ToolStatus_TOOL_STATUS_PENDING, linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS,
+				linkv1.ToolStatus_TOOL_STATUS_COMPLETED, linkv1.ToolStatus_TOOL_STATUS_FAILED,
+				linkv1.ToolStatus_TOOL_STATUS_FAILED,
+			} {
+				row := events[3+i].GetThreadOutput()
+				tool := row.GetTool()
+				requireOutputIdentity(t, row)
+				wantTitle := strings.Repeat("界", 169) + "…"
+				if row.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS || row.GetItemId() != toolID ||
+					tool.GetTitle() != wantTitle || tool.GetStatus() != status || tool.GetRevision() <= revision {
+					t.Errorf("tool revision %d lost its stable identity, increasing revision, status or bounded title", i)
+				}
+				revision = tool.GetRevision()
+			}
+			noteRow := events[8].GetThreadOutput()
+			requireOutputIdentity(t, noteRow)
+			note := noteRow.GetNote()
+			if noteRow.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
+				note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
+				note.GetSubject() != strings.Repeat("雪", 341) {
+				t.Error("the permission note did not keep its kind and exact bounded subject")
+			}
+			requireOutputText(t, events[9:], "after tool and note", []int{len("after tool and note")}, []uint32{0})
+			if events[2].GetThreadOutput().GetItemId() == events[9].GetThreadOutput().GetItemId() {
+				t.Error("the visible tool and note did not close the preceding text item")
+			}
+			if len(diagnostics) != 1 || diagnostics[0] == "" || strings.Contains(diagnostics[0], "unknown-fixture-status") {
+				t.Error("unknown tool status must emit one fixed diagnostic and no tool update")
+			}
+		})
+	})
+
+	t.Run("unknown tool status", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var events []*linkv1.Event
+			var diagnostics []string
+			opts := outputFixtureOptions(&events)
+			opts.Diagnostic = func(message string) { diagnostics = append(diagnostics, message) }
+			script := outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool","title":"fixture title","status":"pending"}`) +
+				outputUpdate(`{"sessionUpdate":"tool_call_update","toolCallId":"fixture-tool","status":"unknown-fixture-status"}`)
+			requireOutputDone(t, startOutputFixture(ctx, strings.NewReader(script), opts))
+			if len(events) != 1 || events[0].GetThreadOutput().GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_PENDING ||
+				len(diagnostics) != 1 || diagnostics[0] == "" || strings.Contains(diagnostics[0], "unknown-fixture-status") {
+				t.Error("an unknown tool status escaped as a report or kept adapter text in the diagnostic")
+			}
+		})
+	})
+
+	t.Run("decoder credit and preflight profile", func(t *testing.T) {
+		for _, test := range []struct {
+			name      string
+			frame     string
+			want      string
+			malformed bool
+			maxRead   int
+		}{
+			{"small text", outputTextFrame("safe 雪"), "safe 雪", false, 0},
+			{"late metadata", `{"jsonrpc":"2.0","params":{"update":{"content":{"text":"` +
+				strings.Repeat("x", 2*outputBudget) + `","type":"text"},"sessionUpdate":"agent_message_chunk"},"sessionId":"fixture-session"},"method":"session/update"}` + "\n",
+				"", true, outputBudget},
+			{"large skipped field", strings.Replace(outputTextFrame("after skipped field"), `"sessionId"`,
+				`"_meta":{"ignored":"`+strings.Repeat("q", 2*outputBudget)+`"},"sessionId"`, 1), "after skipped field", false, 0},
+			{"duplicate discriminator", strings.Replace(outputTextFrame("unclassified text"), `"type":"text"`, `"type":"text","type":"text"`, 1),
+				"", true, 0},
+			{"malformed suffix", outputHead + "accepted prefix" + "\"} broken\n", "accepted prefix", true, 0},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				sink := new(outputCreditProbe)
+				input := &countedOutputReader{
+					Reader: strings.NewReader(test.frame),
+					onRead: func(n int) { sink.invalid = sink.invalid || n > sink.current },
+				}
+				err := readACPFrame(t.Context(), bufio.NewReaderSize(input, 16), outputSession, sink)
+				if (err != nil) != test.malformed || sink.text.String() != test.want {
+					t.Error("decoder did not preserve the validated prefix or reject the invalid profile")
+				}
+				if test.maxRead > 0 && input.read > test.maxRead {
+					t.Error("the decoder consumed over-budget text before finding its discriminators")
+				}
+				if sink.high == 0 || sink.high > outputBudget || sink.invalid {
+					t.Errorf("decoder credit was absent, unbalanced or exceeded the budget (peak %d)", sink.high)
+				}
+				if !test.malformed && sink.records != 0 {
+					t.Error("the text frame was also retained as a raw record")
+				}
+			})
+		}
+	})
+
+	t.Run("malformed suffix drains before teardown report", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var events []*linkv1.Event
+			opts := outputFixtureOptions(&events)
+			stopped := false
+			opts.StopGroup = func(context.Context) error {
+				stopped = true
+				return nil
+			}
+			opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+				if !stopped || reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
+					t.Error("malformed frame cleanup did not confirm group exit with OTHER")
+				}
+				events = append(events, outputEnded(reason))
+				return nil
+			}
+			done := startOutputFixture(ctx, strings.NewReader(outputHead+"accepted prefix\"} broken\n"), opts)
+			synctest.Wait()
+			if len(events) != 2 || events[1].GetAgentEnded() == nil || !stopped {
+				t.Fatal("malformed suffix did not drain the accepted prefix and then report cleanup")
+			}
+			requireOutputText(t, events[:1], "accepted prefix", []int{len("accepted prefix")}, []uint32{0})
+			requireOutputReturned(t, done)
+		})
+	})
+
+	t.Run("offset uses the filtered byte count", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			input, script := io.Pipe()
+			defer script.Close()
+			value := strings.Join([]string{"planted", "offset", "value", "for", "output"}, "-")
+			var events []*linkv1.Event
+			opts := outputFixtureOptions(&events)
+			opts.Filter.NewText = func() TextStream { return &outputMaskStream{value: value} }
+			opts.Filter.Display = func(text string, limit int) string {
+				return outputDisplay(strings.ReplaceAll(text, value, "[redacted]"), limit)
+			}
+			done := startOutputFixture(ctx, input, opts)
+			writeOutputScript(t, done, script, outputTextFrame("first "+value))
+			time.Sleep(300 * time.Millisecond)
+			synctest.Wait()
+			requireOutputText(t, events, "first [redacted]", []int{16}, []uint32{0})
+			writeOutputScript(t, done, script, outputTextFrame(" then more"))
+			script.Close()
+			requireOutputDone(t, done)
+			requireOutputText(t, events, "first [redacted] then more", []int{16, 10}, []uint32{0, 16})
+		})
+	})
+}
+
+func TestSprint5FullBuffer(t *testing.T) {
+	t.Run("stop bypasses blocked numbering", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testOutputPressure(t, true) })
+	})
+	t.Run("acknowledgement resumes a valid large update", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testOutputPressure(t, false) })
+	})
+}
+
+func testOutputPressure(t *testing.T, stop bool) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// No characters need escaping in this frame, so the accepted byte count
+	// locates the exact decoded prefix even as the text rolls over.
+	first := strings.Repeat("雪", 12_000) + strings.Repeat("x", 100_000)
+	raw := &countedOutputReader{Reader: strings.NewReader(outputTextFrame(first))}
+	var events []*linkv1.Event
+	var accepted uint64
+	var peak int
+	var parked, stopped, endedWhileConnected bool
+	space, stops := make(chan struct{}, 1), make(chan *linkv1.StopAgent, 1)
+	connected, occupied := true, true
+	opts := outputFixtureOptions(&events)
+	opts.Ready, opts.Stop = space, stops
+	opts.TryEmit = func(_ context.Context, event *linkv1.Event) (bool, error) {
+		if occupied || !connected {
+			return false, nil
+		}
+		occupied = true
+		events = append(events, proto.CloneOf(event))
+		return true, nil
+	}
+	opts.Checkpoint = func(_ context.Context, name, agent, start string, number uint64) error {
+		switch name {
+		case "output-backpressured":
+			parked = agent == outputAgent && start == outputStart && number == 0
+		case "output-accepted":
+			if agent == outputAgent && start == outputStart {
+				accepted = number
+			}
+		}
+		return nil
+	}
+	opts.Credit = func(current int) {
+		peak = max(peak, current)
+		if current < 0 || current > outputBudget {
+			t.Errorf("pending output credit out of range (%d bytes)", current)
+		}
+	}
+	opts.StopGroup = func(context.Context) error {
+		stopped = true
+		return nil
+	}
+	opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+		endedWhileConnected = connected
+		if !stopped || reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+			t.Error("end report did not follow independent group shutdown with STOPPED")
+		}
+		events = append(events, outputEnded(reason))
+		return nil
+	}
+
+	done := startOutputFixture(ctx, raw, opts)
+	time.Sleep(300 * time.Millisecond)
+	synctest.Wait()
+	if !parked || accepted <= 32_768 || accepted > outputBudget || peak == 0 || peak > outputBudget ||
+		raw.read > outputBudget+len(outputHead)+16 {
+		t.Fatalf("the reader did not park within shared credit after accepting rollover text (accepted %d, peak %d, read %d)", accepted, peak, raw.read)
+	}
+	atBarrier, acceptedAtBarrier := raw.read, accepted
+	time.Sleep(600 * time.Millisecond)
+	synctest.Wait()
+	if raw.read != atBarrier || accepted != acceptedAtBarrier || len(events) != 0 {
+		t.Error("the reader or numbering crossed the full-buffer barrier")
+	}
+
+	if stop {
+		stops <- &linkv1.StopAgent{AgentId: outputAgent, StartId: outputStart}
+		connected = false
+		synctest.Wait()
+		if !stopped || len(events) != 0 || raw.read != atBarrier {
+			t.Fatal("the exact stop did not confirm group exit while the sender remained blocked")
+		}
+		connected = true
+	}
+
+	occupied = false
+	space <- struct{}{}
+	synctest.Wait()
+	if len(events) == 0 || (!stop && raw.read == atBarrier) {
+		t.Error("acknowledgement did not wake the sender and eligible reader before another timer tick")
+	}
+	finished := false
+	for range 32 {
+		occupied = false
+		select {
+		case space <- struct{}{}:
+		default:
+		}
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal("output did not drain after acknowledgement")
+			}
+			finished = true
+		default:
+		}
+		if finished {
+			break
+		}
+	}
+	if !finished {
+		t.Fatal("acknowledgement did not resume the blocked output")
+	}
+	want := first
+	if stop {
+		if !endedWhileConnected || len(events) == 0 || events[len(events)-1].GetAgentEnded() == nil {
+			t.Fatal("confirmed stop did not order the end report after the drained text")
+		}
+		events = events[:len(events)-1]
+		want = first[:acceptedAtBarrier]
+	}
+	pieces, offsets := outputPieceShape(want)
+	requireOutputText(t, events, want, pieces, offsets)
+}
+
+type outputCreditProbe struct {
+	current, high int
+	invalid       bool
+	records       int
+	text          strings.Builder
+}
+
+func (p *outputCreditProbe) Acquire(_ context.Context, n int) error {
+	p.current += n
+	p.high = max(p.high, p.current)
+	if n <= 0 || p.current > outputBudget {
+		p.invalid = true
+		return errors.New("fixture credit exceeded")
+	}
+	return nil
+}
+
+func (p *outputCreditProbe) Release(n int) {
+	p.current -= n
+	p.invalid = p.invalid || n <= 0 || p.current < 0
+}
+
+func (p *outputCreditProbe) Text(data []byte) error {
+	p.invalid = p.invalid || len(data) > p.current
+	_, err := p.text.Write(data)
+	return err
+}
+
+func (p *outputCreditProbe) Record(json.RawMessage) error {
+	p.records++
+	return nil
+}
+
+type countedOutputReader struct {
+	io.Reader
+	read   int
+	onRead func(int)
+}
+
+func (r *countedOutputReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.read += n
+	if r.onRead != nil {
+		r.onRead(n)
+	}
+	return n, err
+}
+
+func outputFixtureOptions(events *[]*linkv1.Event) OutputOptions {
+	return OutputOptions{
+		AgentID: outputAgent, StartID: outputStart, RunID: outputRun, SessionID: outputSession, Turn: 1,
+		Filter: OutputFilter{
+			NewText: func() TextStream { return &outputMaskStream{} },
+			Display: outputDisplay,
+			SafeKey: func(string) bool { return true },
+		},
+		TryEmit: func(_ context.Context, event *linkv1.Event) (bool, error) {
+			*events = append(*events, proto.CloneOf(event))
+			return true, nil
+		},
+	}
+}
+
+type outputMaskStream struct {
+	value   string
+	pending string
+}
+
+func (s *outputMaskStream) Push(piece []byte) string {
+	if s.value == "" {
+		return string(piece)
+	}
+	text := strings.ReplaceAll(s.pending+string(piece), s.value, "[redacted]")
+	s.pending = ""
+	for n := min(len(s.value)-1, len(text)); n > 0; n-- {
+		if strings.HasSuffix(text, s.value[:n]) {
+			s.pending = text[len(text)-n:]
+			return text[:len(text)-n]
+		}
+	}
+	return text
+}
+
+func (s *outputMaskStream) Flush() string {
+	pending := s.pending
+	s.pending = ""
+	return pending
+}
+
+func outputDisplay(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:outputBoundary(s, limit)]
+}
+
+func outputBoundary(s string, n int) int {
+	for n < len(s) && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return n
+}
+
+func outputJSON(s string) string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+func outputTextFrame(s string) string {
+	return outputHead + strings.TrimPrefix(outputJSON(s), "\"") + strings.TrimPrefix(outputTail, "\"")
+}
+
+func outputUpdate(record string) string {
+	return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":` + record + "}}\n"
+}
+
+func outputEnded(reason linkv1.AgentReportReason) *linkv1.Event {
+	return &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
+		AgentId: outputAgent, StartId: outputStart, RunId: outputRun, Reason: reason,
+	}}}
+}
+
+func startOutputFixture(ctx context.Context, input io.Reader, opts OutputOptions) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- RunOutput(ctx, bufio.NewReaderSize(input, 16), opts) }()
+	return done
+}
+
+func writeOutputScript(t *testing.T, done <-chan error, script *io.PipeWriter, frame string) {
+	t.Helper()
+	written := make(chan error, 1)
+	go func() { _, err := io.WriteString(script, frame); written <- err }()
+	synctest.Wait()
+	select {
+	case <-done:
+		t.Fatal("ordered output returned before accepting the scripted bytes")
+	case err := <-written:
+		if err != nil {
+			t.Fatal("the output reader abandoned the scripted bytes")
+		}
+	default:
+		t.Fatal("the output reader did not consume the scripted bytes")
+	}
+}
+
+func requireOutputDone(t *testing.T, done <-chan error) {
+	t.Helper()
+	synctest.Wait()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal("ordered output ended with an unexpected error")
+		}
+	default:
+		t.Fatal("ordered output did not finish draining")
+	}
+}
+
+func requireOutputReturned(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case <-done:
+	default:
+		t.Fatal("ordered output did not return after confirmed teardown")
+	}
+}
+
+func requireOutputIdentity(t *testing.T, row *linkv1.ThreadOutput) {
+	t.Helper()
+	if row.GetAgentId() != outputAgent || row.GetStartId() != outputStart || row.GetRunId() != outputRun ||
+		row.GetTurn() != 1 || !outputItemID.MatchString(row.GetItemId()) {
+		t.Error("output did not preserve its correlation and a version 7 item identifier")
+	}
+}
+
+func outputPieceShape(text string) (pieces []int, offsets []uint32) {
+	for offset := 0; len(text) > 0; {
+		piece := outputBoundary(text, min(len(text), 16_384, 32_768-offset))
+		if piece == 0 {
+			offset = 0
+			continue
+		}
+		pieces = append(pieces, piece)
+		offsets = append(offsets, uint32(offset))
+		offset += piece
+		text = text[piece:]
+	}
+	return pieces, offsets
+}
+
+func requireOutputText(t *testing.T, events []*linkv1.Event, want string, pieces []int, offsets []uint32) {
+	t.Helper()
+	if len(events) != len(pieces) {
+		t.Fatalf("got %d text pieces, want %d", len(events), len(pieces))
+	}
+	ids := make(map[string]bool)
+	item := ""
+	var text strings.Builder
+	for i, event := range events {
+		row := event.GetThreadOutput()
+		requireOutputIdentity(t, row)
+		part := row.GetText()
+		if row.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT || !utf8.ValidString(part.GetText()) ||
+			len(part.GetText()) != pieces[i] || part.GetPosition() != offsets[i] {
+			t.Errorf("text piece %d did not match its exact filtered offset, size, kind or character boundary", i)
+		}
+		if offsets[i] == 0 {
+			item = row.GetItemId()
+			if ids[item] {
+				t.Error("the next text item reused an earlier identifier")
+			}
+			ids[item] = true
+		} else if row.GetItemId() != item {
+			t.Error("a text continuation changed its item identifier")
+		}
+		text.WriteString(part.GetText())
+	}
+	if text.String() != want {
+		t.Error("concatenated output did not match the exact expected filtered text")
+	}
+}

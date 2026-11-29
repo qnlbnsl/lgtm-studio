@@ -286,3 +286,16 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 	})
 	return safe
 }
+
+// NewCheckedOutgoingFilter is a stub of the test writer for an error-aware credential reader.
+func NewCheckedOutgoingFilter(_ func() ([]string, error)) *OutgoingFilter {
+	return NewOutgoingFilter()
+}
+
+// Refresh is a stub of the test writer for explicit credential refresh.
+func (f *OutgoingFilter) Refresh() error { return nil }
+
+// screenRunnerReport is a stub of the test writer for screening before numbering.
+func (f *OutgoingFilter) screenRunnerReport(_ *linkv1.Event) (*linkv1.Event, error) {
+	return nil, errInvalidReport
+}
