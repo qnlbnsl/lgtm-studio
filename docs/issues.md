@@ -8811,3 +8811,11 @@ Found on 2026-11-29 by the same review. The tests pass when the check of the eff
 What must hold: a script whose last mode reply resets the effort, a describe case whose command context ends early, and the oversized frames of issue 1778.
 Where: `src/client/internal/runner/acp_test.go`; `src/client/internal/runner/describe_test.go`.
 It does not block the build.
+
+## 1783. The reserved checkout's Git metadata is not tied from start to release
+
+Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. The repair compares the Git metadata inside one observation. The release resolves the metadata afresh and does not compare it with what the start saw, so a release after the `.git` entry was pointed elsewhere reports a first commit of another repository. The tests also pass when the identity comparison is replaced by a comparison of resolved paths, and when the second check of the `.git` entry is removed, because one other layer catches every swap the tests make.
+
+What must hold: the reserved checkout keeps the identity of its `.git` entry and of its Git and common folders from the start, and the release requires the same identities while allowing new commits. Cases move a different metadata folder onto the same path, swap an in-tree `.git` folder, and swap between two linked worktrees.
+Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved_test.go`.
+It does not block the build. It is also on the security list.
