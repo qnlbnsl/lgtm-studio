@@ -197,6 +197,8 @@ func (s *State) SealSprintFiveParts() error {
 	}
 	agents, projects := inventory[0], inventory[1]
 	if agents.AllowAgentStart == nil || projects.AllowAgentStart != nil ||
+		agents.RunChanged == nil || agents.StreamAdmitted == nil ||
+		agents.MachineRemoved == nil || projects.MachineRemoved == nil ||
 		!ownsRoutes(agents, agentsSettlements, agentsReports) ||
 		!ownsRoutes(projects, projectsSettlements, projectsReports) {
 		return errPartOwnerSet

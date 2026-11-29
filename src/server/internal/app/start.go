@@ -263,7 +263,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return nil, []string{err.Error()}
 		}
 	}
-	if err := registerAgentHooks(state, agentService); err != nil {
+	if err := registerAgentHooks(state, agentService, agentHookEditFrom(st.ctx)); err != nil {
 		return nil, []string{err.Error()}
 	}
 	if err := registerProjectHooks(state, projectService); err != nil {

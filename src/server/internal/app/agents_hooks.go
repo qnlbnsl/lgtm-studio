@@ -33,9 +33,9 @@ func agentAppSeamsFrom(ctx context.Context) agentAppSeams {
 
 // registerAgentHooks installs the Agents block: seven typed reports, five settlements,
 // the first inventory hook, the only cleanup provider, and the run, admission and removal hooks.
-func registerAgentHooks(state *link.State, service *agents.Service) error {
+func registerAgentHooks(state *link.State, service *agents.Service, edit func(*link.PartHooks)) error {
 	settle := service.SettleCommand
-	return state.RegisterPart(link.PartHooks{
+	hooks := link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportAgentStarted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted())
@@ -71,5 +71,9 @@ func registerAgentHooks(state *link.State, service *agents.Service) error {
 		MachineRemoved:     service.RemoveMachine,
 		AllowAgentStart:    service.AllowAgentStart,
 		AgentStartsApplied: service.AgentStartsApplied,
-	})
+	}
+	if edit != nil {
+		edit(&hooks)
+	}
+	return state.RegisterPart(hooks)
 }
