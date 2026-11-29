@@ -16,6 +16,9 @@ fi
 go mod tidy -diff
 go vet ./...
 go test ./...
+# The pattern ./... skips a folder named testdata. The scripted agent of the client lives in one and has its own test.
+go vet ./src/client/clienttest/testdata/scripted-agent
+go test ./src/client/clienttest/testdata/scripted-agent
 
 link_record=src/contracts/testdata/link-frozen.json
 link_base=${LGTM_LINK_BASE:-}
