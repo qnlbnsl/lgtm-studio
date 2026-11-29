@@ -2715,3 +2715,14 @@ The script `scripts/texts-extract.mjs` moved 3,067 texts from 44 files into `src
 The type check passes, and the whole browser suite passes with no test changed.
 A second run of the script after later work moves the new texts and keeps every existing key.
 The strings that the script does not move by itself are issue 1813.
+
+## A sprint of penetration testing
+
+Decided by the owner on 2026-11-29.
+
+The product gets one sprint of full penetration testing before anything ships.
+Workers on the Daybreak model do the testing, with the security skills of the owner.
+The orchestrator starts the workers and collects their reports, and it does not read those skills.
+A finding becomes an issue that says what must hold and where, as on the security list.
+The deferred entries of the security list are worked in the same sprint.
+Its place in the order of the sprints is settled with the owner.
