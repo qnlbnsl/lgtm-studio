@@ -3,10 +3,65 @@ package agents
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// RemoveMachine is a stub of the test writer.
+// RemoveMachine clears the machine's live work while preserving its leads and threads.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT id, active_turn FROM agents WHERE machine_id = $1 AND active_turn IS NOT NULL ORDER BY id`, machineID)
+	if err != nil {
+		return err
+	}
+	type activeLead struct {
+		ID   string
+		Turn int64
+	}
+	active, err := pgx.CollectRows(rows, pgx.RowToStructByPos[activeLead])
+	if err != nil {
+		return err
+	}
+	for _, lead := range active {
+		if err := appendLeadNote(ctx, tx, lead.ID, lead.Turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, true); err != nil {
+			return err
+		}
+	}
+	changed, err := tx.Exec(ctx, `
+UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' END,
+    failure_reason = CASE WHEN state <> 'stopped' THEN 'machine_removed' END,
+    failure_before_start = CASE
+        WHEN state IN ('failed', 'stopped') THEN failure_before_start
+        ELSE run_id IS NULL
+    END,
+    active_turn = NULL, holds_folder = false, state_thread_revision = thread_revision
+WHERE machine_id = $1 AND (holds_folder OR
+    (state <> 'stopped' AND (state <> 'failed' OR failure_reason IS DISTINCT FROM 'machine_removed')))`, machineID)
+	if err != nil {
+		return err
+	}
+	if changed.RowsAffected() != 0 {
+		if err := recordLeadReference(tx, true, "agents", "", ""); err != nil {
+			return err
+		}
+	}
+
+	choices, err := tx.Exec(ctx, "DELETE FROM harness_choices WHERE machine_id = $1", machineID)
+	if err != nil {
+		return err
+	}
+	if choices.RowsAffected() != 0 {
+		if err := recordLeadReference(tx, true, "harness_choices", "", ""); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM agent_stop_intents WHERE machine_id = $1", machineID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID); err != nil {
+		return err
+	}
 	return nil
 }

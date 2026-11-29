@@ -2,12 +2,38 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 var errStopCommandInstall = store.NewDomainError("The stop command could not be installed.")
+
+type stopIntent struct {
+	ownerRequestedBy *string
+	requestedAt      time.Time
+	unknownStart     bool
+	commandID        *string
+}
+
+// readStopIntent reads one intent under the caller's machine lock.
+func readStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (*stopIntent, error) {
+	var intent stopIntent
+	err := tx.QueryRow(ctx, `
+SELECT owner_requested_by, requested_at, unknown_start, command_id FROM agent_stop_intents
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, startID).
+		Scan(&intent.ownerRequestedBy, &intent.requestedAt, &intent.unknownStart, &intent.commandID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &intent, nil
+}
 
 // putStopIntent preserves the original intent and lets the first owner request attribute it.
 func (s *Service) putStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, unknownStart bool, owner *string, requestedAt time.Time) error {
