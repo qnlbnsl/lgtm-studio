@@ -314,6 +314,16 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
 
+	select {
+	case err = <-initial.proof:
+	case <-setupCtx.Done():
+		err = setupCtx.Err()
+	}
+	if err != nil {
+		close(l.startAbort)
+		return r.finishStartup(ctx, l, startupReason(err))
+	}
+
 	started := &linkv1.AgentStarted{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
 		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
@@ -488,6 +498,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	l.session = session
 	r.mu.Unlock()
 	session.filter = r.opts.Filter
+	session.builtins = adapterBuiltinsForVersion(launch.Version)
 	choices, err := session.configure(ctx, request)
 	return session, choices, err
 }
@@ -603,7 +614,7 @@ func (r *Runner) watchSessionLocked(l *lead) {
 			return
 		}
 		reason := reasonOther
-		if l.session.readErr == io.EOF {
+		if l.session.readErr == io.EOF && l.session.turnFailure() == nil {
 			reason = reasonExited
 		}
 		r.signalEndLocked(l, reason, false)

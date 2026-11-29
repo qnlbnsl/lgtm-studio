@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -17,11 +18,12 @@ const (
 	// A control record grows by doubling up to the jump, and then once to
 	// the largest record whose growth keeps the old and the new buffer
 	// together within the per-agent budget.
-	acpControlJump   = 4 << 10
-	acpControlRecord = maxPendingOutput - acpControlJump
-	acpTextChunk     = 256
-	acpLookahead     = 1024
-	acpTextToken     = utf8.UTFMax * len("\uFFFD")
+	acpControlJump            = 4 << 10
+	acpControlRecord          = maxPendingOutput - acpControlJump
+	acpTextChunk              = 256
+	acpLookahead              = 1024
+	acpTextToken              = utf8.UTFMax * len("\uFFFD")
+	acpReportedDirectoryLimit = 8192
 )
 
 var errACPFrame = errors.New("The agent returned an invalid protocol frame.")
@@ -109,6 +111,7 @@ type acpDecoder struct {
 	titles         acpVisibleTitles
 	recordOverflow bool
 	skipRecording  bool
+	lossyString    bool // The most recent decoded string required replacement characters.
 	streaming      bool
 	discard        bool
 	version        string
@@ -533,6 +536,136 @@ func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
 	}
 }
 
+type acpStartReportProof struct {
+	session, messageType, subtype, cwd      string
+	serversClean, pluginsClean, skillsClean bool
+}
+
+func (r acpStartReportProof) clean() bool {
+	return r.serversClean && r.pluginsClean && r.skillsClean
+}
+
+func (r *acpStartReportProof) read(d *acpDecoder, builtins acpBuiltins) error {
+	seenSession, seenMessage := false, false
+	return acpReadFields(d, 1, func(key string) (bool, error) {
+		switch key {
+		case "sessionId":
+			if seenSession {
+				return true, errACPFrame
+			}
+			seenSession = true
+			return true, d.discriminator(&r.session, 256)
+		case "message":
+			if seenMessage {
+				return true, errACPFrame
+			}
+			seenMessage = true
+			return true, r.readMessage(d, builtins)
+		default:
+			return false, nil
+		}
+	})
+}
+
+func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) error {
+	seen := make(map[string]bool, 6)
+	return acpReadFields(d, 2, func(key string) (bool, error) {
+		switch key {
+		case "type", "subtype", "cwd", "mcp_servers", "plugins", "skills":
+			if seen[key] {
+				return true, errACPFrame
+			}
+			seen[key] = true
+		default:
+			return false, nil
+		}
+		switch key {
+		case "type":
+			return true, d.discriminator(&r.messageType, 32)
+		case "subtype":
+			return true, d.discriminator(&r.subtype, 32)
+		case "cwd":
+			if next, err := d.peek(); err != nil || next != '"' {
+				return false, err
+			}
+			var err error
+			r.cwd, err = readACPReportedDirectory(d)
+			return true, err
+		case "mcp_servers":
+			clean, err := acpReadStartList(d, func() (bool, error) { return false, d.value(4) })
+			r.serversClean = clean
+			return true, err
+		case "plugins":
+			clean, err := acpReadStartList(d, func() (bool, error) {
+				var name string
+				seenName := false
+				err := acpReadFields(d, 4, func(key string) (bool, error) {
+					if key != "name" {
+						return false, nil
+					}
+					if seenName {
+						return true, errACPFrame
+					}
+					seenName = true
+					if next, err := d.peek(); err != nil || next != '"' {
+						return false, err
+					}
+					value, err := d.boundedString(256, false)
+					name = value
+					return true, err
+				})
+				return name != "" && slices.Contains(builtins.Plugins, name), err
+			})
+			r.pluginsClean = clean
+			return true, err
+		case "skills":
+			clean, err := acpReadStartList(d, func() (bool, error) {
+				if next, err := d.peek(); err != nil || next != '"' {
+					return false, d.value(4)
+				}
+				name, err := d.boundedString(256, false)
+				return name != "" && slices.Contains(builtins.Skills, name), err
+			})
+			r.skillsClean = clean
+			return true, err
+		}
+		return false, nil
+	})
+}
+
+func acpReadStartList(d *acpDecoder, check func() (bool, error)) (bool, error) {
+	if next, err := d.peek(); err != nil || next != '[' {
+		return false, d.value(3)
+	}
+	clean := true
+	err := acpReadArray(d, func() error {
+		allowed, err := check()
+		clean = clean && allowed
+		return err
+	})
+	return clean, err
+}
+
+func readACPReportedDirectory(d *acpDecoder) (string, error) {
+	// Use the same size limit as the reserved checkout path.
+	var path [acpReportedDirectoryLimit]byte
+	n := 0
+	overflow := false
+	err := d.stringValue(func(chunk []byte) error {
+		if len(chunk) > len(path)-n {
+			overflow = true
+		}
+		if !overflow {
+			n += copy(path[n:], chunk)
+		}
+		return nil
+	})
+	if overflow || d.lossyString || err != nil {
+		return "", err
+	}
+	return string(path[:n]), nil
+}
+
 func (d *acpDecoder) discriminator(field *string, limit int) error {
 	value, err := d.boundedString(limit, true)
 	*field = value
@@ -606,6 +739,7 @@ func (d *acpDecoder) streamText() error {
 }
 
 func (d *acpDecoder) stringValue(consume func([]byte) error) error {
+	d.lossyString = false
 	if err := d.expect('"'); err != nil {
 		return err
 	}
@@ -643,6 +777,7 @@ func (d *acpDecoder) stringValue(consume func([]byte) error) error {
 				n++
 			}
 			if !utf8.Valid(encoded[:n]) {
+				d.lossyString = true
 				if consume != nil {
 					var replaced [acpTextToken]byte
 					size := 0
@@ -658,6 +793,7 @@ func (d *acpDecoder) stringValue(consume func([]byte) error) error {
 		}
 		if consume != nil {
 			if n == 1 && encoded[0] == 0 {
+				d.lossyString = true
 				n = utf8.EncodeRune(encoded[:], utf8.RuneError)
 			}
 			if err := consume(encoded[:n]); err != nil {
@@ -691,12 +827,14 @@ func (d *acpDecoder) escape() (rune, error) {
 			return first, err
 		}
 		if first >= 0xdc00 {
+			d.lossyString = true
 			return utf8.RuneError, nil
 		}
 		// Look ahead only as far as needed to distinguish a low surrogate.
 		for i, match := range []string{"\\", "u", "dD", "cCdDeEfF"} {
 			prefix, err := d.peekBytes(i + 1)
 			if err != nil || !containsACPByte(match, prefix[i]) {
+				d.lossyString = true
 				return utf8.RuneError, nil
 			}
 		}

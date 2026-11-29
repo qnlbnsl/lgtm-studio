@@ -16,6 +16,7 @@ import (
 
 const (
 	acpPermissionMethod = "session/request_permission"
+	acpSDKMessageMethod = "_claude/sdkMessage"
 	acpAuthRequired     = -32000
 )
 
@@ -27,6 +28,8 @@ func (e acpStartError) Error() string {
 	switch e.Reason() {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED:
 		return "The saved checkout changed."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
+		return errGuardAdapter.Error()
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED:
 		return "The harness could not use a requested choice."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
@@ -37,10 +40,11 @@ func (e acpStartError) Error() string {
 }
 
 const (
-	acpFolderChanged = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
-	acpChoiceRefused = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
-	acpSignedOut     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
-	acpSetupFailed   = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
+	acpFolderChanged  = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
+	acpAdapterMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
+	acpChoiceRefused  = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+	acpSignedOut      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
+	acpSetupFailed    = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
 )
 
 type acpSession struct {
@@ -54,6 +58,7 @@ type acpSession struct {
 	mu        sync.Mutex
 	next      uint64
 	pending   *acpPending
+	turnErr   error
 	signedOut bool
 	id        string
 
@@ -63,22 +68,20 @@ type acpSession struct {
 	filter  OutputFilter
 	ready   bool
 
-	// builtins is a stub of the test writer. The session owner supplies the
-	// plugins and skills built into the pinned adapter version before a prompt.
+	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
 }
 
-// acpBuiltins is a stub of the test writer. It names the plugins and skills
-// that a clean start report of the pinned adapter version may list.
 type acpBuiltins struct {
 	Plugins []string
 	Skills  []string
 }
 
-// turnFailure is a stub of the test writer. After a turn channel closes
-// without an outcome, it returns the fixed reason that ended the turn.
+// turnFailure returns the fixed reason for a failed start report.
 func (s *acpSession) turnFailure() error {
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.turnErr
 }
 
 type acpPending struct {
@@ -88,6 +91,13 @@ type acpPending struct {
 	output    *acpTurnOutput
 	cancelled bool
 	observed  func()
+	proved    bool
+	onProof   func(error)
+	builtins  acpBuiltins
+}
+
+func (p *acpPending) needsProof() bool {
+	return p != nil && p.turn != nil && !p.proved
 }
 
 type sessionChoices struct {
@@ -162,11 +172,23 @@ func openSession(ctx context.Context, process *guardProcess, directory *os.File)
 }
 
 func acpNewSessionParams(directory string) any {
-	// This is the external tool server policy for issue 1723.
-	return struct {
-		CWD        string            `json:"cwd"`
-		MCPServers []json.RawMessage `json:"mcpServers"`
-	}{CWD: directory, MCPServers: []json.RawMessage{}}
+	return map[string]any{
+		"cwd":        directory,
+		"mcpServers": []any{},
+		"_meta": map[string]any{"claudeCode": map[string]any{
+			"options": map[string]any{
+				"settingSources":  []string{},
+				"strictMcpConfig": true,
+				"settings": map[string]bool{
+					"disableRemoteControl":      true,
+					"remoteControlAtStartup":    false,
+					"disableClaudeAiConnectors": true,
+					"autoMemoryEnabled":         false,
+				},
+			},
+			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}},
+		}},
+	}
 }
 
 func acpDirectoryMatches(directory *os.File) bool {
@@ -179,6 +201,18 @@ func acpDirectoryMatches(directory *os.File) bool {
 	}
 	named, err := os.Lstat(directory.Name())
 	return err == nil && named.IsDir() && os.SameFile(held, named)
+}
+
+func acpReportedDirectoryMatches(directory *os.File, path string) bool {
+	if directory == nil || !filepath.IsAbs(path) {
+		return false
+	}
+	held, err := directory.Stat()
+	if err != nil || !held.IsDir() {
+		return false
+	}
+	reported, err := os.Stat(path)
+	return err == nil && reported.IsDir() && os.SameFile(held, reported)
 }
 
 func (s *acpSession) checkDirectory() error {
@@ -360,6 +394,7 @@ type acpPromptHooks struct {
 	beforeWrite func() error
 	failedWrite func(int)
 	observed    func()
+	proof       func(error)
 }
 
 func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions) (<-chan linkv1.TurnOutcome, error) {
@@ -370,7 +405,10 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 	if !s.ready {
 		return nil, acpSetupFailed
 	}
-	pending := &acpPending{turn: make(chan linkv1.TurnOutcome, 1), observed: hooks.observed}
+	pending := &acpPending{
+		turn: make(chan linkv1.TurnOutcome, 1), observed: hooks.observed,
+		onProof: hooks.proof, builtins: s.builtins,
+	}
 	err := s.withWriter(ctx, func() error {
 		if err := s.checkDirectory(); err != nil {
 			return err
@@ -435,6 +473,9 @@ func (s *acpSession) setPending(pending *acpPending) error {
 	}
 	if s.pending != nil {
 		return acpSetupFailed
+	}
+	if s.turnErr != nil {
+		return s.turnErr
 	}
 	s.next++
 	pending.id = s.next
@@ -538,14 +579,25 @@ func (s *acpSession) read() {
 		err = s.readFrame(ctx, reader)
 	}
 	s.readErr = err
-	close(s.done)
 	s.mu.Lock()
 	pending := s.pending
+	unproved := pending.needsProof()
+	if unproved {
+		s.turnErr = acpFolderChanged
+	}
 	s.pending = nil
+	close(s.done)
 	s.mu.Unlock()
 	if pending != nil {
 		if pending.turn != nil {
-			_ = pending.output.finish(err)
+			if unproved {
+				pending.output.discard()
+				if pending.onProof != nil {
+					pending.onProof(acpFolderChanged)
+				}
+			} else {
+				_ = pending.output.finish(err)
+			}
 			close(pending.turn)
 		} else {
 			select {

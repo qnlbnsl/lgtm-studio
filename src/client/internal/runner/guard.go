@@ -465,7 +465,7 @@ func guardEnvironment(source []string, override string) ([]string, bool) {
 	if source == nil {
 		source = os.Environ()
 	}
-	env := make([]string, 0, len(source)+1)
+	env := make([]string, 0, len(source)+4)
 	for _, value := range source {
 		key, val, found := strings.Cut(value, "=")
 		if !found {
@@ -495,6 +495,11 @@ func guardEnvironment(source []string, override string) ([]string, bool) {
 	if override != "" {
 		env = append(env, "CLAUDE_CODE_EXECUTABLE="+override)
 	}
+	env = append(env,
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+		"ENABLE_CLAUDEAI_MCP_SERVERS=false",
+		"DISABLE_AUTOUPDATER=1",
+	)
 	return env, true
 }
 

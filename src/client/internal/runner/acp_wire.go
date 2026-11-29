@@ -108,10 +108,17 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	pending, id := s.pending, s.id
 	s.mu.Unlock()
 	if method == "session/update" {
-		if pending == nil || pending.output == nil || session != "" && session != id {
+		if pending == nil || pending.turn == nil || session != "" && session != id {
+			return skipACPLine(reader)
+		}
+		if !pending.proved {
+			s.failTurnProof(ctx, pending, acpFolderChanged, true)
 			return skipACPLine(reader)
 		}
 		output := pending.output
+		if output == nil {
+			return skipACPLine(reader)
+		}
 		return readACPFrame(output.readCtx, reader, id, output.sink)
 	}
 	if method == acpPermissionMethod {
@@ -126,7 +133,22 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	}
 	switch control.method {
 	case "":
-		return s.handleReply(pending, control)
+		return s.handleReply(ctx, pending, control)
+	case "session/update":
+		// A frame can name its method after its parameters, beyond the preview.
+		if pending.needsProof() && (control.startReport.session == "" || control.startReport.session == id) {
+			s.failTurnProof(ctx, pending, acpFolderChanged, true)
+			return nil
+		}
+	case acpPermissionMethod:
+		if pending.needsProof() && validACPRequestID(control.id) {
+			return s.answerPermission(ctx, pending, control.id, acpPermission{session: control.startReport.session})
+		}
+	case acpSDKMessageMethod:
+		if !control.hasID && pending.needsProof() {
+			s.handleStartReport(ctx, pending, control.startReport, id)
+			return nil
+		}
 	case "auth/status_update", "_auth/status_update":
 		if len(control.id) == 0 {
 			s.mu.Lock()
@@ -161,16 +183,23 @@ func skipACPLine(reader *bufio.Reader) error {
 }
 
 type acpControl struct {
-	method     string
-	id         json.RawMessage
-	authState  string
-	reply      acpReply
-	permission acpPermission
+	method      string
+	id          json.RawMessage
+	hasID       bool
+	authState   string
+	reply       acpReply
+	permission  acpPermission
+	startReport acpStartReportProof
 }
 
 func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending) (acpControl, error) {
 	control := acpControl{method: method}
-	d := acpDecoder{ctx: ctx, reader: reader, sink: &acpControlCredit{}, skipRecording: true}
+	credit := acpControlCredit{}
+	if pending.needsProof() {
+		// Leave room for the reader, path scratch and copy, and the idle sender.
+		credit.used = reader.Size() + acpLookahead + 2*acpReportedDirectoryLimit + outputWorkspace
+	}
+	d := acpDecoder{ctx: ctx, reader: reader, sink: &credit, skipRecording: true}
 	var version string
 	var seen uint8
 	err := acpReadFields(&d, 0, func(key string) (bool, error) {
@@ -190,6 +219,7 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 		case "jsonrpc":
 			return true, d.discriminator(&version, 3)
 		case "id":
+			control.hasID = true
 			err := acpReadValue(&d, 1, func(raw []byte) error {
 				if len(raw) <= 256 {
 					control.id = bytes.Clone(raw)
@@ -200,6 +230,9 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 		case "params":
 			if method == acpPermissionMethod {
 				return true, control.permission.read(&d, pending)
+			}
+			if pending.needsProof() && (control.method == acpSDKMessageMethod || control.method == "") {
+				return true, control.startReport.read(&d, pending.builtins)
 			}
 			if method == "auth/status_update" || method == "_auth/status_update" {
 				return true, acpReadFields(&d, 1, func(key string) (bool, error) {
@@ -359,7 +392,7 @@ func validACPRequestID(id json.RawMessage) bool {
 	return len(id) != 0 && (id[0] == '"' || id[0] == '-' || id[0] >= '0' && id[0] <= '9')
 }
 
-func (s *acpSession) handleReply(pending *acpPending, control acpControl) error {
+func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, control acpControl) error {
 	if pending == nil || !acpReplyID(control.id, pending.id) {
 		return nil
 	}
@@ -368,6 +401,11 @@ func (s *acpSession) handleReply(pending *acpPending, control acpControl) error 
 		case pending.reply <- control.reply:
 		default:
 		}
+		return nil
+	}
+	if !pending.proved {
+		// A terminal reply already ended the adapter's turn.
+		s.failTurnProof(ctx, pending, acpFolderChanged, false)
 		return nil
 	}
 	if pending.observed != nil {
@@ -381,6 +419,46 @@ func (s *acpSession) handleReply(pending *acpPending, control acpControl) error 
 		close(pending.turn)
 	}
 	return nil
+}
+
+func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending, report acpStartReportProof, id string) {
+	if report.messageType != "system" || report.subtype != "init" {
+		return
+	}
+	switch {
+	case report.session != id || !acpReportedDirectoryMatches(s.dir, report.cwd):
+		s.failTurnProof(ctx, pending, acpFolderChanged, true)
+	case !report.clean():
+		s.failTurnProof(ctx, pending, acpAdapterMissing, true)
+	default:
+		pending.proved = true
+		if pending.onProof != nil {
+			pending.onProof(nil)
+		}
+	}
+}
+
+func (s *acpSession) failTurnProof(ctx context.Context, pending *acpPending, reason acpStartError, cancelTurn bool) {
+	if cancelTurn {
+		cancelCtx, endCancel := context.WithTimeout(ctx, cancelGrace)
+		_ = s.cancel(cancelCtx)
+		endCancel()
+	}
+	s.mu.Lock()
+	if s.pending != pending {
+		s.mu.Unlock()
+		return
+	}
+	s.turnErr, s.pending = reason, nil
+	s.mu.Unlock()
+	if pending.observed != nil {
+		pending.observed()
+	}
+	pending.output.discard()
+	if pending.onProof != nil {
+		pending.onProof(reason)
+	}
+	close(pending.turn)
 }
 
 type acpTurnResult struct {
@@ -502,9 +580,12 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 		case "sessionId":
 			return true, d.discriminator(&p.session, 256)
 		case "options":
+			if pending == nil || !pending.proved {
+				return false, nil
+			}
 			return true, p.readOptions(d)
 		case "toolCall":
-			if pending == nil || pending.output == nil {
+			if pending == nil || !pending.proved || pending.output == nil {
 				return false, nil
 			}
 			return true, acpReadFields(d, 2, func(key string) (bool, error) {
@@ -614,7 +695,7 @@ func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) 
 
 func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, pending *acpPending) error {
 	var output *acpTurnOutput
-	if pending != nil {
+	if pending != nil && pending.proved {
 		output = pending.output
 	}
 	if output != nil {
@@ -628,24 +709,36 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 	if err != nil || !validACPRequestID(control.id) {
 		return err
 	}
-	request := control.permission
-	note := false
-	err = s.withWriter(ctx, func() error {
+	return s.answerPermission(ctx, pending, control.id, control.permission)
+}
+
+func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
+	note, unproved := false, false
+	if pending.needsProof() || pending == nil || pending.output == nil {
+		var endWrite context.CancelFunc
+		ctx, endWrite = context.WithTimeout(ctx, cancelGrace)
+		defer endWrite()
+	}
+	err := s.withWriter(ctx, func() error {
 		s.mu.Lock()
 		active := pending != nil && pending.turn != nil && s.pending == pending && request.session == s.id
-		cancelled := !active || pending.cancelled
+		unproved = active && !pending.proved
+		cancelled := !active || unproved || pending.cancelled
 		s.mu.Unlock()
 
 		outcome := map[string]string{"outcome": "cancelled"}
 		if !cancelled && request.option != "" {
 			outcome = map[string]string{"outcome": "selected", "optionId": request.option}
 		}
-		note = active
+		note = active && !unproved
 		return s.write(ctx, map[string]any{
-			"jsonrpc": "2.0", "id": control.id, "result": map[string]any{"outcome": outcome},
+			"jsonrpc": "2.0", "id": id, "result": map[string]any{"outcome": outcome},
 		})
 	})
-	if err != nil || !note || output == nil {
+	if unproved {
+		s.failTurnProof(ctx, pending, acpFolderChanged, true)
+	}
+	if err != nil || !note || pending.output == nil {
 		return err
 	}
 	// The ordered sender receives only the fields needed for the note.
@@ -658,13 +751,14 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 	if err != nil {
 		return errACPFrame
 	}
-	return output.sink.Record(record)
+	return pending.output.sink.Record(record)
 }
 
 type acpTurnOutput struct {
 	readCtx  context.Context
 	sink     *outputSink
 	filter   OutputFilter
+	cancel   context.CancelFunc
 	finished chan error
 	done     chan struct{}
 	err      error
@@ -683,6 +777,7 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 	out := &acpTurnOutput{
 		readCtx:  readCtx,
 		filter:   opts.Filter,
+		cancel:   cancel,
 		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest)},
 		finished: make(chan error, 1), done: make(chan struct{}),
 	}
@@ -698,6 +793,13 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 		out.err = sender.run(out.sink.requests, out.finished)
 	}()
 	return out
+}
+
+func (out *acpTurnOutput) discard() {
+	if out != nil {
+		out.cancel()
+		<-out.done
+	}
 }
 
 func (out *acpTurnOutput) finish(err error) error {

@@ -16,6 +16,24 @@ const (
 	adapterCompanionName     = "claude"
 )
 
+// The clean-session preflight observed these built-ins for version 0.113.0.
+func adapterBuiltinsForVersion(version string) acpBuiltins {
+	if version != "0.113.0" {
+		return acpBuiltins{}
+	}
+	return acpBuiltins{
+		Plugins: []string{
+			"cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry",
+		},
+		Skills: []string{
+			"batch", "claude-api", "claude-approvals", "code-review", "dataviz", "debug",
+			"deep-research", "design", "design-sync", "doctor", "fewer-permission-prompts",
+			"loop", "plugin-authoring", "run", "run-skill-generator", "schedule", "simplify",
+			"update-config", "verify", "workflow-authoring",
+		},
+	}
+}
+
 // adapterPlatform names a host target and the native loaders it can use.
 type adapterPlatform struct {
 	OS, Arch  string

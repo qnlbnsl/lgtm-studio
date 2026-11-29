@@ -26,6 +26,7 @@ type runnerTurn struct {
 	withheld bool
 	finished bool
 	observed chan struct{}
+	proof    chan error
 	report   *linkv1.Event
 	numbered chan struct{}
 	err      error
@@ -38,7 +39,7 @@ type cancelDelivery struct {
 }
 
 func newRunnerTurn(number uint64) *runnerTurn {
-	return &runnerTurn{number: number, observed: make(chan struct{}), numbered: make(chan struct{})}
+	return &runnerTurn{number: number, observed: make(chan struct{}), proof: make(chan error, 1), numbered: make(chan struct{})}
 }
 
 // Prompt admits one exact turn on an idle session.
@@ -180,6 +181,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 			defer r.mu.Unlock()
 			close(t.observed)
 		},
+		proof: func(err error) { t.proof <- err },
 	})
 }
 
@@ -196,6 +198,10 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 		if !ok {
 			r.mu.Lock()
 			r.finishTurnLocked(t, errRunnerReport)
+			if l.endReason == 0 && l.session.turnFailure() != nil {
+				r.signalEndLocked(l, reasonOther, true)
+				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+			}
 			r.mu.Unlock()
 			return
 		}
