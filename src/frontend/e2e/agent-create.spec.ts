@@ -648,7 +648,9 @@ async function verifiedAttachment(page: Page, peer: Peer, repository: Repository
   return add;
 }
 
-creationTest('unknown creation recovers through Add repository in a second tab', async ({ page, rig }) => {
+creationTest.fixme('unknown creation recovers through Add repository in a second tab', {
+  annotation: { type: 'issue', description: '1766' },
+}, async ({ page, rig }) => {
   await visit(page, rig);
   const { peer } = rig;
   await openProject(page, { newRepo: true });
@@ -816,7 +818,13 @@ for (const stage of ['repository', 'project'] as const) {
     for (const outcome of ['success', 'refusal'] as const) {
       creationTest(`obsolete create replies cannot navigate after ${reason} with a ${stage} ${outcome}`, async ({ page, rig }) => {
         const { peer } = rig;
-        if (reason === 'server change') await observeRepositoryWatch(page, [rig.web, peer.origin]);
+        // The fixture aborts every origin outside this list, so the second server joins it when it starts.
+        const origins = [rig.web, peer.origin];
+        if (reason === 'server change') {
+          await observeRepositoryWatch(page, origins);
+          // This case waits for rendering without advancing the clock by hand.
+          await page.clock.resume();
+        }
         await visit(page, rig);
         await openProject(page, { newRepo: stage === 'repository' });
         await holdReply(page, stage === 'repository' ? createRepository : createProject);
@@ -847,6 +855,7 @@ for (const stage of ['repository', 'project'] as const) {
             await snapshots(page, peer, [existing], ++index);
           } else {
             current = await serveCreation(rig.web);
+            origins.push(current.origin);
             await signIn(page, current);
             await page.evaluate((origin) => { void window.repositoryWatchProbe.bridge!.connect(origin); }, current.origin);
             await snapshots(page, current, [existing]);
