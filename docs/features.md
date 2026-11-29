@@ -2726,3 +2726,29 @@ The orchestrator starts the workers and collects their reports, and it does not 
 A finding becomes an issue that says what must hold and where, as on the security list.
 The deferred entries of the security list are worked in the same sprint.
 The owner decided on 2026-11-29 that it runs once, after sprint 10 and before anything ships.
+
+## Labels on files
+
+Idea of the owner on 2026-11-29.
+
+A person can put a label on a file or a folder of a repository.
+A label changes what an agent may do with the file and how long the file lives.
+Two labels are named so far.
+
+**Personal.** An agent cannot read a file with this label by itself.
+The agent asks through a tool of the Model Context Protocol (MCP), the person sees the request on the website, and the agent gets the content only after the person approves.
+A file is readable without a request only when the person named it in a message.
+
+**Scratch.** A file with this label never goes into Git.
+It is archived after 7 days and deleted after 30 days.
+The two numbers are a first proposal of the owner, and the reading "archived at 7, deleted at 30" is the orchestrator's reading of that proposal.
+
+What the design must settle:
+- The label must hold against every way an agent reads a file, including a shell command. A rule in the instructions of the agent is not enough; the client must refuse the read in its own guard or sandbox, for every harness.
+- The request to read is one more kind of permission request, so this builds on sprint 7.
+- Where the labels are stored: on the server per repository, so that every machine and every clone gets the same labels.
+- What a label means for a file that is already committed, and for a copy the agent made before the label was set.
+- Where archived scratch files go, and whether the person can bring one back.
+- Whether a person can define further labels.
+
+No sprint is assigned. It fits after sprint 7 for the label personal, and with the views Files and Git for setting a label on the website.
