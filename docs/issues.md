@@ -8753,3 +8753,11 @@ Found on 2026-11-28. `machine slots count unreleased leads` in `src/frontend/e2e
 What must hold: the case does not depend on timing that a busy host breaks.
 Where: `src/frontend/e2e/agent-workspace.spec.ts`.
 It does not block the build.
+
+## 1776. Two paths of the fresh inventory in the link have no test
+
+Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-link`. A covered settlement that errors after both inventory hooks rolls back the hooks, the inventory bit, the mark and the wake, and the retry applies the event once. The built code does this. Every test passes when that error is ignored for a fresh inventory, and a staged prompt would then be marked terminal although its owner refused the settlement. A valid inventory whose start identifiers ascend while its agent identifiers descend is applied; every test passes when the link also demands ascending agent identifiers, because the fixture generates both in one order.
+
+What must hold: a case with a covered settlement that errors once after both hooks requires the full rollback, the command still staged, and one application on the retry; and a positive case with two differing identifier orders requires that both hooks receive the original order.
+Where: `src/server/internal/link/sprint_five_inventory_test.go`; `src/server/internal/link/inbox.go`; `src/server/internal/link/agent_readiness.go`.
+It does not block the build. Item 6 of the plan may carry both cases, because it changes the same files.
