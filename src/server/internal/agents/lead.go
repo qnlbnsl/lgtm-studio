@@ -2,22 +2,86 @@ package agents
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// CountHeldLeads is a stub of the test writer.
+var _ projects.AgentLifecycle = (*Service)(nil)
+
+var errLeadStartBinding = store.NewDomainError("The lead's start could not be bound.")
+
+// CountHeldLeads counts a machine's live leads and final leads still holding a folder.
+// The caller holds the machine row lock.
 func (s *Service) CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error) {
-	return 0, nil
+	var count uint32
+	err := tx.QueryRow(ctx, `
+SELECT count(*) FROM agents WHERE machine_id = $1
+    AND (state NOT IN ('failed', 'stopped') OR holds_folder)`, machineID).Scan(&count)
+	return count, err
 }
 
-// CreateLead is a stub of the test writer.
+// CreateLead saves a starting lead and its first user item under the caller's machine lock.
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
+	if err := requireLeadChoice(ctx, tx, lead); err != nil {
+		return err
+	}
+	const firstTurn, firstRevision int64 = 1, 1
+	_, err := tx.Exec(ctx, `
+INSERT INTO agents (
+    id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
+    state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10)`,
+		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
+		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision)
+	if err != nil {
+		return err
+	}
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead.GetId(), Change: store.Saved}); err != nil {
+		return err
+	}
+	return insertUserItem(ctx, tx, lead.GetId(), firstTurn, firstRevision, goal)
+}
+
+// BindLeadStart saves the start command identifier in the same write that created the lead.
+func (s *Service) BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
+	tag, err := tx.Exec(ctx, `
+UPDATE agents SET start_id = $2
+WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errLeadStartBinding
+	}
 	return nil
 }
 
-// BindLeadStart is a stub of the test writer.
-func (s *Service) BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
+func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) error {
+	if lead.GetHarness() != "claude" {
+		return projects.ErrLeadChoiceUnavailable
+	}
+	var data []byte
+	err := tx.QueryRow(ctx, `
+SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND present`,
+		lead.GetClientId(), lead.GetHarness()).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return projects.ErrLeadChoiceUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	var choice webv1.HarnessChoice
+	if err := proto.Unmarshal(data, &choice); err != nil {
+		return projects.ErrLeadChoiceUnavailable
+	}
+	if !supportsLeadSelection(choice.GetDescription(), lead.GetModelId(), lead.GetEffortId()) {
+		return projects.ErrLeadChoiceUnavailable
+	}
 	return nil
 }

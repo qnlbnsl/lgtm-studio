@@ -1,6 +1,20 @@
 package agents
 
-import "github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+import (
+	"embed"
+	"io/fs"
 
-// Migrations is a stub of the test writer.
-func Migrations() store.Migrations { return store.Migrations{} }
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+//go:embed migrations/*.sql
+var embeddedMigrations embed.FS
+
+// Migrations provides the embedded Agents schema to the store.
+func Migrations() store.Migrations {
+	files, err := fs.Sub(embeddedMigrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return store.Migrations{Part: "agents", Files: files}
+}

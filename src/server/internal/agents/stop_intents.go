@@ -7,22 +7,49 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// putStopIntent is a stub of the test writer.
+var errStopCommandInstall = store.NewDomainError("The stop command could not be installed.")
+
+// putStopIntent preserves the original intent and lets the first owner request attribute it.
 func (s *Service) putStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, unknownStart bool, owner *string, requestedAt time.Time) error {
-	return nil
+	_, err := tx.Exec(ctx, `
+INSERT INTO agent_stop_intents (
+    machine_id, agent_id, start_id, unknown_start, owner_requested_by, requested_at
+) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (machine_id, agent_id, start_id) DO UPDATE
+SET owner_requested_by = EXCLUDED.owner_requested_by, requested_at = EXCLUDED.requested_at
+WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested_by IS NOT NULL`,
+		machineID, agentID, startID, unknownStart, owner, requestedAt)
+	return err
 }
 
-// installStopCommand is a stub of the test writer.
+// installStopCommand pairs a newly queued command with an intent that has no unsettled attempt.
 func (s *Service) installStopCommand(ctx context.Context, tx *store.Tx, machineID, agentID, startID, commandID string) error {
+	tag, err := tx.Exec(ctx, `
+UPDATE agent_stop_intents SET command_id = $4
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 AND command_id IS NULL`,
+		machineID, agentID, startID, commandID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errStopCommandInstall
+	}
 	return nil
 }
 
-// retireStopCommand is a stub of the test writer.
+// retireStopCommand clears the pointer only for its own settlement.
 func (s *Service) retireStopCommand(ctx context.Context, tx *store.Tx, machineID, agentID, startID, commandID string) error {
-	return nil
+	_, err := tx.Exec(ctx, `
+UPDATE agent_stop_intents SET command_id = NULL
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 AND command_id = $4`,
+		machineID, agentID, startID, commandID)
+	return err
 }
 
-// deleteStopIntent is a stub of the test writer.
+// deleteStopIntent removes the exact tuple confirmed by cleanup.
 func (s *Service) deleteStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error {
-	return nil
+	_, err := tx.Exec(ctx, `
+DELETE FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`,
+		machineID, agentID, startID)
+	return err
 }
