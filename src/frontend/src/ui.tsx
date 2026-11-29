@@ -111,42 +111,55 @@ export function Rich(props: RichProps) {
   const list = (line: string) => /^(\s*)([-+*]|\d+[.)])\s+(.*)$/.exec(line);
   const fence = (line: string) => /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
   const phrasing = (value: string) => value.split('\n').map((line, n) => [n > 0 && <br />, inline(line, pid, inert)]);
+  // A fence is read before anything else, also under a list item. Under an item its body loses the
+  // indentation of the opening marker and keeps its relative indentation. An unfinished fence runs to the end.
+  const readFence = (opening: RegExpExecArray, nested: boolean): VNode => {
+    const margin = nested ? /^\s*/.exec(lines[i]!)![0].length : 0; const code: string[] = []; i++;
+    const closes = (line: string) => {
+      const marker = fence(line);
+      return !!marker && marker[1]![0] === opening[1]![0] && marker[1]!.length >= opening[1]!.length && !marker[2]!.trim();
+    };
+    while (i < lines.length && !closes(lines[i]!)) {
+      const line = lines[i++]!;
+      code.push(line.slice(Math.min(margin, /^\s*/.exec(line)![0].length)));
+    }
+    i++; const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
+    return onCommand && SHELLS.includes(opening[2]!.trim().toLowerCase())
+      ? <div class="cmd">
+        {pre}
+        <button type="button" class="btn sm" onClick={() => onCommand(code.join('\n'))}>
+          <Icon name="square-terminal" size={13} />
+          {tx('ui.rich.paste_in_terminal')}
+        </button>
+      </div> : pre;
+  };
   const readList = (indent: number): VNode => {
     const ordered = /^\d/.test(list(lines[i]!)![2]!); const entries: VNode[] = [];
     const start = ordered ? Number.parseInt(list(lines[i]!)![2]!, 10) : null;
     while (i < lines.length) {
       const match = list(lines[i]!);
       if (!match || match[1]!.length !== indent || /^\d/.test(match[2]) !== ordered) break;
-      let value = match[3]!; i++; const children: VNode[] = [];
+      i++; const parts: (string | VNode)[] = [match[3]!];
       while (i < lines.length && lines[i]!.trim()) {
+        const opening = /^\s+/.test(lines[i]!) ? fence(lines[i]!) : null;
         const next = list(lines[i]!);
-        if (next) {
+        if (opening) parts.push(readFence(opening, true));
+        else if (next) {
           if (next[1]!.length <= indent) break;
-          children.push(readList(next[1]!.length));
-        } else if (/^\s+/.test(lines[i]!)) { value += '\n' + lines[i]!.trim(); i++; }
-        else break;
+          parts.push(readList(next[1]!.length));
+        } else if (/^\s+/.test(lines[i]!)) {
+          const last = parts.length - 1; const line = lines[i++]!.trim();
+          if (typeof parts[last] === 'string') parts[last] += '\n' + line; else parts.push(line);
+        } else break;
       }
-      entries.push(<li>{phrasing(value)}{children}</li>);
+      entries.push(<li>{parts.map((part) => typeof part === 'string' ? phrasing(part) : part)}</li>);
     }
     return ordered ? <ol class="bul" start={start ?? undefined}>{entries}</ol> : <ul class="bul">{entries}</ul>;
   };
   while (i < lines.length) {
     if (!lines[i]!.trim()) { i++; continue; }
     const opening = fence(lines[i]!);
-    if (opening) {
-      const code: string[] = []; i++;
-      while (i < lines.length && !(fence(lines[i]!)?.[1]![0] === opening[1]![0] && fence(lines[i]!)![1]!.length >= opening[1]!.length && !fence(lines[i]!)![2]!.trim())) code.push(lines[i++]!);
-      i++; const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
-      blocks.push(onCommand && SHELLS.includes(opening[2]!.trim().toLowerCase())
-        ? <div class="cmd">
-          {pre}
-          <button type="button" class="btn sm" onClick={() => onCommand(code.join('\n'))}>
-            <Icon name="square-terminal" size={13} />
-            {tx('ui.rich.paste_in_terminal')}
-          </button>
-        </div> : pre);
-      continue;
-    }
+    if (opening) { blocks.push(readFence(opening, false)); continue; }
     const match = list(lines[i]!);
     if (match) { blocks.push(readList(match[1]!.length)); continue; }
     const paragraph = [lines[i++]!];
