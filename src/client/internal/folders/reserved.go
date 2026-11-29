@@ -83,22 +83,24 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 	return dir, canonical, nil
 }
 
-// reservedCheckoutBeforeVerifyKey is the test writer's stub for a checkpoint after reading Git facts.
+// reservedCheckoutBeforeVerifyKey keys a func() in a context that runs once per observation,
+// after the facts are read and before the final verification. Only tests set it; no production
+// caller does.
 type reservedCheckoutBeforeVerifyKey struct{}
 
+// reservedCheckoutFacts reads the facts of the checkout in the held directory. The final
+// verification resolves the Git association from the held directory again and requires the same
+// .git entry, the same Git folder and the same common folder, so that facts read from metadata
+// that the checkout no longer uses are refused.
 func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool) {
 	if err := unix.Faccessat(int(dir.Fd()), ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
 		return nil, false
 	}
-	// Discovery consumes its descriptor. Duplicate the held directory to keep it open.
-	fd, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return nil, false
-	}
-	paths, refusal := locateCheckout(ctx, os.NewFile(uintptr(fd), path), path)
+	association, refusal := reservedCheckoutAssociation(ctx, dir, path)
 	if refusal != folderOK {
 		return nil, false
 	}
+	paths := association.checkoutPaths
 	view, err := newCheckoutView(ctx, paths)
 	if err != nil || view.bare {
 		return nil, false
@@ -128,10 +130,22 @@ func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*lin
 	if beforeVerify, ok := ctx.Value(reservedCheckoutBeforeVerifyKey{}).(func()); ok {
 		beforeVerify()
 	}
-	if !view.unchanged() || !reservedPathMatches(ctx, dir, path) {
+	current, refusal := reservedCheckoutAssociation(ctx, dir, path)
+	if refusal != folderOK || !association.sameAssociation(current) || !view.unchanged() ||
+		!reservedPathMatches(ctx, dir, path) {
 		return nil, false
 	}
 	return facts, facts.CheckedOutBranch != nil && head == ""
+}
+
+// reservedCheckoutAssociation resolves the Git association from the held directory and leaves it open.
+func reservedCheckoutAssociation(ctx context.Context, dir *os.File, path string) (checkoutAssociation, linkv1.FolderRefusal) {
+	// Discovery consumes its descriptor. Duplicate the held directory to keep it open.
+	fd, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return checkoutAssociation{}, folderNotReadable
+	}
+	return locateCheckoutAssociation(ctx, os.NewFile(uintptr(fd), path), path)
 }
 
 func reservedPathMatches(ctx context.Context, held *os.File, path string) bool {

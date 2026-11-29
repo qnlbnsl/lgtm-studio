@@ -129,7 +129,26 @@ func openFolderDirectory(ctx context.Context, path string) (*os.File, string, er
 	if !filepath.IsAbs(path) {
 		return nil, "", syscall.EINVAL
 	}
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	return openFolderDirectoryAt(ctx, nil, "", path)
+}
+
+// openFolderDirectoryAt resolves an absolute path from the root and a relative path from the
+// open base directory, whose physical path is baseCanonical. The base stays open.
+func openFolderDirectoryAt(ctx context.Context, base *os.File, baseCanonical, path string) (*os.File, string, error) {
+	var fd int
+	var err error
+	var physical []string
+	switch {
+	case filepath.IsAbs(path):
+		fd, err = unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	case base == nil || !filepath.IsAbs(baseCanonical):
+		return nil, "", syscall.EINVAL
+	default:
+		fd, err = unix.FcntlInt(base.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if baseCanonical != "/" {
+			physical = strings.Split(strings.TrimPrefix(baseCanonical, "/"), "/")
+		}
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -139,7 +158,6 @@ func openFolderDirectory(ctx context.Context, path string) (*os.File, string, er
 		}
 	}()
 
-	var physical []string
 	pending := strings.Split(path, "/")
 	links := 0
 	for len(pending) > 0 {
@@ -209,27 +227,34 @@ func relativeGitPath(parent, path string) string {
 }
 
 func locateCheckout(ctx context.Context, dir *os.File, physical string) (checkoutPaths, linkv1.FolderRefusal) {
+	association, refusal := locateCheckoutAssociation(ctx, dir, physical)
+	return association.checkoutPaths, refusal
+}
+
+// locateCheckoutAssociation walks up from the open directory, whose physical path is physical,
+// and resolves the Git association of the first checkout it finds. It consumes the descriptor.
+func locateCheckoutAssociation(ctx context.Context, dir *os.File, physical string) (checkoutAssociation, linkv1.FolderRefusal) {
 	defer func() { _ = dir.Close() }()
 	for root := physical; ; root = filepath.Dir(root) {
 		var gitMarker unix.Stat_t
 		err := unix.Fstatat(int(dir.Fd()), ".git", &gitMarker, unix.AT_SYMLINK_NOFOLLOW)
 		if err == nil {
-			paths, refusal := checkoutDirectories(ctx, root)
+			association, refusal := checkoutAssociationAt(ctx, dir, root)
 			if refusal != folderNotRepository {
-				return paths, refusal
+				return association, refusal
 			}
 		} else if err != syscall.ENOENT {
-			return checkoutPaths{}, folderNotReadable
+			return checkoutAssociation{}, folderNotReadable
 		}
 		if root == "/" || hasGitDirectoryLayout(dir) {
-			return checkoutPaths{}, folderNotRepository
+			return checkoutAssociation{}, folderNotRepository
 		}
 		parent, err := unix.Openat(int(dir.Fd()), "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		if err != nil || ctx.Err() != nil {
 			if err == nil {
 				_ = unix.Close(parent)
 			}
-			return checkoutPaths{}, folderNotReadable
+			return checkoutAssociation{}, folderNotReadable
 		}
 		_ = dir.Close()
 		dir = os.NewFile(uintptr(parent), "")
@@ -245,58 +270,130 @@ func hasGitDirectoryLayout(dir *os.File) bool {
 }
 
 func checkoutDirectories(ctx context.Context, root string) (checkoutPaths, linkv1.FolderRefusal) {
-	gitPath := relativeGitPath(root, ".git")
-	dir, gitDir, err := openFolderDirectory(ctx, gitPath)
-	if errors.Is(err, syscall.ENOTDIR) {
-		gitFile, _, fileErr := readFolderFile(ctx, []string{root}, gitPath, maxConfigBytes)
-		target, ok := strings.CutPrefix(strings.TrimRight(string(gitFile), "\r\n"), "gitdir: ")
-		if fileErr != nil || !ok || !validGitPath(target) {
-			return checkoutPaths{}, folderNotReadable
+	fd, err := openAnchoredDirectory(ctx, root)
+	if err != nil {
+		return checkoutPaths{}, folderNotReadable
+	}
+	dir := os.NewFile(uintptr(fd), root)
+	defer dir.Close()
+	association, refusal := checkoutAssociationAt(ctx, dir, root)
+	return association.checkoutPaths, refusal
+}
+
+// checkoutAssociation is a checkout's Git association: its paths, the identity of the .git entry
+// in the working directory, and the identities of the Git folder and the common folder.
+type checkoutAssociation struct {
+	checkoutPaths
+	marker              unix.Stat_t
+	gitInfo, commonInfo fs.FileInfo
+}
+
+// sameAssociation says whether two resolutions found the same entry and the same folders.
+func (m checkoutAssociation) sameAssociation(other checkoutAssociation) bool {
+	return m.gitInfo != nil && other.gitInfo != nil && m.commonInfo != nil && other.commonInfo != nil &&
+		m.checkoutPaths == other.checkoutPaths && sameGitMarker(&m.marker, &other.marker) &&
+		os.SameFile(m.gitInfo, other.gitInfo) && os.SameFile(m.commonInfo, other.commonInfo)
+}
+
+// sameGitMarker compares a .git folder by its identity alone, because Git writes into it.
+// A .git file or link must be the same file with the same contents.
+func sameGitMarker(a, b *unix.Stat_t) bool {
+	if a.Mode&unix.S_IFMT == unix.S_IFDIR && b.Mode&unix.S_IFMT == unix.S_IFDIR {
+		return a.Dev == b.Dev && a.Ino == b.Ino
+	}
+	return sameFolderFile(a, b)
+}
+
+// checkoutAssociationAt resolves the Git association of the open working directory rootDir, whose
+// physical path is root. It reads the .git entry and resolves its relative targets from the
+// descriptor, not from the path. The descriptor stays open.
+func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (checkoutAssociation, linkv1.FolderRefusal) {
+	rootFD := int(rootDir.Fd())
+	var marker unix.Stat_t
+	if err := unix.Fstatat(rootFD, ".git", &marker, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return checkoutAssociation{}, folderNotReadable
+	}
+	var dir *os.File
+	var gitDir string
+	var err error
+	if marker.Mode&unix.S_IFMT == unix.S_IFREG {
+		file, openErr := openRegularAt(rootFD, ".git", unix.AT_SYMLINK_NOFOLLOW)
+		if openErr != nil {
+			return checkoutAssociation{}, folderNotReadable
 		}
-		dir, gitDir, err = openFolderDirectory(ctx, relativeGitPath(root, target))
+		gitFile, info, fileErr := readOpenedFile(ctx, file, maxConfigBytes)
+		target, ok := strings.CutPrefix(strings.TrimRight(string(gitFile), "\r\n"), "gitdir: ")
+		if fileErr != nil || !sameGitMarker(&marker, info) || !ok || !validGitPath(target) {
+			return checkoutAssociation{}, folderNotReadable
+		}
+		dir, gitDir, err = openFolderDirectoryAt(ctx, rootDir, root, target)
+	} else {
+		dir, gitDir, err = openFolderDirectoryAt(ctx, rootDir, root, ".git")
 	}
 	if err != nil {
-		return checkoutPaths{}, folderNotReadable
+		return checkoutAssociation{}, folderNotReadable
 	}
+	defer dir.Close()
+	gitFD := int(dir.Fd())
 	var head unix.Stat_t
-	err = unix.Fstatat(int(dir.Fd()), "HEAD", &head, unix.AT_SYMLINK_NOFOLLOW)
-	dir.Close()
+	err = unix.Fstatat(gitFD, "HEAD", &head, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, fs.ErrNotExist) {
-		return checkoutPaths{}, folderNotRepository
+		return checkoutAssociation{}, folderNotRepository
 	}
 	if err != nil {
-		return checkoutPaths{}, folderNotReadable
+		return checkoutAssociation{}, folderNotReadable
+	}
+	gitInfo, err := dir.Stat()
+	if err != nil {
+		return checkoutAssociation{}, folderNotReadable
 	}
 
-	commonDir := gitDir
-	common, _, err := readFolderFile(ctx, []string{gitDir}, relativeGitPath(gitDir, "commondir"), maxConfigBytes)
+	commonDir, commonInfo := gitDir, gitInfo
+	commonFile, err := openRegularAt(gitFD, "commondir", unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil {
+		common, _, readErr := readOpenedFile(ctx, commonFile, maxConfigBytes)
 		target := strings.TrimRight(string(common), "\r\n")
-		if !validGitPath(target) {
-			return checkoutPaths{}, folderNotReadable
+		if readErr != nil || !validGitPath(target) {
+			return checkoutAssociation{}, folderNotReadable
 		}
-		dir, commonDir, err = openFolderDirectory(ctx, relativeGitPath(gitDir, target))
-		if err != nil {
-			return checkoutPaths{}, folderNotReadable
+		commonFolder, resolved, openErr := openFolderDirectoryAt(ctx, dir, gitDir, target)
+		if openErr != nil {
+			return checkoutAssociation{}, folderNotReadable
 		}
-		dir.Close()
-		if !linkedWorktree(ctx, root, gitDir, commonDir) {
-			return checkoutPaths{}, folderNotReadable
+		defer commonFolder.Close()
+		commonDir = resolved
+		info, statErr := commonFolder.Stat()
+		if statErr != nil || !linkedWorktree(ctx, root, dir, gitDir, commonDir) {
+			return checkoutAssociation{}, folderNotReadable
 		}
+		commonInfo = info
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return checkoutPaths{}, folderNotReadable
+		return checkoutAssociation{}, folderNotReadable
 	}
-	return checkoutPaths{root: root, gitDir: gitDir, commonDir: commonDir, indexPath: relativeGitPath(gitDir, "index")}, folderOK
+
+	// The entry must still be the one whose target was resolved.
+	var current unix.Stat_t
+	if unix.Fstatat(rootFD, ".git", &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameGitMarker(&marker, &current) ||
+		ctx.Err() != nil {
+		return checkoutAssociation{}, folderNotReadable
+	}
+	paths := checkoutPaths{root: root, gitDir: gitDir, commonDir: commonDir, indexPath: relativeGitPath(gitDir, "index")}
+	return checkoutAssociation{checkoutPaths: paths, marker: marker, gitInfo: gitInfo, commonInfo: commonInfo}, folderOK
 }
 
 // linkedWorktree admits a separate common folder only through Git's own relationship for a
 // linked worktree: the worktree's metadata folder is an entry of the main repository's
-// worktrees folder, and its gitdir file names the .git file of this worktree.
-func linkedWorktree(ctx context.Context, root, gitDir, commonDir string) bool {
+// worktrees folder, and its gitdir file names the .git file of this worktree. The open Git
+// folder gitFolder, whose physical path is gitDir, supplies the file and resolves its target.
+func linkedWorktree(ctx context.Context, root string, gitFolder *os.File, gitDir, commonDir string) bool {
 	if filepath.Dir(gitDir) != relativeGitPath(commonDir, "worktrees") {
 		return false
 	}
-	back, _, err := readFolderFile(ctx, []string{gitDir}, relativeGitPath(gitDir, "gitdir"), maxConfigBytes)
+	file, err := openRegularAt(int(gitFolder.Fd()), "gitdir", unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil {
+		return false
+	}
+	back, _, err := readOpenedFile(ctx, file, maxConfigBytes)
 	target := strings.TrimRight(string(back), "\r\n")
 	if err != nil || !validGitPath(target) {
 		return false
@@ -305,7 +402,10 @@ func linkedWorktree(ctx context.Context, root, gitDir, commonDir string) bool {
 	if !ok {
 		return false
 	}
-	dir, worktree, err := openFolderDirectory(ctx, parent)
+	if !filepath.IsAbs(target) {
+		parent = strings.TrimSuffix(target, ".git")
+	}
+	dir, worktree, err := openFolderDirectoryAt(ctx, gitFolder, gitDir, parent)
 	if err != nil {
 		return false
 	}
