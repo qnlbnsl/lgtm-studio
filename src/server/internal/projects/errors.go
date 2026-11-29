@@ -76,6 +76,10 @@ func storedFolderFailure(failure string) error {
 		return projectError(connect.CodeFailedPrecondition, "The folder cannot be read.")
 	case "path_not_usable":
 		return projectError(connect.CodeFailedPrecondition, "The folder path cannot be used.")
+	case "repository_name_exists":
+		return projectError(connect.CodeAlreadyExists, "That repository name already exists on the machine.")
+	case "repository_initialization_failed":
+		return projectError(connect.CodeFailedPrecondition, "The machine could not initialize the repository.")
 	case "repository_not_found":
 		return projectError(connect.CodeNotFound, "The repository was not found.")
 	case "folder_owned_elsewhere":

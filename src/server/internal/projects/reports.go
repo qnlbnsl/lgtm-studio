@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -51,6 +52,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 	err := tx.QueryRow(ctx, `
 SELECT id, kind, target_repository_id FROM folder_operations
 WHERE id = $1 AND command_id = $2 AND machine_id = $3 AND state = 'open'
+  AND kind IN ('inspect', 'add')
 FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &kind, &targetID)
 	if err == pgx.ErrNoRows {
 		return nil
@@ -105,7 +107,8 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, machineID, co
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $3
-WHERE machine_id = $1 AND command_id = $2 AND state = 'open'`, machineID, commandID, failure)
+WHERE machine_id = $1 AND command_id = $2 AND state = 'open'
+  AND kind IN ('inspect', 'add')`, machineID, commandID, failure)
 	return err
 }
 
@@ -208,7 +211,14 @@ VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.R
 		if err != nil {
 			return nil, err
 		}
-		if err := tx.Record(store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved}); err != nil {
+		change := store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved}
+		if link.UseFeedRefresh(ctx) {
+			change.Key = repositoryRefreshKey
+			err = tx.RecordOnce(change)
+		} else {
+			err = tx.Record(change)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
