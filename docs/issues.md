@@ -8439,3 +8439,19 @@ Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`.
 What must hold: the owner decides what the machine cell shows, and the table renders such a project without an error.
 Where: `src/frontend/src/screens/home.ts`; items 7 and 8 of the plan `go-s5-web-agents`.
 It is a change of a visible screen and waits for the owner.
+
+## 1738. A stopped Git helper leaves its temporary folder behind when a repository is made at a long path
+
+Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-runner`. For a long path the helper makes the repository in a temporary folder first. That folder is outside the staging folder that the caller retires, and only the helper removes it. When the caller stops the helper after a timeout, one folder named `lgtm-git-init-*` stays.
+
+What must hold: the caller owns the temporary folder and retires it after the helper has exited or was stopped.
+Where: `src/client/internal/folders/make_repository.go`, `initLongRepository` and `RunRepositoryInit`.
+It does not block the build.
+
+## 1739. No test observes the two directory flushes of repository creation with the default flush
+
+Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-runner`. The flush tests replace the flush with their own function. A default that returned success without flushing would pass every test.
+
+What must hold: one native test observes both directory flushes while the option is unset.
+Where: `src/client/internal/folders/make_repository_test.go`; `src/client/internal/folders/make_repository.go`.
+It does not block the build.
