@@ -31,21 +31,33 @@ func (r *clientRun) publishApprovedReports(generation *approvedReports) error {
 			return err
 		}
 	}
-	if err := r.publishApprovedReport(generation, facts); err != nil {
+	if err := r.publishApprovedReport(generation, facts, 0); err != nil {
 		return err
 	}
-	if err := r.publishApprovedReport(generation, r.reports.harnessEvent(ctx)); err != nil {
-		return err
+	for {
+		// The inventory takes its observation order before its probe, as a requested scan does.
+		order := r.reports.order.Add(1)
+		err := r.publishApprovedReport(generation, r.reports.harnessEvent(ctx), order)
+		if !errors.Is(err, errInventoryOvertaken) {
+			if err != nil {
+				return err
+			}
+			break
+		}
 	}
-	return r.publishApprovedReport(generation, nil)
+	return r.publishApprovedReport(generation, nil, 0)
 }
 
-func (r *clientRun) publishApprovedReport(generation *approvedReports, event *linkv1.Event) error {
+// errInventoryOvertaken says that a newer inventory committed while the approved one was
+// captured. The approved generation then captures a newer inventory of its own.
+var errInventoryOvertaken = errors.New("link: a newer inventory committed first")
+
+func (r *clientRun) publishApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) error {
 	ctx := generation.ctx
 	for ctx.Err() == nil {
 		// Subscribe before attempting the append so a concurrent acknowledgement cannot be missed.
 		space := r.store.spaceAvailable()
-		number, err := r.tryApprovedReport(generation, event)
+		number, err := r.tryApprovedReport(generation, event, order)
 		switch {
 		case errors.Is(err, ErrCredentialScreening):
 			if err := waitForReportRetry(ctx); err != nil {
@@ -79,20 +91,38 @@ func waitForReportRetry(ctx context.Context) error {
 	}
 }
 
-func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1.Event) (uint64, error) {
+// tryApprovedReport commits one approved report. The approved HarnessesFound carries its
+// observation order and commits under the publication lock of the reporter, so that it takes
+// part in the committed order of requested and periodic scans. The publication lock comes
+// before the numbering gate, as in (*reporter).publish.
+func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) (uint64, error) {
 	if err := r.opts.Filter.Refresh(); err != nil {
 		return 0, err
 	}
 	ctx := generation.ctx
+	inventory := event.GetHarnessesFound() != nil
+	var queue *reportQueue
+	if inventory {
+		r.reports.mu.Lock()
+		defer r.reports.mu.Unlock()
+		queue = &r.reports.queues[harnessReport]
+	}
 	r.numbering.Lock()
 	defer r.numbering.Unlock()
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if inventory && order <= queue.committed {
+		return 0, errInventoryOvertaken
+	}
 	if event != nil {
 		number, err := r.tryScreenedReport(ctx, event)
-		if number != 0 && event.GetHarnessesFound() != nil {
+		if number != 0 && inventory {
 			r.priority = generation
+			queue.committed = order
+			if queue.pending.order <= order {
+				queue.pending = snapshot{}
+			}
 		}
 		return number, err
 	}
