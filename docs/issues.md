@@ -8907,3 +8907,35 @@ Found on 2026-11-29 by the review of items 8 and 9 of the plan `go-s5-server-lin
 What must hold: each inventory registration carries an explicit Agents or Projects role, and the write path requires those roles in order before the first callback, also in an unsealed fixture. A PostgreSQL case replaces a missing participant with an unrelated registration and requires no callback, acknowledgement, mark, readiness or outbox wake.
 Where: `dispatchAgentStarts` and `SealSprintFiveParts` in `src/server/internal/link/parts.go`; the two registrations in `src/server/internal/app/`.
 It does not block the build. No path of the running server reaches it, because startup refuses an owner set that fails the seal.
+
+## 1795. Six rules of the lead transcript on the website have no test
+
+Found on 2026-11-29 by the review of item 8 of the plan `go-s5-web-agents`. The built transcript follows the reader with a tolerance of one pixel and a size observer, places a cancellation note after the last reply of its turn, resets the reader position on a change of lead, scrolls without animation and shows the speaker header by one rule. Every frozen case also passes when each of these is changed.
+
+What must hold: a case scrolls a few pixels above the end and requires the position to hold through growth; a case narrows the view at the end and requires the end to hold; a turn with two replies and a tool row has its cancellation note after the last of them; a change of lead opens the new transcript at its end; one case fixes the speaker header rule.
+Where: `src/frontend/e2e/agent-transcript.spec.ts`; `LeadRows` and `placeLeadNotes` in `src/frontend/src/screens/mission.tsx`; `.mc-lead-thread` in `src/frontend/src/css/mission.css`.
+It does not block the build.
+
+## 1796. The lead transcript drops text that follows a fence marker on its line
+
+Found on 2026-11-29 by the same review. The renderer takes the rest of an opening fence line as a language word and does not show it. A closing fence line with text after the marker does not close the block. An agent that writes text on a fence line therefore loses that text on the screen, or sees later prose shown as code.
+
+What must hold: every character of a stored message is visible in the transcript. Only a single language word is taken as the label of a block, and any other opening line is shown.
+Where: `LeadText` in `src/frontend/src/screens/mission.tsx`.
+It does not block the build.
+
+## 1797. Two display choices of the lead transcript wait for the owner
+
+Found on 2026-11-29 by the same review. The transcript of a real lead shows message text as typed: lists, bold and inline code are not formatted, and only fenced blocks get a code box. This keeps every reference and address inert. A transcript whose watch omitted older items also shows no sign that it begins in the middle; the plan proposes a line for it that the owner has not approved.
+
+What must hold: the owner decides whether lists, bold and inline code are formatted, with no link and no action, and whether the line about earlier messages is shown and with which words.
+Where: `LeadText` and `LeadRows` in `src/frontend/src/screens/mission.tsx`; the copy table of the plan `go-s5-web-agents`.
+It does not block the build. Both points are on the page of screen texts for the owner.
+
+## 1798. Three smaller gaps of the lead transcript
+
+Found on 2026-11-29 by the same review. A note kind or a tool status that the contract adds later renders as no row or as an empty word, so a stored effect can be missing from the screen with no sign. The transcript shows direction-changing and control characters as they are stored; the filter belongs to the client, and the renderer is the second line. Every row is parsed again on each growth step of the last answer.
+
+What must hold: an unknown note kind shows a fixed neutral sentence, and a case lists every kind of the contract. The frozen case for inert text also carries a string with direction marks. The parse of a row is kept between renders, or a measurement with a long thread shows that it is fast enough.
+Where: `leadNoteText`, `leadToolStatus` and `LeadText` in `src/frontend/src/screens/mission.tsx`; the outgoing filter of the client.
+It does not block the build. The second point is also on the security list.
