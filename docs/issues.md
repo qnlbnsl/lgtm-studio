@@ -8511,3 +8511,27 @@ Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-agents`. A
 What must hold: one case has a lead whose thread head is ahead of its state revision, and requires the state revision on the first snapshot and on a later save.
 Where: `src/server/internal/agents/collection_watch_test.go`; `src/server/internal/agents/collection_watch.go`.
 It does not block the build.
+
+## 1747. A quit signal kills the guard supervisor before it writes the exit record
+
+Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. The supervisor of the process guard outlives an interrupt, a hangup and a termination signal. A quit signal, which a terminal sends on Control-backslash, still kills it. The group of the adapter then stays alive without an exit record, and recovery on the same boot refuses it.
+
+What must hold: no signal that a terminal or a service manager sends on an ordinary stop ends the supervisor before the exit record is written. The quit signal joins the three that are caught, and the shutdown case of the test covers it.
+Where: `src/client/internal/runner/guard.go`; `src/client/internal/runner/guard_test.go`.
+It does not block the build.
+
+## 1748. No test tells a caught signal from an ignored signal in the guard supervisor
+
+Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. The supervisor catches its shutdown signals. A caught signal returns to its default in the adapter that the supervisor starts, and an ignored signal would stay ignored there. The tests pass when the signals are ignored instead, although the adapter would then never receive its termination signal.
+
+What must hold: one case requires that the adapter started by the supervisor has the default handling of the interrupt, hangup and termination signals.
+Where: `src/client/internal/runner/guard_test.go`; `src/client/internal/runner/guard.go`.
+It does not block the build.
+
+## 1749. No test covers the lease check before the proof of an earlier boot is written
+
+Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. Recovery writes the proof for a record of an earlier boot only while it holds the lease that the journal names. The built code checks that. The tests pass when the check is removed.
+
+What must hold: one case replaces the named lease file while recovery holds the old one, and requires that the record of the earlier boot is left without proof.
+Where: `src/client/internal/runner/guard_test.go`; `src/client/internal/runner/guard_journal.go`.
+It does not block the build.
