@@ -16,7 +16,7 @@ import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import {
-  createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
+  actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
 import { currentChoices, currentMachine, projectReady } from './server/agent-records';
@@ -202,6 +202,10 @@ type CreationStep =
 function sameLead(a: LeadPick, b: LeadPick): boolean {
   return a.modelId === b.modelId && a.effortId === b.effortId;
 }
+// The time left before a retained request may no longer replay its key, by wall time and by elapsed time.
+function replayLeft(intent: RepositoryIntent | ProjectIntent): number {
+  return actionReplayWindow - Math.max(Date.now() - intent.firstWall, performance.now() - intent.firstElapsed);
+}
 
 function RealNewProject({ s, d }: DialogProps) {
   const [scope] = useState(server.captureSession);
@@ -218,8 +222,12 @@ function RealNewProject({ s, d }: DialogProps) {
   const repository = useRef<RepositoryStage | null>(null);
   const project = useRef<ProjectStage | null>(null);
   const creation = useRef<CreationProgress | null>(null);
-  // A submitted machine and repository stay selected until the user changes them, also after a refusal drops the stage.
+  // Run on and Repository each hold their own selection. Before the first submission, a selection that leaves the
+  // workspace falls back. Once the form was submitted, it keeps both selections, and only an explicit choice of the
+  // person in that selector replaces one. A fresh request needs both selections present and eligible. A replay of a
+  // retained request needs only its key within its window.
   const kept = useRef(false);
+  const [, recheck] = useState({});
   const [progress, renderProgress] = useState<CreationProgress | null>(null);
   const [feedback, setFeedback] = useState('');
   const { goal, clientId, repo, name, lead } = form.current;
@@ -239,7 +247,6 @@ function RealNewProject({ s, d }: DialogProps) {
     const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead);
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
-    if (next.clientId !== previous.clientId || next.repo !== previous.repo) kept.current = false;
     const waiting = creation.current?.phase === 'joining';
     if (projectChanged && !waiting) {
       const stopped = repositoryChanged || !!project.current;
@@ -358,13 +365,22 @@ function RealNewProject({ s, d }: DialogProps) {
       if (current()) failed(error, () => { if (repository.current === stage) repository.current = null; });
     }
   };
+  // The retained requests that have no result yet. Only these can replay, and only within their window.
+  const unsettled = () => [
+    ...(repository.current && !repository.current.confirmed ? [repository.current.intent] : []),
+    ...(project.current && !project.current.receipt ? [project.current.intent] : []),
+  ];
   const create = () => {
     if (!scope || !isCurrent() || creation.current) return;
     const submission = form.current!;
     if (repository.current && !repository.current.confirmed && !withinReplayWindow(repository.current.intent)) repository.current = null;
     if (project.current && !project.current.receipt && !withinReplayWindow(project.current.intent)) project.current = null;
     const step = nextStep(submission);
-    if (!step) return;
+    if (!step) {
+      // A discarded request can change the button, so it renders again.
+      recheck({});
+      return;
+    }
     kept.current = true;
     setFeedback('');
     if (step.kind === 'repository') {
@@ -377,10 +393,17 @@ function RealNewProject({ s, d }: DialogProps) {
   useLayoutEffect(() => () => {
     if (creation.current?.phase === 'sending') creation.current.controller.abort();
   }, []);
-  // A machine or repository that leaves the workspace leaves the form as well, unless the form was submitted with it.
-  // A submitted selection stays, so an explicit retry can replay or resend it when the records return.
+  // The button follows a replay window that ends without an edit or a watch update.
+  useEffect(() => {
+    if (creation.current) return;
+    const left = unsettled().map(replayLeft).filter((ms) => ms > 0);
+    if (!left.length) return;
+    const timer = setTimeout(() => recheck({}), Math.max(0, Math.min(...left)));
+    return () => clearTimeout(timer);
+  });
+  // Before the first submission, a machine or repository that leaves the workspace leaves the form as well.
   useLayoutEffect(() => {
-    if (kept.current || repository.current || project.current || creation.current) return;
+    if (kept.current) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
