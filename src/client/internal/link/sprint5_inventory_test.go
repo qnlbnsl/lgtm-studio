@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -505,6 +506,9 @@ func TestSprint5FreshInventory(t *testing.T) {
 	t.Run("Facts carry a usable repository root and omit any other", func(t *testing.T) {
 		synctest.Test(t, testSprint5FactsRoot)
 	})
+	t.Run("a missing default root is made private and published and an unsafe default is withheld", func(t *testing.T) {
+		synctest.Test(t, testSprint5DefaultRoot)
+	})
 }
 
 func testSprint5EmptyInventory(t *testing.T) {
@@ -665,6 +669,65 @@ func testSprint5FactsRoot(t *testing.T) {
 	}
 }
 
+// testSprint5DefaultRoot configures the default repositories folder. The client prepares
+// a missing default as a private folder of its own, and withholds a default it cannot trust.
+func testSprint5DefaultRoot(t *testing.T) {
+	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal("could not resolve the fixture folder")
+	}
+	for _, test := range []struct {
+		name    string
+		prepare func(t *testing.T, root string)
+		publish bool
+	}{
+		{"a missing default", func(*testing.T, string) {}, true},
+		{"a default with mode 0755", func(t *testing.T, root string) {
+			if os.Mkdir(root, 0o755) != nil || os.Chmod(root, 0o755) != nil {
+				t.Fatal("could not prepare the shared default")
+			}
+		}, false},
+		{"a default that is a link", func(t *testing.T, root string) {
+			target := filepath.Join(elsewhere, "linked")
+			if os.Mkdir(target, 0o700) != nil || os.Symlink(target, root) != nil {
+				t.Fatal("could not prepare the linked default")
+			}
+		}, false},
+	} {
+		f := newSprint5InventoryFixture(t, nil)
+		f.seed(t)
+		root := f.opts.Folder.Paths().Repositories
+		if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: the default repositories folder existed before the fixture prepared it", test.name)
+		}
+		test.prepare(t, root)
+		f.opts.Settings = config.Settings{RepositoriesFolder: root, AgentLimit: 4}
+		cancel, done := f.start(t)
+		w, _ := f.open(t, false, 1, 0)
+		w.send(welcomeFrame(runWelcome(approvedApproval, 1, 0)))
+		events := w.events(3, true, "the approved stream did not send its fresh reports")
+		requireSprint5Fresh(t, events, 1)
+		facts := events[0].GetFacts()
+		if test.publish {
+			var stat unix.Stat_t
+			if unix.Lstat(root, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+				t.Errorf("%s: the client did not make the default repositories folder", test.name)
+			} else if stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+				t.Errorf("%s: the default folder had mode %#o and owner %d, want 0700 and the effective user",
+					test.name, stat.Mode&0o777, stat.Uid)
+			}
+			canonical, err := filepath.EvalSymlinks(root)
+			if err != nil || facts.RepositoryRoot == nil || facts.GetRepositoryRoot() != canonical {
+				t.Errorf("%s: Facts did not publish the canonical default root", test.name)
+			}
+		} else if facts.RepositoryRoot != nil {
+			t.Errorf("%s: Facts published a default root the client cannot trust", test.name)
+		}
+		cancel()
+		f.stop(t, done, nil)
+	}
+}
+
 func TestSprint5InventoryReplacement(t *testing.T) {
 	t.Run("an unnumbered snapshot is discarded when the stream is replaced", func(t *testing.T) {
 		synctest.Test(t, testSprint5UnnumberedSnapshot)
@@ -686,6 +749,9 @@ func TestSprint5InventoryReplacement(t *testing.T) {
 	})
 	t.Run("waiting releases cannot overtake the inventory", func(t *testing.T) {
 		synctest.Test(t, testSprint5InventoryAheadOfReleases)
+	})
+	t.Run("a release during a withdrawal takes its number before the restored inventory", func(t *testing.T) {
+		synctest.Test(t, testSprint5WithdrawnRelease)
 	})
 }
 
@@ -879,6 +945,52 @@ func testSprint5WithdrawnApproval(t *testing.T) {
 	}
 	w.quiet(25*time.Second, "the restored approval numbered a second snapshot")
 	release()
+	cancel()
+	f.stop(t, done, nil)
+}
+
+// testSprint5WithdrawnRelease ends a held preparation while approval is withdrawn. The
+// withdrawn snapshot was never numbered, so it must not keep the inventory's priority, and
+// the release takes the room that the acknowledgement frees.
+func testSprint5WithdrawnRelease(t *testing.T) {
+	f, w, _, cancel, done := fullSprint5Stream(t)
+	defer cancel()
+	arrived, release := f.holdPreparation(t, errors.New("fixture preparation ends"))
+	start := sprint5StartCommand(68, 79, "/fixture/withdrawn")
+	gates := f.gates(t, start.GetId(), "after-release-buffered")
+	w.send(commandFrame(start))
+	receiveNow(t, arrived, "the start did not reach preparation")
+	withdraw := stateCommand(41, time.Now().Add(time.Minute), 2, waitingApproval, "")
+	w.send(commandFrame(withdraw))
+	_, result := w.until(withdraw, "the withdrawal result")
+	wantCommandResult(t, result, withdraw, commandDone)
+	w.send(ackEvent(3))
+	release()
+	number := receiveNow(t, gates["after-release-buffered"].reached,
+		"the release of a start that ended during the withdrawal did not take a number")
+	if number != 4 {
+		t.Fatalf("the release during the withdrawal was numbered %d, want 4", number)
+	}
+	gates["after-release-buffered"].open()
+
+	restore := stateCommand(42, time.Now().Add(time.Minute), 3, approvedApproval, "fixture machine")
+	w.send(commandFrame(restore))
+	var events []*linkv1.Event
+	for len(events) == 0 || events[len(events)-1].GetAgentStarts() == nil {
+		if len(events) > 8 {
+			t.Fatal("the restored approval sent ordinary reports without its fresh inventory")
+		}
+		// Command results may come in between. Only the order of the events matters here.
+		if event := w.frame("the restored approval did not send the release and its fresh reports").GetEvent(); event != nil {
+			events = append(events, event)
+			w.send(ackEvent(event.GetNumber()))
+		}
+	}
+	if sprint5ReleaseOf(events[0]) != start.GetId() || events[0].GetNumber() != 4 {
+		t.Fatal("the release numbered during the withdrawal was not the first event after the restore")
+	}
+	requireSprint5Held(t, requireSprint5Fresh(t, events[1:], 5))
+	w.quiet(25*time.Second, "the restored approval numbered a second snapshot")
 	cancel()
 	f.stop(t, done, nil)
 }
@@ -1107,6 +1219,159 @@ func TestSprint5InventoryPhases(t *testing.T) {
 	t.Run("teardown counts the living group and release retires the claim", func(t *testing.T) {
 		testSprint5TeardownPhase(t, tools)
 	})
+	t.Run("a group that ends without a record is listed as not alive", func(t *testing.T) {
+		testSprint5UnrecordedGroupEnd(t, tools)
+	})
+}
+
+// sprint5Journal holds the fields of the runner's journal that the probe case reads.
+type sprint5Journal struct {
+	SupervisorPID int  `json:"supervisor_pid"`
+	GroupID       int  `json:"group_id"`
+	GroupGone     bool `json:"group_gone"`
+}
+
+func (f *sprint5InventoryFixture) journal(t *testing.T, start string) sprint5Journal {
+	t.Helper()
+	path := filepath.Join(f.opts.Folder.Paths().Dir, "runner", fmt.Sprintf("%x.json", sha256.Sum256([]byte(start))))
+	var record sprint5Journal
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &record) != nil {
+		t.Fatal("could not read the runner's journal of the start")
+	}
+	return record
+}
+
+type sprint5Process struct {
+	pid, parent, group int
+	state              byte
+}
+
+// sprint5Processes reads the process table of the machine.
+func sprint5Processes(t *testing.T) []sprint5Process {
+	t.Helper()
+	var table []sprint5Process
+	if runtime.GOOS == "darwin" {
+		out, err := exec.CommandContext(t.Context(), "/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,stat=").Output()
+		if err != nil {
+			t.Fatal("could not read the process table")
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			var p sprint5Process
+			var stat string
+			if _, err := fmt.Sscan(line, &p.pid, &p.parent, &p.group, &stat); err == nil && stat != "" {
+				p.state = stat[0]
+				table = append(table, p)
+			}
+		}
+		return table
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal("could not read the process table")
+	}
+	for _, entry := range entries {
+		var p sprint5Process
+		if _, err := fmt.Sscan(entry.Name(), &p.pid); err != nil {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
+		if err != nil {
+			continue
+		}
+		// The command name may hold spaces, so parse after its closing parenthesis.
+		end := len(data) - 1
+		for end > 0 && data[end] != ')' {
+			end--
+		}
+		var stat string
+		if _, err := fmt.Sscan(string(data[end+1:]), &stat, &p.parent, &p.group); err == nil && stat != "" {
+			p.state = stat[0]
+			table = append(table, p)
+		}
+	}
+	return table
+}
+
+// sprint5WaitProcess waits until a process of the table satisfies done.
+func sprint5WaitProcess(t *testing.T, missing string, done func([]sprint5Process) bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for !done(sprint5Processes(t)) {
+		if time.Now().After(deadline) {
+			t.Fatal(missing)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// testSprint5UnrecordedGroupEnd ends the managed group while its supervisor is frozen, so
+// that nothing records the end in the journal. The inventory must then ask the process
+// table, and it must find no living member.
+func testSprint5UnrecordedGroupEnd(t *testing.T, tools *sprint5Tools) {
+	f, w, hello, stop := startSprint5Native(t, tools)
+	dir := sprint5Checkout(t, f.opts.Folder.Paths().Dir, "unrecorded")
+	start := sprint5StartCommand(86, 95, dir)
+	gates := f.gates(t, start.GetId(), "before-startup-teardown")
+	// The adapter refuses the protocol and waits, as in the teardown case.
+	tools.script(t, start.GetId(), `{"spawn_child":"child-identity"}`, `{"expect_method":"initialize"}`,
+		`{"write_frame":{"jsonrpc":"2.0","result":{"protocolVersion":99}},"reply_to_last_request":true}`,
+		`{"wait_file":"never-released"}`)
+	w.send(commandFrame(start))
+	child := sprint5LiveChild(t, dir)
+	gates["before-startup-teardown"].wait(t, "the failed startup did not reach teardown")
+	record := f.journal(t, start.GetId())
+	if record.GroupGone || record.GroupID != child.PGID || record.SupervisorPID <= 1 {
+		t.Fatal("the journal did not hold the living group and its supervisor")
+	}
+	supervisor := record.SupervisorPID
+	sprint5WaitProcess(t, "the supervisor of the group was not a child of the client", func(table []sprint5Process) bool {
+		for _, p := range table {
+			if p.pid == supervisor {
+				return p.parent == os.Getpid()
+			}
+		}
+		return false
+	})
+	// Freeze the supervisor, so that nothing writes the end of the group into the journal.
+	if unix.Kill(supervisor, unix.SIGSTOP) != nil {
+		t.Fatal("could not freeze the supervisor")
+	}
+	resume := sync.OnceFunc(func() { _ = unix.Kill(supervisor, unix.SIGCONT) })
+	t.Cleanup(resume)
+	sprint5WaitProcess(t, "the supervisor did not stop", func(table []sprint5Process) bool {
+		for _, p := range table {
+			if p.pid == supervisor {
+				return p.state == 'T'
+			}
+		}
+		return false
+	})
+	if unix.Kill(-child.PGID, unix.SIGKILL) != nil {
+		t.Fatal("could not end the managed group")
+	}
+	sprint5WaitProcess(t, "the managed group still had a living member", func(table []sprint5Process) bool {
+		for _, p := range table {
+			if p.group == child.PGID && p.state != 'Z' {
+				return false
+			}
+		}
+		return true
+	})
+
+	w, _, inventory := f.reconnect(t, w)
+	if f.journal(t, start.GetId()).GroupGone {
+		t.Fatal("the end of the group was recorded, so the case did not reach the live-member probe")
+	}
+	requireSprint5Held(t, inventory.GetAgentStarts(), sprint5Held{start.GetId(), hello.GetRunId(), false})
+
+	resume()
+	gates["before-startup-teardown"].open()
+	w.send(commandFrame(start))
+	if _, result := w.until(start, "the failed start result"); result.GetOutcome() != commandFailed {
+		t.Fatal("the failed startup did not fail its start")
+	}
+	stop()
 }
 
 func testSprint5PreparationPhase(t *testing.T) {
