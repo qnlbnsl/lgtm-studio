@@ -165,9 +165,10 @@ type relayLeg struct {
 	inject          chan *linkv1.Command
 	observeUpstream bool
 
-	mu       sync.Mutex
-	trace    legObservation
-	injected map[commandAttempt]struct{}
+	mu              sync.Mutex
+	trace           legObservation
+	sprintFiveTrace sprintFiveRelayObservation
+	injected        map[commandAttempt]struct{}
 }
 
 func (l *relayLeg) observe() legObservation {

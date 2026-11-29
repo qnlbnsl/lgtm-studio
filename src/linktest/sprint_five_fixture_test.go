@@ -303,14 +303,86 @@ type sprintFiveRelayReport struct {
 }
 
 // recordSprintFiveRequest is a stub of the test writer.
-func (l *relayLeg) recordSprintFiveRequest(_ *linkv1.OpenRequest) {}
+func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest) {
+	event := frame.GetEvent()
+	if event == nil {
+		return
+	}
+
+	report := sprintFiveRelayReport{number: event.GetNumber()}
+	switch payload := event.GetReport().(type) {
+	case *linkv1.Event_AgentStarted:
+		started := payload.AgentStarted
+		report.kind = "agent_started"
+		report.agentID, report.startID, report.runID = started.GetAgentId(), started.GetStartId(), started.GetRunId()
+		report.sessionID = started.GetSessionId()
+	case *linkv1.Event_AgentStartFailed:
+		failed := payload.AgentStartFailed
+		report.kind = "agent_start_failed"
+		report.agentID, report.startID, report.runID = failed.GetAgentId(), failed.GetStartId(), failed.GetRunId()
+	case *linkv1.Event_ThreadOutput:
+		output := payload.ThreadOutput
+		report.kind = "thread_output"
+		report.agentID, report.startID, report.runID = output.GetAgentId(), output.GetStartId(), output.GetRunId()
+		report.turn, report.itemID = output.GetTurn(), output.GetItemId()
+	case *linkv1.Event_TurnEnded:
+		ended := payload.TurnEnded
+		report.kind = "turn_ended"
+		report.agentID, report.startID, report.runID = ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()
+		report.turn, report.turnOutcome = ended.GetTurn(), ended.GetOutcome()
+	case *linkv1.Event_AgentEnded:
+		ended := payload.AgentEnded
+		report.kind = "agent_ended"
+		report.agentID, report.startID, report.runID = ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()
+	case *linkv1.Event_AgentStarts:
+		report.kind = "agent_starts"
+	default:
+		return
+	}
+	l.sprintFiveTrace.reports = append(l.sprintFiveTrace.reports, report)
+}
 
 // recordSprintFiveReply is a stub of the test writer.
-func (l *relayLeg) recordSprintFiveReply(_ *linkv1.OpenResponse) {}
+func (l *relayLeg) recordSprintFiveReply(frame *linkv1.OpenResponse) {
+	if welcome := frame.GetWelcome(); welcome != nil {
+		l.sprintFiveTrace.welcomeRevision = welcome.GetLinkRevision()
+		return
+	}
+	command := frame.GetCommand()
+	if command == nil {
+		return
+	}
+
+	delivery := sprintFiveRelayCommand{commandID: command.GetId(), attempt: command.GetAttempt()}
+	switch action := command.GetAction().(type) {
+	case *linkv1.Command_StartAgent:
+		delivery.kind = "start_agent"
+		delivery.agentID, delivery.startID = action.StartAgent.GetAgentId(), delivery.commandID
+	case *linkv1.Command_Prompt:
+		delivery.kind = "prompt"
+		delivery.agentID, delivery.startID = action.Prompt.GetAgentId(), action.Prompt.GetStartId()
+		delivery.turn = action.Prompt.GetTurn()
+	case *linkv1.Command_CancelTurn:
+		delivery.kind = "cancel_turn"
+		delivery.agentID, delivery.startID = action.CancelTurn.GetAgentId(), action.CancelTurn.GetStartId()
+		delivery.turn = action.CancelTurn.GetTurn()
+	case *linkv1.Command_StopAgent:
+		delivery.kind = "stop_agent"
+		delivery.agentID, delivery.startID = action.StopAgent.GetAgentId(), action.StopAgent.GetStartId()
+	default:
+		return
+	}
+	l.sprintFiveTrace.commands = append(l.sprintFiveTrace.commands, delivery)
+}
 
 // observeSprintFive is a stub of the test writer.
 func (l *relayLeg) observeSprintFive() sprintFiveRelayObservation {
-	return sprintFiveRelayObservation{}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	trace := l.sprintFiveTrace
+	trace.commands = slices.Clone(trace.commands)
+	trace.reports = slices.Clone(trace.reports)
+	return trace
 }
 
 type sprintFiveFixturePeer struct {
