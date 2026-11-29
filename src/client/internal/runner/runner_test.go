@@ -268,6 +268,110 @@ func TestSprint5StartProof(t *testing.T) {
 			t.Error("a clean first turn did not pass its output on")
 		}
 	})
+
+	// Decision 42: an ending before the start report keeps its own cause. The
+	// case "absent report" above still covers a normal end of turn with no
+	// report, which stays folder changed.
+	signedOut := linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT
+	failed := linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+	exited := linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED
+	endings := []struct {
+		name   string
+		frames func(acpScript) acpScript
+		// first is the reason of the start failure on a first turn.
+		first linkv1.AgentReportReason
+		// outcome is the outcome of a later turn, or zero when the agent ends instead.
+		outcome linkv1.TurnOutcome
+	}{
+		// The built code maps the error code -32000, Authentication required, to signed out.
+		{"a signed-out reply", func(s acpScript) acpScript { return s.failure(-32000).wait("stay") },
+			linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT, signedOut},
+		// The built code maps every other error code to failed.
+		{"another error reply", func(s acpScript) acpScript { return s.failure(-32603).wait("stay") },
+			linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, failed},
+		// The scenario ends after the marker, so the scripted agent exits.
+		{"an adapter exit", func(s acpScript) acpScript { return s }, exited, 0},
+		{"the end of the adapter's output", func(s acpScript) acpScript { return s.closeOutput().wait("stay") }, exited, 0},
+	}
+
+	for _, tc := range endings {
+		// The fixture's deadline of 18 seconds is far below the start deadline of
+		// guardStartupLimit, so a start that waits for that deadline fails here.
+		t.Run("first turn: "+tc.name+" before the report is a start failure with its own reason", func(t *testing.T) {
+			f := newRunnerFixture(t, build, 1)
+			dir := f.repo(t, "lead")
+			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).mark("goal-read")))
+			start := f.start(t, runnerAgent, runnerStart, dir, nil)
+			start.require(t, runnerFail)
+			requireRunnerStartReason(t, f, runnerStart, tc.first)
+			for _, row := range f.reports.snapshot() {
+				if row.GetAgentStarted() != nil || row.GetThreadOutput() != nil || row.GetTurnEnded() != nil {
+					t.Fatal("a start that ended before its start report reported a start, output or a turn end")
+				}
+			}
+			f.gone(t, runnerStart)
+			f.requireRefusal(t, runnerStart)
+			f.requireSafeRelease(t)
+		})
+	}
+
+	for _, tc := range endings {
+		t.Run("later turn: "+tc.name+" before the report keeps its own cause", func(t *testing.T) {
+			f := newRunnerFixture(t, build, 1)
+			dir := f.repo(t, "lead")
+			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).
+				startReport(acpFixtureSession, runnerCleanReport(dir)).frame(runnerText("First turn.")).
+				reply(acpFields{"stopReason": "end_turn"}).
+				turn(runnerNext).mark("second-read")))
+			f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+			f.turnEnded(t, runnerStart, 1, finished)
+			f.prompt(t, runnerStart, 2, runnerNext).require(t, runnerDone)
+			f.marker(t, dir, "second-read")
+			row := f.waitReport(t, func(e *linkv1.Event) bool {
+				return e.GetTurnEnded().GetStartId() == runnerStart && e.GetTurnEnded().GetTurn() == 2 ||
+					e.GetAgentEnded().GetStartId() == runnerStart
+			})
+			if tc.outcome != 0 {
+				switch {
+				case row.GetAgentEnded() != nil:
+					t.Errorf("the agent ended with %s before its later turn ended with %s",
+						row.GetAgentEnded().GetReason(), tc.outcome)
+				case row.GetTurnEnded().GetOutcome() != tc.outcome:
+					t.Errorf("the later turn ended with %s, want %s", row.GetTurnEnded().GetOutcome(), tc.outcome)
+				}
+			} else {
+				ended := f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == runnerStart })
+				if got := ended.GetAgentEnded().GetReason(); got != exited {
+					t.Errorf("the agent ended with %s, want %s", got, exited)
+				}
+				f.gone(t, runnerStart)
+				f.requireRefusal(t, runnerStart)
+				f.requireSafeRelease(t)
+			}
+			rows := f.reports.snapshot()
+			if runnerTurnText(rows, 1) != "First turn." || runnerTurnText(rows, 2) != "" {
+				t.Error("the later turn that ended before its start report passed output on")
+			}
+		})
+	}
+}
+
+// requireRunnerStartReason names the reasons, so a wrong reason is visible in
+// the failure. A reason is a fixed value and holds no adapter data.
+func requireRunnerStartReason(t *testing.T, f *runnerFixture, start string, want linkv1.AgentReportReason) {
+	t.Helper()
+	for _, e := range f.reports.snapshot() {
+		if row := e.GetAgentStartFailed(); row.GetStartId() == start {
+			if row.GetAgentId() != runnerAgent || row.GetRunId() != runnerRun {
+				t.Error("the start failure did not carry the exact agent and run")
+			}
+			if row.GetReason() != want {
+				t.Errorf("the start failed with %s, want %s", row.GetReason(), want)
+			}
+			return
+		}
+	}
+	t.Error("the failed start completed before buffering its start failure")
 }
 
 // runnerCleanReport lists no plugin or skill, so it is clean for any built-in set.

@@ -336,6 +336,8 @@ type acpStep struct {
 	Response acpFields `json:"expect_response,omitempty"`
 	Mark     string    `json:"mark_file,omitempty"`
 	Wait     string    `json:"wait_file,omitempty"`
+	// Close closes the scripted agent's output while the agent keeps running.
+	Close bool `json:"close_output,omitempty"`
 }
 
 type acpScript []acpStep
@@ -365,6 +367,11 @@ func (s acpScript) mark(name string) acpScript {
 
 func (s acpScript) wait(name string) acpScript {
 	return append(s, acpStep{Wait: name})
+}
+
+// closeOutput ends the adapter's output. The agent keeps running until a later step.
+func (s acpScript) closeOutput() acpScript {
+	return append(s, acpStep{Close: true})
 }
 
 func (s acpScript) initialize() acpScript {
@@ -1108,6 +1115,8 @@ func TestSprint5FolderProof(t *testing.T) {
 					requireACPTurnRefused(t, f.ctx, session, terminal, recorded, changed)
 					if tc.permission {
 						f.requireNoSelectedReply(t, "73")
+						// Decision 42: the request before the proof is answered, and the answer is cancelled.
+						f.requirePermissionReply(t, "73", "")
 					}
 				})
 			}
@@ -1161,6 +1170,101 @@ func TestSprint5FolderProof(t *testing.T) {
 			}
 		})
 	})
+
+	// Decision 42: a turn that ends before its start report, for a cause other
+	// than the folder, keeps its own cause. The case absent_report above still
+	// covers a turn that ends normally with no report, which stays folder changed.
+	t.Run("ending_before_report", func(t *testing.T) {
+		endings := []struct {
+			name   string
+			frames func(acpScript) acpScript
+			// outcome is the turn outcome the ending has on a proved turn today.
+			// Zero means that the turn channel closes without an outcome.
+			outcome linkv1.TurnOutcome
+			// reason is the only fixed reason that the session may name instead of none.
+			reason linkv1.AgentReportReason
+		}{
+			// The built code maps the error code -32000, Authentication required, to signed out.
+			{"signed_out_reply", func(s acpScript) acpScript { return s.failure(-32000) },
+				linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT, linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT},
+			// The built code maps every other error code to failed.
+			{"error_reply", func(s acpScript) acpScript { return s.failure(-32603) },
+				linkv1.TurnOutcome_TURN_OUTCOME_FAILED, linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER},
+			// The scenario ends after the prompt is read, so the scripted agent exits.
+			{"adapter_exit", func(s acpScript) acpScript { return s },
+				0, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED},
+			{"output_closed", func(s acpScript) acpScript { return s.closeOutput().wait("../stay") },
+				0, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED},
+		}
+		for _, later := range []bool{false, true} {
+			name, prompt, turn := "first_turn", acpFixtureGoal, uint64(1)
+			if later {
+				name, prompt, turn = "later_turn", acpLaterPrompt, 2
+			}
+			t.Run(name, func(t *testing.T) {
+				for _, tc := range endings {
+					t.Run(tc.name, func(t *testing.T) {
+						script := acpAutoScript()
+						if later {
+							script = acpFirstCleanTurn()
+						}
+						f := build.startReported(t, tc.frames(script.turn(prompt)))
+						session := f.cleanSession(t)
+						if later {
+							f.requireFirstCleanTurn(t, session)
+						}
+						recorded := new(outputEventRecorder)
+						terminal := requireACPPrompt(t, f, session, prompt, acpCleanOutput(recorded, turn))
+						requireACPOwnEnding(t, f.ctx, session, terminal, recorded, tc.outcome, tc.reason)
+					})
+				}
+			})
+		}
+	})
+}
+
+// requireACPOwnEnding requires that a turn which ended before its start report
+// for a cause other than the folder keeps that cause (decision 42). An error
+// reply keeps its turn outcome, an exit or an end of output closes the turn
+// without an outcome, and the session never names folder changed.
+func requireACPOwnEnding(t *testing.T, ctx context.Context, session *acpSession, terminal <-chan linkv1.TurnOutcome,
+	recorded *outputEventRecorder, want linkv1.TurnOutcome, reason linkv1.AgentReportReason) {
+	t.Helper()
+	select {
+	case got, ok := <-terminal:
+		switch {
+		case want != 0 && !ok:
+			t.Errorf("the turn closed without an outcome, want the outcome %s that its reply has without a start report", want)
+		case want != 0 && got != want:
+			t.Errorf("the turn ended with the outcome %s, want %s", got, want)
+		case want == 0 && ok:
+			t.Errorf("the turn ended with the outcome %s, want an end without an outcome", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("the turn that ended before its start report did not end")
+	}
+	if events := recorded.snapshot(); len(events) != 0 {
+		t.Errorf("the turn passed on %d events without a start report", len(events))
+	}
+	err := session.turnFailure()
+	if err == nil {
+		return
+	}
+	var failure interface {
+		Reason() linkv1.AgentReportReason
+	}
+	switch {
+	case !errors.As(err, &failure):
+		t.Error("the session named no fixed reason for the turn that ended before its start report")
+	case failure.Reason() == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED:
+		t.Errorf("the session named %s for a turn that ended for its own cause before its start report, want none or %s",
+			failure.Reason(), reason)
+	case failure.Reason() != reason:
+		t.Errorf("the session named %s for the turn that ended before its start report, want none or %s", failure.Reason(), reason)
+	}
+	if strings.Contains(err.Error(), acpFixturePrivate) {
+		t.Error("the reason of the ended turn included unscreened adapter data")
+	}
 }
 
 // acpStartReport writes the members of the adapter's start report in a fixed

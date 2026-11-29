@@ -26,6 +26,8 @@ type step struct {
 	MarkFile           string          `json:"mark_file"`
 	SpawnChild         string          `json:"spawn_child"`
 	Exit               *int            `json:"exit"`
+	// CloseOutput closes the agent's output and keeps the agent running.
+	CloseOutput bool `json:"close_output"`
 }
 
 type frame struct {
@@ -116,6 +118,7 @@ func (p *player) run(s step) error {
 	for _, present := range []bool{
 		s.ExpectMethod != "", s.WriteFrame != nil, s.ExpectResponse != nil,
 		s.WaitFile != "", s.MarkFile != "", s.SpawnChild != "", s.Exit != nil,
+		s.CloseOutput,
 	} {
 		if present {
 			actions++
@@ -175,6 +178,11 @@ func (p *player) run(s step) error {
 	case s.Exit != nil:
 		if *s.Exit < 0 || *s.Exit > 255 {
 			return errors.New("The exit status must be between 0 and 255.")
+		}
+	case s.CloseOutput:
+		// The reader then sees the end of the output while the agent still runs.
+		if os.Stdout.Close() != nil {
+			return errors.New("Could not close the output.")
 		}
 	}
 	return nil

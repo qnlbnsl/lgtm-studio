@@ -198,6 +198,49 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 		})
 	}
 
+	// A closed output ends the reader's input while the agent keeps running.
+	t.Run("closed output keeps the agent running", func(t *testing.T) {
+		dir := t.TempDir()
+		closed := filepath.Join(dir, "output-closed")
+		release := filepath.Join(dir, "release-exit")
+		afterRelease := filepath.Join(dir, "after-release")
+		scenario := fmt.Sprintf(`{"steps":[
+			{"expect_method":"session/prompt"},
+			{"close_output":true},
+			{"mark_file":%q},
+			{"wait_file":%q},
+			{"mark_file":%q}
+		]}`, closed, release, afterRelease)
+		p := startScriptedAgent(t, executable, dir, scenario, prompt+"\n")
+		p.expectEOF(t)
+		p.waitForMarker(t, closed, "closed output", nil)
+		select {
+		case <-p.done:
+			t.Fatal("the fixture exited when it closed its output")
+		default:
+		}
+		assertAbsent(t, afterRelease, "the fixture passed its release before the release file existed")
+		writeFixtureFile(t, release, "")
+		if err := p.wait(t); err != nil {
+			t.Error("the fixture did not exit cleanly after its release")
+		}
+		if _, err := os.Stat(afterRelease); err != nil {
+			t.Error("the fixture did not reach the step after its release")
+		}
+	})
+
+	t.Run("closed output is one action", func(t *testing.T) {
+		dir := t.TempDir()
+		unexpected := filepath.Join(dir, "unexpected-acceptance")
+		scenario := fmt.Sprintf(`{"steps":[{"close_output":true,"mark_file":%q},{"mark_file":%q}]}`, unexpected, unexpected)
+		p := startScriptedAgent(t, executable, dir, scenario, "")
+		var exitErr *exec.ExitError
+		if err := p.wait(t); !errors.As(err, &exitErr) || exitErr.ExitCode() <= 0 {
+			t.Error("the fixture accepted a closed output with a second action")
+		}
+		assertAbsent(t, unexpected, "the fixture ran a step that combined a closed output with another action")
+	})
+
 	t.Run("child inherits the process group", func(t *testing.T) {
 		dir := t.TempDir()
 		marker := filepath.Join(dir, "child-identity")
