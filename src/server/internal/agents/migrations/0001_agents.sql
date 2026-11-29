@@ -35,8 +35,8 @@ CREATE TABLE agents (
     ),
     CONSTRAINT agents_counters CHECK (
         last_turn > 0 AND last_item_number >= last_turn
-        AND thread_revision >= 0
-        AND state_thread_revision BETWEEN 0 AND thread_revision
+        AND thread_revision > 0
+        AND state_thread_revision BETWEEN 1 AND thread_revision
     )
 );
 
