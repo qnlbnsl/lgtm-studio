@@ -465,3 +465,128 @@ func sprint5CheckFilterBytes(t *testing.T, data string, values ...string) {
 		}
 	}
 }
+
+func TestSprint5ReplacementCollisionDoesNotRetryRejectedCandidate(t *testing.T) {
+	result := runSprint5ReplacementCollision(t, true)
+	if result.staleRejects != 1 {
+		t.Fatalf("the append gate saw %d stale candidates, want one", result.staleRejects)
+	}
+}
+
+func TestSprint5ReplacementCollisionFinishes(t *testing.T) {
+	for _, test := range []struct {
+		name                   string
+		exposeDerivedCandidate bool
+	}{{"unchanged derived candidate", true}, {"production filter", false}} {
+		t.Run(test.name, func(t *testing.T) {
+			result := runSprint5ReplacementCollision(t, test.exposeDerivedCandidate)
+			if !result.returned {
+				t.Fatal("the sender stayed blocked after deriving the same rejected output")
+			}
+			const sendError = "The agent output could not be saved."
+			switch {
+			case result.err != nil && result.err.Error() == sendError:
+				if !result.stopped || !result.ended || result.numbered != 0 {
+					t.Error("the fixed output-send error did not follow confirmed teardown without a text row")
+				}
+			case result.err == nil || errors.Is(result.err, io.EOF):
+				if result.stopped || result.ended || result.numbered != 1 {
+					t.Error("the sender did not number a safely masked replacement and finish")
+				}
+			default:
+				t.Error("the sender returned an unexpected error after stale screening")
+			}
+		})
+	}
+}
+
+type sprint5ReplacementResult struct {
+	staleRejects, numbered   int
+	stopped, ended, returned bool
+	err                      error
+}
+
+func runSprint5ReplacementCollision(t *testing.T, exposeDerivedCandidate bool) (result sprint5ReplacementResult) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		credential := strings.Join([]string{"planted", "late", "credential", "fixture"}, "-")
+		markerValue := strings.Trim(redactedText, "[]")
+		filter := NewOutgoingFilter()
+		filter.AddSecrets(credential)
+		opts := sprint5ScreenedOutput(filter, func(_ context.Context, event *linkv1.Event) (bool, error) {
+			text := event.GetThreadOutput().GetText().GetText()
+			if result.staleRejects == 0 {
+				if text != redactedText {
+					t.Error("the first candidate was not the ordinary replacement marker")
+				}
+				filter.AddSecrets(markerValue)
+			}
+			screened, err := filter.screenRunnerReport(event)
+			if errors.Is(err, errStaleOutputFilter) {
+				result.staleRejects++
+				if result.staleRejects > 1 {
+					// A duplicate ends the probe so an unbounded retry cannot
+					// keep the synthetic clock from advancing.
+					return false, errors.New("the fixture saw a duplicate stale append")
+				}
+			}
+			if err != nil {
+				return false, err
+			}
+			sprint5CheckFilterBytes(t, string(filterFixturePayload(t, screened)), credential, markerValue)
+			result.numbered++
+			return true, nil
+		})
+		if exposeDerivedCandidate {
+			opts.Filter.NewText = func() runner.TextStream {
+				return sprint5DerivedCandidateStream{filter.NewTextStream()}
+			}
+		}
+		opts.Ready = make(chan struct{})
+		opts.Refresh = filter.Refresh
+		opts.Diagnostic = func(note string) { sprint5CheckFilterBytes(t, note, credential, markerValue) }
+		opts.StopGroup = func(context.Context) error {
+			result.stopped = true
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			if !result.stopped || reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
+				t.Error("the output failure did not report confirmed group exit with reason OTHER")
+			}
+			result.ended = true
+			return nil
+		}
+
+		input := bufio.NewReaderSize(strings.NewReader(sprint5FilterText(credential)), 16)
+		done := make(chan error, 1)
+		go func() { done <- runner.RunOutput(ctx, input, opts) }()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case result.err = <-done:
+			result.returned = true
+		default:
+			// Stop the observation only after recording whether it finished
+			// independently. Join the sender before returning the result.
+			cancel()
+			<-done
+		}
+		if result.staleRejects == 0 {
+			t.Error("the replacement-marker registration did not invalidate the first append")
+		}
+	})
+	return result
+}
+
+// sprint5DerivedCandidateStream exposes the derived piece before the stream's
+// final safety check. The real append gate still screens every attempt.
+type sprint5DerivedCandidateStream struct{ *TextStream }
+
+func (s sprint5DerivedCandidateStream) ScreenOutput(raw []byte, final bool, prefix string, limit int) (string, int, string, error) {
+	unlock := s.filter.lockSecrets()
+	defer unlock()
+	text, consumed, rest := s.filter.screenPrefix(raw, final, prefix, limit)
+	return text, consumed, rest, nil
+}

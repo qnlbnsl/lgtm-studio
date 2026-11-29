@@ -870,3 +870,320 @@ func requireOutputText(t *testing.T, events []*linkv1.Event, want string, pieces
 		t.Error("concatenated output did not match the exact expected filtered text")
 	}
 }
+
+func TestSprint5LargeVisibleRecords(t *testing.T) {
+	for _, readerSize := range []int{4096, 8192} {
+		for _, recordSize := range []int{12_000, 30_000} {
+			for _, permission := range []bool{false, true} {
+				kind := "tool call"
+				if permission {
+					kind = "permission request"
+				}
+				t.Run(fmt.Sprintf("%s/%d bytes/%d reader", kind, recordSize, readerSize), func(t *testing.T) {
+					const title = "Fixture tool title"
+					const tool = `"toolCallId":"fixture-tool","title":"` + title + `","status":"in_progress","rawOutput":"%s"`
+					format := outputUpdate(`{"sessionUpdate":"tool_call",` + tool + `}`)
+					if permission {
+						format = `{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","options":[{"optionId":"reject","name":"Reject","kind":"reject_once"}],"toolCall":{` +
+							tool + "}}}\n"
+					}
+					record := fmt.Sprintf(format, strings.Repeat("q", recordSize-len(fmt.Sprintf(format, ""))+1))
+					if len(record) != recordSize+1 || !json.Valid([]byte(record)) {
+						t.Fatal("the visible frame fixture has the wrong shape or size")
+					}
+					rows, diagnostics := runOutputReports(t, readerSize, record)
+					if len(rows) != 1 || len(diagnostics) != 0 {
+						t.Fatalf("the valid large frame numbered %d rows and produced %d diagnostics", len(rows), len(diagnostics))
+					}
+					requireOutputIdentity(t, rows[0])
+					if permission {
+						note := rows[0].GetNote()
+						if rows[0].GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
+							note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED || note.GetSubject() != title {
+							t.Error("the permission frame did not number the expected refusal note")
+						}
+					} else {
+						tool := rows[0].GetTool()
+						if rows[0].GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS ||
+							tool.GetTitle() != title || tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS || tool.GetRevision() != 1 {
+							t.Error("the tool frame did not number the expected first revision")
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSprint5ToolSlotPressure(t *testing.T) {
+	const omittedDiagnostic = "The agent returned an unknown tool status."
+	call := func(index int, kind, status string) string {
+		return outputUpdate(fmt.Sprintf(`{"sessionUpdate":%q,"toolCallId":"fixture-tool-%d","title":"Fixture tool %d","status":%q}`,
+			kind, index, index, status))
+	}
+	for _, count := range []int{9, 12} {
+		t.Run(fmt.Sprintf("%d in flight", count), func(t *testing.T) {
+			var script strings.Builder
+			for index := range count {
+				script.WriteString(call(index, "tool_call", "in_progress"))
+			}
+			script.WriteString(call(0, "tool_call_update", "completed"))
+			rows, diagnostics := runOutputReports(t, 4096, script.String())
+			if len(rows) != 9 || len(diagnostics) != count-8 {
+				t.Fatalf("tool pressure numbered %d rows and produced %d diagnostics", len(rows), len(diagnostics))
+			}
+			for index, row := range rows[:8] {
+				tool := row.GetTool()
+				if tool.GetTitle() != fmt.Sprintf("Fixture tool %d", index) || tool.GetRevision() != 1 ||
+					tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS {
+					t.Errorf("numbered tool %d did not preserve its initial report", index)
+				}
+			}
+			last := rows[8]
+			if last.GetItemId() != rows[0].GetItemId() || last.GetTool().GetRevision() != 2 ||
+				last.GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
+				t.Error("an in-flight tool lost its slot or its completion update")
+			}
+			for _, diagnostic := range diagnostics {
+				if diagnostic != omittedDiagnostic {
+					t.Error("tool pressure did not use the fixed omission diagnostic")
+				}
+			}
+		})
+	}
+
+	t.Run("late update after eviction", func(t *testing.T) {
+		var script strings.Builder
+		for index := range 10 {
+			script.WriteString(call(index, "tool_call", "completed"))
+		}
+		script.WriteString(call(0, "tool_call_update", "failed"))
+		script.WriteString(call(2, "tool_call_update", "failed"))
+		rows, diagnostics := runOutputReports(t, 4096, script.String())
+		if len(rows) != 11 || !slices.Equal(diagnostics, []string{omittedDiagnostic}) {
+			t.Fatalf("a late tool update numbered %d rows and produced %d diagnostics", len(rows), len(diagnostics))
+		}
+		for index, row := range rows[:10] {
+			if row.GetTool().GetTitle() != fmt.Sprintf("Fixture tool %d", index) || row.GetTool().GetRevision() != 1 {
+				t.Errorf("numbered tool %d did not preserve its initial report", index)
+			}
+		}
+		last := rows[10]
+		if last.GetItemId() != rows[2].GetItemId() || last.GetTool().GetRevision() != 2 ||
+			last.GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_FAILED {
+			t.Error("the oldest terminal slots were not evicted first")
+		}
+	})
+}
+
+func runOutputReports(t *testing.T, readerSize int, script string) (rows []*linkv1.ThreadOutput, diagnostics []string) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		var recorded outputEventRecorder
+		var stopped, creditExceeded bool
+		opts := outputFixtureOptions(&recorded)
+		opts.Diagnostic = func(note string) { diagnostics = append(diagnostics, note) }
+		opts.StopGroup = func(context.Context) error {
+			stopped = true
+			return nil
+		}
+		opts.Credit = func(credit int) { creditExceeded = creditExceeded || credit > outputBudget }
+		const tail = "text after the visible frames"
+		input := bufio.NewReaderSize(strings.NewReader(script+outputTextFrame(tail)), readerSize)
+		err := RunOutput(ctx, input, opts)
+		switch {
+		case err != nil && err.Error() == outputInvalidFrameDiagnostic:
+			t.Fatal("a valid visible frame was rejected as an invalid protocol frame")
+		case errors.Is(err, context.DeadlineExceeded):
+			t.Fatal("a valid visible frame stalled the output reader")
+		case stopped || err != nil && !errors.Is(err, io.EOF):
+			t.Fatal("a valid visible frame ended the agent")
+		}
+		if creditExceeded {
+			t.Error("visible frames exceeded the pending output budget")
+		}
+		events := recorded.snapshot()
+		if len(events) == 0 {
+			t.Fatal("the reader did not number any rows")
+		}
+		requireOutputText(t, events[len(events)-1:], tail, []int{len(tail)}, []uint32{0})
+		for _, event := range events[:len(events)-1] {
+			rows = append(rows, event.GetThreadOutput())
+		}
+	})
+	return rows, diagnostics
+}
+
+func TestSprint5StopDrainsBufferedPipeBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		payload := strings.Repeat("0123456789abcdef", outputBudget/8)
+		input := &countedOutputReader{Reader: strings.NewReader(outputHead + payload)}
+		const readerSize = 4096
+		reader := bufio.NewReaderSize(input, readerSize)
+		var recorded outputEventRecorder
+		var room, backpressured, appendBlocked, stopped bool
+		stops := make(chan *linkv1.StopAgent, 1)
+		ready := make(chan struct{}, 1)
+		opts := outputFixtureOptions(&recorded)
+		opts.Stop, opts.Ready = stops, ready
+		opts.TryEmit = func(_ context.Context, event *linkv1.Event) (bool, error) {
+			if !room {
+				appendBlocked = true
+				return false, nil
+			}
+			recorded.add(event)
+			return true, nil
+		}
+		opts.Checkpoint = func(_ context.Context, name, _, _ string, _ uint64) error {
+			backpressured = backpressured || name == "output-backpressured"
+			return nil
+		}
+		opts.StopGroup = func(context.Context) error {
+			stopped = true
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			recorded.add(outputEnded(reason))
+			return nil
+		}
+		done := make(chan error, 1)
+		go func() { done <- RunOutput(ctx, reader, opts) }()
+
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		readAtStop := input.read
+		unread := reader.Buffered()
+		if !backpressured || !appendBlocked || unread == 0 || readAtStop-unread <= len(outputHead) ||
+			readAtStop >= len(outputHead)+len(payload) || len(recorded.snapshot()) != 0 {
+			t.Fatalf("the full-buffer fixture did not park with pipe bytes still buffered (%d read, %d buffered)", readAtStop, unread)
+		}
+		stops <- &linkv1.StopAgent{AgentId: outputAgent, StartId: outputStart}
+		synctest.Wait()
+		if !stopped || len(recorded.snapshot()) != 0 {
+			t.Fatal("local stop waited for room or numbered a report while the sink was full")
+		}
+		room = true
+		ready <- struct{}{}
+		time.Sleep(time.Second)
+		requireOutputDone(t, done)
+
+		if input.read != readAtStop {
+			t.Error("the runner read more pipe bytes after local stop")
+		}
+		events := recorded.snapshot()
+		if len(events) < 2 || events[len(events)-1].GetAgentEnded().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+			t.Fatal("the drained pipe bytes did not precede the confirmed stop report")
+		}
+		var delivered strings.Builder
+		for _, event := range events[:len(events)-1] {
+			row := event.GetThreadOutput()
+			requireOutputIdentity(t, row)
+			delivered.WriteString(row.GetText().GetText())
+		}
+		want := payload[:readAtStop-len(outputHead)]
+		if delivered.String() != want {
+			t.Errorf("stop delivered %d bytes, want the exact %d text bytes read from the pipe (%d still buffered at stop)",
+				delivered.Len(), len(want), unread)
+		}
+	})
+}
+
+func TestSprint5StopWhileFillingDecodedChunk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		read, resumeRead := make(chan struct{}), make(chan struct{})
+		stopped, resumeStop := make(chan struct{}), make(chan struct{})
+		finishRead := sync.OnceFunc(func() { close(resumeRead) })
+		finishStop := sync.OnceFunc(func() { close(resumeStop) })
+		defer finishRead()
+		defer finishStop()
+
+		const text = "x"
+		readBytes := 0
+		input := &countedOutputReader{
+			Reader: iotest.OneByteReader(strings.NewReader(outputHead + text)),
+			onRead: func(n int) {
+				readBytes += n
+				if n > 0 && readBytes == len(outputHead)+len(text) {
+					close(read)
+					<-resumeRead
+				}
+			},
+		}
+		var recorded outputEventRecorder
+		stops := make(chan *linkv1.StopAgent, 1)
+		opts := outputFixtureOptions(&recorded)
+		opts.Stop = stops
+		opts.StopGroup = func(context.Context) error {
+			close(stopped)
+			<-resumeStop
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			recorded.add(outputEnded(reason))
+			return nil
+		}
+
+		done := startOutputFixture(ctx, input, opts)
+		synctest.Wait()
+		select {
+		case <-read:
+		default:
+			t.Fatal("the fixture did not reach the first text byte")
+		}
+		stops <- &linkv1.StopAgent{AgentId: outputAgent, StartId: outputStart}
+		synctest.Wait()
+		select {
+		case <-stopped:
+		default:
+			t.Fatal("the local stop did not reach the process group")
+		}
+		// The read already obtained a text byte. Let the decoder finish
+		// while the sender is still inside the stop callback.
+		finishRead()
+		synctest.Wait()
+		finishStop()
+		requireOutputDone(t, done)
+
+		events := recorded.snapshot()
+		if len(events) != 2 || events[1].GetAgentEnded().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+			t.Fatal("the decoded partial chunk did not precede the confirmed stop report")
+		}
+		requireOutputText(t, events[:1], text, []int{len(text)}, []uint32{0})
+	})
+}
+
+func TestSprint5ParkedParserWithoutSendableText(t *testing.T) {
+	var recorded outputEventRecorder
+	const prefix = "fixture prefix"
+	opts := outputFixtureOptions(&recorded)
+	opts.Filter.NewText = func() TextStream { return &outputMaskStream{value: prefix + " remainder"} }
+	raw := make([]byte, len(prefix))
+	copy(raw, prefix)
+	sender := outputSender{ctx: t.Context(), opts: opts, raw: raw, credit: outputBudget}
+	reply := make(chan error, 1)
+	// The outstanding reservation could fit only if the sender discarded
+	// its held suffix. There is no safe text to number and free that credit.
+	if err := sender.receive(outputRequest{kind: outputAcquire, size: len(raw), done: reply}); err != nil {
+		t.Fatal("the sender failed before answering the parser reservation")
+	}
+	if _, err := sender.send(false); err != nil {
+		t.Fatal("the sender failed instead of releasing the parser request")
+	}
+	select {
+	case err := <-reply:
+		if err == nil || err.Error() != outputInvalidFrameDiagnostic {
+			t.Error("the parser did not receive the fixed invalid-frame diagnostic")
+		}
+	default:
+		t.Fatal("the parser allocation stayed parked with no sendable text")
+	}
+	if len(recorded.snapshot()) != 0 {
+		t.Error("the sender numbered a held credential suffix")
+	}
+}
