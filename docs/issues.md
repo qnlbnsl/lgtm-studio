@@ -8503,3 +8503,11 @@ Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runn
 What must hold: the plan states which refusals end the agent, and the code ends it for those only.
 Where: `src/client/internal/runner/output.go`; `.plans/plans/go-s5-client-runner/plan.md`.
 It does not block the build.
+
+## 1746. No test of the lead list uses a lead whose state revision differs from its thread head
+
+Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-agents`. A lead record carries the thread revision at which its state last changed, so that the browser shows a state after the output that precedes it. The built code reads that revision. The frozen tests use only leads whose thread head and state revision are both 1, so a record that carried the thread head would pass.
+
+What must hold: one case has a lead whose thread head is ahead of its state revision, and requires the state revision on the first snapshot and on a later save.
+Where: `src/server/internal/agents/collection_watch_test.go`; `src/server/internal/agents/collection_watch.go`.
+It does not block the build.
