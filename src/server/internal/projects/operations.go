@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"net/http"
 	"path"
 	"regexp"
@@ -30,11 +31,12 @@ const (
 var projectID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type folderRequest struct {
-	kind      string
-	procedure string
-	machineID string
-	typedPath string
-	targetID  *string
+	kind          string
+	procedure     string
+	machineID     string
+	typedPath     string
+	targetID      *string
+	requestedName string
 }
 
 type folderResult struct {
@@ -71,8 +73,14 @@ func (s *Service) AddRepository(ctx context.Context, req *connect.Request[webv1.
 }
 
 func (s *Service) runFolderOperation(ctx context.Context, header http.Header, request folderRequest, response proto.Message) error {
-	if !projectID.MatchString(request.machineID) || !validTypedFolderPath(request.typedPath) ||
-		(request.targetID != nil && !projectID.MatchString(*request.targetID)) {
+	if !projectID.MatchString(request.machineID) {
+		return invalidFolderInput()
+	}
+	if request.kind == "create" {
+		if !validRepositoryCreationName(request.requestedName) {
+			return projectError(connect.CodeInvalidArgument, "The repository name is invalid.")
+		}
+	} else if !validTypedFolderPath(request.typedPath) || (request.targetID != nil && !projectID.MatchString(*request.targetID)) {
 		return invalidFolderInput()
 	}
 	keys := header.Values(store.RequestKeyHeader)
@@ -93,6 +101,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 		},
 	)
 	if err != nil {
+		if errors.Is(err, errRepositoryRootUnusable) {
+			return connect.NewError(connect.CodeFailedPrecondition, errRepositoryRootUnusable)
+		}
 		return folderOperationError(err)
 	}
 	if result.state == "open" {
@@ -106,7 +117,7 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 		if proto.Unmarshal(result.reply, response) == nil {
 			return nil
 		}
-	case "failed":
+	case "failed", "unknown":
 		return storedFolderFailure(result.failure)
 	}
 	return projectError(connect.CodeInternal, messageProjectInternal)
@@ -118,7 +129,11 @@ func validTypedFolderPath(value string) bool {
 }
 
 func (r folderRequest) receipt(key string) store.Request {
-	fields := []string{r.machineID, r.typedPath}
+	input := r.typedPath
+	if r.kind == "create" {
+		input = r.requestedName
+	}
+	fields := []string{r.machineID, input}
 	if r.kind == "add" {
 		target := ""
 		if r.targetID != nil {
@@ -157,16 +172,30 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	if err != nil {
 		return nil, err
 	}
-	command := &linkv1.Command{Action: &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
-		OperationId: id, Path: request.typedPath,
-	}}}
-	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, command, folderCommandTTL)
+	var command linkv1.Command
+	var requestedName, expectedRoot *string
+	if request.kind == "create" {
+		root, err := s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
+		if err != nil {
+			return nil, err
+		}
+		requestedName, expectedRoot = &request.requestedName, &root
+		command.Action = &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{
+			OperationId: id, Name: request.requestedName, ExpectedRoot: root,
+		}}
+	} else {
+		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
+			OperationId: id, Path: request.typedPath,
+		}}
+	}
+	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, &command, folderCommandTTL)
 	if err != nil {
 		return nil, err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state)
-VALUES ($1, $2, $3, $4, $5, $6, 'open')`, id, request.machineID, key, request.kind, request.targetID, commandID)
+INSERT INTO folder_operations (id, machine_id, request_key, kind, target_repository_id, command_id, state, requested_name, expected_root)
+VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8)`,
+		id, request.machineID, key, request.kind, request.targetID, commandID, requestedName, expectedRoot)
 	if err != nil {
 		return nil, err
 	}
