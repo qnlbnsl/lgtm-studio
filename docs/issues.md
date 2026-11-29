@@ -8333,3 +8333,11 @@ Found on 2026-11-28 by the adapter preflight of the client runner on a host whos
 What must hold: the server and the website treat a harness description that says signed in as a claim, not as proof. A first goal that fails with the authentication error ends the start with the reason signed out, and the next description of that machine is requested again.
 Where: items 5 and 7 of the plan `go-s5-client-runner`; item of the harness choices in the plan `go-s5-server-agents`.
 It does not block the build.
+
+## 1725. The test of the binary decode marker does not check that other unknown fields survive
+
+Found on 2026-11-28 by the review of item 8 of the plan `go-s5-server-agents`. The built decoder removes only the reserved marker and keeps every other unknown field. The frozen test checks that the marker disappears and that the handler runs. It does not check what the handler receives beside the marker.
+
+What must hold: a valid request that carries the marker and unrelated unknown fields reaches its handler with exactly those unrelated fields, including a field whose payload contains bytes shaped like the marker. A decoder that clears all unknown fields on a match must fail a test.
+Where: `TestAgentRouterRoutesAndDiscovery` in `src/server/internal/api/agents_test.go`; the decoder in `src/server/internal/api/session_decode.go`.
+It does not block the build.
