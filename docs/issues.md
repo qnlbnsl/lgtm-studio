@@ -8575,3 +8575,11 @@ Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. A pr
 What must hold: a project of the server without an assignment record shows the Settings tab without the badge, and a test of item 7 requires it.
 Where: `src/frontend/src/app.tsx`; `src/frontend/src/server/agent-records.ts`.
 It does not block the build. Item 7 of the plan carries it.
+
+## 1755. The title of a tool call is cut before it is screened
+
+Found on 2026-11-28 by the fourth review of item 6 of the plan `go-s5-client-runner`. The client cuts the title of a tool call and the subject of a permission note to their display length, and screens the text after the cut. The screening masks whole registered values only. Before the repair of the long titles, the whole title was screened first.
+
+What must hold: the screening of a title sees the whole title, or the cut stays clear of every registered value, before the text becomes a row that the website shows. A test covers a tool title and a permission subject.
+Where: `src/client/internal/runner/acp_decode.go`; `src/client/internal/runner/output.go`; `src/client/internal/link/filter.go`.
+It is a security issue, so it does not block the build. It is also in the security list.
