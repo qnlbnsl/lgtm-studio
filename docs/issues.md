@@ -8599,3 +8599,11 @@ Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-projects`.
 What must hold: three cases settle a creation with a wrong machine, a wrong operation and a wrong command in turn, each with the other two right, and require that the operation stays open.
 Where: `src/server/internal/projects/repository_reports_test.go`; `src/server/internal/projects/repository_settlement.go`.
 It does not block the build.
+
+## 1757. No test rejects a withdrawn model when the effort is left at the harness default
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-web-agents`. A model that the machine has withdrawn must stay unavailable until the person changes the selection. The built resolver rejects it with any effort. The frozen test checks the withdrawn model with an explicit effort only, so a resolver that rejects it only then would pass.
+
+What must hold: a case asks the resolver for the withdrawn model with the effort omitted and requires no result, at both widths.
+Where: `src/frontend/e2e/agent-choices.test.ts`; `src/frontend/src/project-lead.tsx`.
+It does not block the build.
