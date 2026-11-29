@@ -2,11 +2,20 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-// adapterLaunch is a temporary stub of the test writer until item 3 supplies it.
+// Item 3 replaces this temporary declaration with its cache launch type.
 type adapterLaunch struct {
 	Program        string
 	Args           []string
@@ -15,7 +24,6 @@ type adapterLaunch struct {
 	ClaudeOverride string
 }
 
-// guardSpec is a stub of the test writer.
 type guardSpec struct {
 	Helper      string
 	Launch      adapterLaunch
@@ -24,20 +32,610 @@ type guardSpec struct {
 	JournalPath string
 }
 
-// guardProcess is a stub of the test writer.
 type guardProcess struct {
 	Input  io.WriteCloser
 	Output io.ReadCloser
+
+	control *os.File
+	done    chan struct{}
+	result  error
 }
 
-// startGuard is a stub of the test writer.
-func startGuard(context.Context, guardSpec) (*guardProcess, error) { return nil, nil }
+var errGuardStart = errors.New("runner: guard could not start")
+var errGuardAdapter = errors.New("runner: adapter is missing or has changed")
 
-// Stop is a stub of the test writer.
-func (*guardProcess) Stop() error { return nil }
+const (
+	guardPrepared      = 'p'
+	guardAllowSpawn    = 'g'
+	guardStarted       = 's'
+	guardAdapterFailed = 'f'
+	guardAdapterExited = 'e'
 
-// GroupGone is a stub of the test writer.
-func (*guardProcess) GroupGone(context.Context) error { return nil }
+	guardStartupLimit = 120 * time.Second
+	guardTermGrace    = 250 * time.Millisecond
+	guardKillLimit    = 5 * time.Second
+)
 
-// GuardMain is a stub of the test writer.
-func GuardMain() int { return 0 }
+func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	helper := spec.Helper
+	if helper == "" {
+		helper, _ = os.Executable()
+	}
+	if !filepath.IsAbs(helper) {
+		return nil, errGuardStart
+	}
+	env, ok := guardEnvironment(spec.Env, spec.Launch.ClaudeOverride)
+	if !ok || !validGuardLaunch(spec.Launch) {
+		return nil, errGuardAdapter
+	}
+	lease, err := openGuardLease(spec.JournalPath, true)
+	if err != nil {
+		return nil, errGuardJournal
+	}
+	defer lease.Close()
+	if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return nil, errGuardJournal
+	}
+	if err := prepareGuardJournal(spec.JournalPath, spec.Directory); err != nil {
+		return nil, err
+	}
+
+	var control, status, input, output guardPipe
+	if !openGuardPipes(&control, &status, &input, &output) {
+		return nil, errGuardStart
+	}
+	started := false
+	defer func() {
+		closeGuardFiles(control.read, status.read, status.write, input.read, output.write)
+		if !started {
+			closeGuardFiles(control.write, input.write, output.read)
+		}
+	}()
+	handoff := guardHandoff{
+		ParentPID: os.Getpid(), JournalPath: spec.JournalPath, Launch: spec.Launch, Env: env,
+	}
+	cmd, err := startGuardHelper(ctx, helper, handoff, control.read, status.write, spec.Directory, lease, input.read, output.write)
+	if err != nil {
+		return nil, guardStartupError(ctx, err)
+	}
+	closeGuardFiles(lease, control.read, status.write, input.read, output.write)
+	process := &guardProcess{Input: input.write, Output: output.read, control: control.write, done: make(chan struct{})}
+	go func() {
+		if cmd.Wait() != nil {
+			process.result = errGuardUnproved
+		}
+		close(process.done)
+	}()
+	cancelRead := context.AfterFunc(ctx, func() { _ = status.read.Close() })
+	defer cancelRead()
+	if readGuardByte(status.read) != guardPrepared || ctx.Err() != nil {
+		return nil, guardStartupError(ctx, errGuardStart)
+	}
+	if !writeGuardByte(control.write, guardAllowSpawn) {
+		return nil, guardStartupError(ctx, errGuardStart)
+	}
+	switch readGuardByte(status.read) {
+	case guardAdapterFailed:
+		return nil, errGuardAdapter
+	case guardStarted:
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	default:
+		return nil, guardStartupError(ctx, errGuardStart)
+	}
+	started = true
+	return process, nil
+}
+
+func guardStartupError(ctx context.Context, fallback error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fallback
+}
+
+// Stop closes the only write end of the supervisor's control pipe.
+func (p *guardProcess) Stop() error {
+	if err := p.control.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+		return errGuardUnproved
+	}
+	return nil
+}
+
+// GroupGone waits for the supervisor to prove exit and sync the proof.
+func (p *guardProcess) GroupGone(ctx context.Context) error {
+	select {
+	case <-p.done:
+		return p.result
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type guardPipe struct {
+	read  *os.File
+	write *os.File
+}
+
+func openGuardPipes(pipes ...*guardPipe) bool {
+	for _, pipe := range pipes {
+		var err error
+		pipe.read, pipe.write, err = os.Pipe()
+		if err != nil {
+			for _, pipe := range pipes {
+				closeGuardFiles(pipe.read, pipe.write)
+			}
+			return false
+		}
+	}
+	return true
+}
+
+func closeGuardFiles(files ...*os.File) {
+	for _, file := range files {
+		if file != nil {
+			_ = file.Close()
+		}
+	}
+}
+
+type guardHandoff struct {
+	Leader      bool
+	ParentPID   int
+	JournalPath string
+	Launch      adapterLaunch
+	Env         []string
+}
+
+func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, control, status, dir, lease, input, output *os.File) (*exec.Cmd, error) {
+	data, err := json.Marshal(handoff)
+	if err != nil || len(data) > guardJournalLimit {
+		return nil, errGuardStart
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, errGuardStart
+	}
+	defer closeGuardFiles(reader, writer)
+	stopWrite := context.AfterFunc(ctx, func() { closeGuardFiles(writer) })
+	defer stopWrite()
+	cmd := exec.Command(helper, "agent-guard")
+	cmd.Env = []string{}
+	cmd.Stdin, cmd.Stdout = input, output
+	cmd.ExtraFiles = []*os.File{control, status, dir, lease, reader}
+	if handoff.Leader {
+		cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
+	}
+	if ctx.Err() != nil || cmd.Start() != nil {
+		return nil, errGuardStart
+	}
+	closeGuardFiles(reader)
+	_, err = writer.Write(data)
+	closeGuardFiles(writer)
+	if err != nil {
+		// An incomplete handoff cannot open the spawn gate.
+		go func() { _ = cmd.Wait() }()
+		return nil, errGuardStart
+	}
+	return cmd, nil
+}
+
+const (
+	guardControlFD = 3
+	guardStatusFD  = 4
+	guardDirFD     = 5
+	guardLeaseFD   = 6
+	guardHandoffFD = 7
+)
+
+// GuardMain runs the private supervisor or group leader using inherited descriptors.
+func GuardMain() int {
+	var control, status, handoffStat unix.Stat_t
+	if !guardPipeFD(guardControlFD, unix.O_RDONLY, &control) ||
+		!guardPipeFD(guardStatusFD, unix.O_WRONLY, &status) ||
+		!guardPipeFD(guardHandoffFD, unix.O_RDONLY, &handoffStat) ||
+		control.Ino == status.Ino || control.Ino == handoffStat.Ino || status.Ino == handoffStat.Ino ||
+		!isGuardPrivateFile(guardLeaseFD) {
+		return 1
+	}
+	for fd := guardControlFD; fd <= guardHandoffFD; fd++ {
+		unix.CloseOnExec(fd)
+	}
+	controlFile := os.NewFile(guardControlFD, "guard control")
+	statusFile := os.NewFile(guardStatusFD, "guard status")
+	dir := os.NewFile(guardDirFD, "guard directory")
+	lease := os.NewFile(guardLeaseFD, "guard lease")
+	handoffFile := os.NewFile(guardHandoffFD, "guard handoff")
+	defer closeGuardFiles(controlFile, statusFile, dir, lease, handoffFile)
+
+	var handoff guardHandoff
+	data, err := io.ReadAll(io.LimitReader(handoffFile, guardJournalLimit+1))
+	closeGuardFiles(handoffFile)
+	if err != nil || len(data) > guardJournalLimit || json.Unmarshal(data, &handoff) != nil ||
+		handoff.ParentPID <= 1 || handoff.ParentPID != os.Getppid() ||
+		!filepath.IsAbs(handoff.JournalPath) || filepath.Clean(handoff.JournalPath) != handoff.JournalPath ||
+		filepath.Ext(handoff.JournalPath) != ".json" || !validGuardLease(handoff.JournalPath, lease) {
+		return 1
+	}
+	record, err := readGuardJournal(handoff.JournalPath)
+	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) {
+		// The supervisor can finish writing the guarded record before the
+		// leader has entered this role.
+		if !handoff.Leader || err != nil || record.Phase != guardGuarded || record.GroupGone ||
+			record.GuardPID != os.Getpid() || record.SupervisorPID != handoff.ParentPID || !record.matchesDirectory(dir) {
+			return 1
+		}
+	}
+	if handoff.Leader {
+		if group, err := unix.Getpgid(0); err != nil || group != os.Getpid() {
+			return 1
+		}
+		return runGuardLeader(handoff, controlFile, statusFile, dir)
+	}
+	return superviseGuard(handoff, record, controlFile, statusFile, dir, lease)
+}
+
+func guardPipeFD(fd, direction int, stat *unix.Stat_t) bool {
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	return err == nil && flags&unix.O_ACCMODE == direction &&
+		unix.Fstat(fd, stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFIFO
+}
+
+func superviseGuard(handoff guardHandoff, record guardJournal, control, status, dir, lease *os.File) int {
+	helper, err := os.Executable()
+	if err != nil || !filepath.IsAbs(helper) {
+		return 1
+	}
+	var gate, report guardPipe
+	if !openGuardPipes(&gate, &report) {
+		return 1
+	}
+	defer closeGuardFiles(gate.read, gate.write, report.read, report.write)
+	handoff.Leader, handoff.ParentPID = true, os.Getpid()
+	ctx, cancel := context.WithTimeout(context.Background(), guardStartupLimit)
+	cmd, err := startGuardHelper(ctx, helper, handoff, gate.read, report.write, dir, lease, os.Stdin, os.Stdout)
+	cancel()
+	if err != nil {
+		return 1
+	}
+	closeGuardFiles(gate.read, report.write, os.Stdin, os.Stdout)
+
+	pid := cmd.Process.Pid
+	watch, closeWatch, err := watchGuardExit(pid)
+	if err != nil {
+		closeGuardFiles(gate.write)
+		_ = cmd.Wait()
+		return 1
+	}
+	defer closeWatch()
+	group, supervisorStart, err := ownGuardGroup(pid)
+	if err != nil {
+		closeGuardFiles(gate.write)
+		_ = cmd.Wait()
+		return 1
+	}
+	record.Phase = guardGuarded
+	record.SupervisorPID, record.SupervisorStartTime = os.Getpid(), supervisorStart
+	record.GuardPID, record.GroupID = pid, group.identity.GroupID
+	record.GuardStartTime, record.BootIdentity = group.identity.StartTime, group.identity.BootIdentity
+	if writeGuardJournal(handoff.JournalPath, record) == nil {
+		runGuardGate(control, status, gate.write, report.read, watch)
+	}
+	closeGuardFiles(gate.write)
+	if beforeGuardTermination != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), guardStartupLimit)
+		_ = beforeGuardTermination(ctx)
+		cancel()
+	}
+	if group.terminate(watch) != nil {
+		return 1
+	}
+	record.GroupGone = true
+	if !validGuardLease(handoff.JournalPath, lease) || writeGuardJournal(handoff.JournalPath, record) != nil {
+		return 1
+	}
+	// Only now can the kernel reuse the leader's process identifier.
+	_ = cmd.Wait()
+	return 0
+}
+
+func runGuardGate(control, status, gate, report *os.File, watch func() (bool, error)) {
+	if !writeGuardByte(status, guardPrepared) ||
+		waitGuardMessage(control, nil, watch) != guardAllowSpawn ||
+		!writeGuardByte(gate, guardAllowSpawn) {
+		return
+	}
+	closeGuardFiles(gate)
+	switch waitGuardMessage(control, report, watch) {
+	case guardAdapterFailed:
+		writeGuardByte(status, guardAdapterFailed)
+	case guardStarted:
+		if writeGuardByte(status, guardStarted) {
+			waitGuardMessage(control, report, watch)
+		}
+	}
+}
+
+// The control pipe has priority over queued status bytes. A closed client
+// connection can never authorize opening a gate that is still closed.
+func waitGuardMessage(control, report *os.File, watch func() (bool, error)) byte {
+	poll := []unix.PollFd{{Fd: int32(control.Fd()), Events: unix.POLLIN}}
+	if report != nil {
+		poll = append(poll, unix.PollFd{Fd: int32(report.Fd()), Events: unix.POLLIN})
+	}
+	for {
+		_, err := unix.Poll(poll, int(guardPollInterval/time.Millisecond))
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil || poll[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+			return 0
+		}
+		if poll[0].Revents&unix.POLLIN != 0 {
+			return readGuardByte(control)
+		}
+		if report != nil && poll[1].Revents != 0 {
+			if poll[1].Revents&unix.POLLIN != 0 {
+				return readGuardByte(report)
+			}
+			return 0
+		}
+		if exited, err := watch(); err != nil || exited {
+			return 0
+		}
+	}
+}
+
+func readGuardByte(file *os.File) byte {
+	var data [1]byte
+	if _, err := io.ReadFull(file, data[:]); err != nil {
+		return 0
+	}
+	return data[0]
+}
+
+func writeGuardByte(file *os.File, message byte) bool {
+	_, err := file.Write([]byte{message})
+	return err == nil
+}
+
+func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
+	if readGuardByte(gate) != guardAllowSpawn {
+		return 1
+	}
+	closeGuardFiles(gate)
+	launch := handoff.Launch
+	env, ok := guardEnvironment(handoff.Env, launch.ClaudeOverride)
+	if !ok || !validGuardLaunch(launch) || unix.Fchdir(int(dir.Fd())) != nil {
+		writeGuardByte(status, guardAdapterFailed)
+		return 1
+	}
+	members, ok := openGuardLaunchMembers(launch)
+	if !ok {
+		writeGuardByte(status, guardAdapterFailed)
+		return 1
+	}
+	defer closeGuardLaunchMembers(members)
+	cmd := exec.Command(launch.Program, launch.Args...)
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
+	// A nil Stderr attaches the null device.
+	if !guardLaunchMembersMatch(members) || cmd.Start() != nil {
+		writeGuardByte(status, guardAdapterFailed)
+		return 1
+	}
+	closeGuardFiles(os.Stdin, os.Stdout)
+	writeGuardByte(status, guardStarted)
+	_ = cmd.Wait()
+	writeGuardByte(status, guardAdapterExited)
+	return 0
+}
+
+func validGuardLaunch(launch adapterLaunch) bool {
+	if _, ok := launch.Members[launch.Program]; !ok {
+		return false
+	}
+	if launch.ClaudeOverride != "" {
+		if _, ok := launch.Members[launch.ClaudeOverride]; !ok {
+			return false
+		}
+	}
+	for path := range launch.Members {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return false
+		}
+	}
+	return true
+}
+
+func guardEnvironment(source []string, override string) ([]string, bool) {
+	if source == nil {
+		source = os.Environ()
+	}
+	env := make([]string, 0, len(source)+1)
+	for _, value := range source {
+		key, val, found := strings.Cut(value, "=")
+		if !found {
+			continue
+		}
+		switch key {
+		case "PATH":
+			for _, entry := range filepath.SplitList(val) {
+				if !filepath.IsAbs(entry) {
+					return nil, false
+				}
+			}
+			if val == "" {
+				return nil, false
+			}
+		case "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ":
+		default:
+			if !strings.HasPrefix(key, "LC_") {
+				continue
+			}
+		}
+		if strings.ContainsRune(value, 0) {
+			return nil, false
+		}
+		env = append(env, value)
+	}
+	if override != "" {
+		env = append(env, "CLAUDE_CODE_EXECUTABLE="+override)
+	}
+	return env, true
+}
+
+type guardLaunchMember struct {
+	file *os.File
+	stat unix.Stat_t
+}
+
+func openGuardLaunchMembers(launch adapterLaunch) (map[string]guardLaunchMember, bool) {
+	members := make(map[string]guardLaunchMember, len(launch.Members))
+	for path, digest := range launch.Members {
+		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		if err != nil {
+			closeGuardLaunchMembers(members)
+			return nil, false
+		}
+		file := os.NewFile(uintptr(fd), path)
+		var stat unix.Stat_t
+		members[path] = guardLaunchMember{file: file}
+		if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o022 != 0 ||
+			(stat.Uid != 0 && int(stat.Uid) != os.Geteuid()) ||
+			((path == launch.Program || path == launch.ClaudeOverride) && stat.Mode&0o111 == 0) {
+			closeGuardLaunchMembers(members)
+			return nil, false
+		}
+		hash := sha256.New()
+		if _, err := io.Copy(hash, file); err != nil || [sha256.Size]byte(hash.Sum(nil)) != digest {
+			closeGuardLaunchMembers(members)
+			return nil, false
+		}
+		members[path] = guardLaunchMember{file: file, stat: stat}
+	}
+	return members, true
+}
+
+func closeGuardLaunchMembers(members map[string]guardLaunchMember) {
+	for _, member := range members {
+		_ = member.file.Close()
+	}
+}
+
+func guardLaunchMembersMatch(members map[string]guardLaunchMember) bool {
+	for path, member := range members {
+		var named unix.Stat_t
+		if unix.Lstat(path, &named) != nil || named.Dev != member.stat.Dev || named.Ino != member.stat.Ino ||
+			named.Mode != member.stat.Mode || named.Size != member.stat.Size ||
+			named.Mtim != member.stat.Mtim || named.Ctim != member.stat.Ctim {
+			return false
+		}
+	}
+	return true
+}
+
+type guardProcessInfo struct {
+	parent int
+	group  int
+	start  uint64
+	exited bool
+}
+
+func nativeGuardIdentity(pid int) (guardIdentity, error) {
+	process, err := nativeGuardProcess(pid)
+	if err != nil || process.start == 0 || process.group <= 0 {
+		return guardIdentity{}, errGuardUnproved
+	}
+	boot, err := nativeGuardBoot()
+	if err != nil {
+		return guardIdentity{}, errGuardUnproved
+	}
+	return guardIdentity{StartTime: process.start, BootIdentity: boot, GroupID: process.group}, nil
+}
+
+// Only the supervisor can construct this authority, from its own direct child.
+type ownedGuardGroup struct {
+	pid      int
+	identity guardIdentity
+}
+
+func ownGuardGroup(pid int) (ownedGuardGroup, uint64, error) {
+	supervisor, err := nativeGuardProcess(os.Getpid())
+	if err != nil || pid <= 1 || supervisor.group <= 0 || supervisor.group == pid || supervisor.start == 0 {
+		return ownedGuardGroup{}, 0, errGuardUnproved
+	}
+	actualGroup, err := unix.Getpgid(pid)
+	if err != nil || actualGroup != pid {
+		return ownedGuardGroup{}, 0, errGuardUnproved
+	}
+	process, err := nativeGuardProcess(pid)
+	if err != nil || process.parent != os.Getpid() || process.group != pid || process.start == 0 {
+		return ownedGuardGroup{}, 0, errGuardUnproved
+	}
+	boot, err := nativeGuardBoot()
+	if err != nil {
+		return ownedGuardGroup{}, 0, errGuardUnproved
+	}
+	return ownedGuardGroup{pid, guardIdentity{process.start, boot, pid}}, supervisor.start, nil
+}
+
+func (group ownedGuardGroup) signal(signal unix.Signal) error {
+	if group.pid <= 1 || group.identity.GroupID != group.pid {
+		return errGuardUnproved
+	}
+	process, err := nativeGuardProcess(group.pid)
+	if err != nil || process.parent != os.Getpid() || process.group != group.pid || process.start != group.identity.StartTime {
+		return errGuardUnproved
+	}
+	boot, err := nativeGuardBoot()
+	if err != nil || boot != group.identity.BootIdentity {
+		return errGuardUnproved
+	}
+	if err := unix.Kill(-group.pid, signal); err != nil && !errors.Is(err, unix.ESRCH) {
+		return errGuardUnproved
+	}
+	return nil
+}
+
+func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
+	if group.signal(unix.SIGTERM) != nil {
+		return errGuardUnproved
+	}
+	grace := time.Now().Add(guardTermGrace)
+	for time.Now().Before(grace) {
+		if exited, err := watch(); err == nil && exited {
+			if live, err := guardGroupHasLiveMembers(group.pid); err == nil && !live {
+				break
+			}
+		}
+		time.Sleep(guardPollInterval)
+	}
+
+	// Sweep the entire group again before observing absence. A graceful exit
+	// may have raced a child fork while the process table was being read.
+	if group.signal(unix.SIGKILL) != nil {
+		return errGuardUnproved
+	}
+	deadline := time.Now().Add(guardKillLimit)
+	for time.Now().Before(deadline) {
+		exited, err := watch()
+		if err != nil {
+			return errGuardUnproved
+		}
+		if exited {
+			live, err := guardGroupHasLiveMembers(group.pid)
+			if err == nil && !live {
+				return nil
+			}
+		}
+		time.Sleep(guardPollInterval)
+	}
+	return errGuardUnproved
+}

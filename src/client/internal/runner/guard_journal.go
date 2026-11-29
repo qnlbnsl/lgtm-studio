@@ -2,20 +2,236 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"golang.org/x/sys/unix"
 )
 
-// guardIdentity is a stub of the test writer for the recovery identity probe.
+const (
+	guardPendingLaunch  = "pending_launch"
+	guardGuarded        = "guarded"
+	guardCleanupPending = "cleanup_pending"
+	guardRefused        = "refused"
+	guardJournalLimit   = 64 << 10
+	guardPollInterval   = 20 * time.Millisecond
+)
+
+var errGuardJournal = errors.New("runner: guard journal is unavailable")
+var errGuardUnproved = errors.New("runner: process group exit is unconfirmed")
+
 type guardIdentity struct {
 	StartTime    uint64
 	BootIdentity string
 	GroupID      int
 }
 
-// recoverGuard is a stub of the test writer. A nil probe uses native identity.
-func recoverGuard(context.Context, string, func(int) (guardIdentity, error)) error {
-	return errors.ErrUnsupported
+type guardJournal struct {
+	AgentID             string          `json:"agent_id"`
+	StartID             string          `json:"start_id"`
+	RunID               string          `json:"run_id"`
+	Phase               string          `json:"phase"`
+	SupervisorPID       int             `json:"supervisor_pid"`
+	SupervisorStartTime uint64          `json:"supervisor_start_time"`
+	GuardPID            int             `json:"guard_pid"`
+	GroupID             int             `json:"group_id"`
+	GuardStartTime      uint64          `json:"guard_start_time"`
+	BootIdentity        string          `json:"boot_identity"`
+	CheckoutPath        string          `json:"checkout_path"`
+	Device              uint64          `json:"device"`
+	Inode               uint64          `json:"inode"`
+	Unborn              bool            `json:"unborn"`
+	FirstCommit         *string         `json:"first_commit,omitempty"`
+	ReleaseReason       json.RawMessage `json:"release_reason,omitempty"`
+	GroupGone           bool            `json:"group_gone,omitempty"`
 }
 
-// beforeGuardTermination is a stub of the test writer for the supervisor test barrier.
+func (r guardJournal) pendingWithoutLaunch() bool {
+	return r.Phase == guardPendingLaunch && !r.GroupGone && r.noProcessIdentity()
+}
+
+func (r guardJournal) noProcessIdentity() bool {
+	return r.SupervisorPID == 0 && r.SupervisorStartTime == 0 &&
+		r.GuardPID == 0 && r.GroupID == 0 && r.GuardStartTime == 0 && r.BootIdentity == ""
+}
+
+func (r guardJournal) hasProcessIdentity() bool {
+	return r.SupervisorPID > 1 && r.GuardPID > 1 && r.SupervisorPID != r.GuardPID &&
+		r.GroupID == r.GuardPID && r.SupervisorStartTime > 0 && r.GuardStartTime > 0 && r.BootIdentity != ""
+}
+
+func (r guardJournal) matchesDirectory(dir *os.File) bool {
+	var stat unix.Stat_t
+	return dir != nil && unix.Fstat(int(dir.Fd()), &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		r.Device == uint64(stat.Dev) && r.Inode == stat.Ino
+}
+
+// Keep the lock on a separate inode when replacing the journal record.
+func openGuardLease(path string, createDir bool) (*os.File, error) {
+	dir := filepath.Dir(path)
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Ext(path) != ".json" {
+		return nil, errGuardJournal
+	}
+	if createDir {
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, errGuardJournal
+		}
+	}
+	var stat unix.Stat_t
+	if unix.Lstat(dir, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
+		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+		return nil, errGuardJournal
+	}
+	return openGuardPrivateFile(path+".lease", unix.O_RDWR|unix.O_CREAT)
+}
+
+func openGuardPrivateFile(path string, flags int) (*os.File, error) {
+	fd, err := unix.Open(path, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if !isGuardPrivateFile(fd) {
+		_ = unix.Close(fd)
+		return nil, errGuardJournal
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+func isGuardPrivateFile(fd int) bool {
+	var stat unix.Stat_t
+	return unix.Fstat(fd, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG &&
+		stat.Mode&0o777 == 0o600 && stat.Nlink == 1 && int(stat.Uid) == os.Geteuid()
+}
+
+func validGuardLease(path string, lease *os.File) bool {
+	other, err := openGuardPrivateFile(path+".lease", unix.O_RDWR)
+	if err != nil {
+		return false
+	}
+	defer other.Close()
+	held, err := lease.Stat()
+	named, namedErr := other.Stat()
+	if err != nil || namedErr != nil || !os.SameFile(held, named) {
+		return false
+	}
+	err = unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	return errors.Is(err, unix.EWOULDBLOCK) && unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
+}
+
+func readGuardJournal(path string) (guardJournal, error) {
+	var record guardJournal
+	file, err := openGuardPrivateFile(path, unix.O_RDONLY)
+	if err != nil {
+		return record, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, guardJournalLimit+1))
+	if err != nil || len(data) > guardJournalLimit || json.Unmarshal(data, &record) != nil {
+		return record, errGuardJournal
+	}
+	return record, nil
+}
+
+func writeGuardJournal(path string, record guardJournal) error {
+	data, err := json.Marshal(record)
+	if err != nil || len(data) > guardJournalLimit ||
+		state.WriteAtomic(filepath.Dir(path), filepath.Base(path), data) != nil {
+		return errGuardJournal
+	}
+	return nil
+}
+
+func prepareGuardJournal(path string, dir *os.File) error {
+	record, err := readGuardJournal(path)
+	if errors.Is(err, os.ErrNotExist) {
+		// Descriptions can run with an ephemeral record and no agent identifiers.
+		var stat unix.Stat_t
+		if dir == nil || unix.Fstat(int(dir.Fd()), &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+			return errGuardJournal
+		}
+		record = guardJournal{
+			Phase: guardPendingLaunch, CheckoutPath: dir.Name(), Device: uint64(stat.Dev), Inode: stat.Ino,
+		}
+		return writeGuardJournal(path, record)
+	}
+	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) {
+		return errGuardJournal
+	}
+	return nil
+}
+
+// Recovery reads proof under the lease and never takes over signaling authority.
+func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdentity, error)) error {
+	if probe == nil {
+		probe = nativeGuardIdentity
+	}
+	lease, err := openGuardLease(path, false)
+	if err != nil {
+		return errGuardJournal
+	}
+	defer lease.Close()
+	ticker := time.NewTicker(guardPollInterval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		err = unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return recoverGuardUnderLease(path, probe)
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) {
+			return errGuardJournal
+		}
+		// A record may be visible before its directory sync completes. Wait for
+		// the lease even if the record already contains proof.
+		if record, err := readGuardJournal(path); err == nil && record.hasProcessIdentity() {
+			supervisor, err := probe(record.SupervisorPID)
+			if err != nil || supervisor.StartTime != record.SupervisorStartTime || supervisor.BootIdentity != record.BootIdentity {
+				// The supervisor may have exited between observing the lock and
+				// probing its identity. Retry once under the lease.
+				if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
+					return recoverGuardUnderLease(path, probe)
+				}
+				return errGuardUnproved
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	return ctx.Err()
+}
+
+func recoverGuardUnderLease(path string, probe func(int) (guardIdentity, error)) error {
+	record, err := readGuardJournal(path)
+	if err != nil {
+		return errGuardJournal
+	}
+	if record.pendingWithoutLaunch() {
+		return nil
+	}
+	switch record.Phase {
+	case guardGuarded, guardCleanupPending, guardRefused:
+		if record.GroupGone && (record.hasProcessIdentity() || (record.Phase != guardGuarded && record.noProcessIdentity())) {
+			if state.SyncDir(filepath.Dir(path)) != nil {
+				return errGuardJournal
+			}
+			return nil
+		}
+	}
+	if record.hasProcessIdentity() {
+		identity, err := probe(record.GuardPID)
+		if err == nil && identity == (guardIdentity{record.GuardStartTime, record.BootIdentity, record.GroupID}) {
+			return errGuardUnproved
+		}
+		return errGuardJournal
+	}
+	return errGuardUnproved
+}
+
+// The supervisor uses this barrier only in tests.
 var beforeGuardTermination func(context.Context) error
