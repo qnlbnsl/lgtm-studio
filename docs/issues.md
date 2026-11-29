@@ -8373,3 +8373,21 @@ Found on 2026-11-28 by the review of item 1 of the plan `go-s5-web-agents`. The 
 What must hold: the first signed-in watch of the agent service in a browser test requires the fixture to receive the session cookie before it sends the first snapshot.
 Where: the tests of item 2 of the plan `go-s5-web-agents`; `src/frontend/src/server/api.ts`.
 It does not block the build. The task of the test writer of item 2 names it.
+
+## 1730. A queued action of revision 3 of the link is handed to a peer of revision 2
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-link`. The server stores and routes the six new actions of the link. The claim and the send of the outbox do not look at the revision of the link. The server still speaks revision 2 and admits only a peer of exactly that revision. The frozen delivery test of item 2 signs in at the active revision and expects all six actions on the wire.
+
+Decision of 2026-11-28: no fence on the revision is built. The application has no writer of the six actions today. The fence would exist only until the joint cutover and would be removed there.
+
+What must hold: the first writer of one of the six actions is composed into the application in the same candidate that raises the active revision of the link to 3.
+Where: the joint cutover of wave 9 in `.plans/epics/go-rewrite/sprint-5-seams.md`; `src/server/internal/app/start.go`; `src/server/internal/link/outbox_claim.go`.
+It does not block the build.
+
+## 1731. No test calls the cleanup provider that a part registers with the link
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-link`. The registration test checks that a second provider is refused. It never calls the stored provider. A registration that stored a different function would pass the tests of item 2.
+
+What must hold: a test registers a provider with a recognisable result and observes that result through the link.
+Where: the tests of item 5 of the plan `go-s5-server-link`, which is the first reader of the provider; `src/server/internal/link/parts.go`.
+It does not block the build. The task of the test writer of item 5 names it.
