@@ -85,6 +85,8 @@ run_launcher_case() (
     select_fixture() {
         printf '%s\n' select >>"$case_dir/events"
         [[ $variant != selection-failed ]] || return 1
+        # This rerun fails before the driver and before the end-of-run revoke is armed.
+        [[ $resource != stale-selection ]] || return 1
         s4_tree=$s4_candidate
         s4_tag=$s4_project-candidate
         export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_PATH_SEPARATOR=:
@@ -152,7 +154,11 @@ run_launcher_case() (
     }
     simulate_owned_removal() {
         case "$*" in
-            "volume rm ${s4_project}_pgdata") rm -- "$case_dir/volume" ;;
+            "volume rm ${s4_project}_pgdata")
+                # The teardown of this case fails after the driver wrote its receipt.
+                [[ $resource != teardown-failed ]] || return 1
+                rm -- "$case_dir/volume"
+                ;;
             'container rm -f owned-listener') rm -- "$case_dir/running" ;;
             *) offline_only ;;
         esac
@@ -207,6 +213,9 @@ run_launcher_case() (
                         s5_driver "$@" || driver_status=$?
                         if [[ -f $2 ]]; then
                             cp -- "$2" "$case_dir/completion" || return 1
+                        fi
+                        if [[ $variant == receipt-revoked && $driver_status == 0 ]]; then
+                            fail_after_receipt "$2" || return 1
                         fi
                         return "$driver_status"
                         ;;
@@ -327,6 +336,9 @@ run_launcher_case() (
             ;;
         receipt-modes|receipt-durable|receipt-shape)
             check_receipt_variant
+            ;;
+        receipt-revoked)
+            check_revoked_receipt
             ;;
         receipt-*)
             [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && ! -e $case_dir/fixture ]] &&
@@ -861,7 +873,7 @@ cutover_shape=$test_dir/../../src/linktest/testdata/s5-cutover-receipt.json
 prepare_receipt_variant() {
     local commit=$1 outcome=$2 field
     case $resource in
-        rerun)
+        rerun|stale-selection)
             # The receipt of an earlier passing run of the same commit is in place.
             cp -a -- "$S5_EARLIER_RECEIPTS"/. "$LGTM_S5_RECEIPT_DIR"/ &&
                 [[ -f $LGTM_S5_RECEIPT_DIR/$commit/cutover.json ]] || return 1
@@ -1148,6 +1160,268 @@ assert_certificate_revision() {
         certificate_case live-on-fixture || :
 }
 
+# The test writer added the cases below after the review of the launcher half
+# of item 1. In each, the real driver writes a valid receipt and the run then
+# fails, so only the revoke at the end of the run can remove that receipt.
+
+# This runs in the launcher's own shell, from the driver stand-in, after the
+# real driver passed and wrote the receipt.
+fail_after_receipt() {
+    local completion=$1
+    case $resource in
+        completion-missing) rm -- "$completion" ;;
+        signal-HUP|signal-INT|signal-TERM)
+            if receipt_matches "$candidate"; then
+                printf '%s\n' receipt-before-signal >>"$case_dir/events"
+            fi
+            # The launcher receives the signal while its run is still going.
+            kill -s "${resource#signal-}" "$BASHPID"
+            ;;
+        teardown-failed|stale-selection) ;;
+        *) return 1 ;;
+    esac
+}
+
+# This runs at the end of run_launcher_case for the receipt-revoked variant.
+check_revoked_receipt() {
+    local -A signal_status=([HUP]=129 [INT]=130 [TERM]=143)
+    [[ -z $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print -quit) ]] || return 1
+    if [[ $resource == stale-selection ]]; then
+        # Only the clear at the start of the cutover can remove the earlier receipt here.
+        ((status != 0)) &&
+            grep -Fxq 'The private Sprint 5 stack could not be verified.' "$case_dir/log" &&
+            grep -Fxq select "$case_dir/events" &&
+            ! grep -Eq '^(start|discover|driver|restart|receipt-before-cleanup)$' "$case_dir/events" &&
+            [[ ! -e $case_dir/go-entered && ! -e $case_dir/fixture ]]
+        return
+    fi
+    # The driver passed and its receipt was in place when the teardown began.
+    [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && -f $case_dir/completion &&
+        $(<"$case_dir/completion") == "$candidate" ]] &&
+        grep -Fxq 'Executed and passed TestSprintFiveCutoverAdmission' "$case_dir/log" &&
+        grep -Fxq receipt-before-cleanup "$case_dir/events" &&
+        grep -Fxq cleanup "$case_dir/events" &&
+        ! grep -Fq -- "$planted_value" "$case_dir/log" || return 1
+    case $resource in
+        teardown-failed)
+            ((status == 1)) &&
+                grep -Fxq 'The private Sprint 5 stack could not be cleaned up.' "$case_dir/log"
+            ;;
+        completion-missing)
+            ((status == 1)) &&
+                grep -Fxq 'The private Sprint 5 driver did not leave a completion result.' "$case_dir/log" &&
+                [[ ! -e $case_dir/fixture && ! -e $case_dir/volume && ! -e $case_dir/running ]]
+            ;;
+        signal-HUP|signal-INT|signal-TERM)
+            ((status == ${signal_status[${resource#signal-}]})) &&
+                grep -Fxq receipt-before-signal "$case_dir/events" &&
+                [[ ! -e $case_dir/fixture && ! -e $case_dir/volume && ! -e $case_dir/running ]]
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+# A rerun of a passed commit fails before its driver, so the end-of-run revoke
+# is not armed and only the clear at the start removes the earlier receipt.
+run_cleared_receipt() {
+    run_launcher_case receipt-retained stale-first || return 1
+    S5_EARLIER_RECEIPTS=$WORK/receipt-retained-stale-first/receipts \
+        run_launcher_case receipt-revoked stale-selection
+}
+
+assert_receipt_revoke() {
+    ASSERTIONS+=(receipt-revoke receipt-clear)
+    check receipt-revoke 'A cutover whose teardown fails after its driver wrote the receipt leaves no receipt.' \
+        run_launcher_case receipt-revoked teardown-failed || :
+    check receipt-revoke 'A cutover without a completion result after its driver wrote the receipt leaves no receipt.' \
+        run_launcher_case receipt-revoked completion-missing || :
+    check receipt-clear 'A rerun of a passed commit that fails before its driver leaves no receipt.' \
+        run_cleared_receipt || :
+}
+
+assert_receipt_signal() {
+    local signal
+    ASSERTIONS+=(receipt-signal)
+    for signal in TERM INT HUP; do
+        check receipt-signal "A cutover that receives $signal after its driver wrote the receipt cleans up and leaves no receipt." \
+            run_launcher_case receipt-revoked "signal-$signal" || :
+    done
+}
+
+# The daemon stand-in keeps a small container and network table in a file and
+# records every call. It answers only the calls the collector makes.
+write_daemon_stand_in() {
+    cat >"$case_dir/daemon.py" <<'PY' || return 1
+import json
+import os
+import sys
+
+case_dir = os.environ["case_dir"]
+table_path = os.path.join(case_dir, "daemon.json")
+arguments = sys.argv[1:]
+with open(os.path.join(case_dir, "docker-calls"), "a") as calls:
+    calls.write(json.dumps(arguments) + "\n")
+with open(table_path) as table_file:
+    table = json.load(table_file)
+containers, networks = table["containers"], table["networks"]
+
+
+def save():
+    with open(table_path, "w") as table_file:
+        json.dump(table, table_file)
+
+
+def option_values(name):
+    return [arguments[i + 1] for i in range(len(arguments) - 1) if arguments[i] == name]
+
+
+def matches(labels, condition):
+    if not condition.startswith("label="):
+        sys.exit(1)
+    key, separator, value = condition[len("label="):].partition("=")
+    return key in labels and (not separator or labels[key] == value)
+
+
+def labels_of(values):
+    return dict(value.partition("=")[::2] for value in values)
+
+
+a = arguments
+if a[:4] == ["container", "inspect", "--format", "{{.Image}}"] and len(a) == 5 and a[4] in containers:
+    print(containers[a[4]]["image"])
+elif a[:4] == ["image", "inspect", "--format", "{{.Architecture}}"] and len(a) == 5:
+    print("amd64")
+elif a[:2] == ["container", "inspect"] and len(a) == 3 and a[2] in containers:
+    print(json.dumps([{"Id": a[2], "Config": {"Labels": containers[a[2]]["labels"]},
+                       "NetworkSettings": {"Networks": containers[a[2]]["networks"]}}]))
+elif a[:2] == ["network", "create"]:
+    identifier = table["next_network"]
+    networks[identifier] = {"name": a[-1], "labels": labels_of(option_values("--label")), "containers": []}
+    save()
+    print(identifier)
+elif a[:3] == ["network", "connect", "--alias"] and len(a) == 6 and a[4] in networks and a[5] in containers:
+    networks[a[4]]["containers"].append(a[5])
+    containers[a[5]]["networks"][networks[a[4]]["name"]] = {"NetworkID": a[4], "IPAddress": "10.2.3.4"}
+    save()
+elif a[:2] == ["run", "-d"]:
+    # The container is created and then fails to start.
+    names = option_values("--name")
+    containers[table["next_container"]] = {
+        "name": names[0] if names else "", "image": "", "networks": {},
+        "labels": labels_of(option_values("--label"))}
+    save()
+    sys.exit(125)
+elif a[:5] == ["container", "ls", "--all", "--no-trunc", "--quiet"]:
+    filters = a[5:]
+    conditions = [filters[i + 1] for i in range(0, len(filters) - 1, 2) if filters[i] == "--filter"]
+    if not conditions or len(conditions) * 2 != len(filters):
+        sys.exit(1)
+    for identifier, container in containers.items():
+        if all(matches(container["labels"], condition) for condition in conditions):
+            print(identifier)
+elif a[:3] == ["container", "rm", "-f"] and len(a) == 4 and a[3] in containers:
+    del containers[a[3]]
+    for network in networks.values():
+        if a[3] in network["containers"]:
+            network["containers"].remove(a[3])
+    save()
+elif a[:2] == ["network", "inspect"] and len(a) == 3 and a[2] in networks:
+    network = networks[a[2]]
+    print(json.dumps([{"Id": a[2], "Name": network["name"], "Labels": network["labels"],
+                       "Containers": {c: {} for c in network["containers"]}}]))
+elif (a[:2] == ["network", "disconnect"] and len(a) == 4 and a[2] in networks
+        and a[3] in networks[a[2]]["containers"]):
+    networks[a[2]]["containers"].remove(a[3])
+    containers[a[3]]["networks"].pop(networks[a[2]]["name"], None)
+    save()
+elif a[:2] == ["network", "rm"] and len(a) == 3 and a[2] in networks:
+    del networks[a[2]]
+    save()
+else:
+    sys.exit(1)
+PY
+    printf '%s\n' '#!/bin/bash' "exec $(printf '%q' "$(type -P python3)") $(printf '%q' "$case_dir/daemon.py") \"\$@\"" \
+        >"$case_dir/daemon" && chmod 0700 "$case_dir/daemon"
+}
+
+# Issue 1761: the collector runs on the caller's fixture and removes only what
+# its own run started. The caller's containers carry only the Compose label.
+run_collector_case() (
+    local case_dir=$WORK/certificate-collector tool status=0
+    local run=0123456789abcdef0123456789abcdef other_run=fedcba9876543210fedcba9876543210
+    local caddy server database other relay network compose_network
+    caddy=$(printf 'a%.0s' {1..64}) server=$(printf 'b%.0s' {1..64}) database=$(printf 'c%.0s' {1..64})
+    other=$(printf 'd%.0s' {1..64}) relay=$(printf 'e%.0s' {1..64}) network=$(printf 'f%.0s' {1..64})
+    compose_network=$(printf '9%.0s' {1..64})
+    mkdir -p -- "$case_dir/bin" "$case_dir/fixture" || return 1
+    for tool in docker podman curl wget git go node psql; do
+        printf '%s\n' '#!/bin/bash' 'offline_only' >"$case_dir/bin/$tool" &&
+            chmod 0700 "$case_dir/bin/$tool" || return 1
+    done
+    # The pin is computed from a stand-in digest. No key material exists in this case.
+    printf '%s\n' '#!/bin/bash' '[[ ! -p /dev/stdin ]] || cat >/dev/null' \
+        "printf '%s *stdin\n' $(printf '0%.0s' {1..64})" >"$case_dir/bin/openssl" &&
+        chmod 0700 "$case_dir/bin/openssl" || return 1
+    export -f offline_only
+    export case_dir PATH="$case_dir/bin:$PATH"
+    write_daemon_stand_in || return 1
+
+    jq -n --arg caddy "$caddy" --arg server "$server" --arg database "$database" --arg other "$other" \
+        --arg relay "$relay" --arg network "$network" --arg compose_network "$compose_network" \
+        --arg other_run "$other_run" '
+        def caller($name): {name: ("lgtm-s5-assertions-" + $name + "-1"), image: "sha256:caller",
+            labels: {"com.docker.compose.project": "lgtm-s5-assertions"},
+            networks: {"lgtm-s5-assertions_default": {NetworkID: $compose_network, IPAddress: "10.2.3.4"}}};
+        {next_container: $relay, next_network: $network,
+         containers: {($caddy): caller("web"), ($server): caller("server"), ($database): caller("postgres"),
+             ($other): {name: "lgtm-s4cert-other-relay", image: "sha256:caller", networks: {},
+                 labels: {"lgtm.sprint4.certificate": $other_run}}},
+         networks: {($compose_network): {name: "lgtm-s5-assertions_default",
+             labels: {"com.docker.compose.project": "lgtm-s5-assertions"},
+             containers: [$caddy, $server, $database]}}}
+    ' >"$case_dir/daemon.json" && cp -- "$case_dir/daemon.json" "$case_dir/daemon.before.json" || return 1
+
+    source "$test_dir/sprint4-fixture.sh" && source "$test_dir/sprint4-certificate.sh" || return 1
+    s4_dir=$case_dir/fixture s4_project=lgtm-s5-assertions s4_run=$run
+    s4_commit=1111111111111111111111111111111111111111
+    s4_daemon_id=simulated-daemon s4_docker=$case_dir/daemon
+    printf 'container %s %s\n' "$s4_project-web-1" "$caddy" "$s4_project-server-1" "$server" \
+        "$s4_project-postgres-1" "$database" >"$s4_dir/objects" || return 1
+    # These test-writer stand-ins replace the caller's open fixture and the
+    # certificate material. The collector and its cleanup are the real ones.
+    s4_daemon() { printf '%s\n' simulated-daemon; }
+    sprint4_fixture_ready() { return 0; }
+    sprint4_fixture_close() { : >"$case_dir/fixture-closed"; }
+    certificate_build() { return 0; }
+    certificate_make_pair() { return 0; }
+    certificate_pair_on_listener() { return 0; }
+
+    certificate_live_on_fixture >/dev/null 2>&1 || status=$?
+    ((status != 0)) && [[ ! -e $case_dir/fixture-closed && ! -e $case_dir/external ]] || return 1
+    # The caller's containers, the other run's container and the Compose network remain.
+    jq -e --slurpfile before "$case_dir/daemon.before.json" '
+        .containers == $before[0].containers and .networks == $before[0].networks
+    ' "$case_dir/daemon.json" >/dev/null || return 1
+    # From the first listing on, the calls name only this run's label and network.
+    jq -es --arg run "$run" --arg relay "$relay" --arg network "$network" --arg caddy "$caddy" '
+        (map(.[0:2] == ["container", "ls"]) | index(true)) as $first
+        | $first != null and .[$first:] == [
+            ["container", "ls", "--all", "--no-trunc", "--quiet", "--filter",
+                ("label=lgtm.sprint4.certificate=" + $run)],
+            ["container", "rm", "-f", $relay],
+            ["network", "inspect", $network],
+            ["network", "disconnect", $network, $caddy],
+            ["network", "rm", $network]]
+    ' "$case_dir/docker-calls" >/dev/null || return 1
+    ! grep -Eq -- "$server|$database|$other|com\\.docker\\.compose" "$case_dir/docker-calls"
+)
+
+assert_certificate_collector() {
+    ASSERTIONS+=(certificate-collector)
+    check certificate-collector "The collector on the caller's fixture removes only its own run's container and network." \
+        run_collector_case || :
+}
+
 case "$#" in
     0)
         ASSERTIONS=(valid-owner missing-owner foreign-resource wrong-candidate skipped-driver)
@@ -1171,6 +1445,9 @@ case "$#" in
         assert_receipt_privacy
         assert_receipt_shape
         assert_certificate_revision
+        assert_receipt_revoke
+        assert_receipt_signal
+        assert_certificate_collector
         ;;
     1)
         case "$1" in
@@ -1185,6 +1462,9 @@ case "$#" in
             --receipt-privacy) assert_receipt_privacy ;;
             --receipt-shape) assert_receipt_shape ;;
             --certificate-revision) assert_certificate_revision ;;
+            --receipt-revoke) assert_receipt_revoke ;;
+            --receipt-signal) assert_receipt_signal ;;
+            --certificate-collector) assert_certificate_collector ;;
             --client-environment)
                 original_path=$PATH
                 for script in checks.sh checks-s4.sh; do
