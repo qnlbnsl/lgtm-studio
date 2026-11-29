@@ -355,7 +355,9 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     const body = page.locator('.view-body');
     await expect(body.getByText(folder.resolvedPath, exact)).toBeVisible();
     await expect(body.getByText('No projects', exact)).toHaveCount(0);
-    await expect(body.getByText(unavailableBody, exact).first()).toBeVisible();
+    const projects = body.getByRole('region', { name: 'Projects', ...exact });
+    await expect(projects.getByText(unavailableBody, exact),
+      'The joined repository shows the unavailable body inside its Projects widget.').toBeVisible();
     const newProject = body.getByRole('button', { name: 'New project', ...exact });
     await newProject.click();
     const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
@@ -494,6 +496,95 @@ async function openProject(page: Page, peer: Peer, agent: Agent) {
   await seed(peer, agent);
   await showLead(page);
 }
+
+viewTest('Finding 2 shows the session expiry reason as a Login status', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+
+  peer.clients.attempts[0]!.send(Code.Unauthenticated);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('button', { name: 'Sign in', ...exact })).toBeVisible();
+  await noInstruction(main, /sign in again/i);
+  const expiry = main.getByRole('status').filter({ hasText: /^You were signed out because the session expired\.$/ });
+  await expect(expiry, 'Login shows the session expiry reason as a status after a protected watch expires.').toBeVisible();
+});
+
+async function openSample(page: Page, web: string) {
+  await page.goto(web + '/?sample=1#/home');
+  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
+}
+
+viewTest('Finding 3 keeps Mock controls in the sample workspace only', async ({ page, rig }) => {
+  const openNav = page.getByRole('button', { name: 'Open navigation', ...exact });
+  const navigation = page.getByRole('complementary', { name: 'Navigation', ...exact });
+  const mockControls = { name: 'Mock controls', ...exact };
+
+  await openSample(page, rig.web);
+  if (await openNav.isVisible()) await openNav.click();
+  await navigation.getByRole('button', mockControls).click();
+  await expect(navigation.getByRole('menu').getByRole('menuitemradio', { name: 'Connection: offline', ...exact })).toBeVisible();
+
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  if (await openNav.isVisible()) await openNav.click();
+  await expect(navigation).toBeVisible();
+  await expect(page.getByRole('button', { ...mockControls, includeHidden: true }),
+    'The real workspace has no Mock controls, including in its open sidebar.').toHaveCount(0);
+});
+
+for (const [suffix, text, reason] of [
+  ['center', unavailableBody, 'The joined project Command center shows the existing unavailable body.'],
+  ['status/bogus', missingPage, 'An unknown Status sub-address shows the existing missing-page body.'],
+] as const) {
+  viewTest('Finding 4 keeps the project address and classifies ' + suffix, async ({ page, rig }) => {
+    await page.goto(rig.web);
+    const peer = await rig.freshPeer();
+    await openProject(page, peer, idle(2n));
+
+    const body = page.locator('.view-body');
+    if (suffix === 'status/bogus') {
+      const review = projectRoot + '/status/review';
+      await navigate(page, review);
+      await showView(page);
+      await address(page, review);
+      await expect(body.getByText(unavailableBody, exact)).toBeVisible();
+    }
+    const path = projectRoot + '/' + suffix;
+    await navigate(page, path);
+    await showView(page);
+    await address(page, path);
+    await expect(body.getByText(text, exact), reason).toBeVisible();
+  });
+}
+
+viewTest('Finding 6 keeps the lead separator name and limits its title to the sample', async ({ page, rig }) => {
+  const separator = { name: 'Resize the conversation', ...exact };
+  const wide = (page.viewportSize()?.width ?? 0) > 1100;
+  if (wide) {
+    await openSample(page, rig.web);
+    await navigate(page, '/p/console');
+    await expect(toggle(page)).toBeVisible();
+    if (await toggle(page).getAttribute('aria-pressed') === 'false') await toggle(page).click();
+    const sampleSeparator = page.getByRole('separator', separator);
+    await expect(sampleSeparator).toBeVisible();
+    await expect(sampleSeparator).toHaveAttribute('title', 'Drag to resize. Double-click to reset.');
+  } else {
+    await page.goto(rig.web);
+  }
+
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  const leadSeparator = region(page).getByRole('separator', separator);
+  if (wide) {
+    await expect(leadSeparator).toBeVisible();
+    await expect(leadSeparator, 'The named separator of the real lead has no instructional title.')
+      .not.toHaveAttribute('title', /\S/);
+  } else {
+    await expect(leadSeparator).toHaveCount(0);
+  }
+});
 
 viewTest('lead stays working until the answer is shown', async ({ page, rig }) => {
   test.setTimeout(90_000);
