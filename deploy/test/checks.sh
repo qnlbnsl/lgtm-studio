@@ -236,7 +236,10 @@ new_token() {
 
 client_join() {
     local pid deadline=$((SECONDS + 15))
-    LGTM_CLIENT_STATE_DIR=$1/lgtm-client "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
+    local -a fixture_env
+    source deploy/test/checks-s5.sh && s5_client_environment "$1/lgtm-client" ||
+        fail 'The private client environment could not be prepared.'
+    env -i "${fixture_env[@]}" "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if ((SECONDS >= deadline)); then
@@ -250,7 +253,10 @@ client_join() {
 }
 
 start_client() {
-    LGTM_CLIENT_STATE_DIR=$state_home/lgtm-client "$client_bin" run >"$scratch/client.log" 2>&1 &
+    local -a fixture_env
+    source deploy/test/checks-s5.sh && s5_client_environment "$state_home/lgtm-client" ||
+        fail 'The private client environment could not be prepared.'
+    env -i "${fixture_env[@]}" "$client_bin" run >"$scratch/client.log" 2>&1 &
     client_pid=$!
 }
 
