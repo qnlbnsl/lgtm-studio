@@ -42,6 +42,30 @@ type player struct {
 	incomingID json.RawMessage
 	outgoingID json.RawMessage
 	spawned    bool
+
+	// A session that asked for start reports gets one after each prompt,
+	// unless the scenario writes its own reports.
+	manualReports bool
+	reports       bool
+	cwd           string
+}
+
+// startReport is the adapter's start report for a clean session. It names the
+// working directory of session/new and lists no tool server, plugin or skill.
+type startReport struct {
+	Version string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  struct {
+		SessionID string `json:"sessionId"`
+		Message   struct {
+			Type       string            `json:"type"`
+			Subtype    string            `json:"subtype"`
+			CWD        string            `json:"cwd"`
+			MCPServers []json.RawMessage `json:"mcp_servers"`
+			Plugins    []json.RawMessage `json:"plugins"`
+			Skills     []string          `json:"skills"`
+		} `json:"message"`
+	} `json:"params"`
 }
 
 func main() {
@@ -68,13 +92,14 @@ func play(path string) (int, error) {
 		return 0, errors.New("Could not read the scenario.")
 	}
 	var scenario struct {
-		Steps []step `json:"steps"`
+		Steps         []step `json:"steps"`
+		ManualReports bool   `json:"manual_start_reports"`
 	}
 	if json.Unmarshal(data, &scenario) != nil || scenario.Steps == nil {
 		return 0, errors.New("The scenario must contain a steps array.")
 	}
 
-	p := player{input: bufio.NewReader(os.Stdin)}
+	p := player{input: bufio.NewReader(os.Stdin), manualReports: scenario.ManualReports}
 	for index, current := range scenario.Steps {
 		if err := p.run(current); err != nil {
 			return 0, fmt.Errorf("Step %d failed. %w", index+1, err)
@@ -116,6 +141,14 @@ func (p *player) run(s step) error {
 		// A notification leaves the most recent request available for its reply.
 		if message.ID != nil {
 			p.incomingID = message.ID
+		}
+		switch message.Method {
+		case "session/new":
+			p.reports, p.cwd = !p.manualReports && asksForStartReport(message.Params), sessionDirectory(message.Params)
+		case "session/prompt":
+			if p.reports {
+				return p.writeStartReport(message.Params)
+			}
 		}
 	case s.WriteFrame != nil:
 		return p.write(s.WriteFrame, s.ReplyToLastRequest)
@@ -283,4 +316,54 @@ func runChild(marker string) error {
 	_, _ = io.WriteString(os.Stdout, "1")
 	<-stop
 	return nil
+}
+
+func asksForStartReport(params json.RawMessage) bool {
+	var request struct {
+		Meta struct {
+			ClaudeCode struct {
+				Filters []struct {
+					Type    string `json:"type"`
+					Subtype string `json:"subtype"`
+				} `json:"emitRawSDKMessages"`
+			} `json:"claudeCode"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(params, &request) != nil {
+		return false
+	}
+	for _, filter := range request.Meta.ClaudeCode.Filters {
+		if filter.Type == "system" && filter.Subtype == "init" {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionDirectory(params json.RawMessage) string {
+	var request struct {
+		CWD string `json:"cwd"`
+	}
+	_ = json.Unmarshal(params, &request)
+	return request.CWD
+}
+
+func (p *player) writeStartReport(params json.RawMessage) error {
+	var prompt struct {
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(params, &prompt) != nil {
+		return errors.New("The prompt parameters are not an object.")
+	}
+	var report startReport
+	report.Version, report.Method = "2.0", "_claude/sdkMessage"
+	report.Params.SessionID = prompt.SessionID
+	message := &report.Params.Message
+	message.Type, message.Subtype, message.CWD = "system", "init", p.cwd
+	message.MCPServers, message.Plugins, message.Skills = []json.RawMessage{}, []json.RawMessage{}, []string{}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return errors.New("Could not encode the start report.")
+	}
+	return p.write(data, false)
 }

@@ -551,7 +551,7 @@ func deployedStartScenario(start *linkv1.StartAgent, marker func(string) string)
 	script := new(itemSevenScript)
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
-	script.expect("session/new", map[string]any{"cwd": start.GetResolvedPath(), "mcpServers": []string{}})
+	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
 	script.reply(map[string]any{"sessionId": itemSevenSessionID, "configOptions": session.config(session.modes[0].id, model, effort, session.efforts)})
 	set := func(configID, value string) {
 		script.expect("session/set_config_option", map[string]string{"sessionId": itemSevenSessionID, "configId": configID, "value": value})

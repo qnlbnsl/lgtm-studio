@@ -35,7 +35,7 @@ func TestSprintFiveFixtureControl(t *testing.T) {
 
 func writeSprintFiveA1Scenario(t *testing.T, path, checkout string) {
 	t.Helper()
-	cwd, err := json.Marshal(checkout)
+	cwd, err := json.Marshal(sprintFiveSessionNew(checkout))
 	if err != nil {
 		t.Fatal("Could not encode the fixture checkout.")
 	}
@@ -43,7 +43,7 @@ func writeSprintFiveA1Scenario(t *testing.T, path, checkout string) {
 		{"expect_method":"initialize"},
 		{"mark_file":"initialized"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"protocolVersion":1}},"reply_to_last_request":true},
-		{"expect_method":"session/new","expect_params":{"cwd":%s,"mcpServers":[]}},
+		{"expect_method":"session/new","expect_params":%s},
 		{"mark_file":"session-open"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"sessionId":"fixture-session","configOptions":[
 			{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},
@@ -95,7 +95,8 @@ type sprintFiveScriptFrame struct {
 	Result  json.RawMessage `json:"result"`
 	Error   json.RawMessage `json:"error"`
 	Params  struct {
-		SessionID string `json:"sessionId"`
+		SessionID string          `json:"sessionId"`
+		Message   json.RawMessage `json:"message"`
 		Update    struct {
 			Kind    string `json:"sessionUpdate"`
 			Content struct {
@@ -203,7 +204,7 @@ func testSprintFiveScript(t *testing.T) {
 		t.Fatal("The scripted agent did not negotiate protocol version 1.")
 	}
 
-	opened := request("session/new", "session-open", map[string]any{"cwd": checkout, "mcpServers": []string{}})
+	opened := request("session/new", "session-open", sprintFiveSessionNew(checkout))
 	type choice struct {
 		Value string `json:"value"`
 		Name  string `json:"name"`
@@ -246,6 +247,9 @@ func testSprintFiveScript(t *testing.T) {
 		"sessionId": session.ID,
 		"prompt":    []map[string]string{{"type": "text", "text": "paired first goal"}},
 	})
+	// The start report follows the prompt (decision 41).
+	report := next(t)
+	requireSprintFiveStartReport(t, report.Method, report.Params.SessionID, report.Params.Message, session.ID, checkout)
 	if stdin.Close() != nil {
 		t.Fatal("Could not close the scripted agent input after its one goal.")
 	}

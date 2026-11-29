@@ -88,6 +88,58 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 		assertAbsent(t, afterExit, "a step ran after exit")
 	})
 
+	// Decision 41: a session that asks for start reports gets one after each prompt.
+	t.Run("start reports", func(t *testing.T) {
+		const (
+			recipe = `"_meta":{"claudeCode":{"options":{"settingSources":[]},"emitRawSDKMessages":[{"type":"system","subtype":"init"}]}}`
+			text   = `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After the report"}}}}`
+			second = `{"jsonrpc":"2.0","id":"prompt-24","method":"session/prompt","params":{"sessionId":"fixture-session","prompt":[{"type":"text","text":"Again."}]}}`
+		)
+		for _, tc := range []struct {
+			name, meta string
+			manual     bool
+			reports    bool
+		}{
+			{name: "asked", meta: "," + recipe, reports: true},
+			{name: "not asked"},
+			{name: "manual scenario", meta: "," + recipe, manual: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				scenario := fmt.Sprintf(`{"manual_start_reports":%t,"steps":[
+					{"expect_method":"session/new"},
+					{"write_frame":{"jsonrpc":"2.0","result":{"sessionId":"fixture-session"}},"reply_to_last_request":true},
+					{"expect_method":"session/prompt"},
+					{"write_frame":%s},
+					{"write_frame":{"jsonrpc":"2.0","result":{"stopReason":"end_turn"}},"reply_to_last_request":true},
+					{"expect_method":"session/prompt"},
+					{"write_frame":{"jsonrpc":"2.0","result":{"stopReason":"end_turn"}},"reply_to_last_request":true},
+					{"exit":0}
+				]}`, tc.manual, text)
+				p := startScriptedAgent(t, executable, dir, scenario,
+					fmt.Sprintf(`{"jsonrpc":"2.0","id":42,"method":"session/new","params":{"cwd":%q,"mcpServers":[]%s}}`, dir, tc.meta)+"\n")
+				p.expectFrame(t, "session reply", `{"jsonrpc":"2.0","id":42,"result":{"sessionId":"fixture-session"}}`)
+				report := fmt.Sprintf(`{"jsonrpc":"2.0","method":"_claude/sdkMessage","params":{"sessionId":"fixture-session","message":`+
+					`{"type":"system","subtype":"init","cwd":%q,"mcp_servers":[],"plugins":[],"skills":[]}}}`, dir)
+				p.sendFrame(t, prompt)
+				if tc.reports {
+					p.expectFrame(t, "start report of the first prompt", report)
+				}
+				assertStreamableUpdate(t, p.expectFrame(t, "first update", text))
+				p.expectFrame(t, "first prompt reply", `{"jsonrpc":"2.0","id":"prompt-23","result":{"stopReason":"end_turn"}}`)
+				p.sendFrame(t, second)
+				if tc.reports {
+					p.expectFrame(t, "start report of the later prompt", report)
+				}
+				p.expectFrame(t, "later prompt reply", `{"jsonrpc":"2.0","id":"prompt-24","result":{"stopReason":"end_turn"}}`)
+				if err := p.wait(t); err != nil {
+					t.Fatal("the reporting conversation did not exit successfully")
+				}
+				p.expectEOF(t)
+			})
+		}
+	})
+
 	for _, tc := range []struct {
 		name   string
 		step   string

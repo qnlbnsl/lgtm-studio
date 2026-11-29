@@ -62,6 +62,23 @@ type acpSession struct {
 	config  []acpConfig
 	filter  OutputFilter
 	ready   bool
+
+	// builtins is a stub of the test writer. The session owner supplies the
+	// plugins and skills built into the pinned adapter version before a prompt.
+	builtins acpBuiltins
+}
+
+// acpBuiltins is a stub of the test writer. It names the plugins and skills
+// that a clean start report of the pinned adapter version may list.
+type acpBuiltins struct {
+	Plugins []string
+	Skills  []string
+}
+
+// turnFailure is a stub of the test writer. After a turn channel closes
+// without an outcome, it returns the fixed reason that ended the turn.
+func (s *acpSession) turnFailure() error {
+	return nil
 }
 
 type acpPending struct {

@@ -48,6 +48,7 @@ type testClientPeer struct {
 	machine        atomic.Pointer[linkv1.JoinRequest]
 	folderCommand  atomic.Pointer[linkv1.Command]
 	folderAnswered chan struct{}
+	described      chan *linkv1.HarnessDescribed
 }
 
 func (p *testClientPeer) Join(_ context.Context, request *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
@@ -135,6 +136,12 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 			case frame.GetHeartbeat() != nil:
 				reply = &linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: &linkv1.HeartbeatAck{}}}
 			case frame.GetEvent() != nil:
+				if described := frame.GetEvent().GetHarnessDescribed(); described != nil {
+					select {
+					case p.described <- described:
+					default:
+					}
+				}
 				reply = &linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{EventAck: &linkv1.EventAck{Through: frame.GetEvent().GetNumber()}}}
 			case frame.GetCommandResult().GetCommandId() == command.GetId():
 				select {
@@ -162,7 +169,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	}
 	p := &testClientPeer{
 		public: public, private: private, secret: make([]byte, 32), open: make(chan struct{}, 1),
-		folderAnswered: make(chan struct{}, 1),
+		folderAnswered: make(chan struct{}, 1), described: make(chan *linkv1.HarnessDescribed, 1),
 	}
 	rand.Read(p.secret)
 	_, handler := linkv1connect.NewLinkServiceHandler(p)
@@ -373,6 +380,63 @@ func TestClienttestSharesApp(t *testing.T) {
 		}
 		if refusals != 1 {
 			t.Errorf("got %d join_refused/token_expired records, want one", refusals)
+		}
+	})
+
+	// A client without a runner fixture never fetches the adapter. Its description
+	// reports the adapter missing at once instead of waiting on a release download.
+	t.Run("a description without a runner fixture fetches no adapter", func(t *testing.T) {
+		command := &linkv1.Command{
+			Id: "0195977c-0000-7000-8000-000000000012", Attempt: 1,
+			ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),
+			Action:    &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{Harness: "claude"}},
+		}
+		p.folderCommand.Store(command)
+		defer p.folderCommand.Store(nil)
+		var refused atomic.Int32
+		restore := clienttest.ObserveRefusedArchives(func() { refused.Add(1) })
+
+		describeOpts := opts
+		var describeLog bytes.Buffer
+		describeOpts.Stderr = &describeLog
+		runCtx, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			clienttest.Run(runCtx, describeOpts)
+		}()
+		defer func() {
+			stop()
+			select {
+			case <-done:
+				restore()
+				assertClienttestRedaction(t, p, token, describeLog.String())
+			case <-ctx.Done():
+				t.Error("the description run did not return after cancellation")
+			}
+		}()
+		select {
+		case <-p.open:
+		case <-done:
+			t.Fatal("the client exited before it kept a live link")
+		case <-ctx.Done():
+			t.Fatal("the listener did not receive a heartbeat")
+		}
+		limit := time.NewTimer(3 * time.Second)
+		defer limit.Stop()
+		select {
+		case described := <-p.described:
+			if described.GetCommandId() != command.GetId() ||
+				described.GetFailure() != linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING {
+				t.Error("the description without a runner fixture did not report the adapter missing")
+			}
+		case <-done:
+			t.Fatal("the client exited before it described the harness")
+		case <-limit.C:
+			t.Fatal("the description without a runner fixture did not report within three seconds")
+		}
+		if refused.Load() == 0 {
+			t.Error("the description did not reach the refusing archive transport of the test")
 		}
 	})
 }

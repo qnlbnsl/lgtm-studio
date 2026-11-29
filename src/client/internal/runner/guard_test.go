@@ -1244,6 +1244,7 @@ func (f guardFixture) runAdapter(ctx context.Context) int {
 			"PATH": "/usr/bin:/bin", "HOME": f.root, "USER": "fixture", "LOGNAME": "fixture", "SHELL": "/bin/sh",
 			"LANG": "C", "LANGUAGE": "C", "LC_MESSAGES": "C", "TERM": "dumb", "TMPDIR": f.root, "TMP": f.root,
 			"TEMP": f.root, "TZ": "UTC", "CLAUDE_CODE_EXECUTABLE": f.path("override"),
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_AUTOUPDATER": "1",
 		}
 		entry.EnvironmentOK = len(os.Environ()) == len(want)
 		for name, value := range want {

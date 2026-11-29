@@ -1437,6 +1437,7 @@ func testHistoryScriptControl(t *testing.T) {
 	promptID := d.write("session/prompt", map[string]any{"sessionId": itemSevenSessionID,
 		"prompt": []map[string]string{{"type": "text", "text": historyPrompt}}})
 	waitLifecycleFile(t, marker("prompt-read"), "the second turn to reach the script")
+	d.startReport(checkout)
 	if json.NewEncoder(d.stdin).Encode(map[string]any{
 		"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]string{"sessionId": itemSevenSessionID},
 	}) != nil {

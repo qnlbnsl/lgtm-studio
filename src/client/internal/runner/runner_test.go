@@ -147,6 +147,157 @@ func (f *runnerFixture) waitTerminalWatchers(t *testing.T) {
 	}
 }
 
+// TestSprint5StartProof covers decision 40: the runner holds AgentStarted until the
+// start report proves the held folder and the clean set. A failed proof on the first
+// turn is a start failure with its fixed reason. A failed proof on a later turn
+// cancels the turn, ends the agent's process and reports AgentEnded with OTHER.
+func TestSprint5StartProof(t *testing.T) {
+	build := buildACPFixture(t)
+	finished := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+
+	t.Run("agent started waits for the start report", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("goal-read").wait("report-release").
+			mark("report-sent").startReport(acpFixtureSession, runnerCleanReport(dir)).
+			frame(runnerText("Proved café.")).reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
+		before := f.gate("before-agent-started-buffered", runnerAgent, runnerStart, 0)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.marker(t, dir, "goal-read")
+		if runnerReachedWithin(before, time.Second) {
+			t.Error("AgentStarted reached its append boundary before a start report proved the held folder")
+		}
+		start.pending(t)
+		f.release(t, dir, "report-release")
+		f.waitGate(t, before)
+		if _, err := os.Stat(filepath.Join(dir, "report-sent")); err != nil {
+			t.Error("AgentStarted was buffered before the agent sent its start report")
+		}
+		before.open()
+		start.require(t, runnerDone)
+		requireRunnerStarted(t, f.reports.first(t), runnerAgent, runnerStart, runnerRun)
+		f.turnEnded(t, runnerStart, 1, finished)
+		if runnerTurnText(f.reports.snapshot(), 1) != "Proved café." {
+			t.Error("the proved first turn did not pass its output on")
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		frames func(acpScript, string) acpScript
+		reason linkv1.AgentReportReason
+	}{
+		{"absent report", func(s acpScript, _ string) acpScript {
+			return s
+		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED},
+		{"report names another folder", func(s acpScript, other string) acpScript {
+			return s.startReport(acpFixtureSession, runnerCleanReport(other)).frame(runnerText("Wrong folder."))
+		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED},
+		{"text before the report", func(s acpScript, other string) acpScript {
+			return s.frame(runnerText("Too early.")).startReport(acpFixtureSession, runnerCleanReport(other))
+		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED},
+		{"report lists a tool server", func(s acpScript, _ string) acpScript {
+			return s
+		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING},
+	} {
+		t.Run("first turn: "+tc.name+" is a start failure", func(t *testing.T) {
+			f := newRunnerFixture(t, build, 1)
+			dir := f.repo(t, "lead")
+			other := f.repo(t, "other")
+			script := acpAutoScript().turn(runnerGoal)
+			switch {
+			case tc.reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
+				report := runnerCleanReport(dir)
+				report.Servers = []acpFields{{"name": "user-tools", "status": "connected"}}
+				script = script.startReport(acpFixtureSession, report).frame(runnerText("Unclean."))
+			case tc.name == "text before the report":
+				script = tc.frames(script, dir)
+			default:
+				script = tc.frames(script, other)
+			}
+			f.scriptReported(t, runnerStart, script.reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
+			start := f.start(t, runnerAgent, runnerStart, dir, nil)
+			start.require(t, runnerFail)
+			f.failedStart(t, runnerAgent, runnerStart, runnerRun, tc.reason)
+			for _, row := range f.reports.snapshot() {
+				if row.GetAgentStarted() != nil || row.GetThreadOutput() != nil || row.GetTurnEnded() != nil {
+					t.Fatal("a start whose report did not prove a clean session in the held folder reported a start, output or a turn end")
+				}
+			}
+			f.gone(t, runnerStart)
+			f.requireRefusal(t, runnerStart)
+			f.requireSafeRelease(t)
+		})
+	}
+
+	t.Run("later turn: a failed proof cancels the turn and ends the agent with other", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
+			startReport(acpFixtureSession, runnerCleanReport(dir)).frame(runnerText("First turn.")).
+			reply(acpFields{"stopReason": "end_turn"}).
+			turn(runnerNext).mark("second-read").frame(runnerText("Unproved later turn.")).wait("stay"))
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+		f.turnEnded(t, runnerStart, 1, finished)
+		f.prompt(t, runnerStart, 2, runnerNext).require(t, runnerDone)
+		f.marker(t, dir, "second-read")
+		f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == runnerStart })
+		f.ended(t, runnerAgent, runnerStart, runnerRun, runnerOther)
+		if f.wire(t, runnerStart).cancelWrites.Load() == 0 {
+			t.Error("the runner did not cancel the later turn whose start report was absent")
+		}
+		f.gone(t, runnerStart)
+		f.requireRefusal(t, runnerStart)
+		f.requireSafeRelease(t)
+		rows := f.reports.snapshot()
+		if runnerTurnText(rows, 1) != "First turn." || runnerTurnText(rows, 2) != "" {
+			t.Error("the later turn passed output on without a start report that proved the held folder")
+		}
+	})
+
+	t.Run("a clean first turn starts and passes its output on", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		// The scripted agent sends the start report itself when session/new asks for it.
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).frame(runnerText("Clean café.")).
+			reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+		requireRunnerStarted(t, f.reports.first(t), runnerAgent, runnerStart, runnerRun)
+		f.turnEnded(t, runnerStart, 1, finished)
+		if runnerTurnText(f.reports.snapshot(), 1) != "Clean café." {
+			t.Error("a clean first turn did not pass its output on")
+		}
+	})
+}
+
+// runnerCleanReport lists no plugin or skill, so it is clean for any built-in set.
+func runnerCleanReport(cwd string) acpStartReport {
+	report := acpCleanReport(cwd)
+	report.Plugins, report.Skills = []acpFields{}, []string{}
+	return report
+}
+
+func runnerReachedWithin(g *runnerGate, limit time.Duration) bool {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-g.reached:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func runnerTurnText(rows []*linkv1.Event, turn uint64) string {
+	var joined strings.Builder
+	for _, row := range rows {
+		if output := row.GetThreadOutput(); output.GetTurn() == turn && output.GetText() != nil {
+			joined.WriteString(output.GetText().GetText())
+		}
+	}
+	return joined.String()
+}
+
 func TestSprint5StopBeforeSpawn(t *testing.T) {
 	build := buildACPFixture(t)
 	t.Run("stop latches durably during preparation", func(t *testing.T) {
@@ -735,6 +886,23 @@ func (f *runnerFixture) script(t *testing.T, start string, steps acpScript, chil
 	f.mu.Lock()
 	f.launch[start] = launch
 	f.mu.Unlock()
+}
+
+// scriptReported writes a scenario that sends its own start reports, so the
+// scripted agent sends none of its own.
+func (f *runnerFixture) scriptReported(t *testing.T, start string, steps acpScript) {
+	t.Helper()
+	f.script(t, start, steps, false)
+	f.mu.Lock()
+	path := f.launch[start].Args[0]
+	f.mu.Unlock()
+	data, err := json.Marshal(struct {
+		Manual bool      `json:"manual_start_reports"`
+		Steps  acpScript `json:"steps"`
+	}{true, steps})
+	if err != nil || os.WriteFile(path, data, 0o600) != nil {
+		t.Fatal("write the scenario that sends its own start reports")
+	}
 }
 
 // runnerText writes the members of a text update in the order of the streaming profile.

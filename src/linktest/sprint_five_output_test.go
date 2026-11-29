@@ -170,7 +170,7 @@ func newSprintFiveScenario(t *testing.T, marks, checkout, goal string) *sprintFi
 	s.add(t, `{"expect_method":"initialize"}`)
 	s.mark(t, "initialized")
 	s.add(t, `{"write_frame":{"jsonrpc":"2.0","result":{"protocolVersion":1}},"reply_to_last_request":true}`)
-	s.add(t, `{"expect_method":"session/new","expect_params":{"cwd":%s,"mcpServers":[]}}`, sprintFiveJSON(t, checkout))
+	s.add(t, `{"expect_method":"session/new","expect_params":%s}`, sprintFiveJSON(t, sprintFiveSessionNew(checkout)))
 	s.add(t, `{"spawn_child":%s}`, sprintFiveJSON(t, s.path("child.json")))
 	s.mark(t, "session-open")
 	s.add(t, `{"write_frame":{"jsonrpc":"2.0","result":{"sessionId":%q,"configOptions":%s}},"reply_to_last_request":true}`,
@@ -393,6 +393,8 @@ type sprintFiveDirect struct {
 	done    chan struct{}
 	status  error
 	request int
+	// checkout is the working directory of session/new that each start report names.
+	checkout string
 }
 
 type sprintFiveDirectFrame struct {
@@ -402,7 +404,8 @@ type sprintFiveDirectFrame struct {
 	Result  json.RawMessage `json:"result"`
 	Error   json.RawMessage `json:"error"`
 	Params  struct {
-		SessionID string `json:"sessionId"`
+		SessionID string          `json:"sessionId"`
+		Message   json.RawMessage `json:"message"`
 		Update    struct {
 			Kind    string `json:"sessionUpdate"`
 			ToolID  string `json:"toolCallId"`
@@ -530,7 +533,8 @@ func (d *sprintFiveDirect) reply(id string) sprintFiveDirectFrame {
 func (d *sprintFiveDirect) handshake(checkout, goal string) string {
 	d.t.Helper()
 	d.reply(d.send("initialize", "initialized", map[string]int{"protocolVersion": 1}))
-	d.reply(d.send("session/new", "session-open", map[string]any{"cwd": checkout, "mcpServers": []string{}}))
+	d.reply(d.send("session/new", "session-open", sprintFiveSessionNew(checkout)))
+	d.checkout = checkout
 	for _, option := range []struct{ id, value, marker string }{
 		{"mode", "plan", "mode-set"}, {"model", "fixture-model", "model-set"}, {"effort", "high", "effort-set"},
 	} {
@@ -542,10 +546,15 @@ func (d *sprintFiveDirect) handshake(checkout, goal string) string {
 }
 
 func (d *sprintFiveDirect) prompt(text, marker string) string {
-	return d.send("session/prompt", marker, map[string]any{
+	d.t.Helper()
+	id := d.send("session/prompt", marker, map[string]any{
 		"sessionId": sprintFiveOutputSession,
 		"prompt":    []map[string]string{{"type": "text", "text": text}},
 	})
+	// The start report follows each prompt (decision 41).
+	report := d.next()
+	requireSprintFiveStartReport(d.t, report.Method, report.Params.SessionID, report.Params.Message, sprintFiveOutputSession, d.checkout)
+	return id
 }
 
 func (d *sprintFiveDirect) chunk() string {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -863,5 +864,609 @@ func requireACPPermissionNote(t *testing.T, recorded *outputEventRecorder, withT
 	}
 	if (withTitle && note.GetSubject() != "Screened tool subject") || (!withTitle && note.Subject != nil) {
 		t.Error("the permission note did not carry the expected optional screened subject")
+	}
+}
+
+// The tests below cover the second half of item 3: the clean session of issue
+// 1723 and the folder proof of issue 1777, decisions 36 to 38 of the plan.
+// The scripted agent stands in for the adapter. Its start report is a
+// notification with the method _claude/sdkMessage. The position of the
+// message inside the parameters is an assumption the orchestrator confirms.
+
+const (
+	acpHeldPlaceholder  = "@held-checkout@"
+	acpAliasPlaceholder = "@held-alias@"
+	acpOtherPlaceholder = "@other-folder@"
+	acpReportMethod     = "_claude/sdkMessage"
+	acpCleanText        = "Held folder text."
+	acpLaterPrompt      = "A later prompt in the same session."
+)
+
+// acpFixtureBuiltins stands in for the pinned built-in set of the adapter
+// version. The real names come from the orchestrator, not from this test.
+var acpFixtureBuiltins = acpBuiltins{
+	Plugins: []string{"fixture-builtin-plugin", "fixture-second-plugin"},
+	Skills:  []string{"fixture-builtin-skill", "fixture-second-skill"},
+}
+
+func TestSprint5CleanSession(t *testing.T) {
+	build := buildACPFixture(t)
+
+	t.Run("session_new_recipe", func(t *testing.T) {
+		f := build.startReported(t, acpAutoScript())
+		f.autoSession(t)
+		frames := f.wire.frames(t)
+		if len(frames) < 2 || frames[1].Method != "session/new" {
+			t.Fatal("the client did not open the session after initialization")
+		}
+		if !acpSameParams(frames[1].Params, acpCleanSessionParams(f.dir.Name())) {
+			t.Error("session/new did not carry exactly the recorded clean session recipe")
+		}
+	})
+
+	t.Run("adapter_environment", func(t *testing.T) {
+		root := claimTestRoot(t)
+		program, digest := acpEnvironmentProgram(t, root)
+		dir := newClaimTestDirectory(t, filepath.Join(root, "checkout"))
+		allowed := []string{
+			"PATH=/usr/bin:/bin", "HOME=" + root, "USER=fixture", "LOGNAME=fixture", "SHELL=/bin/sh",
+			"LANG=C", "LC_ALL=C", "TERM=dumb", "TMPDIR=" + root, "TZ=UTC",
+		}
+		source := append(slices.Clone(allowed),
+			"CLAUDE_CONFIG_DIR="+filepath.Join(root, "claude-config"),
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=0", "ENABLE_CLAUDEAI_MCP_SERVERS=true", "DISABLE_AUTOUPDATER=0",
+			"FIXTURE_UNRELATED=present",
+		)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		p, err := startGuard(ctx, guardSpec{
+			Helper: build.helper, Directory: dir, Env: source,
+			JournalPath: filepath.Join(root, "runner", "start.json"),
+			Launch:      adapterLaunch{Program: program, Version: "fixture", Members: map[string][32]byte{program: digest}},
+		})
+		if err != nil || p == nil {
+			t.Fatal("the private guard did not launch the environment probe")
+		}
+		t.Cleanup(func() { stopACPFixture(t, p) })
+		_ = p.Input.Close()
+		printed := make(chan []byte, 1)
+		go func() {
+			data, _ := io.ReadAll(io.LimitReader(p.Output, 1<<16))
+			printed <- data
+		}()
+		var data []byte
+		select {
+		case data = <-printed:
+		case <-ctx.Done():
+			t.Fatal("the environment probe did not finish")
+		}
+		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		want := append(slices.Clone(allowed),
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false", "DISABLE_AUTOUPDATER=1")
+		slices.Sort(got)
+		slices.Sort(want)
+		for _, entry := range got {
+			if strings.HasPrefix(entry, "CLAUDE_CONFIG_DIR=") {
+				t.Error("the adapter received a configuration folder, which would lose the sign-in")
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Error("the adapter environment was not exactly the allowed keys and the three clean session variables")
+		}
+	})
+
+	t.Run("start_report", func(t *testing.T) {
+		const missing = linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING
+		for _, tc := range []struct {
+			name     string
+			report   func(acpStartReport) acpStartReport
+			builtins *acpBuiltins
+			refused  bool
+		}{
+			{name: "pinned_builtins", report: func(r acpStartReport) acpStartReport { return r }},
+			{name: "subset_of_builtins", report: func(r acpStartReport) acpStartReport {
+				r.Plugins, r.Skills = acpPlugins("fixture-second-plugin"), []string{}
+				return r
+			}},
+			{name: "tool_server_listed", refused: true, report: func(r acpStartReport) acpStartReport {
+				r.Servers = []acpFields{{"name": "user-tools", "status": "connected"}}
+				return r
+			}},
+			{name: "plugin_outside_builtins", refused: true, report: func(r acpStartReport) acpStartReport {
+				r.Plugins = append(r.Plugins, acpPlugins("user-plugin")...)
+				return r
+			}},
+			{name: "skill_outside_builtins", refused: true, report: func(r acpStartReport) acpStartReport {
+				r.Skills = append(r.Skills, "user-skill")
+				return r
+			}},
+			{name: "no_builtin_set_supplied", refused: true, builtins: &acpBuiltins{},
+				report: func(r acpStartReport) acpStartReport { return r }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				script := acpAutoScript().turn(acpFixtureGoal).
+					startReport(acpFixtureSession, tc.report(acpCleanReport(acpHeldPlaceholder))).
+					text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
+				f := build.startReported(t, script)
+				session := f.cleanSession(t)
+				if tc.builtins != nil {
+					session.builtins = *tc.builtins
+				}
+				recorded := new(outputEventRecorder)
+				terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
+				if !tc.refused {
+					requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+					requireACPCleanText(t, recorded)
+					return
+				}
+				requireACPTurnRefused(t, f.ctx, session, terminal, recorded, missing)
+			})
+		}
+
+		t.Run("tool_server_on_a_later_turn", func(t *testing.T) {
+			report := acpCleanReport(acpHeldPlaceholder)
+			report.Servers = []acpFields{{"name": "user-tools", "status": "connected"}}
+			script := acpFirstCleanTurn().turn(acpLaterPrompt).startReport(acpFixtureSession, report).
+				text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
+			f := build.startReported(t, script)
+			session := f.cleanSession(t)
+			f.requireFirstCleanTurn(t, session)
+			recorded := new(outputEventRecorder)
+			terminal := requireACPPrompt(t, f, session, acpLaterPrompt, acpCleanOutput(recorded, 2))
+			requireACPTurnRefused(t, f.ctx, session, terminal, recorded, missing)
+		})
+	})
+}
+
+func TestSprint5FolderProof(t *testing.T) {
+	build := buildACPFixture(t)
+	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+	held := func(cwd string) acpStartReport { return acpCleanReport(cwd) }
+	cases := []struct {
+		name       string
+		frames     func(acpScript) acpScript
+		proved     bool
+		cancel     bool
+		replace    bool
+		permission bool
+	}{
+		{name: "report_names_the_held_folder", proved: true, permission: true, frames: func(s acpScript) acpScript {
+			return s.startReport(acpFixtureSession, held(acpHeldPlaceholder)).toolCall().text(acpCleanText).
+				permission(73, "Read the held file", []acpFields{acpPermissionOption("deny", "reject_once")}).
+				permissionReply("deny")
+		}},
+		{name: "report_names_the_held_folder_through_an_alias", proved: true, frames: func(s acpScript) acpScript {
+			return s.startReport(acpFixtureSession, held(acpAliasPlaceholder)).text(acpCleanText)
+		}},
+		{name: "absent_report", frames: func(s acpScript) acpScript { return s }},
+		{name: "text_before_report", cancel: true, frames: func(s acpScript) acpScript {
+			return s.text(acpCleanText).startReport(acpFixtureSession, held(acpHeldPlaceholder)).text(acpCleanText)
+		}},
+		{name: "tool_call_before_report", cancel: true, frames: func(s acpScript) acpScript {
+			return s.toolCall().startReport(acpFixtureSession, held(acpHeldPlaceholder)).text(acpCleanText)
+		}},
+		{name: "permission_request_before_report", cancel: true, permission: true, frames: func(s acpScript) acpScript {
+			return s.permission(73, "Read the held file", []acpFields{acpPermissionOption("deny", "reject_once")}).
+				startReport(acpFixtureSession, held(acpHeldPlaceholder)).text(acpCleanText)
+		}},
+		{name: "report_of_another_session", cancel: true, frames: func(s acpScript) acpScript {
+			return s.startReport("a-different-session", held(acpHeldPlaceholder)).text(acpCleanText)
+		}},
+		{name: "report_names_another_folder", cancel: true, frames: func(s acpScript) acpScript {
+			return s.startReport(acpFixtureSession, held(acpOtherPlaceholder)).text(acpCleanText)
+		}},
+		{name: "checkout_replaced_after_the_last_comparison", cancel: true, replace: true, frames: func(s acpScript) acpScript {
+			return s.mark("../prompt-read").wait("../replace-release").
+				startReport(acpFixtureSession, held(acpHeldPlaceholder)).text(acpCleanText)
+		}},
+	}
+
+	for _, later := range []bool{false, true} {
+		name, prompt, turn := "first_turn", acpFixtureGoal, uint64(1)
+		if later {
+			name, prompt, turn = "later_turn", acpLaterPrompt, 2
+		}
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					script := acpAutoScript()
+					if later {
+						script = acpFirstCleanTurn()
+					}
+					script = tc.frames(script.turn(prompt))
+					switch {
+					case tc.proved || !tc.cancel:
+						script = script.reply(acpFields{"stopReason": "end_turn"})
+					default:
+						script = script.wait("../end-release").reply(acpFields{"stopReason": "cancelled"})
+					}
+					f := build.startReported(t, script)
+					session := f.cleanSession(t)
+					if later {
+						f.requireFirstCleanTurn(t, session)
+					}
+					recorded := new(outputEventRecorder)
+					terminal := requireACPPrompt(t, f, session, prompt, acpCleanOutput(recorded, turn))
+					if tc.replace {
+						f.requireRootMarker(t, "prompt-read")
+						f.replaceCheckout(t)
+						f.releaseRoot(t, "replace-release")
+					}
+					if tc.proved {
+						requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+						requireACPCleanText(t, recorded)
+						if tc.permission {
+							f.requirePermissionReply(t, "73", "deny")
+							requireACPCleanNoteAndTool(t, recorded)
+						}
+						return
+					}
+					if tc.cancel {
+						f.requireTurnCancel(t)
+						f.releaseRoot(t, "end-release")
+					}
+					requireACPTurnRefused(t, f.ctx, session, terminal, recorded, changed)
+					if tc.permission {
+						f.requireNoSelectedReply(t, "73")
+					}
+				})
+			}
+		})
+	}
+
+	t.Run("report_limits", func(t *testing.T) {
+		t.Run("large_skipped_field", func(t *testing.T) {
+			report := held(acpHeldPlaceholder)
+			report.Tools = make([]string, 0, 20000)
+			for i := range 20000 {
+				report.Tools = append(report.Tools, "FixtureTool"+strings.Repeat("x", 8)+string(rune('a'+i%26)))
+			}
+			script := acpAutoScript().turn(acpFixtureGoal).startReport(acpFixtureSession, report).
+				text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
+			f := build.startReported(t, script)
+			session := f.cleanSession(t)
+			recorded := new(outputEventRecorder)
+			terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
+			requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			requireACPCleanText(t, recorded)
+		})
+
+		t.Run("overlong_working_directory", func(t *testing.T) {
+			report := held("/" + strings.Repeat("x", 2*maxPendingOutput))
+			script := acpAutoScript().turn(acpFixtureGoal).startReport(acpFixtureSession, report).
+				text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
+			f := build.startReported(t, script)
+			session := f.cleanSession(t)
+			recorded := new(outputEventRecorder)
+			terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
+			select {
+			case got, ok := <-terminal:
+				if ok {
+					t.Errorf("an unbounded start report let the turn end with the outcome %s", got)
+				}
+			case <-f.ctx.Done():
+				t.Fatal("the turn with an unbounded start report did not end")
+			}
+			if events := recorded.snapshot(); len(events) != 0 {
+				t.Errorf("an unbounded start report let %d events of the turn through", len(events))
+			}
+			if err := session.turnFailure(); err != nil {
+				var failure interface {
+					Reason() linkv1.AgentReportReason
+				}
+				if !errors.As(err, &failure) || failure.Reason() != changed &&
+					failure.Reason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
+					t.Error("an unbounded start report ended the turn with an unexpected reason")
+				}
+			}
+		})
+	})
+}
+
+// acpStartReport writes the members of the adapter's start report in a fixed
+// order. The tools come before the working directory, so a large tool list
+// must be skipped before the directory can be read.
+type acpStartReport struct {
+	Type      string      `json:"type"`
+	Subtype   string      `json:"subtype"`
+	Tools     []string    `json:"tools"`
+	CWD       string      `json:"cwd"`
+	SessionID string      `json:"session_id"`
+	Servers   []acpFields `json:"mcp_servers"`
+	Model     string      `json:"model"`
+	Mode      string      `json:"permissionMode"`
+	Skills    []string    `json:"skills"`
+	Plugins   []acpFields `json:"plugins"`
+}
+
+func acpCleanReport(cwd string) acpStartReport {
+	return acpStartReport{
+		Type: "system", Subtype: "init", Tools: []string{"Read", "Edit"}, CWD: cwd,
+		SessionID: "fixture-adapter-session", Servers: []acpFields{}, Model: "local", Mode: "auto",
+		Skills: slices.Clone(acpFixtureBuiltins.Skills), Plugins: acpPlugins(acpFixtureBuiltins.Plugins...),
+	}
+}
+
+func acpPlugins(names ...string) []acpFields {
+	plugins := make([]acpFields, 0, len(names))
+	for _, name := range names {
+		plugins = append(plugins, acpFields{"name": name, "path": "/fixture/builtin/" + name})
+	}
+	return plugins
+}
+
+func (s acpScript) startReport(session string, report acpStartReport) acpScript {
+	return s.frame(acpFields{"method": acpReportMethod, "params": struct {
+		SessionID string         `json:"sessionId"`
+		Message   acpStartReport `json:"message"`
+	}{session, report}})
+}
+
+func (s acpScript) text(text string) acpScript {
+	return s.frame(runnerText(text))
+}
+
+func (s acpScript) toolCall() acpScript {
+	return s.frame(acpFields{"method": "session/update", "params": json.RawMessage(`{"sessionId":"` + acpFixtureSession +
+		`","update":{"sessionUpdate":"tool_call","toolCallId":"fixture-held-tool","title":"Read the held file","status":"pending"}}`)})
+}
+
+// acpFirstCleanTurn is a first turn that proves the held folder.
+func acpFirstCleanTurn() acpScript {
+	return acpAutoScript().turn(acpFixtureGoal).
+		startReport(acpFixtureSession, acpCleanReport(acpHeldPlaceholder)).
+		text("First turn text.").reply(acpFields{"stopReason": "end_turn"})
+}
+
+func (f acpFixture) requireFirstCleanTurn(t *testing.T, session *acpSession) {
+	t.Helper()
+	recorded := new(outputEventRecorder)
+	terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
+	requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if acpJoinedText(recorded) != "First turn text." {
+		t.Fatal("the first turn that proved the held folder did not pass its text on")
+	}
+}
+
+func acpCleanSessionParams(dir string) json.RawMessage {
+	data, err := json.Marshal(acpFields{
+		"cwd": dir, "mcpServers": []any{},
+		"_meta": acpFields{"claudeCode": acpFields{
+			"options": acpFields{
+				"settingSources": []any{}, "strictMcpConfig": true,
+				"settings": acpFields{
+					"disableRemoteControl": true, "remoteControlAtStartup": false,
+					"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
+				},
+			},
+			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}},
+		}},
+	})
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func acpSameParams(got, want json.RawMessage) bool {
+	var left, right any
+	return json.Unmarshal(got, &left) == nil && json.Unmarshal(want, &right) == nil && reflect.DeepEqual(left, right)
+}
+
+// acpEnvironmentProgram copies the system env program so that the guard can
+// pin it as an owner-controlled adapter that prints its own environment.
+func acpEnvironmentProgram(t *testing.T, root string) (string, [32]byte) {
+	t.Helper()
+	found, err := exec.LookPath("env")
+	if err != nil {
+		t.Fatal("could not find the env program for the environment probe")
+	}
+	resolved, err := filepath.EvalSymlinks(found)
+	if err != nil {
+		t.Fatal("could not resolve the env program for the environment probe")
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		t.Fatal("could not read the env program for the environment probe")
+	}
+	if err := os.Mkdir(filepath.Join(root, "bin"), 0o700); err != nil {
+		t.Fatal("could not make the folder of the environment probe")
+	}
+	program := filepath.Join(root, "bin", "env")
+	if err := os.WriteFile(program, data, 0o500); err != nil {
+		t.Fatal("could not write the environment probe")
+	}
+	return program, sha256.Sum256(data)
+}
+
+// startReported starts the scripted agent like start, and replaces the folder
+// placeholders of the scenario with the held checkout, a symbolic link to it
+// and another existing folder.
+func (b acpFixtureBuild) startReported(t *testing.T, script acpScript) acpFixture {
+	t.Helper()
+	root := claimTestRoot(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	dir := newClaimTestDirectory(t, filepath.Join(root, "checkout"))
+	other, alias := filepath.Join(root, "other"), filepath.Join(root, "alias")
+	if os.Mkdir(other, 0o700) != nil || os.Symlink(dir.Name(), alias) != nil {
+		t.Fatal("could not prepare the folders of the start report")
+	}
+	// The scenario writes its own start reports, so the scripted agent sends none of its own.
+	data, err := json.Marshal(struct {
+		Manual bool      `json:"manual_start_reports"`
+		Steps  acpScript `json:"steps"`
+	}{true, script})
+	if err != nil {
+		t.Fatal("could not prepare the offline protocol scenario")
+	}
+	for placeholder, path := range map[string]string{
+		acpHeldPlaceholder: dir.Name(), acpAliasPlaceholder: alias, acpOtherPlaceholder: other,
+	} {
+		quoted, err := json.Marshal(path)
+		if err != nil {
+			t.Fatal("could not encode a folder of the start report")
+		}
+		data = bytes.ReplaceAll(data, []byte(placeholder), quoted[1:len(quoted)-1])
+	}
+	scenario := filepath.Join(root, "fixture-reported.json")
+	if os.WriteFile(scenario, data, 0o600) != nil {
+		t.Fatal("could not write the offline protocol scenario")
+	}
+	spec := guardSpec{Helper: b.helper, Directory: dir, Env: []string{"HOME=" + root},
+		JournalPath: filepath.Join(root, "runner", "start.json"),
+		Launch: adapterLaunch{
+			Program: b.agent, Args: []string{scenario}, Version: "fixture", Members: map[string][32]byte{b.agent: b.digest},
+		},
+	}
+	p, err := startGuard(ctx, spec)
+	if err != nil || p == nil {
+		t.Fatal("the private guard did not launch the scripted agent")
+	}
+	w := watchACPWire(p)
+	t.Cleanup(func() { stopACPFixture(t, p) })
+	return acpFixture{root: root, ctx: ctx, dir: dir, guard: p, wire: w}
+}
+
+func (f acpFixture) cleanSession(t *testing.T) *acpSession {
+	t.Helper()
+	session := f.autoSession(t)
+	session.builtins = acpFixtureBuiltins
+	return session
+}
+
+func acpCleanOutput(recorded *outputEventRecorder, turn uint64) OutputOptions {
+	opts := acpPermissionOutput(recorded)
+	opts.Turn = turn
+	opts.Filter.NewText = func() TextStream { return &outputMaskStream{} }
+	return opts
+}
+
+func acpJoinedText(recorded *outputEventRecorder) string {
+	var joined strings.Builder
+	for _, event := range recorded.snapshot() {
+		if text := event.GetThreadOutput().GetText(); text != nil {
+			joined.WriteString(text.GetText())
+		}
+	}
+	return joined.String()
+}
+
+func requireACPCleanText(t *testing.T, recorded *outputEventRecorder) {
+	t.Helper()
+	if acpJoinedText(recorded) != acpCleanText {
+		t.Error("a turn whose start report proved the held folder did not pass its text on")
+	}
+}
+
+func requireACPCleanNoteAndTool(t *testing.T, recorded *outputEventRecorder) {
+	t.Helper()
+	notes, tools := 0, 0
+	for _, event := range recorded.snapshot() {
+		row := event.GetThreadOutput()
+		if row.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED {
+			notes++
+		}
+		if row.GetTool() != nil {
+			tools++
+		}
+	}
+	if notes != 1 || tools == 0 {
+		t.Error("a turn whose start report proved the held folder did not pass on its tool and its refusal note")
+	}
+}
+
+// requireACPTurnRefused requires that the turn ended without a turn outcome,
+// that the session names the fixed reason, and that nothing of the turn passed.
+func requireACPTurnRefused(t *testing.T, ctx context.Context, session *acpSession, terminal <-chan linkv1.TurnOutcome,
+	recorded *outputEventRecorder, want linkv1.AgentReportReason) {
+	t.Helper()
+	select {
+	case got, ok := <-terminal:
+		if ok {
+			t.Errorf("the turn ended with the outcome %s, want the fixed reason %s", got, want)
+		}
+	case <-ctx.Done():
+		t.Fatalf("the turn did not end with the fixed reason %s", want)
+	}
+	if events := recorded.snapshot(); len(events) != 0 {
+		t.Errorf("the turn passed on %d events without a start report that proves a clean session in the held folder", len(events))
+	}
+	// This check does not stop the test, so the caller's checks of the wire still run.
+	err := session.turnFailure()
+	var failure interface {
+		Reason() linkv1.AgentReportReason
+	}
+	if !errors.As(err, &failure) || failure.Reason() != want {
+		t.Errorf("the session did not name the fixed reason %s for the ended turn", want)
+	} else if strings.Contains(err.Error(), acpFixturePrivate) {
+		t.Error("the fixed reason of the ended turn included unscreened adapter data")
+	}
+}
+
+func (f acpFixture) requireTurnCancel(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	if !guardFixtureWait(ctx, func() bool {
+		for _, frame := range f.wire.frames(t) {
+			var params struct {
+				SessionID string `json:"sessionId"`
+			}
+			if frame.Method == "session/cancel" && json.Unmarshal(frame.Params, &params) == nil &&
+				params.SessionID == acpFixtureSession {
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Error("the client did not cancel a turn whose start report did not prove the held folder")
+	}
+}
+
+func (f acpFixture) requireNoSelectedReply(t *testing.T, id string) {
+	t.Helper()
+	for _, frame := range f.wire.frames(t) {
+		if string(frame.ID) != id || frame.Method != "" {
+			continue
+		}
+		var result struct {
+			Outcome struct {
+				Kind string `json:"outcome"`
+			} `json:"outcome"`
+		}
+		if frame.Error != nil || json.Unmarshal(frame.Result, &result) != nil || result.Outcome.Kind != "cancelled" {
+			t.Error("the client answered a permission request before a start report proved the held folder")
+		}
+	}
+}
+
+func (f acpFixture) requireRootMarker(t *testing.T, name string) {
+	t.Helper()
+	path := filepath.Join(f.root, name)
+	if !guardFixtureWait(f.ctx, func() bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}) {
+		t.Fatal("the scripted agent did not reach its expected step")
+	}
+}
+
+func (f acpFixture) releaseRoot(t *testing.T, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.root, name), nil, 0o600); err != nil {
+		t.Fatal("could not release the scripted agent")
+	}
+}
+
+// replaceCheckout moves the held checkout aside and puts a new folder at its
+// saved name, after the last comparison of item 5 before the prompt.
+func (f acpFixture) replaceCheckout(t *testing.T) {
+	t.Helper()
+	if err := os.Rename(f.dir.Name(), filepath.Join(f.root, "held")); err != nil {
+		t.Fatal("could not move the held checkout")
+	}
+	if err := os.Mkdir(f.dir.Name(), 0o700); err != nil {
+		t.Fatal("could not make the substitute checkout")
 	}
 }

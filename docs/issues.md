@@ -9102,3 +9102,10 @@ Where: the comment on `AgentReportReason` in the contract, `validAgentEnded`, `s
 It does not block the build. It belongs to the next revision of the link, in sprint 6.
 
 Note of 2026-11-29 on issue 1813: two visible words still say "Failed" after the plan `web-one-thread`: the state word of a preview process (`browser.state_word.failed`) and the sample word "Failed start" in `agentStatus` of `src/frontend/src/data.ts`. The owner's rule on engineering terms asks for "errored". They change with the work by hand on the catalog.
+
+## 1816. A test client without a stand-in agent tried to download the real adapter
+
+Found on 2026-11-29. Commit `1a18c9eb` wired the adapter cache into the normal client. A link test that starts a client without a runner fixture, on a computer where Claude Code is on the path, then received a harness description and tried to install the pinned adapter from the real release address. Nine link tests timed out. The orchestrator had verified that commit with the client's own tests only, not with the link tests.
+
+Repaired on 2026-11-29 in `src/client/clienttest/clienttest.go`: a client that the test support package starts without a fixture gets an archive opener that fails at once, with a test of its own. What must hold from here: no test fetches, and a change of the client is verified with the link tests before it is called built.
+It closes when the whole gate passes on the commit that carries the adapter pin.

@@ -145,6 +145,54 @@ const (
 	lifecycleFailsSession
 )
 
+// sprintFiveSessionNew holds the parameters of session/new that the client sends
+// for a clean session in the checkout (decision 38). The drivers send the same.
+func sprintFiveSessionNew(checkout string) map[string]any {
+	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": map[string]any{"claudeCode": map[string]any{
+		"options": map[string]any{
+			"settingSources": []any{}, "strictMcpConfig": true,
+			"settings": map[string]any{
+				"disableRemoteControl": true, "remoteControlAtStartup": false,
+				"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
+			},
+		},
+		"emitRawSDKMessages": []any{map[string]any{"type": "system", "subtype": "init"}},
+	}}}
+}
+
+// requireSprintFiveStartReport checks the start report that the scripted agent
+// sends after each prompt of a session that asked for it (decision 41).
+func requireSprintFiveStartReport(t *testing.T, method, session string, message json.RawMessage, wantSession, checkout string) {
+	t.Helper()
+	var report struct {
+		Type       string            `json:"type"`
+		Subtype    string            `json:"subtype"`
+		CWD        string            `json:"cwd"`
+		MCPServers []json.RawMessage `json:"mcp_servers"`
+		Plugins    []json.RawMessage `json:"plugins"`
+		Skills     []string          `json:"skills"`
+	}
+	if method != "_claude/sdkMessage" || session != wantSession || json.Unmarshal(message, &report) != nil ||
+		report.Type != "system" || report.Subtype != "init" || report.CWD != checkout ||
+		report.MCPServers == nil || len(report.MCPServers) != 0 || report.Plugins == nil || len(report.Plugins) != 0 ||
+		report.Skills == nil || len(report.Skills) != 0 {
+		t.Fatal("The scripted agent did not send a clean start report for the checkout after the prompt.")
+	}
+}
+
+// requireSprintFiveRawStartReport checks a start report whose parameters are still raw.
+func requireSprintFiveRawStartReport(t *testing.T, method string, params json.RawMessage, wantSession, checkout string) {
+	t.Helper()
+	var report struct {
+		SessionID string          `json:"sessionId"`
+		Message   json.RawMessage `json:"message"`
+	}
+	if json.Unmarshal(params, &report) != nil {
+		t.Fatal("The scripted agent sent a start report without parameters.")
+	}
+	requireSprintFiveStartReport(t, method, report.SessionID, report.Message, wantSession, checkout)
+}
+
 // lifecycleScript opens the session in the exact checkout with the requested
 // choices, as the scenario of item 7 does, and spawns the passive child first.
 func lifecycleScript(start *linkv1.StartAgent, marker func(string) string, failSession bool) *itemSevenScript {
@@ -154,7 +202,7 @@ func lifecycleScript(start *linkv1.StartAgent, marker func(string) string, failS
 	script := new(itemSevenScript)
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
-	script.expect("session/new", map[string]any{"cwd": start.GetResolvedPath(), "mcpServers": []string{}})
+	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
 	script.step("spawn_child", marker("child.json"))
 	script.step("mark_file", marker("session-open"))
 	if failSession {
@@ -324,11 +372,19 @@ func (d *lifecycleDriver) call(method string, params any) itemSevenFrame {
 func (d *lifecycleDriver) handshake(start *linkv1.StartAgent) {
 	d.t.Helper()
 	d.call("initialize", map[string]int{"protocolVersion": 1})
-	d.call("session/new", map[string]any{"cwd": start.GetResolvedPath(), "mcpServers": []string{}})
+	d.call("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
 	d.call("session/set_config_option", map[string]string{
 		"sessionId": itemSevenSessionID, "configId": "mode", "value": itemSevenPermissionMode(start.GetPermissionLevel())})
 	d.write("session/prompt", map[string]any{"sessionId": itemSevenSessionID,
 		"prompt": []map[string]string{{"type": "text", "text": start.GetGoal()}}})
+	d.startReport(start.GetResolvedPath())
+}
+
+// startReport reads the start report that follows each prompt (decision 41).
+func (d *lifecycleDriver) startReport(checkout string) {
+	d.t.Helper()
+	frame := d.frame()
+	requireSprintFiveRawStartReport(d.t, frame.Method, frame.Params, itemSevenSessionID, checkout)
 }
 
 func (d *lifecycleDriver) chunk() string {
@@ -422,7 +478,7 @@ func testLifecycleScriptControl(t *testing.T) {
 
 			if tc.kind == lifecycleFailsSession {
 				d.call("initialize", map[string]int{"protocolVersion": 1})
-				id := d.write("session/new", map[string]any{"cwd": checkout, "mcpServers": []string{}})
+				id := d.write("session/new", sprintFiveSessionNew(checkout))
 				reply := d.frame()
 				var failure struct {
 					Message string `json:"message"`

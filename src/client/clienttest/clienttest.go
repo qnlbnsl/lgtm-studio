@@ -8,7 +8,18 @@ import (
 	"path/filepath"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 )
+
+// errNoAdapterArchive refuses every adapter download of a client in a test.
+var errNoAdapterArchive = errors.New("clienttest: a client in a test fetches no adapter archive")
+
+// refuseAdapterArchive stands in for the release transport of the adapter cache.
+// A test never fetches, so a description without a runner fixture reports the
+// adapter missing at once.
+var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) {
+	return nil, errNoAdapterArchive
+}
 
 // Options configures a client with an explicit disposable state folder.
 type Options struct {
@@ -38,10 +49,17 @@ func Join(ctx context.Context, opts Options, address, token string) error {
 	return app.Join(ctx, app.Options(opts), address, token)
 }
 
-// Run blocks until the client stops and releases its state folder.
+// Run blocks until the client stops and releases its state folder. A client
+// without a runner fixture uses the normal adapter cache, and every archive
+// download of that cache is refused.
 func Run(ctx context.Context, opts Options) int {
 	if !filepath.IsAbs(opts.StateDir) {
 		return 1
+	}
+	if opts.Runner == nil {
+		ctx = runner.WithAdapterCacheHooks(ctx, func(ctx context.Context, address string) (io.ReadCloser, error) {
+			return refuseAdapterArchive(ctx, address)
+		}, nil)
 	}
 	return app.Run(ctx, app.Options(opts))
 }

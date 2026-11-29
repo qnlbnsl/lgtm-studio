@@ -980,7 +980,7 @@ func itemSevenStartScenario(start *linkv1.StartAgent, session itemSevenSession, 
 	var script itemSevenScript
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
-	script.expect("session/new", map[string]any{"cwd": start.GetResolvedPath(), "mcpServers": []string{}})
+	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
 	script.reply(map[string]any{"sessionId": itemSevenSessionID, "configOptions": session.config(session.modes[0].id, model, effort, session.efforts)})
 	set := func(configID, value string) {
 		script.expect("session/set_config_option", map[string]string{"sessionId": itemSevenSessionID, "configId": configID, "value": value})
@@ -1424,7 +1424,7 @@ func testItemSevenStartScriptControl(t *testing.T) {
 	}
 	d := startItemSevenDriver(t, agent, scenario, checkout)
 	d.call("initialize", map[string]int{"protocolVersion": 1})
-	opened := d.call("session/new", map[string]any{"cwd": checkout, "mcpServers": []string{}})
+	opened := d.call("session/new", sprintFiveSessionNew(checkout))
 	if config, _ := itemSevenCategory(itemSevenConfigOf(t, opened), "model"); config.CurrentValue != itemSevenDefaultModel {
 		t.Fatal("The start session did not open on the default model.")
 	}
@@ -1444,6 +1444,8 @@ func testItemSevenStartScriptControl(t *testing.T) {
 		_, err := os.Stat(goalRead)
 		return err == nil
 	})
+	report := d.frame()
+	requireSprintFiveRawStartReport(t, report.Method, report.Params, itemSevenSessionID, checkout)
 	if entries, err := os.ReadDir(checkout); err != nil || len(entries) != 0 {
 		t.Fatal("The start scenario wrote into the checkout.")
 	}
