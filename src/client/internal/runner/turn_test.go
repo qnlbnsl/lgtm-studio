@@ -51,6 +51,46 @@ func TestSprint5TurnCancellation(t *testing.T) {
 		}
 	})
 
+	// Post-build review of item 7, finding 2: only the withheld flag refuses the write
+	// while the cancelled terminal report of the turn still waits for its number.
+	t.Run("a prompt withheld behind an unnumbered earlier terminal report writes zero bytes", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 2)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
+			reply(acpFields{"stopReason": "end_turn"}).turn(runnerNext).mark("successor-read").
+			reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+		f.marker(t, dir, "first-read")
+		first := f.reports.block(func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 1 })
+		f.release(t, dir, "first-reply")
+		f.waitAttempt(t, first)
+		wire := f.wire(t, runnerStart)
+		baseline := wire.promptBytes.Load()
+		prompt := f.prompt(t, runnerStart, 2, "Withhold this message.")
+		cancel := f.cancel(t, "withhold-behind-report", runnerStart, 2)
+		f.waitTurn(t, runnerStart, 2, func(turn *runnerTurn) bool { return turn.withheld })
+		prompt.pending(t)
+		cancel.pending(t)
+		second := f.reports.block(func(e *linkv1.Event) bool { return e.GetTurnEnded().GetTurn() == 2 })
+		f.reports.wake()
+		f.turnEnded(t, runnerStart, 1, runnerFinished)
+		if e := f.waitAttempt(t, second).GetTurnEnded(); e.GetOutcome() != runnerCancelled {
+			t.Fatal("the withheld turn did not try to append its cancelled terminal report")
+		}
+		prompt.require(t, runnerFail)
+		requireRunnerWithheld(t, wire.promptBytes.Load()-baseline, wire.cancelWrites.Load())
+		cancel.pending(t)
+		f.reports.unblock()
+		cancel.require(t, runnerDone)
+		f.requireTerminalBefore(t, cancel, 2, runnerCancelled)
+		f.prompt(t, runnerStart, 3, runnerNext).require(t, runnerDone)
+		f.marker(t, dir, "successor-read")
+		f.turnEnded(t, runnerStart, 3, runnerFinished)
+		if wire.sessionWrites.Load() != 1 {
+			t.Fatal("withholding a prompt replaced the established session")
+		}
+	})
+
 	for _, name := range []string{"during setup", "at the first goal byte"} {
 		t.Run("interrupt initial goal "+name, func(t *testing.T) {
 			f := newRunnerFixture(t, build, 3)
@@ -272,6 +312,27 @@ func (f *runnerFixture) cancel(t *testing.T, id, start string, turn uint64) *run
 	return f.admit(t, &linkv1.Command{Id: id, Action: &linkv1.Command_CancelTurn{
 		CancelTurn: &linkv1.CancelTurn{AgentId: runnerAgent, StartId: start, Turn: turn},
 	}}, nil)
+}
+
+// wake lets every report that waits for space try again while the current block stays.
+func (d *runnerLinkDouble) wake() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	close(d.space)
+	d.space = make(chan struct{})
+}
+
+// waitTurn reads the current turn of one lead under the lifecycle lock until it is ready.
+func (f *runnerFixture) waitTurn(t *testing.T, start string, number uint64, ready func(*runnerTurn) bool) {
+	t.Helper()
+	if !guardFixtureWait(f.ctx, func() bool {
+		f.runner.mu.Lock()
+		defer f.runner.mu.Unlock()
+		l := f.runner.leads[start]
+		return l != nil && l.turn != nil && l.turn.number == number && ready(l.turn)
+	}) {
+		t.Fatal("the exact turn did not reach the required lifecycle state")
+	}
 }
 
 func (a *runnerAction) complete(t *testing.T) {

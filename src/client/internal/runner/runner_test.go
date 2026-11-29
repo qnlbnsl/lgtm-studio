@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -89,6 +90,61 @@ func TestSprint5FastStart(t *testing.T) {
 			t.Fatal("the later prompt did not reuse one process and one session")
 		}
 	})
+
+	// Post-build review of item 7, finding 1: with no output frame, only the terminal gate holds the report.
+	t.Run("a first turn that ends without output waits for start numbering", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 2)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
+			reply(acpFields{"stopReason": "end_turn"}).mark("replied").wait("stay"), false)
+		before := f.gate("before-agent-started-buffered", runnerAgent, runnerStart, 0)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.waitGate(t, before)
+		f.marker(t, dir, "replied")
+		f.waitTerminalWatchers(t)
+		f.requireNoReports(t)
+		start.pending(t)
+		before.open()
+		start.require(t, runnerDone)
+		f.turnEnded(t, runnerStart, 1, runnerFinished)
+		rows := f.reports.snapshot()
+		if len(rows) != 2 || rows[0].GetAgentStarted() == nil || rows[1].GetTurnEnded().GetTurn() != 1 {
+			t.Fatal("the terminal report of an empty first turn overtook the numbered start")
+		}
+		requireRunnerStarted(t, rows[0], runnerAgent, runnerStart, runnerRun)
+		if start.watermark == 0 {
+			t.Fatal("the completed start result covered no report")
+		}
+	})
+}
+
+// waitTerminalWatchers waits until every terminal watcher of a turn has taken its reply.
+// A watcher has then either parked on the start number or published its report and returned.
+// No checkpoint lies between the reply and the terminal gate, so the scheduler state is the witness.
+func (f *runnerFixture) waitTerminalWatchers(t *testing.T) {
+	t.Helper()
+	buf := make([]byte, 1<<20)
+	if !guardFixtureWait(f.ctx, func() bool {
+		n := runtime.Stack(buf, true)
+		for n == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			n = runtime.Stack(buf, true)
+		}
+		parked := 0
+		for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+			if !strings.Contains(g, ".(*Runner).watchTurnLocked.func1(") {
+				continue
+			}
+			header, _, _ := strings.Cut(g, "\n")
+			if !strings.Contains(header, "[select") {
+				return false
+			}
+			parked++
+		}
+		return parked > 0 || len(f.reports.snapshot()) > 0
+	}) {
+		t.Fatal("the terminal watcher did not take the reply of its turn")
+	}
 }
 
 func TestSprint5StopBeforeSpawn(t *testing.T) {
