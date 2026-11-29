@@ -355,11 +355,12 @@ export function Toasts({ s }: { s: State }) {
 // ---- resizing -----------------------------------------------------------------
 // With `onTap`, a press that does not move is a click: the sidebar's edge folds on a click and resizes on a drag.
 // With `onUnder`, a drag to half the narrowest width hands back the width the drag started from.
+// With `tip` false, the handle keeps its name and carries no tooltip.
 export type ResizerProps<R extends number | null> = Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'label' | 'value' | 'min' | 'max' | 'class'> & {
   side: string; value: number; min: number; max: number; onChange: (v: number | R) => void; reset: R; label: string;
-  onTap?: (() => void) | undefined; onUnder?: ((v: number) => void) | undefined; class?: string | undefined; children?: ComponentChildren;
+  onTap?: (() => void) | undefined; onUnder?: ((v: number) => void) | undefined; tip?: boolean | undefined; class?: string | undefined; children?: ComponentChildren;
 };
-export function Resizer<R extends number | null>({ side, value, min, max, onChange, reset, label, onTap, onUnder, class: cls, children, ...rest }: ResizerProps<R>) {
+export function Resizer<R extends number | null>({ side, value, min, max, onChange, reset, label, onTap, onUnder, tip = true, class: cls, children, ...rest }: ResizerProps<R>) {
   const [drag, setDrag] = useState(false);
   const start = (e: PointerEvent) => {
     e.preventDefault();
@@ -383,7 +384,7 @@ export function Resizer<R extends number | null>({ side, value, min, max, onChan
     else if (e.key === 'Home') onChange(reset);
     else if (e.key === 'Enter' && onTap) onTap();
   };
-  return <div {...rest} class={cx('resizer', side, cls, drag && 'dragging')} role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} tabindex={0} onPointerDown={start} onKeyDown={key} onDblClick={onTap ? undefined : () => onChange(reset)} title={onTap ? '' : 'Drag to resize. Double-click to reset.'}>
+  return <div {...rest} class={cx('resizer', side, cls, drag && 'dragging')} role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} tabindex={0} onPointerDown={start} onKeyDown={key} onDblClick={onTap ? undefined : () => onChange(reset)} title={!tip ? undefined : onTap ? '' : 'Drag to resize. Double-click to reset.'}>
     {children}
   </div>;
 }

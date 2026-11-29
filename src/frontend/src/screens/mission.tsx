@@ -660,7 +660,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
           </div>
         </div>
       </>)}
-        {both && <Resizer side="right" label="Resize the conversation" value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
+        {both && <Resizer side="right" label="Resize the conversation" tip={!real} value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
       {side && <div class={cx('mc-pane', !list && 'no-list')} style={s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
         <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>

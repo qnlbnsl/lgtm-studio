@@ -298,7 +298,8 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
           <Icon name="settings" size={15} />
           {failedNotes > 0 && <i class="pip" />}
         </a>}
-        {!live.on && <MockControls s={s} />}
+        {/* The controls draw states of the sample. A real connection reports its own, so it has none. */}
+        {!live.on && !s.server.repositoryMode && <MockControls s={s} />}
         <button type="button" class="icon-btn" aria-label="Log out" data-tip="Log out" data-tip-side="left" onClick={act.signOut}>
           <Icon name="log-out" size={15} />
         </button>
@@ -444,11 +445,28 @@ function BoardView({ s, project, route }: { s: State; project: Project; route: R
     <MessagesTab s={s} project={project} route={route} />
   </div>;
 }
-// The views of a real project that the server does not send yet. Each keeps its address and says so.
-const REAL_VIEWS: Record<string, string> = {
-  status: 'Status', actions: 'Actions', design: 'Design', files: 'Files', git: 'Git', settings: 'Settings',
-  board: 'Board', sprint: 'Sprint', task: 'Task', team: 'Team', agents: 'Agents', conversation: 'Conversation',
-  chat: 'Chat', 'message-board': 'Message board', terminal: 'The terminal',
+// The addresses of a real project, by their view and the further parts each view knows. `ANY` stands
+// for one part of any name, such as a sprint or an agent. A view with a name is one the server does not
+// send yet: each of its addresses keeps the address and says so. Any other address is a missing page.
+const ANY = '*';
+const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
+  'end-result': { name: '', subs: [[]] }, questions: { name: '', subs: [[], [ANY]] },
+  center: { name: 'Command center', subs: [[]] },
+  status: { name: 'Status', subs: [[], ['review'], ['result'], ['runs']] },
+  actions: { name: 'Actions', subs: [[]] },
+  design: { name: 'Design', subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
+  files: { name: 'Files', subs: [[]] }, git: { name: 'Git', subs: [[]] },
+  settings: { name: 'Settings', subs: [[], ['agents'], ['workflow'], ['previews']] },
+  board: { name: 'Board', subs: [[], ['table'], ['roadmap']] },
+  sprint: { name: 'Sprint', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
+  task: { name: 'Task', subs: [[ANY]] }, team: { name: 'Team', subs: [[ANY]] }, agents: { name: 'Agents', subs: [[]] },
+  conversation: { name: 'Conversation', subs: [[], [ANY]] }, chat: { name: 'Chat', subs: [[], [ANY]] },
+  'message-board': { name: 'Message board', subs: [[], [ANY], ['post', ANY]] },
+  terminal: { name: 'The terminal', subs: [[]] },
+};
+const realView = (tab: string, rest: string[]) => {
+  const view = REAL_VIEWS[tab];
+  return view && view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
 };
 const REAL_TABS = ['end-result', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
@@ -456,6 +474,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const tab = route.parts[2] || homeTab(s, project); const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
+  const realPage = real ? realView(tab, route.parts.slice(3)) : null;
   // An old address moves to the address of the page that took its place, so a page has one address.
   const oldTask = tab === 'task' ? byId(s.tasks, route.parts[3]) : undefined;
   // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
@@ -472,6 +491,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   }, [moved, project.id]);
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
+    if (real && !realPage) return 'Not found';
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || 'Sprint';
     if (tab === 'task') return byId(s.tasks, p3)?.label || 'Task';
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : 'Team'; }
@@ -526,7 +546,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
   // The terminal is a panel under the view, as in a code editor. Its old address opens the board with the panel.
   const term = !live.on && !real && (!!s.prefs.termOpen || tab === 'terminal');
-  const current = real ? (REAL_TABS.includes(tab) ? tab : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? tab : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -534,9 +554,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
   let body: ComponentChildren;
-  if (real) body = tab === 'end-result' ? <EndResultView s={s} project={project} />
-    : tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
-    : REAL_VIEWS[tab] ? <NotConnected what={REAL_VIEWS[tab]} />
+  if (real) body = realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
+    : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
+    : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title="This page does not exist">
         <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
@@ -593,7 +613,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
     </Empty>
   </div>;
-  const flush = real ? ['end-result', 'questions'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
+  const flush = real ? !!realPage && ['end-result', 'questions'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (flush || tab === 'conversation');
   if (term) body = <div class="with-term">

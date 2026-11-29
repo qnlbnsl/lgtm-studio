@@ -79,9 +79,12 @@ export function Login({ s }: ScreenProps) {
           {!plain && ' Sign in and try logging out again when the service is reachable.'}
         </span>
       </div>}
-      {status === 'expired' && !insecure && !plain && <div class="callout info" role="status">
+      {status === 'expired' && !insecure && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
-        <span>You were signed out because the session expired. Sign in again and you return to where you were.</span>
+        <span>
+          {'You were signed out because the session expired.'}
+          {!plain && ' Sign in again and you return to where you were.'}
+        </span>
       </div>}
       {down && !insecure && <div class="callout error" role="alert">
         <Icon name="wifi-off" size={14} />
