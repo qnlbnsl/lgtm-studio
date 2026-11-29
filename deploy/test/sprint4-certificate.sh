@@ -5,6 +5,8 @@ set -u -o pipefail
 umask 077
 export LC_ALL=C
 
+certificate_link_revision=3
+
 # Each phase records an independently observed listener, the leaf seen by a
 # fresh handshake, the client result, and that phase's relay observation window.
 # Steps are collection order markers. The leaf probe completes before the client
@@ -41,14 +43,16 @@ certificate_filters='
         and ([.relay[] | select(frame("up"; "join"))]
             | length == 1 and (.[0] | connection and .machine_id == $machine))
         and any(.relay[];
-            select(frame("up"; "open") and connection and .link_revision == 2
+            select(frame("up"; "open") and connection and .link_revision == $revision
                 and .machine_id == $machine) as $open
-            | any($phase.relay[]; frame("down"; "welcome") and same_open($open) and .link_revision == 2));
+            | any($phase.relay[]; frame("down"; "welcome") and same_open($open)
+                and .link_revision == $revision));
 '
 
 certificate_check() {
     local message=$1 filter=$2
-    if ! jq -es "$certificate_filters length == 1 and (.[0] | $filter)" \
+    if ! jq -es --argjson revision "$certificate_link_revision" \
+        "$certificate_filters length == 1 and (.[0] | $filter)" \
         <<<"$certificate_observation" >/dev/null 2>&1; then
         certificate_reason=$message
         return 1
@@ -68,7 +72,7 @@ off_loopback_certificate_pin() {
         and all([.initial, .rotated, .restored][];
             (.join.token_id | text) and .join.pin_sha256 == $run.initial.join.pin_sha256)
         and ([.initial.join.token_id, .rotated.join.token_id, .restored.join.token_id] | unique | length == 3)' &&
-    certificate_check 'The initial matching leaf must be observed before a successful Join and authenticated revision 2 Open for that machine.' '
+    certificate_check "The initial matching leaf must be observed before a successful Join and authenticated revision $certificate_link_revision Open for that machine." '
         .initial | phase and .leaf.spki_sha256 == .join.pin_sha256 and matching_control' &&
     certificate_check 'The listener must serve a valid leaf with a different key before the rejected Join begins.' '
         . as $run | .rotated | phase and $run.initial.completed_step < .leaf.observed_step
@@ -78,7 +82,7 @@ off_loopback_certificate_pin() {
     certificate_check 'The wrong-key client must report certificate_key_mismatch with zero forwarded application calls.' '
         .rotated | (.join.status | positive) and .join.refusal == "certificate_key_mismatch"
         and .relay == []' &&
-    certificate_check 'Restoring the trusted key must precede a fresh successful Join and authenticated revision 2 Open for its new machine.' '
+    certificate_check "Restoring the trusted key must precede a fresh successful Join and authenticated revision $certificate_link_revision Open for its new machine." '
         . as $run | .restored | phase and $run.rotated.completed_step < .leaf.observed_step
         and .leaf.spki_sha256 == .join.pin_sha256 and .join.machine_id != $run.initial.join.machine_id
         and matching_control'
@@ -94,15 +98,15 @@ certificate_collect() {
 
 certificate_offline_observation() {
     # Synthetic identities and digests carry no enrollment or certificate material.
-    jq -nc '
+    jq -nc --argjson revision "$certificate_link_revision" '
         def digest($digit): $digit * 64;
         def frame($connection; $stream; $machine; $direction; $frame):
             {connection_id: $connection, stream_id: $stream, machine_id: $machine,
              action: "forwarded", direction: $direction, frame: $frame};
         def matching_frames($join; $machine):
             [frame($join; "join-stream"; $machine; "up"; "join"),
-             frame($join + 1; "open-stream"; $machine; "up"; "open") + {link_revision: 2},
-             frame($join + 1; "open-stream"; $machine; "down"; "welcome") + {link_revision: 2}];
+             frame($join + 1; "open-stream"; $machine; "up"; "open") + {link_revision: $revision},
+             frame($join + 1; "open-stream"; $machine; "down"; "welcome") + {link_revision: $revision}];
         def phase($step; $certificate; $spki; $token):
             {leaf: {observed_step: $step, valid_for_alias: true,
                     certificate_sha256: digest($certificate), spki_sha256: digest($spki)},
@@ -388,9 +392,9 @@ certificate_wait_welcome() {
     local machine=$1 deadline=$((SECONDS + 30)) window
     while ((SECONDS < deadline)); do
         if window=$(certificate_window) &&
-            jq -e --arg machine "$machine" '
+            jq -e --arg machine "$machine" --argjson revision "$certificate_link_revision" '
                 any(.[]; .action == "forwarded" and .direction == "down" and .frame == "welcome"
-                    and .machine_id == $machine and .link_revision == 2)
+                    and .machine_id == $machine and .link_revision == $revision)
             ' <<<"$window" >/dev/null; then
             return 0
         fi
@@ -422,7 +426,10 @@ certificate_phase() {
     local phase=$1 pair=$2 step=$3 listener leaf client_network token_id status refusal='' machine='' window
     local -a join_status
     client=$("$s4_docker" run -d --pull=never --name "$resource-$phase" --network "$network_id" \
-        "${container_options[@]}" --user 10003:10003 --env HOME=/state --env LGTM_CLIENT_STATE_DIR=/state \
+        "${container_options[@]}" --user 10003:10003 \
+        --env HOME=/state --env XDG_CONFIG_HOME=/state --env XDG_DATA_HOME=/state \
+        --env CLAUDE_CONFIG_DIR=/state/claude --env CODEX_HOME=/state/codex \
+        --env LGTM_CLIENT_STATE_DIR=/state --env PATH=/proof \
         --tmpfs /state:rw,noexec,nosuid,nodev,mode=0700,uid=10003,gid=10003 \
         --entrypoint /bin/sleep "$image" 180) &&
         client_network=$(certificate_client_network) &&
@@ -450,17 +457,17 @@ certificate_phase() {
     status=${join_status[0]}
     [[ ${join_status[1]} == 0 ]] && ((status < 124)) || return 1
     refusal=$(<"$work/refusal")
-    "$s4_docker" exec "$client" rm -f /state/token >/dev/null || return 1
+    "$s4_docker" exec "$client" /bin/rm -f /state/token >/dev/null || return 1
     if ((status == 0)); then
-        machine=$("$s4_docker" exec "$client" cat /state/identity.json |
+        machine=$("$s4_docker" exec "$client" /bin/cat /state/identity.json |
             jq -er '.machineId | select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))') || return 1
         "$s4_docker" exec -d "$client" /bin/sh -c '
             printf "%s\n" "$$" >/state/run.pid || exit 1
             exec /proof/lgtm-client run >/dev/null 2>&1
         ' && certificate_wait_welcome "$machine" &&
             timeout 10s "$s4_docker" exec "$client" /bin/sh -c '
-                pid=$(cat /state/run.pid) && kill -TERM "$pid" || exit 1
-                while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+                pid=$(/bin/cat /state/run.pid) && kill -TERM "$pid" || exit 1
+                while kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.1; done
             ' || return 1
     fi
     window=$(certificate_drain) &&
@@ -488,39 +495,53 @@ certificate_phase() {
 }
 
 certificate_close() {
-    local containers networks id status=0
-    if [[ -n ${resource:-} ]]; then
-        if [[ $(s4_daemon) != "$s4_daemon_id" ]]; then
-            return 1
-        fi
-        containers=$("$s4_docker" container ls --all --no-trunc --quiet \
-            --filter "label=lgtm.sprint4.certificate=$s4_run") || return 1
-        networks=$("$s4_docker" network ls --no-trunc --quiet \
-            --filter "label=lgtm.sprint4.certificate=$s4_run") || return 1
-        while IFS= read -r id; do
-            [[ -z $id ]] || "$s4_docker" container rm -f "$id" >/dev/null || status=1
-        done <<<"$containers"
-    fi
-    sprint4_fixture_close || status=1
+    local containers endpoints id status=0
+    [[ -n $resource ]] || return 0
+    [[ $(s4_daemon) == "$s4_daemon_id" ]] || return 1
+    containers=$("$s4_docker" container ls --all --no-trunc --quiet \
+        --filter "label=lgtm.sprint4.certificate=$s4_run") || return 1
     while IFS= read -r id; do
-        [[ -z $id ]] || "$s4_docker" network rm "$id" >/dev/null || status=1
-    done <<<"${networks:-}"
+        [[ -z $id ]] || "$s4_docker" container rm -f "$id" >/dev/null || status=1
+    done <<<"$containers"
+    if [[ -n $network_id ]]; then
+        endpoints=$("$s4_docker" network inspect "$network_id" | jq -ce --arg run "$s4_run" '
+            .[0] | select(.Labels["lgtm.sprint4.certificate"] == $run) | .Containers // {}'
+        ) || return 1
+        if jq -e --arg caddy "$caddy" 'has($caddy)' <<<"$endpoints" >/dev/null; then
+            "$s4_docker" network disconnect "$network_id" "$caddy" >/dev/null || status=1
+        fi
+        "$s4_docker" network rm "$network_id" >/dev/null || status=1
+    fi
     return "$status"
 }
 
 certificate_live() (
-    local candidate=$1 root work resource='' network_name network_id caddy image architecture listen_ip relay
-    local alias=fixture-relay port=8443 origin=https://fixture-relay:8443 pin
-    local client offset=0 rotated_count initial rotated restored observation evidence
-    local -a container_options
+    local candidate=$1 root observation evidence
     root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) &&
         source "$root/deploy/test/sprint4-fixture.sh" &&
         sprint4_fixture_open "$root" "$candidate" || return 1
-    trap 'status=$?; certificate_close || status=1; exit "$status"' EXIT
     s4_git -C "$S4_CANDIDATE_ROOT" merge-base --is-ancestor 89506b7c "$s4_commit" &&
         sprint4_select 4 &&
         sprint4_fixture_run bash "$S4_CANDIDATE_ROOT/deploy/up.sh" >/dev/null 2>&1 &&
-        sprint4_fixture_ready || return 1
+        observation=$(certificate_live_on_fixture) &&
+        sprint4_fixture_close || return 1
+    trap - EXIT
+    # Keep only the sanitized record after the owned fixture is removed.
+    evidence=$(mktemp "${LGTM_SPRINT4_CERTIFICATE_EVIDENCE_DIR:-$PWD}/sprint4-certificate-evidence.XXXXXXXX") &&
+        printf '%s\n' "$observation" >"$evidence" &&
+        printf '%s\n' "$observation"
+)
+
+certificate_live_on_fixture() (
+    local work resource='' network_name network_id='' caddy image architecture listen_ip relay
+    local alias=fixture-relay port=8443 origin=https://fixture-relay:8443 pin
+    local client offset=0 rotated_count initial rotated restored observation
+    local -a container_options
+    trap 'status=$?; certificate_close || status=1; exit "$status"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    sprint4_fixture_ready || return 1
     caddy=$(awk -v name="$s4_project-web-1" '$1 == "container" && $2 == name {print $3}' "$s4_dir/objects") &&
         [[ $caddy =~ ^[0-9a-f]{64}$ ]] &&
         image=$("$s4_docker" container inspect --format '{{.Image}}' "$caddy") &&
@@ -571,12 +592,7 @@ certificate_live() (
         --argjson restored "$restored" '{$candidate_commit, $network_id, $caddy_id, $initial, $rotated, $restored}') ||
         return 1
 
-    certificate_close || return 1
-    trap - EXIT
-    # Keep only the sanitized record after the owned fixture is removed.
-    evidence=$(mktemp "${LGTM_SPRINT4_CERTIFICATE_EVIDENCE_DIR:-$PWD}/sprint4-certificate-evidence.XXXXXXXX") &&
-        printf '%s\n' "$observation" >"$evidence" &&
-        printf '%s\n' "$observation"
+    printf '%s\n' "$observation"
 )
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

@@ -73,30 +73,48 @@ s5_fixture_action() {
 }
 
 s5_cutover_receipt() {
-    # Only this fixed set of observed fields may reach the retained file.
-    python3 - "$s5_commit" "$s4_dir" 3<<<"$1" 4<<<"$2" 2>/dev/null <<'PY'
+    local reason
+    reason=$(python3 - "$1" "$s5_commit" "${s4_dir:-}" "${4:-}" \
+        3<<<"${2:-}" 4<<<"${3:-}" 2>/dev/null <<'PY'
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sys
-import tempfile
 
 
-def require(condition):
+class Refused(Exception):
+    pass
+
+
+def require(condition, reason=None):
     if not condition:
-        raise ValueError("Invalid cutover evidence.")
+        raise Refused(reason)
 
 
 def unique_fields(pairs):
     result = {}
     for key, value in pairs:
-        require(key not in result)
+        require(key not in result, "secret-field")
         result[key] = value
     return result
 
 
-def observed_welcome(phase):
+def check_fields(record, fields):
+    require(isinstance(record, dict))
+    require(not (record.keys() - fields.keys()), "secret-field")
+    require(not (fields.keys() - record.keys()), "missing-field")
+    for name, field in fields.items():
+        if isinstance(field, dict):
+            check_fields(record[name], field)
+
+
+def count(value):
+    return type(value) is int and 0 <= value < (1 << 63)
+
+
+def observed_welcome(phase, revision):
     require(type(phase["join"]["status"]) is int and phase["join"]["status"] == 0)
     opens = set()
     for frame in phase["relay"]:
@@ -107,73 +125,140 @@ def observed_welcome(phase):
         connection, stream = frame["connection_id"], frame["stream_id"]
         require(type(connection) is int and connection > 0 and isinstance(stream, str) and stream)
         identity = (connection, stream, frame.get("machine_id"))
-        if type(frame["link_revision"]) is not int or frame["link_revision"] != 3:
+        if type(frame["link_revision"]) is not int or frame["link_revision"] != revision:
             continue
         if frame["direction"] == "up" and frame["frame"] == "open":
             opens.add(identity)
         if frame["direction"] == "down" and frame["frame"] == "welcome" and identity in opens:
             return {"welcome_revision": frame["link_revision"]}
-    raise ValueError("Missing observed Welcome.")
+    raise Refused(None)
 
 
-commit, fixture_dir = sys.argv[1:]
-require(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit))
-with os.fdopen(3) as evidence:
-    records = json.load(evidence)
-require(len(records) == 1)
-admission = json.loads(records[0], object_pairs_hook=unique_fields)
-require(set(admission) == {
-    "candidate_commit", "link_revision", "refusal", "welcome", "retained_cutoff", "fresh_report_number",
-})
-require(admission["candidate_commit"] == commit)
-require(type(admission["link_revision"]) is int and admission["link_revision"] == 3)
-require(admission["refusal"] == {
-    "code": "failed_precondition",
-    "reason": "link_revision_mismatch",
-    "message": "The server speaks revision 3 of the link.",
-})
-welcome = admission["welcome"]
-require(set(welcome) == {"link_revision", "last_event_number"})
-require(type(welcome["link_revision"]) is int and welcome["link_revision"] == admission["link_revision"])
-mark, cutoff, fresh = welcome["last_event_number"], admission["retained_cutoff"], admission["fresh_report_number"]
-require(all(type(number) is int and 0 <= number < (1 << 63) for number in (mark, cutoff, fresh)))
-require(fresh > max(mark, cutoff))
+def validated_record(commit, shape):
+    with os.fdopen(3) as evidence:
+        records = json.load(evidence)
+    require(isinstance(records, list) and len(records) == 1)
+    admission = json.loads(records[0], object_pairs_hook=unique_fields)
+    check_fields(admission, shape["fields"])
+    fixed = shape["fixed"]
+    revision = admission["link_revision"]
+    welcome = admission["welcome"]
+    require(admission["candidate_commit"] == commit, "commit")
+    require(count(revision) and revision == fixed["link_revision"], "revision")
+    require(admission["refusal"] == fixed["refusal"], "refusal")
+    require(count(welcome["link_revision"]) and welcome["link_revision"] == fixed["welcome"]["link_revision"],
+            "welcome-revision")
+    mark = welcome["last_event_number"]
+    cutoff, fresh = admission["retained_cutoff"], admission["fresh_report_number"]
+    require(count(mark) and count(fresh) and fresh > mark, "report-below-mark")
+    require(count(cutoff) and fresh > cutoff, "report-at-cutoff")
 
-with os.fdopen(4) as evidence:
-    certificate = json.load(evidence, object_pairs_hook=unique_fields)
-require(certificate["candidate_commit"] == commit)
-rotated = certificate["rotated"]
-status, refusal, forwarded = rotated["join"]["status"], rotated["join"]["refusal"], rotated["forwarded_requests"]
-require(type(status) is int and status > 0 and refusal == "certificate_key_mismatch")
-require(type(forwarded) is int and forwarded == 0 and rotated["relay"] == [])
-admission["certificate"] = {
-    "initial": observed_welcome(certificate["initial"]),
-    "rotated": {"refusal": refusal, "forwarded_requests": forwarded},
-    "restored": observed_welcome(certificate["restored"]),
-}
+    with os.fdopen(4) as evidence:
+        certificate = json.load(evidence, object_pairs_hook=unique_fields)
+    require(certificate["candidate_commit"] == commit, "commit")
+    rotated = certificate["rotated"]
+    status, refusal = rotated["join"]["status"], rotated["join"]["refusal"]
+    forwarded = rotated["forwarded_requests"]
+    require(type(status) is int and status > 0, "rotated-joined")
+    require(refusal == "certificate_key_mismatch", "rotated-refusal")
+    require(type(forwarded) is int and forwarded == 0, "forwarded-count")
+    require(rotated["relay"] == [], "forwarded-relay")
+    admission["certificate"] = {
+        "initial": observed_welcome(certificate["initial"], revision),
+        "rotated": {"refusal": refusal, "forwarded_requests": forwarded},
+        "restored": observed_welcome(certificate["restored"], revision),
+    }
+    return admission
 
-base = os.environ.get("LGTM_S5_RECEIPT_DIR")
-if not base:
-    base = Path.home() / ".local/state/lgtm-studio/sprint5-receipts"
-destination = Path(base).resolve() / commit
-require(Path(fixture_dir).resolve() not in (destination, *destination.parents))
-destination.mkdir(mode=0o700, parents=True, exist_ok=True)
-info = destination.lstat()
-require(not destination.is_symlink() and info.st_uid == os.geteuid() and not info.st_mode & 0o022)
-with tempfile.NamedTemporaryFile(mode="w", dir=destination, delete=False) as output:
-    temporary = Path(output.name)
+
+def open_receipt_directory(path, create, parent=None):
+    if create:
+        try:
+            os.mkdir(path, mode=0o700, dir_fd=parent)
+        except FileExistsError:
+            pass
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
-        json.dump(admission, output, indent=2)
-        output.write("\n")
-        output.close()
-        os.replace(temporary, destination / "cutover.json")
+        info = os.fstat(directory)
+        # Clearing a stale receipt is also safe in a read-only-to-others directory.
+        disallowed = 0o077 if create else 0o022
+        require(info.st_uid == os.geteuid() and not (info.st_mode & disallowed))
+    except (OSError, Refused):
+        os.close(directory)
+        raise
+    return directory
+
+
+def save_receipt(record):
+    temporary = "cutover-" + secrets.token_hex(16) + ".tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as output:
+            json.dump(record, output, indent=2)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, "cutover.json")
     finally:
-        temporary.unlink(missing_ok=True)
+        Path(temporary).unlink(missing_ok=True)
+
+
+def update_receipt(commit, fixture_dir, record):
+    base = Path(os.environ.get("LGTM_S5_RECEIPT_DIR") or
+                Path.home() / ".local/state/lgtm-studio/sprint5-receipts")
+    create = record is not None
+    try:
+        if create:
+            destination = (base / commit).resolve()
+            require(Path(fixture_dir).resolve() not in (destination, *destination.parents))
+            base.parent.mkdir(parents=True, exist_ok=True)
+        base_fd = open_receipt_directory(base, create)
+        try:
+            commit_fd = open_receipt_directory(commit, create, base_fd)
+        finally:
+            os.close(base_fd)
+        try:
+            # Keep subsequent operations anchored to the checked directory.
+            os.fchdir(commit_fd)
+        finally:
+            os.close(commit_fd)
+        if create:
+            save_receipt(record)
+        else:
+            Path("cutover.json").unlink(missing_ok=True)
+    except FileNotFoundError:
+        if create:
+            raise
+
+
+action, commit, fixture_dir, shape_path = sys.argv[1:]
+refusals = {}
+try:
+    require(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit))
+    if action == "clear":
+        update_receipt(commit, fixture_dir, None)
+    else:
+        require(action == "write")
+        with open(shape_path) as shape_file:
+            shape = json.load(shape_file)
+        refusals = shape["refusals"]
+        update_receipt(commit, fixture_dir, validated_record(commit, shape))
+except Refused as error:
+    if error.args[0] in refusals:
+        print(refusals[error.args[0]])
+    sys.exit(1)
+except (OSError, ValueError, TypeError, KeyError):
+    sys.exit(1)
 PY
+    ) || {
+        if [[ -n $reason ]]; then s4_fail "$reason"; fi
+        return 1
+    }
 }
 
 s5_driver() (
     local mode=$1 completion=$2 test_name admission_records certificate_observation='' certificate_reason=''
+    local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/linktest/testdata/s5-cutover-receipt.json receipt_prefix=''
     local -a required
     export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS=
     unset LGTM_TEST_POSTGRES
@@ -191,7 +276,8 @@ s5_driver() (
                 'The initial trusted key received an authenticated revision 3 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
                 'The restored trusted key received an authenticated revision 3 Welcome.'
-            test_name=TestSprintFiveCutoverAdmission
+            test_name=$(jq -er '.test' "$cutover_shape" 2>/dev/null) &&
+                receipt_prefix=$(jq -er '.output_prefix' "$cutover_shape" 2>/dev/null) || exit 1
             required=("$test_name")
             ;;
         candidate)
@@ -221,13 +307,13 @@ SH
             cd -- "$S4_CANDIDATE_ROOT" &&
                 exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/linktest
         ' bash "$test_name" 2>/dev/null |
-        jq -c --arg test "$test_name" --arg mode "$mode" '
+        jq -c --arg test "$test_name" --arg mode "$mode" --arg prefix "$receipt_prefix" '
             select(.Test == $test or (.Test // "" | startswith($test + "/"))) |
             if .Action == "run" or .Action == "pass" or .Action == "skip" or .Action == "fail" then
                 {Test, Action}
             elif $mode == "cutover" and .Test == $test and .Action == "output" and
-                (.Output | type == "string" and startswith("S5_CUTOVER_RECEIPT ")) then
-                {receipt: (.Output | ltrimstr("S5_CUTOVER_RECEIPT "))}
+                (.Output | type == "string" and startswith($prefix)) then
+                {receipt: (.Output | ltrimstr($prefix))}
             else empty end
         ' 2>/dev/null |
         jq -ces --args '
@@ -241,7 +327,7 @@ SH
         { s4_fail 'The private Sprint 5 driver did not execute and pass its required tests.'; exit 1; }
 
     if [[ $mode == cutover ]]; then
-        s5_cutover_receipt "$admission_records" "$certificate_observation" || exit 1
+        s5_cutover_receipt write "$admission_records" "$certificate_observation" "$cutover_shape" || exit 1
     fi
     printf 'Executed and passed %s\n' "${required[@]}"
     printf '%s\n' "$s5_commit" >"$completion"
@@ -255,7 +341,10 @@ s5_finish() {
     if ! [[ -f $s4_dir/objects && -O $s4_dir/objects && ! -L $s4_dir/objects ]] ||
         ! s4_inventory selected available 2>/dev/null || ! s5_fixture_action cleanup; then
         s4_fail 'The private Sprint 5 stack could not be cleaned up.' || :
-        exit 1
+        status=1
+    fi
+    if ((status != 0)) && [[ $mode == cutover ]]; then
+        s5_cutover_receipt clear || :
     fi
     exit "$status"
 }
@@ -263,6 +352,10 @@ s5_finish() {
 s5_launch() (
     local s5_commit=$1 mode=$2 completion result trailing
     [[ $mode == cutover || $mode == candidate ]] || return 2
+    if [[ $mode == cutover ]]; then
+        s5_cutover_receipt clear ||
+            { s4_fail 'The private Sprint 5 stack could not be verified.'; return 1; }
+    fi
     s5_fixture_open "$s5_commit" && s5_owned available ||
         { s4_fail 'The private Sprint 5 stack could not be verified.'; return 1; }
     trap 's5_finish "$?"' EXIT
