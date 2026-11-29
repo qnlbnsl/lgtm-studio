@@ -80,11 +80,21 @@ preflight() {
     else
         settings_copy || return 1
     fi
-    compose config --quiet
+    compose config --quiet || return 1
+    if ((!until_vault)); then
+        # Compose resolves the port defaults, settings files and shell overrides.
+        web_ports_equal=$(compose config --format json | jq -r '
+            .services.web.ports // []
+            | map(select(.host_ip == "127.0.0.1"))
+            | ([.[] | select(.target == 8080) | .published][0]) as $plain
+            | $plain != null and any(.[]; .target == 8443 and .published == $plain)
+        ') || return 1
+    fi
 }
 
 settings=''
 compose_snapshot=''
+web_ports_equal=false
 web_root_temp=''
 waiting_for_lock=0
 cleanup() {
@@ -111,6 +121,10 @@ settings=$(mktemp -d)
 if ! preflight >/dev/null 2>&1; then
     printf '%s\n' 'the settings cannot be read; check the quoting in deploy/.env' >&2
     exit 2
+fi
+if [[ $web_ports_equal == true ]]; then
+    printf '%s\n' 'LGTM_WEB_PORT and LGTM_WEB_HTTPS_PORT name the same port.' >&2
+    exit 1
 fi
 
 mkdir -p -m 0700 -- "$state"
@@ -188,19 +202,20 @@ start_web() {
 }
 
 copy_web_root() {
-    local attempt
-    web_root_temp=$(mktemp -- "$LGTM_STACK_STATE_DIR/.web-root.XXXXXXXX")
-    for attempt in 1 2 3 4 5; do
-        if compose exec -T web cat /data/caddy/pki/authorities/local/root.crt >"$web_root_temp" 2>/dev/null &&
-            [[ -s $web_root_temp ]]; then
-            mv -T -- "$web_root_temp" "$LGTM_STACK_STATE_DIR/web-root.crt"
-            web_root_temp=''
-            return
-        fi
-        if ((attempt < 5)); then
-            sleep 1
-        fi
-    done
+    local attempt root=$LGTM_STACK_STATE_DIR/web-root.crt
+    if web_root_temp=$(mktemp -- "$LGTM_STACK_STATE_DIR/.web-root.XXXXXXXX" 2>/dev/null); then
+        for attempt in 1 2 3 4 5; do
+            if compose exec -T web cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null >"$web_root_temp" &&
+                [[ -s $web_root_temp ]] && mv -T -- "$web_root_temp" "$root" 2>/dev/null; then
+                web_root_temp=''
+                return 0
+            fi
+            if ((attempt < 5)); then
+                sleep 1
+            fi
+        done
+    fi
+    rm -f -- "$root" 2>/dev/null || true
     printf '%s\n' 'Could not copy the website root certificate.' >&2
     return 1
 }

@@ -3,10 +3,11 @@
 ## Run the automated checks
 
 Start a disposable Docker Compose stack before running the checks. Give it its
-own Compose project name, state directory, image tag, and loopback port. Export
-`LGTM_WEB_PASSWORD` with the stack password. Export `LGTM_WEB_PORT` with its
-published port, or use the stack's Compose settings and let the script look up
-the port.
+own Compose project name, state directory, image tag, and two loopback ports.
+Set `LGTM_WEB_PORT` and `LGTM_WEB_HTTPS_PORT` when starting the stack. Export
+`LGTM_WEB_PASSWORD` with the stack password. Export `LGTM_WEB_PORT` for the
+checks, or use the stack's Compose settings and let the script look up the
+plain port.
 
 Use Bash 4.4 or newer, curl, and jq to read JavaScript Object Notation (JSON).
 The machine fixtures use Git, Go, and the Linux `timeout` command. R11 also uses
@@ -65,7 +66,7 @@ used as written.
 | Item | Name or observation | Source |
 | --- | --- | --- |
 | Stack settings | `LGTM_WEB_PASSWORD` signs the checks into the stack. With `LGTM_WEB_PORT` unset, `docker compose port web 8080` finds the port. The file is `deploy/compose.yaml` unless `COMPOSE_FILE` selects files. The checks use Hypertext Transfer Protocol (HTTP) on `127.0.0.1`. | Existing stack and wave 1 checks. |
-| Stack isolation | `COMPOSE_PROJECT_NAME`, `LGTM_STACK_STATE_DIR`, `LGTM_IMAGE_TAG`, and `LGTM_WEB_PORT` isolate disposable stacks. | Existing stack settings. |
+| Stack isolation | `COMPOSE_PROJECT_NAME`, `LGTM_STACK_STATE_DIR`, `LGTM_IMAGE_TAG`, `LGTM_WEB_PORT`, and `LGTM_WEB_HTTPS_PORT` isolate disposable stacks. | Existing stack settings. |
 | Client programs | The script builds `./src/client/cmd/lgtm-client` and invokes `lgtm-client join` and `lgtm-client run`. It gives both invocations a private `LGTM_CLIENT_STATE_DIR` ending in `lgtm-client`. | Existing client and wave 1 checks. |
 | Old client source | `LGTM_REV1_COMMIT` selects a commit that declares `const linkRevision = 1` in `src/client/internal/link/conn.go`. The old binary is called `lgtm-client-revision-1` in scratch storage. | The assignment specifies the variable. The source check and binary name are chosen. |
 | Revision refusal | The archived client writes a JSON log entry with `msg` set to `link_refused` and `code` set to `link_revision_mismatch`. The machine remains disconnected in `WatchClients`. | Existing client log. The sprint 4 contract specifies the refusal code. |

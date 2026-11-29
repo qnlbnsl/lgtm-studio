@@ -17017,3 +17017,19 @@ Events under numbers the server has already used are dropped, and the client rep
 The issue closes when the four plans of that design are built.
 
 Closed on 2026-11-28: the four plans of the design are built, reviewed and repaired. The status "Out of sync" is gone from the website, and field 19 of the machine record is reserved. The paired tests H1 to H8 and H13 pass with a real server and a real client, the browser tests H11 and H12 pass, and the whole-tree gate with PostgreSQL passed at commit `087ee788` against the amended revision 2 of the link.
+
+## 1808. Five small gaps of the HTTPS listener in the launcher and the guides
+
+Found on 2026-11-29 by the review of item 10b of decision 30 of the plan `go-s5-stack-checks`. The review grade is 8 of 10 and its verdict is to ship.
+
+- No test observes the launcher's retry of the certificate copy, its check for an empty file, or its failure message. A launcher that tries once and hides a failure passes every test.
+- The launcher does not refuse equal values of `LGTM_WEB_PORT` and `LGTM_WEB_HTTPS_PORT` before it starts the stack. The person waits through four phases and then reads a message of Docker that names neither setting.
+- `deploy/example.env` still says that the website opens at the one port. The test case that guards the file is named for every setting and allows only two lines.
+- `deploy/test/README-s4.md` and `deploy/test/README.md` still say in three places that `LGTM_WEB_PORT` alone separates a disposable stack. A stack started by hand then publishes port 8788 a second time.
+- `deploy/README.md` does not lead a reader on another computer from the first visit to the port forward. It names no package for `certutil` and no command that copies the certificate. It does not explain HTTP/2 at its first use.
+
+What must hold: each of the five is repaired, the first two with a test written first.
+Where: the certificate copy and `preflight` in `deploy/up.sh`; `deploy/test/stack-up.sh`; `deploy/example.env`; `example_settings_list_every_setting` in `deploy/test/stack-web.sh`; the three guide files.
+It did not block the build. Item 10d of the plan carried the repair.
+
+Closed on 2026-11-29: the launcher refuses two equal web ports before its first phase, and a failed copy of the root certificate leaves no copy, also none from an earlier run. Tests guard the retry, the empty answer, the failure message and the example settings file. The three guides name both port settings, the package of `certutil`, the copy command for the certificate and the way to the port forward.

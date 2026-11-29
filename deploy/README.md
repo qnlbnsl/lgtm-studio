@@ -46,8 +46,9 @@ rollback procedure.
 ## What the host needs
 
 Use Linux with Docker Engine 28 or newer, Docker Compose 5.5 or newer, and the
-`flock` command. Older Docker Engine releases can expose a published loopback
-port to other hosts on the same local network.
+`flock` command. The full stack launcher uses `jq` to check the resolved web
+ports. Older Docker Engine releases can expose a published loopback port to
+other hosts on the same local network.
 
 ## Settings
 
@@ -87,11 +88,13 @@ the HTTPS address, the path to the copied root certificate, and the HTTP
 address.
 
 Open the HTTPS address in your browser. The default is
-`https://127.0.0.1:8788/`. On the first visit, the browser warns that it does
-not trust the local certificate authority. Chrome shows `Your connection is
-not private` and `NET::ERR_CERT_AUTHORITY_INVALID`. If your browser lets you
-continue past the warning, the site works over HTTP/2. Enter the configured
-password to sign in.
+`https://127.0.0.1:8788/`. If your browser runs on another computer, follow
+the steps to [reach the stack from another computer](#reach-the-stack-from-another-computer).
+On the first visit, the browser warns that it does not trust the local
+certificate authority. Chrome shows `Your connection is not private` and
+`NET::ERR_CERT_AUTHORITY_INVALID`. If your browser lets you continue past the
+warning, the site uses HTTP/2, version 2 of HTTP. Enter the configured password
+to sign in.
 
 ## Trust the local root certificate once
 
@@ -101,7 +104,16 @@ website certificates this root signs for any name.
 
 Use the `web-root.crt` file at the path printed by the launcher. Its default
 location is `deploy/.state/web-root.crt`. If you browse from another computer,
-copy that file to it first. Apply trust on the computer that runs the browser.
+run this copy command there first. Replace `stack-host` with the host name
+you use for Secure Shell (SSH). Replace `stack-checkout` with the path to
+the checkout on that host. If you set a custom state directory, use the
+certificate path the launcher printed.
+
+```bash
+scp stack-host:stack-checkout/deploy/.state/web-root.crt .
+```
+
+Apply trust on the computer that runs the browser.
 
 On macOS, run this command from the folder containing `web-root.crt` to trust
 it for websites in your login keychain. You can also add it to the login
@@ -113,6 +125,7 @@ security add-trusted-cert -r trustRoot -p ssl \
 ```
 
 For Chrome on Linux, use `certutil` from Network Security Services (NSS).
+Install `libnss3-tools` on Debian or Ubuntu. Install `nss-tools` on Fedora.
 Run this command from the folder containing `web-root.crt`. Use
 `$HOME/.pki/nssdb` instead if your browser uses the older database location.
 
@@ -276,7 +289,7 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-Forward both loopback ports with Secure Shell (SSH). Replace `stack-host`
+Forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.
 
 ```bash

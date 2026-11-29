@@ -10,8 +10,9 @@ Object Notation (JSON). Use Go 1.26 or newer for the tests and temporary
 fixtures. C5 runs `psql` inside the PostgreSQL container.
 
 From the repository root, export the stack's `LGTM_WEB_PASSWORD` for checks
-that sign in. The script discovers the published port from Compose when
-`LGTM_WEB_PORT` is unset or empty. Export
+that sign in. Give each disposable stack its own `LGTM_WEB_PORT` and
+`LGTM_WEB_HTTPS_PORT`. The script discovers the published plain port from
+Compose when `LGTM_WEB_PORT` is unset or empty. Export
 `LGTM_TEST_POSTGRES` with a connection string for a real, disposable PostgreSQL
 database that the host's Go tests can reach.
 
