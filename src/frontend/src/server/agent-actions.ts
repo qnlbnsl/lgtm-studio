@@ -1,10 +1,16 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
+import { AgentState } from '@lgtm/api/agents';
+import { ClientState } from '@lgtm/api/clients';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
 } from '@lgtm/api/projects';
+import { toast } from '../actions';
+import { notify } from '../lib';
+import { agentActionFailure, agentActionUnresolved } from './agent-copy';
+import { currentLead, currentMachine } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
-import type { SessionScope } from './sync';
+import { expireSession, type SessionScope } from './sync';
 
 const requestKeyHeader = 'Lgtm-Request-Key';
 
@@ -87,6 +93,8 @@ export interface LeadActions {
   draft: string;
   setDraft(text: string): void;
   canSend: boolean;
+  /** The Send control can also replay the request represented by the current draft. */
+  canSubmitDraft?: boolean;
   cancelTurn: bigint | undefined;
   canCancel: boolean;
   showStop: boolean;
@@ -98,13 +106,193 @@ export interface LeadActions {
   replay(kind: 'send' | 'cancel' | 'stop'): void;
 }
 
-// A stub of the test writer for item 6 of the plan `go-s5-web-agents`. The builder replaces its body.
+type LeadRequest =
+  | { readonly kind: 'send'; readonly body: { readonly agentId: string; readonly text: string }; readonly generation: number }
+  | { readonly kind: 'cancel'; readonly body: { readonly agentId: string; readonly turn: bigint } }
+  | { readonly kind: 'stop'; readonly body: { readonly agentId: string } };
+type LeadIntent = LeadRequest & Retained & { pending: boolean };
+
+interface LeadActionState {
+  draft: string;
+  generation: number;
+  send?: LeadIntent | undefined;
+  acceptedTurn?: bigint | undefined;
+  cancellations: Map<bigint, LeadIntent>;
+  stop?: LeadIntent | undefined;
+  stopAcknowledged?: boolean;
+}
+
+const leadActionsBySession = new WeakMap<SessionScope, Map<string, LeadActionState>>();
+const leadAttemptTimeout = 30_000;
+
+function leadActionState(scope: SessionScope, agentId: string): LeadActionState {
+  let leads = leadActionsBySession.get(scope);
+  if (!leads) {
+    const sessionLeads = new Map<string, LeadActionState>();
+    leads = sessionLeads;
+    leadActionsBySession.set(scope, leads);
+    scope.signal.addEventListener('abort', () => {
+      for (const lead of sessionLeads.values()) {
+        lead.draft = '';
+        lead.send = undefined;
+        lead.stop = undefined;
+        lead.cancellations.clear();
+      }
+      sessionLeads.clear();
+      leadActionsBySession.delete(scope);
+    }, { once: true });
+  }
+  let state = leads.get(agentId);
+  if (!state) {
+    state = { draft: '', generation: 0, cancellations: new Map() };
+    leads.set(agentId, state);
+  }
+  return state;
+}
+
+function replayable(intent: LeadIntent | undefined): intent is LeadIntent {
+  return !!intent && !intent.pending && withinReplayWindow(intent);
+}
+
 export function bindRealLeadActions(
   scope: SessionScope, agentId: string, thread: () => LeadThreadView, isVisible: () => boolean,
 ): () => LeadActions {
-  void scope; void agentId; void thread; void isVisible;
-  return () => ({
-    draft: '', setDraft() {}, canSend: false, cancelTurn: undefined, canCancel: false, showStop: false, canStop: false,
-    send() {}, cancel() {}, stop() {}, canReplay: () => false, replay() {},
-  });
+  const state = leadActionState(scope, agentId);
+  const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
+  const visible = () => isCurrent() && isVisible();
+
+  function readiness() {
+    const view = thread();
+    const shown = view.eligibleAgent;
+    const agent = currentLead(scope, agentId)?.agent;
+    const final = agent?.state === AgentState.STOPPED || agent?.state === AgentState.FAILED;
+    const showStop = agent?.state === AgentState.STARTING || agent?.state === AgentState.WORKING || agent?.state === AgentState.IDLE;
+    if (agent?.stopping || final) state.stopAcknowledged = false;
+    // The accepted turn may already have finished by the time the unary reply arrives.
+    if (view.ready && state.acceptedTurn !== undefined) {
+      const accepted = state.acceptedTurn;
+      if ((shown?.activeTurn ?? 0n) >= accepted || view.items.some((item) => item.turn >= accepted)) {
+        state.acceptedTurn = undefined;
+      }
+    }
+    const active = visible();
+    const exactTurnReady = active && view.ready && !!agent && shown === agent &&
+      currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
+    const cancelTurn = active && (shown?.activeTurn ?? 0n) > 0n ? shown?.activeTurn : undefined;
+    const localStop = state.stop?.pending || replayable(state.stop) || state.stopAcknowledged;
+    const canSend = exactTurnReady && agent.state === AgentState.IDLE && agent.activeTurn === undefined &&
+      !!state.draft.trim() && !state.send?.pending && state.acceptedTurn === undefined &&
+      !agent.stopping && !localStop;
+    const canCancel = cancelTurn !== undefined && (exactTurnReady && !state.cancellations.get(cancelTurn)?.pending ||
+      replayable(state.cancellations.get(cancelTurn)));
+    const canStop = active && showStop && !agent.stopping && !state.stop?.pending && !state.stopAcknowledged;
+    return { canSend, cancelTurn, canCancel, showStop: active && showStop, canStop };
+  }
+
+  function sendReplay(): LeadIntent | undefined {
+    const intent = state.send;
+    if (replayable(intent) && intent.kind === 'send' && intent.generation === state.generation) return intent;
+  }
+
+  function intentForReplay(kind: LeadRequest['kind']): LeadIntent | undefined {
+    if (!visible()) return;
+    if (kind !== 'cancel') {
+      const intent = state[kind];
+      return replayable(intent) ? intent : undefined;
+    }
+    let latest: LeadIntent | undefined;
+    for (const [turn, intent] of state.cancellations) {
+      if (intent.pending) continue;
+      if (withinReplayWindow(intent)) latest = intent;
+      else state.cancellations.delete(turn);
+    }
+    return latest;
+  }
+
+  async function dispatch(intent: LeadIntent): Promise<void> {
+    intent.pending = true;
+    notify();
+    const attempt = { scope, signal: scope.signal, isCurrent };
+    const options = { timeoutMs: leadAttemptTimeout };
+    const agents = scope.clients.agents;
+    const forget = () => {
+      if (intent.kind === 'cancel') state.cancellations.delete(intent.body.turn);
+      else state[intent.kind] = undefined;
+    };
+    const currentFeedback = () => visible() && (intent.kind !== 'send' || state.generation === intent.generation);
+
+    try {
+      if (intent.kind === 'send') {
+        const reply = await callAction(intent.key, attempt, (options) => agents.sendMessage(intent.body, options), options);
+        if (!reply || !isCurrent()) return;
+        state.acceptedTurn = reply.turn;
+        if (currentFeedback()) state.draft = '';
+      } else if (intent.kind === 'cancel') {
+        await callAction(intent.key, attempt, (options) => agents.cancelReply(intent.body, options), options);
+      } else {
+        await callAction(intent.key, attempt, (options) => agents.stopAgent(intent.body, options), options);
+        if (isCurrent()) state.stopAcknowledged = true;
+      }
+      if (isCurrent()) forget();
+    } catch (error) {
+      if (!isCurrent() || expireSession(scope, error)) return;
+      if (!agentActionUnresolved(error)) forget();
+      if (currentFeedback()) toast(agentActionFailure(error), 'error');
+    } finally {
+      if (isCurrent()) {
+        intent.pending = false;
+        notify();
+      }
+    }
+  }
+
+  function start(request: LeadRequest): void {
+    Object.freeze(request.body);
+    const intent: LeadIntent = { ...request, ...retained(), pending: false };
+    if (intent.kind === 'cancel') state.cancellations.set(intent.body.turn, intent);
+    else state[intent.kind] = intent;
+    void dispatch(intent);
+  }
+
+  function send(): void {
+    if (!visible()) return;
+    const retry = sendReplay();
+    if (retry) void dispatch(retry);
+    else if (readiness().canSend) start({ kind: 'send', body: { agentId, text: state.draft }, generation: state.generation });
+  }
+
+  function cancel(turn: bigint): void {
+    const ready = readiness();
+    if (!ready.canCancel || ready.cancelTurn !== turn) return;
+    const retry = state.cancellations.get(turn);
+    if (replayable(retry)) void dispatch(retry);
+    else start({ kind: 'cancel', body: { agentId, turn } });
+  }
+
+  function stop(): void {
+    if (!readiness().canStop) return;
+    if (replayable(state.stop)) void dispatch(state.stop);
+    else start({ kind: 'stop', body: { agentId } });
+  }
+
+  return () => {
+    const ready = readiness();
+    return {
+      ...ready,
+      draft: visible() ? state.draft : '',
+      canSubmitDraft: ready.canSend || (visible() && !!sendReplay()),
+      setDraft(text) {
+        if (!visible()) return;
+        state.draft = text;
+        state.generation++;
+        notify();
+      },
+      send, cancel, stop,
+      canReplay: (kind) => !!intentForReplay(kind),
+      replay(kind) {
+        const retry = intentForReplay(kind);
+        if (retry) void dispatch(retry);
+      },
+    };
+  };
 }

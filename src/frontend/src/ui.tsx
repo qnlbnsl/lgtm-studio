@@ -3,7 +3,7 @@ import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
 import type { ComponentChildren, ComponentType, HTMLAttributes, VNode } from 'preact';
-import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
   Icon, cx, ago, clock, dayLabel, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
 } from './lib';
@@ -1036,19 +1036,21 @@ export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsPr
   </div>;
 }
 // `bare` leaves out the status line above the box. The send button then stops a working agent.
-export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean }
-export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
+export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean; leadActions?: LeadActions }
+export function Composer({ s, agentId, center, bare = false, leadActions }: ComposerProps) {
   const a = agentOf(s, agentId); const key = 'thread:' + agentId;
   const [, bump] = useState(0); const [picking, setPicking] = useState(false); const [ctx, setCtx] = useState<ContextChoice[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]); const [over, setOver] = useState(false); const fileIn = useRef<HTMLInputElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
-  const draft = s.drafts[key] || '';
+  const draft = leadActions?.draft ?? (s.drafts[key] || '');
+  const unavailable = () => act.toast(act.NOT_CONNECTED, 'error');
   const st = agentStatus(s, a); const pending = !!s.pending[agentId];
   const fit = () => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(220, el.scrollHeight) + 'px'; };
   useLayoutEffect(fit, [draft, agentId]);
   useEffect(() => { setCtx([]); setPicking(false); setFiles([]); }, [agentId]);
   const patch = (id: Id, ch: Partial<Attachment>) => setFiles((cur) => cur.map((x) => (x.id === id ? { ...x, ...ch } : x)));
   const addFiles = (list: FileList | File[]) => {
+    if (leadActions) { unavailable(); return; }
     if (liveMode.on) { refuse(); return; }
     const ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(`${f.name} is larger than 100 MB`, 'error'); return false; });
     const items = ok.map((f) => { const pic = f.type.startsWith('image/') && !/gif|svg/.test(f.type);
@@ -1061,15 +1063,17 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
     }
     ta.current?.focus();
   };
-  const dropOn = { onDragOver: (e: DragEvent) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setOver(true); } },
+  const dropOn = { onDragOver: (e: DragEvent) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); if (!leadActions) setOver(true); } },
     onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as Element).contains(e.relatedTarget as Node)) setOver(false); },
     onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); } };
   const onPaste = (e: ClipboardEvent) => { const fl = e.clipboardData?.files; if (fl?.length) { if (!e.clipboardData!.getData('text/plain')) e.preventDefault(); addFiles(fl); } };
   const live = s.conn.status === 'live';
   const ready = (draft.trim() || files.length) && !chatLive.busy('agent:' + agentId) && live && !files.some((f) => f.working);
-  const send = async () => { if (!ready) return; if ((!draft.trim() && !files.length) || files.some((f) => f.working)) return; const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f)); if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1); };
+  const send = async () => { if (leadActions) { leadActions.send(); return; } if (!ready) return; if ((!draft.trim() && !files.length) || files.some((f) => f.working)) return; const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f)); if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1); };
   const onInput = (e: Event) => {
-    const v = (e.target as HTMLTextAreaElement).value; act.setDraft(key, v); bump((n) => n + 1);
+    const v = (e.target as HTMLTextAreaElement).value;
+    if (leadActions) { leadActions.setDraft(v); return; }
+    act.setDraft(key, v); bump((n) => n + 1);
     const pos = (e.target as HTMLTextAreaElement).selectionStart; if (v[pos - 1] === '@' && (pos === 1 || /\s/.test(v[pos - 2]))) setPicking(true);
   };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
@@ -1078,17 +1082,21 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
   const subs = s.subscriptions.filter((x) => x.harness === a.harness);
   const busyLine = liveMode.on && a.configuration?.status === 'pending' ? 'Model and effort apply from the next turn' : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? 'Working on your message' : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
   const canStop = a.state === 'working' || a.state === 'waiting';
+  const cancelTurn = leadActions?.cancelTurn;
+  const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
+  const machineName = leadActions ? machineOf(s, a.failure?.machine || projectOf(s, a.project)?.machine)?.name : undefined;
 
   if (a.state === 'failed') {
     return <div class={cx('composer-wrap', center && 'center')}>
       <div class="composer-state">
         <Icon name="circle-alert" class="error-text" />
-        <div class="txt"><b>{a.name} failed to start.</b><small>{a.failure?.reason}. {draft ? 'Your draft is kept.' : ''}</small></div>
-        <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
+        <div class="txt"><b>{a.name} failed to start.</b><small>{leadActions ? a.failure?.reason : `${a.failure?.reason}.`} {draft ? 'Your draft is kept.' : ''}</small></div>
+        {leadActions ? machineName && <button type="button" class="btn primary" onClick={unavailable}>Sign in on {machineName}</button>
+        : <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
           {'Sign in on '}
           {machineOf(s, a.failure?.machine || (liveMode.on ? projectOf(s, a.project).machine : 'studio')).name}
-        </button>
-        <button type="button" class="btn" onClick={() => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
+        </button>}
+        <button type="button" class="btn" onClick={leadActions ? unavailable : () => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
           Resume
         </button>
       </div>
@@ -1099,10 +1107,11 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
       <div class="composer-state">
         <Icon name="circle-stop" class="muted" />
         <div class="txt">
-          <b>{a.crashed ? a.name + ': ' + a.activity : a.name + ' is stopped.'}</b>
-          <small>{draft ? 'Your draft is kept. ' : ''}Resume continues from its last turn.</small>
+          <b>{a.crashed && !leadActions ? a.name + ': ' + a.activity : a.name + ' is stopped.'}</b>
+          {leadActions ? <small>{a.failure?.reason} {draft ? 'Your draft is kept.' : ''}</small>
+            : <small>{draft ? 'Your draft is kept. ' : ''}Resume continues from its last turn.</small>}
         </div>
-        <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={() => act.resumeAgent(a.id)}>
+        <button type="button" disabled={!leadActions && liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={leadActions ? unavailable : () => act.resumeAgent(a.id)}>
           <Icon name="play" size={13} />
           Resume
         </button>
@@ -1110,17 +1119,17 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
     </div>;
   }
   return <div class={cx('composer-wrap', center && 'center')}>
-    {!bare && (busyLine || canStop) && <div class="statusline">
+    {!leadActions && !bare && (busyLine || canStop) && <div class="statusline">
       {busyLine && <><i class={cx('dot', st.dot)} /><span class="truncate">{busyLine}</span></>}
       {canStop && <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn sm" onClick={() => act.stopAgent(a.id)}>
         <Icon name="square" size={11} />
         Stop agent
       </button>}
     </div>}
-    <div class={cx('composer', over && 'drop')} style="position:relative" {...dropOn}>
-      {over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />Drop to attach</div>}
-      {picking && <ContextPicker s={s} agent={a} onAdd={addCtx} onClose={() => setPicking(false)} />}
-      {ctx.length > 0 && <div class="ctx">
+    <div class={cx('composer', !leadActions && over && 'drop')} style="position:relative" {...dropOn}>
+      {!leadActions && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />Drop to attach</div>}
+      {!leadActions && picking && <ContextPicker s={s} agent={a} onAdd={addCtx} onClose={() => setPicking(false)} />}
+      {!leadActions && ctx.length > 0 && <div class="ctx">
         {ctx.map((c) => <span class="chip" key={(c as ContextItem).k || c}>
         <span class="mono">{(c as ContextItem).label || c}</span>
         <button type="button" aria-label={'Remove ' + ((c as ContextItem).label || c)} onClick={() => setCtx(ctx.filter((x) => x !== c))}>
@@ -1128,18 +1137,26 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
         </button>
       </span>)}
       </div>}
-      <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />
-      <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />
-      <label class="sr" for={'composer-' + agentId}>Message {a.name}. Enter sends, Shift and Enter adds a line.</label>
-      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={`Message the ${a.name.toLowerCase()}…`} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!live} />
+      {!leadActions && <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />}
+      {!leadActions && <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />}
+      <label class="sr" for={'composer-' + agentId}>{leadActions ? 'Message' : `Message ${a.name}. Enter sends, Shift and Enter adds a line.`}</label>
+      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? 'Message' : `Message the ${a.name.toLowerCase()}…`} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
       <div class="tools-row">
-        <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label="Add a task or a file" data-tip="Add a task or a file" data-tip-side="top">
+        {!leadActions && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label="Add a task or a file" data-tip="Add a task or a file" data-tip-side="top">
           <Icon name="at-sign" size={14} />
           <span class="not-narrow">Context</span>
-        </button>
-        <button type="button" class="pick" aria-label="Attach files or images" data-tip="Attach files or images" data-tip-side="top" disabled={!live} onClick={() => fileIn.current?.click()}>
+        </button>}
+        <button type="button" class="pick" aria-label="Attach files or images" data-tip="Attach files or images" data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions ? unavailable : () => fileIn.current?.click()}>
           <Icon name="paperclip" size={14} />
         </button>
+        {leadActions ? <>
+          {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label="Stop this reply" data-tip="Stop this reply" data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
+            <Icon name="square" size={12} />
+          </button>}
+          {(cancelTurn === undefined || canSubmitDraft) && <button type="button" class="send" aria-label="Send" disabled={!canSubmitDraft} onClick={send}>
+            <Icon name="arrow-up" size={15} />
+          </button>}
+        </> : <>
         <Menu class="pick" side="top" label="Subscription" trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Subscription' }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
         <Menu class="pick" side="top" label="Model" trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Model, from the next turn' }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
         <Menu class="pick" side="top" label="Effort" trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Effort, from the next turn' }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
@@ -1157,6 +1174,7 @@ export function Composer({ s, agentId, center, bare = false }: ComposerProps) {
             : <button type="button" class="send" aria-label="Send" disabled={!ready} onClick={send}>
               <Icon name="arrow-up" size={15} />
             </button>}
+        </>}
       </div>
     </div>
   </div>;
@@ -1210,7 +1228,14 @@ export function StateWord({ status }: { status: Status }) { return <span class={
 export { go };
 
 // ---- the real project lead ------------------------------------------------------
-// A stub of the test writer for item 6 of the plan `go-s5-web-agents`. The builder replaces its body.
 export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThreadView): LeadActions {
-  return bindRealLeadActions(scope, agentId, () => thread, () => true)();
+  const latestThread = useRef(thread);
+  latestThread.current = thread;
+  const binding = useMemo(() => {
+    const lifetime = { visible: true };
+    const read = bindRealLeadActions(scope, agentId, () => latestThread.current, () => lifetime.visible);
+    return { lifetime, read };
+  }, [scope, agentId]);
+  useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);
+  return binding.read();
 }
