@@ -45,7 +45,10 @@ type snapshot struct {
 
 type reportQueue struct {
 	committed uint64
-	pending   snapshot
+	// number is the event number of the committed report, or zero when the committed
+	// order was raised without a report, as when captures are retired.
+	number  uint64
+	pending snapshot
 }
 
 type reporter struct {
@@ -275,7 +278,7 @@ func (r *reporter) appendSnapshot(ctx context.Context, queue *reportQueue, candi
 		r.fault = err
 		return false, err
 	}
-	queue.committed = candidate.order
+	queue.committed, queue.number = candidate.order, sequence
 	if queue.pending.order <= candidate.order {
 		queue.pending = snapshot{}
 	}

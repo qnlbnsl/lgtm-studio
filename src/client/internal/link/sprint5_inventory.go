@@ -10,10 +10,12 @@ import (
 )
 
 // approvedReports belongs to one approval generation of one stream. The numbering
-// gate protects its inventory reservation and records whether the inventory committed.
+// gate protects its inventory reservation, the number of its Facts and whether the
+// inventory committed.
 type approvedReports struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
+	facts    uint64
 	numbered bool
 }
 
@@ -49,7 +51,14 @@ func (r *clientRun) publishApprovedReports(generation *approvedReports) error {
 }
 
 // errInventoryOvertaken says that a newer inventory committed while the approved one was
-// captured. The approved generation then captures a newer inventory of its own.
+// captured, and that this inventory cannot stand for the generation. The approved
+// generation then captures a newer inventory of its own.
+//
+// A newer inventory that this stream numbered after the generation's Facts stands as the
+// generation's HarnessesFound, so one overtake ends the capture. Its observation began
+// after the approved one, which began after Facts committed, so it always qualifies while
+// the generation lives. Only retired captures raise the committed order without a number,
+// and they are retired before a later stream's generation begins.
 var errInventoryOvertaken = errors.New("link: a newer inventory committed first")
 
 func (r *clientRun) publishApprovedReport(generation *approvedReports, event *linkv1.Event, order uint64) error {
@@ -66,7 +75,7 @@ func (r *clientRun) publishApprovedReport(generation *approvedReports, event *li
 		case err != nil:
 			return err
 		case number != 0:
-			if event != nil {
+			if event != nil && number != noNumber {
 				r.logger.Info("link_event_buffered", "sequence", number)
 			}
 			return nil
@@ -113,16 +122,23 @@ func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1
 		return 0, err
 	}
 	if inventory && order <= queue.committed {
-		return 0, errInventoryOvertaken
+		if generation.facts == 0 || queue.number <= generation.facts {
+			return 0, errInventoryOvertaken
+		}
+		// The newer committed inventory stands, and AgentStarts follows it.
+		r.priority = generation
+		return noNumber, nil
 	}
 	if event != nil {
 		number, err := r.tryScreenedReport(ctx, event)
 		if number != 0 && inventory {
 			r.priority = generation
-			queue.committed = order
+			queue.committed, queue.number = order, number
 			if queue.pending.order <= order {
 				queue.pending = snapshot{}
 			}
+		} else if number != 0 && event.GetFacts() != nil {
+			generation.facts = number
 		}
 		return number, err
 	}
@@ -143,6 +159,10 @@ func (r *clientRun) tryApprovedReport(generation *approvedReports, event *linkv1
 	}
 	return number, err
 }
+
+// noNumber tells publishApprovedReport that an approved report is settled without a
+// number of its own, because a newer committed inventory stands for it.
+const noNumber = ^uint64(0)
 
 func (r *clientRun) retireApprovedReports(generation *approvedReports) {
 	r.numbering.Lock()

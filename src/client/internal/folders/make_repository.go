@@ -34,7 +34,8 @@ type RepositoryOptions struct {
 	SyncDirectory func(*os.File) error
 }
 
-// ErrRepositoryExpired means the final clock check declined before publication.
+// ErrRepositoryExpired means the creation expired before publication: the final clock check
+// declined, or the preparation bound ended staging, Git initialization or the root recheck.
 var ErrRepositoryExpired = errors.New("repository creation expired")
 
 var errRepositoryUnknown = errors.New("The outcome of the folder request is unknown.")
@@ -58,6 +59,15 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, opts.PrepareTimeout)
 		defer cancel()
+	}
+	prepare := ctx
+	// unpublished settles a step before publication. When the preparation bound ended the step
+	// while the caller's context still holds, the creation expired before publication.
+	unpublished := func(refusal linkv1.RepositoryRefusal, err error) (*linkv1.FolderFacts, linkv1.RepositoryRefusal, error) {
+		if prepare.Err() != nil && published.Err() == nil {
+			return nil, noRepositoryRefusal, ErrRepositoryExpired
+		}
+		return nil, refusal, err
 	}
 	name := command.GetName()
 	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) {
@@ -91,7 +101,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	stageNameLimit := maxResolvedFolderBytes - len(path) + len(name)
 	stage, stagingName, err := makeRepositoryStage(ctx, rootFD, stageNameLimit, opts.BeforeStageOpen)
 	if err != nil {
-		return nil, repositoryInitRefusal, nil
+		return unpublished(repositoryInitRefusal, nil)
 	}
 	defer stage.Close()
 	retire := true
@@ -102,14 +112,14 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	}()
 
 	if opts.InitGit(ctx, stage) != nil {
-		return nil, repositoryInitRefusal, nil
+		return unpublished(repositoryInitRefusal, nil)
 	}
 	if opts.BeforeRootRecheck != nil && opts.BeforeRootRecheck(ctx) != nil {
-		return nil, noRepositoryRefusal, errRepositoryUnknown
+		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
 	}
 	matches, rootErr := repositoryRootMatches(ctx, configured, canonical, root)
 	if ctx.Err() != nil {
-		return nil, noRepositoryRefusal, errRepositoryUnknown
+		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
 	}
 	if rootErr != nil {
 		return nil, repositoryReadRefusal, nil
@@ -119,7 +129,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	}
 	canPublish := opts.CanPublish != nil && opts.CanPublish()
 	if ctx.Err() != nil {
-		return nil, noRepositoryRefusal, errRepositoryUnknown
+		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
 	}
 	if !canPublish {
 		return nil, noRepositoryRefusal, ErrRepositoryExpired

@@ -301,9 +301,10 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 			return checkpoint(ctx, name, "", id, 0)
 		}
 	}
-	// The budget bounds only the work before publication. CanPublish decides expiry there. A
-	// creation that published before expiry is verified, numbered and reported whatever the time,
-	// and only the session's context ends it.
+	// The budget bounds only the work before publication. CanPublish decides expiry there, and a
+	// budget that ends preparation also expires the creation without a report. A creation that
+	// published before expiry is verified, numbered and reported whatever the time, and only the
+	// session's context ends it.
 	facts, refusal, err := folders.MakeRepository(ctx, h.runner.repositoryRoot, request, folders.RepositoryOptions{
 		SafeKey:           func(value string) bool { return !filter.ContainsSecret(value) },
 		InitGit:           h.runner.initRepository,
