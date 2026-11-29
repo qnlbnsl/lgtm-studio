@@ -8744,7 +8744,9 @@ Found on 2026-11-28 after the build of machine removal in the project part (item
 
 What must hold: the two paired cases assert the new form after a removal: the itemized saves from before the removal are unchanged in number, one refresh reference follows the removal, and no itemized removal is published. Every other assertion of the two cases stays.
 Where: `src/linktest/sprint_four_settlement_test.go`; `src/linktest/sprint_four_waiting_test.go`; `src/linktest/sprint_four_projects_test.go`.
-It blocks the whole paired gate until it is amended.
+It blocked the whole paired gate until it was amended.
+
+Amended on 2026-11-28: the two cases require the itemized saves from before the removal, one refresh reference after it and no itemized removal. The whole paired package passes on the host with the race detector.
 
 ## 1775. One workspace test of the website can fail in the whole browser suite
 

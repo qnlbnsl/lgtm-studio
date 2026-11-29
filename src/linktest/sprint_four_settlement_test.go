@@ -370,8 +370,6 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 		t.Fatal("Removal or the eligible late report changed the settled reply.")
 	}
 	requireProjectRows(t, f.db, 0)
-	requireProjectSaveCount(t, f.db, 1)
-	if !scalar[bool](t, f.db, "SELECT count(*)=1 FROM feed WHERE topic='repositories' AND change='removed' AND key=$1", reply.GetRepository().GetId()) {
-		t.Fatal("Removal of the settled checkout did not publish one repository removal.")
-	}
+	// Removal publishes one repository refresh in place of a removal of the settled checkout.
+	requireProjectRemovalRefresh(t, f.db, 1)
 }

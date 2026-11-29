@@ -194,5 +194,5 @@ func testPairedProjectStreamFencing(t *testing.T) {
 		t.Fatal("A removed stream changed the removed operation's identity or failure.")
 	}
 	requireProjectRows(t, f.db, 0)
-	requireProjectSaveCount(t, f.db, 1)
+	requireProjectRemovalRefresh(t, f.db, 1)
 }

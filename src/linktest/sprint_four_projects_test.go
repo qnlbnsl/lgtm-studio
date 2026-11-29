@@ -202,6 +202,29 @@ func requireProjectSaveCount(t *testing.T, db *pgx.Conn, count int) {
 	}
 }
 
+// requireProjectRemovalRefresh requires the form that machine removal publishes for repositories:
+// the itemized saves stay at saves, exactly one global saved refresh follows all of them, and no
+// itemized repository removal is published.
+func requireProjectRemovalRefresh(t *testing.T, db *pgx.Conn, saves int) {
+	t.Helper()
+	if got := scalar[int](t, db, `
+SELECT count(*) FROM feed WHERE topic='repositories' AND change='saved' AND NOT (scope='' AND key='refresh')`); got != saves {
+		t.Fatalf("Projects published %d itemized repository saves after the removal, want %d.", got, saves)
+	}
+	if got := scalar[int](t, db, `
+SELECT count(*) FROM feed WHERE topic='repositories' AND change='saved' AND scope='' AND key='refresh'`); got != 1 {
+		t.Fatalf("Projects published %d repository refresh references for the removal, want 1.", got)
+	}
+	if got := scalar[int](t, db, "SELECT count(*) FROM feed WHERE topic='repositories' AND change='removed'"); got != 0 {
+		t.Fatalf("Projects published %d itemized repository removals, want none.", got)
+	}
+	if !scalar[bool](t, db, `
+SELECT (SELECT position FROM feed WHERE topic='repositories' AND scope='' AND key='refresh' AND change='saved') >
+    COALESCE((SELECT max(position) FROM feed WHERE topic='repositories' AND NOT (scope='' AND key='refresh')), 0)`) {
+		t.Fatal("The repository refresh of the removal did not follow every itemized repository reference.")
+	}
+}
+
 func requireProjectRows(t *testing.T, db *pgx.Conn, count int) {
 	t.Helper()
 	if !scalar[bool](t, db, `
