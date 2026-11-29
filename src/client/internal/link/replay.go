@@ -9,6 +9,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const (
@@ -18,6 +19,10 @@ const (
 )
 
 var errInvalidReport = errors.New("link: invalid report")
+
+// errReplayHeld pauses the handoff of an intact retained event at its number. The row keeps
+// its bytes and number until screening allows it or an authoritative mark covers it.
+var errReplayHeld = errors.New("link: a retained event is held until credential screening allows it")
 
 // replay belongs to the owner of one stream. Its ceiling is the last number
 // handed to the sender, which a server can acknowledge before send returns.
@@ -100,7 +105,7 @@ func (s *Store) validateReplayBatch(first, limit uint64, filter *OutgoingFilter)
 				return ErrStoreDamaged
 			}
 			event, err := decodeNumberedReport(number, payload)
-			if err != nil || !filter.reportTextSafe(event.ProtoReflect()) {
+			if err != nil || legacyReport(event) && !filter.reportTextSafe(event.ProtoReflect()) {
 				return ErrStoreDamaged
 			}
 			key, payload = cursor.Next()
@@ -132,8 +137,15 @@ func (r *replay) next(handoff ...func(*linkv1.Event)) (*linkv1.Event, error) {
 	}
 	unlock := r.filter.lockSecrets()
 	defer unlock()
+	if r.filter.screeningError() != nil {
+		return nil, errReplayHeld
+	}
 	if !r.filter.reportTextSafe(event.ProtoReflect()) {
-		return nil, ErrStoreDamaged
+		if legacyReport(event) {
+			// An unsafe required legacy event stops replay and keeps its bytes and number.
+			return nil, ErrStoreDamaged
+		}
+		return nil, errReplayHeld
 	}
 	if len(handoff) != 0 && handoff[0] != nil {
 		handoff[0](event)
@@ -191,6 +203,17 @@ func decodeReportCandidate(data []byte) (*linkv1.Event, error) {
 	return event, nil
 }
 
+// legacyReport names the reports of earlier sprints, whose unsafe retained rows stop replay.
+// A structurally valid Sprint 5 row that newly matches a credential waits instead.
+func legacyReport(event *linkv1.Event) bool {
+	switch event.GetReport().(type) {
+	case *linkv1.Event_Facts, *linkv1.Event_HarnessesFound, *linkv1.Event_FolderSeen:
+		return true
+	default:
+		return false
+	}
+}
+
 func isUnnumberedReport(event *linkv1.Event) bool {
 	if event.GetNumber() != 0 || !event.GetHappenedAt().IsValid() {
 		return false
@@ -225,7 +248,9 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 	case *linkv1.Event_FolderSeen:
 		return report != nil && validFolderReport(report.FolderSeen)
 	default:
-		return false
+		// Sprint 5 arms carry no unknown field at any depth and respect the outer cap.
+		return !hasUnknownFields(event.ProtoReflect()) && proto.Size(event) <= linkMessageLimit &&
+			validAgentReport(event)
 	}
 }
 
@@ -235,21 +260,21 @@ func validFolderReport(seen *linkv1.FolderSeen) bool {
 	}
 	switch result := seen.GetResult().(type) {
 	case *linkv1.FolderSeen_Facts:
-		if result == nil || result.Facts == nil {
-			return false
-		}
-		facts := result.Facts
-		return facts.GetResolvedPath() != "" && validReportString(facts.GetResolvedPath(), 8192) &&
-			facts.GetName() != "" && validReportText(facts.GetName()) &&
-			facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch()) &&
-			optionalReportText(facts.CheckedOutBranch) && optionalReportText(facts.FirstCommit) &&
-			validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
+		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
 		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
 			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
 	default:
 		return false
 	}
+}
+
+func validFolderFacts(facts *linkv1.FolderFacts) bool {
+	return facts != nil && facts.GetResolvedPath() != "" && validReportString(facts.GetResolvedPath(), 8192) &&
+		facts.GetName() != "" && validReportText(facts.GetName()) &&
+		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch()) &&
+		optionalReportText(facts.CheckedOutBranch) && optionalReportText(facts.FirstCommit) &&
+		validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
 }
 
 func validOptionalReportString(value *string, limit int) bool {
@@ -266,4 +291,234 @@ func validReportString(value string, limit int) bool {
 
 func validReportText(value string) bool {
 	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
+// Limits of the Sprint 5 reports, from the frozen contract.
+const (
+	sessionIDLimit       = 256
+	choiceIDLimit        = 128
+	branchLimit          = 1024
+	commitLimit          = 128
+	textPieceLimit       = 16384
+	textItemLimit        = 32768
+	toolTitleLimit       = 512
+	noteSubjectLimit     = 1024
+	descriptionLimit     = 32768
+	adapterVersionLimit  = 128
+	heldStartsLimit      = 64
+	describedHarnessSlug = "claude"
+)
+
+// validAgentReport checks the shape of the reports that Sprint 5 adds.
+func validAgentReport(event *linkv1.Event) bool {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentStarted:
+		if report == nil {
+			return false
+		}
+		started := report.AgentStarted
+		return started != nil && validAgentIdentity(started.GetAgentId(), started.GetStartId(), started.GetRunId()) &&
+			started.GetSessionId() != "" && validReportString(started.GetSessionId(), sessionIDLimit) &&
+			validOptionalReportString(started.CheckedOutBranch, branchLimit) &&
+			validOptionalReportString(started.ModelId, choiceIDLimit) &&
+			validOptionalReportString(started.EffortId, choiceIDLimit) &&
+			validOptionalReportString(started.ModeId, choiceIDLimit)
+	case *linkv1.Event_AgentStartFailed:
+		if report == nil {
+			return false
+		}
+		failed := report.AgentStartFailed
+		return failed != nil && validAgentIdentity(failed.GetAgentId(), failed.GetStartId(), failed.GetRunId()) &&
+			validStartFailureReason(failed.GetReason()) && validOptionalReportString(failed.FirstCommit, commitLimit)
+	case *linkv1.Event_AgentEnded:
+		if report == nil {
+			return false
+		}
+		ended := report.AgentEnded
+		return ended != nil && validAgentIdentity(ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()) &&
+			validEndReason(ended.GetReason()) && validOptionalReportString(ended.FirstCommit, commitLimit)
+	case *linkv1.Event_ThreadOutput:
+		return report != nil && report.ThreadOutput != nil && validThreadOutput(report.ThreadOutput)
+	case *linkv1.Event_TurnEnded:
+		if report == nil {
+			return false
+		}
+		ended := report.TurnEnded
+		return ended != nil && validAgentIdentity(ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()) &&
+			ended.GetTurn() != 0 && ended.GetOutcome() >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
+			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+	case *linkv1.Event_HarnessDescribed:
+		return report != nil && report.HarnessDescribed != nil && validHarnessDescribed(report.HarnessDescribed)
+	case *linkv1.Event_RepositoryMade:
+		return report != nil && report.RepositoryMade != nil && validRepositoryMade(report.RepositoryMade)
+	case *linkv1.Event_AgentStarts:
+		return report != nil && report.AgentStarts != nil && validHeldStarts(report.AgentStarts.GetStarts())
+	default:
+		return false
+	}
+}
+
+func validAgentIdentity(agent, start, run string) bool {
+	return validLinkCommandID(agent) && validLinkCommandID(start) && validLinkCommandID(run)
+}
+
+func validStartFailureReason(reason linkv1.AgentReportReason) bool {
+	switch reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
+		return true
+	}
+	return false
+}
+
+func validEndReason(reason linkv1.AgentReportReason) bool {
+	switch reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
+		return true
+	}
+	return false
+}
+
+func validThreadOutput(output *linkv1.ThreadOutput) bool {
+	if !validAgentIdentity(output.GetAgentId(), output.GetStartId(), output.GetRunId()) ||
+		output.GetTurn() == 0 || !validLinkCommandID(output.GetItemId()) {
+		return false
+	}
+	switch part := output.GetPart().(type) {
+	case *linkv1.ThreadOutput_Text:
+		if part == nil {
+			return false
+		}
+		text := part.Text
+		piece := text.GetText()
+		return text != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT &&
+			piece != "" && validReportString(piece, textPieceLimit) &&
+			uint64(text.GetPosition())+uint64(len(piece)) <= textItemLimit
+	case *linkv1.ThreadOutput_Tool:
+		if part == nil {
+			return false
+		}
+		tool := part.Tool
+		return tool != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS &&
+			validReportString(tool.GetTitle(), toolTitleLimit) &&
+			tool.GetRevision() >= 1 && tool.GetRevision() <= 1<<63-1 &&
+			tool.GetStatus() >= linkv1.ToolStatus_TOOL_STATUS_PENDING && tool.GetStatus() <= linkv1.ToolStatus_TOOL_STATUS_FAILED
+	case *linkv1.ThreadOutput_Note:
+		if part == nil {
+			return false
+		}
+		note := part.Note
+		return note != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
+			note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+			validOptionalReportString(note.Subject, noteSubjectLimit)
+	default:
+		return false
+	}
+}
+
+func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
+	if !validLinkCommandID(described.GetCommandId()) || described.GetHarness() != describedHarnessSlug {
+		return false
+	}
+	switch result := described.GetResult().(type) {
+	case *linkv1.HarnessDescribed_Description:
+		if result == nil {
+			return false
+		}
+		description := result.Description
+		if description == nil || proto.Size(description) > descriptionLimit ||
+			!validReportString(description.GetAdapterVersion(), adapterVersionLimit) ||
+			!validHarnessOptions(description.GetModes()) || !validHarnessOptions(description.GetDefaultModelEfforts()) {
+			return false
+		}
+		for _, model := range description.GetModels() {
+			if model == nil || !validHarnessChoice(model.GetId(), model.GetLabel()) || !validHarnessOptions(model.GetEfforts()) {
+				return false
+			}
+		}
+		return true
+	case *linkv1.HarnessDescribed_Failure:
+		return result != nil && result.Failure >= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING &&
+			result.Failure <= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER
+	default:
+		return false
+	}
+}
+
+func validHarnessOptions(options []*linkv1.HarnessOption) bool {
+	for _, option := range options {
+		if option == nil || !validHarnessChoice(option.GetId(), option.GetLabel()) {
+			return false
+		}
+	}
+	return true
+}
+
+func validHarnessChoice(id, label string) bool {
+	return id != "" && validReportString(id, choiceIDLimit) && validReportString(label, choiceIDLimit)
+}
+
+func validRepositoryMade(made *linkv1.RepositoryMade) bool {
+	if !validLinkCommandID(made.GetOperationId()) || !validLinkCommandID(made.GetCommandId()) {
+		return false
+	}
+	switch result := made.GetResult().(type) {
+	case *linkv1.RepositoryMade_Facts:
+		return result != nil && validFolderFacts(result.Facts)
+	case *linkv1.RepositoryMade_Refusal:
+		return result != nil && result.Refusal >= linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_NAME_EXISTS &&
+			result.Refusal <= linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED
+	default:
+		return false
+	}
+}
+
+// validHeldStarts requires a sorted inventory without a repeated agent or start.
+func validHeldStarts(starts []*linkv1.HeldAgentStart) bool {
+	if len(starts) > heldStartsLimit {
+		return false
+	}
+	agents := make(map[string]struct{}, len(starts))
+	for i, start := range starts {
+		if start == nil || !validAgentIdentity(start.GetAgentId(), start.GetStartId(), start.GetRunId()) ||
+			i > 0 && starts[i-1].GetStartId() >= start.GetStartId() {
+			return false
+		}
+		if _, repeated := agents[start.GetAgentId()]; repeated {
+			return false
+		}
+		agents[start.GetAgentId()] = struct{}{}
+	}
+	return true
+}
+
+func hasUnknownFields(message protoreflect.Message) bool {
+	if len(message.GetUnknown()) != 0 {
+		return true
+	}
+	unknown := false
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.IsList() && field.Kind() == protoreflect.MessageKind:
+			list := value.List()
+			for i := 0; !unknown && i < list.Len(); i++ {
+				unknown = hasUnknownFields(list.Get(i).Message())
+			}
+		case !field.IsList() && !field.IsMap() && field.Kind() == protoreflect.MessageKind:
+			unknown = hasUnknownFields(value.Message())
+		}
+		return !unknown
+	})
+	return unknown
 }

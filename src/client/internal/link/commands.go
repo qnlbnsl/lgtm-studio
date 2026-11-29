@@ -102,6 +102,14 @@ type commandHandler struct {
 	folder          *activeFolder
 	folderReads     chan struct{}
 	folderCompleted chan folderInspection
+
+	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
+	// one slot each bounds description and creation.
+	runner     runnerCommandOptions
+	work       map[string]*runnerWork
+	describing bool
+	creating   bool
+	runnerDone chan runnerCompletion
 }
 
 func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, error), send func(context.Context, *session, *linkv1.CommandResult) error, elapsed func() (time.Duration, error), logger *slog.Logger) *commandHandler {
@@ -117,6 +125,8 @@ func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, err
 		completed:         make(chan scanCompletion, 1),
 		folderReads:       make(chan struct{}, 2),
 		folderCompleted:   make(chan folderInspection, 1),
+		work:              make(map[string]*runnerWork),
+		runnerDone:        make(chan runnerCompletion, 1),
 	}
 }
 
@@ -169,6 +179,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	unlock := sync.OnceFunc(h.filter.lockSecrets())
 	defer unlock()
 	if h.filter.containsSecret(id) {
+		return false, ErrInvalidCommand
+	}
+	kind, err := runnerCommandKind(msg)
+	if err != nil || kind != 0 && h.runnerKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
 	}
 	folderAction, isFolder := msg.GetAction().(*linkv1.Command_LookAtFolder)
@@ -247,6 +261,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		if folder := h.folder; folder != nil && folder.attempt.id == id && attempt.number >= folder.attempt.number {
 			folder.attempt = attempt
 		}
+		h.coalesceRunner(attempt)
 		return false, nil
 	case DecisionRun:
 		if isScan {
@@ -261,6 +276,11 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		}
 		if !clock.canStart(admission, cmd.ExpiresAt) {
 			return false, h.finishCommand(ctx, attempt, outcomeExpired)
+		}
+		if kind != 0 {
+			// Admission runs with neither the filter nor the store locked.
+			unlock()
+			return false, h.startRunner(ctx, attempt, msg, kind, clock, admission, cmd.ExpiresAt)
 		}
 		if isRestart {
 			// A scan being joined can still need the filter at its report gate.

@@ -160,7 +160,33 @@ func (s *Store) Ack(n uint64) error {
 	}
 	s.events.count -= int(n - first + 1)
 	s.events.bytes -= size
+	s.notifySpaceLocked()
 	return nil
+}
+
+// spaceAvailable returns the current broadcast. A caller takes it before trying a
+// nonblocking append, so room freed after the refusal still wakes it.
+func (s *Store) spaceAvailable() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.space == nil {
+		s.space = make(chan struct{})
+	}
+	return s.space
+}
+
+func (s *Store) notifySpace() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notifySpaceLocked()
+}
+
+// notifySpaceLocked closes the current broadcast. The caller holds the store lock.
+func (s *Store) notifySpaceLocked() {
+	if s.space != nil {
+		close(s.space)
+		s.space = nil
+	}
 }
 
 // Next is the number the next event gets.
@@ -257,5 +283,30 @@ func (s *Store) adoptWelcomeMark(ctx context.Context, mark uint64, filter *Outgo
 		return false, err
 	}
 	s.events = eventSnapshot{next: mark + 1}
+	s.notifySpaceLocked()
 	return true, nil
+}
+
+// sealInheritedAt validates retained history and seals the earlier process's
+// unfinished receipts at its own boundary, before this run numbers recovery work.
+func (s *Store) sealInheritedAt(boundary uint64, filter *OutgoingFilter) error {
+	unlock := filter.lockSecrets()
+	defer unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ready(); err != nil {
+		return err
+	}
+	last := s.events.next - 1
+	first := s.events.next - uint64(s.events.count)
+	for number := first; number <= last; number += maxUnackedEvents {
+		if err := s.validateReplayBatch(number, maxUnackedEvents, filter); err != nil {
+			return err
+		}
+	}
+	seals, err := s.inheritedReceiptSeals(boundary, last)
+	if err != nil || len(seals) == 0 {
+		return err
+	}
+	return s.update(func(tx *bolt.Tx) error { return writeReceiptSeals(tx, seals) })
 }

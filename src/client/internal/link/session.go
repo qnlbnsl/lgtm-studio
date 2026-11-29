@@ -170,9 +170,15 @@ type clientRun struct {
 	endOutage   func() error
 	lastReason  string
 	sawApproval bool
-	prepared    bool
 	restart     bool
 	fault       error
+
+	// numbering is the runner numbering gate. helloHeld fences runner appends from the Hello
+	// sample until durable reconciliation or the end of the attempt. prepared records that
+	// inherited receipts are sealed at the earlier run's boundary.
+	numbering sync.Mutex
+	helloHeld bool
+	prepared  bool
 }
 
 func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
@@ -190,6 +196,8 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		retire = sync.OnceFunc(retire)
 		defer retire()
 	}
+	r.holdNumbering()
+	defer r.releaseNumbering()
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
@@ -364,6 +372,10 @@ func (r *clientRun) watchOutage(ctx context.Context, ticks <-chan time.Time) err
 			if errors.Is(err, ErrInvalidCommand) {
 				r.logger.Warn("link_disconnected", "code", linkFailureCode(err))
 			} else if err != nil {
+				return err
+			}
+		case completion := <-r.commands.runnerCompletions():
+			if err := r.commands.finishRunner(r.ctx, completion); err != nil {
 				return err
 			}
 		}
@@ -636,6 +648,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		}
 		return false, storeFault{err}
 	}
+	l.run.releaseNumbering()
 	if l.run.opts.AfterHistoryAdoption != nil {
 		l.run.opts.AfterHistoryAdoption(ctx)
 	}
@@ -684,7 +697,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	var restartDeadline <-chan time.Time
 	requestClosed := false
 
-	busy, haveEvents := false, true
+	busy, haveEvents, held := false, true, false
 	canSendEvent := func() bool {
 		retained := handedThrough+1 < l.run.announcement.firstEventNumber
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
@@ -757,6 +770,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		case <-restartDeadline:
 			return true, nil
 		case <-heartbeats.C:
+			// A held retained event is checked again at each heartbeat.
+			if held {
+				held, haveEvents = false, true
+			}
 		case <-l.run.store.Changed():
 			haveEvents = true
 		case err := <-reportFailed:
@@ -767,6 +784,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			}
 		case completion := <-l.run.commands.folderCompleted:
 			if err := l.run.commands.finishFolder(l.run.ctx, completion); err != nil {
+				return false, commandError(err)
+			}
+		case completion := <-l.run.commands.runnerCompletions():
+			if err := l.run.commands.finishRunner(l.run.ctx, completion); err != nil {
 				return false, commandError(err)
 			}
 		case err := <-sent:
@@ -817,6 +838,14 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				unlock()
 			case canSendEvent():
 				event, err := cursor.next(sendEvent)
+				if errors.Is(err, errReplayHeld) {
+					// Keep the number and bytes. Screening or an authoritative mark unblocks it.
+					if !held {
+						l.run.logger.Warn("link_event_held", "code", "credential_screening")
+					}
+					held, haveEvents = true, false
+					continue
+				}
 				if err != nil {
 					return false, storeFault{err}
 				}

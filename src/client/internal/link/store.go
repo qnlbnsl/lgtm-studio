@@ -47,6 +47,8 @@ type Store struct {
 	opts    StoreOptions
 	events  eventSnapshot
 	changed chan struct{}
+	// space is closed and replaced when an acknowledgement or adoption frees room.
+	space   chan struct{}
 	running map[string]time.Time
 }
 
