@@ -5,8 +5,9 @@ import { HARNESSES, usableSubscription } from './data';
 import { Menu } from './ui';
 import * as liveGit from './live/git';
 import { loadProjectLeadChoices, loadSetup } from './live/board';
-import type { HarnessChoice, PermissionLevel } from '@lgtm/api/agents';
+import { PermissionLevel, type HarnessChoice } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
+import { currentChoices } from './server/agent-records';
 import type { SessionScope } from './server/sync';
 import type { Id, State } from './types';
 
@@ -21,18 +22,33 @@ export interface LeadRequest {
 }
 export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | null; fields: ComponentChildren }
 
-// Test writer's stub for the current options on one machine.
-export function realLeadChoiceOptions(_scope: SessionScope, _machineId: string): readonly HarnessChoice[] {
-  return [];
+export function realLeadChoiceOptions(scope: SessionScope, machineId: string): readonly HarnessChoice[] {
+  return currentChoices(scope)?.filter((choice) =>
+    choice.clientId === machineId && choice.harness === 'claude' &&
+    choice.result.case === 'description' && choice.result.value.signedIn,
+  ) ?? [];
 }
 
-// Test writer's stub for validating one explicit or default choice.
 export function resolveRealLeadChoice(
-  _scope: SessionScope,
-  _machineId: string,
-  _selection: { harness: string; modelId?: string; effortId?: string },
+  scope: SessionScope,
+  machineId: string,
+  { harness, modelId, effortId }: { harness: string; modelId?: string; effortId?: string },
 ): { harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel } | undefined {
-  return undefined;
+  const result = realLeadChoiceOptions(scope, machineId).find((choice) => choice.harness === harness)?.result;
+  if (result?.case !== 'description') return undefined;
+
+  const description = result.value;
+  const model = description.models.find((option) => option.id === modelId);
+  if (modelId !== undefined && !model) return undefined;
+  const efforts = model?.efforts ?? description.defaultModelEfforts;
+  if (effortId !== undefined && !efforts.some((option) => option.id === effortId)) return undefined;
+
+  return {
+    harness,
+    ...(modelId !== undefined && { modelId }),
+    ...(effortId !== undefined && { effortId }),
+    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+  };
 }
 
 export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
