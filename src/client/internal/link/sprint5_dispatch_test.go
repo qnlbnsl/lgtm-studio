@@ -198,6 +198,125 @@ func TestSprint5DispatchReceipts(t *testing.T) {
 	t.Run("report survived receipt commit failure", func(t *testing.T) { synctest.Test(t, testSprint5CommandRecovery) })
 }
 
+func TestSprint5RepositoryCreationExpiry(t *testing.T) {
+	for _, name := range []string{"published_before_expiry", "unpublished_at_expiry", "shutdown_after_publication"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { testSprint5RepositoryCreationExpiry(t, name) })
+		})
+	}
+}
+
+func testSprint5RepositoryCreationExpiry(t *testing.T, name string) {
+	f := newSprint5Peer(t)
+	store := mustCreate(t, f.opts.Folder, StoreOptions{})
+	f.configure(t, store)
+	defer f.run.cancel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal("could not resolve the repository fixture root")
+	}
+
+	const lifetime = 2 * time.Second
+	cmd := sprint5Commands(root)[5]
+	cmd.ExpiresAt = timestamppb.New(tNow.Add(lifetime))
+	request := cmd.GetMakeRepository()
+	child := filepath.Join(root, request.GetName())
+	holdAt := "after-repository-created"
+	if name == "unpublished_at_expiry" {
+		holdAt = "before-repository-root-recheck"
+	}
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	cancelled := make(chan error, 1)
+	f.run.commands.setRunnerCommands(runnerCommandOptions{
+		repositoryRoot: root,
+		initRepository: func(context.Context, *os.File) error { return nil },
+		checkpoint: func(ctx context.Context, point, agent, id string, number uint64) error {
+			if point != holdAt {
+				return nil
+			}
+			if agent != "" || id != cmd.GetId() || number != 0 {
+				return errors.New("the repository checkpoint had the wrong identity or number")
+			}
+			reached <- struct{}{}
+			select {
+			case <-release:
+				return ctx.Err()
+			case <-ctx.Done():
+				cancelled <- ctx.Err()
+				return ctx.Err()
+			}
+		},
+	})
+
+	leg := f.approve(t)
+	base := store.Next() - 1
+	leg.send(t, commandFrame(cmd))
+	receiveNow(t, reached, "the command did not reach the repository checkpoint")
+	sprint5Receipt(t, store, cmd, receiptStarted, 0)
+	if name != "unpublished_at_expiry" {
+		if info, err := os.Stat(child); err != nil || !info.IsDir() {
+			t.Fatal("the creation checkpoint was reached before the repository appeared")
+		}
+	}
+
+	switch name {
+	case "published_before_expiry":
+		// Advance both fixture clocks across expiry and the existing five-second grace.
+		const held = lifetime + 6*time.Second
+		f.elapsed.Store(int64(held))
+		time.Sleep(held)
+		requireEmpty(t, cancelled, "command expiry cancelled the checkpoint after publication")
+		sprint5Receipt(t, store, cmd, receiptStarted, 0)
+		if store.Next() != base+1 {
+			t.Fatal("the creation took an event number while its checkpoint was held")
+		}
+		close(release)
+
+		reply := sprint5ReadResult(t, leg)
+		wantCommandResult(t, reply.result, cmd, commandDone)
+		if reply.result.GetLastEventNumber() != base+1 || store.Next() != base+2 {
+			t.Fatal("the done result did not cover exactly one durably numbered creation report")
+		}
+		if len(reply.events) == 0 {
+			reply.events = append(reply.events, eventOnLeg(t, leg))
+		}
+		if len(reply.events) != 1 || reply.events[0].GetNumber() != base+1 {
+			t.Fatal("the peer did not receive exactly the numbered creation report")
+		}
+		made := reply.events[0].GetRepositoryMade()
+		facts := made.GetFacts()
+		if facts == nil || made.GetCommandId() != cmd.GetId() || made.GetOperationId() != request.GetOperationId() ||
+			facts.GetName() != request.GetName() || facts.GetResolvedPath() != child ||
+			facts.GetMainBranch() != "main" || facts.GetCheckedOutBranch() != "main" || !facts.GetClean() ||
+			facts.FirstCommit != nil || facts.Remote != nil || facts.GetRemoteOmitted() {
+			t.Fatal("the peer did not receive the verified unborn repository facts")
+		}
+		sprint5Receipt(t, store, cmd, receiptFinished, base+1)
+	case "unpublished_at_expiry":
+		f.elapsed.Store(int64(lifetime))
+		close(release)
+
+		reply := sprint5ReadResult(t, leg)
+		wantCommandResult(t, reply.result, cmd, commandExpired)
+		if len(reply.events) != 0 || reply.result.GetLastEventNumber() != base || store.Next() != base+1 {
+			t.Fatal("expiry before publication produced a creation report")
+		}
+		if _, err := os.Lstat(child); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("expiry before publication left a named repository")
+		}
+		sprint5Receipt(t, store, cmd, receiptFinished, base)
+	case "shutdown_after_publication":
+		f.run.cancel()
+		if err := receiveNow(t, cancelled, "client shutdown left the creation checkpoint running"); !errors.Is(err, context.Canceled) {
+			t.Fatal("the creation checkpoint did not end with client cancellation")
+		}
+		if store.Next() != base+1 {
+			t.Fatal("shutdown produced a creation report")
+		}
+		sprint5Receipt(t, store, cmd, receiptStarted, 0)
+	}
+}
+
 func testSprint5CommandRetry(t *testing.T, index int) {
 	f := newSprint5Peer(t)
 	store := mustCreate(t, f.opts.Folder, StoreOptions{})
