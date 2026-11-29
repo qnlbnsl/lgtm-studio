@@ -8819,3 +8819,19 @@ Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-cli
 What must hold: the reserved checkout keeps the identity of its `.git` entry and of its Git and common folders from the start, and the release requires the same identities while allowing new commits. Cases move a different metadata folder onto the same path, swap an in-tree `.git` folder, and swap between two linked worktrees.
 Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved_test.go`.
 It does not block the build. It is also on the security list.
+
+## 1784. The latches of the lead actions on the website have three loose ends
+
+Found on 2026-11-29 by the review of item 6 of the plan `go-s5-web-agents`. The send latch is released when the thread shows the accepted turn, although the agent record can still be idle, so Send is enabled for one gap and a second send is refused by the server. The latches of an accepted send and of an acknowledged stop are released only by watched evidence, so after a restore to a state without that turn or stop they stay set for the session and Send, or Stop agent, stays off with no sentence. The readiness function releases the latches while it is read during rendering.
+
+What must hold: the send latch is held until the shown agent leaves idle or shows the accepted turn; each latch is released when the agent's revision falls below the revision at which it was set, or when the thread attempt is replaced; and the release happens in the watch notification path.
+Where: `src/frontend/src/server/agent-actions.ts`.
+It does not block the build.
+
+## 1785. Two guards of the lead actions on the website have no test
+
+Found on 2026-11-29 by the same review. Every test passes when the check that the thread shows the current agent record is removed, and when the 23-hour window of a deliberate replay is removed.
+
+What must hold: one case advances the agent watch past the agent that the thread shows and requires no fresh send and no cancel; one case moves the first attempt beyond 23 hours and requires no replay and no call.
+Where: `src/frontend/e2e/agent-actions.test.ts`.
+It does not block the build. The visible texts of the real composer, which the same review found untested, are covered by the tests of item 7.
