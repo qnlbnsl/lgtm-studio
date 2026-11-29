@@ -8939,3 +8939,27 @@ Found on 2026-11-29 by the same review. A note kind or a tool status that the co
 What must hold: an unknown note kind shows a fixed neutral sentence, and a case lists every kind of the contract. The frozen case for inert text also carries a string with direction marks. The parse of a row is kept between renders, or a measurement with a long thread shows that it is fast enough.
 Where: `leadNoteText`, `leadToolStatus` and `LeadText` in `src/frontend/src/screens/mission.tsx`; the outgoing filter of the client.
 It does not block the build. The second point is also on the security list.
+
+## 1799. The receipt of the cutover is visible before the run has finished
+
+Found on 2026-11-29 by the review of the launcher half of item 1 of the plan `go-s5-stack-checks`. The launcher writes the receipt as soon as the cutover test has passed, before the completion check and before the teardown. A launcher that is killed without a chance to clean up, or a computer that loses power at that moment, leaves a receipt that reads as a pass for a run that never finished. The record carries no run identifier and no time.
+
+What must hold: a receipt under its final name exists only after the teardown has passed. The smallest form keeps the file under a staging name and renames it at the end of a clean run.
+Where: `s5_cutover_receipt`, the driver and `s5_finish` in `deploy/test/checks-s5.sh`; `deploy/test/README-s5.md`.
+It does not block the build.
+
+## 1800. A refused removal of the cutover receipt is silent
+
+Found on 2026-11-29 by the same review. When the launcher cannot open the receipt folders at the end of a failed run, it leaves the file and prints nothing. A folder that became writable by its group during the run is enough.
+
+What must hold: a refusal of the receipt path at the end of a run is named by one fixed sentence, the exit status stays 1, and no receipt that reads as a pass remains without that sentence.
+Where: `s5_finish` and `s5_cutover_receipt clear` in `deploy/test/checks-s5.sh`.
+It does not block the build.
+
+## 1801. Smaller gaps of the cutover receipt
+
+Found on 2026-11-29 by the same review. The launcher reads the shared shape file only in part: the ordering pairs under `above` are written a second time in the launcher. No assertion fixes the mode of the receipt file. The folder is not flushed after the rename. The folders above the receipt base are created under the caller's mask.
+
+What must hold: the launcher reads the ordering pairs from the shared file, or the file says that the pairs are documentation. The receipt file is closed to others whatever the folder mode, with an assertion. The folder is flushed after the rename.
+Where: `s5_cutover_receipt` in `deploy/test/checks-s5.sh`; `src/linktest/testdata/s5-cutover-receipt.json`; `receipt-modes` in `deploy/test/checks-s5-assertions-test.sh`.
+It does not block the build.
