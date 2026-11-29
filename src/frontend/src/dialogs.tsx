@@ -218,6 +218,8 @@ function RealNewProject({ s, d }: DialogProps) {
   const repository = useRef<RepositoryStage | null>(null);
   const project = useRef<ProjectStage | null>(null);
   const creation = useRef<CreationProgress | null>(null);
+  // A submitted machine and repository stay selected until the user changes them, also after a refusal drops the stage.
+  const kept = useRef(false);
   const [progress, renderProgress] = useState<CreationProgress | null>(null);
   const [feedback, setFeedback] = useState('');
   const { goal, clientId, repo, name, lead } = form.current;
@@ -237,6 +239,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead);
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
+    if (next.clientId !== previous.clientId || next.repo !== previous.repo) kept.current = false;
     const waiting = creation.current?.phase === 'joining';
     if (projectChanged && !waiting) {
       const stopped = repositoryChanged || !!project.current;
@@ -362,6 +365,7 @@ function RealNewProject({ s, d }: DialogProps) {
     if (project.current && !project.current.receipt && !withinReplayWindow(project.current.intent)) project.current = null;
     const step = nextStep(submission);
     if (!step) return;
+    kept.current = true;
     setFeedback('');
     if (step.kind === 'repository') {
       void sendRepository(step.stage ?? { intent: repositoryIntent({ clientId: submission.clientId, name: submission.name }) }, submission);
@@ -373,10 +377,10 @@ function RealNewProject({ s, d }: DialogProps) {
   useLayoutEffect(() => () => {
     if (creation.current?.phase === 'sending') creation.current.controller.abort();
   }, []);
-  // A machine or repository that leaves the workspace leaves the form as well, unless a stage depends on it.
-  // A retained stage keeps its selection, so an explicit retry can replay it when the records return.
+  // A machine or repository that leaves the workspace leaves the form as well, unless the form was submitted with it.
+  // A submitted selection stays, so an explicit retry can replay or resend it when the records return.
   useLayoutEffect(() => {
-    if (repository.current || project.current || creation.current) return;
+    if (kept.current || repository.current || project.current || creation.current) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
@@ -455,7 +459,7 @@ function RealNewProject({ s, d }: DialogProps) {
       <span class="label">Project lead</span>
       <div class="new-project-lead-row" role="group" aria-label="Project lead">
         <Menu class="pick" label="Harness" disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
         <Menu class="pick" label="Model" disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
           { label: 'Harness default', checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
