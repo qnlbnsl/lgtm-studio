@@ -597,10 +597,6 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			{"replay finds the original operation before live availability checks", `(replay|retry|retries)[^.]*original operation[^.]*before[^.]*availability`},
 			{"at most 25 seconds of call waiting outside the transaction", `(?:at most|up to) 25 seconds[^.]*outside[^.]*(transaction|write)`},
 			{"the creation command expires after 20 seconds", `(command|makerepository)[^.]*expir[^.]*20 seconds|20.second[^.]*expir`},
-			{"a call timeout leaves the operation open", `(wait|call)[^.]*(timeout|times out|elapsed|ends)[^.]*operation[^.]*open`},
-			{"expired or unsupported without a report uses command-not-taken", `expired or unsupported[^.]*(without|no) (a )?report[^.]*(not[- ]taken|did not take)`},
-			{"done, failed, interrupted, timed out and history_restored without a report produce unknown", `done[^.]*failed[^.]*interrupted[^.]*timed out[^.]*history_restored[^.]*(without|no) (a )?report[^.]*unknown`},
-			{"history repair decides a missing report at the fresh AgentStarts cutoff", `(history repair|history settlement|history_restored)[^.]*(fresh[^.]*agentstarts|agentstarts[^.]*cutoff)`},
 			{"a matching late report repairs an open or unknown operation before the 24-hour retention expires", `(matching|correlated)[^.]*late report[^.]*open or unknown[^.]*24[- ]hour`},
 			{"a repair keeps the first terminal retention timestamp", `(preserve|keep|retain)[^.]*first[^.]*(terminal|retention)[^.]*timestamp`},
 			{"the command's ledger outcome is preserved during late report repair", `(keep|retain|preserv)[^.]*(ledger|command)[^.]*outcome|(ledger|command)[^.]*outcome[^.]*(unchanged|preserv|retain)`},
@@ -619,47 +615,90 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			{"the repository and folder are stored and published in one write even after the caller leaves",
 				`(store|persist)[^.]*(facts|repository and folder)[^.]*publish[^.]*one write[^.]*after[^.]*(caller|call)`},
 		})
+		comment = strings.ReplaceAll(comment, "`", "")
+		for _, reply := range []struct {
+			rule, condition, code, sentence string
+		}{
+			{"call wait expiration leaves the operation open",
+				`call wait ends without a result[^.]*operation remains open\. the call returns`,
+				"deadline_exceeded", "The machine did not answer the folder request."},
+			{"ordinary settlement of expired or unsupported without a report",
+				`(?:in|during|for) ordinary settlement,? expired or unsupported without a report returns`,
+				"deadline_exceeded", "The machine did not take the folder command."},
+			{"done, failed, interrupted, timed out and history_restored without a report",
+				`done, failed, interrupted, timed out or history_restored without a report returns`,
+				"deadline_exceeded", "The outcome of the folder request is unknown."},
+			{"a missing report at the fresh AgentStarts history-repair cutoff, including known expired or unsupported outcomes",
+				`(?:fresh agentstarts cutoff[^.]*history repair|history repair[^.]*fresh agentstarts cutoff)[^.]*still (?:missing|lacking)[^.]*report[^.]*(?:including|even for)[^.]*known[^.]*expired or unsupported[^.]*returns`,
+				"deadline_exceeded", "The outcome of the folder request is unknown."},
+			{"machine removal while the operation is open or unknown",
+				`machine removal ends an open or unknown operation with`,
+				"not_found", "The machine was removed."},
+		} {
+			pattern := `(?i:` + reply.condition + `) ` + reply.code + ` (?:with|and) "` + regexp.QuoteMeta(reply.sentence) + `"`
+			if !regexp.MustCompile(pattern).MatchString(comment) {
+				t.Errorf("CreateRepository must pair %s with %s and %q", reply.rule, reply.code, reply.sentence)
+			}
+		}
 	})
 
 	t.Run("fixed refusals", func(t *testing.T) {
-		text := normalize(lines)
-		text = spaces.ReplaceAllString(strings.NewReplacer("`", "", "|", " ").Replace(text), " ")
-		for _, row := range []struct{ code, sentence string }{
-			{"unauthenticated", "Sign in to continue."},
-			{"unauthenticated", "Sign in again to reopen this watch."},
-			{"aborted", "The watch fell behind and must be reopened."},
-			{"invalid_argument", "The request body is invalid."},
-			{"unavailable", "The machine is not connected."},
-			{"unavailable", "The machine is checking its running agents."},
-			{"failed_precondition", "The path is not a folder."},
-			{"failed_precondition", "The folder is not a Git repository."},
-			{"failed_precondition", "The folder does not belong to the selected repository."},
-			{"failed_precondition", "The repository has no usable folder on this machine."},
-			{"failed_precondition", "The folder cannot be read."},
-			{"failed_precondition", "The folder path cannot be used."},
-			{"failed_precondition", "The machine could not initialize the repository."},
-			{"already_exists", "The folder is already saved for another repository."},
-			{"already_exists", "A lead already holds this folder."},
-			{"already_exists", "That repository name already exists on the machine."},
-			{"invalid_argument", "The repository name is invalid."},
-			{"invalid_argument", "The goal or message is invalid."},
-			{"invalid_argument", "The identifier, turn, or agent choice is invalid."},
-			{"failed_precondition", "This harness cannot start a lead yet."},
-			{"failed_precondition", "The selected agent choice is not available on this machine."},
-			{"invalid_argument", "The request key is invalid."},
-			{"already_exists", "That request key was already used for a different request."},
-			{"resource_exhausted", "The machine has reached its agent limit."},
-			{"deadline_exceeded", "The machine did not answer the folder request."},
-			{"deadline_exceeded", "The machine did not take the folder command."},
-			{"deadline_exceeded", "The outcome of the folder request is unknown."},
-			{"not_found", "The machine was removed."},
-			{"not_found", "The machine was not found."},
-			{"not_found", "The repository was not found."},
+		type refusal struct{ condition, code, sentence string }
+		for _, scope := range []struct {
+			name, declaration string
+			rows              []refusal
+		}{
+			{"ProjectService", "service ProjectService {", []refusal{
+				{"Session missing or expired at entry", "unauthenticated", "Sign in to continue."},
+				{"Session ends during a watch", "unauthenticated", "Sign in again to reopen this watch."},
+				{"Watch falls behind", "aborted", "The watch fell behind and must be reopened."},
+				{"Malformed JSON body on a protected call", "invalid_argument", "The request body is invalid."},
+				{"Machine is disconnected when starting a new operation", "unavailable", "The machine is not connected."},
+				{"Invalid machine or repository identifier, or invalid typed path", "invalid_argument", "The machine, repository, or folder path is invalid."},
+				{"Invalid or missing request key", "invalid_argument", "The request key is invalid."},
+				{"Same key for a different request", "already_exists", "That request key was already used for a different request."},
+				{"Unknown machine", "not_found", "The machine was not found."},
+				{"Unknown explicit repository at attachment, even if the folder is already saved elsewhere", "not_found", "The repository was not found."},
+				{"FOLDER_REFUSAL_NOT_A_FOLDER", "failed_precondition", "The path is not a folder."},
+				{"FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY", "failed_precondition", "The folder is not a Git repository."},
+				{"FOLDER_REFUSAL_NOT_READABLE", "failed_precondition", "The folder cannot be read."},
+				{"FOLDER_REFUSAL_PATH_NOT_USABLE", "failed_precondition", "The folder path cannot be used."},
+				{"Folder does not match the selected repository", "failed_precondition", "The folder does not belong to the selected repository."},
+				{"Folder is already attached to another repository and the explicit target exists", "already_exists", "The folder is already saved for another repository."},
+				{"Call wait ends or done or failed arrives without a report", "deadline_exceeded", "The machine did not answer the folder request."},
+				{"Expired or unsupported without a report", "deadline_exceeded", "The machine did not take the folder command."},
+				{"Interrupted or timed out without a report", "deadline_exceeded", "The outcome of the folder request is unknown."},
+				{"The machine is removed before the operation finishes", "not_found", "The machine was removed."},
+			}},
+			{"CreateRepository", "rpc CreateRepository(", []refusal{
+				{"The name is invalid", "invalid_argument", "The repository name is invalid."},
+				{"The name already exists", "already_exists", "That repository name already exists on the machine."},
+				{"The folder cannot be read", "failed_precondition", "The folder cannot be read."},
+				{"The root is absent, the path is unusable or unreportable, or creation facts contradict the request", "failed_precondition", "The folder path cannot be used."},
+				{"Git initialization failed", "failed_precondition", "The machine could not initialize the repository."},
+			}},
+			{"CreateProject", "rpc CreateProject(", []refusal{
+				{"The machine is checking held starts or awaiting unknown-start cleanup", "unavailable", "The machine is checking its running agents."},
+				{"The repository is unknown", "not_found", "The repository was not found."},
+				{"The repository has no usable saved folder on the chosen machine", "failed_precondition", "The repository has no usable folder on this machine."},
+				{"The selected folder holds a lead", "already_exists", "A lead already holds this folder."},
+				{"The machine reached capacity", "resource_exhausted", "The machine has reached its agent limit."},
+				{"The harness cannot start a lead", "failed_precondition", "This harness cannot start a lead yet."},
+				{"The harness, model or effort choice is unavailable", "failed_precondition", "The selected agent choice is not available on this machine."},
+				{"The goal is blank, contains a zero byte or exceeds its byte limit", "invalid_argument", "The goal or message is invalid."},
+				{"An identifier or supplied choice is malformed", "invalid_argument", "The identifier, turn, or agent choice is invalid."},
+			}},
 		} {
-			pattern := `\b` + row.code + `[ :–—-]+["]?` + regexp.QuoteMeta(row.sentence)
-			if !regexp.MustCompile(pattern).MatchString(text) {
-				t.Errorf("projects.proto must pair %s with %q", row.code, row.sentence)
-			}
+			t.Run(scope.name, func(t *testing.T) {
+				comment := normalize(commentBefore(t, lines, scope.declaration))
+				comment = strings.ReplaceAll(comment, "`", "")
+				for _, row := range scope.rows {
+					want := "| " + row.condition + " | " + row.code + " | " + row.sentence + " |"
+					if !strings.Contains(comment, want) {
+						t.Errorf("%s must pair %q with %s and %q", scope.name, row.condition, row.code, row.sentence)
+					}
+				}
+			})
 		}
 	})
 }

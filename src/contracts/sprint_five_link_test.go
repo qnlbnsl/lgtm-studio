@@ -765,11 +765,21 @@ func TestSprintFiveLinkRules(t *testing.T) {
 				`inventory[^.]*alone never releases?[^.]*reservation|neither inventory[^.]*frees?[^.]*hold`},
 		})
 	})
+	t.Run("first-turn report order", func(t *testing.T) {
+		agents := readLines(t, "agents.proto")
+		started := normalize(commentBefore(t, agents, "message AgentStarted {"))
+		requireWrittenRules(t, "AgentStarted", started, [][2]string{
+			{"the ordered sender must number AgentStarted before every report of a successfully started first turn, including TurnEnded without output",
+				`(?:^|[.!?] )(?:the ordered sender (?:must )?numbers? agentstarted|agentstarted (?:must be|is) numbered by the ordered sender) before every report of (?:a|the) successfully started first turn[^.!?]*including[^.!?]*turnended[^.!?]*(?:without|with no) output`},
+		})
+		ended := normalize(commentBefore(t, agents, "message TurnEnded {"))
+		if regexp.MustCompile(`(?i)\bturnended\b[^.!?]*\b(?:may|can) (?:be (?:sent|numbered) (?:before|ahead of)|precede) agentstarted\b`).MatchString(started + " " + ended) {
+			t.Error("TurnEnded must follow AgentStarted even if the first turn has no output")
+		}
+	})
 	t.Run("output rules", func(t *testing.T) {
 		agentText := normalize(readLines(t, "agents.proto"))
 		requireWrittenRules(t, "thread output", agentText, [][2]string{
-			{"the client numbers AgentStarted before the first output",
-				`agentstarted[^.]*(number|numbered)[^.]*(before|ahead of)[^.]*(first output|first turn)|first (output|turn)[^.]*(until|after)[^.]*agentstarted[^.]*number`},
 			{"the client numbers output before TurnEnded and AgentEnded and buffers evidence before the command result",
 				`number[^.]*output[^.]*before[^.]*(turnended|turn end)[^.]*(agentended|agent end)[^.]*\.\s*[^.]*buffer[^.]*report[^.]*before[^.]*command result`},
 			{"the filter runs before offsets are counted",
@@ -825,15 +835,26 @@ func TestSprintFiveLinkRules(t *testing.T) {
 
 func linkV3SizeRules(t *testing.T) {
 	t.Helper()
-	agents := normalize(readLines(t, "agents.proto"))
+	agentLines := readLines(t, "agents.proto")
+	agents := normalize(agentLines)
 	events := normalize(readLines(t, "events.proto"))
 	commands := normalize(readLines(t, "commands.proto"))
 	link := normalize(readLines(t, "link.proto"))
+	const reportRule = "HarnessDescribed carries the description or a fixed failure for the named command. " +
+		"The command identifier, harness and result wrapper count toward the 49,152-byte complete Event limit. " +
+		"The outer link limit applies independently."
+	report := normalize(commentBefore(t, agentLines, "message HarnessDescribed {"))
+	if strings.ReplaceAll(report, "`", "") != reportRule {
+		t.Error("HarnessDescribed must state the complete Event budget and independent outer link limit, with no separate report cap")
+	}
+	const descriptionRule = "The 32,768-byte limit measures the encoded nested HarnessDescription, including cut."
+	description := normalize(commentBefore(t, agentLines, "message HarnessDescription {"))
+	description = strings.ReplaceAll(description, "`", "")
+	if !strings.Contains(description, ". "+descriptionRule) ||
+		len(regexp.MustCompile(`\b32,?768\b`).FindAllString(description, -1)) != 1 {
+		t.Error("HarnessDescription must state exactly one 32,768-byte cap on the encoded nested description, including cut")
+	}
 	requireWrittenRules(t, "revision 3 byte limits", agents+" "+events+" "+commands+" "+link, [][2]string{
-		{"the 32,768-byte description cap measures the encoded nested HarnessDescription including cut",
-			`harness_description_bytes=32768[^.]*encoded nested harnessdescription[^.]*including cut|encoded nested harnessdescription[^.]*including cut[^.]*32,?768|32,?768[^.]*encoded nested harnessdescription[^.]*including cut`},
-		{"the report overhead counts toward the 49,152-byte complete Event cap",
-			`(command identifier|command_id)[^.]*harness[^.]*result wrapper[^.]*49,?152.byte[^.]*event|harnessdescribed[^.]*overhead[^.]*49,?152[^.]*event`},
 		{"the 49,152-byte cap measures the complete command or event",
 			`command_event_bytes=49152[^.]*complete command or event|complete[^.]*(command or event|event or command)[^.]*49,?152`},
 		{"the 65,536-byte outer cap holds on the wire and after decompression",
@@ -851,8 +872,4 @@ func linkV3SizeRules(t *testing.T) {
 		{"explicit choices use the latest selectable description and a refusal or removal clears selectability",
 			`explicit choices[^.]*latest selectable[^.]*\.\s*[^.]*\.\s*[^.]*refusal[^.]*inventory[^.]*clears selectability`},
 	})
-	// The nested description's limit cannot also be applied to its enclosing report.
-	if regexp.MustCompile(`(?i)(enclosing report|entire report|complete report|harnessdescribed itself)[^.]*(limited to|capped at|maximum of|must (fit|stay within))[^.]*32,?768`).MatchString(agents + " " + events) {
-		t.Error("the enclosing HarnessDescribed report must use the Event budget")
-	}
 }
