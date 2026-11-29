@@ -67,8 +67,8 @@ FOR EACH ROW EXECUTE FUNCTION refuse_project_migration();`)
 			t.Errorf("Table %s has %d rows after upgrade, want zero.", table, got)
 		}
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 1 {
-		t.Fatalf("The Projects ledger records version %d, want 1.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 2 {
+		t.Fatalf("The Projects ledger records version %d, want 2.", got)
 	}
 	checkLegacy()
 
@@ -102,8 +102,8 @@ SELECT EXISTS (
 )`, repositoryID, folderID, machineID, operationID, commandID, []byte{1, 2, 3}) {
 		t.Fatal("Repeating the migration did not preserve the saved repository, folder and operation.")
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 1 {
-		t.Fatalf("The repeated migration records Projects version %d, want 1.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 2 {
+		t.Fatalf("The repeated migration records Projects version %d, want 2.", got)
 	}
 	if err := s.Migrate(ctx, previous...); err == nil {
 		t.Fatal("The previous manifest accepted a database with the Projects ledger entry.")

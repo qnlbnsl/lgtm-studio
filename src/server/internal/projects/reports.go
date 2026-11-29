@@ -203,8 +203,8 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 FOR 
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path) VALUES ($1, $2, $3, $4)`,
-			folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
+VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit)
 		if err != nil {
 			return nil, err
 		}

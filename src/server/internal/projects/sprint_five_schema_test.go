@@ -1,0 +1,276 @@
+package projects_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+func TestSprintFiveProjectSchema(t *testing.T) {
+	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
+	s, observer, _ := authtest.ClockStore(t, at)
+	t.Run("Manifest", func(t *testing.T) {
+		for run := 1; run <= 2; run++ {
+			if err := s.Migrate(t.Context(), projects.Migrations()); err != nil {
+				t.Fatalf("Projects manifest application %d failed.", run)
+			}
+			if version := storetest.Scalar[int](t, observer,
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 2 {
+				t.Errorf("Projects manifest application %d recorded version %d, want 2.", run, version)
+			}
+			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
+				t.Errorf("Projects manifest application %d left the projects table absent.", run)
+			}
+		}
+	})
+	t.Run("UniqueHolder", func(t *testing.T) {
+		requireSprintFiveColumns(t, observer, "repository_folders", "held_by_agent_id")
+		repositoryID := seedSprintFiveRepository(t, observer)
+		otherRepositoryID := seedSprintFiveRepository(t, observer)
+		const insert = `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, held_by_agent_id)
+VALUES ($1, $2, $3, $4, $5)`
+		holder := projectMigrationID(t)
+		execProjectMigrationSQL(t, observer, insert, projectMigrationID(t), repositoryID, projectMigrationID(t), "/work/one", holder)
+		execProjectMigrationSQL(t, observer, insert, projectMigrationID(t), repositoryID, projectMigrationID(t), "/work/two", nil)
+		execProjectMigrationSQL(t, observer, insert, projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/three", nil)
+		rejectProjectMigrationSQL(t, observer, "23505", insert, projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/four", holder)
+	})
+	t.Run("HistoricalReferences", func(t *testing.T) {
+		requireSprintFiveColumns(t, observer, "projects",
+			"id", "repository_id", "folder_id", "machine_id", "lead_agent_id", "name", "goal", "branch")
+		requireSprintFiveColumns(t, observer, "repository_folders", "held_by_agent_id")
+		repositoryID := seedSprintFiveRepository(t, observer)
+		id, folderID, machineID, leadID := projectMigrationID(t), projectMigrationID(t), projectMigrationID(t), projectMigrationID(t)
+		execProjectMigrationSQL(t, observer, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, held_by_agent_id)
+VALUES ($1, $2, $3, '/work/held', $4)`, folderID, repositoryID, machineID, leadID)
+
+		const insert = `
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal)
+VALUES ($1, $2, $3, $4, $5, 'Sample project', '  Save the exact goal.  ')`
+		execProjectMigrationSQL(t, observer, insert, id, repositoryID, folderID, machineID, leadID)
+		rejectProjectMigrationSQL(t, observer, "23505", insert, id, repositoryID, folderID, machineID, projectMigrationID(t))
+		rejectProjectMigrationSQL(t, observer, "23505", insert, projectMigrationID(t), repositoryID, folderID, machineID, leadID)
+		rejectProjectMigrationSQL(t, observer, "23503", insert, projectMigrationID(t), projectMigrationID(t), folderID, machineID, projectMigrationID(t))
+		if !storetest.Scalar[bool](t, observer, "SELECT branch IS NULL FROM projects WHERE id = $1", id) {
+			t.Fatal("A project without a reported branch must store an absent branch.")
+		}
+		execProjectMigrationSQL(t, observer, "UPDATE projects SET branch = 'topic' WHERE id = $1", id)
+		execProjectMigrationSQL(t, observer, "DELETE FROM repository_folders WHERE id = $1", folderID)
+		if !storetest.Scalar[bool](t, observer, `
+SELECT NOT EXISTS (SELECT FROM repository_folders WHERE id = $3)
+   AND EXISTS (
+       SELECT FROM projects
+       WHERE id = $1 AND repository_id = $2 AND folder_id = $3 AND machine_id = $4 AND lead_agent_id = $5
+         AND name = 'Sample project' AND goal = '  Save the exact goal.  ' AND branch = 'topic'
+   )`, id, repositoryID, folderID, machineID, leadID) {
+			t.Fatal("Deleting the held folder did not preserve the project and its historical identifiers.")
+		}
+		rejectProjectMigrationSQL(t, observer, "23503", "DELETE FROM repositories WHERE id = $1", repositoryID)
+	})
+	t.Run("CreationOperations", func(t *testing.T) {
+		testSprintFiveCreationStorage(t, observer, at)
+	})
+	t.Run("Indexes", func(t *testing.T) {
+		testSprintFiveIndexes(t, observer)
+	})
+	t.Run("AttachmentEvidence", testSprintFiveAttachmentEvidence)
+}
+
+func requireSprintFiveColumns(t *testing.T, observer *pgx.Conn, table string, columns ...string) {
+	t.Helper()
+	if got := storetest.Scalar[int](t, observer, `
+SELECT count(*) FROM pg_attribute
+WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped AND attname::text = ANY ($2::text[])`, table, columns); got != len(columns) {
+		t.Fatalf("The Projects migration is missing required columns on %s.", table)
+	}
+}
+
+func seedSprintFiveRepository(t *testing.T, observer *pgx.Conn) string {
+	t.Helper()
+	id := projectMigrationID(t)
+	execProjectMigrationSQL(t, observer,
+		"INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'sample', 'main', false)", id)
+	return id
+}
+
+func testSprintFiveCreationStorage(t *testing.T, observer *pgx.Conn, at time.Time) {
+	t.Helper()
+	requireSprintFiveColumns(t, observer, "folder_operations", "requested_name", "expected_root", "deferred_outcome")
+	const insert = `
+INSERT INTO folder_operations (id, machine_id, request_key, command_id, kind, state, requested_name,
+    expected_root, target_repository_id, reply, failure, retention_started_at, deferred_outcome)
+VALUES ($1, $2, 'sample-request', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
+	type operation struct {
+		kind, state                            string
+		name, root, target, failure, retention any
+		deferred                               any
+		reply                                  []byte
+	}
+	args := func(t *testing.T, op operation) []any {
+		return []any{projectMigrationID(t), projectMigrationID(t), projectMigrationID(t),
+			op.kind, op.state, op.name, op.root, op.target, op.reply, op.failure, op.retention, op.deferred}
+	}
+	open := operation{kind: "create", state: "open", name: "sample", root: "/work"}
+	deferred := open
+	deferred.deferred = "expired"
+	unknown := open
+	unknown.state, unknown.failure, unknown.retention = "unknown", "unknown", at
+	succeeded := open
+	succeeded.state, succeeded.reply, succeeded.retention = "succeeded", []byte{1}, at
+	failed := open
+	failed.state, failed.failure, failed.retention = "failed", "not_taken", at
+	for _, valid := range []operation{open, deferred, unknown, succeeded, failed} {
+		execProjectMigrationSQL(t, observer, insert, args(t, valid)...)
+	}
+
+	repositoryID := seedSprintFiveRepository(t, observer)
+	for _, tc := range []struct {
+		name   string
+		base   operation
+		change func(*operation)
+	}{
+		{"MissingName", open, func(op *operation) { op.name = nil }},
+		{"MissingRoot", open, func(op *operation) { op.root = nil }},
+		{"TargetRepository", open, func(op *operation) { op.target = repositoryID }},
+		{"OpenReply", open, func(op *operation) { op.reply = []byte{1} }},
+		{"OpenFailure", open, func(op *operation) { op.failure = "not_taken" }},
+		{"OpenRetention", open, func(op *operation) { op.retention = at }},
+		{"UnknownWithoutRetention", unknown, func(op *operation) { op.retention = nil }},
+		{"UnknownWithoutFailure", unknown, func(op *operation) { op.failure = nil }},
+		{"UnknownWithAnotherFailure", unknown, func(op *operation) { op.failure = "not_taken" }},
+		{"UnknownWithReply", unknown, func(op *operation) { op.reply = []byte{1} }},
+		{"UnknownWithDeferredOutcome", unknown, func(op *operation) { op.deferred = "expired" }},
+		{"SuccessWithoutReply", succeeded, func(op *operation) { op.reply = nil }},
+		{"SuccessWithFailure", succeeded, func(op *operation) { op.failure = "not_taken" }},
+		{"SuccessWithoutRetention", succeeded, func(op *operation) { op.retention = nil }},
+		{"SuccessWithDeferredOutcome", succeeded, func(op *operation) { op.deferred = "expired" }},
+		{"FailureWithoutReason", failed, func(op *operation) { op.failure = nil }},
+		{"FailureWithReply", failed, func(op *operation) { op.reply = []byte{1} }},
+		{"FailureWithoutRetention", failed, func(op *operation) { op.retention = nil }},
+		{"FailureWithDeferredOutcome", failed, func(op *operation) { op.deferred = "expired" }},
+		{"InspectWithName", operation{kind: "inspect", state: "open"}, func(op *operation) { op.name = "sample" }},
+		{"InspectWithRoot", operation{kind: "inspect", state: "open"}, func(op *operation) { op.root = "/work" }},
+		{"InspectWithDeferredOutcome", operation{kind: "inspect", state: "open"}, func(op *operation) { op.deferred = "expired" }},
+		{"AddWithName", operation{kind: "add", state: "open"}, func(op *operation) { op.name = "sample" }},
+		{"AddWithRoot", operation{kind: "add", state: "open"}, func(op *operation) { op.root = "/work" }},
+		{"AddWithDeferredOutcome", operation{kind: "add", state: "open"}, func(op *operation) { op.deferred = "expired" }},
+		{"UnknownInspection", unknown, func(op *operation) { op.kind, op.name, op.root = "inspect", nil, nil }},
+		{"UnknownAdd", unknown, func(op *operation) { op.kind, op.name, op.root = "add", nil, nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.change(&tc.base)
+			rejectProjectMigrationSQL(t, observer, "23514", insert, args(t, tc.base)...)
+		})
+	}
+}
+
+func testSprintFiveIndexes(t *testing.T, observer *pgx.Conn) {
+	t.Helper()
+	requireSprintFiveColumns(t, observer, "repository_folders", "held_by_agent_id")
+	if !storetest.Scalar[bool](t, observer, `
+SELECT EXISTS (
+    SELECT FROM pg_index i
+    WHERE i.indrelid = to_regclass('repository_folders') AND i.indisvalid AND i.indisunique
+      AND i.indpred IS NOT NULL AND i.indnkeyatts = 1
+      AND pg_get_indexdef(i.indexrelid, 1, true) = 'held_by_agent_id'
+)`) {
+		t.Error("The checkout holder needs a unique partial index.")
+	}
+	if !storetest.Scalar[bool](t, observer, `
+SELECT EXISTS (
+    SELECT FROM pg_index i
+    WHERE i.indrelid = to_regclass('repository_folders') AND i.indisvalid AND i.indpred IS NULL
+      AND i.indnkeyatts >= 3
+      AND pg_get_indexdef(i.indexrelid, 1, true) = 'machine_id'
+      AND pg_get_indexdef(i.indexrelid, 2, true) = 'repository_id'
+      AND i.indkey[2] = (
+          SELECT attnum FROM pg_attribute WHERE attrelid = i.indrelid AND attname = 'id'
+      )
+      AND i.indcollation[2] = 'pg_catalog."C"'::regcollation AND (i.indoption[2] & 1) = 0
+)`) {
+		t.Error("The checkout selection index must order folder identifiers by ascending bytes after machine and repository.")
+	}
+	if !storetest.Scalar[bool](t, observer, `
+SELECT EXISTS (
+    SELECT FROM pg_index i
+    WHERE i.indrelid = to_regclass('projects') AND i.indisvalid AND i.indpred IS NULL
+      AND pg_get_indexdef(i.indexrelid, 1, true) = 'repository_id'
+)`) {
+		t.Error("The projects table needs an index starting with repository_id for the orphan check.")
+	}
+	predicates := storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index i
+    WHERE i.indrelid = to_regclass('folder_operations') AND i.indisvalid AND i.indpred IS NOT NULL
+      AND pg_get_indexdef(i.indexrelid, 1, true) = 'machine_id'
+)`)
+	for _, predicate := range predicates {
+		// Evaluate the migration-owned predicate on every operation state.
+		states := storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT state FROM (VALUES ('open'::text), ('unknown'), ('succeeded'), ('failed')) AS folder_operations(state)
+    WHERE (`+predicate+`) ORDER BY state
+)`)
+		if slices.Equal(states, []string{"open", "unknown"}) {
+			return
+		}
+	}
+	t.Error("The machine removal index must cover open and unknown operations.")
+}
+
+func testSprintFiveAttachmentEvidence(t *testing.T) {
+	f := newReportFixture(t, reportControls{})
+	streamID := repositoryStreamID(t, f, f.machine)
+	mark := uint64(0)
+	origin := repositoryOrigin{remote: new("https://example.test/sample.git"), first: new("first-observation")}
+	_, first := applyRepositoryAdd(t, f, f.machine, streamID, &mark, nil, "/work/sample", origin)
+	folders := []*webv1.RepositoryFolder{first.GetFolder()}
+	projection := first.GetRepository()
+	target := new(projection.GetId())
+	requireRepositoryMetadata(t, projection, &webv1.Repository{
+		Id: *target, Name: "sample", MainBranch: "main", Remote: origin.remote, FirstCommit: origin.first,
+	})
+
+	for _, tc := range []struct {
+		path   string
+		commit *string
+	}{
+		{"/work/other", new("different-observation")},
+		{"/work/unborn", nil},
+	} {
+		_, added := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, tc.path,
+			repositoryOrigin{remote: origin.remote, first: tc.commit})
+		requireRepositoryFolder(t, added.GetFolder(), f.machine, tc.path)
+		folders = append(folders, added.GetFolder())
+		projection = added.GetRepository()
+	}
+	for _, folder := range []*webv1.RepositoryFolder{first.GetFolder(), folders[2]} {
+		_, reused := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, folder.GetResolvedPath(),
+			repositoryOrigin{remote: origin.remote, first: new("later-observation")})
+		if !proto.Equal(reused.GetFolder(), folder) || !proto.Equal(reused.GetRepository(), projection) {
+			t.Fatal("Attaching the saved path again changed its folder identity or repository projection.")
+		}
+	}
+	requireRepositoryProjection(t, f, projection, folders...)
+	baseline := proto.CloneOf(first.GetRepository())
+	baseline.Folders = nil
+	requireRepositoryMetadata(t, projection, baseline)
+
+	requireSprintFiveColumns(t, f.observer, "repository_folders", "first_commit")
+	for i, want := range []*string{origin.first, new("different-observation"), nil} {
+		if !repositoryObserve[bool](t, f,
+			"SELECT first_commit IS NOT DISTINCT FROM $2::text FROM repository_folders WHERE id = $1", folders[i].GetId(), want) {
+			t.Errorf("Checkout %d did not retain its own optional first-commit evidence.", i+1)
+		}
+	}
+}
