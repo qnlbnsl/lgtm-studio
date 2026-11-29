@@ -8615,3 +8615,27 @@ Found on 2026-11-28 by the review of item 6 of the plan `go-s5-server-projects`.
 What must hold: a case with two open creations on one machine supplies one operation with the other's command and requires both to stay open and unmarked through the cutoff; the matching command then marks only its own operation.
 Where: `src/server/internal/projects/repository_history_test.go`; `src/server/internal/projects/repository_settlement.go`.
 It does not block the build.
+
+## 1759. A receipt of an earlier cutover run stays after a later run of the same commit fails
+
+Found on 2026-11-28 by the review of the repaired launcher of the plan `go-s5-stack-checks`. The launcher keeps the receipt of a cutover in a folder named by the commit and replaces it only after success. The record has no run identifier and no time, and nothing removes the old file when a run starts. A refused receipt also gives no reason: the validator's error output is discarded.
+
+What must hold: a failed rerun for a commit leaves no receipt that reads as a pass, and a refused receipt names the failed condition without any field value. A test shows both.
+Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
+It does not block the build. The second half of item 1 of the plan carries it, at the joint cutover.
+
+## 1760. The folder of the cutover receipts is only partly checked as private
+
+Found on 2026-11-28 by the same review. The launcher checks the owner and the write bits of the folder of one commit. The base folder above it is created under the process mask without a check, no test asserts a mode, and the file is renamed into place without a flush to disk.
+
+What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
+Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
+It is a security issue, so it does not block the build. It is also in the security list.
+
+## 1761. The shape of the cutover receipt has one reader and no writer yet
+
+Found on 2026-11-28 by the same review. The launcher validates a receipt record, and its frozen test writes synthetic ones. The paired Go test that will emit the real record, and the live certificate collector, do not exist yet. A difference of one key or type would fail the first live cutover after the fixture is built.
+
+What must hold: the record shape is kept in one shared file that the paired test and the launcher assertions both read, and the host command of the review runs when the emitter lands.
+Where: `deploy/test/checks-s5.sh`; `src/linktest/`; `deploy/test/sprint4-certificate.sh`.
+It does not block the build. The joint cutover of wave 9 carries it.
