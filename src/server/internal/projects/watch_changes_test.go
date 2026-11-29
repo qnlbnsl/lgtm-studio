@@ -128,6 +128,30 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 	requireProjectWatchAborted(t, stream, "the reserved refresh reference")
 	reopened := openProjectWatch(t, client)
 	requireProjectWatchSnapshot(t, nextProjectWatch(t, reopened, "the replacement snapshot after refresh"), position, seed.survivor)
+
+	t.Run("RepositoryLoadOutsideWatch", func(t *testing.T) {
+		f := newReportFixture(t, reportControls{})
+		const path = "/workspace/refresh-loader-probe"
+		folder := watchSeedFolder(t, path)
+		folder.ClientId = f.machine
+		repository := watchSeedRepository(t, "refresh-loader-probe", folder)
+		// The synthetic identifier exposes watch-specific behavior in the ordinary loader.
+		repository.Id = watchRefreshReference
+		writeWatchSeed(t, f.db, func(ctx context.Context, tx *store.Tx) error {
+			return insertWatchRepository(ctx, tx, repository)
+		})
+		op, caller := startRepositoryAdd(t, f, f.machine, nil, path)
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, f.machine); err != nil {
+				return err
+			}
+			return f.service.ApplyFolderSeen(ctx, tx, f.machine, repositoryOrigin{}.report(op, path))
+		}); err != nil {
+			t.Fatal("Ordinary repository reuse treated the fixture identifier as a watch refresh.")
+		}
+		_, reply := requireRepositoryAdd(t, f, op, caller.Wait(t))
+		requireProjectWatchRecord(t, reply.GetRepository(), repository)
+	})
 }
 
 func TestProjectWatchSeededRemoval(t *testing.T) {
