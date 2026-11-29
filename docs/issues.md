@@ -8681,3 +8681,19 @@ Ways to get there: one combined watch stream for each tab; or the watches of all
 Where: `src/frontend/src/server/`; `src/contracts/proto/`; `deploy/Caddyfile`.
 The test `unknown creation recovers through Add repository in a second tab` of `src/frontend/e2e/agent-create.spec.ts` meets the same limit in its fixture.
 It does not block the build of sprint 5. It blocks working in two tabs.
+
+## 1767. The ten-second bound of an exact cancellation starts at execution, not at admission
+
+Found on 2026-11-28 by the review of item 7 of the plan `go-s5-client-runner`. The runner arms the clock for acquiring the writer and delivering a cancellation when the cancellation runs. The plan states the bound from admission. The two are the same as long as a cancellation is never queued behind earlier ordered work.
+
+What must hold: the delivery clock is armed when the cancellation is admitted, or the dispatch of item 8 never queues an exact cancellation; a test states which.
+Where: `src/client/internal/runner/turn.go`; `src/client/internal/runner/runner.go`; `src/client/internal/link/`.
+It does not block the build. Items 8 and 9 of the plan carry it.
+
+## 1768. The runner reads and writes its journal while it holds the lifecycle lock
+
+Found on 2026-11-28 by the same review. The runner reads the guard journal on admission, saves the journal when it prepares a start, and saves a refusal on a stop before the spawn, all under the lifecycle lock. The release commit and the inventory read, which run inside the numbering gate, take the same lock. A stalled disk during one journal write would hold every admission, every exact stop and the numbering of every release.
+
+What must hold: no journal read or write runs while a numbering callback can wait for the same lock, or the code states the bound.
+Where: `src/client/internal/runner/runner.go`; `src/client/internal/runner/turn.go`.
+It does not block the build.
