@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,11 @@ const (
 	maxOutputItem    = 32768
 	outputWorkspace  = maxOutputPiece + 16
 	outputInterval   = 300 * time.Millisecond
+	outputRecordRoom = 8 << 10
+	outputToolSlots  = 8
+	// This reserves the map, the retained titles and identifiers, and a
+	// replacement title while the previous title is still referenced.
+	outputToolStorage = outputToolSlots*(512+160) + 256 + 512
 )
 
 var (
@@ -31,6 +37,9 @@ var (
 	errOutputSend       = errors.New("The agent output could not be saved.")
 	errOutputStop       = errors.New("The agent process group could not be stopped.")
 )
+
+// ErrStaleOutputScreening asks the sender to rederive the uncommitted text.
+var ErrStaleOutputScreening = errors.New("Agent output must be screened again.")
 
 // TextStream screens a stream while holding a possible credential suffix.
 type TextStream interface {
@@ -59,8 +68,8 @@ type OutputOptions struct {
 	Turn      uint64
 	Filter    OutputFilter
 
-	// TryEmit makes one append attempt. Ready wakes retries after an
-	// acknowledgement or a credential-source change.
+	// TryEmit makes one append attempt. ErrStaleOutputScreening retries
+	// immediately. Ready wakes a full queue or a paused credential source.
 	TryEmit func(context.Context, *linkv1.Event) (bool, error)
 	Ready   <-chan struct{}
 	Refresh func() error
@@ -108,6 +117,7 @@ type outputRequestKind uint8
 const (
 	outputAcquire outputRequestKind = iota
 	outputRelease
+	outputPrepareText
 	outputText
 	outputRecord
 )
@@ -140,12 +150,21 @@ func (s *outputSink) Text(text []byte) error {
 	return s.request(outputRequest{kind: outputText, bytes: text, size: len(text)})
 }
 
+func (s *outputSink) prepareText(size int) error {
+	return s.request(outputRequest{kind: outputPrepareText, size: size})
+}
+
 func (s *outputSink) Record(record json.RawMessage) error {
 	return s.request(outputRequest{kind: outputRecord, bytes: record})
 }
 
 func (s *outputSink) request(request outputRequest) error {
 	request.done = make(chan error, 1)
+	ctx := s.readCtx
+	if request.kind == outputText {
+		// The chunk already has room and belongs to the drain after a stop.
+		ctx = s.ctx
+	}
 	select {
 	case s.requests <- request:
 		// The decoder owns the bytes until the sender answers or cancels
@@ -156,8 +175,8 @@ func (s *outputSink) request(request outputRequest) error {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
 		}
-	case <-s.readCtx.Done():
-		return s.readCtx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -171,9 +190,11 @@ type outputSender struct {
 	accepted uint64
 	raw      []byte
 	spill    string
+	rejected [sha256.Size]byte
 	item     string
 	position int
-	tools    map[string]toolOutput
+	tools    map[[sha256.Size]byte]toolOutput
+	toolSeq  uint64
 
 	parked    *outputRequest
 	visible   *visibleOutput
@@ -218,10 +239,8 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 				s.checked = true
 			}
 		}
-		if s.parked != nil && !s.paused && s.parked.size <= maxPendingOutput-s.credit {
-			request := *s.parked
+		if s.parked != nil && s.tryAccept(*s.parked) {
 			s.parked = nil
-			s.accept(request)
 		}
 		final := s.closed || s.visible != nil
 		if !s.paused && !s.waitSpace && (final || s.flush) {
@@ -303,7 +322,7 @@ func (s *outputSender) handleStop(cmd *linkv1.StopAgent) error {
 func (s *outputSender) stopGroup(reason linkv1.AgentReportReason) error {
 	s.stopping = true
 	s.cancelRead()
-	if s.parked != nil {
+	if s.parked != nil && s.parked.kind != outputText {
 		s.parked.done <- context.Canceled
 		s.parked = nil
 	}
@@ -321,42 +340,127 @@ func (s *outputSender) stopGroup(reason linkv1.AgentReportReason) error {
 func (s *outputSender) receive(request outputRequest) error {
 	switch request.kind {
 	case outputRelease:
-		s.credit -= request.size
-		s.reportCredit()
-	case outputRecord:
-		record := s.visibleRecord(request.bytes)
-		if record == nil {
-			request.done <- nil
-		} else {
-			s.visible = record
-			record.done = request.done
+		s.release(request.size)
+	case outputAcquire, outputPrepareText, outputRecord, outputText:
+		if s.stopping && request.kind != outputText {
+			request.done <- context.Canceled
+			return nil
 		}
-	case outputAcquire, outputText:
-		if request.kind == outputAcquire {
+		if request.kind == outputRecord {
+			// Unmarshalling may allocate both an unescaped buffer and
+			// decoded strings. An invalid byte can expand to three bytes.
+			request.size = 2 * len(request.bytes)
+			if !utf8.Valid(request.bytes) {
+				request.size *= utf8.UTFMax - 1
+			}
+		}
+		if request.size > maxPendingOutput-s.credit+cap(s.raw) {
+			request.done <- errACPFrame
+			return nil
+		}
+		if request.kind == outputAcquire || request.kind == outputRecord {
 			s.refresh()
 		}
-		if s.paused || request.size > maxPendingOutput-s.credit {
+		if !s.tryAccept(request) {
 			if err := s.checkpoint("output-backpressured", 0); err != nil {
 				return err
 			}
 			s.parked = &request
-		} else {
-			s.accept(request)
 		}
 	}
 	return nil
 }
 
+func (s *outputSender) tryAccept(request outputRequest) bool {
+	// The decoder can return the chunk reserved before screening paused.
+	if s.paused && request.kind != outputText {
+		return false
+	}
+	switch request.kind {
+	case outputAcquire:
+		if !s.reserveRecord(request.size) {
+			return false
+		}
+	case outputPrepareText, outputText:
+		if !s.growRaw(request.size) {
+			return false
+		}
+	case outputRecord:
+		if !s.reserveRecord(request.size) {
+			return false
+		}
+		s.visible = s.visibleRecord(request.bytes)
+		if s.visible != nil {
+			s.visible.title = strings.ReplaceAll(s.visible.title, "\x00", "\uFFFD")
+			s.visible.credit = len(s.visible.title)
+			s.release(request.size - s.visible.credit)
+			s.visible.done = request.done
+			return true
+		}
+		s.release(request.size)
+	}
+	s.accept(request)
+	return true
+}
+
 func (s *outputSender) accept(request outputRequest) {
-	s.credit += request.size
-	s.reportCredit()
+	var err error
 	if request.kind == outputText {
 		s.raw = append(s.raw, request.bytes...)
 		s.accepted += uint64(request.size)
-		request.done <- s.checkpoint("output-accepted", s.accepted)
-		return
+		err = s.checkpoint("output-accepted", s.accepted)
 	}
-	request.done <- nil
+	request.done <- err
+}
+
+func (s *outputSender) reserve(size int) bool {
+	if size > maxPendingOutput-s.credit {
+		return false
+	}
+	s.credit += size
+	s.reportCredit()
+	return true
+}
+
+func (s *outputSender) release(size int) {
+	s.credit -= size
+	s.reportCredit()
+}
+
+func (s *outputSender) reserveRecord(size int) bool {
+	if s.reserve(size) {
+		return true
+	}
+	// A short held suffix can survive compaction without waiting for a
+	// queue acknowledgement that would leave the suffix unchanged.
+	excess := cap(s.raw) - len(s.raw)
+	if excess == 0 || size > maxPendingOutput-s.credit+excess || !s.resizeRaw(len(s.raw)) {
+		return false
+	}
+	return s.reserve(size)
+}
+
+func (s *outputSender) growRaw(size int) bool {
+	required := len(s.raw) + size
+	if required <= cap(s.raw) {
+		return true
+	}
+	// Leave space for the next record's classification while a text suffix
+	// waits for more input. Reserve the new array while the old one is live.
+	capacity := max(required, maxPendingOutput-s.credit-outputRecordRoom)
+	return s.resizeRaw(capacity)
+}
+
+func (s *outputSender) resizeRaw(capacity int) bool {
+	if !s.reserve(capacity) {
+		return false
+	}
+	old := cap(s.raw)
+	bytes := make([]byte, len(s.raw), capacity)
+	copy(bytes, s.raw)
+	s.raw = bytes
+	s.release(old)
+	return true
 }
 
 func (s *outputSender) checkpoint(name string, value uint64) error {
@@ -378,18 +482,16 @@ func (s *outputSender) send(final bool) (bool, error) {
 		if err != nil || progress || s.waitSpace || s.paused {
 			return progress, err
 		}
-		if len(s.raw) != 0 || s.spill != "" {
-			if s.parked != nil && s.parked.size > maxPendingOutput-s.credit {
-				s.readErr = errACPFrame
-				return true, s.stopGroup(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
-			}
-			s.flush = false
-			return false, nil
-		}
 	}
-	if s.visible != nil {
+	if s.visible != nil && len(s.raw) == 0 && s.spill == "" {
 		s.item, s.position = "", 0
 		return s.sendVisible()
+	}
+	if s.parked != nil && s.rejected == ([sha256.Size]byte{}) {
+		// A blocked append can free credit on a wake. A parser allocation
+		// with no sendable text or pending append cannot make progress.
+		s.parked.done <- errACPFrame
+		s.parked = nil
 	}
 	s.flush = false
 	return false, nil
@@ -424,13 +526,25 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 	if s.item == "" {
 		s.item = newOutputItem()
 	}
+	fingerprint := sha256.Sum256([]byte(text))
+	if s.rejected == fingerprint {
+		// A fresh screen can still derive the rejected bytes, for example
+		// if a registered value occurs within the replacement marker.
+		return false, nil
+	}
 	event := s.outputEvent(s.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT)
 	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{
 		Text: text, Position: uint32(s.position),
 	}}
-	if committed, err := s.emit(event); err != nil || !committed {
+	committed, err := s.emit(event)
+	if errors.Is(err, ErrStaleOutputScreening) {
+		s.rejected = fingerprint
+		return true, nil
+	}
+	if err != nil || !committed {
 		return false, err
 	}
+	s.rejected = [sha256.Size]byte{}
 	s.position += len(text)
 	if s.position == maxOutputItem {
 		s.item, s.position = "", 0
@@ -439,8 +553,11 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 	copy(s.raw, s.raw[consumed:])
 	clear(s.raw[len(s.raw)-consumed:])
 	s.raw = s.raw[:len(s.raw)-consumed]
-	s.credit -= consumed
-	s.reportCredit()
+	if len(s.raw) == 0 {
+		capacity := cap(s.raw)
+		s.raw = nil
+		s.release(capacity)
+	}
 	return true, nil
 }
 
@@ -501,6 +618,9 @@ func (s *outputSender) emit(event *linkv1.Event) (bool, error) {
 	committed, err := s.opts.TryEmit(s.ctx, event)
 	if err != nil {
 		s.refresh()
+		if errors.Is(err, ErrStaleOutputScreening) {
+			return false, ErrStaleOutputScreening
+		}
 		if s.paused {
 			return false, nil
 		}
@@ -534,18 +654,23 @@ type toolRecord struct {
 }
 
 type visibleOutput struct {
-	done    chan error
-	item    string
-	tool    toolRecord
-	status  linkv1.ToolStatus
-	subject string
-	note    bool
+	done     chan error
+	item     string
+	title    string
+	hasTitle bool
+	status   linkv1.ToolStatus
+	note     bool
+	toolKey  [sha256.Size]byte
+	update   bool
+	credit   int
 }
 
 type toolOutput struct {
 	item     string
 	title    string
 	revision uint64
+	last     uint64
+	terminal bool
 }
 
 func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
@@ -567,7 +692,7 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 	case "session/request_permission":
 		note := &visibleOutput{item: newOutputItem(), note: true}
 		if frame.Params.Tool.Title != nil {
-			note.subject = *frame.Params.Tool.Title
+			note.title = *frame.Params.Tool.Title
 		}
 		return note
 	case "session/update":
@@ -585,11 +710,19 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 		if record.ID == "" || s.opts.Filter.SafeKey != nil && !s.opts.Filter.SafeKey(record.ID) {
 			return nil
 		}
-		item := s.tools[record.ID].item
+		key := sha256.Sum256([]byte(record.ID))
+		item := s.tools[key].item
 		if item == "" {
 			item = newOutputItem()
 		}
-		return &visibleOutput{tool: record, status: status, item: item}
+		visible := &visibleOutput{
+			toolKey: key, status: status, item: item,
+			update: frame.Params.Update.Kind == "tool_call_update",
+		}
+		if record.Title != nil {
+			visible.title, visible.hasTitle = *record.Title, true
+		}
+		return visible
 	}
 	return nil
 }
@@ -598,7 +731,7 @@ func (s *outputSender) sendVisible() (bool, error) {
 	visible := s.visible
 	if visible.note {
 		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE)
-		subject := s.display(visible.subject, 1024)
+		subject := s.display(visible.title, 1024)
 		note := &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED}
 		if subject != "" {
 			note.Subject = proto.String(subject)
@@ -608,10 +741,33 @@ func (s *outputSender) sendVisible() (bool, error) {
 			return false, err
 		}
 	} else {
-		tool := s.tools[visible.tool.ID]
+		tool, exists := s.tools[visible.toolKey]
+		var evict [sha256.Size]byte
+		if !exists {
+			if visible.update {
+				return s.rejectVisible()
+			}
+			if s.tools == nil {
+				if !s.reserve(outputToolStorage) {
+					return s.rejectVisible()
+				}
+				s.tools = make(map[[sha256.Size]byte]toolOutput, outputToolSlots)
+			}
+			if len(s.tools) == outputToolSlots {
+				var oldest uint64
+				for key, entry := range s.tools {
+					if entry.terminal && (oldest == 0 || entry.last < oldest) {
+						evict, oldest = key, entry.last
+					}
+				}
+				if oldest == 0 {
+					return s.rejectVisible()
+				}
+			}
+		}
 		title := tool.title
-		if visible.tool.Title != nil {
-			title = *visible.tool.Title
+		if visible.hasTitle {
+			title = visible.title
 		}
 		title = s.display(title, 512+utf8.UTFMax)
 		if len(title) > 512 {
@@ -624,23 +780,33 @@ func (s *outputSender) sendVisible() (bool, error) {
 		if committed, err := s.emit(event); err != nil || !committed {
 			return false, err
 		}
-		if s.tools == nil {
-			s.tools = make(map[string]toolOutput)
+		if !exists && len(s.tools) == outputToolSlots {
+			delete(s.tools, evict)
 		}
-		s.tools[visible.tool.ID] = toolOutput{item: visible.item, title: title, revision: tool.revision + 1}
+		s.toolSeq++
+		s.tools[visible.toolKey] = toolOutput{
+			item: visible.item, title: strings.Clone(title), revision: tool.revision + 1, last: s.toolSeq,
+			terminal: visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
+				visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED,
+		}
 	}
-	visible.done <- nil
-	s.visible = nil
+	s.finishVisible(nil)
 	return true, nil
 }
 
+func (s *outputSender) rejectVisible() (bool, error) {
+	s.finishVisible(errACPFrame)
+	return true, nil
+}
+
+func (s *outputSender) finishVisible(err error) {
+	visible := s.visible
+	s.visible = nil
+	s.release(visible.credit)
+	visible.done <- err
+}
+
 func (s *outputSender) display(text string, limit int) string {
-	text = strings.Map(func(r rune) rune {
-		if r == 0 {
-			return utf8.RuneError
-		}
-		return r
-	}, text)
 	if s.opts.Filter.Display != nil {
 		text = s.opts.Filter.Display(text, limit)
 	}

@@ -15,6 +15,7 @@ const (
 	acpMaxRecord = 32 << 10
 	acpTextChunk = 256
 	acpLookahead = 1024
+	acpTextToken = utf8.UTFMax * len("\uFFFD")
 )
 
 var errACPFrame = errors.New("The agent returned an invalid protocol frame.")
@@ -83,6 +84,7 @@ type acpDecoder struct {
 
 	record         []byte
 	recordOverflow bool
+	skipRecording  bool
 	streaming      bool
 	discard        bool
 	version        string
@@ -105,9 +107,9 @@ func (d *acpDecoder) frameError(err error) error {
 }
 
 func (d *acpDecoder) releaseRecord() {
-	if cap(d.record) != 0 {
-		d.sink.Release(cap(d.record))
+	if size := cap(d.record); size != 0 {
 		d.record = nil
+		d.sink.Release(size)
 	}
 }
 
@@ -119,25 +121,32 @@ func (d *acpDecoder) read() (byte, error) {
 		return 0, err
 	}
 	b, err := d.reader.ReadByte()
-	if err != nil || d.streaming || d.discard || d.recordOverflow {
-		return b, err
+	if err != nil {
+		return 0, err
+	}
+	return b, d.recordByte(b)
+}
+
+func (d *acpDecoder) recordByte(b byte) error {
+	if d.streaming || d.discard || d.recordOverflow || d.skipRecording {
+		return nil
 	}
 	if len(d.record) == cap(d.record) {
 		old := cap(d.record)
 		if old == acpMaxRecord {
 			if d.method != "session/update" || d.update != "" && d.update != "agent_message_chunk" {
-				return 0, errACPFrame
+				return errACPFrame
 			}
 			d.recordOverflow = true
 			d.releaseRecord()
-			return b, nil
+			return nil
 		}
 		size := max(512, old*2)
 		if old == 8192 {
 			size = acpMaxRecord
 		}
 		if err := d.sink.Acquire(d.ctx, size); err != nil {
-			return 0, err
+			return err
 		}
 		copyBuffer := make([]byte, len(d.record), size)
 		copy(copyBuffer, d.record)
@@ -145,7 +154,7 @@ func (d *acpDecoder) read() (byte, error) {
 		d.record = copyBuffer
 	}
 	d.record = append(d.record, b)
-	return b, nil
+	return nil
 }
 
 func (d *acpDecoder) flushBeforeRefill(n int) error {
@@ -297,6 +306,21 @@ func acpField(kind acpObject, key string) uint8 {
 }
 
 func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
+	if d.ignoresField(kind, key) {
+		// Keep the surrounding record valid for a later non-text update.
+		d.skipRecording = true
+		err := d.value(depth)
+		d.skipRecording = false
+		if err != nil {
+			return err
+		}
+		for i := range len("null") {
+			if err := d.recordByte("null"[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	switch kind {
 	case acpEnvelope:
 		switch key {
@@ -351,7 +375,7 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		case "text":
 			switch d.update {
 			case "", "agent_message_chunk":
-				if d.version != "" && d.version != "2.0" || d.hasID || d.method != "session/update" ||
+				if d.version != "2.0" || d.hasID || d.method != "session/update" ||
 					d.session == "" || d.session != d.sessionID || d.update != "agent_message_chunk" || d.content != "text" {
 					return errACPFrame
 				}
@@ -362,6 +386,20 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		}
 	}
 	return d.value(depth)
+}
+
+func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
+	if d.method != "session/update" || acpField(kind, key) != 0 {
+		return false
+	}
+	switch kind {
+	case acpEnvelope, acpParams:
+		return true
+	case acpUpdate, acpContent:
+		return d.update == "agent_message_chunk"
+	default:
+		return false
+	}
 }
 
 func (d *acpDecoder) discriminator(field *string, limit int) error {
@@ -394,6 +432,12 @@ func (d *acpDecoder) boundedString(limit int, required bool) (string, error) {
 func (d *acpDecoder) streamText() error {
 	var chunk [acpTextChunk]byte
 	n := 0
+	prepare := func() error {
+		if sink, ok := d.sink.(interface{ prepareText(int) error }); ok {
+			return sink.prepareText(len(chunk))
+		}
+		return nil
+	}
 	deliver := func() error {
 		if n == 0 {
 			return nil
@@ -402,12 +446,24 @@ func (d *acpDecoder) streamText() error {
 		n = 0
 		return err
 	}
-	d.beforeRefill = deliver
+	deliverAndPrepare := func() error {
+		if n == 0 {
+			return nil
+		}
+		if err := deliver(); err != nil {
+			return err
+		}
+		return prepare()
+	}
+	if err := prepare(); err != nil {
+		return err
+	}
+	d.beforeRefill = deliverAndPrepare
 	defer func() { d.beforeRefill = nil }()
 	err := d.stringValue(func(p []byte) error {
 		n += copy(chunk[n:], p)
-		if n > len(chunk)-utf8.UTFMax {
-			return deliver()
+		if n > len(chunk)-acpTextToken {
+			return deliverAndPrepare()
 		}
 		return nil
 	})
@@ -457,10 +513,13 @@ func (d *acpDecoder) stringValue(consume func([]byte) error) error {
 			}
 			if !utf8.Valid(encoded[:n]) {
 				if consume != nil {
+					var replaced [acpTextToken]byte
+					size := 0
 					for range n {
-						if err := consume([]byte("\uFFFD")); err != nil {
-							return err
-						}
+						size += copy(replaced[size:], "\uFFFD")
+					}
+					if err := consume(replaced[:size]); err != nil {
+						return err
 					}
 				}
 				continue

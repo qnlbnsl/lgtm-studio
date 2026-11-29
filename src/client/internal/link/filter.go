@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -19,7 +20,7 @@ const redactedText = "[redacted]"
 // ErrCredentialScreening holds affected output until the source can be read.
 var ErrCredentialScreening = errors.New("Credential screening is unavailable.")
 
-var errStaleOutputFilter = errors.New("Agent output must be screened again.")
+var errStaleOutputFilter = runner.ErrStaleOutputScreening
 
 // OutgoingFilter retains known secret spellings for the life of the process.
 type OutgoingFilter struct {
