@@ -786,7 +786,10 @@ func testHeldStartsHanded(t *testing.T) {
 	f.cut(t)
 	f.run.stop(t)
 	saved := saveHistory(t, f.opts)
-	_, _, old := readClosedHistory(t, f.opts)
+	// The cut comes before the stop, so the saved image keeps the Facts report
+	// that the client numbered when its stream ended. Hello names that number.
+	savedNext, _, _ := readClosedHistory(t, f.opts)
+	old := savedNext - 1
 
 	original := f.start(t, false)
 	f.ready(t, original)
@@ -862,9 +865,14 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 		if sprintFiveGroupAlive(group.PGID) || f.web.agent(t, start.agentID).GetHoldsFolder() {
 			t.Fatal("The original stop did not free the checkout before restoring the earlier server.")
 		}
-		f.cut(t)
+		// A client that is still running numbers a Facts report when its stream
+		// ends. Stopping it first leaves the old run without an event above its
+		// acknowledged release, which would wait behind the inventory gate.
 		if variant == "run-changed" {
 			f.run.stop(t)
+		}
+		f.cut(t)
+		if variant == "run-changed" {
 			expectedReason = webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED
 			expectedNote = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
 		}
@@ -906,7 +914,18 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 		f.requireWorking(t, start)
 	}
 	openInventory()
-	f.ready(t, leg)
+	if variant == "run-changed" {
+		// The run-change cleanup goes out at admission. Its held offer stops
+		// every later reply, so observe the server's apply, not the acknowledgement.
+		fresh := waitHeldReport(t, leg, "the fresh inventory to be forwarded", func(report sprintFiveRelayReport) bool {
+			return report.kind == "agent_starts" && report.stage == "forwarded" && report.number > max(after, welcome.lastEventNumber)
+		})
+		waitFor(t, 10*time.Second, "the server to apply the fresh inventory", func() bool {
+			return mark(t, f.db, f.id) >= fresh.number && f.inventoryApplied(t)
+		})
+	} else {
+		f.ready(t, leg)
+	}
 	f.requireFailure(t, start, expectedReason, expectedNote, true)
 	f.requireCleanup(t, start, false)
 	f.requireFolderHold(t, start, repository)

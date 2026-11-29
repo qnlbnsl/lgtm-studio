@@ -220,6 +220,13 @@ func (p *revisionThreePeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 	}
 }
 
+// heartbeat keeps the stream's watchdog fresh during a long scripted backlog.
+// Only a Heartbeat refreshes it, and the real client sends one every ten seconds.
+func (p *revisionThreePeer) heartbeat(t *testing.T) {
+	t.Helper()
+	p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}})
+}
+
 // sendEvent writes the next numbered event without waiting for its acknowledgement.
 func (p *revisionThreePeer) sendEvent(t *testing.T, event *linkv1.Event) uint64 {
 	t.Helper()
@@ -603,7 +610,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	}
 	peer.result(t, stop, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
 	storetest.Poll(t, "the cleanup command settling", func() bool {
-		return storetest.Scalar[bool](t, observer, "SELECT outcome='done' FROM link_commands WHERE id=$1", cleanupID)
+		return storetest.Scalar[bool](t, observer, "SELECT outcome IS NOT DISTINCT FROM 'done' FROM link_commands WHERE id=$1", cleanupID)
 	})
 	requireStartStorage(t, projects, machine.ID, probe, false, "A start after a done cleanup result without confirmation")
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
@@ -1129,6 +1136,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 
 	leads := make([]revisionThreeLead, revisionThreeLeads)
 	for i := range leads {
+		peer.heartbeat(t)
 		name := fmt.Sprintf("backlog-%02d", i)
 		creation := beginRepositoryCreation(t, projects, machine.ID, name, "fixture-backlog-repository-"+name)
 		command := awaitCreationCommand(t, peer, creation, name, "a backlog creation command")
@@ -1146,6 +1154,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		leads[i].repository = created.reply.Msg.GetRepository().GetId()
 	}
 	for i := range leads {
+		peer.heartbeat(t)
 		reply, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
 			ClientId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeHarness,
 		}, fmt.Sprintf("fixture-backlog-project-%02d", i)))
@@ -1185,6 +1194,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	inventoryNumber := mark + 1
 	stops := make([]string, 0, revisionThreeLeads)
 	for range leads {
+		peer.heartbeat(t)
 		stop := peer.awaitCommand(t, "an owner stop", func(command *linkv1.Command) bool {
 			return slices.ContainsFunc(leads, func(lead revisionThreeLead) bool {
 				return command.GetStopAgent().GetStartId() == lead.start && command.GetStopAgent().GetAgentId() == lead.agent
@@ -1229,18 +1239,21 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		WHERE id = ANY($1) AND outcome='done' AND finished_at IS NOT NULL AND staged_event_number IS NULL`, stops, len(stops)) {
 		t.Error("The inventory write did not settle every covered stop result with its outcome.")
 	}
+	// A lead missing from the inventory fails with process_not_reported. A
+	// done stop result retires only its command, so the folder and the owner's
+	// stop intent stay until a matching AgentEnded confirms the exit.
 	for _, lead := range leads {
-		var final, holds bool
+		var failed, holds bool
 		var revision int64
-		err := observer.QueryRow(t.Context(), `SELECT state IN ('stopped', 'failed'), holds_folder, thread_revision
-			FROM agents WHERE id=$1`, lead.agent).Scan(&final, &holds, &revision)
-		if err != nil || !final || holds || revision <= revisions[lead.agent] {
-			t.Fatal("A lead missing from the inventory did not end with a released folder and a new thread revision.")
+		err := observer.QueryRow(t.Context(), `SELECT state='failed' AND failure_reason='process_not_reported', holds_folder, thread_revision
+			FROM agents WHERE id=$1`, lead.agent).Scan(&failed, &holds, &revision)
+		if err != nil || !failed || !holds || revision <= revisions[lead.agent] {
+			t.Fatal("A lead missing from the inventory did not fail with its folder held and a new thread revision.")
 		}
 	}
-	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM repository_folders
-		WHERE machine_id=$1 AND held_by_agent_id IS NOT NULL)`, machine.ID) {
-		t.Error("The inventory write left a folder held by a lead the machine no longer holds.")
+	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 FROM repository_folders
+		WHERE machine_id=$1 AND held_by_agent_id IS NOT NULL`, machine.ID, revisionThreeLeads) {
+		t.Error("The inventory write released a folder before the client confirmed its lead's exit.")
 	}
 	var cleanupID string
 	if observer.QueryRow(t.Context(), `SELECT command_id FROM agent_stop_intents
@@ -1249,9 +1262,9 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		revisionThreeStoredCommand(t, observer, cleanupID).GetStopAgent().GetStartId() != unknown.GetStartId() {
 		t.Error("The inventory write did not store cleanup for the unknown hold.")
 	}
-	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM agent_stop_intents
-		WHERE machine_id=$1 AND NOT unknown_start)`, machine.ID) {
-		t.Error("The inventory write left an owner stop intent for a lead the machine no longer holds.")
+	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 FROM agent_stop_intents
+		WHERE machine_id=$1 AND NOT unknown_start AND owner_requested_by IS NOT NULL`, machine.ID, revisionThreeLeads) {
+		t.Error("The inventory write dropped an owner stop intent before the client confirmed its lead's exit.")
 	}
 
 	if refs := storetest.Scalar[int64](t, observer, "SELECT count(*) FROM feed WHERE position>$1", head); refs > 7 {
@@ -1288,9 +1301,9 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	}
 	defer reopened.Close()
 	for _, agent := range reopened.Msg().GetAll().GetAgents() {
-		if state := agent.GetState(); (state != webv1.AgentState_AGENT_STATE_STOPPED && state != webv1.AgentState_AGENT_STATE_FAILED) ||
-			agent.GetHoldsFolder() || int64(agent.GetThreadRevision()) != storetest.Scalar[int64](t, observer,
-			"SELECT thread_revision FROM agents WHERE id=$1", agent.GetId()) {
+		if agent.GetState() != webv1.AgentState_AGENT_STATE_FAILED || !agent.GetHoldsFolder() ||
+			int64(agent.GetThreadRevision()) != storetest.Scalar[int64](t, observer,
+				"SELECT thread_revision FROM agents WHERE id=$1", agent.GetId()) {
 			t.Fatal("The reopened lead snapshot did not show the committed final records.")
 		}
 	}
@@ -1303,4 +1316,33 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		"SELECT thread_revision FROM agents WHERE id=$1", leads[0].agent) {
 		t.Errorf("The reopened thread snapshot has revision %d, not the committed revision.", got)
 	}
+
+	// The client confirms each exit. Only then are the folders and owner stop intents released.
+	for _, lead := range leads {
+		peer.heartbeat(t)
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
+			AgentId: lead.agent, StartId: lead.start, RunId: machine.RunID,
+			Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		}}})
+	}
+	if !storetest.Scalar[bool](t, observer, `SELECT count(*)=$2 AND bool_and(state='failed' AND failure_reason='process_not_reported' AND NOT holds_folder)
+		FROM agents WHERE machine_id=$1 AND id = ANY($3)`, machine.ID, revisionThreeLeads, revisionThreeAgents(leads)) {
+		t.Error("A matching AgentEnded did not release its failed lead's folder, or replaced its failure.")
+	}
+	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM repository_folders
+		WHERE machine_id=$1 AND held_by_agent_id IS NOT NULL)`, machine.ID) {
+		t.Error("A folder stayed held after the client confirmed its lead's exit.")
+	}
+	if !storetest.Scalar[bool](t, observer, `SELECT NOT EXISTS (SELECT FROM agent_stop_intents
+		WHERE machine_id=$1 AND NOT unknown_start)`, machine.ID) {
+		t.Error("An owner stop intent stayed after the client confirmed its lead's exit.")
+	}
+}
+
+func revisionThreeAgents(leads []revisionThreeLead) []string {
+	agents := make([]string, len(leads))
+	for i, lead := range leads {
+		agents[i] = lead.agent
+	}
+	return agents
 }

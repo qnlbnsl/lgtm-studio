@@ -30,6 +30,11 @@ const (
 	historyPromptNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED
 	historyCancelNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED
 	historyFailedNote   = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
+	// historyOutageMargin is the distance between the client's saved evidence
+	// and a missing event or a raised server mark. The live client numbers a
+	// Facts report as soon as a stream ends, so a raise of one is its own next
+	// number. Each case still checks that the client returns below the raise.
+	historyOutageMargin = 50
 )
 
 func TestSprintFiveHistoryEffects(t *testing.T) {
@@ -539,7 +544,8 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	}
 	f.cut(t)
 	openRetained()
-	f.stageMissingSuffix(t, command, text.number+1)
+	missing := text.number + historyOutageMargin
+	f.stageMissingSuffix(t, command, missing)
 	f.requireProject(t, lead, "")
 	if timedOut {
 		execute(t, f.db, "UPDATE agents SET created_at=now()-interval '9 minutes' WHERE id=$1", lead.agent)
@@ -553,7 +559,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 
 	var settled time.Time
 	f.loseWelcomeAt(t, baseline, func(leg *relayLeg) {
-		if leg.observe().lastEventNumber != text.number || leg.observe().hello.runID != start.runID {
+		if leg.observe().lastEventNumber < text.number || leg.observe().lastEventNumber >= missing || leg.observe().hello.runID != start.runID {
 			t.Fatal("The lost leg did not advertise the same run and exact retained suffix below the missing watermark.")
 		}
 		settled = f.ledger(t, command.id, "done")
@@ -565,7 +571,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	})
 	openFresh := f.holdSuffix(t, text.number+1)
 	trace := f.admit(t, baseline)
-	if trace.lastEventNumber != text.number || trace.hello.runID != start.runID {
+	if trace.lastEventNumber < text.number || trace.lastEventNumber >= missing || trace.hello.runID != start.runID {
 		t.Fatal("Redial changed the retained range or producing run.")
 	}
 	f.fresh(t, "held")
@@ -628,8 +634,8 @@ func testHistoryChangedRun(t *testing.T) {
 	f.ready(t, f.nextLeg(t))
 	f.stopLead(t, start)
 	release := f.releaseReport(t, start, start.number)
-	f.cut(t)
 	f.run.stop(t)
+	f.cut(t)
 	_, _, floor := readClosedHistory(t, f.opts)
 	if floor < release.number {
 		t.Fatal("The client did not durably acknowledge its original release.")
@@ -675,7 +681,7 @@ func testHistoryMissingStart(t *testing.T) {
 		t.Fatal("The held offer was not the original start.")
 	}
 	requireHistoryPending(t, &f.commandFixture, lead.start, true)
-	through := f.mark(t) + 1
+	through := f.mark(t) + historyOutageMargin
 	f.cut(t)
 	offer.open()
 	f.raiseServerMark(t, through)
@@ -774,7 +780,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 	var floor uint64
 	f.loseWelcome(t, func(leg *relayLeg, welcomeMark uint64) {
 		floor = leg.observe().acknowledgedEventNumber
-		if floor != welcomeMark || floor != leg.observe().lastEventNumber || floor < output.number {
+		if floor != welcomeMark || floor > leg.observe().lastEventNumber || floor < output.number {
 			t.Fatal("The live client did not durably acknowledge the awaited event.")
 		}
 	})
@@ -854,7 +860,7 @@ func testHistoryLostPrompt(t *testing.T) {
 	f.marker(t, lead, "prompt-read")
 	result := f.requireLostResult(t, command, commandDone)
 	run := f.leg.observe().hello.runID
-	through := max(f.mark(t), result.lastEventNumber) + 1
+	through := max(f.mark(t), result.lastEventNumber) + historyOutageMargin
 	f.cut(t)
 	f.raiseServerMark(t, through)
 	before := func() {
@@ -901,16 +907,23 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 	f.marker(t, lead, "prompt-read")
 	baseline := f.mark(t)
 	openTerminal := f.holdSuffix(t, baseline+1)
+	// The upstream interceptor records each command before the relay sends it,
+	// so the client's immediate result cannot cross before the drop is armed.
+	// Only the first cancellation of the turn is lost. A later keyed
+	// cancellation keeps its result.
 	var canceled atomic.Pointer[string]
 	drop := func(result noticeResult) bool {
-		id := canceled.Load()
-		return id != nil && result.id == *id
+		cancel := f.offers.command(result.id).GetCancelTurn()
+		if cancel.GetAgentId() != lead.agent || cancel.GetStartId() != lead.start || cancel.GetTurn() != turn {
+			return false
+		}
+		canceled.CompareAndSwap(nil, &result.id)
+		return *canceled.Load() == result.id
 	}
 	f.drop.Store(&drop)
 	key := newPairedID()
 	f.cancel(t, lead, turn, key)
 	command := f.offer(t, "cancel_turn", lead, turn, "")
-	canceled.Store(&command.id)
 	f.marker(t, lead, "cancel-read")
 	f.leadState(t, lead, webv1.AgentState_AGENT_STATE_WORKING, turn, true)
 	f.signal(t, lead, "end-prompt")
@@ -919,7 +932,12 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 		t.Fatal("The scripted cancellation did not produce the exact cancelled TurnEnded.")
 	}
 	result := f.requireLostResult(t, command, commandDone)
-	if result.lastEventNumber != end.number || end.number <= baseline || f.mark(t) != baseline {
+	if id := canceled.Load(); id == nil || *id != command.id {
+		t.Fatal("The relay lost a result other than the first cancellation's.")
+	}
+	// The runner returns done once it has written the cancel frame, so the
+	// result need not cover the later cancelled TurnEnded. It cannot name it.
+	if result.lastEventNumber > end.number || end.number <= baseline || f.mark(t) != baseline {
 		t.Fatal("The terminal report and result did not stay independently held above the unchanged mark.")
 	}
 
@@ -934,13 +952,14 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 		if cutoff <= end.number {
 			t.Fatal("The independent scan did not number a later report.")
 		}
-		f.stageMissingSuffix(t, scan, cutoff+1)
+		f.stageMissingSuffix(t, scan, cutoff+historyOutageMargin)
 	}
+	scanMissing := cutoff + historyOutageMargin
 	f.cut(t)
 	openTerminal()
 	through := baseline
 	if !retainEnd {
-		through = end.number + 1
+		through = end.number + historyOutageMargin
 		f.raiseServerMark(t, through)
 	}
 	before := func() {
@@ -958,7 +977,7 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 	openFresh := f.holdSuffix(t, cutoff+1)
 	trace := f.admit(t, through)
 	if trace.hello.runID != end.runID || trace.lastEventNumber < end.number ||
-		(!retainEnd && trace.lastEventNumber >= through) || (retainEnd && trace.lastEventNumber != cutoff) {
+		(!retainEnd && trace.lastEventNumber >= through) || (retainEnd && (trace.lastEventNumber < cutoff || trace.lastEventNumber >= scanMissing)) {
 		t.Fatal("The loaded history did not advertise the exact terminal report on the same producing run.")
 	}
 	f.fresh(t, "held")
@@ -1072,7 +1091,7 @@ FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3`,
 		}
 	}
 	requireStopping()
-	through := f.mark(t) + 1
+	through := f.mark(t) + historyOutageMargin
 	f.cut(t)
 	offer.open()
 	f.raiseServerMark(t, through)
@@ -1127,7 +1146,7 @@ FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3`,
 	// A ledger result that has already settled still cannot release the hold.
 	f.cut(t)
 	openExit()
-	missing := result.lastEventNumber + 1
+	missing := result.lastEventNumber + historyOutageMargin
 	f.stageMissingSuffix(t, command, missing)
 	var doneAt time.Time
 	f.loseWelcomeAt(t, exitMark, func(leg *relayLeg) {
@@ -1189,7 +1208,7 @@ func testHistoryLostCreation(t *testing.T) {
 	}
 	requireHistoryPending(t, &f.commandFixture, cmd.id, true)
 	run := f.leg.observe().hello.runID
-	through := f.mark(t) + 1
+	through := f.mark(t) + historyOutageMargin
 	f.cut(t)
 	f.raiseServerMark(t, through)
 	requireOpen := func() {
@@ -1314,7 +1333,7 @@ func testHistoryDescription(t *testing.T) {
 	res := f.requireLostResult(t, scan, commandDone)
 	description := offer.wait(t).GetId()
 	requireHistoryPending(t, &f.commandFixture, description, true)
-	through := max(res.lastEventNumber, f.mark(t)) + 1
+	through := max(res.lastEventNumber, f.mark(t)) + historyOutageMargin
 	f.cut(t)
 	offer.open()
 	dropScan.Store(false)
