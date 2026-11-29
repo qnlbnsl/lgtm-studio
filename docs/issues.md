@@ -8496,6 +8496,8 @@ This changes what a screen shows, so it waits for the owner. It does not block t
 
 Note of 2026-11-28: the owner reviews this screen before deciding, and a scrolling list of tool calls is one option. The limit of eight stays as built until then.
 
+Decision of 2026-11-29: the thread shows every tool call, and consecutive calls fold into one line that gives their number. A caret opens the folded list. Each call in the list has its own caret that opens a short preview of the call. The limit of eight goes. What the preview holds, and when it is built, is being settled with the owner.
+
 ## 1744. A large reply or an unknown notification on the output path ends the agent
 
 Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The output reader of the client bounds every frame the same way. A reply of 100,000 bytes, or a notification of an unknown method with more than about 8,000 bytes of parameters, ends the agent. Nothing calls this reader outside tests yet, so it is not known whether such frames reach it.
@@ -8936,6 +8938,8 @@ What must hold: the owner decides whether lists, bold and inline code are format
 Where: `LeadText` and `LeadRows` in `src/frontend/src/screens/mission.tsx`; the copy table of the plan `go-s5-web-agents`.
 It does not block the build. Both points are on the page of screen texts for the owner.
 
+Decision of 2026-11-29: lists, bold text and inline code in a message of a real lead are formatted as in the sample workspace, with no link and no action. A thread whose earlier messages are not loaded starts with the line that says that earlier messages are outside this view.
+
 ## 1798. Three smaller gaps of the lead transcript
 
 Found on 2026-11-29 by the same review. A note kind or a tool status that the contract adds later renders as no row or as an empty word, so a stored effect can be missing from the screen with no sign. The transcript shows direction-changing and control characters as they are stored; the filter belongs to the client, and the renderer is the second line. Every row is parsed again on each growth step of the last answer.
@@ -9022,6 +9026,8 @@ Found on 2026-11-29 by the test writer of item 10c of decision 30 of the plan `g
 What must hold: the owner decides whether the head menu stays open while the agents watch reconnects, and what its items show in that moment. A reconnect of the watches after a network change stays without a visible error when it succeeds.
 Where: `RealLeadColumn` in `src/frontend/src/screens/mission.tsx`; `readiness` in `bindRealLeadActions` in `src/frontend/src/server/agent-actions.ts`; `currentLead` in `src/frontend/src/server/agent-records.ts`; `followWatch` in `src/frontend/src/server/sync.ts`; `Menu` in `src/frontend/src/ui.tsx`.
 It does not block the build. The visible part is a choice of the owner.
+
+Decision of 2026-11-29: the head menu of a lead stays open while the agents watch reconnects. The menu and Stop agent stay as the last known record had them until the fresh record arrives. A stop that cannot be delivered in that moment errors in the usual way.
 
 ## 1809. The stack launcher names the settings file when the jq command is missing
 
