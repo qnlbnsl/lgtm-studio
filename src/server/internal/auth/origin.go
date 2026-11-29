@@ -71,6 +71,12 @@ func NewOriginPolicy(publicURL string, allowed []string) (*OriginPolicy, error) 
 			policy.allowed[origin] = mode
 			continue
 		}
+		// A listed HTTPS listener on loopback beside a plaintext loopback public origin
+		// gets the same cookie as an HTTPS public origin.
+		if public.scheme == "http" && origin.scheme == "https" && origin.isLoopbackName() {
+			policy.allowed[origin] = CookieMode{Name: SecureCookieName, Secure: true, SameSite: http.SameSiteStrictMode}
+			continue
+		}
 		if public.scheme != "https" || origin.scheme != "https" {
 			return nil, errors.New("LGTM_ALLOWED_ORIGINS requires HTTPS on both sides of a cross-site request")
 		}
@@ -168,6 +174,15 @@ func validOriginHost(host string) bool {
 		}
 	}
 	return true
+}
+
+// isLoopbackName reports whether the host is one of the three loopback names.
+func (o browserOrigin) isLoopbackName() bool {
+	switch o.host {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
 }
 
 func (o browserOrigin) sameSite(other browserOrigin) bool {
