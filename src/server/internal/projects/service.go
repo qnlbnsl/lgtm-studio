@@ -24,6 +24,7 @@ type Service struct {
 	sessions      *auth.Sessions
 	registry      *machines.Registry
 	commands      CommandLink
+	agents        AgentLifecycle
 	follower      *store.Follower
 	watchShutdown context.Context
 }
