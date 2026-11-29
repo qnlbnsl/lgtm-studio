@@ -1,0 +1,270 @@
+package folders
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestSprint5ReservedCheckout(t *testing.T) {
+	const (
+		changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+		missing = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING
+	)
+
+	t.Run("committed branch", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "topic")
+		first := f.commit(t, root, "first")
+		f.commit(t, root, "later tip")
+		held := requireReservedCheckout(t, root, &first)
+		requireReservedBranch(t, held, "topic", false)
+		if held.FirstCommitAtRelease(t.Context()) != nil {
+			t.Fatal("release reported a commit for a checkout that opened with history")
+		}
+	})
+
+	t.Run("detached head", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "topic")
+		first := f.commit(t, root, "first")
+		tip := f.commit(t, root, "detached tip")
+		f.gitCommand(t, root, "checkout", "--quiet", "--detach", tip)
+		requireReservedBranch(t, requireReservedCheckout(t, root, &first), "", false)
+	})
+
+	t.Run("uses the first commit selected by folder inspection", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "default branch root")
+		f.gitCommand(t, root, "update-ref", "refs/remotes/origin/main", first)
+		f.gitCommand(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+		f.gitCommand(t, root, "checkout", "--quiet", "--orphan", "topic")
+		topicFirst := f.commit(t, root, "checked-out branch root")
+
+		held := requireReservedCheckout(t, root, &first)
+		requireReservedBranch(t, held, "topic", false)
+		requireReservedRefusal(t, root, &topicFirst, changed)
+	})
+
+	t.Run("unborn branch", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		held := requireReservedCheckout(t, root, nil)
+		requireReservedBranch(t, held, "main", true)
+		if held.FirstCommitAtRelease(t.Context()) != nil {
+			t.Fatal("release reported a commit before one existed")
+		}
+	})
+
+	t.Run("first commit at release", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		held := requireReservedCheckout(t, root, nil)
+		first := f.commit(t, root, "first after open")
+		f.commit(t, root, "later tip")
+		got := held.FirstCommitAtRelease(t.Context())
+		if got == nil || *got != first {
+			t.Fatal("release did not return the first commit of the held checkout")
+		}
+		requireReservedCheckout(t, root, got)
+	})
+
+	t.Run("no commit evidence from replacement", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		held := requireReservedCheckout(t, root, nil)
+		renameReservedTestDirectory(t, root, filepath.Join(f.base, "moved"))
+		f.repo(t, "checkout", "main")
+		f.commit(t, root, "first commit of replacement")
+		if held.FirstCommitAtRelease(t.Context()) != nil {
+			t.Fatal("release reported a first commit from the replacement checkout")
+		}
+	})
+
+	t.Run("descriptor survives same commit replacement", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "first")
+		held := requireReservedCheckout(t, root, &first)
+		moved := filepath.Join(f.base, "moved")
+		renameReservedTestDirectory(t, root, moved)
+		f.gitCommand(t, f.base, "clone", "--quiet", "--template=", "--", moved, root)
+		if f.gitCommand(t, root, "rev-parse", "HEAD") != first {
+			t.Fatal("the replacement fixture must have the same commit")
+		}
+		requireReservedDirectory(t, held.Dir, moved)
+		heldInfo, err := held.Dir.Stat()
+		if err != nil {
+			t.Fatal("the held descriptor closed after the rename")
+		}
+		replacementInfo, err := os.Stat(root)
+		if err != nil {
+			t.Fatal("stat the replacement fixture")
+		}
+		if os.SameFile(heldInfo, replacementInfo) {
+			t.Fatal("the held descriptor points to the replacement")
+		}
+	})
+
+	t.Run("same commit symlink redirect", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "first")
+		moved := filepath.Join(f.base, "moved")
+		moveCheckoutPath(t, root, moved)
+		requireReservedRefusal(t, root, &first, changed)
+	})
+
+	t.Run("changed first commit in place", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "original root")
+		f.gitCommand(t, root, "checkout", "--quiet", "--orphan", "other")
+		f.commit(t, root, "different root")
+		requireReservedRefusal(t, root, &first, changed)
+	})
+
+	t.Run("committed checkout expected unborn", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		f.commit(t, root, "first")
+		requireReservedRefusal(t, root, nil, changed)
+	})
+
+	t.Run("unborn checkout expected committed", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		committed := f.repo(t, "committed", "main")
+		first := f.commit(t, committed, "first")
+		root := f.repo(t, "checkout", "main")
+		requireReservedRefusal(t, root, &first, changed)
+	})
+
+	t.Run("shallow history cannot match an unborn reservation", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		f.commit(t, root, "unavailable root")
+		tip := f.commit(t, root, "shallow boundary")
+		writeCheckoutFile(t, filepath.Join(root, ".git", "shallow"), []byte(tip+"\n"), 0o600)
+		requireReservedRefusal(t, root, nil, changed)
+	})
+
+	t.Run("missing checkout", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "first")
+		renameReservedTestDirectory(t, root, filepath.Join(f.base, "moved"))
+		requireReservedRefusal(t, root, &first, missing)
+	})
+
+	t.Run("nested directory is not the checkout root", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "first")
+		nested := filepath.Join(root, "nested")
+		makeCheckoutDir(t, nested)
+		requireReservedRefusal(t, nested, &first, changed)
+	})
+
+	t.Run("unusable path", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "invalid\x00path")
+		requireReservedRefusal(t, path, nil, changed)
+	})
+
+	t.Run("canonical creation root", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		configured := filepath.Join(f.base, "configured")
+		root := filepath.Join(f.base, "root")
+		makeCheckoutDir(t, root)
+		linkCheckoutPath(t, root, configured)
+		dir, canonical, err := OpenRepositoryRoot(t.Context(), configured)
+		if dir != nil {
+			t.Cleanup(func() { _ = dir.Close() })
+		}
+		if err != nil || dir == nil || canonical != root {
+			t.Fatal("opening the configured root did not return its canonical path and descriptor")
+		}
+		moved := filepath.Join(f.base, "moved")
+		renameReservedTestDirectory(t, root, moved)
+		makeCheckoutDir(t, root)
+		requireReservedDirectory(t, dir, moved)
+	})
+
+	t.Run("creation root must be a directory", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := filepath.Join(f.base, "configured")
+		writeCheckoutFile(t, root, nil, 0o600)
+		dir, _, err := OpenRepositoryRoot(t.Context(), root)
+		if dir != nil {
+			t.Cleanup(func() { _ = dir.Close() })
+		}
+		if err == nil || dir != nil {
+			t.Fatal("opening a file as the creation root must fail without a descriptor")
+		}
+	})
+}
+
+func renameReservedTestDirectory(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal("rename the reserved fixture directory")
+	}
+}
+
+func requireReservedCheckout(t *testing.T, path string, firstCommit *string) *Reserved {
+	t.Helper()
+	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	if held != nil && held.Dir != nil {
+		t.Cleanup(func() { _ = held.Dir.Close() })
+	}
+	if reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED || held == nil || held.Dir == nil {
+		t.Fatalf("opening the checkout did not return a held directory, reason %d", reason)
+	}
+	if held.Path != path {
+		t.Fatal("the held checkout path differs from the saved path")
+	}
+	requireReservedDirectory(t, held.Dir, path)
+	return held
+}
+
+func requireReservedDirectory(t *testing.T, dir *os.File, path string) {
+	t.Helper()
+	opened, err := dir.Stat()
+	if err != nil {
+		t.Fatal("stat the held directory descriptor")
+	}
+	named, err := os.Stat(path)
+	if err != nil {
+		t.Fatal("stat the named fixture directory")
+	}
+	if !opened.IsDir() || !os.SameFile(opened, named) {
+		t.Fatal("the descriptor does not hold the expected physical directory")
+	}
+}
+
+func requireReservedBranch(t *testing.T, held *Reserved, branch string, unborn bool) {
+	t.Helper()
+	if held.Unborn != unborn {
+		t.Errorf("unborn is %t, want %t", held.Unborn, unborn)
+	}
+	if branch == "" {
+		if held.Branch != nil {
+			t.Fatal("a detached checkout reported a branch")
+		}
+	} else if held.Branch == nil || *held.Branch != branch {
+		t.Fatal("the checkout did not report its checked-out branch")
+	}
+}
+
+func requireReservedRefusal(t *testing.T, path string, firstCommit *string, want linkv1.AgentReportReason) {
+	t.Helper()
+	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	if held != nil && held.Dir != nil {
+		t.Cleanup(func() { _ = held.Dir.Close() })
+	}
+	if held != nil || reason != want {
+		t.Fatalf("refused with reason %d and checkout present %t, want reason %d without a checkout", reason, held != nil, want)
+	}
+}
