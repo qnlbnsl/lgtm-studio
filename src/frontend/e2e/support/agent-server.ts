@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { clone, create, equals, fromBinary, toBinary, type DescMessage, type DescMethodServerStreaming, type DescMethodUnary, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, createContextKey, createContextValues, type ConnectRouter, type ContextValues, type HandlerContext } from '@connectrpc/connect';
 import preact from '@preact/preset-vite';
-import { build } from 'vite';
+import { build, type Plugin } from 'vite';
 import { controlledWatch, serveWebsite } from './repository-server';
 
 const frontend = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,7 +47,7 @@ export function holdDelivery<T>(deliver: (frame: T) => boolean, frame: T): { rel
   };
 }
 
-export async function serveAgentProbe(entry: string): Promise<{ origin: string; stop(): Promise<void> }> {
+export async function serveAgentProbe(entry: string, plugins: Plugin[] = []): Promise<{ origin: string; stop(): Promise<void> }> {
   const directory = await mkdtemp(join(tmpdir(), 'lgtm-agent-probe-'));
   const cleanup = () => rm(directory, { recursive: true, force: true });
   const outDir = join(directory, 'dist');
@@ -62,6 +62,7 @@ export async function serveAgentProbe(entry: string): Promise<{ origin: string; 
       resolve: { alias: { '@mock': resolve(frontend, '../../design/mock') } },
       plugins: [
         preact(),
+        ...plugins,
         {
           name: 'lgtm-agent-probe',
           enforce: 'pre',

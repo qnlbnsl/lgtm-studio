@@ -7,6 +7,7 @@ import { ClientService, ClientState, FailedClientRequestKind, type ClientSchema 
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { expect, test, type Page } from '@playwright/test';
+import type { Plugin } from 'vite';
 import { serveAgentProbe, serveAgentServer } from './support/agent-server';
 import { controlledWatch, procedure } from './support/repository-server';
 import type {} from './support/agent-records.probe';
@@ -106,9 +107,44 @@ async function serveWorkspace(pageOrigin: string) {
 type WorkspaceServer = Awaited<ReturnType<typeof serveWorkspace>>;
 type FeedName = keyof WorkspaceServer['watches'];
 
-const workspaceTest = test.extend<{ rig: { web: string; first: WorkspaceServer; another(): Promise<WorkspaceServer> } }>({
-  rig: async ({ page }, use) => {
-    const web = await serveAgentProbe(entry);
+type RawRecordSizes = Record<'projects' | 'agents' | 'choices' | 'machines', number>;
+
+declare global {
+  interface Window {
+    captureRawRecordSizes?: () => (() => RawRecordSizes) | undefined;
+  }
+}
+
+function observeRawRecordSizes(): Plugin {
+  const recordModule = fileURLToPath(new URL('../src/server/agent-records.ts', import.meta.url));
+  return {
+    name: 'observe-raw-agent-record-sizes',
+    transform(source, id) {
+      if (id !== recordModule) return;
+      // Keep inspecting the same binding after the session readers stop seeing it.
+      return `${source}
+        window.captureRawRecordSizes = () => {
+          const records = binding;
+          if (!records) return;
+          return () => ({
+            projects: records.projects.size,
+            agents: records.agents.size,
+            choices: records.choices.size,
+            machines: records.machines.size,
+          });
+        };
+      `;
+    },
+  };
+}
+
+const workspaceTest = test.extend<{
+  rig: { web: string; first: WorkspaceServer; another(): Promise<WorkspaceServer> };
+  observeRawRecords: boolean;
+}>({
+  observeRawRecords: [false, { option: true }],
+  rig: async ({ page, observeRawRecords }, use) => {
+    const web = await serveAgentProbe(entry, observeRawRecords ? [observeRawRecordSizes()] : []);
     const servers: WorkspaceServer[] = [];
     const allowed = new Set([web.origin]);
     const another = async () => {
@@ -326,6 +362,30 @@ workspaceTest('workspace refresh replaces collections and keeps historical proje
   });
 });
 
+workspaceTest('current machine is absent until its replacement snapshot', async ({ page, rig }) => {
+  const { first } = rig;
+  const { machines, agents } = first.watches;
+  await page.goto(rig.web + '#/machines');
+  await connectAndSignIn(page, first.origin);
+  await expectWatches(first);
+  data(first);
+  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: ClientState.ONLINE });
+
+  machines.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => summary(page)).toMatchObject({ connection: 'reconnecting' });
+  expect((await summary(page)).machine, 'The current machine is absent when the old watch ends.').toBeNull();
+  await expect.poll(() => machines.attempts.length).toBe(2);
+
+  const changedLead = { ...lead, name: 'Lead updated during the machine watch gap' };
+  agents.attempts[0]!.send({ change: { case: 'saved', value: changedLead } });
+  await expect.poll(() => summary(page)).toMatchObject({ lead: changedLead.name });
+  expect(await summary(page), 'The open replacement watch still has no current machine before its snapshot.')
+    .toMatchObject({ connection: 'reconnecting', machine: null });
+
+  machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [{ ...worker, state: ClientState.OFFLINE }] } } });
+  await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: ClientState.OFFLINE });
+});
+
 workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
   const { first } = rig;
   await page.goto(rig.web + '#/machines');
@@ -392,6 +452,32 @@ async function aborted(server: WorkspaceServer, index: number, except?: FeedName
   await expect.poll(() => feeds.filter((feed) => feed !== except)
     .every((feed) => server.watches[feed].attempts[index]?.aborted)).toBe(true);
 }
+
+workspaceTest.describe('raw record lifetime', () => {
+  workspaceTest.use({ observeRawRecords: true });
+
+  workspaceTest('expiry releases the retired binding raw records', async ({ page, rig }) => {
+    const { first } = rig;
+    await page.goto(rig.web + '#/machines');
+    await connectAndSignIn(page, first.origin);
+    await expectWatches(first);
+    data(first);
+    await seeded(page);
+
+    const rawRecords = await page.evaluateHandle(() => window.captureRawRecordSizes?.());
+    try {
+      expect(await rawRecords.evaluate((sizes) => sizes?.())).toEqual({ projects: 1, agents: 1, choices: 1, machines: 1 });
+      first.watches.agents.attempts[0]!.send(Code.Unauthenticated);
+      await expect(login(page)).toBeVisible();
+      await aborted(first, 0, 'agents');
+      await expect.poll(() => summary(page)).toMatchObject({ ...empty, status: 'expired' });
+      expect(await rawRecords.evaluate((sizes) => sizes?.()), 'Expiry releases each collection held by the retired binding.')
+        .toEqual({ projects: 0, agents: 0, choices: 0, machines: 0 });
+    } finally {
+      await rawRecords.dispose();
+    }
+  });
+});
 
 workspaceTest.describe('workspace drops old sessions and late collection frames', () => {
   for (const expired of ['projects', 'agents', 'choices'] as const) {
