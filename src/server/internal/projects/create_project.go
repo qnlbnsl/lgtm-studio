@@ -17,6 +17,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -262,6 +263,9 @@ WHERE id = $1 AND held_by_agent_id IS NULL`, folder.id, leadID)
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 	}}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, projectStartTTL)
+	if errors.Is(err, link.ErrAgentStartsNotReady) {
+		return nil, errProjectStartNotReady
+	}
 	if err != nil {
 		return nil, err
 	}
