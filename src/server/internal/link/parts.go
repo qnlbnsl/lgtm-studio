@@ -53,6 +53,8 @@ type Settlement struct {
 	Command         *linkv1.Command
 	Outcome         SettlementOutcome
 	LastEventNumber *uint64
+	// DeferForAgentStarts is a staged field of item 4 of the Link plan. It stays false until item 4 sets it.
+	DeferForAgentStarts bool
 }
 
 type Admission struct {
