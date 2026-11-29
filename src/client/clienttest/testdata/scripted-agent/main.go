@@ -29,12 +29,12 @@ type step struct {
 }
 
 type frame struct {
-	Version string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-	Result  json.RawMessage `json:"result"`
-	Error   json.RawMessage `json:"error"`
+	ID        json.RawMessage
+	Method    string
+	HasMethod bool
+	Params    json.RawMessage
+	Result    json.RawMessage
+	Error     json.RawMessage
 }
 
 type player struct {
@@ -127,7 +127,7 @@ func (p *player) run(s step) error {
 		if p.outgoingID == nil || !sameJSON(p.outgoingID, message.ID) {
 			return errors.New("The incoming response identifier did not match.")
 		}
-		if message.Method != "" || message.Error != nil || !sameJSON(s.ExpectResponse, message.Result) {
+		if message.HasMethod || message.Error != nil || !sameJSON(s.ExpectResponse, message.Result) {
 			return errors.New("The incoming response result did not match.")
 		}
 		p.outgoingID = nil
@@ -153,8 +153,21 @@ func (p *player) read() (frame, error) {
 	if err != nil {
 		return frame{}, errors.New("Could not read a complete input frame.")
 	}
-	var message frame
-	if json.Unmarshal(line, &message) != nil || message.Version != "2.0" ||
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(line, &fields) != nil {
+		return frame{}, errors.New("The input is not a valid protocol frame.")
+	}
+	method := fields["method"]
+	message := frame{
+		ID:        fields["id"],
+		HasMethod: method != nil,
+		Params:    fields["params"],
+		Result:    fields["result"],
+		Error:     fields["error"],
+	}
+	var version string
+	if json.Unmarshal(fields["jsonrpc"], &version) != nil || version != "2.0" ||
+		(message.HasMethod && json.Unmarshal(method, &message.Method) != nil) ||
 		(message.ID != nil && !validID(message.ID)) {
 		return frame{}, errors.New("The input is not a valid protocol frame.")
 	}
