@@ -111,3 +111,38 @@ The macOS recipe is accepted. Its controls for a wrong digest and a moved folder
 - Item 4: the allowed environment is enough for sign-in on Linux.
 - Item 6: the header order of text frames is confirmed on both hosts.
 - Item 5: the mode and choice calls are confirmed. Its folder proof follows the first finding. Its tests about external tools wait for the owner's choice in issue 1723.
+
+## The clean session of issue 1723: accepted on both hosts
+
+The owner decided on 2026-11-28 that a lead starts clean and keeps the sign-in.
+A study of the adapter's source at the pinned tag found the inputs, and the orchestrator ran them on 2026-11-29 under the temporary service on Linux and under the temporary LaunchAgent on macOS.
+
+The recipe:
+
+- The adapter gets three more variables in its environment: `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `ENABLE_CLAUDEAI_MCP_SERVERS=false` and `DISABLE_AUTOUPDATER=1`.
+- `CLAUDE_CONFIG_DIR` stays unset. A fresh configuration folder would lose the sign-in on both systems.
+- `session/new` carries `mcpServers` as an empty list, and under `_meta.claudeCode` these two members:
+  - `options` with `settingSources` as an empty list, `strictMcpConfig` true, and `settings` with `disableRemoteControl` true, `remoteControlAtStartup` false, `disableClaudeAiConnectors` true and `autoMemoryEnabled` false.
+  - `emitRawSDKMessages` with one filter, `{"type": "system", "subtype": "init"}`.
+
+The adapter then sends one notification with the method `_claude/sdkMessage` for each turn. Its message of type `system` and subtype `init` names the working directory that the tools use, the tool servers, the plugins, the skills, the model and the permission mode.
+
+| Fact | Ordinary session | Clean session |
+|---|---|---|
+| Prompt | Passed on both hosts. | Passed on both hosts, with the sign-in of the service user. |
+| Tool servers in the start report | 15 on Linux, 19 on macOS. | None on both. |
+| Plugins | 10 on Linux, 17 on macOS. | 4 on both, all built into Claude Code. |
+| Skills | 99 on Linux, 109 on macOS. | 20 on both, all built into Claude Code. |
+| Tools | 369 on Linux, 423 on macOS. | 27 on both. |
+| Children of the adapter before the prompt | Two: the companion and a tool server of the user. | One: the companion. |
+| Processes left after the adapter exits | One on Linux, after two seconds. | None on both. |
+| Working directory in the start report | The held folder. | The held folder, compared by device and file number. |
+
+What the recipe does not close:
+
+- The adapter itself still reads the user's settings file for the default mode, model and effort. The start report showed the user's model and the mode `auto`. Item 5 sets the mode and the choices by its own calls, so these defaults do not reach a lead.
+- Claude Code always reads its account file in the home folder, and a managed policy always applies.
+- Transcripts of the session are written under the user's own Claude Code folder.
+- The four plugins, twenty skills and six agent kinds that are built into Claude Code stay.
+
+What this gives item 3 and issue 1777: the start report is a statement of the adapter about the folder its tools use. The client can compare it with the held folder before the goal is delivered. The report arrives with the first prompt of a session, not with `session/new`.
