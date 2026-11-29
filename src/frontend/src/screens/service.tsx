@@ -752,7 +752,8 @@ function WatchedAddRepository({ s, d }: DialogProps) {
   };
 
   const busy = progress?.phase === 'sending' || progress?.phase === 'joining';
-  const why = feedback || (m && !online ? `${m.name} is offline.` : m && !valid ? 'Give the folder of a git repository.'
+  // The real agent workspace states outcomes only, so it leaves out the sentence that asks for a folder.
+  const why = feedback || (m && !online ? `${m.name} is offline.` : m && !valid ? (s.server.agentMode ? '' : 'Give the folder of a git repository.')
     : checking ? 'Looking at the folder…' : '');
   const canAdd = !!m && !busy && (!!progress || (online && !!facts));
   const pendingFact = <span class="faint">{checking ? 'Detecting…' : '—'}</span>;

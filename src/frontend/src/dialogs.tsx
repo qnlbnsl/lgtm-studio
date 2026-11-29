@@ -3,7 +3,7 @@ import { live, refuse } from './lib';
 // Dialogs that belong to no single screen: the quick switcher, New project,
 // the merge review, and provider sign-in.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { Icon, cx, go, update, useKey } from './lib';
+import { Icon, cx, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
 } from './data';
@@ -11,9 +11,16 @@ import { homeTab } from './define';
 import * as act from './actions';
 import * as board from './live/board';
 import * as mocks from './live/mocks';
-import { useProjectLead } from './project-lead';
-import { Dialog, registerDialog, Avatar, Empty, MergeFacts } from './ui';
-import { defaultFolderMachine } from './server/folders';
+import { ClientState } from '@lgtm/api/clients';
+import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
+import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
+import { defaultFolderMachine, folderRejected } from './server/folders';
+import {
+  createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
+} from './server/agent-actions';
+import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
+import { currentChoices, currentMachine, projectReady } from './server/agent-records';
+import * as server from './server/sync';
 import type { Agent, DialogState, Id, State } from './types';
 import type { GitFile, GitReview } from './screens/git';
 
@@ -168,6 +175,291 @@ export function SubscriptionTable({ s, machine, value, onPick, name = 'lead-sub'
 }
 interface DialogProps { s: State; d: DialogState }
 function NewProject({ s, d }: DialogProps) {
+  // DialogHost keeps the component mounted when one dialog replaces another of the same type.
+  const activation = useRef({ dialog: d, key: 0 });
+  if (activation.current.dialog !== d) activation.current = { dialog: d, key: activation.current.key + 1 };
+  return s.server.agentMode
+    ? <RealNewProject key={activation.current.key} s={s} d={d} />
+    : <CompatibilityNewProject s={s} d={d} />;
+}
+
+// ---- new project with a real lead ---------------------------------------------------
+// One click freezes the whole submission. A new name first creates the repository, and the project
+// keeps the repository that the reply confirmed. Each stage keeps its own request key, so an explicit
+// click after a lost reply sends the same request again. An edit replaces only the stages it changes.
+const NEW_REPOSITORY = '__new';
+const LEAD_HARNESS = 'claude';
+interface LeadPick { modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string }
+interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick }
+interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
+interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
+type CreationProgress = { phase: 'sending'; controller: AbortController } | { phase: 'joining'; stage: ProjectStage };
+type CreationStep =
+  | { kind: 'repository'; stage?: RepositoryStage }
+  | { kind: 'project'; stage: ProjectStage }
+  | { kind: 'project'; stage?: undefined; body: ProjectIntent['body'] };
+
+function sameLead(a: LeadPick, b: LeadPick): boolean {
+  return a.modelId === b.modelId && a.effortId === b.effortId;
+}
+
+function RealNewProject({ s, d }: DialogProps) {
+  const [scope] = useState(server.captureSession);
+  const initial = (): CreationForm => ({
+    goal: d.goal || '',
+    clientId: defaultFolderMachine(s.machines, d.machine),
+    repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
+    name: d.newRepo ?? '',
+    lead: { ...d.lead },
+  });
+  const form = useRef<CreationForm | null>(null);
+  if (!form.current) form.current = initial();
+  const [, renderForm] = useState(form.current);
+  const repository = useRef<RepositoryStage | null>(null);
+  const project = useRef<ProjectStage | null>(null);
+  const creation = useRef<CreationProgress | null>(null);
+  const [progress, renderProgress] = useState<CreationProgress | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const { goal, clientId, repo, name, lead } = form.current;
+
+  const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
+  const setProgress = (next: CreationProgress | null) => {
+    const previous = creation.current;
+    creation.current = next;
+    if (previous?.phase === 'sending' && previous !== next) previous.controller.abort();
+    renderProgress(next);
+  };
+  const edit = (patch: Partial<CreationForm>) => {
+    const previous = form.current!;
+    const next = { ...previous, ...patch };
+    const repositoryChanged = next.clientId !== previous.clientId || next.repo !== previous.repo ||
+      (next.repo === NEW_REPOSITORY && next.name !== previous.name);
+    const projectChanged = repositoryChanged || next.goal !== previous.goal || !sameLead(next.lead, previous.lead);
+    if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
+    form.current = next;
+    const waiting = creation.current?.phase === 'joining';
+    if (projectChanged && !waiting) {
+      const stopped = repositoryChanged || !!project.current;
+      if (repositoryChanged) repository.current = null;
+      project.current = null;
+      if (stopped && creation.current?.phase === 'sending') setProgress(null);
+    }
+    if (!waiting) setFeedback('');
+    renderForm(next);
+  };
+
+  const freshChoice = (f: CreationForm) => {
+    if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
+    const { modelId, effortId } = f.lead;
+    return resolveRealLeadChoice(scope, f.clientId, {
+      harness: LEAD_HARNESS, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
+    });
+  };
+  const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
+    const choice = freshChoice(f);
+    if (!choice) return undefined;
+    const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
+      : byId(store.state.repos, f.repo)?.folders[f.clientId] ? f.repo : undefined;
+    if (!repositoryId) return undefined;
+    return {
+      clientId: f.clientId, repositoryId, goal: f.goal, harness: choice.harness,
+      ...(choice.modelId !== undefined && { modelId: choice.modelId }),
+      ...(choice.effortId !== undefined && { effortId: choice.effortId }),
+      permissionLevel: choice.permissionLevel,
+    };
+  };
+  // A retained request replays before any current check. A fresh request needs current eligibility.
+  const nextStep = (f: CreationForm): CreationStep | undefined => {
+    if (!scope || !f.goal.trim() || (f.repo === NEW_REPOSITORY && !f.name.trim())) return undefined;
+    const repositoryStage = repository.current;
+    if (f.repo === NEW_REPOSITORY && !repositoryStage?.confirmed) {
+      if (repositoryStage && withinReplayWindow(repositoryStage.intent)) return { kind: 'repository', stage: repositoryStage };
+      return freshChoice(f) ? { kind: 'repository' } : undefined;
+    }
+    const projectStage = project.current;
+    if (projectStage && !projectStage.receipt && withinReplayWindow(projectStage.intent)) return { kind: 'project', stage: projectStage };
+    const body = freshProject(f);
+    return body && { kind: 'project', body };
+  };
+
+  const finishJoin = () => {
+    const waiting = creation.current;
+    if (waiting?.phase !== 'joining' || !isCurrent()) return;
+    const { receipt, intent } = waiting.stage;
+    if (!receipt || !projectReady(receipt.projectId, receipt.leadAgentId)) return;
+    const joined = store.state.projects.some((p) =>
+      p.id === receipt.projectId && p.lead === receipt.leadAgentId && p.repo === intent.body.repositoryId);
+    if (!joined) return;
+    creation.current = null;
+    project.current = null;
+    act.closeDialog();
+    go(`/p/${receipt.projectId}/end-result`);
+  };
+  useLayoutEffect(finishJoin);
+
+  const failed = (error: unknown, drop: () => void) => {
+    if (!scope || server.expireSession(scope, error)) return;
+    setProgress(null);
+    if (!agentActionUnresolved(error)) drop();
+    setFeedback(agentActionFailure(error));
+  };
+  const sendProject = async (stage: ProjectStage) => {
+    if (!scope) return;
+    project.current = stage;
+    const controller = new AbortController();
+    const sending = { phase: 'sending', controller } as const;
+    setProgress(sending);
+    const current = () => isCurrent() && project.current === stage && creation.current === sending;
+    try {
+      const reply = await createProject(stage.intent, { scope, signal: controller.signal, isCurrent: current });
+      if (!reply || !current()) return;
+      if (!reply.projectId || !reply.leadAgentId) {
+        setProgress(null);
+        setFeedback(folderRejected);
+        return;
+      }
+      const accepted = { ...stage, receipt: { projectId: reply.projectId, leadAgentId: reply.leadAgentId } };
+      project.current = accepted;
+      setProgress({ phase: 'joining', stage: accepted });
+      finishJoin();
+    } catch (error) {
+      if (current()) failed(error, () => { if (project.current === stage) project.current = null; });
+    }
+  };
+  const sendRepository = async (stage: RepositoryStage, submission: CreationForm) => {
+    if (!scope) return;
+    repository.current = stage;
+    const controller = new AbortController();
+    const sending = { phase: 'sending', controller } as const;
+    setProgress(sending);
+    const current = () => isCurrent() && repository.current === stage && creation.current === sending;
+    try {
+      const reply = await createRepository(stage.intent, { scope, signal: controller.signal, isCurrent: current });
+      if (!reply || !current()) return;
+      const saved = reply.repository;
+      const folder = reply.folder;
+      if (!saved?.id || !folder?.id || folder.clientId !== stage.intent.body.clientId ||
+          !saved.folders.some((f) => f.id === folder.id && f.clientId === folder.clientId)) {
+        setProgress(null);
+        setFeedback(folderRejected);
+        return;
+      }
+      repository.current = { ...stage, confirmed: { repositoryId: saved.id, folderId: folder.id } };
+      setProgress(null);
+      // The project starts only from the unchanged submission and its current eligibility.
+      const body = form.current === submission ? freshProject(submission) : undefined;
+      if (body) void sendProject({ intent: projectIntent(body) });
+    } catch (error) {
+      if (current()) failed(error, () => { if (repository.current === stage) repository.current = null; });
+    }
+  };
+  const create = () => {
+    if (!scope || !isCurrent() || creation.current) return;
+    const submission = form.current!;
+    if (repository.current && !repository.current.confirmed && !withinReplayWindow(repository.current.intent)) repository.current = null;
+    if (project.current && !project.current.receipt && !withinReplayWindow(project.current.intent)) project.current = null;
+    const step = nextStep(submission);
+    if (!step) return;
+    setFeedback('');
+    if (step.kind === 'repository') {
+      void sendRepository(step.stage ?? { intent: repositoryIntent({ clientId: submission.clientId, name: submission.name }) }, submission);
+    } else {
+      void sendProject(step.stage ?? { intent: projectIntent(step.body) });
+    }
+  };
+
+  useLayoutEffect(() => () => {
+    if (creation.current?.phase === 'sending') creation.current.controller.abort();
+  }, []);
+  // A machine or repository that leaves the workspace leaves the form as well.
+  useLayoutEffect(() => {
+    const patch: Partial<CreationForm> = {};
+    if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
+    if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
+    if ((patch.clientId !== undefined && patch.clientId !== clientId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
+  });
+
+  const m = byId(s.machines, clientId); const r = byId(s.repos, repo);
+  const isNew = repo === NEW_REPOSITORY;
+  const hasRepo = isNew || !!r?.folders[clientId];
+  const choices = scope ? currentChoices(scope) : undefined;
+  const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
+  const offered = options.find((choice) => choice.harness === LEAD_HARNESS)?.result;
+  const description = offered?.case === 'description' ? offered.value : undefined;
+  const busy = !!progress;
+  const canCreate = !busy && !!nextStep(form.current);
+  const why = feedback || (!m ? null : m.status !== 'online' ? `${m.name} is offline.`
+    : choices && !description ? 'No signed-in subscription is available for the project lead.' : null);
+  const harnessName = HARNESSES[LEAD_HARNESS]!.name;
+  const models = description?.models ?? [];
+  const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
+    : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
+  const pickLead = (next: LeadPick) => edit({ lead: next });
+  const trigger = (label: string) => <><span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
+  return <Dialog title="New project" size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
+      {why && <span class="why" style={{ overflowWrap: 'anywhere' }}>{why}</span>}
+      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+      <button type="submit" class="btn primary" disabled={!canCreate} aria-busy={busy}>
+        {busy ? 'Creating…' : 'Create project'}
+      </button>
+    </>}>
+    <div class="field">
+      <label for="np-goal">Goal</label>
+      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} placeholder="Make a mock for the LGTM Studio phone app" autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+    </div>
+    <div class="new-project-rows">
+      <div class="field new-project-row">
+        <label for="np-machine">Run on</label>
+        <select id="np-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value })}>
+          {!m && <option value="" />}
+          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
+            {x.name}
+            {x.status !== 'online' ? ' (offline)' : x.here ? ' (this computer)' : ''}
+          </option>)}
+        </select>
+      </div>
+      <div class="field new-project-row">
+        <label for="np-repo">Repository</label>
+        <select id="np-repo" class="select" value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
+          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? ` (not on ${m.name})` : ''}</option>)}
+          <option value={NEW_REPOSITORY}>New repository…</option>
+        </select>
+      </div>
+    </div>
+    {isNew && <div class="field new-project-row">
+      <label for="np-newrepo">New repository name</label>
+      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} placeholder="notes-site" />
+    </div>}
+    {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+      <Icon name="triangle-alert" size={15} />
+      <span class="grow">{r.name} is not on {m.name}.</span>
+      <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
+        const back = { type: 'new-project', machine: clientId, repo, goal, newRepo: name, lead };
+        act.openDialog({ type: 'add-repository', machine: clientId, repo, back });
+      }}>
+        {'Add to '}
+        {m.name}
+      </button>
+    </div>}
+    <div class="field new-project-lead">
+      <span class="label">Project lead</span>
+      <div class="new-project-lead-row" role="group" aria-label="Project lead">
+        <Menu class="pick" label="Harness" disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label="Model" disabled={!description} trigger={trigger(lead.modelLabel || lead.modelId || 'Model')} items={[
+          { label: 'Harness default', checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
+          ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
+        ]} />
+        <Menu class="pick" label="Effort" disabled={!description || !efforts.length} trigger={trigger(lead.effortLabel || lead.effortId || 'Effort')} items={[
+          { label: 'Harness default', checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
+          ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
+        ]} />
+      </div>
+    </div>
+  </Dialog>;
+}
+
+function CompatibilityNewProject({ s, d }: DialogProps) {
   const repositoryMode = s.server.repositoryMode;
   const [selectedMachine, setMachine] = useState<string>(() => repositoryMode
     ? defaultFolderMachine(s.machines, d.machine) : live.on ? 'local' : d.machine || 'studio');

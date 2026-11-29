@@ -8671,3 +8671,13 @@ Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-projects`.
 What must hold: a case with a second hook in the same write that records the same reference requires one refresh; and a case requires that a closed inspection and a closed attachment stay unstamped, or the plan says that their stamp does not matter.
 Where: `src/server/internal/projects/sprint_five_removal_test.go`; `src/server/internal/projects/removal.go`.
 It does not block the build.
+
+## 1766. A second browser tab on one server cannot open its watches over plain loopback HTTP
+
+Found on 2026-11-28 by the builder of item 4 of the plan `go-s5-web-agents`. The website holds five open watch streams for each tab since sprint 5: machines, repositories, projects, agents and harness choices. The stack serves a browser on the loopback address over plain HTTP, which a browser speaks as HTTP/1.1. A browser opens at most six connections to one address over HTTP/1.1. A second tab therefore gets one connection, and its other four watches wait without end. One tab alone leaves a single connection for every action. With three watches, before sprint 5, two tabs already used all six.
+
+What must hold: two tabs of the website on one server both open all their watches and can still send an action, on the loopback address as the stack serves it.
+Ways to get there: one combined watch stream for each tab; or the watches of all tabs held in one shared worker; or the loopback address served over an encrypted connection with the second version of HTTP. The first changes the contract and is the most robust.
+Where: `src/frontend/src/server/`; `src/contracts/proto/`; `deploy/Caddyfile`.
+The test `unknown creation recovers through Add repository in a second tab` of `src/frontend/e2e/agent-create.spec.ts` meets the same limit in its fixture.
+It does not block the build of sprint 5. It blocks working in two tabs.
