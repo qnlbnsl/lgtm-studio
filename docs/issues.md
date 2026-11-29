@@ -8407,3 +8407,11 @@ Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-agents`. I
 What must hold: one lookup keyed by machine, agent and start, tested with the same-agent, same-start and cross-machine controls.
 Where: `src/server/internal/agents/stop_intents.go`; the first item of the plan `go-s5-server-agents` that reads a stop intent. The task of the test writer of item 2 names it.
 It does not block the build.
+
+## 1734. Only the last folder of the path of the guard journal is checked for its owner and mode
+
+Found on 2026-11-28 by the review of item 4 of the plan `go-s5-client-runner`. The guard journal checks the owner and the mode of its own folder. It does not check the folders above it.
+
+What must hold: every folder from the state root down to the journal folder is owned by the user of the service and is not writable by another account.
+Where: `src/client/internal/runner/guard_journal.go`; the state package of the client.
+It does not block the build.
