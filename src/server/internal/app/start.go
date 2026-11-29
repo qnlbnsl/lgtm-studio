@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
@@ -179,7 +180,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations())
 	cancelMigration()
 	if err != nil {
 		return nil, st.unreconciled(st.interrupted(migration, lineMigrate))
@@ -249,8 +250,26 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	st.follower = follower
 	sessions := auth.NewSessions(s, password)
+	// Projects uses Link for commands, start readiness and the repository root.
+	// Agents uses Projects for the folder side of a lead, and Projects writes leads through Agents.
 	projectService := projects.NewService(s, sessions, registry, state, follower, st.life)
+	agentService := agents.NewService(s, sessions, registry, state, projectService, follower, st.life)
+	projectService.SetAgentLifecycle(agentService)
+
+	// The owners register in Agents-then-Projects order and are sealed before Link workers or traffic.
+	agentSeams := agentAppSeamsFrom(st.ctx)
+	if agentSeams.beforeAgentHooks != nil {
+		if err := agentSeams.beforeAgentHooks(state); err != nil {
+			return nil, []string{err.Error()}
+		}
+	}
+	if err := registerAgentHooks(state, agentService); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := registerProjectHooks(state, projectService); err != nil {
+		return nil, []string{err.Error()}
+	}
+	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
 
@@ -260,6 +279,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		s.RunPruner(st.life, report)
 	}()
 	st.workers.Go(func() { projectService.RunRetirement(st.life, report) })
+	// release waits for this worker before it closes the follower and the Store.
+	st.workers.Go(func() {
+		agentService.RunSweep(st.life, report)
+		if agentSeams.afterAgentSweep != nil {
+			agentSeams.afterAgentSweep(s)
+		}
+	})
 
 	public := identity.SigningKey.Public().(ed25519.PublicKey)
 	tokens := machines.NewTokens(s, registry, machines.Issuer{PublicURL: cfg.PublicURL, ServerKey: public})
@@ -279,6 +305,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Clients:  clients,
 		Link:     streamService,
 		Projects: projectService,
+		Agents:   agentService,
 	})
 
 	// The last probe comes immediately before the listener opens.

@@ -9,18 +9,23 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+// registerProjectHooks installs the Projects block after the Agents block: two typed reports,
+// the two repository settlements with the full settlement, the second inventory hook and removal.
 func registerProjectHooks(state *link.State, service *projects.Service) error {
 	return state.RegisterPart(link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportFolderSeen: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyFolderSeen(ctx, tx, machineID, event.GetFolderSeen())
 			},
-		},
-		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
-			link.CommandLookAtFolder: func(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
-				return service.SettleCommand(ctx, tx, settlement.MachineID, settlement.Command.GetId(), string(settlement.Outcome))
+			link.ReportRepositoryMade: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyRepositoryMade(ctx, tx, machineID, event.GetRepositoryMade())
 			},
 		},
-		MachineRemoved: service.RemoveMachine,
+		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
+			link.CommandLookAtFolder:   service.SettleRepositoryCommand,
+			link.CommandMakeRepository: service.SettleRepositoryCommand,
+		},
+		MachineRemoved:     service.RemoveMachine,
+		AgentStartsApplied: service.AgentStartsApplied,
 	})
 }
