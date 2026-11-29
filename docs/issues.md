@@ -8639,3 +8639,27 @@ Found on 2026-11-28 by the same review. The launcher validates a receipt record,
 What must hold: the record shape is kept in one shared file that the paired test and the launcher assertions both read, and the host command of the review runs when the emitter lands.
 Where: `deploy/test/checks-s5.sh`; `src/linktest/`; `deploy/test/sprint4-certificate.sh`.
 It does not block the build. The joint cutover of wave 9 carries it.
+
+## 1762. No test requires the stop that follows at once when a start or a prompt settles as failed
+
+Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-agents`. When a held start or a prompt settles with an outcome other than done, the agents part queues the stop in the same write, if the machine is approved and connected. The built code does this. Every test passes when that step is removed, because the sweep asks for the stop within 30 seconds anyway.
+
+What must hold: a case settles a held start as expired on an approved and connected machine and requires one outstanding stop command for the exact intent in the same write; the same case with the machine absent, and with the machine not approved, requires no command.
+Where: `src/server/internal/agents/settlement_test.go`; `src/server/internal/agents/settlement.go`.
+It does not block the build.
+
+## 1763. The tests cannot tell the turn of a prompt failure note from turn 1
+
+Found on 2026-11-28 by the same review. The note that a message was not delivered takes its turn from the settled command. Every prompt case uses a lead whose active turn is 1, so the tests pass when the turn is replaced by the constant 1.
+
+What must hold: the fixture of the prompt cases uses a lead whose active turn is above 1, and the note carries that exact turn.
+Where: `src/server/internal/agents/settlement_test.go`; `src/server/internal/agents/history_test.go`.
+It does not block the build.
+
+## 1764. The request time of a stop intent comes from the server process, the deadline from the database
+
+Found on 2026-11-28 by the same review. The agents part writes the request time of a stop intent from the clock of the server process. The sweep reads its clock from PostgreSQL after it takes the lock. Nothing decides by the request time today.
+
+What must hold: the request time is written from the database clock, or from the reading the sweep took, and one sentence in the code says which clock owns the column.
+Where: `src/server/internal/agents/settlement.go`; `src/server/internal/agents/sweep.go`.
+It does not block the build.
