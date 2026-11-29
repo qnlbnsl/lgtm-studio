@@ -607,10 +607,20 @@ creationTest('a replacement machine snapshot preserves the lost repository recei
   expect(peer.makeRepo.calls).toHaveLength(1);
   expect(peer.makeProject.calls).toHaveLength(0);
 
+  // Lose this reply too, so the same receipt can still be recovered after the machine returns.
+  await page.evaluate((path) => window.creationObservation.drop(path), procedurePath(createRepository));
+  await clickCreate(page);
+  const absent = await callAt(peer.makeRepo.calls, 1, 'CreateRepository replay while the machine is absent');
+  repositoryBody(absent);
+  sameKey(first, absent);
+  await expect.poll(() => absent.replayed).toBe(true);
+  await feedback(page, noAnswer);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
   peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
   await expect(runOn(page)).toHaveValue(machine.id);
   await clickCreate(page);
-  const retry = await callAt(peer.makeRepo.calls, 1, 'CreateRepository replay after the machine returns');
+  const retry = await callAt(peer.makeRepo.calls, 2, 'CreateRepository replay after the machine returns');
   repositoryBody(retry);
   sameKey(first, retry);
   await expect.poll(() => retry.replayed).toBe(true);
@@ -723,6 +733,44 @@ creationTest('a terminal folder refusal retires the key while an open folder wai
   projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the fresh repository receipt'), { repositoryId: created.id });
 });
 
+creationTest('a terminal folder refusal keeps the selected machine when it leaves the snapshot', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await clickCreate(page);
+  const first = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the selected machine leaves');
+  repositoryBody(first);
+
+  peer.machines.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.machines.attempts.length).toBe(2);
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
+  await render(page);
+  const terminal = 'The machine did not take the folder command.';
+  expect(first.refuse(new ConnectError(terminal, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, terminal);
+  expect(['', machine.id], 'Run on still represents the absent selection.').toContain(await runOn(page).inputValue());
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(name(page)).toHaveValue(newName);
+  await submit(page).click({ force: true });
+  await goal(page).press('Enter');
+  await render(page);
+  await feedback(page, terminal);
+  expect(await page.evaluate(() => window.creationObservation.repositoryTimeouts.length)).toBe(1);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await feedback(page, terminal);
+  await clickCreate(page);
+  const fresh = await callAt(peer.makeRepo.calls, 1, 'Fresh CreateRepository after the selected machine returns');
+  repositoryBody(fresh);
+  differentKey(first, fresh);
+  expect(peer.makeProject.calls).toHaveLength(0);
+});
+
 // Finding 4 requires silent project transport to settle in time for an explicit same-key retry.
 creationTest('a silent project transport expires and replays the same project request', async ({ page, rig }) => {
   await page.clock.install();
@@ -785,6 +833,21 @@ for (const [state, unavailableChoice] of [
     expect(peer.makeProject.calls).toHaveLength(0);
   });
 }
+
+creationTest('an open subscription menu stops offering Claude Code when the harness signs out', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
+  await subscription.click();
+  const menu = dialog(page).getByRole('menu');
+  const harness = { name: /Claude Code/, disabled: false };
+  const enabled = menu.getByRole('menuitemradio', harness).or(menu.getByRole('menuitem', harness));
+  await expect(enabled).toBeVisible();
+
+  await publishChoice(page, peer, signedOutChoice());
+  await expect(enabled, 'The open menu has no enabled Claude Code entry after sign-out.').toHaveCount(0);
+});
 
 // Finding 8 requires the fixed sign-in sentence during an online machine's choice watch gap.
 creationTest('the sign-in sentence stays visible while the replacement choice snapshot is withheld', async ({ page, rig }) => {
