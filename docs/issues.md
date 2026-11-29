@@ -8583,3 +8583,11 @@ Found on 2026-11-28 by the fourth review of item 6 of the plan `go-s5-client-run
 What must hold: the screening of a title sees the whole title, or the cut stays clear of every registered value, before the text becomes a row that the website shows. A test covers a tool title and a permission subject.
 Where: `src/client/internal/runner/acp_decode.go`; `src/client/internal/runner/output.go`; `src/client/internal/link/filter.go`.
 It is a security issue, so it does not block the build. It is also in the security list.
+
+## 1756. No test settles a repository creation with one wrong identity
+
+Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-projects`. The settlement of a creation command closes an operation only when the machine, the operation and the command all match. The built code checks all three. The frozen tests pass when any one of the three checks is removed, so a later change could let a settlement close the wrong operation.
+
+What must hold: three cases settle a creation with a wrong machine, a wrong operation and a wrong command in turn, each with the other two right, and require that the operation stays open.
+Where: `src/server/internal/projects/repository_reports_test.go`; `src/server/internal/projects/repository_settlement.go`.
+It does not block the build.
