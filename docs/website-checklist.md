@@ -171,7 +171,7 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 - [ ] Talk to the repository agent beside the main checkout’s views.
       Where: Repository agent. When: after sprint 10, with the agent of a repository.
 - [ ] See projects, open requests, checkouts, and base-branch activity for a repository.
-      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet. The list is not shown yet: its design waits for the approval of the owner, and the navigation tree carries the links to the projects until then.
+      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet. The list is not shown yet, and the navigation tree carries the links to the projects until then. The owner approved a plain list of project names as links on 2026-11-29; it is built with the one thread component (issue 1810).
 - [ ] See the repository plan and start a project from an open goal.
       Where: Repository → Command center → Plan. When: after sprint 10, with the agent of a repository.
 - [ ] See repository trends for merged sprints, full runs, and usage by project.
