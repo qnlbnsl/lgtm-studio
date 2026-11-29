@@ -375,7 +375,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 			note := noteRow.GetNote()
 			if noteRow.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
 				note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
-				note.GetSubject() != strings.Repeat("雪", 341) {
+				note.GetSubject() != strings.Repeat("雪", 340)+"…" {
 				t.Error("the permission note did not keep its kind and exact bounded subject")
 			}
 			requireOutputText(t, events[9:], "after tool and note", []int{len("after tool and note")}, []uint32{0})
@@ -1233,8 +1233,8 @@ func TestSprint5LongVisibleTitles(t *testing.T) {
 						note := visible.GetNote()
 						if visible.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
 							note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
-							note.GetSubject() != wantTitle {
-							t.Error("the refusal note did not keep the exact bounded title")
+							note.GetSubject() != title[:1021]+"…" {
+							t.Error("the refusal note did not keep the exact bounded subject")
 						}
 						return
 					}
@@ -1256,6 +1256,155 @@ func TestSprint5LongVisibleTitles(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestSprint5TitleCreditReleased(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		const count = 300
+		const suffix = "…"
+		padding := strings.Repeat("x", 597)
+		var script strings.Builder
+		for index := range count {
+			script.WriteString(outputUpdate(fmt.Sprintf(
+				`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool-%d","title":"%03d%s","status":"completed"}`,
+				index, index, padding)))
+		}
+
+		var recorded outputEventRecorder
+		var credit, beforeReset, peak, stops, diagnostics int
+		opts := outputFixtureOptions(&recorded)
+		opts.StopGroup = func(context.Context) error {
+			stops++
+			return nil
+		}
+		opts.Diagnostic = func(string) { diagnostics++ }
+		opts.Credit = func(current int) {
+			beforeReset, credit = credit, current
+			peak = max(peak, current)
+		}
+		input := bufio.NewReaderSize(strings.NewReader(script.String()), 4096)
+		err := RunOutput(ctx, input, opts)
+		events := recorded.snapshot()
+		if err != nil || stops != 0 || diagnostics != 0 || len(events) != count {
+			t.Errorf("the long-title stream delivered %d of %d rows, with %d stops, %d diagnostics and error present %t",
+				len(events), count, stops, diagnostics, err != nil)
+		}
+		// Check frame credit before the sender zeros the entire ledger on exit.
+		if titleCredit := beforeReset - outputWorkspace - outputToolStorage; titleCredit != 0 {
+			t.Errorf("the drained stream retained %d bytes beyond the sender workspace and tool table", titleCredit)
+		}
+		if credit != 0 || peak > outputBudget {
+			t.Errorf("the title stream ended with %d bytes of credit and peaked at %d bytes", credit, peak)
+		}
+		for index, event := range events {
+			row := event.GetThreadOutput()
+			requireOutputIdentity(t, row)
+			want := fmt.Sprintf("%03d", index) + padding[:512-3-len(suffix)] + suffix
+			tool := row.GetTool()
+			if row.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS ||
+				tool.GetTitle() != want || tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED || tool.GetRevision() != 1 {
+				t.Errorf("tool row %d changed order, kind, title, status or revision", index)
+			}
+		}
+	})
+}
+
+func TestSprint5HeldSenderChargesTitle(t *testing.T) {
+	record := []byte(`{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","toolCall":{"title":null}}}`)
+	const titleRoom = 1023
+	for _, size := range []int{titleRoom, titleRoom + 1} {
+		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			var recorded outputEventRecorder
+			opts := outputFixtureOptions(&recorded)
+			attempts := 0
+			opts.TryEmit = func(context.Context, *linkv1.Event) (bool, error) {
+				attempts++
+				return false, nil
+			}
+			// Previously reserved buffers leave room for the record and 1,023 title bytes.
+			sender := outputSender{ctx: t.Context(), opts: opts, credit: outputBudget - 2*len(record) - titleRoom}
+			reply := make(chan error, 1)
+			request := outputRequest{
+				kind: outputRecord, bytes: record, done: reply,
+				titles: acpVisibleTitles{permission: []byte(strings.Repeat("x", size))},
+			}
+			if err := sender.receive(request); err != nil {
+				t.Fatal("the sender stopped before processing the request")
+			}
+			if size > titleRoom {
+				select {
+				case err := <-reply:
+					if !errors.Is(err, errACPFrame) {
+						t.Error("the sender did not reject a request beyond its remaining credit")
+					}
+				default:
+					t.Fatal("a title one byte over the remaining credit reached the held sender")
+				}
+				if sender.visible != nil || attempts != 0 {
+					t.Error("a request beyond the budget became visible")
+				}
+				return
+			}
+			if sender.visible == nil {
+				t.Fatal("the title that fit exactly did not reach the sender")
+			}
+			if sent, err := sender.sendVisible(); sent || err != nil || attempts != 1 {
+				t.Fatal("the fitting title did not wait at the held append")
+			}
+			select {
+			case <-reply:
+				t.Error("the fitting title was released before the held append committed")
+			default:
+			}
+		})
+	}
+}
+
+func TestSprint5PermissionSubjectLimit(t *testing.T) {
+	const limit = 1024
+	const suffix = "…"
+	for _, size := range []int{1024, 1025, 8192, 8193} {
+		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			title := strings.Repeat("x", size)
+			script := `{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","options":[],"toolCall":{"title":` +
+				outputJSON(title) + "}}}\n"
+			rows, diagnostics := runOutputReports(t, 4096, script)
+			if len(rows) != 1 || len(diagnostics) != 0 {
+				t.Fatalf("the permission request produced %d rows and %d diagnostics", len(rows), len(diagnostics))
+			}
+			requireOutputIdentity(t, rows[0])
+			note := rows[0].GetNote()
+			if rows[0].GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
+				note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED {
+				t.Fatal("the request did not produce a permission refusal note")
+			}
+			want := title
+			if size > limit {
+				want = title[:limit-len(suffix)] + suffix
+			}
+			if got := note.GetSubject(); got != want {
+				t.Errorf("permission subject has %d bytes and ellipsis present %t, want %d bytes and ellipsis present %t",
+					len(got), strings.HasSuffix(got, suffix), len(want), size > limit)
+			}
+		})
+	}
+}
+
+func TestSprint5ObjectToolTitleIsIgnored(t *testing.T) {
+	title := `{"detail":` + outputJSON(strings.Repeat("x", 20_000)) + "}"
+	script := outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool","title":` + title + `,"status":"completed"}`)
+	rows, diagnostics := runOutputReports(t, 4096, script)
+	if len(rows) != 1 || len(diagnostics) != 0 {
+		t.Fatalf("the tool with an object title produced %d rows and %d diagnostics", len(rows), len(diagnostics))
+	}
+	requireOutputIdentity(t, rows[0])
+	tool := rows[0].GetTool()
+	if rows[0].GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS ||
+		tool.GetTitle() != "" || tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED || tool.GetRevision() != 1 {
+		t.Error("the tool did not produce its first completed row with an empty title")
 	}
 }
 
