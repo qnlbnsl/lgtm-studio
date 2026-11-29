@@ -1,6 +1,9 @@
 package link
 
 import (
+	"bytes"
+	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -13,11 +16,17 @@ import (
 
 const redactedText = "[redacted]"
 
+// ErrCredentialScreening holds affected output until the source can be read.
+var ErrCredentialScreening = errors.New("Credential screening is unavailable.")
+
+var errStaleOutputFilter = errors.New("Agent output must be screened again.")
+
 // OutgoingFilter retains known secret spellings for the life of the process.
 type OutgoingFilter struct {
-	mu      sync.Mutex
-	secrets map[string]struct{}
-	refresh func() []string
+	mu         sync.Mutex
+	secrets    map[string]struct{}
+	refresh    func() ([]string, error)
+	refreshErr error
 }
 
 // NewOutgoingFilter starts with no known secrets.
@@ -26,7 +35,29 @@ func NewOutgoingFilter() *OutgoingFilter { return &OutgoingFilter{} }
 // NewRefreshingOutgoingFilter reads more secret spellings at each output gate.
 // The reader must return the spellings without calling back into the filter.
 func NewRefreshingOutgoingFilter(read func() []string) *OutgoingFilter {
+	if read == nil {
+		return NewOutgoingFilter()
+	}
+	return NewCheckedOutgoingFilter(func() ([]string, error) { return read(), nil })
+}
+
+// NewCheckedOutgoingFilter uses a source that distinguishes absence from failure.
+func NewCheckedOutgoingFilter(read func() ([]string, error)) *OutgoingFilter {
 	return &OutgoingFilter{refresh: read}
+}
+
+// Refresh registers every readable spelling and reports whether screening is available.
+func (f *OutgoingFilter) Refresh() error {
+	unlock := f.lockSecrets()
+	defer unlock()
+	return f.screeningError()
+}
+
+func (f *OutgoingFilter) screeningError() error {
+	if f == nil {
+		return nil
+	}
+	return f.refreshErr
 }
 
 // AddSecrets registers additional spellings without forgetting earlier values.
@@ -48,6 +79,7 @@ func (f *OutgoingFilter) addSecrets(values []string) {
 			f.secrets = make(map[string]struct{})
 		}
 		f.secrets[value] = struct{}{}
+		f.secrets[strings.Map(displayCharacter, value)] = struct{}{}
 	}
 }
 
@@ -55,32 +87,31 @@ func (f *OutgoingFilter) addSecrets(values []string) {
 func (f *OutgoingFilter) MaskText(text string) string {
 	unlock := f.lockSecrets()
 	defer unlock()
+	if f.screeningError() != nil {
+		return ""
+	}
 	masked, _ := f.maskPrefix(text, true)
-	return masked
+	return f.safeDisplay(masked)
 }
 
 // ContainsSecret reports whether an exact value contains any known spellings.
 func (f *OutgoingFilter) ContainsSecret(text string) bool {
 	unlock := f.lockSecrets()
 	defer unlock()
-	return f.containsSecret(text)
+	return text != "" && (f.screeningError() != nil || f.containsSecret(text))
 }
 
 // WithTextMask refreshes and classifies all strings in one record together.
-// The callback uses the mask and emits the record while registration is locked.
+// The callback emits under the registration lock after a successful refresh.
 func (f *OutgoingFilter) WithTextMask(screen func(mask func(string) string)) {
 	unlock := f.lockSecrets()
 	defer unlock()
+	if f.screeningError() != nil {
+		return
+	}
 	screen(func(text string) string {
-		text, _ = f.maskPrefix(text, true)
-		text = strings.ToValidUTF8(text, "\uFFFD")
-		if f.containsSecret(text) {
-			text, _ = f.maskPrefix(text, true)
-			if f.containsSecret(text) {
-				return ""
-			}
-		}
-		return text
+		masked, _ := f.maskPrefix(text, true)
+		return f.safeDisplay(masked)
 	})
 }
 
@@ -91,7 +122,12 @@ func (f *OutgoingFilter) lockSecrets() func() {
 	}
 	f.mu.Lock()
 	if f.refresh != nil {
-		f.addSecrets(f.refresh())
+		values, err := f.refresh()
+		f.addSecrets(values)
+		f.refreshErr = nil
+		if err != nil {
+			f.refreshErr = ErrCredentialScreening
+		}
 	}
 	return f.mu.Unlock
 }
@@ -120,66 +156,114 @@ func (f *OutgoingFilter) NewTextStream() *TextStream { return &TextStream{filter
 func (s *TextStream) Push(piece []byte) string {
 	unlock := s.filter.lockSecrets()
 	defer unlock()
+	if s.filter.screeningError() != nil {
+		s.pending += string(piece)
+		return ""
+	}
 	text, suffix := s.filter.maskPrefix(s.pending+string(piece), false)
 	s.pending = strings.Clone(suffix)
-	return text
+	return s.filter.safeDisplay(text)
 }
 
 // Flush returns the remainder of the text and clears the pending suffix.
 func (s *TextStream) Flush() string {
-	text := s.filter.MaskText(s.pending)
+	unlock := s.filter.lockSecrets()
+	defer unlock()
+	if s.filter.screeningError() != nil {
+		return ""
+	}
+	text, _ := s.filter.maskPrefix(s.pending, true)
 	s.pending = ""
-	return text
+	return s.filter.safeDisplay(text)
 }
 
-// maskPrefix uses the longest complete match at each position. A chunk may end
-// with a prefix of a longer secret even when a shorter match is already known.
+// ScreenOutput derives one pending piece and its raw consumption under the current
+// registration. A replacement marker can continue in the next piece.
+func (s *TextStream) ScreenOutput(raw []byte, final bool, prefix string, limit int) (string, int, string, error) {
+	unlock := s.filter.lockSecrets()
+	defer unlock()
+	if err := s.filter.screeningError(); err != nil {
+		return "", 0, "", err
+	}
+	text, consumed, rest := s.filter.screenPrefix(raw, final, prefix, limit)
+	if s.filter.containsSecret(text) || rest != "" && s.filter.containsSecret(redactedText) {
+		return "", 0, "", errInvalidReport
+	}
+	return text, consumed, rest, nil
+}
+
 func (f *OutgoingFilter) maskPrefix(text string, final bool) (string, string) {
-	var secrets map[string]struct{}
-	if f != nil {
-		secrets = f.secrets
-	}
-	if final && len(secrets) == 0 {
-		return text, ""
-	}
+	masked, consumed, _ := f.screenPrefix([]byte(text), final, "", len(text)*len(redactedText))
+	return masked, text[consumed:]
+}
+
+// screenPrefix holds a possible longer match and incomplete characters. It
+// stops at the first character that does not fit, leaving its input untouched.
+func (f *OutgoingFilter) screenPrefix(text []byte, final bool, prefix string, limit int) (string, int, string) {
 	var out strings.Builder
-	start, pos := 0, 0
-	for pos < len(text) {
+	if limit <= 16384 {
+		out.Grow(limit)
+	}
+	if len(prefix) > limit {
+		return prefix[:limit], 0, prefix[limit:]
+	}
+	out.WriteString(prefix)
+	pos := 0
+	for pos < len(text) && out.Len() < limit {
 		tail := text[pos:]
-		if !final && !utf8.FullRuneInString(tail) {
+		if !final && !utf8.FullRune(tail) {
 			break
 		}
-		size := 0
-		for secret := range secrets {
+		size, partial := f.longestMatch(tail, final)
+		if partial {
+			break
+		}
+		room := limit - out.Len()
+		if size > 0 {
+			if room < len(redactedText) {
+				out.WriteString(redactedText[:room])
+				return out.String(), pos + size, redactedText[room:]
+			}
+			out.WriteString(redactedText)
+			pos += size
+			continue
+		}
+		character, width := utf8.DecodeRune(tail)
+		if character == 0 || character == utf8.RuneError && width == 1 {
+			if len("�") > room {
+				break
+			}
+			out.WriteRune(utf8.RuneError)
+		} else {
+			if width > room {
+				break
+			}
+			out.Write(tail[:width])
+		}
+		pos += width
+	}
+	return out.String(), pos, ""
+}
+
+func (f *OutgoingFilter) longestMatch(tail []byte, final bool) (size int, partial bool) {
+	if f != nil {
+		for secret := range f.secrets {
 			if len(secret) > len(tail) {
-				if !final && strings.HasPrefix(secret, tail) {
-					out.WriteString(text[start:pos])
-					return out.String(), tail
+				if !final && secret[:len(tail)] == string(tail) {
+					return 0, true
 				}
-			} else if len(secret) > size && strings.HasPrefix(tail, secret) {
+			} else if len(secret) > size && bytes.HasPrefix(tail, []byte(secret)) {
 				size = len(secret)
 			}
 		}
-		if size > 0 {
-			out.WriteString(text[start:pos])
-			out.WriteString(redactedText)
-			pos += size
-			start = pos
-		} else {
-			pos++
-		}
 	}
-	if start == 0 {
-		return text[:pos], text[pos:]
-	}
-	out.WriteString(text[start:pos])
-	return out.String(), text[pos:]
+	return size, false
 }
 
 func (f *OutgoingFilter) folderPathUnsafe(path, home string) bool {
 	unlock := f.lockSecrets()
 	defer unlock()
-	if f.containsSecret(path) {
+	if f.screeningError() != nil || f.containsSecret(path) {
 		return true
 	}
 	// Use the same expansion as folder discovery and keep parent components intact.
@@ -189,6 +273,26 @@ func (f *OutgoingFilter) folderPathUnsafe(path, home string) bool {
 // encodeFilteredReport prepares a fresh candidate without changing the pending
 // snapshot. The caller holds the registration lock through durable append.
 func (f *OutgoingFilter) encodeFilteredReport(event *linkv1.Event) ([]byte, error) {
+	screened, err := f.filterReport(event)
+	if err != nil {
+		return nil, err
+	}
+	return encodeReport(screened)
+}
+
+func (f *OutgoingFilter) screenRunnerReport(event *linkv1.Event) (*linkv1.Event, error) {
+	unlock := f.lockSecrets()
+	defer unlock()
+	return f.filterReport(event)
+}
+
+func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error) {
+	if err := f.screeningError(); err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errInvalidReport
+	}
 	event = proto.CloneOf(event)
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_Facts:
@@ -196,11 +300,12 @@ func (f *OutgoingFilter) encodeFilteredReport(event *linkv1.Event) ([]byte, erro
 		if facts == nil {
 			return nil, errInvalidReport
 		}
-		facts.Os = f.displayText(facts.GetOs(), 64)
-		facts.ClientVersion = f.displayText(facts.GetClientVersion(), 64)
+		facts.Os = f.displayText(normalizeReportString(facts.GetOs()), 64)
+		facts.ClientVersion = f.displayText(normalizeReportString(facts.GetClientVersion()), 64)
 		if f.containsSecret(facts.GetWorkspace()) {
 			facts.Workspace = ""
 		}
+		f.omitKey(&facts.RepositoryRoot, 8192)
 	case *linkv1.Event_HarnessesFound:
 		inventory := report.HarnessesFound
 		if inventory == nil {
@@ -210,12 +315,8 @@ func (f *OutgoingFilter) encodeFilteredReport(event *linkv1.Event) ([]byte, erro
 			return f.containsSecret(row.GetName())
 		})
 		for _, row := range inventory.GetHarnesses() {
-			if row != nil && row.Version != nil {
-				version := f.displayText(row.GetVersion(), 64)
-				row.Version = nil
-				if version != "" {
-					row.Version = proto.String(version)
-				}
+			if row != nil {
+				row.Version = optionalDisplay(f.displayText(normalizeReportString(row.GetVersion()), 64))
 			}
 		}
 	case *linkv1.Event_FolderSeen:
@@ -226,28 +327,193 @@ func (f *OutgoingFilter) encodeFilteredReport(event *linkv1.Event) ([]byte, erro
 		if f.containsSecret(seen.GetCommandId()) || f.containsSecret(seen.GetOperationId()) {
 			return nil, ErrInvalidCommand
 		}
-		if facts := seen.GetFacts(); facts != nil {
-			switch {
-			case f.containsSecret(facts.GetResolvedPath()), f.containsSecret(facts.GetName()),
-				f.containsSecret(facts.GetMainBranch()), f.containsSecret(facts.GetCheckedOutBranch()),
-				f.containsSecret(facts.GetFirstCommit()):
-				seen.Result = &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE}
-			case f.containsSecret(facts.GetRemote()):
-				facts.Remote, facts.RemoteOmitted = nil, true
-			}
+		if !f.screenFolderFacts(seen.GetFacts()) {
+			seen.Result = &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE}
 		}
+	case *linkv1.Event_RepositoryMade:
+		made := report.RepositoryMade
+		if made == nil {
+			return nil, errInvalidReport
+		}
+		if !f.screenFolderFacts(made.GetFacts()) {
+			made.Result = &linkv1.RepositoryMade_Refusal{Refusal: linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_PATH_NOT_USABLE}
+		}
+	case *linkv1.Event_AgentStarted:
+		started := report.AgentStarted
+		if started == nil || !f.safeKey(started.GetSessionId(), 256) {
+			return nil, errInvalidReport
+		}
+		f.omitKey(&started.CheckedOutBranch, 1024)
+		f.omitKey(&started.ModelId, 128)
+		f.omitKey(&started.EffortId, 128)
+		f.omitKey(&started.ModeId, 128)
+	case *linkv1.Event_AgentStartFailed:
+		if report.AgentStartFailed == nil {
+			return nil, errInvalidReport
+		}
+		f.omitKey(&report.AgentStartFailed.FirstCommit, 128)
+	case *linkv1.Event_AgentEnded:
+		if report.AgentEnded == nil {
+			return nil, errInvalidReport
+		}
+		f.omitKey(&report.AgentEnded.FirstCommit, 128)
+	case *linkv1.Event_ThreadOutput:
+		output := report.ThreadOutput
+		if output == nil {
+			return nil, errInvalidReport
+		}
+		if tool := output.GetTool(); tool != nil {
+			tool.Title = f.toolTitle(tool.Title)
+		}
+		if note := output.GetNote(); note != nil {
+			note.Subject = optionalDisplay(f.displayText(note.GetSubject(), 1024))
+		}
+		// The sender retries this candidate from its uncommitted input. The
+		// final append must not change its byte count or its position.
+		if f.containsSecret(output.GetText().GetText()) {
+			return nil, errStaleOutputFilter
+		}
+	case *linkv1.Event_HarnessDescribed:
+		if described := report.HarnessDescribed; described != nil {
+			f.screenDescription(described)
+		}
+	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts:
+		// Their strings are exact correlations. The final check refuses a match.
 	default:
 		return nil, errInvalidReport
 	}
 	if !f.reportTextSafe(event.ProtoReflect()) {
 		return nil, errInvalidReport
 	}
-	return encodeReport(event)
+	return event, nil
+}
+
+func (f *OutgoingFilter) screenFolderFacts(facts *linkv1.FolderFacts) bool {
+	if facts == nil {
+		return true
+	}
+	if f.containsSecret(facts.GetResolvedPath()) || f.containsSecret(facts.GetName()) ||
+		f.containsSecret(facts.GetMainBranch()) || f.containsSecret(facts.GetCheckedOutBranch()) ||
+		f.containsSecret(facts.GetFirstCommit()) {
+		return false
+	}
+	if facts.Remote != nil {
+		remote := stripRemoteUser(facts.GetRemote())
+		if !f.safeKey(remote, 2048) {
+			facts.Remote, facts.RemoteOmitted = nil, true
+		} else {
+			facts.Remote = proto.String(remote)
+		}
+	}
+	return true
+}
+
+func stripRemoteUser(remote string) string {
+	scheme, rest, hasScheme := strings.Cut(remote, "://")
+	if hasScheme {
+		switch strings.ToLower(scheme) {
+		case "http", "https", "git", "ssh":
+		default:
+			return ""
+		}
+		parsed, err := url.Parse(remote)
+		if err != nil || parsed.Host == "" || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" ||
+			strings.EqualFold(scheme, "ssh") && strings.HasPrefix(parsed.Path, "/~") {
+			return ""
+		}
+		authority, path, hasPath := strings.Cut(rest, "/")
+		if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+			authority = authority[at+1:]
+		}
+		if hasPath {
+			return scheme + "://" + authority + "/" + path
+		}
+		return scheme + "://" + authority
+	}
+	host, path, hasPath := strings.Cut(remote, ":/")
+	if hasPath {
+		if at := strings.LastIndexByte(host, '@'); at >= 0 {
+			host = host[at+1:]
+		}
+		if host != "" && !strings.ContainsAny(host, "/?#") {
+			return host + ":/" + path
+		}
+	}
+	return ""
+}
+
+func (f *OutgoingFilter) safeKey(key string, limit int) bool {
+	return key != "" && len(key) <= limit && validReportText(key) && !f.containsSecret(key)
+}
+
+func (f *OutgoingFilter) omitKey(key **string, limit int) {
+	if *key != nil && !f.safeKey(**key, limit) {
+		*key = nil
+	}
+}
+
+func optionalDisplay(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return proto.String(text)
+}
+
+func (f *OutgoingFilter) screenDescription(report *linkv1.HarnessDescribed) {
+	description := report.GetDescription()
+	if description == nil {
+		return
+	}
+	description.AdapterVersion = f.displayText(description.AdapterVersion, 128)
+	description.Modes = f.screenOptions(description.Modes)
+	description.DefaultModelEfforts = f.screenOptions(description.DefaultModelEfforts)
+	description.Models = slices.DeleteFunc(description.Models, func(model *linkv1.HarnessModel) bool {
+		if !f.safeKey(model.GetId(), 128) {
+			return true
+		}
+		model.Label = f.displayText(model.Label, 128)
+		model.Efforts = f.screenOptions(model.Efforts)
+		return false
+	})
+	if description.SignedIn && !slices.ContainsFunc(description.Modes, func(mode *linkv1.HarnessOption) bool {
+		return mode.GetId() == "auto"
+	}) {
+		report.Result = &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER}
+	}
+}
+
+func (f *OutgoingFilter) screenOptions(options []*linkv1.HarnessOption) []*linkv1.HarnessOption {
+	return slices.DeleteFunc(options, func(option *linkv1.HarnessOption) bool {
+		if !f.safeKey(option.GetId(), 128) {
+			return true
+		}
+		option.Label = f.displayText(option.Label, 128)
+		return false
+	})
+}
+
+func displayCharacter(r rune) rune {
+	if r == 0 {
+		return utf8.RuneError
+	}
+	return r
 }
 
 func (f *OutgoingFilter) displayText(text string, limit int) string {
-	masked, _ := f.maskPrefix(normalizeReportString(text), true)
-	text = truncateReportString(masked, limit)
+	masked, _, _ := f.screenPrefix([]byte(text), true, "", limit)
+	return f.safeDisplay(masked)
+}
+
+func (f *OutgoingFilter) toolTitle(title string) string {
+	const limit = 512
+	masked, consumed, spill := f.screenPrefix([]byte(title), true, "", limit)
+	if consumed < len(title) || spill != "" {
+		masked = strings.TrimRight(truncateReportString(masked, limit-len("…")), "…") + "…"
+	}
+	return f.safeDisplay(masked)
+}
+
+func (f *OutgoingFilter) safeDisplay(text string) string {
 	if f.containsSecret(text) {
 		// The marker and adjacent text can themselves form a registered value.
 		return ""
@@ -285,17 +551,4 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 		return safe
 	})
 	return safe
-}
-
-// NewCheckedOutgoingFilter is a stub of the test writer for an error-aware credential reader.
-func NewCheckedOutgoingFilter(_ func() ([]string, error)) *OutgoingFilter {
-	return NewOutgoingFilter()
-}
-
-// Refresh is a stub of the test writer for explicit credential refresh.
-func (f *OutgoingFilter) Refresh() error { return nil }
-
-// screenRunnerReport is a stub of the test writer for screening before numbering.
-func (f *OutgoingFilter) screenRunnerReport(_ *linkv1.Event) (*linkv1.Event, error) {
-	return nil, errInvalidReport
 }

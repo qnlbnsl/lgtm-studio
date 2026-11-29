@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,30 +31,45 @@ func claudeSignInReader(getenv func(string) string) func() []string {
 		dir = filepath.Join(home, ".claude")
 	}
 	path := filepath.Join(dir, ".credentials.json")
+	read := claudeRunnerSignInReader(getenv, path, false)
 	return func() []string {
+		values, _ := read()
+		return values
+	}
+}
+
+// claudeRunnerSignInReader reads the selected recipe's explicit credential file.
+// A keychain-only recipe may have no file.
+func claudeRunnerSignInReader(_ func(string) string, path string, allowMissing bool) func() ([]string, error) {
+	var seenFile atomic.Bool
+	return func() ([]string, error) {
 		file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
-			return nil
+			if allowMissing && !seenFile.Load() && errors.Is(err, os.ErrNotExist) {
+				return nil, nil
+			}
+			return nil, link.ErrCredentialScreening
 		}
+		seenFile.Store(true)
 		defer file.Close()
 		info, err := file.Stat()
 		if err != nil || !info.Mode().IsRegular() || info.Size() > maxClaudeSignInBytes {
-			return nil
+			return nil, link.ErrCredentialScreening
 		}
 		data, err := io.ReadAll(io.LimitReader(file, maxClaudeSignInBytes+1))
 		if err != nil || len(data) > maxClaudeSignInBytes {
-			return nil
+			return nil, link.ErrCredentialScreening
 		}
-		var credentials struct {
+		var credentials *struct {
 			OAuth struct {
 				AccessToken  string `json:"accessToken"`
 				RefreshToken string `json:"refreshToken"`
 			} `json:"claudeAiOauth"`
 		}
-		if json.Unmarshal(data, &credentials) != nil {
-			return nil
+		if json.Unmarshal(data, &credentials) != nil || credentials == nil {
+			return nil, link.ErrCredentialScreening
 		}
-		return secretForms(credentials.OAuth.AccessToken, credentials.OAuth.RefreshToken)
+		return secretForms(credentials.OAuth.AccessToken, credentials.OAuth.RefreshToken), nil
 	}
 }
 
@@ -215,9 +232,4 @@ func maskJSONValue(value any, mask func(string) string) any {
 		}
 	}
 	return value
-}
-
-// claudeRunnerSignInReader is a stub of the test writer for the selected launch recipe.
-func claudeRunnerSignInReader(_ func(string) string, _ string, _ bool) func() ([]string, error) {
-	return func() ([]string, error) { return nil, nil }
 }

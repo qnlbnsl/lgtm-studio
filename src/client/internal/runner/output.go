@@ -3,38 +3,54 @@ package runner
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// TextStream is a stub of the test writer for the ordered text filter.
+const (
+	maxPendingOutput = 65536
+	maxOutputPiece   = 16384
+	maxOutputItem    = 32768
+	outputWorkspace  = maxOutputPiece + 16
+	outputInterval   = 300 * time.Millisecond
+)
+
+var (
+	errOutputCheckpoint = errors.New("The output checkpoint failed.")
+	errOutputSend       = errors.New("The agent output could not be saved.")
+	errOutputStop       = errors.New("The agent process group could not be stopped.")
+)
+
+// TextStream screens a stream while holding a possible credential suffix.
 type TextStream interface {
 	Push([]byte) string
 	Flush() string
 }
 
-// OutputFilter is a stub of the test writer for the shared display and key filter.
+// OutputFilter supplies the shared display and exact-key screening policy.
 type OutputFilter struct {
 	NewText func() TextStream
 	Display func(string, int) string
 	SafeKey func(string) bool
 }
 
-// acpFrameSink is a stub of the test writer for the decoder's credit and delivery boundary.
-type acpFrameSink interface {
-	Acquire(context.Context, int) error
-	Release(int)
-	Text([]byte) error
-	Record(json.RawMessage) error
+// outputPieceFilter maps screened bytes to their input for a retry or commit.
+type outputPieceFilter interface {
+	ScreenOutput(raw []byte, final bool, prefix string, limit int) (text string, consumed int, rest string, err error)
 }
 
-// readACPFrame is a stub of the test writer. The builder moves it to acp_decode.go.
-func readACPFrame(_ context.Context, _ *bufio.Reader, _ string, _ acpFrameSink) error {
-	return nil
-}
-
-// OutputOptions is a stub of the test writer for the ordered sender's dependencies.
+// OutputOptions supplies the correlation and boundaries for one output stream.
 type OutputOptions struct {
 	AgentID   string
 	StartID   string
@@ -43,8 +59,8 @@ type OutputOptions struct {
 	Turn      uint64
 	Filter    OutputFilter
 
-	// TryEmit returns false when the durable queue has no space. Ready wakes
-	// retries after acknowledgement or a credential-source change.
+	// TryEmit makes one append attempt. Ready wakes retries after an
+	// acknowledgement or a credential-source change.
 	TryEmit func(context.Context, *linkv1.Event) (bool, error)
 	Ready   <-chan struct{}
 	Refresh func() error
@@ -58,7 +74,590 @@ type OutputOptions struct {
 	Credit     func(int)
 }
 
-// RunOutput is a stub of the test writer for running one offline output stream.
-func RunOutput(_ context.Context, _ *bufio.Reader, _ OutputOptions) error {
+// RunOutput reads validated frames and numbers their visible reports in order.
+// A caller with a blocking input releases it when its process stops or the
+// parent context is cancelled.
+func RunOutput(ctx context.Context, reader *bufio.Reader, opts OutputOptions) error {
+	if opts.TryEmit == nil || reader.Size()+acpLookahead+outputWorkspace >= maxPendingOutput {
+		return errOutputSend
+	}
+	sinkCtx, cancelSink := context.WithCancel(ctx)
+	defer cancelSink()
+	readCtx, cancelRead := context.WithCancel(sinkCtx)
+	defer cancelRead()
+	s := outputSink{ctx: sinkCtx, readCtx: readCtx, requests: make(chan outputRequest)}
+	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace}
+	if opts.Filter.NewText != nil {
+		sender.stream = opts.Filter.NewText()
+	}
+	sender.reportCredit()
+	finished := make(chan error, 1)
+	go func() {
+		for {
+			if err := readACPFrame(readCtx, reader, opts.SessionID, &s); err != nil {
+				finished <- err
+				return
+			}
+		}
+	}()
+	return sender.run(s.requests, finished)
+}
+
+type outputRequestKind uint8
+
+const (
+	outputAcquire outputRequestKind = iota
+	outputRelease
+	outputText
+	outputRecord
+)
+
+type outputRequest struct {
+	kind  outputRequestKind
+	size  int
+	bytes []byte
+	done  chan error
+}
+
+type outputSink struct {
+	ctx      context.Context
+	readCtx  context.Context
+	requests chan outputRequest
+}
+
+func (s *outputSink) Acquire(_ context.Context, size int) error {
+	return s.request(outputRequest{kind: outputAcquire, size: size})
+}
+
+func (s *outputSink) Release(size int) {
+	select {
+	case s.requests <- outputRequest{kind: outputRelease, size: size}:
+	case <-s.ctx.Done():
+	}
+}
+
+func (s *outputSink) Text(text []byte) error {
+	return s.request(outputRequest{kind: outputText, bytes: text, size: len(text)})
+}
+
+func (s *outputSink) Record(record json.RawMessage) error {
+	return s.request(outputRequest{kind: outputRecord, bytes: record})
+}
+
+func (s *outputSink) request(request outputRequest) error {
+	request.done = make(chan error, 1)
+	select {
+	case s.requests <- request:
+		// The decoder owns the bytes until the sender answers or cancels
+		// this request. In particular it cannot reuse a borrowed record.
+		select {
+		case err := <-request.done:
+			return err
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		}
+	case <-s.readCtx.Done():
+		return s.readCtx.Err()
+	}
+}
+
+type outputSender struct {
+	ctx        context.Context
+	opts       OutputOptions
+	cancelRead context.CancelFunc
+	stream     TextStream
+
+	credit   int
+	accepted uint64
+	raw      []byte
+	spill    string
+	item     string
+	position int
+	tools    map[string]toolOutput
+
+	parked    *outputRequest
+	visible   *visibleOutput
+	paused    bool
+	flush     bool
+	waitSpace bool
+	closed    bool
+	stopping  bool
+	checked   bool
+	stop      linkv1.AgentReportReason
+	readErr   error
+}
+
+func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error) error {
+	tick := time.NewTicker(outputInterval)
+	defer tick.Stop()
+	defer func() {
+		s.credit = 0
+		s.reportCredit()
+	}()
+
+	stop, ready := s.opts.Stop, s.opts.Ready
+	s.refresh()
+	for {
+		// Give an already received stop priority over ordinary append work.
+		select {
+		case cmd, open := <-stop:
+			if !open {
+				stop = nil
+			} else if err := s.handleStop(cmd); err != nil {
+				return err
+			}
+		default:
+		}
+		if !s.paused && !s.checked && !s.stopping {
+			if !s.safeIdentity() {
+				s.refresh()
+				if !s.paused {
+					return errOutputSend
+				}
+			} else {
+				s.checked = true
+			}
+		}
+		if s.parked != nil && !s.paused && s.parked.size <= maxPendingOutput-s.credit {
+			request := *s.parked
+			s.parked = nil
+			s.accept(request)
+		}
+		final := s.closed || s.visible != nil
+		if !s.paused && !s.waitSpace && (final || s.flush) {
+			progress, err := s.send(final)
+			if err != nil {
+				return err
+			}
+			if progress {
+				continue
+			}
+		}
+		if s.closed && !s.paused && !s.waitSpace && s.visible == nil && len(s.raw) == 0 && s.spill == "" {
+			if s.stop != linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED && s.opts.End != nil {
+				if err := s.opts.End(s.ctx, s.stop); err != nil {
+					return errOutputSend
+				}
+			}
+			return s.readErr
+		}
+
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case request := <-requests:
+			if err := s.receive(request); err != nil {
+				return err
+			}
+		case err := <-finished:
+			s.closed = true
+			if !s.stopping && err != io.EOF {
+				s.readErr = err
+				if err := s.stopGroup(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER); err != nil {
+					return err
+				}
+			}
+			s.refresh()
+		case cmd, open := <-stop:
+			if !open {
+				stop = nil
+			} else if err := s.handleStop(cmd); err != nil {
+				return err
+			}
+		case _, open := <-ready:
+			if !open {
+				ready = nil
+			}
+			s.waitSpace = false
+			s.refresh()
+		case <-tick.C:
+			// A sender with a wake channel waits for room to avoid polling a
+			// known full queue. A stand-alone caller can use the timer alone.
+			if ready == nil {
+				s.waitSpace = false
+			}
+			s.flush = true
+			s.refresh()
+		}
+	}
+}
+
+func (s *outputSender) refresh() {
+	s.paused = s.opts.Refresh != nil && s.opts.Refresh() != nil
+}
+
+func (s *outputSender) safeIdentity() bool {
+	check := s.opts.Filter.SafeKey
+	return check == nil || check(s.opts.AgentID) && check(s.opts.StartID) &&
+		check(s.opts.RunID) && check(s.opts.SessionID)
+}
+
+func (s *outputSender) handleStop(cmd *linkv1.StopAgent) error {
+	if cmd == nil || cmd.GetAgentId() != s.opts.AgentID || cmd.GetStartId() != s.opts.StartID ||
+		s.stopping {
+		return nil
+	}
+	return s.stopGroup(linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+}
+
+func (s *outputSender) stopGroup(reason linkv1.AgentReportReason) error {
+	s.stopping = true
+	s.cancelRead()
+	if s.parked != nil {
+		s.parked.done <- context.Canceled
+		s.parked = nil
+	}
+	if s.opts.StopGroup == nil {
+		// A caller without a process boundary cannot confirm a release.
+		return nil
+	}
+	if s.opts.StopGroup(s.ctx) != nil {
+		return errOutputStop
+	}
+	s.stop = reason
 	return nil
+}
+
+func (s *outputSender) receive(request outputRequest) error {
+	switch request.kind {
+	case outputRelease:
+		s.credit -= request.size
+		s.reportCredit()
+	case outputRecord:
+		record := s.visibleRecord(request.bytes)
+		if record == nil {
+			request.done <- nil
+		} else {
+			s.visible = record
+			record.done = request.done
+		}
+	case outputAcquire, outputText:
+		if request.kind == outputAcquire {
+			s.refresh()
+		}
+		if s.paused || request.size > maxPendingOutput-s.credit {
+			if err := s.checkpoint("output-backpressured", 0); err != nil {
+				return err
+			}
+			s.parked = &request
+		} else {
+			s.accept(request)
+		}
+	}
+	return nil
+}
+
+func (s *outputSender) accept(request outputRequest) {
+	s.credit += request.size
+	s.reportCredit()
+	if request.kind == outputText {
+		s.raw = append(s.raw, request.bytes...)
+		s.accepted += uint64(request.size)
+		request.done <- s.checkpoint("output-accepted", s.accepted)
+		return
+	}
+	request.done <- nil
+}
+
+func (s *outputSender) checkpoint(name string, value uint64) error {
+	if s.opts.Checkpoint != nil && s.opts.Checkpoint(s.ctx, name, s.opts.AgentID, s.opts.StartID, value) != nil {
+		return errOutputCheckpoint
+	}
+	return nil
+}
+
+func (s *outputSender) reportCredit() {
+	if s.opts.Credit != nil {
+		s.opts.Credit(s.credit)
+	}
+}
+
+func (s *outputSender) send(final bool) (bool, error) {
+	if len(s.raw) != 0 || s.spill != "" {
+		progress, err := s.sendText(final)
+		if err != nil || progress || s.waitSpace || s.paused {
+			return progress, err
+		}
+		if len(s.raw) != 0 || s.spill != "" {
+			if s.parked != nil && s.parked.size > maxPendingOutput-s.credit {
+				s.readErr = errACPFrame
+				return true, s.stopGroup(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
+			}
+			s.flush = false
+			return false, nil
+		}
+	}
+	if s.visible != nil {
+		s.item, s.position = "", 0
+		return s.sendVisible()
+	}
+	s.flush = false
+	return false, nil
+}
+
+func (s *outputSender) sendText(final bool) (bool, error) {
+	limit := min(maxOutputPiece, maxOutputItem-s.position)
+	text, consumed, rest, err := s.screenText(final, limit)
+	if err != nil {
+		s.refresh()
+		if s.paused {
+			return false, nil
+		}
+		return false, errOutputSend
+	}
+	if text == "" {
+		if s.position == 0 {
+			return false, nil
+		}
+		// A text suffix that is still pending should not close the current
+		// item unless a complete character actually will not fit.
+		if limit >= utf8.UTFMax {
+			return false, nil
+		}
+		text, _, _, err := s.screenText(final, utf8.UTFMax)
+		if err != nil || text == "" {
+			return false, err
+		}
+		s.item, s.position = "", 0
+		return true, nil
+	}
+	if s.item == "" {
+		s.item = newOutputItem()
+	}
+	event := s.outputEvent(s.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT)
+	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{
+		Text: text, Position: uint32(s.position),
+	}}
+	if committed, err := s.emit(event); err != nil || !committed {
+		return false, err
+	}
+	s.position += len(text)
+	if s.position == maxOutputItem {
+		s.item, s.position = "", 0
+	}
+	s.spill = rest
+	copy(s.raw, s.raw[consumed:])
+	clear(s.raw[len(s.raw)-consumed:])
+	s.raw = s.raw[:len(s.raw)-consumed]
+	s.credit -= consumed
+	s.reportCredit()
+	return true, nil
+}
+
+func (s *outputSender) screenText(final bool, limit int) (string, int, string, error) {
+	if pieceFilter, ok := s.stream.(outputPieceFilter); ok {
+		return pieceFilter.ScreenOutput(s.raw, final, s.spill, limit)
+	}
+	if s.opts.Filter.NewText == nil {
+		text := string(s.raw[:outputPrefix(s.raw, limit)])
+		return text, len(text), "", nil
+	}
+	// The basic stream interface can also serve small independent filters.
+	// Feed a bounded prefix and preserve its pending suffix across retries.
+	stream := s.opts.Filter.NewText()
+	end := outputPrefix(s.raw, min(len(s.raw), limit))
+	safe := stream.Push(s.raw[:end])
+	tail := stream.Flush()
+	if final && end == len(s.raw) {
+		safe += tail
+		tail = ""
+	}
+	if end < len(s.raw) && len(tail) != 0 && len(safe) < limit {
+		// A match may cross the piece boundary. Extend the input until the
+		// stream classifies it, then split only the replacement itself.
+		stream = s.opts.Filter.NewText()
+		safe = stream.Push(s.raw[:end])
+		for end < len(s.raw) && len(safe) < limit {
+			_, width := utf8.DecodeRune(s.raw[end:])
+			safe += stream.Push(s.raw[end : end+width])
+			end += width
+		}
+		tail = stream.Flush()
+		if final && end == len(s.raw) {
+			safe += tail
+			tail = ""
+		}
+	}
+	safe = s.spill + safe
+	if !final || end < len(s.raw) {
+		end -= min(end, len(tail))
+	}
+	cut := outputPrefix([]byte(safe), limit)
+	if cut == 0 {
+		return "", 0, "", nil
+	}
+	return safe[:cut], end, safe[cut:], nil
+}
+
+func outputPrefix(text []byte, limit int) int {
+	n := min(len(text), limit)
+	for n > 0 && n < len(text) && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return n
+}
+
+func (s *outputSender) emit(event *linkv1.Event) (bool, error) {
+	committed, err := s.opts.TryEmit(s.ctx, event)
+	if err != nil {
+		s.refresh()
+		if s.paused {
+			return false, nil
+		}
+		return false, errOutputSend
+	}
+	s.waitSpace = !committed
+	return committed, nil
+}
+
+func (s *outputSender) outputEvent(item string, kind linkv1.ThreadOutputKind) *linkv1.Event {
+	return &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_ThreadOutput{
+		ThreadOutput: &linkv1.ThreadOutput{
+			AgentId: s.opts.AgentID, StartId: s.opts.StartID, RunId: s.opts.RunID, Turn: s.opts.Turn, ItemId: item, Kind: kind,
+		},
+	}}
+}
+
+func newOutputItem() string {
+	var id [16]byte
+	binary.BigEndian.PutUint64(id[:8], uint64(time.Now().UnixMilli())<<16)
+	rand.Read(id[6:])
+	id[6] = 0x70 | id[6]&0x0f
+	id[8] = 0x80 | id[8]&0x3f
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+type toolRecord struct {
+	ID     string  `json:"toolCallId"`
+	Title  *string `json:"title"`
+	Status string  `json:"status"`
+}
+
+type visibleOutput struct {
+	done    chan error
+	item    string
+	tool    toolRecord
+	status  linkv1.ToolStatus
+	subject string
+	note    bool
+}
+
+type toolOutput struct {
+	item     string
+	title    string
+	revision uint64
+}
+
+func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
+	var frame struct {
+		Method string `json:"method"`
+		Params struct {
+			SessionID string `json:"sessionId"`
+			Update    struct {
+				Kind string `json:"sessionUpdate"`
+				toolRecord
+			} `json:"update"`
+			Tool toolRecord `json:"toolCall"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(raw, &frame) != nil || frame.Params.SessionID != s.opts.SessionID {
+		return nil
+	}
+	switch frame.Method {
+	case "session/request_permission":
+		note := &visibleOutput{item: newOutputItem(), note: true}
+		if frame.Params.Tool.Title != nil {
+			note.subject = *frame.Params.Tool.Title
+		}
+		return note
+	case "session/update":
+		if frame.Params.Update.Kind != "tool_call" && frame.Params.Update.Kind != "tool_call_update" {
+			return nil
+		}
+		record := frame.Params.Update.toolRecord
+		status := outputToolStatus(record.Status)
+		if status == linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED {
+			if s.opts.Diagnostic != nil {
+				s.opts.Diagnostic("The agent returned an unknown tool status.")
+			}
+			return nil
+		}
+		if record.ID == "" || s.opts.Filter.SafeKey != nil && !s.opts.Filter.SafeKey(record.ID) {
+			return nil
+		}
+		item := s.tools[record.ID].item
+		if item == "" {
+			item = newOutputItem()
+		}
+		return &visibleOutput{tool: record, status: status, item: item}
+	}
+	return nil
+}
+
+func (s *outputSender) sendVisible() (bool, error) {
+	visible := s.visible
+	if visible.note {
+		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE)
+		subject := s.display(visible.subject, 1024)
+		note := &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED}
+		if subject != "" {
+			note.Subject = proto.String(subject)
+		}
+		event.GetThreadOutput().Part = &linkv1.ThreadOutput_Note{Note: note}
+		if committed, err := s.emit(event); err != nil || !committed {
+			return false, err
+		}
+	} else {
+		tool := s.tools[visible.tool.ID]
+		title := tool.title
+		if visible.tool.Title != nil {
+			title = *visible.tool.Title
+		}
+		title = s.display(title, 512+utf8.UTFMax)
+		if len(title) > 512 {
+			title = strings.TrimRight(title[:outputPrefix([]byte(title), 512-len("…"))], "…") + "…"
+		}
+		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
+		event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
+			Title: title, Status: visible.status, Revision: tool.revision + 1,
+		}}
+		if committed, err := s.emit(event); err != nil || !committed {
+			return false, err
+		}
+		if s.tools == nil {
+			s.tools = make(map[string]toolOutput)
+		}
+		s.tools[visible.tool.ID] = toolOutput{item: visible.item, title: title, revision: tool.revision + 1}
+	}
+	visible.done <- nil
+	s.visible = nil
+	return true, nil
+}
+
+func (s *outputSender) display(text string, limit int) string {
+	text = strings.Map(func(r rune) rune {
+		if r == 0 {
+			return utf8.RuneError
+		}
+		return r
+	}, text)
+	if s.opts.Filter.Display != nil {
+		text = s.opts.Filter.Display(text, limit)
+	}
+	return text[:outputPrefix([]byte(text), limit)]
+}
+
+func outputToolStatus(status string) linkv1.ToolStatus {
+	switch status {
+	case "pending":
+		return linkv1.ToolStatus_TOOL_STATUS_PENDING
+	case "in_progress":
+		return linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS
+	case "completed":
+		return linkv1.ToolStatus_TOOL_STATUS_COMPLETED
+	case "failed", "cancelled":
+		return linkv1.ToolStatus_TOOL_STATUS_FAILED
+	default:
+		return linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED
+	}
 }
