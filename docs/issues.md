@@ -8399,3 +8399,11 @@ Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-projects`.
 What must hold: a release case seeds different commits on the repository and on the checkout, reports the repository's commit, and requires the cleared hold, both original values and no feed reference.
 Where: `src/server/internal/projects/lead_lifecycle_test.go`; `src/server/internal/projects/lead_lifecycle.go`.
 It does not block the build.
+
+## 1733. The agents part of the server has no shared lookup of a stop intent by machine, agent and start
+
+Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-agents`. Item 1 stores a stop intent and offers an insert or update, and three command or delete operations. The plan also assigns the exact lookup to item 1. A later caller that reads by agent alone or by start alone could take the attribution of another intent and release the wrong way.
+
+What must hold: one lookup keyed by machine, agent and start, tested with the same-agent, same-start and cross-machine controls.
+Where: `src/server/internal/agents/stop_intents.go`; the first item of the plan `go-s5-server-agents` that reads a stop intent. The task of the test writer of item 2 names it.
+It does not block the build.
