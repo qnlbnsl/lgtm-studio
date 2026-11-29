@@ -95,10 +95,59 @@ type PartHooks struct {
 	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
 }
 
-var errDuplicatePartRoute = errors.New("A link part route is already registered.")
+var (
+	errDuplicatePartRoute = errors.New("A link part route is already registered.")
+	errPartsSealed        = errors.New("The link part owners are already sealed.")
+	errPartOwnerSet       = errors.New("The link part owners are incomplete or misassigned.")
+	// errMissingPartOwner is internal; the stream answers it with its fixed unavailable response.
+	errMissingPartOwner = errors.New("A required link part owner is not registered.")
+)
+
+// The Agents block owns these routes, the first inventory hook and the only cleanup provider.
+var (
+	agentsSettlements = []CommandKind{
+		CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
+	}
+	agentsReports = []ReportKind{
+		ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportTurnEnded, ReportAgentEnded,
+		ReportHarnessDescribed, ReportHarnessesFound,
+	}
+)
+
+// The Projects block owns these routes and the second inventory hook.
+var (
+	projectsSettlements = []CommandKind{CommandMakeRepository, CommandLookAtFolder}
+	projectsReports     = []ReportKind{ReportRepositoryMade, ReportFolderSeen}
+)
+
+// requiredSettlement names the new settlements whose absent owner fails the write even before the seal.
+func requiredSettlement(kind CommandKind) bool {
+	switch kind {
+	case CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
+		CommandMakeRepository:
+		return true
+	default:
+		return false
+	}
+}
+
+// requiredReport names the new ordinary reports whose absent owner fails the write even before the seal.
+func requiredReport(kind ReportKind) bool {
+	switch kind {
+	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportTurnEnded, ReportAgentEnded,
+		ReportHarnessDescribed, ReportRepositoryMade:
+		return true
+	default:
+		return false
+	}
+}
 
 // RegisterPart installs a part's routes and lifecycle hooks before Link workers start.
+// A refused registration installs nothing, and every registration after the seal is refused.
 func (s *State) RegisterPart(hooks PartHooks) error {
+	if s.sealed {
+		return errPartsSealed
+	}
 	for kind := range hooks.CommandSettled {
 		if _, exists := s.commandSettled[kind]; exists {
 			return errDuplicatePartRoute
@@ -119,6 +168,9 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
 	s.lifecycleHooks = append(s.lifecycleHooks, PartHooks{
+		// The block keeps its own routes so that the seal can tell which part registered them.
+		CommandSettled:     maps.Clone(hooks.CommandSettled),
+		ReportApplied:      maps.Clone(hooks.ReportApplied),
 		StreamAdmitted:     hooks.StreamAdmitted,
 		RunChanged:         hooks.RunChanged,
 		MachineRemoved:     hooks.MachineRemoved,
@@ -126,6 +178,46 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		AgentStartsApplied: hooks.AgentStartsApplied,
 	})
 	return nil
+}
+
+// SealSprintFiveParts checks the complete ordered owner set and freezes registration.
+// Composition calls it after registering Agents and Projects and before Link workers or traffic.
+func (s *State) SealSprintFiveParts() error {
+	if s.sealed {
+		return errPartsSealed
+	}
+	var inventory []PartHooks
+	for _, block := range s.lifecycleHooks {
+		if block.AgentStartsApplied != nil {
+			inventory = append(inventory, block)
+		}
+	}
+	if len(inventory) != 2 {
+		return errPartOwnerSet
+	}
+	agents, projects := inventory[0], inventory[1]
+	if agents.AllowAgentStart == nil || projects.AllowAgentStart != nil ||
+		!ownsRoutes(agents, agentsSettlements, agentsReports) ||
+		!ownsRoutes(projects, projectsSettlements, projectsReports) {
+		return errPartOwnerSet
+	}
+	s.sealed = true
+	return nil
+}
+
+// ownsRoutes reports whether one registered block holds every named route with a callback.
+func ownsRoutes(block PartHooks, settlements []CommandKind, reports []ReportKind) bool {
+	for _, kind := range settlements {
+		if block.CommandSettled[kind] == nil {
+			return false
+		}
+	}
+	for _, kind := range reports {
+		if block.ReportApplied[kind] == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *State) dispatchSettlement(ctx context.Context, tx *store.Tx, kind CommandKind, settlement Settlement) error {
@@ -138,6 +230,9 @@ func (s *State) dispatchSettlement(ctx context.Context, tx *store.Tx, kind Comma
 func (s *State) dispatchReport(ctx context.Context, tx *store.Tx, kind ReportKind, machineID string, event *linkv1.Event) error {
 	if hook := s.reportApplied[kind]; hook != nil {
 		return hook(ctx, tx, machineID, event)
+	}
+	if requiredReport(kind) {
+		return errMissingPartOwner
 	}
 	return nil
 }
@@ -176,7 +271,17 @@ func (s *State) dispatchRemoval(ctx context.Context, tx *store.Tx, machineID str
 }
 
 // dispatchAgentStarts calls the accepted inventory hooks in registration order.
+// It refuses before the first hook unless both inventory owners are registered.
 func (s *State) dispatchAgentStarts(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarts) error {
+	owners := 0
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.AgentStartsApplied != nil {
+			owners++
+		}
+	}
+	if owners != 2 {
+		return errMissingPartOwner
+	}
 	for _, hooks := range s.lifecycleHooks {
 		if hooks.AgentStartsApplied != nil {
 			if err := hooks.AgentStartsApplied(ctx, tx, machineID, report); err != nil {

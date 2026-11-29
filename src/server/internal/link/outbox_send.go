@@ -21,6 +21,9 @@ const (
 )
 
 type afterCommandClaimKey struct{}
+
+// afterCommandHandoffKey lets tests pause between the handoff commit and the transport write.
+type afterCommandHandoffKey struct{}
 type commandSessionKey struct{}
 
 type commandSession struct {

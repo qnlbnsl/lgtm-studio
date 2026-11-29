@@ -30,7 +30,10 @@ type State struct {
 
 	commandSettled map[CommandKind]func(context.Context, *store.Tx, Settlement) error
 	reportApplied  map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
+	// lifecycleHooks holds one block per registration in order, with the routes that block registered.
 	lifecycleHooks []PartHooks
+	// sealed freezes registration after the startup check of the owner set.
+	sealed bool
 }
 
 type Stream struct {
@@ -365,6 +368,38 @@ WHERE machine_id = $1 AND failed_request_until IS NOT NULL`, machineID); err != 
 	}
 	s.hub.recordRemoval(machineID, streamID)
 	return nil
+}
+
+// CurrentRepositoryRoot returns the root that the current welcomed connection reported fresh, or empty.
+// The caller holds the machine lock in the same write.
+func (s *State) CurrentRepositoryRoot(ctx context.Context, tx *store.Tx, machineID string) (string, error) {
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return "", ErrUnknownMachine
+	}
+	if err != nil {
+		return "", err
+	}
+	if machine.Approval != machines.ApprovalApproved {
+		return "", nil
+	}
+	var streamID string
+	err = tx.QueryRow(ctx, `
+SELECT stream_id FROM link_connections WHERE machine_id = $1 AND repository_root_received`, machineID).Scan(&streamID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if s.hub == nil || !s.hub.Holds(machineID, streamID) {
+		return "", nil
+	}
+	root := machine.RepositoryRoot()
+	if !validRepositoryRoot(root) {
+		return "", nil
+	}
+	return *root, nil
 }
 
 func (s *State) locked(ctx context.Context, machineID string) {

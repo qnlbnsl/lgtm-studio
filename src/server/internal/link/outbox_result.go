@@ -133,8 +133,15 @@ WHERE id = $1 AND outcome IS NULL`
 		args = append(args, lifetime)
 	}
 	tag, err := tx.Exec(ctx, query, args...)
-	if err != nil || tag.RowsAffected() == 0 || s.commandSettled[pending.kind] == nil {
+	if err != nil || tag.RowsAffected() == 0 {
 		return err
+	}
+	// Both immediate and covered results pass here, so a missing required owner rolls back either one.
+	if s.commandSettled[pending.kind] == nil {
+		if requiredSettlement(pending.kind) {
+			return errMissingPartOwner
+		}
+		return nil
 	}
 	command := new(linkv1.Command)
 	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(pending.payload, command); err != nil || command.GetAction() == nil {

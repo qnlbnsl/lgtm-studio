@@ -102,7 +102,7 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 			if err := s.applyInventory(ctx, tx, machineID, event.GetAgentStarts()); err != nil {
 				return err
 			}
-		} else if err := s.applyReport(ctx, tx, machine, event, kind); err != nil {
+		} else if err := s.applyReport(ctx, tx, machine, event, kind, number, cutoff); err != nil {
 			return err
 		}
 		if beforeCommit != nil {
@@ -148,14 +148,20 @@ const (
 	reportAgentStarts ReportKind = "agent_starts"
 )
 
-func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, event *linkv1.Event, kind ReportKind) error {
+// applyReport applies one new report. The number and the connection's cutoff decide root freshness.
+func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, event *linkv1.Event, kind ReportKind, number, cutoff uint64) error {
 	var factsReceived, harnessesReceived bool
+	// A nil value keeps the root flag, and any Facts report sets it to its own freshness.
+	var rootReceived *bool
 	switch kind {
 	case reportFacts:
-		if err := s.registry.ApplyFacts(ctx, tx, machine.ID, event.GetFacts()); err != nil {
+		facts := prepareRepositoryRootFacts(event.GetFacts(), machine.Approval, number, cutoff)
+		if err := s.registry.ApplyFacts(ctx, tx, machine.ID, facts); err != nil {
 			return err
 		}
 		factsReceived = machine.Approval == machines.ApprovalApproved
+		received := facts.RepositoryRoot != nil
+		rootReceived = &received
 	case ReportHarnessesFound:
 		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, event.GetHarnessesFound()); err != nil {
 			return err
@@ -171,9 +177,29 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE link_connections SET last_heard_at = clock_timestamp(),
-    facts_received = facts_received OR $2, harnesses_received = harnesses_received OR $3
-WHERE machine_id = $1`, machine.ID, factsReceived, harnessesReceived)
+    facts_received = facts_received OR $2, harnesses_received = harnesses_received OR $3,
+    repository_root_received = COALESCE($4, repository_root_received)
+WHERE machine_id = $1`, machine.ID, factsReceived, harnessesReceived, rootReceived)
 	return err
+}
+
+// prepareRepositoryRootFacts returns the Machines input for a Facts report.
+// It keeps every ordinary field and carries the root only from a fresh approved report with a usable path.
+func prepareRepositoryRootFacts(facts *linkv1.Facts, approval machines.Approval, number, cutoff uint64) *linkv1.Facts {
+	prepared, _ := proto.Clone(facts).(*linkv1.Facts)
+	if prepared == nil {
+		prepared = &linkv1.Facts{}
+	}
+	if approval != machines.ApprovalApproved || number <= cutoff || !validRepositoryRoot(prepared.RepositoryRoot) {
+		prepared.RepositoryRoot = nil
+	}
+	return prepared
+}
+
+// validRepositoryRoot accepts a nonempty clean absolute path of valid text within 8,192 bytes.
+func validRepositoryRoot(root *string) bool {
+	return root != nil && *root != "" && path.IsAbs(*root) && path.Clean(*root) == *root &&
+		validReportText(*root, 8192)
 }
 
 // permittedReportKind classifies the shape even when replay skips the report's effect.

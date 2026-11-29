@@ -110,6 +110,7 @@ func (f *reportFixture) startServer(t *testing.T, controls reportControls) {
 			link.CommandLookAtFolder: func(ctx context.Context, tx *store.Tx, event link.Settlement) error {
 				return service.SettleCommand(ctx, tx, event.MachineID, event.Command.GetId(), string(event.Outcome))
 			},
+			link.CommandMakeRepository: service.SettleRepositoryCommand,
 		},
 	}); err != nil {
 		t.Fatal("The report fixture could not register the Projects callbacks.")

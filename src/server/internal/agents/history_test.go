@@ -235,9 +235,12 @@ func TestAgentHistoryFanout(t *testing.T) {
 				return reopened.applyDeferredSettlements(ctx, tx, id)
 			},
 		},
+		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
+			link.CommandCancelTurn: historyFanoutCancelSettlementStub,
+		},
 	})
 	// Link item 4 selects bounded publication when two results are covered
-	// together. These controls have no registered settlement callback.
+	// together. These controls use the stub so the cutoff applies the notices.
 	for i := range 2 {
 		stageSettlementResult(t, f, state, streamID, agentSettlement(t, leads[i], link.CommandCancelTurn, link.OutcomeFailed, 1), 1)
 	}
@@ -262,6 +265,11 @@ func TestAgentHistoryFanout(t *testing.T) {
 	for _, result := range results {
 		requireSettlementLedger(t, f, result)
 	}
+}
+
+// historyFanoutCancelSettlementStub is the test writer's owner for the staged results.
+func historyFanoutCancelSettlementStub(context.Context, *store.Tx, link.Settlement) error {
+	return nil
 }
 
 func historyNoteSettlements(t *testing.T, lead reportLead) []link.Settlement {
