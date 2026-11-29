@@ -9,6 +9,9 @@ package linktest
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
@@ -26,6 +29,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -38,6 +42,14 @@ const (
 	// the names that the cutover test reads too.
 	deployedRecordVariable  = "LGTM_S5_OWNERSHIP_RECORD"
 	deployedRestartVariable = "LGTM_S5_RESTART"
+	// The launcher also names the website over HTTPS and the copy of the web server's root
+	// certificate that deploy/up.sh made in the state folder.
+	deployedHTTPSOriginVariable = "LGTM_S5_HTTPS_ORIGIN"
+	deployedHTTPSRootVariable   = "LGTM_S5_HTTPS_ROOT"
+	deployedHTTPSDefaultPort    = 8788
+	deployedHTTPSRootName       = "web-root.crt"
+	deployedPlainCookie         = "lgtm_session"
+	deployedSecureCookie        = "__Host-lgtm_session"
 
 	deployedWebsiteRevision = 1
 	deployedProduct         = "lgtm-studio"
@@ -51,7 +63,10 @@ const (
 	deployedAnswer         = deployedFirstPiece + deployedSecondPiece
 )
 
-var deployedOriginPattern = regexp.MustCompile(`^http://127\.0\.0\.1:([0-9]{1,5})$`)
+var (
+	deployedOriginPattern      = regexp.MustCompile(`^http://127\.0\.0\.1:([0-9]{1,5})$`)
+	deployedHTTPSOriginPattern = regexp.MustCompile(`^https://127\.0\.0\.1:([0-9]{1,5})$`)
+)
 
 // TestSprintFiveDeployed is the full private smoke of the exact candidate. Outside the
 // launcher's driver it skips at its one marked line. Inside the driver it never skips.
@@ -60,6 +75,7 @@ func TestSprintFiveDeployed(t *testing.T) {
 	// One real client helper and one scripted agent serve every machine of the run, so
 	// both digest controls name the same local executable.
 	tools := itemSevenTools(t, "", nil)
+	t.Run("HTTPS", func(t *testing.T) { testDeployedHTTPS(t, stack) })
 	t.Run("Lead", func(t *testing.T) { testDeployedLead(t, stack, tools) })
 	t.Run("AdapterDigest", func(t *testing.T) { testDeployedAdapterDigest(t, stack, tools) })
 }
@@ -903,4 +919,239 @@ func testDeployedAdapterDigest(t *testing.T, stack *deployedStack, tools itemSev
 		m.wire.waitAck(t, report.number)
 		watches.choices.waitItem(t, "a usable description of the matching-digest machine", usableChoiceOf(m.id))
 	})
+}
+
+// deployedOriginTransport sends what a page of one origin sends: its Origin header and, when
+// set, the cookies that the browser holds. It records the protocol of every answer.
+type deployedOriginTransport struct {
+	base   http.RoundTripper
+	origin string
+	cookie string
+
+	mu     sync.Mutex
+	protos []string
+}
+
+func (d *deployedOriginTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Origin", d.origin)
+	if d.cookie != "" {
+		r.Header.Set("Cookie", d.cookie)
+	}
+	res, err := d.base.RoundTrip(r)
+	if err == nil {
+		d.mu.Lock()
+		d.protos = append(d.protos, res.Proto)
+		d.mu.Unlock()
+	}
+	return res, err
+}
+
+func (d *deployedOriginTransport) onlyHTTP2() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.protos) > 0 && !slices.ContainsFunc(d.protos, func(p string) bool { return p != "HTTP/2.0" })
+}
+
+// deployedSite is one address of the website as one page sees it.
+type deployedSite struct {
+	transport *deployedOriginTransport
+	session   lgtmv1connect.SessionServiceClient
+	page      lgtmv1connect.ClientServiceClient
+}
+
+func newDeployedSite(base http.RoundTripper, origin, cookie string) *deployedSite {
+	transport := &deployedOriginTransport{base: base, origin: origin, cookie: cookie}
+	client := &http.Client{Transport: transport}
+	return &deployedSite{
+		transport: transport,
+		session:   lgtmv1connect.NewSessionServiceClient(client, origin),
+		page:      lgtmv1connect.NewClientServiceClient(client, origin),
+	}
+}
+
+// deployedRootPool reads the launcher's copy, which must hold exactly one certificate of an
+// authority and nothing else, so that no key ever leaves the web server's own folder.
+func deployedRootPool(t *testing.T, path string) *x509.CertPool {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal("The copy of the web server's root certificate cannot be read.")
+	}
+	var roots []*x509.Certificate
+	for rest := body; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			if strings.TrimSpace(string(rest)) != "" {
+				t.Fatal("The copy of the web server's root holds more than its certificate.")
+			}
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			t.Fatal("The copy of the web server's root holds a block that is not a certificate.")
+		}
+		root, err := x509.ParseCertificate(block.Bytes)
+		if err != nil || !root.IsCA {
+			t.Fatal("The copy of the web server's root is not the certificate of an authority.")
+		}
+		roots = append(roots, root)
+	}
+	if len(roots) != 1 {
+		t.Fatalf("The copy of the web server's root holds %d certificates, want exactly one.", len(roots))
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(roots[0])
+	return pool
+}
+
+// deployedSignIn signs one page in and returns the only cookie that the answer sets.
+func deployedSignIn(t *testing.T, site *deployedSite, password, what string) *http.Cookie {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	res, err := site.session.SignIn(ctx, connect.NewRequest(&webv1.SignInRequest{Password: password}))
+	if err != nil || res.Msg.GetResult() != webv1.SignInResult_SIGN_IN_RESULT_SIGNED_IN {
+		t.Fatalf("Could not sign in to %s.", what)
+	}
+	cookies := (&http.Response{Header: res.Header()}).Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("Signing in to %s set %d cookies, want exactly one.", what, len(cookies))
+	}
+	return cookies[0]
+}
+
+func deployedSignedIn(t *testing.T, site *deployedSite, what string) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	res, err := site.session.GetServer(ctx, connect.NewRequest(&webv1.GetServerRequest{}))
+	if err != nil {
+		t.Fatalf("GetServer on %s ended with %s.", what, connect.CodeOf(err))
+	}
+	return res.Msg.GetSignedIn()
+}
+
+// testDeployedHTTPS checks the second listener of the stack: the same server answers there
+// over HTTP/2 with the Secure session cookie, a watch and a call share one connection, and
+// the session of each address is refused on the other.
+func testDeployedHTTPS(t *testing.T, stack *deployedStack) {
+	origin := os.Getenv(deployedHTTPSOriginVariable)
+	match := deployedHTTPSOriginPattern.FindStringSubmatch(origin)
+	if match == nil {
+		t.Fatal("The driver did not name the owned website over HTTPS by a loopback origin.")
+	}
+	port, err := strconv.Atoi(match[1])
+	if err != nil || port < 1 || port > 65535 || port == deployedReservedPort || port == deployedHTTPSDefaultPort ||
+		strings.TrimPrefix(origin, "https://") == strings.TrimPrefix(stack.origin, "http://") {
+		t.Fatal("The owned website over HTTPS is not on its own private loopback port.")
+	}
+	root := os.Getenv(deployedHTTPSRootVariable)
+	requireDeployedOwnedFile(t, root, "copy of the web server's root certificate", false)
+	if filepath.Base(root) != deployedHTTPSRootName ||
+		filepath.Dir(filepath.Dir(root)) != filepath.Dir(os.Getenv(deployedRecordVariable)) {
+		t.Fatal("The copy of the web server's root certificate is not in the state folder of the owned stack.")
+	}
+	password := os.Getenv(cutoverPassword)
+
+	// A browser sends no server name for an IP address, and Go does not either. One
+	// connection at most: over HTTP/1.1 a second call would wait behind an open watch.
+	secureBase := &http.Transport{
+		Proxy:             nil,
+		ForceAttemptHTTP2: true,
+		MaxConnsPerHost:   1,
+		TLSClientConfig:   &tls.Config{RootCAs: deployedRootPool(t, root), MinVersion: tls.VersionTLS12},
+	}
+	t.Cleanup(secureBase.CloseIdleConnections)
+	plainBase := deployedTransport(t)
+
+	// The same server answers GetServer on both addresses.
+	secureAnonymous := newDeployedSite(secureBase, origin, "")
+	plainAnonymous := newDeployedSite(plainBase, stack.origin, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	overTLS, err := secureAnonymous.session.GetServer(ctx, connect.NewRequest(&webv1.GetServerRequest{}))
+	if err != nil {
+		t.Fatalf("GetServer over HTTPS ended with %s.", connect.CodeOf(err))
+	}
+	plain, err := plainAnonymous.session.GetServer(ctx, connect.NewRequest(&webv1.GetServerRequest{}))
+	if err != nil {
+		t.Fatalf("GetServer on the plain address ended with %s.", connect.CodeOf(err))
+	}
+	if !proto.Equal(overTLS.Msg, plain.Msg) || overTLS.Msg.GetProduct() != deployedProduct || overTLS.Msg.GetSignedIn() {
+		t.Fatal("GetServer over HTTPS did not give the plain address's answer of the real server.")
+	}
+	if !secureAnonymous.transport.onlyHTTP2() {
+		t.Fatal("The website over HTTPS did not answer over HTTP/2.")
+	}
+
+	// Each address sets its own session cookie. Only the HTTPS one is Secure.
+	secureCookie := deployedSignIn(t, newDeployedSite(secureBase, origin, ""), password, "the website over HTTPS")
+	if secureCookie.Name != deployedSecureCookie || !secureCookie.Secure || !secureCookie.HttpOnly ||
+		secureCookie.SameSite != http.SameSiteStrictMode || secureCookie.Path != "/" || secureCookie.Domain != "" ||
+		secureCookie.Value == "" {
+		t.Fatalf("Signing in over HTTPS set the cookie %q, want %s with Secure, HttpOnly, SameSite=Strict and Path=/.",
+			secureCookie.Name, deployedSecureCookie)
+	}
+	plainCookie := deployedSignIn(t, newDeployedSite(plainBase, stack.origin, ""), password, "the plain address")
+	if plainCookie.Name != deployedPlainCookie || plainCookie.Secure || !plainCookie.HttpOnly ||
+		plainCookie.SameSite != http.SameSiteStrictMode || plainCookie.Value == "" {
+		t.Fatalf("Signing in on the plain address set the cookie %q, want %s without Secure.",
+			plainCookie.Name, deployedPlainCookie)
+	}
+	secureSession := secureCookie.Name + "=" + secureCookie.Value
+	plainSession := plainCookie.Name + "=" + plainCookie.Value
+
+	// A browser sends both cookies to both ports. Each address reads only its own.
+	if !deployedSignedIn(t, newDeployedSite(secureBase, origin, secureSession), "the website over HTTPS") ||
+		!deployedSignedIn(t, newDeployedSite(secureBase, origin, plainSession+"; "+secureSession), "the website over HTTPS") ||
+		!deployedSignedIn(t, newDeployedSite(plainBase, stack.origin, plainSession), "the plain address") {
+		t.Fatal("A session was not accepted on the address that set it.")
+	}
+	if deployedSignedIn(t, newDeployedSite(secureBase, origin, plainSession), "the website over HTTPS") {
+		t.Fatal("The plain address's session was accepted over HTTPS.")
+	}
+	if deployedSignedIn(t, newDeployedSite(plainBase, stack.origin, secureSession), "the plain address") {
+		t.Fatal("The HTTPS session was accepted on the plain address.")
+	}
+
+	// Six watches stay open on the one connection, and a seventh call still answers at once.
+	site := newDeployedSite(secureBase, origin, secureSession)
+	watchCtx, stopWatches := context.WithTimeout(t.Context(), 45*time.Second)
+	defer stopWatches()
+	for i := range 6 {
+		stream, err := site.page.WatchClients(watchCtx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		if err != nil || !stream.Receive() || stream.Msg().GetAll() == nil {
+			t.Fatalf("Watch %d of the machines did not open over HTTPS with its first list.", i+1)
+		}
+		defer stream.Close()
+	}
+	callCtx, cancelCall := context.WithTimeout(watchCtx, 5*time.Second)
+	defer cancelCall()
+	call, err := site.session.GetServer(callCtx, connect.NewRequest(&webv1.GetServerRequest{}))
+	if err != nil || !call.Msg.GetSignedIn() {
+		t.Fatal("A call over HTTPS did not answer within 5 seconds while six watches were open.")
+	}
+	if !site.transport.onlyHTTP2() {
+		t.Fatal("The watches and the call over HTTPS did not use HTTP/2.")
+	}
+
+	// The watch refuses the other address's session in both directions.
+	for _, refused := range []struct {
+		site *deployedSite
+		what string
+	}{
+		{newDeployedSite(secureBase, origin, plainSession), "the watch over HTTPS with the plain session"},
+		{newDeployedSite(plainBase, stack.origin, secureSession), "the plain watch with the HTTPS session"},
+	} {
+		stream, err := refused.site.page.WatchClients(watchCtx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		if err == nil {
+			if stream.Receive() {
+				t.Fatalf("%s delivered a list.", refused.what)
+			}
+			err = stream.Err()
+			_ = stream.Close()
+		}
+		requireDeployedNoSession(t, err, refused.what)
+	}
 }

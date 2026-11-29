@@ -18,20 +18,28 @@ web_fixture_create() {
     export COMPOSE_PROJECT_NAME=$web_project LGTM_IMAGE_TAG=$web_project
     export LGTM_STACK_STATE_DIR=$web_folder/state COMPOSE_ENV_FILES=$web_folder/settings.env
     export COMPOSE_FILE=$web_root/deploy/compose.yaml COMPOSE_PATH_SEPARATOR=:
-    unset LGTM_WEB_PASSWORD LGTM_WEB_PORT COMPOSE_PROFILES COMPOSE_DISABLE_ENV_FILE
+    unset LGTM_WEB_PASSWORD LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT COMPOSE_PROFILES COMPOSE_DISABLE_ENV_FILE
 
+    # The stack publishes two loopback ports: the plain website and the website over HTTPS.
+    # Each fixture takes its own pair, so that parallel fixtures never meet on 8788.
     local attempt port
-    for ((attempt = 0; attempt < 40; attempt++)); do
+    web_port='' web_https_port=''
+    for ((attempt = 0; attempt < 80; attempt++)); do
         port=$((20000 + RANDOM % 20000))
-        if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-            web_port=$port
-            break
+        if [[ $port != "$web_port" ]] && ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+            if [[ -z $web_port ]]; then
+                web_port=$port
+            else
+                web_https_port=$port
+                break
+            fi
         fi
     done
-    [[ $attempt -lt 40 ]] || return 1
+    [[ $attempt -lt 80 && -n $web_https_port ]] || return 1
     web_password=$(web_fixture_random 16) || return 1
     [[ $web_password =~ ^[0-9a-f]{32}$ ]] || return 1
-    (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' "$web_port" "$web_password" >"$COMPOSE_ENV_FILES")
+    (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
+        "$web_port" "$web_https_port" "$web_password" >"$COMPOSE_ENV_FILES")
 }
 
 web_fixture_override() {
@@ -62,7 +70,7 @@ web_fixture_cleanup() {
     if [[ ${web_project:-} =~ ^lgtm-s2w-[0-9a-f]{8}$ ]]; then
         # Use a fresh settings file even if the test deliberately broke its own.
         (umask 077; : >"$web_folder/cleanup.env")
-        COMPOSE_ENV_FILES=$web_folder/cleanup.env LGTM_WEB_PORT=0 \
+        COMPOSE_ENV_FILES=$web_folder/cleanup.env LGTM_WEB_PORT=0 LGTM_WEB_HTTPS_PORT=0 \
             docker compose -p "$web_project" -f "$web_root/deploy/compose.yaml" \
             down -v --remove-orphans -t 5 >/dev/null 2>&1 || true
         web_fixture_remove_project "$web_project" || return 1

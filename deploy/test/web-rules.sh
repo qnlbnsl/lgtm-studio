@@ -16,7 +16,11 @@ security=(--user 10003:10003 --read-only --cap-drop ALL --security-opt no-new-pr
 passed=0
 failed=0
 port=''
+https_port=''
+https_state=''
+secure_host=127.0.0.1
 status=''
+version=''
 
 cleanup() {
     docker rm -fv "$web" "$server" >/dev/null 2>&1 || true
@@ -44,6 +48,41 @@ request() {
     status=$(curl --noproxy '*' --silent --show-error --max-time 3 --request "$method" \
         --dump-header "$work/headers" --output "$work/body" --write-out '%{http_code}' \
         "http://127.0.0.1:$port$path" "$@")
+}
+
+# A request to the HTTPS listener at $secure_host. The leaf must verify against the web server's
+# own root, and the protocol that curl negotiated is kept in $version. Docker publishes on
+# 127.0.0.1 only, so localhost is resolved there.
+secure_request() {
+    local method=$1 path=$2
+    shift 2
+    local answer
+    answer=$(curl --noproxy '*' --silent --show-error --max-time 3 --http2 --cacert "$work/root.crt" \
+        --request "$method" --dump-header "$work/headers" --output "$work/body" \
+        --write-out '%{http_code} %{http_version}' --resolve "localhost:$https_port:127.0.0.1" \
+        "https://$secure_host:$https_port$path" "$@") || return 1
+    status=${answer% *}
+    version=${answer#* }
+}
+
+# The HTTPS listener and its root exist once Caddy's local authority has issued the leaf.
+# Without the listener every HTTPS case fails here, once, without waiting again. The probe
+# sends the server name localhost, so that only the case without a name tests default_sni.
+https_ready() {
+    case $https_state in
+        ready) return 0 ;;
+        failed) return 1 ;;
+    esac
+    local deadline=$((SECONDS + 15)) secure_host=localhost
+    until docker exec "$web" cat /tmp/caddy/pki/authorities/local/root.crt >"$work/root.crt" 2>/dev/null &&
+        secure_request GET / 2>/dev/null; do
+        if ((SECONDS >= deadline)); then
+            https_state=failed
+            return 1
+        fi
+        sleep 0.2
+    done
+    https_state=ready
 }
 
 setup() {
@@ -77,12 +116,16 @@ UPSTREAM
     docker network create "$network" >/dev/null &&
         docker run -d --name "$server" --network "$network" --network-alias server "${security[@]}" \
             -v "$work/upstream.Caddyfile:/etc/caddy/Caddyfile:ro" "$caddy" >/dev/null &&
-        docker run -d --name "$web" --network "$network" --publish 127.0.0.1::8080 "${security[@]}" \
+        docker run -d --name "$web" --network "$network" --publish 127.0.0.1::8080 \
+            --publish 127.0.0.1::8443 "${security[@]}" \
             -v "$root/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/site:/srv/site:ro" "$caddy" >/dev/null ||
         return 1
     port=$(docker port "$web" 8080/tcp) || return 1
     [[ $port == 127.0.0.1:* ]] || return 1
     port=${port##*:}
+    https_port=$(docker port "$web" 8443/tcp) || return 1
+    [[ $https_port == 127.0.0.1:* ]] || return 1
+    https_port=${https_port##*:}
     local deadline=$((SECONDS + 15))
     until request GET / 2>/dev/null &&
         docker exec "$server" wget -q -T 2 -O /dev/null http://127.0.0.1:8080/probe-ready; do
@@ -163,6 +206,93 @@ rules_answer_health_inside_only() {
     [[ $output == *'Connection refused'* ]]
 }
 
+# A browser sends no server name for an IP address. Behind Docker's address translation the
+# listener must still choose the loopback leaf and negotiate HTTP/2.
+rules_https_negotiates_http2_without_a_server_name() {
+    https_ready && secure_request GET / && [[ $status == 200 && $version == 2 ]] &&
+        grep -Fq 'id="app"' "$work/body"
+}
+
+rules_https_negotiates_http2_on_localhost() {
+    local secure_host=localhost
+    https_ready && secure_request GET / && [[ $status == 200 && $version == 2 ]] &&
+        grep -Fq 'id="app"' "$work/body"
+}
+
+rules_https_serves_the_same_bytes() {
+    https_ready || return 1
+    local path
+    for path in / /assets/a.js; do
+        request GET "$path" && [[ $status == 200 ]] &&
+            grep -i '^Content-Type:' "$work/headers" | tr -d '\r' | tr 'A-Z' 'a-z' >"$work/plain.type" &&
+            cp -- "$work/body" "$work/plain.body" &&
+            secure_request GET "$path" && [[ $status == 200 && $version == 2 ]] &&
+            cmp -s -- "$work/plain.body" "$work/body" &&
+            grep -i '^Content-Type:' "$work/headers" | tr -d '\r' | tr 'A-Z' 'a-z' |
+            cmp -s -- "$work/plain.type" - || return 1
+    done
+    secure_request GET /no/such/file && [[ $status == 404 ]]
+}
+
+# The upstream sees the original host and the scheme of the listener, never a forwarded claim.
+rules_https_pass_contract_calls_over_http2() {
+    https_ready || return 1
+    local path
+    for path in /lgtm.v1.SessionService/GetServer /lgtm.link.v1.LinkService/Join; do
+        secure_request POST "$path" --header 'X-Forwarded-Proto: http' &&
+            [[ $status == 200 && $version == 2 ]] &&
+            [[ $(cat "$work/body") == "HTTP/2.0 POST $path host=127.0.0.1 xfp=https" ]] || return 1
+    done
+    secure_request POST /lgtm.v2.X && [[ $status == 404 ]] &&
+        upstream_saw_no_paths /lgtm.link.v1.LinkService/Join /lgtm.v2.X
+}
+
+rules_https_refuse_other_host_names() {
+    https_ready || return 1
+    secure_request GET / --header 'Host: lgtm.test:8788' && [[ $status == 421 && $version == 2 ]] &&
+        secure_request POST /lgtm.v1.SessionService/WrongHostOverTLS --header 'Host: lgtm.test:8788' &&
+        [[ $status == 421 ]] &&
+        secure_host=localhost secure_request POST /lgtm.v1.SessionService/WrongHostOverTLS \
+            --header "Host: lgtm.test:$https_port" && [[ $status == 421 ]] || return 1
+    # An unknown server name gets no certificate, even from a client that trusts any leaf.
+    local answer rc=0
+    answer=$(curl --noproxy '*' --silent --max-time 3 --insecure --http2 --output /dev/null \
+        --write-out '%{http_code}' --resolve "lgtm.test:$https_port:127.0.0.1" \
+        "https://lgtm.test:$https_port/lgtm.v1.SessionService/UnknownServerName") || rc=$?
+    ((rc != 0)) && [[ $answer == 000 ]] &&
+        upstream_saw_no_paths /probe-ready /lgtm.v1.SessionService/WrongHostOverTLS \
+            /lgtm.v1.SessionService/UnknownServerName
+}
+
+# Strict Transport Security would hold for the whole loopback host and force HTTPS onto the
+# plain listener. HTTP/3 stays off, so no alternative service is announced.
+rules_send_no_alt_svc_or_strict_transport() {
+    https_ready || return 1
+    local call
+    for call in 'secure_request GET /' 'secure_request POST /lgtm.v1.SessionService/GetServer' \
+        'request GET /' 'request POST /lgtm.v1.SessionService/GetServer'; do
+        $call && [[ $status == 200 ]] &&
+            ! grep -Eiq '^(Alt-Svc|Strict-Transport-Security):' "$work/headers" || return 1
+    done
+}
+
+# The leaf verifies against the root that the web server keeps, for both names, and fails
+# without it, so the other cases prove the chain and not a skipped check.
+rules_https_leaf_verifies_against_the_root() {
+    https_ready && grep -Fxq -- '-----BEGIN CERTIFICATE-----' "$work/root.crt" &&
+        ! grep -Fq 'PRIVATE KEY' "$work/root.crt" || return 1
+    local host rc
+    for host in 127.0.0.1 localhost; do
+        curl --noproxy '*' --silent --max-time 3 --cacert "$work/root.crt" --output /dev/null \
+            --resolve "localhost:$https_port:127.0.0.1" "https://$host:$https_port/" || return 1
+        # Without the root the system store does not trust the leaf, and curl reports code 60.
+        rc=0
+        curl --noproxy '*' --silent --max-time 3 --output /dev/null \
+            --resolve "localhost:$https_port:127.0.0.1" "https://$host:$https_port/" || rc=$?
+        ((rc == 60)) || return 1
+    done
+}
+
 if ! setup; then
     printf 'FAIL [setup] The web rules or the upstream did not start.\n' >&2
     docker logs "$web" >&2 || true
@@ -177,5 +307,12 @@ check rules_keep_status_and_body
 check rules_keep_host_and_set_forwarded_proto
 check rules_refuse_other_host_names
 check rules_answer_health_inside_only
+check rules_https_negotiates_http2_without_a_server_name
+check rules_https_negotiates_http2_on_localhost
+check rules_https_serves_the_same_bytes
+check rules_https_pass_contract_calls_over_http2
+check rules_https_refuse_other_host_names
+check rules_send_no_alt_svc_or_strict_transport
+check rules_https_leaf_verifies_against_the_root
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

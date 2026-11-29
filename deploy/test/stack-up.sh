@@ -17,7 +17,8 @@ trap 'exit 143' TERM
 dc() { docker compose "$@"; }
 
 settings() {
-    printf 'LGTM_WEB_PORT=%s\n' "$web_port" >"$COMPOSE_ENV_FILES" || return 1
+    printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\n' "$web_port" "$web_https_port" >"$COMPOSE_ENV_FILES" ||
+        return 1
     if (($#)); then
         printf 'LGTM_WEB_PASSWORD=%s\n' "$1" >>"$COMPOSE_ENV_FILES"
     fi
@@ -107,14 +108,16 @@ has_no_container() {
 healthy() { [[ $(inspect_service "$1" '{{.State.Running}} {{.State.Health.Status}}') == 'true healthy' ]]; }
 
 # Reject a model that would create resources outside the fixture or publish another port.
+# The web server publishes the plain website and the website over HTTPS, each on its own port.
 safe_model() {
     local model status=0
     model=$(dc --profile '*' config --format json) || return 1
     web_fixture_owns_model <<<"$model" &&
-        jq -e --arg port "$web_port" --arg tag "$web_project" --arg caddy "$web_caddy" '
+        jq -e --arg port "$web_port" --arg https "$web_https_port" --arg tag "$web_project" \
+            --arg caddy "$web_caddy" '
             .services as $s
-            | ($s.web.ports | length) == 1 and ($s.web.ports[0] |
-                .host_ip == "127.0.0.1" and .published == $port and .target == 8080)
+            | ([$s.web.ports[] | [.host_ip, .published, .target]] | sort_by(.[2])) ==
+                [["127.0.0.1", $port, 8080], ["127.0.0.1", $https, 8443]]
             and ($s | del(.web) | all(.[]; (.ports // []) == []))
             and $s.web.image == ("lgtm-web:" + $tag)
             and ($s.server.image == ("lgtm-server:" + $tag) or $s.server.image == $caddy)
@@ -227,6 +230,21 @@ signed_in() {
 
 website_line() { [[ $(last_line) == "the website is at http://127.0.0.1:$web_port/" ]]; }
 
+# The HTTPS address and the path of the copied root come before the plain line, which stays last.
+https_lines() {
+    local https="the website over HTTPS is at https://127.0.0.1:$1/" root=$LGTM_STACK_STATE_DIR/web-root.crt
+    awk -v https="$https" -v root="$root" '
+        NF { lines[++n] = $0 }
+        END {
+            for (i = 1; i < n; i++) {
+                if (lines[i] == https) seen_https = i
+                if (index(lines[i], root)) seen_root = i
+            }
+            exit !(seen_https && seen_root && n > 1)
+        }
+    ' "$output"
+}
+
 # Reproduce the operator's lookup from a checkout with competing root and deployment settings.
 file_only_project_and_port() (
     local checkout=$web_folder/checkout
@@ -239,18 +257,20 @@ file_only_project_and_port() (
     ) || exit 1
     cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,Caddyfile} \
         "$checkout/deploy/" || exit 1
-    # Generate a different project and port for the decoy settings file.
-    (umask 077; printf 'LGTM_WEB_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\n' "$other_port" "$other_project" >"$checkout/.env" &&
-        printf 'LGTM_WEB_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$web_port" "$web_project" "$web_password" >"$checkout/deploy/.env") || exit 1
-    unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_WEB_PORT LGTM_WEB_PASSWORD
+    # Generate a different project and ports for the decoy settings file.
+    (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\n' \
+            "$other_port" "$other_https_port" "$other_project" >"$checkout/.env" &&
+        printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PASSWORD=%s\n' \
+            "$web_port" "$web_https_port" "$web_project" "$web_password" >"$checkout/deploy/.env") || exit 1
+    unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT LGTM_WEB_PASSWORD
     launcher=$checkout/deploy/up.sh launch_dir=$checkout
     cd -- "$checkout" || exit 1
     local model
     model=$(docker compose -f deploy/compose.yaml config --format json) || exit 1
     web_fixture_owns_model <<<"$model" || exit 1
-    run_up && ((rc == 0)) && website_line &&
-        [[ $(docker compose -f deploy/compose.yaml port web 8080) == "127.0.0.1:$web_port" ]]
+    run_up && ((rc == 0)) && website_line && https_lines "$web_https_port" &&
+        [[ $(docker compose -f deploy/compose.yaml port web 8080) == "127.0.0.1:$web_port" ]] &&
+        [[ $(docker compose -f deploy/compose.yaml port web 8443) == "127.0.0.1:$web_https_port" ]]
 )
 
 up_starts_everything_in_order() {
@@ -268,6 +288,7 @@ up_starts_everything_in_order() {
     setup || return 1
     other_project=lgtm-s2w-$(web_fixture_random 4)
     other_port=$((web_port == 39999 ? 39998 : web_port + 1))
+    other_https_port=$((web_https_port == 39999 ? 39998 : web_https_port + 1))
     file_only_project_and_port
 }
 
@@ -407,19 +428,20 @@ up_uses_the_working_folder_settings_with_compose_file() {
     setup || return 1
     trap 'rm -rf -- "$web_folder"' EXIT
     local deployment=$web_folder/deploy working=$web_folder/working
-    local other_project other_port other_password expected published
+    local other_project other_port other_https_port other_password expected published https_published
     other_project=lgtm-s2w-$(web_fixture_random 4) || return 1
     other_port=$((web_port == 39999 ? 39998 : web_port + 1))
+    other_https_port=$((web_https_port == 39999 ? 39998 : web_https_port + 1))
     other_password=$(web_fixture_random 16) || return 1
     [[ $other_project != "$web_project" && $other_password != "$web_password" ]] || return 1
     mkdir -- "$deployment" "$working" "$web_folder/bin" || return 1
     cp -- "$web_root"/deploy/{up.sh,stack-prepare.sh,compose.yaml,postgres-init.sql} "$deployment/" || return 1
     (
         umask 077
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$web_project" "$web_port" "$web_password" >"$working/.env" &&
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$other_project" "$other_port" "$other_password" >"$deployment/.env"
+        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
+            "$web_project" "$web_port" "$web_https_port" "$web_password" >"$working/.env" &&
+        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
+            "$other_project" "$other_port" "$other_https_port" "$other_password" >"$deployment/.env"
     ) || return 1
     launcher=$deployment/up.sh launch_dir=$working
     export COMPOSE_FILE=../deploy/compose.yaml
@@ -431,10 +453,11 @@ up_uses_the_working_folder_settings_with_compose_file() {
     WEB_TEST_COMPOSE_CALLS=$web_folder/compose-calls
     WEB_TEST_EXPECTED_PASSWORD=$web_password
     cat >"$WEB_TEST_MODEL_FILTER" <<'EOF_JQ'
-[.name, .services.web.ports[0].published,
+[.name, (.services.web.ports[] | select(.target == 8080) | .published),
+    (.services.web.ports[] | select(.target == 8443) | .published),
     (.services.server.environment.LGTM_WEB_PASSWORD == env.WEB_TEST_EXPECTED_PASSWORD)] | @tsv
 EOF_JQ
-    expected=$(printf '%s\t%s\ttrue' "$web_project" "$web_port")
+    expected=$(printf '%s\t%s\t%s\ttrue' "$web_project" "$web_port" "$web_https_port")
     if [[ $(cd -- "$working" && dc config --format json 2>/dev/null |
         jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) != "$expected" ]]; then
         printf '  Direct Compose configuration did not select the working folder settings.\n' >&2
@@ -468,8 +491,22 @@ printf '%s\n' "$model" >>"$WEB_TEST_COMPOSE_CALLS"
 case $1 in
     config) exec "$WEB_TEST_DOCKER" compose "${options[@]}" "$@" ;;
     ps) printf 'fixture-container\n' ;;
-    exec) printf 'f\n' ;;
-    port) IFS=$'\t' read -r project port password_matches <<<"$model"; printf '127.0.0.1:%s\n' "$port" ;;
+    # The web server's copy of its root is the only file that the launcher reads from it.
+    exec)
+        if [[ " $* " == *' web '* ]]; then
+            printf '%s\n' '-----BEGIN CERTIFICATE-----' 'c3RhbmQtaW4=' '-----END CERTIFICATE-----'
+        else
+            printf 'f\n'
+        fi
+        ;;
+    port)
+        IFS=$'\t' read -r project port https_port password_matches <<<"$model"
+        case " $* " in
+            *' web 8080 '*) printf '127.0.0.1:%s\n' "$port" ;;
+            *' web 8443 '*) printf '127.0.0.1:%s\n' "$https_port" ;;
+            *) exit 77 ;;
+        esac
+        ;;
     build|up|run) ;;
     *) exit 77 ;;
 esac
@@ -481,12 +518,14 @@ EOF_DOCKER
         printf '  The launcher did not complete its phases with the Compose stand-in.\n' >&2
         return 1
     fi
-    published=$(cd -- "$working" && dc port web 8080 2>>"$output") || return 1
+    published=$(cd -- "$working" && dc port web 8080 2>>"$output") &&
+        https_published=$(cd -- "$working" && dc port web 8443 2>>"$output") || return 1
     if [[ ! -s $WEB_TEST_COMPOSE_CALLS ]] || grep -Fvxq -- "$expected" "$WEB_TEST_COMPOSE_CALLS"; then
         printf '  A launcher or port lookup Compose call selected different settings from direct Compose configuration.\n' >&2
         return 1
     fi
-    [[ $published == "127.0.0.1:$web_port" ]] && website_line
+    [[ $published == "127.0.0.1:$web_port" && $https_published == "127.0.0.1:$web_https_port" ]] &&
+        website_line && https_lines "$web_https_port"
 }
 
 start_up_waiting_for_state_lock() {
@@ -571,16 +610,56 @@ up_keeps_changed_settings_password_out_of_its_output() {
     fi
 }
 
+# The vault route fixes the HTTPS port as it fixes the plain one. The prepare step makes the
+# web server's own state folder, owned by the web user and closed to everyone else.
+up_until_vault_needs_no_https_settings() {
+    setup && restrict_to_vault || return 1
+    printf 'LGTM_WEB_HTTPS_PORT=bad\n' >"$COMPOSE_ENV_FILES"
+    run_up --until vault && ((rc == 0)) && completed_phases "${vault_phases[@]}" &&
+        [[ $(last_line) == 'postgres and openbao are healthy' ]] || return 1
+    : >"$COMPOSE_ENV_FILES"
+    LGTM_WEB_HTTPS_PORT=bad run_up --until vault && ((rc == 0)) && completed_phases "${vault_phases[@]}" &&
+        [[ $(last_line) == 'postgres and openbao are healthy' ]] &&
+        has_no_container server && has_no_container web &&
+        [[ $(web_fixture_stat "$LGTM_STACK_STATE_DIR/web") == '10003:10003 700' ]]
+}
+
+# The launcher names the HTTPS address and copies the web server's root certificate, and only
+# that certificate, to a file that the host user can read. The private key stays inside.
+up_prints_the_https_address_and_copies_only_the_root() {
+    setup && stand_in_server 'exec caddy respond --listen :8080 ok' && safe_model || return 1
+    run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" && healthy web &&
+        website_line && https_lines "$web_https_port" && ! grep -Fq 'PRIVATE KEY' "$output" || return 1
+    [[ $(web_fixture_stat "$LGTM_STACK_STATE_DIR/web") == '10003:10003 700' ]] || return 1
+    local root=$LGTM_STACK_STATE_DIR/web-root.crt files id inside version host
+    files=$(find "$LGTM_STACK_STATE_DIR" -mindepth 1 -maxdepth 1 ! -type d -print) &&
+        [[ $files == "$root" && -f $root && ! -L $root && -O $root ]] &&
+        [[ $(stat -c '%a' -- "$root") =~ ^[46]00$ ]] &&
+        [[ $(grep -c -- '^-----BEGIN CERTIFICATE-----$' "$root") == 1 &&
+            $(grep -c -- '^-----BEGIN ' "$root") == 1 ]] &&
+        ! grep -Fq 'PRIVATE KEY' "$root" || return 1
+    id=$(cid web) && inside=$(docker exec "$id" cat /data/caddy/pki/authorities/local/root.crt) &&
+        [[ $inside == "$(<"$root")" ]] || return 1
+    for host in 127.0.0.1 localhost; do
+        version=$(curl --noproxy '*' --silent --show-error --max-time 10 --http2 --cacert "$root" \
+            --resolve "localhost:$web_https_port:127.0.0.1" --output "$web_folder/index.html" \
+            --write-out '%{http_version}' "https://$host:$web_https_port/") &&
+            [[ $version == 2 ]] && grep -Fq 'id="app"' "$web_folder/index.html" || return 1
+    done
+}
+
 settings_assertions=(up_uses_the_working_folder_settings_with_compose_file
     up_cleans_up_settings_when_terminated_while_waiting_for_the_lock
     up_keeps_changed_settings_password_out_of_its_output)
-assertions=(up_until_vault_needs_no_web_settings up_starts_everything_in_order
+assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
+    up_prints_the_https_address_and_copies_only_the_root up_starts_everything_in_order
     up_starts_no_server_before_the_vault up_waits_for_a_slow_server up_stops_on_a_failed_server
     up_names_a_taken_port up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
     "${settings_assertions[@]}")
 
 if [[ $* == --stand-ins ]]; then
-    assertions=(up_until_vault_needs_no_web_settings up_starts_no_server_before_the_vault
+    assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
+        up_prints_the_https_address_and_copies_only_the_root up_starts_no_server_before_the_vault
         up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port
         up_keeps_the_password_out_of_its_output "${settings_assertions[@]}")
 elif (($#)); then

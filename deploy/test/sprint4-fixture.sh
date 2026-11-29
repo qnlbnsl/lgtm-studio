@@ -128,7 +128,7 @@ s4_model() {
 
 s4_valid_model() {
     local tree=$1 tag=$2
-    jq -e --arg tree "$tree" --arg state "$s4_state" --arg project "$s4_project"         --arg port "$s4_port" --arg tag "$tag" --arg run "$s4_run" '
+    jq -e --arg tree "$tree" --arg state "$s4_state" --arg project "$s4_project"         --arg port "$s4_port" --arg https "$s4_https_port" --arg tag "$tag" --arg run "$s4_run" '
         def labeled: .labels["lgtm.sprint4.run"] == $run;
         .name == $project
         and (.services | keys == ["openbao","openbao-init","postgres","prepare","server","web"])
@@ -139,10 +139,12 @@ s4_valid_model() {
         and (.networks | keys == ["app","data","edge","vault"])
         and (.networks | to_entries | all(.[]; .key as $key |
             .value | labeled and .name == ($project + "_" + $key) and .external != true))
-        and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]]
-            == [["127.0.0.1", $port, 8080, "tcp"]])
+        and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2]))
+            == [["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
         and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and (.services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port))
+        and (.services.server.environment.LGTM_ALLOWED_ORIGINS ==
+            ("https://127.0.0.1:" + $https + ",https://localhost:" + $https))
         and (.services.server.environment.LGTM_WEB_PASSWORD == env.LGTM_WEB_PASSWORD)
         and (.services | [.server, .web] | all(.[]; .build | labeled and .context == $tree))
         and .services.server.image == ("lgtm-server:" + $tag)
@@ -158,7 +160,7 @@ s4_valid_model() {
 
 s4_container() {
     local service=$1
-    jq -e --arg service "$service" --arg run "$s4_run" --arg project "$s4_project"         --arg state "$s4_state" --arg legacy "$s4_legacy" --arg candidate "$s4_candidate"         --arg port "$s4_port" '
+    jq -e --arg service "$service" --arg run "$s4_run" --arg project "$s4_project"         --arg state "$s4_state" --arg legacy "$s4_legacy" --arg candidate "$s4_candidate"         --arg port "$s4_port" --arg https "$s4_https_port" '
         .[0] |
         .Config.Labels as $labels |
         $labels["lgtm.sprint4.run"] == $run
@@ -177,9 +179,11 @@ s4_container() {
                 and .Destination == "/var/lib/postgresql/data")
             else true end)
         and (if $service == "web" then
-            .HostConfig.PortBindings == {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}]}
+            .HostConfig.PortBindings == {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}],
+                "8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]}
             and (if .State.Running then
                 .NetworkSettings.Ports["8080/tcp"] == [{"HostIp": "127.0.0.1", "HostPort": $port}]
+                and .NetworkSettings.Ports["8443/tcp"] == [{"HostIp": "127.0.0.1", "HostPort": $https}]
                 else true end)
             else (.HostConfig.PortBindings // {} | length) == 0 end)
     ' >/dev/null 2>&1
@@ -288,8 +292,9 @@ s4_binding() {
     local inventory=$1 requirement=$2 running id ports web=
     running=$("$s4_docker" container ls --no-trunc --format '{{.ID}} {{.Ports}}' 2>/dev/null) ||
         return 1
+    # A container on either private port is the owned web server or a stranger.
     while read -r id ports; do
-        [[ $ports == *":$s4_port->"* ]] || continue
+        [[ $ports == *":$s4_port->"* || $ports == *":$s4_https_port->"* ]] || continue
         [[ -z $web && $'\n'$inventory$'\n' == *$'\n'"container $s4_project-web-1 $id"$'\n'* ]] ||
             return 1
         web=$id
@@ -297,7 +302,8 @@ s4_binding() {
     if [[ -n $web ]]; then
         return 0
     fi
-    [[ $requirement != running ]] && s4_socket "$s4_port" >/dev/null 2>&1
+    [[ $requirement != running ]] && s4_socket "$s4_port" >/dev/null 2>&1 &&
+        s4_socket "$s4_https_port" >/dev/null 2>&1
 }
 
 s4_inventory() {
@@ -335,7 +341,7 @@ s4_exit() {
 
 sprint4_fixture_open() {
     set +x
-    local source commit root temporary port
+    local source commit root temporary port https_port attempt
     [[ $# == 2 && -n $1 && -n $2 && -z ${s4_dir:-} ]] ||
         { s4_fail 'The fixture requires a source and a candidate commit.'; return 1; }
     source=$(cd -- "$1" && pwd -P) &&
@@ -362,9 +368,19 @@ sprint4_fixture_open() {
     s4_candidate=$s4_dir/candidate s4_legacy=$s4_dir/legacy s4_state=$s4_dir/state
     S4_REPO_A=$s4_dir/repo-a S4_REPO_B=$s4_dir/repo-b
 
-    port=$(s4_socket 0) && [[ $port != 8787 ]] ||
+    # The stack publishes the plain website and the website over HTTPS, each on its own private
+    # port. Neither may be a default port of the installed stack.
+    port=$(s4_socket 0) && [[ $port != 8787 && $port != 8788 ]] ||
         { s4_fail 'A private loopback port could not be selected.'; return 1; }
-    s4_port=$port
+    https_port=''
+    for attempt in 1 2 3 4 5; do
+        https_port=$(s4_socket 0) || break
+        [[ $https_port == "$port" || $https_port == 8787 || $https_port == 8788 ]] || break
+        https_port=''
+    done
+    [[ -n $https_port ]] ||
+        { s4_fail 'A private loopback port could not be selected.'; return 1; }
+    s4_port=$port s4_https_port=$https_port
     if ! (
         umask 077
         mkdir -- "$s4_state" &&
@@ -385,7 +401,8 @@ sprint4_fixture_open() {
     unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PROFILES
     unset COMPOSE_DISABLE_ENV_FILE COMPOSE_PATH_SEPARATOR COMPOSE_REMOVE_ORPHANS COMPOSE_IGNORE_ORPHANS
     unset COMPOSE_COMPATIBILITY COMPOSE_CONVERT_WINDOWS_PATHS
-    unset LGTM_STACK_STATE_DIR LGTM_STACK_COMPOSE_SNAPSHOT LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD
+    unset LGTM_STACK_STATE_DIR LGTM_STACK_COMPOSE_SNAPSHOT LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT
+    unset LGTM_WEB_PASSWORD
 }
 
 sprint4_select() {
@@ -399,12 +416,14 @@ sprint4_select() {
     esac
     tag=$s4_project-$1
     if [[ ${LGTM_WEB_PORT:-$s4_port} != "$s4_port" ]] ||
+        [[ ${LGTM_WEB_HTTPS_PORT:-$s4_https_port} != "$s4_https_port" ]] ||
         ! s4_same_config ||
         ! s4_source_clean >/dev/null 2>&1 ||
         ! (
             export COMPOSE_FILE="$tree/deploy/compose.yaml:$s4_dir/ownership.yaml" COMPOSE_PATH_SEPARATOR=:
             export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_ENV_FILES=$s4_dir/settings.env
             export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$tag LGTM_WEB_PORT=$s4_port
+            export LGTM_WEB_HTTPS_PORT=$s4_https_port
             unset LGTM_WEB_PASSWORD
             set -o pipefail
             LGTM_WEB_PASSWORD=$(s4_password) && export LGTM_WEB_PASSWORD &&
@@ -420,6 +439,7 @@ sprint4_select() {
     export COMPOSE_FILE="$tree/deploy/compose.yaml:$s4_dir/ownership.yaml" COMPOSE_PATH_SEPARATOR=:
     export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_ENV_FILES=$s4_dir/settings.env
     export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$tag LGTM_WEB_PORT=$s4_port
+    export LGTM_WEB_HTTPS_PORT=$s4_https_port
     s4_tree=$tree s4_tag=$tag
 }
 
@@ -501,7 +521,7 @@ sprint4_fixture_close() {
     unset s4_dir s4_folder_id s4_paths s4_tree s4_tag s4_config_id s4_claimed
     unset S4_FIXTURE_DIR S4_CANDIDATE_ROOT S4_LEGACY_ROOT S4_REPO_A S4_REPO_B
     unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_STACK_STATE_DIR
-    unset LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD
+    unset LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT LGTM_WEB_PASSWORD
 }
 
 s4_remove_state() {
@@ -521,6 +541,8 @@ s4_selected_settings() {
         ${LGTM_STACK_STATE_DIR:-} == "$s4_state" &&
         ${LGTM_IMAGE_TAG:-} == "$s4_tag" &&
         ${LGTM_WEB_PORT:-} == "$s4_port" &&
+        ${s4_https_port:-} =~ ^[1-9][0-9]{0,4}$ && $s4_https_port != "$s4_port" &&
+        ${LGTM_WEB_HTTPS_PORT:-} == "$s4_https_port" &&
         -z ${COMPOSE_PROFILES:-}${COMPOSE_REMOVE_ORPHANS:-}${COMPOSE_IGNORE_ORPHANS:-} &&
         -z ${COMPOSE_COMPATIBILITY:-}${COMPOSE_CONVERT_WINDOWS_PATHS:-} ]] &&
         s4_same_config
@@ -667,7 +689,7 @@ sprint4_fixture_run() (
             chmod 0700 "$s4_dir/bin/$tool" || exit 1
     done
     export s4_library s4_dir s4_state s4_paths s4_docker s4_daemon_id s4_curl s4_config_id
-    export s4_run s4_project s4_port s4_tree s4_tag s4_legacy s4_candidate
+    export s4_run s4_project s4_port s4_https_port s4_tree s4_tag s4_legacy s4_candidate
     export BUILDX_CONFIG=$s4_dir/buildx
     unset BUILDX_BUILDER
     PATH="$s4_dir/bin:$PATH" "$@" || status=$?

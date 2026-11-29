@@ -12,21 +12,25 @@ trap 'exit 143' TERM
 
 config() { docker compose --profile '*' config --format json; }
 
-with_port_only() {
-    printf 'LGTM_WEB_PORT=%s\n' "$1" >"$COMPOSE_ENV_FILES"
+with_ports_only() {
+    printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\n' "$1" "$2" >"$COMPOSE_ENV_FILES"
 }
 
+# The web server publishes exactly two loopback ports: the plain website on 8080 and the
+# website over HTTPS on 8443. The HTTPS port defaults to 8788.
 web_publishes_on_loopback_only() {
-    local port
-    for port in 8787 18787; do
+    local ports port https_port
+    for ports in '8787 8788' '18787 18788'; do
+        read -r port https_port <<<"$ports"
         if [[ $port == 8787 ]]; then
             : >"$COMPOSE_ENV_FILES"
         else
-            with_port_only "$port"
+            with_ports_only "$port" "$https_port"
         fi
-        config | jq -e --arg port "$port" '
-            .services.web.ports == [{mode:"ingress", host_ip:"127.0.0.1", published:$port,
-                target:8080, protocol:"tcp"}]
+        config | jq -e --arg port "$port" --arg https "$https_port" '
+            (.services.web.ports | sort_by(.target)) == [
+                {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
+                {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
             and (.services | del(.web) | all(.[]; ((.ports // []) == [])))
         ' >/dev/null || return 1
     done
@@ -67,19 +71,25 @@ EOF_NETWORK
     ' >>"$web_folder/network.log" 2>&1 || { cat "$web_folder/network.log" >&2; return 1; }
 }
 
+# The public address stays the plain one, because every join address is built from it. The
+# two names of the HTTPS listener are listed beside it.
 server_settings_are_named() {
-    printf 'LGTM_WEB_PORT=18787\nLGTM_WEB_PASSWORD=%s\n' "$web_password" >"$COMPOSE_ENV_FILES"
+    printf 'LGTM_WEB_PORT=18787\nLGTM_WEB_HTTPS_PORT=18788\nLGTM_WEB_PASSWORD=%s\n' "$web_password" \
+        >"$COMPOSE_ENV_FILES"
     config | WEB_TEST_PASSWORD=$web_password jq -e '
         .services.server.environment == {
             LGTM_WEB_PASSWORD:env.WEB_TEST_PASSWORD, LGTM_LISTEN_ADDR:":8080",
-            LGTM_PUBLIC_URL:"http://127.0.0.1:18787", LGTM_POSTGRES_HOST:"postgres",
+            LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
+            LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
+            LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
             LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json"
         }
     ' >/dev/null || return 1
     printf 'LGTM_WEB_PASSWORD=%s\n' "$web_password" >"$COMPOSE_ENV_FILES"
-    config | jq -e '.services.server.environment.LGTM_PUBLIC_URL == "http://127.0.0.1:8787"' >/dev/null
+    config | jq -e '.services.server.environment | .LGTM_PUBLIC_URL == "http://127.0.0.1:8787"
+        and .LGTM_ALLOWED_ORIGINS == "https://127.0.0.1:8788,https://localhost:8788"' >/dev/null
 }
 
 password_follows_the_checks() {
@@ -124,7 +134,17 @@ server_mounts_are_read_only() {
           read_only:true, bind:{create_host_path:false}},
          {type:"bind", source:($state + "/server/postgres-app.password"), target:"/run/lgtm/postgres.password",
           read_only:true, bind:{create_host_path:false}}]
-        and ((.services.web.volumes // []) == []) and ((.services.web.environment // {}) == {})
+    ' >/dev/null
+}
+
+# The web server's local authority lives in the state folder, so that a root that a browser
+# trusts once survives a restart. This one bind is writable; the container stays read-only.
+web_keeps_its_authority_in_the_state() {
+    config | jq -e --arg state "$LGTM_STACK_STATE_DIR" '
+        .services.web.volumes == [{type:"bind", source:($state + "/web"), target:"/data",
+            bind:{create_host_path:false}}]
+        and .services.web.environment == {XDG_DATA_HOME:"/data"}
+        and .services.web.read_only == true
     ' >/dev/null
 }
 
@@ -178,7 +198,7 @@ example_settings_list_every_setting() {
 cp -- "$COMPOSE_ENV_FILES" "$web_folder/original.env" || exit 1
 for assertion in web_publishes_on_loopback_only server_has_no_route_out server_settings_are_named \
     password_follows_the_checks services_are_unprivileged server_mounts_are_read_only \
-    server_waits_for_database_and_vault images_are_built_from_the_pinned_files example_settings_list_every_setting; do
+    web_keeps_its_authority_in_the_state server_waits_for_database_and_vault images_are_built_from_the_pinned_files example_settings_list_every_setting; do
     cp -- "$web_folder/original.env" "$COMPOSE_ENV_FILES" || exit 1
     web_check "$assertion"
 done

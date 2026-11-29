@@ -11,8 +11,11 @@ s5_fixture_open() {
 
 s5_owned() {
     [[ ${s4_commit:-} == "$s5_commit" && ${s4_tree:-} == "${s4_candidate:-}" &&
-        ${s4_port:-} =~ ^[0-9]{1,5}$ && $s4_port != 8787 ]] &&
+        ${s4_port:-} =~ ^[0-9]{1,5}$ && $s4_port != 8787 && $s4_port != 8788 &&
+        ${s4_https_port:-} =~ ^[0-9]{1,5}$ && $s4_https_port != 8787 && $s4_https_port != 8788 &&
+        $s4_https_port != "$s4_port" ]] &&
         ((10#$s4_port >= 1 && 10#$s4_port <= 65535)) &&
+        ((10#$s4_https_port >= 1 && 10#$s4_https_port <= 65535)) &&
         [[ -f $s4_dir/objects && -O $s4_dir/objects && ! -L $s4_dir/objects ]] &&
         s4_selected_settings &&
         s4_source_clean >/dev/null 2>&1 &&
@@ -282,12 +285,15 @@ s5_driver() (
             ;;
         candidate)
             test_name=TestSprintFiveDeployed
-            required=("$test_name" "$test_name/Lead" "$test_name/AdapterDigest")
+            required=("$test_name" "$test_name/HTTPS" "$test_name/Lead" "$test_name/AdapterDigest")
             ;;
         *) exit 1 ;;
     esac
 
     export LGTM_S5_ORIGIN="http://127.0.0.1:$s4_port"
+    # The website over HTTPS and the root that the launcher copied out of the web server.
+    export LGTM_S5_HTTPS_ORIGIN="https://127.0.0.1:$s4_https_port"
+    export LGTM_S5_HTTPS_ROOT="$s4_state/web-root.crt"
     export LGTM_S5_CANDIDATE_COMMIT="$s5_commit" LGTM_S5_OWNERSHIP_RECORD="$s4_dir/objects"
     export LGTM_S5_RESTART="$s4_dir/restart-server"
     export s5_commit s5_launcher s4_commit

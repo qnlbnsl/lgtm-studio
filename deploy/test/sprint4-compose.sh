@@ -36,12 +36,21 @@ assert_compose_model() {
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not use the selected private tag for both images.'
 
-    jq -e --arg port "$LGTM_WEB_PORT" '
-        .services.web.ports == [{mode:"ingress", host_ip:"127.0.0.1", published:$port,
-            target:8080, protocol:"tcp"}]
+    # The plain website and the website over HTTPS each have one private loopback port.
+    jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" '
+        (.services.web.ports | sort_by(.target)) == [
+            {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
+            {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
         and (.services | del(.web) | all(.[]; (.ports // []) == []))
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not publish exactly one loopback binding at the fixture website port.'
+        fail 'Compose did not publish exactly two loopback bindings at the fixture website ports.'
+
+    jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" '
+        .services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port)
+        and .services.server.environment.LGTM_ALLOWED_ORIGINS ==
+            ("https://127.0.0.1:" + $https + ",https://localhost:" + $https)
+    ' <<<"$model" >/dev/null 2>&1 ||
+        fail 'Compose did not keep the plain public address and list the two HTTPS origins.'
 
     jq -e --arg project "$COMPOSE_PROJECT_NAME" '
         def storage: [.volumes[]? | select(.type == "volume") | [.source, .target]];
@@ -100,7 +109,7 @@ session_call() {
 }
 
 s4_projects_uses_existing_stack() {
-    local model launcher address line jar response
+    local model launcher address secure line jar response
     model=$(compose_model 2>/dev/null) || fail 'The guarded fixture could not resolve the Compose model.'
     assert_compose_model "$model"
     printf '# The private Compose model matches the existing stack.\n'
@@ -113,10 +122,11 @@ s4_projects_uses_existing_stack() {
         fail 'The normal launcher could not start the selected private stack.'
     fi
     address="the website is at http://127.0.0.1:$LGTM_WEB_PORT/"
-    for line in 'phase server done' 'phase web done' "$address"; do
+    secure="the website over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
+    for line in 'phase server done' 'phase web done' "$secure" "$address"; do
         grep -Fxq -- "$line" <<<"$launcher" || fail 'The launcher did not report both services ready at the fixture address.'
     done
-    printf '# %s\n' 'phase server done' 'phase web done' "$address"
+    printf '# %s\n' 'phase server done' 'phase web done' "$secure" "$address"
     record_image "lgtm-server:$LGTM_IMAGE_TAG"
     record_image "lgtm-web:$LGTM_IMAGE_TAG"
 

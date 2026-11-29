@@ -59,6 +59,7 @@ run_launcher_case() (
         s4_candidate=$s4_dir/candidate
         s4_project=lgtm-s5-assertions
         s4_port=43179
+        s4_https_port=43181
         s4_commit=$candidate
         s4_daemon_id=simulated-daemon
         mkdir -p -- "$s4_state" "$s4_candidate" || return 1
@@ -91,6 +92,7 @@ run_launcher_case() (
         s4_tag=$s4_project-candidate
         export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_PATH_SEPARATOR=:
         export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$s4_tag LGTM_WEB_PORT=$s4_port
+        export LGTM_WEB_HTTPS_PORT=$s4_https_port
         case $variant:$resource in
             foreign-resource:volume) printf '%s\n' 'foreign-volume' >"$case_dir/volume" ;;
             foreign-resource:project) export COMPOSE_PROJECT_NAME=lgtm-other-fixture ;;
@@ -100,6 +102,7 @@ run_launcher_case() (
                 ;;
             foreign-resource:image) export LGTM_IMAGE_TAG=lgtm-other-fixture-candidate ;;
             foreign-resource:port) export LGTM_WEB_PORT=43180 ;;
+            foreign-resource:https-port) export LGTM_WEB_HTTPS_PORT=43182 ;;
             wrong-candidate:head) printf '%s\n' "$other_commit" >"$s4_candidate/HEAD" ;;
             wrong-candidate:selection)
                 s4_commit=$other_commit
@@ -361,7 +364,7 @@ prepare_driver_records() {
         name=TestSprintFiveCutoverAdmission
         terminal=passed
     else
-        subtests=("$name/Lead" "$name/AdapterDigest")
+        subtests=("$name/HTTPS" "$name/Lead" "$name/AdapterDigest")
     fi
     printf '%s\n' "$name" >"$case_dir/expected-test" &&
         printf '%s\n' "$commit" >"$case_dir/expected-commit" || return 1
@@ -378,6 +381,10 @@ prepare_driver_records() {
         fi
         for test in "${subtests[@]}" "$name"; do
             action=pass
+            # The HTTPS case of the deployed test is required like the other two.
+            if [[ $test == "$name/HTTPS" && $terminal == https-missing ]]; then
+                continue
+            fi
             if [[ $test == "$name/Lead" ]]; then
                 case $terminal in
                     missing) continue ;;
@@ -403,7 +410,9 @@ name=$(<"$case_dir/expected-test")
 if [[ $# != 9 || $1 != test || $2 != -mod=readonly || $3 != -count=1 ||
     $4 != -timeout || $5 != 20m || $6 != -json || $7 != -run || $8 != "^$name\$" ||
     $9 != ./src/linktest || $PWD != "$case_dir/fixture/candidate" ||
-    ${LGTM_S5_CANDIDATE_COMMIT:-} != "$(<"$case_dir/expected-commit")" ]]; then
+    ${LGTM_S5_CANDIDATE_COMMIT:-} != "$(<"$case_dir/expected-commit")" ||
+    ${LGTM_S5_HTTPS_ORIGIN:-} != https://127.0.0.1:43181 ||
+    ${LGTM_S5_HTTPS_ROOT:-} != "$case_dir/fixture/state/web-root.crt" ]]; then
     offline_only
     exit $?
 fi
@@ -500,7 +509,7 @@ verify_owned_lifecycle() {
 
 reject_foreign_resources() {
     local resource
-    for resource in volume project state image port; do
+    for resource in volume project state image port https-port; do
         run_launcher_case foreign-resource "$resource" || return 1
     done
 }
@@ -666,11 +675,13 @@ assert_cutover_receipts() {
 }
 
 assert_driver_results() {
-    ASSERTIONS+=(driver-passed driver-missing driver-skipped driver-failed)
+    ASSERTIONS+=(driver-passed driver-missing driver-https-missing driver-skipped driver-failed)
     check driver-passed 'The real driver records completion for an executed and passing named run.' \
         run_launcher_case driver-passed || :
     check driver-missing 'The real driver refuses a named run without a terminal result.' \
         run_launcher_case driver-missing || :
+    check driver-https-missing 'The real driver refuses a named run without its HTTPS case.' \
+        run_launcher_case driver-https-missing || :
     check driver-skipped 'The real driver refuses a skipped named run.' \
         run_launcher_case driver-skipped || :
     check driver-failed 'The real driver refuses a failed named run.' \
