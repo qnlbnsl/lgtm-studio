@@ -8860,6 +8860,8 @@ What must hold: with a visible lead and every watch open, Send, Stop this reply 
 Where: `deploy/Caddyfile`; `src/frontend/src/server/sync.ts`; `src/frontend/src/server/agent-records.ts`; `src/frontend/src/screens/mission.tsx`.
 It blocks check A3 in a real browser on the plain loopback stack. The way out is the owner's choice between serving the stack over HTTPS with HTTP/2 on loopback and combining the watches into fewer streams; the first removes the limit for any number of tabs.
 
+Decision of 2026-11-29: the stack gains an HTTPS listener with HTTP/2 on loopback beside the plain one. Decision 30 of the plan `go-s5-stack-checks` holds the details, and items 10a, 10b and 10c of that plan carry the work.
+
 ## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
 
 Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
