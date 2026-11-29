@@ -189,6 +189,7 @@ The work items are listed in the brief of each plan.
 | 26 | go-s5-client-runner | The Runner on the client: it starts Claude Code, passes prompts, cancels and stops, and makes a repository. | linked | |
 | 27 | go-s5-web-agents | The website with a real agent: New project starts the lead, and the lead's column shows its thread. | linked | |
 | 28 | go-s5-stack-checks | The checks of sprint 5 with a real server, a real client and a scripted agent. | linked | |
+| 29 | web-one-thread | One thread component draws every conversation on the website, with folded tool calls, formatted text of a real lead, the list of projects on a repository's Command center and five screen texts. | linked | |
 
 The four plans of the history rule (rows 18 to 21) follow the design `docs/specs/2026-11-28-server-authority-on-history-design.md` of 2026-11-28. They are built after sprint 4 and before sprint 5, the contract first, then the server and the client side by side, then the website with the paired tests.
 
