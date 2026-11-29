@@ -828,6 +828,55 @@ creationTest('an open folder wait disables Create project at replay expiry while
   expect(peer.makeProject.calls.length).toBe(0);
 });
 
+creationTest('a wall-clock jump expires an open folder wait with or without a click', async ({ page, rig }) => {
+  await page.clock.install({ time: new Date('2026-11-28T12:00:00Z') });
+  await visit(page, rig);
+  const { peer } = rig;
+  const windowMs = 23 * 60 * 60 * 1000;
+
+  for (const [index, action] of ['Click before timers run', 'Advance timers without clicking'].entries()) {
+    await creationTest.step(action, async () => {
+      await openProject(page, { newRepo: true, opener: machine.id });
+      await clickCreate(page);
+      const pending = await callAt(peer.makeRepo.calls, index, 'CreateRepository before the wall-clock jump');
+      repositoryBody(pending);
+      peer.machines.attempts[0]!.send({ change: { case: 'removedId', value: machine.id } });
+      await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.machines.some((item) => item.id === id), machine.id)).toBe(false);
+      const waiting = 'The machine did not answer the folder request.';
+      expect(pending.refuse(new ConnectError(waiting, Code.DeadlineExceeded))).toBe(true);
+      await feedback(page, waiting);
+      await expect(submit(page)).toBeEnabled();
+
+      await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+      const before = await page.evaluate(() => ({ wall: Date.now(), elapsed: performance.now() }));
+      await page.clock.setSystemTime(before.wall + windowMs + 1000);
+      if (index === 0) {
+        const clicked = await submit(page).evaluate((button: HTMLButtonElement) => {
+          if (button.disabled) return false;
+          button.click();
+          return true;
+        });
+        expect(clicked, 'The click reaches the still-enabled button before the clock runs a timer.').toBe(true);
+      } else {
+        await page.clock.runFor(5000);
+      }
+      expect(await page.evaluate(() => performance.now()) - before.elapsed).toBe(index === 0 ? 0 : 5000);
+      await expect(submit(page), 'Create project is disabled after the wall-clock deadline.').toBeDisabled(promptly);
+      expect(await page.evaluate(() => [window.creationObservation.repositoryTimeouts.length, window.creationObservation.projectTimeouts.length]))
+        .toEqual([index + 1, 0]);
+      expect(peer.makeRepo.calls.length).toBe(index + 1);
+      expect(peer.makeProject.calls.length).toBe(0);
+
+      if (index === 0) {
+        await page.clock.resume();
+        await close(page).click();
+        peer.machines.attempts[0]!.send({ change: { case: 'saved', value: machine } });
+        await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.machines.some((item) => item.id === id), machine.id)).toBe(true);
+      }
+    });
+  }
+});
+
 creationTest('a terminal folder refusal keeps the selected machine when it leaves the snapshot', async ({ page, rig }) => {
   await visit(page, rig);
   const { peer } = rig;
@@ -1189,6 +1238,71 @@ creationTest('known repositories retain the Add to round trip and the cancelled 
   projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject after returning from Add to'), explicit);
   expect(peer.makeRepo.calls).toHaveLength(0);
 });
+
+for (const absent of ['Repository', 'Run on'] as const) {
+  creationTest(`Back from Add to preserves the submitted ${absent} when it leaves the snapshot`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page);
+    await chooseExplicit(page);
+    await clickCreate(page);
+    const first = await callAt(peer.makeProject.calls, 0, 'CreateProject before opening Add to');
+    projectBody(first, explicit);
+    const capacity = 'The machine has reached its agent limit.';
+    expect(first.refuse(new ConnectError(capacity, Code.ResourceExhausted))).toBe(true);
+    await feedback(page, capacity);
+
+    await publishRepository(page, peer, { ...existing, folders: [secondFolder] });
+    await dialog(page).getByRole('button', { name: 'Add to ' + machine.name, ...exact }).click();
+    const add = page.getByRole('dialog', { name: `Add ${existing.name} to a machine`, ...exact });
+    await expect(add).toBeVisible();
+    if (absent === 'Repository') {
+      const replacement = {
+        ...existing, id: 'replacement-repo', name: 'Replacement checkout',
+        folders: [{ ...folder, id: 'replacement-folder', resolvedPath: '/checkouts/replacement' }],
+      };
+      peer.repositories.attempts[0]!.send(Code.Aborted);
+      await expect.poll(() => peer.repositories.attempts.length).toBe(2);
+      peer.repositories.attempts[1]!.send({ change: { case: 'all', value: { repositories: [replacement] } } });
+      await expect.poll(() => page.evaluate(() => window.lgtm.store.state.repos.map((item) => item.id))).toEqual([replacement.id]);
+    } else {
+      peer.machines.attempts[0]!.send(Code.Aborted);
+      await expect.poll(() => peer.machines.attempts.length).toBe(2);
+      peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+      await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
+    }
+    await page.getByRole('dialog').getByRole('button', { name: 'Back', ...exact }).click();
+    await expect(dialog(page)).toBeVisible();
+    await render(page);
+
+    const selector = absent === 'Repository' ? repo(page) : runOn(page);
+    const originalId = absent === 'Repository' ? existing.id : machine.id;
+    expect.soft(['', originalId], `Back keeps the absent ${absent} selection.`).toContain(await selector.inputValue());
+    await expect.soft(submit(page), 'Create project is disabled while the submitted selection is absent.').toBeDisabled(promptly);
+    await submit(page).click({ force: true });
+    await render(page);
+    expect(await page.evaluate(() => [window.creationObservation.repositoryTimeouts.length, window.creationObservation.projectTimeouts.length]),
+      'A click with the absent selection sends no new creation request.').toEqual([0, 1]);
+    expect(peer.makeProject.calls.length).toBe(1);
+    expect(peer.makeRepo.calls.length).toBe(0);
+    await expect(goal(page)).toHaveValue(goalText);
+
+    if (absent === 'Repository') {
+      await publishRepository(page, peer, existing, 1);
+    } else {
+      peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
+      await publishRepository(page, peer, existing);
+    }
+    await expect(selector).toHaveValue(originalId);
+    await clickCreate(page);
+    const fresh = await callAt(peer.makeProject.calls, 1, 'CreateProject after the submitted selection returns');
+    projectBody(fresh, explicit);
+    differentKey(first, fresh);
+    await render(page);
+    expect(peer.makeProject.calls.length).toBe(2);
+    expect(peer.makeRepo.calls.length).toBe(0);
+  });
+}
 
 creationTest('real creation leaves blank inputs without instructional sentences', async ({ page, rig }) => {
   await visit(page, rig);
