@@ -111,12 +111,12 @@ certificate_offline_observation() {
             {leaf: {observed_step: $step, valid_for_alias: true,
                     certificate_sha256: digest($certificate), spki_sha256: digest($spki)},
              join: {started_step: ($step + 1), token_id: $token,
-                    origin: "https://fixture-relay:8443", pin_sha256: digest("1")},
+                    origin: "https://fixture-relay:9443", pin_sha256: digest("1")},
              completed_step: ($step + 2)};
         def matching($connection; $machine):
             .join += {status: 0, machine_id: $machine} | .relay = matching_frames($connection; $machine);
         {id: "offline-listener", network_id: "offline-network", upstream_id: "offline-caddy",
-         alias: "fixture-relay", port: 8443, added_published_ports: []} as $listener
+         alias: "fixture-relay", port: 9443, added_published_ports: []} as $listener
         | {network_id: $listener.network_id, caddy_id: $listener.upstream_id,
            initial: (phase(1; "2"; "1"; "offline-first") | matching(1; "offline-machine-one")),
            rotated: (phase(4; "3"; "4"; "offline-wrong") |
@@ -534,7 +534,8 @@ certificate_live() (
 
 certificate_live_on_fixture() (
     local work resource='' network_name network_id='' caddy image architecture listen_ip relay
-    local alias=fixture-relay port=8443 origin=https://fixture-relay:8443 pin
+    # The relay shares the web container's network, where the web server holds 8080 and 8443.
+    local alias=fixture-relay port=9443 origin=https://fixture-relay:9443 pin
     local client offset=0 rotated_count initial rotated restored observation
     local -a container_options
     trap 'status=$?; certificate_close || status=1; exit "$status"' EXIT
