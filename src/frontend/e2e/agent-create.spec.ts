@@ -733,6 +733,101 @@ creationTest('a terminal folder refusal retires the key while an open folder wai
   projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the fresh repository receipt'), { repositoryId: created.id });
 });
 
+for (const selectFirst of ['Run on', 'Repository'] as const) {
+  creationTest(`selecting ${selectFirst} after a refusal preserves the other absent selection`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    const replacement = { ...existing, id: 'replacement-repo', name: 'Replacement checkout', folders: [secondFolder] };
+    await openProject(page);
+    await clickCreate(page);
+    const first = await callAt(peer.makeProject.calls, 0, 'CreateProject before both selections leave');
+    projectBody(first);
+
+    peer.machines.attempts[0]!.send(Code.Aborted);
+    peer.repositories.attempts[0]!.send(Code.Aborted);
+    await expect.poll(() => [peer.machines.attempts.length, peer.repositories.attempts.length]).toEqual([2, 2]);
+    peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+    peer.repositories.attempts[1]!.send({ change: { case: 'all', value: { repositories: [replacement] } } });
+    await expect.poll(() => page.evaluate(() => ({
+      machines: window.lgtm.store.state.machines.map((item) => item.id),
+      repositories: window.lgtm.store.state.repos.map((item) => item.id),
+    }))).toEqual({ machines: [second.id], repositories: [replacement.id] });
+    await render(page);
+    const capacity = 'The machine has reached its agent limit.';
+    expect(first.refuse(new ConnectError(capacity, Code.ResourceExhausted))).toBe(true);
+    await feedback(page, capacity);
+
+    const machineFirst = selectFirst === 'Run on';
+    const chosen = machineFirst ? runOn(page) : repo(page);
+    const untouched = machineFirst ? repo(page) : runOn(page);
+    const chosenId = machineFirst ? second.id : replacement.id;
+    const absentId = machineFirst ? existing.id : machine.id;
+    await chosen.selectOption(chosenId);
+    await expect(chosen).toHaveValue(chosenId);
+    await render(page);
+    const retainedValue = await untouched.inputValue();
+
+    await submit(page).click({ force: true });
+    await render(page);
+    expect.soft(['', absentId], 'The untouched selector still represents its absent selection.').toContain(retainedValue);
+    expect(await page.evaluate(() => window.creationObservation.projectTimeouts.length),
+      'A click with an absent selection sends no new CreateProject.').toBe(1);
+    expect(peer.makeProject.calls.length).toBe(1);
+    expect(peer.makeRepo.calls.length).toBe(0);
+    await expect(goal(page)).toHaveValue(goalText);
+    await expect(submit(page)).toBeDisabled();
+
+    if (machineFirst) {
+      await publishRepository(page, peer, existing, 1);
+    } else {
+      peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
+    }
+    await expect(untouched).toHaveValue(absentId);
+    await untouched.selectOption(machineFirst ? replacement.id : second.id);
+    await clickCreate(page);
+    const fresh = await callAt(peer.makeProject.calls, 1, 'CreateProject after both selections are explicitly replaced');
+    projectBody(fresh, { clientId: second.id, repositoryId: replacement.id });
+    differentKey(first, fresh);
+  });
+}
+
+creationTest('an open folder wait disables Create project at replay expiry while its machine is absent', async ({ page, rig }) => {
+  await page.clock.install({ time: new Date('2026-11-28T12:00:00Z') });
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const first = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the replay window expires');
+  repositoryBody(first);
+
+  peer.machines.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.machines.attempts.length).toBe(2);
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [second] } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.map((item) => item.id))).toEqual([second.id]);
+  await render(page);
+  const waiting = 'The machine did not answer the folder request.';
+  expect(first.refuse(new ConnectError(waiting, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, waiting);
+  await expect(submit(page), 'The open folder request is still replayable before expiry.').toBeEnabled();
+
+  const windowMs = 23 * 60 * 60 * 1000;
+  await page.clock.fastForward(windowMs - 60_000);
+  await expect(submit(page), 'Creation still offers replay in the last minute of retention.').toBeEnabled();
+  await page.clock.fastForward(61_000);
+  await expect(submit(page), 'Replay expiry disables creation without a form edit or watch update.').toBeDisabled(promptly);
+  await submit(page).click({ force: true });
+  await goal(page).press('Enter');
+  await render(page);
+  await expect(submit(page)).toBeDisabled();
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(name(page)).toHaveValue(newName);
+  expect(['', machine.id], 'Expiry keeps the absent Run on selection.').toContain(await runOn(page).inputValue());
+  expect(await page.evaluate(() => [window.creationObservation.repositoryTimeouts.length, window.creationObservation.projectTimeouts.length]))
+    .toEqual([1, 0]);
+  expect(peer.makeRepo.calls.length).toBe(1);
+  expect(peer.makeProject.calls.length).toBe(0);
+});
+
 creationTest('a terminal folder refusal keeps the selected machine when it leaves the snapshot', async ({ page, rig }) => {
   await visit(page, rig);
   const { peer } = rig;
@@ -758,17 +853,28 @@ creationTest('a terminal folder refusal keeps the selected machine when it leave
   await render(page);
   await feedback(page, terminal);
   expect(await page.evaluate(() => window.creationObservation.repositoryTimeouts.length)).toBe(1);
-  expect(peer.makeRepo.calls).toHaveLength(1);
-  expect(peer.makeProject.calls).toHaveLength(0);
+  expect(peer.makeRepo.calls.length).toBe(1);
+  expect(peer.makeProject.calls.length).toBe(0);
+
+  await goal(page).fill(replacementGoal);
+  await render(page);
+  expect(['', machine.id], 'Editing only Goal keeps the absent Run on selection.').toContain(await runOn(page).inputValue());
+  await expect(submit(page)).toBeDisabled();
+  await submit(page).click({ force: true });
+  await goal(page).press('Enter');
+  await render(page);
+  expect(await page.evaluate(() => window.creationObservation.repositoryTimeouts.length)).toBe(1);
+  expect(peer.makeRepo.calls.length).toBe(1);
+  expect(peer.makeProject.calls.length).toBe(0);
 
   peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
   await expect(runOn(page)).toHaveValue(machine.id);
-  await feedback(page, terminal);
+  await expect(goal(page)).toHaveValue(replacementGoal);
   await clickCreate(page);
   const fresh = await callAt(peer.makeRepo.calls, 1, 'Fresh CreateRepository after the selected machine returns');
   repositoryBody(fresh);
   differentKey(first, fresh);
-  expect(peer.makeProject.calls).toHaveLength(0);
+  expect(peer.makeProject.calls.length).toBe(0);
 });
 
 // Finding 4 requires silent project transport to settle in time for an explicit same-key retry.
