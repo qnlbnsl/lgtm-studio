@@ -5,6 +5,7 @@
 // the sample engine inside this page.
 import { createClient, createRouterTransport, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
+import { AgentService } from '@lgtm/api/agents';
 import { ClientService } from '@lgtm/api/clients';
 import { MapService } from '@lgtm/api/map';
 import { PreviewService } from '@lgtm/api/preview';
@@ -20,6 +21,7 @@ export interface Api {
   maps: Client<typeof MapService>;
   previews: Client<typeof PreviewService>;
   projects: Client<typeof ProjectService>;
+  agents: Client<typeof AgentService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
 let current: ServerCandidate | null = null;
@@ -55,6 +57,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     maps: createClient(MapService, transport),
     previews: createClient(PreviewService, transport),
     projects: createClient(ProjectService, transport),
+    agents: createClient(AgentService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer('What answers there is not an LGTM Studio server.');

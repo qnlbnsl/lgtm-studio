@@ -209,6 +209,8 @@ export interface ServerState {
   sample: boolean;
   /** True when discovery selected the real repository workspace. */
   repositoryMode: boolean;
+  /** True when discovery selected real agent work in the repository workspace. */
+  agentMode?: boolean;
   /** True once the records the server owns have arrived. */
   synced: boolean;
   /** True when the build fixed the address, so the page does not ask for one. */

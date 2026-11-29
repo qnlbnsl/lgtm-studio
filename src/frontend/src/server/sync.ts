@@ -4,6 +4,7 @@
 // it once and then sends each change. Compatibility workspaces also hold sample collections.
 import { Code, ConnectError } from '@connectrpc/connect';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { AgentService } from '@lgtm/api/agents';
 import { ClientState, FailedClientRequestKind, type Client, type WatchClientsResponse } from '@lgtm/api/clients';
 import { MapState } from '@lgtm/api/map';
 import { PreviewState } from '@lgtm/api/preview';
@@ -248,7 +249,7 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
   const mine = forgetSelection();
   if (store.state.server.repositoryMode) update(clearRepositorySession);
   let url: string;
-  try { url = serverUrl(text); } catch (e) { update((s) => { s.server = { ...s.server, status: 'ask', error: reason(e) }; }); return; }
+  try { url = serverUrl(text); } catch (e) { update((s) => { s.server = { ...s.server, status: 'ask', agentMode: false, error: reason(e) }; }); return; }
   update((s) => { s.server = { status: 'connecting', address: text, label: addressLabel(url), sample: url === SAMPLE, repositoryMode: s.server.repositoryMode, synced: false, fixed: fixedAddress() !== null }; });
   try {
     // Discovery observes the cookie left by the writers queued before it.
@@ -260,6 +261,7 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
     const { server } = candidate;
     const sample = url === SAMPLE || server.sample;
     const repositoryMode = !sample && server.services.includes(ProjectService.typeName);
+    const agentMode = repositoryMode && server.services.includes(AgentService.typeName);
     if (!fixedAddress()) rememberAddress(text);
     // A framed copy of the website, in the Design view, may ask for a signed-out screen.
     const forced = FRAMED ? new URLSearchParams(location.hash.split('?')[1] || '').get('session') : null;
@@ -271,6 +273,7 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
       s.server.status = 'ready';
       s.server.sample = sample;
       s.server.repositoryMode = repositoryMode;
+      s.server.agentMode = agentMode;
       s.session.status = forced || (server.signedIn ? 'in' : 'out');
     });
     ensureReading();
@@ -302,7 +305,7 @@ export function changeServer(): void {
   update((s) => {
     if (s.server.repositoryMode) clearRepositorySession(s);
     else clearMachines(s);
-    s.server = { ...s.server, status: 'ask', error: undefined };
+    s.server = { ...s.server, status: 'ask', agentMode: false, error: undefined };
   });
 }
 
