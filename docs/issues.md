@@ -8963,3 +8963,19 @@ Found on 2026-11-29 by the same review. The launcher reads the shared shape file
 What must hold: the launcher reads the ordering pairs from the shared file, or the file says that the pairs are documentation. The receipt file is closed to others whatever the folder mode, with an assertion. The folder is flushed after the rename.
 Where: `s5_cutover_receipt` in `deploy/test/checks-s5.sh`; `src/linktest/testdata/s5-cutover-receipt.json`; `receipt-modes` in `deploy/test/checks-s5-assertions-test.sh`.
 It does not block the build.
+
+## 1802. The client's reader of agent replies can hold more than its budget for one agent
+
+Found on 2026-11-29 by the review of the repair of the client's reader of agent replies (plan `go-s5-client-runner`, item 6). The plan bounds the charged buffers and the reserved lookahead of one agent at 65,536 bytes together. The reader of a control reply charges only its record. Its own read buffer of 4,096 bytes and the lookahead of 1,024 bytes are outside that count, so the largest reply reaches 70,656 bytes. The reply also keeps its buffer after the charge for it is released, and every control read starts a count of its own, so two long replies in a row can be held at once.
+
+What must hold: one count per agent covers the read buffer, the lookahead, the record while it grows and every reply that is still being read. A reply gives its charge back only when its last reader has finished with it. A second reply to the same request is refused before its result is kept. If the frozen positive case of 60,236 bytes cannot fit under that count, the case changes with a plan sentence.
+Where: `readACPControl`, `acpReadValue` and `acpControlCredit` in `src/client/internal/runner/acp_wire.go`; `(*acpDecoder).recordByte` in `src/client/internal/runner/acp_decode.go`; `TestSprint5ControlReplyBudget` in `src/client/internal/runner/output_test.go`.
+It does not block the build. It is on the security list. The adapter pin of the client runner carries it, with issues 1777 and 1793.
+
+## 1803. No test fails when an output frame takes the limits of a control reply
+
+Found on 2026-11-29 by the same review. One flag keeps a `session/update` record on its bound of 32,768 bytes, and only one place sets it. The whole test set of the runner stays green when that place loses the flag.
+
+What must hold: a case whose output record passes 32,768 bytes before its update kind is known, and stays below the bound of a control reply, gets the outcome of the output path. The case fails when the flag is not set.
+Where: `readACPFrame` and the field `frameRecord` in `src/client/internal/runner/acp_decode.go`; the output tests in `src/client/internal/runner/output_test.go`.
+It does not block the build. Issue 1802 carries it.
