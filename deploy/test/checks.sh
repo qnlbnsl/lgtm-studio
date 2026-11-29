@@ -721,6 +721,9 @@ usage() {
     exit 2
 }
 
+# The offline launch test sources the client functions without running the stack checks.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 checks=(1 2 3 4 5 6 7 8 9 10 11 12 13)
 if (($#)); then
     [[ $# == 2 && $1 == --only && $2 =~ ^C([1-9]|1[0-3])(,C([1-9]|1[0-3]))*$ ]] || usage
