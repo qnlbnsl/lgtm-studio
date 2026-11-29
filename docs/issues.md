@@ -8326,6 +8326,9 @@ What must hold: the owner chooses whether a lead loads the user's own Claude Cod
 Where: item 5 of the plan `go-s5-client-runner`; the section on the session in `docs/specs/2026-11-27-running-an-agent-design.md`.
 It blocks only the tests of item 5 that are about external tools.
 
+Decision of the owner on 2026-11-28: a lead starts clean. It does not load the Claude Code setup of the user who runs the client: no skills, no tool servers and no defaults from that user's configuration. Skills reach a lead later through a setup wizard, which is recorded in `docs/features.md`.
+What remains: the launch recipe of the adapter starts the session without that user's configuration and keeps the sign-in, and the adapter preflight proves it on Linux and on macOS. The second half of item 3 of the plan `go-s5-client-runner` carries this. The tests of item 5 already require an empty list of tool servers.
+
 ## 1724. The adapter reports a sign-in as valid when it has expired
 
 Found on 2026-11-28 by the adapter preflight of the client runner on a host whose Claude Code sign-in had expired. The adapter reported the state authenticated, opened a session and changed its mode. The first prompt then failed with the protocol's authentication error.
@@ -8440,6 +8443,9 @@ What must hold: the owner decides what the machine cell shows, and the table ren
 Where: `src/frontend/src/screens/home.ts`; items 7 and 8 of the plan `go-s5-web-agents`.
 It is a change of a visible screen and waits for the owner.
 
+Decision of the owner on 2026-11-28: the machine cell shows the name of the removed machine in muted text.
+What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
+
 ## 1738. A stopped Git helper leaves its temporary folder behind when a repository is made at a long path
 
 Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-runner`. For a long path the helper makes the repository in a temporary folder first. That folder is outside the staging folder that the caller retires, and only the helper removes it. When the caller stops the helper after a timeout, one folder named `lgtm-git-init-*` stays.
@@ -8487,6 +8493,8 @@ Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runn
 What must hold: the owner decides whether eight is the limit that the thread shows, or whether the thread shows every call.
 Where: `src/client/internal/runner/output.go`; item 6 of `.plans/plans/go-s5-client-runner/plan.md`.
 This changes what a screen shows, so it waits for the owner. It does not block the build.
+
+Note of 2026-11-28: the owner reviews this screen before deciding, and a scrolling list of tool calls is one option. The limit of eight stays as built until then.
 
 ## 1744. A large reply or an unknown notification on the output path ends the agent
 

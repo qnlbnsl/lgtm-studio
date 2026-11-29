@@ -2685,3 +2685,13 @@ Sprint 5 lets a person cancel a reply while the agent works on it.
 A lead that is still starting has no reply yet, so its first goal cannot be cancelled. The person can stop the agent instead.
 A later sprint could let a person withdraw the first goal while the start is still on its way.
 This needs a decision of the owner on what the lead shows afterwards.
+
+## A setup wizard for the skills of an agent
+
+Decided by the owner on 2026-11-28, with issue 1723.
+
+A lead starts clean. It does not load the Claude Code setup of the user who runs the client.
+A setup wizard asks the user whether they have skills and whether they want to add some.
+The wizard installs skills from a small number of supported plugin registries.
+The set of skills that a lead gets is the set chosen in the wizard, which stays cleaner than the user's ordinary install.
+This needs a design of its own: where the chosen skills are stored, which registries are supported, and how a skill reaches the client of each machine.
