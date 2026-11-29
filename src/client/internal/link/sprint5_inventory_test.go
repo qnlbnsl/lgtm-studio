@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -753,6 +754,93 @@ func TestSprint5InventoryReplacement(t *testing.T) {
 	t.Run("a release during a withdrawal takes its number before the restored inventory", func(t *testing.T) {
 		synctest.Test(t, testSprint5WithdrawnRelease)
 	})
+}
+
+func TestSprint5RequestedScanOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		held bool
+		want linkv1.CommandOutcome
+	}{
+		{"held scan is overtaken", true, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED},
+		{"later scan commits", false, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newSprint5InventoryFixture(t, nil)
+				f.seed(t)
+				var holdNext atomic.Bool
+				started := make(chan context.Context, 1)
+				gate := make(chan struct{})
+				release := sync.OnceFunc(func() { close(gate) })
+				scan := runReportProbes.scan
+				runReportProbes.scan = func(ctx context.Context, opts harness.ScanOptions) []harness.Found {
+					if holdNext.Swap(false) {
+						started <- ctx
+						<-gate
+					}
+					return scan(ctx, opts)
+				}
+				cancel, done := f.start(t)
+				defer cancel()
+				defer release()
+
+				first, _ := f.open(t, false, 1, 0)
+				f.runtime(t)
+				first.send(welcomeFrame(runWelcome(approvedApproval, 1, 0)))
+				requireSprint5Fresh(t, first.fresh(true, "the first stream did not send its fresh reports"), 1)
+				expiry := time.Now().Add(time.Minute)
+				cmd := scanCommand(1, 1, expiry)
+				var scanCtx context.Context
+				if tc.held {
+					holdNext.Store(true)
+					first.send(commandFrame(cmd))
+					scanCtx = receiveNow(t, started, "the requested scan did not start before reconnecting")
+					cmd = scanCommand(1, 2, expiry)
+				}
+
+				first.leg.refuse <- peerError(connect.CodeUnavailable, "", "")
+				second, hello := f.open(t, false, 1, sprint5AnyLast)
+				mark := hello.GetLastEventNumber()
+				second.send(welcomeFrame(runWelcome(approvedApproval, 1, mark)))
+				fresh := second.fresh(true, "the replacement stream did not send its fresh reports")
+				requireSprint5FreshAfter(t, fresh, mark+1)
+				last := fresh[len(fresh)-1].GetNumber()
+
+				second.send(commandFrame(cmd))
+				if tc.held {
+					if scanCtx.Err() != nil {
+						t.Fatal("the requested probe was canceled during reconnect")
+					}
+					second.quiet(0, "the replacement stream sent a report or result while the probe was held")
+					release()
+				}
+				events, result := second.until(cmd, "the requested scan result")
+				if result.GetAttempt() != cmd.GetAttempt() || result.GetOutcome() != tc.want {
+					t.Errorf("the scan result was %s on attempt %d, want %s on attempt %d",
+						result.GetOutcome(), result.GetAttempt(), tc.want, cmd.GetAttempt())
+				}
+				if tc.held {
+					if len(events) != 0 || result.GetLastEventNumber() != last {
+						t.Errorf("the overtaken scan sent %d events before its result and recorded event number %d, want no events and number %d",
+							len(events), result.GetLastEventNumber(), last)
+					}
+				} else {
+					// A result can reach the wire before the report already numbered on disk.
+					if len(events) == 0 {
+						events = second.events(1, true, "the later scan did not send its numbered report")
+					}
+					if len(events) != 1 || events[0].GetHarnessesFound() == nil ||
+						events[0].GetNumber() != last+1 || result.GetLastEventNumber() != last+1 {
+						t.Error("the later scan did not commit one HarnessesFound at the next number and include it in the result")
+					}
+				}
+				second.quiet(0, "the stream sent an extra frame after the scan report and result")
+				cancel()
+				f.stop(t, done, nil)
+			})
+		})
+	}
 }
 
 // fullSprint5Stream starts a run whose outbox holds three events. One retained row and the
