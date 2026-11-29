@@ -14,9 +14,14 @@ import (
 const (
 	acpMaxDepth  = 32
 	acpMaxRecord = 32 << 10
-	acpTextChunk = 256
-	acpLookahead = 1024
-	acpTextToken = utf8.UTFMax * len("\uFFFD")
+	// A control record grows by doubling up to the jump, and then once to
+	// the largest record whose growth keeps the old and the new buffer
+	// together within the per-agent budget.
+	acpControlJump   = 4 << 10
+	acpControlRecord = maxPendingOutput - acpControlJump
+	acpTextChunk     = 256
+	acpLookahead     = 1024
+	acpTextToken     = utf8.UTFMax * len("\uFFFD")
 )
 
 var errACPFrame = errors.New("The agent returned an invalid protocol frame.")
@@ -43,7 +48,7 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 	// The output sender only needs display fields. A protocol dispatcher
 	// can still receive permission options and other request parameters.
 	output, outputOnly := sink.(*outputSink)
-	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID, outputOnly: outputOnly}
+	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID, outputOnly: outputOnly, frameRecord: true}
 	defer d.releaseRecord()
 	defer func() {
 		titleCredit := cap(d.titles.tool) + cap(d.titles.permission)
@@ -96,6 +101,9 @@ type acpDecoder struct {
 	sink       acpFrameSink
 	sessionID  string
 	outputOnly bool
+	// The record of an output frame keeps the 32-kibibyte cap. Without it,
+	// the decoder retains a control value within the control record limit.
+	frameRecord bool
 
 	record         []byte
 	titles         acpVisibleTitles
@@ -146,7 +154,10 @@ func (d *acpDecoder) recordByte(b byte) error {
 	}
 	if len(d.record) == cap(d.record) {
 		old := cap(d.record)
-		if old == acpMaxRecord {
+		if !d.frameRecord && old == acpControlRecord {
+			return errACPFrame
+		}
+		if d.frameRecord && old == acpMaxRecord {
 			if d.method != "session/update" || d.update != "" && d.update != "agent_message_chunk" {
 				return errACPFrame
 			}
@@ -155,9 +166,14 @@ func (d *acpDecoder) recordByte(b byte) error {
 			return nil
 		}
 		size := max(512, old*2)
-		if old == 8192 {
+		switch {
+		case d.frameRecord && old == 8192:
 			size = acpMaxRecord
+		case !d.frameRecord && old == acpControlJump:
+			size = acpControlRecord
 		}
+		// The old buffer stays charged until its bytes are copied, so the
+		// charge of each step is the old and the new size together.
 		if err := d.sink.Acquire(d.ctx, size); err != nil {
 			return err
 		}

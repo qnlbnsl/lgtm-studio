@@ -233,7 +233,9 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 				return true, control.reply.turn.read(&d)
 			}
 			return true, acpReadValue(&d, 1, func(raw []byte) error {
-				control.reply.result = bytes.Clone(raw)
+				// The reply takes the decoder's buffer instead of a second copy.
+				// The deferred release clears the decoder's reference to it.
+				control.reply.result = raw[:len(raw):len(raw)]
 				return nil
 			})
 		}
