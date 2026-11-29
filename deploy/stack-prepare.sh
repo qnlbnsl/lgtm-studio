@@ -72,6 +72,8 @@ prepare_db_files() {
         private_directory "/state/$folder"
         chown 0:0 "/state/$folder"
     done
+    private_directory /state/web
+    chown 10003:10003 /state/web
     prepare_password /state/admin/postgres-admin.password 70:70 0400
     prepare_password /state/server/postgres-app.password 70:10001 0440
     prepare_password /state/bao/postgres-bao.password 70:10002 0440

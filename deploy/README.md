@@ -54,10 +54,14 @@ port to other hosts on the same local network.
 The launcher reads `deploy/.env` by default. An exported shell setting takes
 precedence over the value in that file.
 
+The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
+Protocol Secure (HTTPS) on separate loopback ports.
+
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter on the website. The server refuses to start with an empty password. |
-| `LGTM_WEB_PORT` | The port is 8787. | This sets the published loopback port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
+| `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
+| `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
 
 ## Start everything and sign in
 
@@ -78,9 +82,48 @@ deploy/up.sh
 
 The launcher prints a start line and a done line for each phase. The phases
 are `database`, `seal`, `vault`, `images`, `server`, `web`, and `ready`.
-After startup it prints `postgres and openbao are healthy`. The next line
-starts with `the website is at` and gives the loopback address. Open that
-address in your browser and enter the configured password to sign in.
+After startup it prints `postgres and openbao are healthy`. It then prints
+the HTTPS address, the path to the copied root certificate, and the HTTP
+address.
+
+Open the HTTPS address in your browser. The default is
+`https://127.0.0.1:8788/`. On the first visit, the browser warns that it does
+not trust the local certificate authority. Chrome shows `Your connection is
+not private` and `NET::ERR_CERT_AUTHORITY_INVALID`. If your browser lets you
+continue past the warning, the site works over HTTP/2. Enter the configured
+password to sign in.
+
+## Trust the local root certificate once
+
+Trusting the root is optional. It removes the certificate warning, including
+after the web server renews its own certificate. Your browser then trusts
+website certificates this root signs for any name.
+
+Use the `web-root.crt` file at the path printed by the launcher. Its default
+location is `deploy/.state/web-root.crt`. If you browse from another computer,
+copy that file to it first. Apply trust on the computer that runs the browser.
+
+On macOS, run this command from the folder containing `web-root.crt` to trust
+it for websites in your login keychain. You can also add it to the login
+keychain in Keychain Access and set its website trust to **Always Trust**.
+
+```bash
+security add-trusted-cert -r trustRoot -p ssl \
+  -k "$HOME/Library/Keychains/login.keychain-db" web-root.crt
+```
+
+For Chrome on Linux, use `certutil` from Network Security Services (NSS).
+Run this command from the folder containing `web-root.crt`. Use
+`$HOME/.pki/nssdb` instead if your browser uses the older database location.
+
+```bash
+certutil -d "sql:$HOME/.local/share/pki/nssdb" -A -t 'C,,' \
+  -n lgtm-loopback -i web-root.crt
+```
+
+In Firefox, open **Settings**, then **Privacy & Security**. Under
+**Certificates**, open **View Certificates** and select **Authorities**.
+Import `web-root.crt` and choose to trust it to identify websites.
 
 ## Installing the client
 
@@ -233,20 +276,29 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-Forward the loopback port with Secure Shell (SSH). Use the same port number
-on both ends because the server checks the browser's origin against its
-configured port. Open the forwarded loopback address in your browser.
-A public address requires a proxy, which is outside this release.
+Forward both loopback ports with Secure Shell (SSH). Replace `stack-host`
+with the host name you use to connect to the computer running the stack.
 
-## Find the published port from another tool
+```bash
+ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 stack-host
+```
 
-Run the following command from the repository root after the launcher
+If you changed either port, use its configured number at both ends of its
+forward. The server checks the browser's origin against the configured port.
+Open the forwarded HTTPS address in your browser. A public address requires
+a proxy, which is outside this release.
+
+## Find the published ports from another tool
+
+Run the following commands from the repository root after the launcher
 finishes. Use the same project settings and shell as the launcher.
 
 ```bash
 docker compose -f deploy/compose.yaml port web 8080
+docker compose -f deploy/compose.yaml port web 8443
 ```
 
-Compose reports the published address and port even when `deploy/.env`
-supplies the port or project name. If you launched with `COMPOSE_FILE` set
-to a nonempty value, run `docker compose port web 8080` with that same value.
+The first command reports the HTTP address. The second reports the HTTPS
+address. Compose reads the ports and project name from `deploy/.env` when
+they are set there. If you launched with `COMPOSE_FILE` set, keep its value
+and omit `-f deploy/compose.yaml` from both commands.

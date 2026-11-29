@@ -76,7 +76,11 @@ Linux and macOS. Keep the platform results in the
 
 ## A22. First real lead
 
-1. Open the project creation form. Choose the repository added in R14,
+1. Open the Hypertext Transfer Protocol Secure (HTTPS) address printed by
+   the launcher. The default is `https://127.0.0.1:8788/`. See the [local
+   root certificate instructions](../README.md#trust-the-local-root-certificate-once)
+   if the browser shows a certificate warning. Sign in at this address.
+   Open the project creation form. Choose the repository added in R14,
    the enrolled machine, and its signed-in Claude Code option. Enter a
    goal that invites a visible answer, such as asking for a read-only summary
    of the checkout with a shell command shown as an example. If the client

@@ -24,9 +24,9 @@ if [[ $state != /* ]]; then
     exit 1
 fi
 
-# The vault route needs no valid web port, so every Compose call of that route reads a fixed one.
+# The vault route uses fixed web port settings for every Compose call.
 if ((until_vault)); then
-    export LGTM_WEB_PORT=8787
+    export LGTM_WEB_PORT=8787 LGTM_WEB_HTTPS_PORT=8788
 fi
 
 # With -f, Compose reads deploy/.env and takes the project name from it, whatever folder the
@@ -85,6 +85,7 @@ preflight() {
 
 settings=''
 compose_snapshot=''
+web_root_temp=''
 waiting_for_lock=0
 cleanup() {
     trap '' HUP INT TERM
@@ -94,6 +95,9 @@ cleanup() {
     fi
     if [[ -n $settings ]]; then
         rm -rf -- "$settings"
+    fi
+    if [[ -n $web_root_temp ]]; then
+        rm -f -- "$web_root_temp"
     fi
 }
 
@@ -180,11 +184,31 @@ start_web() {
         compose rm --force --stop web >/dev/null 2>&1 || true
         exit 1
     fi
+    copy_web_root
+}
+
+copy_web_root() {
+    local attempt
+    web_root_temp=$(mktemp -- "$LGTM_STACK_STATE_DIR/.web-root.XXXXXXXX")
+    for attempt in 1 2 3 4 5; do
+        if compose exec -T web cat /data/caddy/pki/authorities/local/root.crt >"$web_root_temp" 2>/dev/null &&
+            [[ -s $web_root_temp ]]; then
+            mv -T -- "$web_root_temp" "$LGTM_STACK_STATE_DIR/web-root.crt"
+            web_root_temp=''
+            return
+        fi
+        if ((attempt < 5)); then
+            sleep 1
+        fi
+    done
+    printf '%s\n' 'Could not copy the website root certificate.' >&2
+    return 1
 }
 
 find_address() {
-    address=$(compose port web 8080)
-    [[ -n $address ]]
+    address=$(compose port web 8080) &&
+        https_address=$(compose port web 8443) &&
+        [[ -n $address && -n $https_address ]]
 }
 
 phase() {
@@ -208,4 +232,6 @@ phase server start_server
 phase web start_web
 phase ready find_address
 printf '%s\n' 'postgres and openbao are healthy'
+printf 'the website over HTTPS is at https://%s/\n' "$https_address"
+printf 'the website root certificate is at %s/web-root.crt\n' "$LGTM_STACK_STATE_DIR"
 printf 'the website is at http://%s/\n' "$address"

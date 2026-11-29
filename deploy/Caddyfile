@@ -3,7 +3,9 @@
 # No access log is written, because requests carry the session cookie.
 {
 	admin off
-	auto_https off
+	auto_https disable_redirects
+	skip_install_trust
+	default_sni 127.0.0.1
 	persist_config off
 	grace_period 5s
 	servers {
@@ -45,5 +47,15 @@ http://127.0.0.1:8080, http://localhost:8080, http://[::1]:8080 {
 
 # Any other host name is refused before the server sees the request.
 http://:8080 {
+	respond 421
+}
+
+https://127.0.0.1:8443, https://localhost:8443 {
+	tls internal
+	import app
+}
+
+https://:8443 {
+	tls internal
 	respond 421
 }
