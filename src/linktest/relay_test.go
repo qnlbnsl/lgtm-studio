@@ -372,6 +372,7 @@ func (l *relayLeg) forwardRequests(
 func (l *relayLeg) recordRequest(frame *linkv1.OpenRequest) (reportDelivery, noticeResult, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordSprintFiveRequest(frame)
 	var report reportDelivery
 	var result noticeResult
 	var injected bool
@@ -441,6 +442,7 @@ func (l *relayLeg) recordSend(send frameSend) {
 func (l *relayLeg) recordReply(frame *linkv1.OpenResponse) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordSprintFiveReply(frame)
 	switch {
 	case frame.GetChallenge() != nil:
 		l.trace.challenges++
