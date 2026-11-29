@@ -9036,3 +9036,12 @@ Found on 2026-11-29 by the orchestrator when it read the repair of issue 1808. T
 What must hold: a launcher that lacks `jq` says so in one sentence before its first phase, with a test beside `up_refuses_equal_web_ports`.
 Where: `preflight` in `deploy/up.sh`; `deploy/test/stack-up.sh`.
 It does not block the build. The guide `deploy/README.md` lists `jq` among the needs of the host, and the client installer already needs it.
+
+## 1810. The website draws a conversation with three separate components
+
+Found on 2026-11-29 when the owner asked why the thread of a real lead does not fold its tool calls. The sample project draws a thread with `Conversation`, the Chat screen draws one with `Thread`, and a real lead draws one with `LeadRows`. Each has its own rows, its own scrolling and its own text formatting. The fold of consecutive tool calls, the formatted text and the day headings exist in the first two and are missing in the third. The plan of sprint 5 asked for inert agent text, and the build met that with a new narrow component instead of a switch in the shared one.
+
+Decision of the owner on 2026-11-29: every thread on the website is one component. Where the items come from does not change how a thread looks or behaves, for a lead, a worker or a repository agent.
+What must hold: one component draws every thread from one row model. The sample data and the records of the server are each mapped into that model. Text of an agent is formatted with no link and no action. The decisions on issues 1743, 1797 and 1807 land in that one component.
+Where: `Conversation`, `LeadRows` and `LeadText` in `src/frontend/src/screens/mission.tsx`; `Thread`, `ToolGroup` and `Rich` in `src/frontend/src/ui.tsx`.
+It does not block the close of sprint 5. It is the first website item after it.
