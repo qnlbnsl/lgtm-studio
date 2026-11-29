@@ -9,7 +9,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// SettleRepositoryCommand applies an ordinary Link outcome for a folder command.
+// SettleRepositoryCommand applies a Link outcome for a folder command.
 func (s *Service) SettleRepositoryCommand(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
 	command := settlement.Command
 	if command.GetLookAtFolder() != nil {
@@ -18,6 +18,13 @@ func (s *Service) SettleRepositoryCommand(ctx context.Context, tx *store.Tx, set
 	creation := command.GetMakeRepository()
 	if creation == nil {
 		return nil
+	}
+	if settlement.DeferForAgentStarts {
+		_, err := tx.Exec(ctx, `
+UPDATE folder_operations SET deferred_outcome = $4
+WHERE id = $1 AND command_id = $2 AND machine_id = $3 AND kind = 'create' AND state = 'open'`,
+			creation.GetOperationId(), command.GetId(), settlement.MachineID, settlement.Outcome)
+		return err
 	}
 
 	var state, failure string
