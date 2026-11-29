@@ -488,6 +488,8 @@ func (l *relayLeg) recordReply(frame *linkv1.OpenResponse) {
 		case cmd.GetLookAtFolder() != nil:
 			delivery.kind = "look_at_folder"
 			delivery.operationID = cmd.GetLookAtFolder().GetOperationId()
+		case cmd.GetDescribeHarness() != nil:
+			delivery.kind = "describe_harness"
 		}
 		l.trace.commands = append(l.trace.commands, delivery)
 	}

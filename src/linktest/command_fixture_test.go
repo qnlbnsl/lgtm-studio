@@ -31,6 +31,7 @@ const (
 	scanAction     = "scan_harnesses"
 	restartAction  = "restart"
 	stateAction    = "set_state"
+	describeAction = "describe_harness"
 	commandDone    = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 	commandFailed  = linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	commandExpired = linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED

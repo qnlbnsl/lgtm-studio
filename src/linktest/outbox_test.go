@@ -83,11 +83,13 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	run := startClient(t, opts)
 	live := receive(t, r.legs, "the baseline stream")
 	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	// The startup trace shows the three fresh reports before the quiescent mark.
+	startup := freshInventoryAbove(t, live, 0, "forwarded")
+	waitForAck(t, live, startup)
 	base := mark(t, db, id)
-	if base < 2 {
-		t.Fatal("The approved baseline did not commit its two readiness reports.")
+	if base != startup {
+		t.Fatalf("The approved baseline committed mark %d, want its fresh inventory at %d.", base, startup)
 	}
-	waitForAck(t, live, base)
 	installAudit(t, db, id, base+1)
 	checkAudit(t, db, base, base)
 
@@ -179,19 +181,32 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	checkPending(t, logs, pending, base)
 
 	// A Welcome carrying the committed mark replaces the lost acknowledgement.
-	// Hold the replay at the relay until both fresh readiness reports
-	// are buffered. On the live link the periodic tick sends only heartbeats.
-	final := pending[len(pending)-1].number + 2
+	// Hold the replay at the relay until the three fresh reports are
+	// buffered. On the live link the periodic tick sends only heartbeats.
+	last := pending[len(pending)-1].number
+	final := last + 3
+	// Earlier runs left their own AgentStarts reports in the replayed outbox.
+	inventories := []uint64{final}
+	for _, report := range pending {
+		if report.inventory {
+			inventories = append(inventories, report.number)
+		}
+	}
 	holdDrain.Store(true)
 	server.Restart(t)
 	page = server.Clients(t)
 	r.blockNew.Store(false)
 	run = startClient(t, opts)
 	recovered := receive(t, r.legs, "the final recovery stream")
-	waitFor(t, 10*time.Second, "both fresh readiness reports to be buffered", func() bool {
-		return slices.Contains(logs.bufferedAfter(base), final)
+	// The inventory takes the next number after HarnessesFound before any
+	// ordinary report, and the client logs no buffered line for it.
+	waitFor(t, 10*time.Second, "the fresh Facts and HarnessesFound reports to be buffered", func() bool {
+		return slices.Contains(logs.bufferedAfter(base), final-1)
 	})
 	releaseDrain()
+	if inventory := freshInventoryAbove(t, recovered, last, "forwarded"); inventory != final {
+		t.Fatalf("The final drain sent its fresh inventory at %d, want %d.", inventory, final)
+	}
 	waitForAck(t, recovered, final)
 	waitForClientToProcessReplies(t, recovered)
 	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
@@ -208,15 +223,16 @@ func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 		t.Fatalf("Recovery from mark %d through %d sent events %v and received acknowledgements %v.",
 			trace.mark, final, trace.events, trace.acks)
 	}
-	if !slices.Equal(trace.reports[len(trace.reports)-2:], []reportDelivery{{facts: true}, {harnesses: true}}) {
-		t.Fatal("The final drain did not end with one fresh facts report and one fresh inventory report.")
+	if !slices.Equal(trace.reports[len(trace.reports)-3:], []reportDelivery{{facts: true}, {harnesses: true}, {}}) {
+		t.Fatal("The final drain did not end with one fresh Facts, one fresh HarnessesFound and one fresh AgentStarts report.")
 	}
-	checkAudit(t, db, base, final)
+	// The AgentStarts report has no effect on the audited machine columns.
+	checkAuditWithout(t, db, base, final, inventories...)
 	if pending := readPending(t, opts); len(pending) != 0 {
 		t.Fatal("The stopped client's recovered outbox was not empty.")
 	}
 
-	checkScriptedReplay(t, server, db, opts, id, base, final, serverLog)
+	checkScriptedReplay(t, server, db, opts, id, base, final, inventories, serverLog)
 }
 
 func mark(t *testing.T, db *pgx.Conn, id string) uint64 {
@@ -256,8 +272,18 @@ WHEN (OLD.event_mark < NEW.event_mark) EXECUTE FUNCTION linktest_wait_at_commit(
 
 func checkAudit(t *testing.T, db *pgx.Conn, base, through uint64) {
 	t.Helper()
+	checkAuditWithout(t, db, base, through)
+}
+
+// checkAuditWithout expects one ordered effect per report, except for the
+// listed reports, which change no audited machine column.
+func checkAuditWithout(t *testing.T, db *pgx.Conn, base, through uint64, without ...uint64) {
+	t.Helper()
 	priors := scalar[[]uint64](t, db, "SELECT coalesce(array_agg(prior ORDER BY ordinal), '{}') FROM linktest_audit")
-	if want := sequenceRange(base, through-1); !slices.Equal(priors, want) {
+	want := slices.DeleteFunc(sequenceRange(base, through-1), func(prior uint64) bool {
+		return slices.Contains(without, prior+1)
+	})
+	if !slices.Equal(priors, want) {
 		t.Fatalf("The audit read prior marks %v, want %v for one ordered effect per report.", priors, want)
 	}
 }
@@ -278,8 +304,9 @@ func waitForAck(t *testing.T, leg *relayLeg, number uint64) {
 }
 
 type pendingReport struct {
-	number uint64
-	facts  bool
+	number    uint64
+	facts     bool
+	inventory bool
 }
 
 func readPending(t *testing.T, opts clienttest.Options) []pendingReport {
@@ -299,10 +326,11 @@ func readPending(t *testing.T, opts clienttest.Options) []pendingReport {
 		return bucket.ForEach(func(key, body []byte) error {
 			var event linkv1.Event
 			if len(key) != 8 || len(body) < 2 || body[0] != 1 || proto.Unmarshal(body[1:], &event) != nil ||
-				event.GetNumber() != 0 || (event.GetFacts() == nil && event.GetHarnessesFound() == nil) {
+				event.GetNumber() != 0 ||
+				(event.GetFacts() == nil && event.GetHarnessesFound() == nil && event.GetAgentStarts() == nil) {
 				return errors.New("the stored report is invalid")
 			}
-			pending = append(pending, pendingReport{binary.BigEndian.Uint64(key), event.GetFacts() != nil})
+			pending = append(pending, pendingReport{binary.BigEndian.Uint64(key), event.GetFacts() != nil, event.GetAgentStarts() != nil})
 			return nil
 		})
 	})
@@ -314,18 +342,23 @@ func readPending(t *testing.T, opts clienttest.Options) []pendingReport {
 
 func checkPending(t *testing.T, logs *diagnostics, pending []pendingReport, base uint64) {
 	t.Helper()
-	var numbers []uint64
+	// The client logs no buffered line for its AgentStarts inventory today, so
+	// only an inventory report may lack its line in the log.
+	buffered := logs.bufferedAfter(base)
+	var numbers, logged []uint64
 	for _, report := range pending {
 		numbers = append(numbers, report.number)
+		if !report.inventory || slices.Contains(buffered, report.number) {
+			logged = append(logged, report.number)
+		}
 	}
-	buffered := logs.bufferedAfter(base)
-	if len(numbers) == 0 || numbers[0] != base+1 || !slices.Equal(numbers, buffered) ||
+	if len(numbers) == 0 || numbers[0] != base+1 || !slices.Equal(logged, buffered) ||
 		!slices.Equal(numbers, sequenceRange(base+1, numbers[len(numbers)-1])) {
 		t.Fatalf("The closed outbox held %v after mark %d, and the client recorded buffered numbers %v.", numbers, base, buffered)
 	}
 }
 
-func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, opts clienttest.Options, id string, base, current uint64, logs *diagnostics) {
+func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, opts clienttest.Options, id string, base, current uint64, inventories []uint64, logs *diagnostics) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -368,7 +401,7 @@ func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, 
 	if err != nil || frame.GetEventAck().GetThrough() != current || mark(t, db, id) != current {
 		t.Fatal("The scripted repeat did not get the existing mark without applying an effect.")
 	}
-	checkAudit(t, db, base, current)
+	checkAuditWithout(t, db, base, current, inventories...)
 
 	unknown := protowire.AppendTag(nil, 100, protowire.BytesType)
 	unknown = protowire.AppendString(unknown, unknownMarker)
@@ -389,6 +422,7 @@ func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, 
 		bytes.Contains(saved, []byte(unknownMarker)) || len(recorded.ProtoReflect().GetUnknown()) != 0 {
 		t.Fatal("The database did not keep the known facts and discard the unknown field.")
 	}
+	checkAuditWithout(t, db, base, current+1, inventories...)
 
 	gap := &linkv1.Event{Number: current + 3, Report: &linkv1.Event_Facts{Facts: facts}}
 	_, err = send(gap)
@@ -398,7 +432,7 @@ func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, 
 		strings.Contains(coded.Error(), unknownMarker) || mark(t, db, id) != current+1 {
 		t.Fatal("The scripted gap did not return event_gap with the committed mark unchanged.")
 	}
-	checkAudit(t, db, base, current+1)
+	checkAuditWithout(t, db, base, current+1, inventories...)
 	logs.mu.Lock()
 	marked := logs.marked
 	logs.mu.Unlock()
@@ -448,18 +482,53 @@ func testRevisionOneRefusal(t *testing.T) {
 	}
 }
 
+// TestLinkRevisionTwoRefusal sends a valid revision 2 Hello and a signed
+// Proof after the Challenge verified, and requires the revision refusal with
+// no change to admission or event state. A revision 3 control is admitted.
+func TestLinkRevisionTwoRefusal(t *testing.T) {
+	requirePostgres(t)
+	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	opts := newClient(t, new(diagnostics))
+	id := join(t, server.Clients(t), opts, server.URL)
+	db := openObserver(t, server)
+	const priorMark = 5
+	execute(t, db, "INSERT INTO link_machines (machine_id, event_mark) VALUES ($1, $2)", id, priorMark)
+	priorGeneration := scalar[uint64](t, db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", id)
+
+	refusal := signedOldRevisionExchange(t, server.Link(), server.SigningPublicKey, opts, id, 2, priorMark+1)
+	requireRevisionRefusal(t, refusal, 2)
+	if mark(t, db, id) != priorMark ||
+		scalar[uint64](t, db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", id) != priorGeneration ||
+		scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_connections WHERE machine_id=$1)", id) ||
+		scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
+		t.Fatal("The refused revision 2 stream changed admission or event state.")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	stream := server.Link().Open(ctx)
+	defer stream.CloseRequest()
+	defer stream.CloseResponse()
+	if welcome := authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, id, priorMark+1); welcome.GetLastEventNumber() != priorMark {
+		t.Fatalf("The revision 3 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
+	}
+	if !scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
+		t.Fatal("The revision 3 control was not admitted with its run.")
+	}
+}
+
 func authenticateScriptedLink(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse],
 	serverKey ed25519.PublicKey, opts clienttest.Options, id string, firstEventNumber uint64,
 ) *linkv1.Welcome {
 	t.Helper()
 	hello := &linkv1.Hello{
-		MachineId: id, LinkRevision: 2, RunId: newPairedID(), FirstEventNumber: firstEventNumber,
+		MachineId: id, LinkRevision: 3, RunId: newPairedID(), FirstEventNumber: firstEventNumber,
 		AcknowledgedEventNumber: firstEventNumber - 1, LastEventNumber: firstEventNumber - 1,
 	}
 	submitScriptedHello(t, stream, serverKey, opts, hello)
 	frame, err := stream.Receive()
-	if err != nil || frame.GetWelcome().GetLinkRevision() != 2 {
-		t.Fatalf("The scripted peer did not receive a revision 2 Welcome (%s).", connect.CodeOf(err))
+	if err != nil || frame.GetWelcome().GetLinkRevision() != 3 {
+		t.Fatalf("The scripted peer did not receive a revision 3 Welcome (%s).", connect.CodeOf(err))
 	}
 	return frame.GetWelcome()
 }

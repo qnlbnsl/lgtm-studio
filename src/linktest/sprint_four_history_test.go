@@ -365,8 +365,8 @@ func waitHistoryDisconnect(t *testing.T, f *commandFixture) {
 
 func waitForFreshHistoryReports(t *testing.T, f *commandFixture, leg *relayLeg, first uint64, version string) uint64 {
 	t.Helper()
-	var firstFresh, facts, harnesses uint64
-	waitFor(t, 10*time.Second, "both fresh report kinds on the recovered stream", func() bool {
+	var firstFresh, facts, harnesses, inventory uint64
+	waitFor(t, 10*time.Second, "the three fresh report kinds on the recovered stream", func() bool {
 		trace := leg.observe()
 		for i, report := range trace.reports {
 			if trace.events[i] < first {
@@ -382,18 +382,31 @@ func waitForFreshHistoryReports(t *testing.T, f *commandFixture, leg *relayLeg, 
 				harnesses = trace.events[i]
 			}
 		}
-		return facts != 0 && harnesses != 0
+		for _, report := range leg.observeSprintFive().reports {
+			if report.kind == "agent_starts" && report.stage == "received" && report.number >= first && inventory == 0 {
+				inventory = report.number
+			}
+		}
+		return facts != 0 && harnesses != 0 && inventory != 0
 	})
 	if firstFresh != first {
 		t.Fatalf("The recovered stream did not start with report %d.", first)
 	}
+	if !(facts < harnesses && harnesses < inventory) {
+		t.Fatalf("The recovered stream sent Facts %d, HarnessesFound %d and AgentStarts %d out of order.", facts, harnesses, inventory)
+	}
 	waitForAck(t, leg, facts)
 	waitForAck(t, leg, harnesses)
+	waitForAck(t, leg, inventory)
+	// The fixture's version probe reports Claude Code, so the server sends
+	// DescribeHarness after the scan, and its report follows the inventory.
+	described := waitForDescribeAnswer(t, f, leg)
 	waitForClientToProcessReplies(t, leg)
 	waitForInventory(t, f, version)
+	current := max(inventory, described)
 	row := waitForClient(t, f.page, f.id, webv1.ClientState_CLIENT_STATE_ONLINE)
-	if row.GetVersion() != f.opts.Version || mark(t, f.db, f.id) < max(facts, harnesses) {
+	if row.GetVersion() != f.opts.Version || mark(t, f.db, f.id) < current {
 		t.Fatal("The original machine did not become Online with the acknowledged current reports.")
 	}
-	return max(facts, harnesses)
+	return current
 }

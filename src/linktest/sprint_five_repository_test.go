@@ -714,7 +714,9 @@ func (f *itemSevenFixture) startLead(t *testing.T, msg *webv1.CreateProjectReque
 
 func (f *itemSevenFixture) stopLead(t *testing.T, agentID string) {
 	t.Helper()
-	if _, err := f.agents.StopAgent(t.Context(), connect.NewRequest(&webv1.StopAgentRequest{AgentId: agentID})); err != nil {
+	req := connect.NewRequest(&webv1.StopAgentRequest{AgentId: agentID})
+	req.Header().Set("Lgtm-Request-Key", newPairedID())
+	if _, err := f.agents.StopAgent(t.Context(), req); err != nil {
 		t.Fatalf("StopAgent refused the live lead (%s).", connect.CodeOf(err))
 	}
 	f.agentsSeen.waitItem(t, "the lead to stop and release its checkout", func(agent *webv1.Agent) bool {

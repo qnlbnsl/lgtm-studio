@@ -287,20 +287,27 @@ func interruptedProjectWatermark(t *testing.T, f *projectFixture, op projectOper
 				t.Error("The interrupted run did not leave an unsealed started receipt.")
 				return errors.New("incorrect started receipt")
 			}
+			// The empty AgentStarts follows HarnessesFound at revision 3. No log
+			// line marks its append, so the interruption may come before it.
 			next := tx.Bucket([]byte("meta")).Get([]byte("next"))
-			if len(next) != 8 || binary.BigEndian.Uint64(next) != number+2 {
+			if len(next) != 8 || (binary.BigEndian.Uint64(next) != number+2 && binary.BigEndian.Uint64(next) != number+3) {
 				t.Error("The closed store did not place inventory immediately after the folder report.")
 				return errors.New("incorrect next event number")
 			}
 			watermark = binary.BigEndian.Uint64(next) - 1
 			events := tx.Bucket([]byte("events"))
-			var folder, inventory linkv1.Event
+			var folder, inventory, starts linkv1.Event
 			read := func(sequence uint64, event *linkv1.Event) bool {
 				payload := events.Get(binary.BigEndian.AppendUint64(nil, sequence))
 				return len(payload) > 1 && payload[0] == 1 && proto.Unmarshal(payload[1:], event) == nil
 			}
+			if watermark == number+2 && (!read(watermark, &starts) || starts.GetAgentStarts() == nil ||
+				len(starts.GetAgentStarts().GetStarts()) != 0) {
+				t.Error("The closed store did not place an empty AgentStarts after the inventory.")
+				return errors.New("incorrect retained events")
+			}
 			if !read(number, &folder) || folder.GetFolderSeen().GetCommandId() != op.command ||
-				folder.GetFolderSeen().GetOperationId() != op.id || !read(watermark, &inventory) ||
+				folder.GetFolderSeen().GetOperationId() != op.id || !read(number+1, &inventory) ||
 				!slices.ContainsFunc(inventory.GetHarnessesFound().GetHarnesses(), func(item *linkv1.Harness) bool {
 					return item.GetName() == "claude" && item.GetVersion() == "1.0.0"
 				}) {

@@ -92,13 +92,78 @@ WHERE id=$1 RETURNING expires_at`, first.id)
 	f.probe.requireRuns(t, 3)
 }
 
+// drainPairedInventory waits for the fresh reports of an approved stream:
+// Facts, HarnessesFound and AgentStarts in that order. The fixture's version
+// probe reports Claude Code, so the server then sends DescribeHarness, and the
+// drain also waits for the acknowledged HarnessDescribed report that answers it.
+// It returns the mark after both.
 func drainPairedInventory(t *testing.T, f *commandFixture, leg *relayLeg, version string) uint64 {
 	t.Helper()
 	waitForInventory(t, f, version)
-	current := mark(t, f.db, f.id)
-	waitForAck(t, leg, current)
+	welcome := waitForWelcome(t, leg)
+	inventory := waitForFreshAgentStarts(t, leg, max(welcome.mark, welcome.lastEventNumber))
+	waitForAck(t, leg, inventory)
+	described := waitForDescribeAnswer(t, f, leg)
 	waitForClientToProcessReplies(t, leg)
+	current := mark(t, f.db, f.id)
+	if current != max(inventory, described) {
+		t.Fatalf("The approved stream committed mark %d, want its AgentStarts %d and description %d.", current, inventory, described)
+	}
 	return current
+}
+
+// waitForDescribeAnswer waits until the server holds no unfinished
+// DescribeHarness for the machine. Each applied HarnessesFound that lists
+// Claude Code brings one, including a replayed one. It requires a done result
+// on the leg for each of them and returns the acknowledged number of the
+// highest HarnessDescribed report that the results name.
+func waitForDescribeAnswer(t *testing.T, f *commandFixture, leg *relayLeg) uint64 {
+	t.Helper()
+	waitForCommand(t, leg, describeAction, 0)
+	waitFor(t, 20*time.Second, "every DescribeHarness of the machine to finish", func() bool {
+		return scalar[bool](t, f.db, `
+SELECT NOT EXISTS (SELECT FROM link_commands
+WHERE machine_id=$1 AND action='describe_harness' AND finished_at IS NULL)`, f.id)
+	})
+	var described uint64
+	for _, command := range leg.observe().commands {
+		if command.kind != describeAction {
+			continue
+		}
+		result := waitForResult(t, leg, command, commandDone)
+		if result.lastEventNumber == 0 {
+			t.Fatal("A DescribeHarness result named no buffered report.")
+		}
+		described = max(described, result.lastEventNumber)
+	}
+	waitForAck(t, leg, described)
+	return described
+}
+
+// waitForFreshAgentStarts waits for the last AgentStarts report of a leg above
+// a number and requires HarnessesFound and Facts directly below it.
+func waitForFreshAgentStarts(t *testing.T, leg *relayLeg, after uint64) uint64 {
+	t.Helper()
+	var inventory uint64
+	waitFor(t, 20*time.Second, "the fresh AgentStarts report of the approved stream", func() bool {
+		inventory = 0
+		for _, report := range leg.observeSprintFive().reports {
+			if report.kind == "agent_starts" && report.stage == "received" && report.number > after {
+				inventory = report.number
+			}
+		}
+		return inventory != 0
+	})
+	trace := leg.observe()
+	kinds := map[uint64]reportDelivery{}
+	for i, number := range trace.events {
+		kinds[number] = trace.reports[i]
+	}
+	if inventory < after+3 || kinds[inventory-2] != (reportDelivery{facts: true}) ||
+		kinds[inventory-1] != (reportDelivery{harnesses: true}) || kinds[inventory] != (reportDelivery{}) {
+		t.Fatalf("The approved stream did not send Facts, HarnessesFound and AgentStarts in order before %d.", inventory)
+	}
+	return inventory
 }
 
 func writePairedReceipt(t *testing.T, opts clienttest.Options, id, raw string) {

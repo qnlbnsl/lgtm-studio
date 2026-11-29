@@ -21,6 +21,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
 func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
@@ -217,19 +218,28 @@ func testLegacyScanReplay(t *testing.T) {
 		t.Fatal("The legacy receipt did not replay its done outcome with a zero watermark.")
 	}
 	waitForStoredResult(t, f.db, retry, "done")
-	waitForAck(t, leg, 5)
+	// The new process reports Facts 4, HarnessesFound 5 and an empty
+	// AgentStarts 6. Its Claude Code inventory brings DescribeHarness, whose
+	// report is 7. Neither of the last two changes an audited machine column.
+	if got := waitForFreshAgentStarts(t, leg, 3); got != 6 {
+		t.Fatalf("The new process sent its AgentStarts as %d, want 6.", got)
+	}
+	waitForAck(t, leg, 6)
+	if got := waitForDescribeAnswer(t, f, leg); got != 7 {
+		t.Fatalf("The description report was %d, want 7.", got)
+	}
 	waitForClientToProcessReplies(t, leg)
 	run.stop(t)
 	if trace := leg.observe(); trace.hello.first != 4 ||
-		!slices.Equal(trace.events, []uint64{1, 2, 3, 4, 5}) ||
-		!slices.Equal(trace.acks, []uint64{1, 2, 3, 4, 5}) {
+		!slices.Equal(trace.events, []uint64{1, 2, 3, 4, 5, 6, 7}) ||
+		!slices.Equal(trace.acks, []uint64{1, 2, 3, 4, 5, 6, 7}) {
 		t.Fatal("The legacy outbox did not replay each retained event before the new process reports.")
 	}
-	if got := mark(t, f.db, f.id); got != 5 {
-		t.Fatalf("The legacy replay advanced through %d, want 5.", got)
+	if got := mark(t, f.db, f.id); got != 7 {
+		t.Fatalf("The legacy replay advanced through %d, want 7.", got)
 	}
-	checkAudit(t, f.db, 0, 5)
-	requireAcknowledgedOutbox(t, f.opts, 5)
+	checkAuditWithout(t, f.db, 0, 7, 6, 7)
+	requireAcknowledgedOutbox(t, f.opts, 7)
 	f.probe.requireRuns(t, 1)
 	withClosedClientDB(t, f.opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
@@ -253,6 +263,124 @@ func seedDispatchedScan(t *testing.T, f *commandFixture, id string, expiry time.
 INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at, sent_stream_id, dispatched)
 VALUES ($1, $2, 'scan_harnesses', $3, clock_timestamp(), $4, $1, true)`, id, f.id, payload, expiry)
 
+}
+
+// TestSprintFiveCurrentReceiptReplay loses, in turn, the result of a requested
+// scan and the acknowledgement of the scan's retained report on a current
+// stream. The reconnected stream must replay the saved receipt with its
+// identifier and watermark on a renewed attempt where the server still waits
+// for a result. The scan's inventory takes effect once, from one probe run.
+func TestSprintFiveCurrentReceiptReplay(t *testing.T) {
+	requirePostgres(t)
+	t.Run("LostResult", func(t *testing.T) { testCurrentReceiptReplay(t, false) })
+	t.Run("LostAcknowledgement", func(t *testing.T) { testCurrentReceiptReplay(t, true) })
+}
+
+func testCurrentReceiptReplay(t *testing.T, loseAck bool) {
+	var ackTarget atomic.Uint64
+	var dropScan atomic.Pointer[string]
+	serverLogs := new(diagnostics)
+	pf := newProjectFixture(t, servertest.Options{Log: serverLogs}, relayControls{
+		dropResult: func(result noticeResult) bool {
+			target := dropScan.Load()
+			return target != nil && result.id == *target && dropScan.CompareAndSwap(target, nil)
+		},
+		// Losing the acknowledgement cuts the stream instead of forwarding it.
+		beforeReply: func(_ context.Context, reply *linkv1.OpenResponse) bool {
+			target := ackTarget.Load()
+			return target == 0 || reply.GetEventAck() == nil || reply.GetEventAck().GetThrough() < target ||
+				!ackTarget.CompareAndSwap(target, 0)
+		},
+	})
+	f := &pf.commandFixture
+	run, leg := f.startApproved(t, 0)
+	baseline := drainPairedInventory(t, f, leg, "1.0.0")
+	installAudit(t, f.db, f.id, 0)
+	report := baseline + 1
+	// Hold the scan's probe until the loss is aimed at this scan alone.
+	f.probe.arm(t)
+	requestScan(t, f)
+	first := waitForCommand(t, leg, scanAction, 0)
+	f.probe.heldPID(t)
+	if loseAck {
+		ackTarget.Store(report)
+	} else {
+		dropScan.Store(&first.id)
+	}
+	f.probe.setVersion(t, "2.0.0")
+	f.probe.release(t, "2.0.0")
+	if loseAck {
+		receive(t, leg.done, "the stream that lost the scan report's acknowledgement to close")
+	} else {
+		if got := waitForResult(t, leg, first, commandDone); got.lastEventNumber != report {
+			t.Fatalf("The scan result named watermark %d, want its report %d.", got.lastEventNumber, report)
+		}
+		waitForAck(t, leg, report)
+		waitForInventory(t, f, "2.0.0")
+		requirePending(t, f.db, first)
+		leg.cut()
+		receive(t, leg.done, "the stream that lost the scan result to close")
+	}
+	receive(t, leg.requestsDone, "the first stream's request forwarding to stop")
+	runs := len(f.probe.entries(t))
+
+	// A result forwarded just before the cut may still be lost with the stream.
+	// The server either stored it or offers the scan again on the next stream.
+	next := receive(t, f.relay.legs, "the reconnected stream on the same client state")
+	var delivered bool
+	waitFor(t, 12*time.Second, "the stored scan result or its next attempt", func() bool {
+		delivered = scalar[bool](t, f.db, `
+SELECT EXISTS (SELECT FROM link_commands WHERE id=$1 AND attempt=$2 AND outcome='done' AND finished_at IS NOT NULL)`,
+			first.id, first.attempt)
+		return delivered || slices.ContainsFunc(next.observe().commands, func(command commandDelivery) bool {
+			return command.kind == scanAction
+		})
+	})
+	if !loseAck && delivered {
+		t.Fatal("The server stored the scan result that the relay dropped.")
+	}
+	if !delivered {
+		retry := waitForCommand(t, next, scanAction, 0)
+		requireRetry(t, first, retry)
+		if got := waitForResult(t, next, retry, commandDone); got.lastEventNumber != report {
+			t.Fatalf("The replayed receipt named watermark %d, want the original %d.", got.lastEventNumber, report)
+		}
+		waitForStoredResult(t, f.db, retry, "done")
+	}
+	current := drainPairedInventory(t, f, next, "2.0.0")
+	if delivered && slices.ContainsFunc(next.observe().commands, func(command commandDelivery) bool {
+		return command.kind == scanAction
+	}) {
+		t.Fatal("The server retried a scan whose result it had stored.")
+	}
+	run.stop(t)
+	requireAcknowledgedOutbox(t, f.opts, current)
+	// The reconnected stream's own inventory is the only probe run after the cut.
+	f.probe.requireRuns(t, runs+1)
+	serverLogs.mu.Lock()
+	applied := 0
+	for _, entry := range serverLogs.entries {
+		if entry.Message == "link_event_applied" && entry.Sequence == report {
+			applied++
+		}
+	}
+	serverLogs.mu.Unlock()
+	priors := scalar[[]uint64](t, f.db, "SELECT coalesce(array_agg(prior ORDER BY ordinal), '{}') FROM linktest_audit")
+	// Exactly one audit row has the scan report's prior mark, and the first row
+	// after the baseline is that one.
+	if applied != 1 || countPrior(priors, baseline) != 1 || len(priors) == 0 || priors[0] != baseline {
+		t.Fatalf("The scan report was applied %d times with audit priors %v, want one inventory change at prior %d.", applied, priors, baseline)
+	}
+}
+
+func countPrior(priors []uint64, prior uint64) int {
+	n := 0
+	for _, got := range priors {
+		if got == prior {
+			n++
+		}
+	}
+	return n
 }
 
 func TestLinkRestartReplaysAfterDroppedResult(t *testing.T) {
@@ -339,6 +467,8 @@ func TestLinkSameStreamApproval(t *testing.T) {
 			if time.Since(approvedAt) > 30*time.Second || generation(t, f) != originalGeneration {
 				t.Fatal("Approval did not reach online on the original generation within thirty seconds.")
 			}
+			inventory := waitForFreshAgentStarts(t, leg, welcome.mark)
+			waitForAck(t, leg, inventory)
 			baseline := leg.observe()
 			if !slices.ContainsFunc(baseline.reports, func(report reportDelivery) bool { return report.facts }) ||
 				!slices.ContainsFunc(baseline.reports, func(report reportDelivery) bool { return report.harnesses }) {
@@ -363,6 +493,11 @@ func TestLinkSameStreamApproval(t *testing.T) {
 			receive(t, leg.done, "the approval stream to close after the client stops")
 			f.probe.requireRuns(t, 2)
 			assertOneInventory(t, baseline, leg.observe())
+			if slices.ContainsFunc(leg.observeSprintFive().reports, func(report sprintFiveRelayReport) bool {
+				return report.kind == "agent_starts" && report.number > inventory
+			}) {
+				t.Fatal("The repeated revision sent another fresh AgentStarts report.")
+			}
 		})
 	}
 }

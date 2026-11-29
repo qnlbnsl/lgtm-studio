@@ -94,7 +94,7 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 	receive(t, atFinalAck, "the consumed waiting folder event to reach the acknowledgement barrier")
 	trace := leg.observe()
 	if !trace.welcomed || trace.mark != 0 || trace.approval != linkv1.Approval_APPROVAL_WAITING ||
-		trace.hello.machineID != id || trace.hello.revision != 2 || trace.hello.runID == "" || trace.hello.first != 3 ||
+		trace.hello.machineID != id || trace.hello.revision != 3 || trace.hello.runID == "" || trace.hello.first != 3 ||
 		!slices.Equal(trace.events, []uint64{1, 2}) || len(trace.commands) != 0 ||
 		len(trace.reports) != 2 || trace.reports[1].folder != (folderReport{2, operation, command}) ||
 		mark(t, db, id) != 2 {
@@ -119,6 +119,13 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 	waitForResult(t, leg, standing, commandDone)
 	waitForStoredResult(t, db, standing, "done")
 	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+	// After approval the stream sends Facts 3, HarnessesFound 4 and an empty
+	// AgentStarts 5 above the two retained reports.
+	fresh := waitForFreshAgentStarts(t, leg, 2)
+	if fresh != 5 {
+		t.Fatalf("The approved stream sent its AgentStarts as %d, want 5.", fresh)
+	}
+	waitForAck(t, leg, fresh)
 	trace = leg.observe()
 	firstAck := slices.Index(trace.sends, frameSend{kind: "ack", number: 1})
 	finalAck := slices.Index(trace.sends, frameSend{kind: "ack", number: 2})
@@ -127,7 +134,7 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 		t.Fatalf("Both retained acknowledgements must precede SetState on the original stream: %v.", trace.sends)
 	}
 	run.stop(t)
-	requireAcknowledgedOutbox(t, opts, 2)
+	requireAcknowledgedOutbox(t, opts, fresh)
 	requireOpenProject(t, readProjectOperation(t, db, "waiting-report"))
 	remove(t, page, id)
 	requireAddRefusal(t, finishAdd(t, call), connect.CodeNotFound, "The machine was removed.")
