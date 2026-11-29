@@ -1,38 +1,507 @@
 package runner
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// acpSession is a stub of the test writer.
-type acpSession struct{}
+const (
+	acpPermissionMethod = "session/request_permission"
+	acpAuthRequired     = -32000
+)
 
-// sessionChoices is a stub of the test writer.
+type acpStartError linkv1.AgentReportReason
+
+func (e acpStartError) Reason() linkv1.AgentReportReason { return linkv1.AgentReportReason(e) }
+
+func (e acpStartError) Error() string {
+	switch e.Reason() {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED:
+		return "The saved checkout changed."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED:
+		return "The harness could not use a requested choice."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
+		return "The harness is signed out."
+	default:
+		return "The agent session could not be set up."
+	}
+}
+
+const (
+	acpFolderChanged = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
+	acpChoiceRefused = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+	acpSignedOut     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
+	acpSetupFailed   = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
+)
+
+type acpSession struct {
+	process *guardProcess
+	dir     *os.File
+	writer  chan struct{}
+	done    chan struct{}
+
+	mu        sync.Mutex
+	next      uint64
+	pending   *acpPending
+	signedOut bool
+	id        string
+
+	// Setup and configuration are called in series by the session owner.
+	version string
+	config  []acpConfig
+	filter  OutputFilter
+	ready   bool
+}
+
+type acpPending struct {
+	id        uint64
+	reply     chan acpReply
+	turn      chan linkv1.TurnOutcome
+	output    *acpTurnOutput
+	cancelled bool
+}
+
 type sessionChoices struct {
 	ModeID   string
 	ModelID  string
 	EffortID string
 }
 
-// openSession is a stub of the test writer.
-func openSession(context.Context, *guardProcess, *os.File) (*acpSession, error) {
-	return &acpSession{}, nil
+type acpReply struct {
+	code   int
+	result json.RawMessage
+	turn   acpTurnResult
 }
 
-// configure is a stub of the test writer.
-func (*acpSession) configure(context.Context, *linkv1.StartAgent) (sessionChoices, error) {
-	return sessionChoices{}, nil
+type acpRequest struct {
+	Version string `json:"jsonrpc"`
+	ID      uint64 `json:"id,omitempty"`
+	Method  string `json:"method"`
+	Params  any    `json:"params"`
 }
 
-// prompt is a stub of the test writer.
-func (*acpSession) prompt(context.Context, string, OutputOptions) (<-chan linkv1.TurnOutcome, error) {
-	return nil, nil
+func openSession(ctx context.Context, process *guardProcess, directory *os.File) (*acpSession, error) {
+	if !acpDirectoryMatches(directory) {
+		return nil, acpFolderChanged
+	}
+	s := &acpSession{process: process, dir: directory, writer: make(chan struct{}, 1), done: make(chan struct{})}
+	go s.read()
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			_ = process.Output.Close()
+		}
+	}()
+
+	var init struct {
+		ProtocolVersion int `json:"protocolVersion"`
+		AgentInfo       struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+	}
+	capabilities := map[string]any{"_meta": map[string]any{"jetbrains": map[string]any{"air": map[string]any{
+		"version": 1, "capabilities": []string{"sessionFailure"},
+	}}}}
+	if err := s.call(ctx, "initialize", map[string]any{
+		"protocolVersion": 1, "clientCapabilities": capabilities,
+	}, &init, nil); err != nil {
+		return nil, err
+	}
+	if init.ProtocolVersion != 1 {
+		return nil, acpSetupFailed
+	}
+	s.version = init.AgentInfo.Version
+
+	var opened struct {
+		ID     string      `json:"sessionId"`
+		Config []acpConfig `json:"configOptions"`
+	}
+	if err := s.call(ctx, "session/new", acpNewSessionParams(directory.Name()), &opened, s.checkDirectory); err != nil {
+		return nil, err
+	}
+	if !acpIdentifier(opened.ID, 256) {
+		return nil, acpSetupFailed
+	}
+	s.mu.Lock()
+	s.id = opened.ID
+	s.mu.Unlock()
+	s.config = opened.Config
+	succeeded = true
+	return s, nil
 }
 
-// cancel is a stub of the test writer.
-func (*acpSession) cancel(context.Context) error {
+func acpNewSessionParams(directory string) any {
+	// This is the external tool server policy for issue 1723.
+	return struct {
+		CWD        string            `json:"cwd"`
+		MCPServers []json.RawMessage `json:"mcpServers"`
+	}{CWD: directory, MCPServers: []json.RawMessage{}}
+}
+
+func acpDirectoryMatches(directory *os.File) bool {
+	if directory == nil || !filepath.IsAbs(directory.Name()) {
+		return false
+	}
+	held, err := directory.Stat()
+	if err != nil || !held.IsDir() {
+		return false
+	}
+	named, err := os.Lstat(directory.Name())
+	return err == nil && named.IsDir() && os.SameFile(held, named)
+}
+
+func (s *acpSession) checkDirectory() error {
+	if !acpDirectoryMatches(s.dir) {
+		return acpFolderChanged
+	}
 	return nil
+}
+
+func (s *acpSession) call(ctx context.Context, method string, params, result any, check func() error) error {
+	pending := &acpPending{reply: make(chan acpReply, 1)}
+	defer s.clearPending(pending)
+	err := s.withWriter(ctx, func() error {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		if err := s.setPending(pending); err != nil {
+			return err
+		}
+		return s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: method, Params: params})
+	})
+	if err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case reply := <-pending.reply:
+		if reply.code == acpAuthRequired {
+			return acpSignedOut
+		}
+		if reply.code == -32602 && method == "session/set_config_option" {
+			return acpChoiceRefused
+		}
+		if reply.code != 0 || len(reply.result) == 0 || json.Unmarshal(reply.result, result) != nil {
+			return acpSetupFailed
+		}
+		return nil
+	}
+}
+
+type acpConfig struct {
+	ID       string            `json:"id"`
+	Category string            `json:"category"`
+	Type     string            `json:"type"`
+	Current  string            `json:"currentValue"`
+	Options  []acpConfigChoice `json:"options"`
+}
+
+type acpConfigChoice struct {
+	ID      string            `json:"value"`
+	Label   string            `json:"name"`
+	Options []acpConfigChoice `json:"options"`
+}
+
+func (c acpConfig) choices(visit func(acpConfigChoice) bool) bool {
+	for _, choice := range c.Options {
+		if choice.Options != nil {
+			if (acpConfig{Options: choice.Options}).choices(visit) {
+				return true
+			}
+		} else if visit(choice) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c acpConfig) offers(id string) bool {
+	return acpIdentifier(id, 128) && c.choices(func(choice acpConfigChoice) bool { return choice.ID == id })
+}
+
+func (s *acpSession) selectConfig(category string) acpConfig {
+	for _, option := range s.config {
+		if option.Type == "select" && acpIdentifier(option.ID, 128) && option.Category == category {
+			return option
+		}
+	}
+	return acpConfig{}
+}
+
+func (s *acpSession) setConfig(ctx context.Context, category, value string) error {
+	option := s.selectConfig(category)
+	if !option.offers(value) {
+		return acpChoiceRefused
+	}
+	var reply struct {
+		Config []acpConfig `json:"configOptions"`
+	}
+	err := s.call(ctx, "session/set_config_option", map[string]string{
+		"sessionId": s.id, "configId": option.ID, "value": value,
+	}, &reply, nil)
+	if err != nil {
+		return err
+	}
+	s.config = reply.Config
+	applied := s.selectConfig(category)
+	if applied.Current != value || !applied.offers(value) {
+		return acpChoiceRefused
+	}
+	return nil
+}
+
+func permissionMode(level linkv1.PermissionLevel) string {
+	switch level {
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY:
+		return "plan"
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE:
+		return "default"
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING:
+		return "acceptEdits"
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW:
+		return "auto"
+	case linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS:
+		return "bypassPermissions"
+	default:
+		return ""
+	}
+}
+
+func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (sessionChoices, error) {
+	s.ready = false
+	s.mu.Lock()
+	signedOut := s.signedOut
+	s.mu.Unlock()
+	if signedOut {
+		return sessionChoices{}, acpSignedOut
+	}
+	mode := permissionMode(start.GetPermissionLevel())
+	if !s.safeKey(mode) ||
+		start.ModelId != nil && !s.safeKey(start.GetModelId()) ||
+		start.EffortId != nil && !s.safeKey(start.GetEffortId()) {
+		return sessionChoices{}, acpChoiceRefused
+	}
+	if err := s.setConfig(ctx, "mode", mode); err != nil {
+		return sessionChoices{}, err
+	}
+	if start.ModelId != nil {
+		if err := s.setConfig(ctx, "model", start.GetModelId()); err != nil {
+			return sessionChoices{}, err
+		}
+	}
+	if start.EffortId != nil {
+		if err := s.setConfig(ctx, "thought_level", start.GetEffortId()); err != nil {
+			return sessionChoices{}, err
+		}
+	}
+	if s.selectConfig("mode").Current != mode {
+		if err := s.setConfig(ctx, "mode", mode); err != nil {
+			return sessionChoices{}, err
+		}
+	}
+	actualMode := s.selectConfig("mode")
+	model, effort := s.selectConfig("model"), s.selectConfig("thought_level")
+	if !actualMode.offers(mode) ||
+		start.ModelId != nil && (model.Current != start.GetModelId() || !model.offers(model.Current)) ||
+		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
+		return sessionChoices{}, acpChoiceRefused
+	}
+	choices := sessionChoices{ModeID: mode}
+	if s.safeKey(model.Current) {
+		choices.ModelID = model.Current
+	}
+	if s.safeKey(effort.Current) {
+		choices.EffortID = effort.Current
+	}
+	s.ready = true
+	return choices, nil
+}
+
+// The session owner supplies the shared filter before configuring a live lead.
+func (s *acpSession) safeKey(value string) bool {
+	return acpIdentifier(value, 128) && (s.filter.SafeKey == nil || s.filter.SafeKey(value))
+}
+
+func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions) (<-chan linkv1.TurnOutcome, error) {
+	if !s.ready {
+		return nil, acpSetupFailed
+	}
+	pending := &acpPending{turn: make(chan linkv1.TurnOutcome, 1)}
+	err := s.withWriter(ctx, func() error {
+		if err := s.checkDirectory(); err != nil {
+			return err
+		}
+		if !s.signedIn() {
+			return acpSignedOut
+		}
+		if opts.Filter.SafeKey != nil && !opts.Filter.SafeKey(s.id) {
+			return acpSetupFailed
+		}
+		opts.SessionID = s.id
+		pending.output = newACPTurnOutput(opts)
+		if err := s.setPending(pending); err != nil {
+			return err
+		}
+		return s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
+			"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}},
+		}})
+	})
+	if err != nil {
+		if s.clearPending(pending) || pending.id == 0 {
+			_ = pending.output.finish(io.EOF)
+		}
+		return nil, err
+	}
+	return pending.turn, nil
+}
+
+func (s *acpSession) cancel(ctx context.Context) error {
+	return s.withWriter(ctx, func() error {
+		s.mu.Lock()
+		pending := s.pending
+		if pending == nil || pending.turn == nil {
+			s.mu.Unlock()
+			return nil
+		}
+		pending.cancelled = true
+		s.mu.Unlock()
+		return s.write(ctx, acpRequest{Version: "2.0", Method: "session/cancel", Params: map[string]string{"sessionId": s.id}})
+	})
+}
+
+func (s *acpSession) setPending(pending *acpPending) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done:
+		return acpSetupFailed
+	default:
+	}
+	if s.pending != nil {
+		return acpSetupFailed
+	}
+	s.next++
+	pending.id = s.next
+	s.pending = pending
+	return nil
+}
+
+func (s *acpSession) clearPending(pending *acpPending) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending != pending {
+		return false
+	}
+	s.pending = nil
+	return true
+}
+
+func (s *acpSession) withWriter(ctx context.Context, write func() error) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.done:
+		return acpSetupFailed
+	case s.writer <- struct{}{}:
+		defer func() { <-s.writer }()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return write()
+}
+
+func (s *acpSession) write(ctx context.Context, request any) error {
+	frame, err := json.Marshal(request)
+	if err != nil {
+		return acpSetupFailed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	frame = append(frame, '\n')
+	input := s.process.Input
+	interrupt := func() { _ = input.Close() }
+	var restoreDeadline func()
+	if pipe, ok := input.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		interrupt = func() { _ = pipe.SetWriteDeadline(time.Now()) }
+		restoreDeadline = func() { _ = pipe.SetWriteDeadline(time.Time{}) }
+	}
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		interrupt()
+		close(finished)
+	})
+	n, err := input.Write(frame)
+	if !stop() {
+		<-finished
+		if restoreDeadline != nil {
+			restoreDeadline()
+		}
+	}
+	if err == nil && n == len(frame) {
+		return nil
+	}
+	// A partial frame leaves the session unusable. A write interrupted before
+	// its first byte can leave a deadline-capable pipe ready for another turn.
+	if n != 0 || ctx.Err() == nil {
+		_ = input.Close()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return acpSetupFailed
+}
+
+func (s *acpSession) read() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer s.process.Output.Close()
+
+	reader := bufio.NewReader(s.process.Output)
+	var err error
+	for err == nil {
+		err = s.readFrame(ctx, reader)
+	}
+	close(s.done)
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+	if pending != nil {
+		if pending.turn != nil {
+			_ = pending.output.finish(err)
+			close(pending.turn)
+		} else {
+			select {
+			case pending.reply <- acpReply{}:
+			default:
+			}
+		}
+	}
+}
+
+// acpCleanupLimit allows the guard to complete its own termination proof.
+const acpCleanupLimit = guardTermGrace + guardKillLimit + 2*time.Second
+
+func acpIdentifier(id string, limit int) bool {
+	return id != "" && len(id) <= limit && !strings.ContainsRune(id, 0)
+}
+
+func (s *acpSession) signedIn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.signedOut
 }

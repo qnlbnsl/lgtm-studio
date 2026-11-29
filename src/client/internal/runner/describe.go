@@ -2,11 +2,18 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/proto"
 )
 
-// describer is a stub of the test writer.
+const harnessDescriptionLimit = 32768
+
 type describer struct {
 	stateDir string
 	helper   string
@@ -16,7 +23,226 @@ type describer struct {
 	start    func(context.Context, guardSpec) (*guardProcess, error)
 }
 
-// Describe is a stub of the test writer.
-func (*describer) Describe(context.Context, string, *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
-	return nil, nil
+func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
+	report := &linkv1.HarnessDescribed{CommandId: commandID, Harness: command.GetHarness()}
+	description, err := d.probe(ctx)
+	if errors.Is(err, errGuardUnproved) {
+		return nil, errGuardUnproved
+	}
+	if err == nil {
+		report.Result = &linkv1.HarnessDescribed_Description{Description: description}
+		return report, nil
+	}
+	failure := linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER
+	switch {
+	case errors.Is(err, errGuardAdapter):
+		failure = linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
+	case errors.Is(err, acpSignedOut):
+		failure = linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
+	}
+	report.Result = &linkv1.HarnessDescribed_Failure{Failure: failure}
+	return report, nil
+}
+
+func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, result error) {
+	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
+	defer cancel()
+	if d.resolve == nil {
+		return nil, errGuardAdapter
+	}
+	launch, err := d.resolve(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	path, err := os.MkdirTemp(d.stateDir, "describe-")
+	if err != nil {
+		return nil, acpSetupFailed
+	}
+	journal := filepath.Join(d.stateDir, "runner", filepath.Base(path)+".json")
+	remove := true
+	defer func() {
+		if remove {
+			_ = os.Remove(journal)
+			_ = os.Remove(journal + ".lease")
+			_ = os.RemoveAll(path)
+		}
+	}()
+
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, acpSetupFailed
+	}
+	dir, err := os.Open(physical)
+	if err != nil {
+		return nil, acpSetupFailed
+	}
+	defer dir.Close()
+
+	start := d.start
+	if start == nil {
+		start = startGuard
+	}
+	process, err := start(ctx, guardSpec{
+		Helper: d.helper, Launch: launch, Env: d.env, Directory: dir,
+		JournalPath: journal,
+	})
+	if err != nil {
+		// A start that returned no handle can still have left a recovery record.
+		if _, statErr := os.Lstat(journal); !errors.Is(statErr, os.ErrNotExist) {
+			cleanup, finish := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
+			defer finish()
+			if recoverGuard(cleanup, journal, nil) != nil {
+				remove = false
+				return nil, errGuardUnproved
+			}
+		}
+		return nil, err
+	}
+	defer func() {
+		stopErr := process.Stop()
+		_ = process.Input.Close()
+		_ = process.Output.Close()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
+		defer cancel()
+		if process.GroupGone(cleanup) != nil || stopErr != nil {
+			remove = false
+			result = errGuardUnproved
+		}
+	}()
+
+	session, err := openSession(ctx, process, dir)
+	if err != nil {
+		return nil, err
+	}
+	version := session.version
+	if version == "" {
+		version = launch.Version
+	}
+	return d.describeChoices(ctx, session, version)
+}
+
+func (d *describer) describeChoices(ctx context.Context, session *acpSession, version string) (*linkv1.HarnessDescription, error) {
+	description := &linkv1.HarnessDescription{
+		AdapterVersion: d.display(version),
+		SignedIn:       session.signedIn(),
+		Cut:            true,
+	}
+	modes := d.screenOptions(session.selectConfig("mode"), recognizedPermissionMode)
+	efforts := d.screenOptions(session.selectConfig("thought_level"), nil)
+	modelConfig := session.selectConfig("model")
+	models := d.screenOptions(modelConfig, nil)
+	cut := false
+	for _, group := range []struct {
+		destination *[]*linkv1.HarnessOption
+		options     []*linkv1.HarnessOption
+	}{{&description.Modes, modes}, {&description.DefaultModelEfforts, efforts}} {
+		if !appendDescriptionOptions(description, group.destination, group.options) {
+			cut = true
+		}
+	}
+
+	for _, option := range models {
+		if option.Id == modelConfig.Current {
+			if !appendDescriptionModel(description, option, efforts) {
+				cut = true
+			}
+			break
+		}
+	}
+	remaining := true
+	for _, option := range models {
+		if option.Id == modelConfig.Current {
+			continue
+		}
+		if err := session.setConfig(ctx, "model", option.Id); err != nil {
+			if errors.Is(err, acpSignedOut) && !description.SignedIn {
+				// The adapter can advertise choices while signed out and
+				// require authentication to inspect an individual model.
+				if remaining && !appendDescriptionModel(description, option, nil) {
+					cut = true
+					remaining = false
+				}
+				continue
+			}
+			return nil, err
+		}
+		if !remaining {
+			continue
+		}
+		modelEfforts := d.screenOptions(session.selectConfig("thought_level"), nil)
+		if !appendDescriptionModel(description, option, modelEfforts) {
+			cut = true
+			remaining = len(description.Models) > 0 && description.Models[len(description.Models)-1].Id == option.Id
+		}
+	}
+	description.Cut = cut
+
+	if description.SignedIn {
+		if description.AdapterVersion == "" || !hasDescriptionMode(description.Modes, "auto") {
+			return nil, acpSetupFailed
+		}
+	} else if len(description.Modes)+len(description.DefaultModelEfforts)+len(description.Models) == 0 {
+		return nil, acpSignedOut
+	}
+	return description, nil
+}
+
+func (d *describer) screenOptions(config acpConfig, keep func(string) bool) []*linkv1.HarnessOption {
+	var options []*linkv1.HarnessOption
+	seen := make(map[string]bool)
+	config.choices(func(choice acpConfigChoice) bool {
+		if acpIdentifier(choice.ID, 128) && utf8.ValidString(choice.ID) && !seen[choice.ID] &&
+			(d.filter.SafeKey == nil || d.filter.SafeKey(choice.ID)) && (keep == nil || keep(choice.ID)) {
+			seen[choice.ID] = true
+			options = append(options, &linkv1.HarnessOption{Id: choice.ID, Label: d.display(choice.Label)})
+		}
+		return false
+	})
+	return options
+}
+
+func (d *describer) display(text string) string {
+	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
+	if d.filter.Display != nil {
+		text = d.filter.Display(text, 128)
+	}
+	return text[:outputPrefix([]byte(text), 128)]
+}
+
+func recognizedPermissionMode(id string) bool {
+	switch id {
+	case "plan", "default", "acceptEdits", "auto", "bypassPermissions":
+		return true
+	}
+	return false
+}
+
+func hasDescriptionMode(modes []*linkv1.HarnessOption, required string) bool {
+	for _, option := range modes {
+		if option.Id == required {
+			return true
+		}
+	}
+	return false
+}
+
+func appendDescriptionOptions(description *linkv1.HarnessDescription, dst *[]*linkv1.HarnessOption, options []*linkv1.HarnessOption) bool {
+	for _, option := range options {
+		*dst = append(*dst, option)
+		if proto.Size(description) > harnessDescriptionLimit {
+			*dst = (*dst)[:len(*dst)-1]
+			return false
+		}
+	}
+	return true
+}
+
+func appendDescriptionModel(description *linkv1.HarnessDescription, option *linkv1.HarnessOption, efforts []*linkv1.HarnessOption) bool {
+	model := &linkv1.HarnessModel{Id: option.Id, Label: option.Label}
+	description.Models = append(description.Models, model)
+	if proto.Size(description) > harnessDescriptionLimit {
+		description.Models = description.Models[:len(description.Models)-1]
+		return false
+	}
+	return appendDescriptionOptions(description, &model.Efforts, efforts)
 }
