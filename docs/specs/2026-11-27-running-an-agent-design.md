@@ -64,6 +64,11 @@ The tab "Chat" exists only in the mode of the old engine, and this design does n
 | 9 | Every harness. Codex, Cursor and Gemini beside Claude Code, each with its own proof of steering and its own table of the five levels. A change of model and effort while the agent lives. The sign-in that the server holds in OpenBao, hands to each machine encrypted to the machine's key, and takes back when it is renewed. | The owner signs in once on the website, and an agent starts on a machine that never saw that sign-in. After the sign-in is renewed on one machine, an agent starts on another. The owner changes a model. |
 | 10 | Repositories in full. A clone and a branch for each project, a machine chosen by the server, and a machine that the owner declares gone for good. | Two agents work in separate clones of one repository. The owner declares a machine gone, and its agent starts again on another machine with a report that holds a fact of the old conversation and the last pushed commit. |
 
+The owner changed the order on 2026-11-29.
+The sign-in that the server holds is built for Claude Code right after sprint 6, as its own step before sprint 7.
+Sprint 9 keeps Codex, Cursor and Gemini, and it gives each of them the same sign-in.
+A sprint of penetration testing follows sprint 10, once, before anything ships.
+
 These come after sprint 10, each with a design of its own: teams, and with them a message from one agent that steers another; tasks and the build loop; memories; the secrets of tools; terminals; files and images attached to a message; the agent of a repository; following a repository by its remote; the views Files and Git; and the investigation agent.
 
 ## Rules that every sprint of this document follows

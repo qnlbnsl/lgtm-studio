@@ -2725,4 +2725,4 @@ Workers on the Daybreak model do the testing, with the security skills of the ow
 The orchestrator starts the workers and collects their reports, and it does not read those skills.
 A finding becomes an issue that says what must hold and where, as on the security list.
 The deferred entries of the security list are worked in the same sprint.
-Its place in the order of the sprints is settled with the owner.
+The owner decided on 2026-11-29 that it runs once, after sprint 10 and before anything ships.

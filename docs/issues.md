@@ -9084,3 +9084,19 @@ What must hold, before a second language is started:
 - The 88 entries that begin or end with a space lose that space to the code.
 Where: `node scripts/texts-extract.mjs --dry-run --report <file>` writes the list with each file and line.
 It does not block the build. The script uses an interface of the TypeScript package that is marked unstable; after an upgrade of that package the script may stop, and it then changes nothing.
+
+## 1814. No test proves that a normal Describe installs the adapter into the cache
+
+Found on 2026-11-29 by the review of the adapter cache (finding post-runner-3b1 1, minor). The code is right: a normal harness scan installs the pinned adapter, and a normal start reads the cache without a fetch. The tests prove the installation only through a describer that the test builds by hand, and they prove only the start through the normal client. The reviewer removed the wiring of the normal scan in a scratch copy, and both tests still passed.
+
+What must hold: a test of the normal client calls Describe with a local pinned archive and requires one resolution with installation enabled and one fetch. It then calls Start through the same runner and requires a resolution with installation disabled, no second fetch, and a launch through the installed entry.
+Where: `src/client/internal/app/sprint5_adapter_wiring_test.go`.
+It does not block the build. It is done with the small item of issues 1802 and 1803.
+
+## 1815. An agent that ends because its folder or its clean set changed reports the reason other
+
+Found on 2026-11-29 while the folder proof was planned (decision 40 of the runner plan). The contract lets an `AgentEnded` report carry six reasons, and folder changed and adapter missing are not among them. The server refuses an end with another reason, in `validAgentEnded` of `src/server/internal/link/inbox.go`. A lead whose checkout is replaced during a later turn therefore ends with the reason other, and the website cannot say what happened.
+
+What must hold: an end can name folder changed and adapter missing, the server accepts and stores both, and the website shows a sentence for each.
+Where: the comment on `AgentReportReason` in the contract, `validAgentEnded`, `src/server/internal/agents/reports.go`, and the texts of the lead's column.
+It does not block the build. It belongs to the next revision of the link, in sprint 6.
