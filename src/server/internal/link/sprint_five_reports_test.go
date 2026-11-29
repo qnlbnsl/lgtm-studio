@@ -412,6 +412,7 @@ type reportHook = func(context.Context, *store.Tx, string, *linkv1.Event) error
 
 func TestSprintFiveLinkReportRoutes(t *testing.T) {
 	t.Run("ApprovedWaitingAndReplay", testApprovedReportRoutes)
+	t.Run("ApprovedAlternateForms", testApprovedAlternateReportRoutes)
 	t.Run("LostAcknowledgement", testReportLostAcknowledgement)
 	t.Run("ThreadOffsets", testReportOffsets)
 	t.Run("DescriptionBudget", testReportDescriptionBudget)
@@ -561,6 +562,52 @@ func testApprovedReportRoutes(t *testing.T) {
 	}
 	if eventMark(t, f.presenceFixture, approved.ID) != mark || eventMark(t, f.presenceFixture, waiting.ID) != mark {
 		t.Error("Both machines did not commit their own contiguous marks.")
+	}
+}
+
+func testApprovedAlternateReportRoutes(t *testing.T) {
+	f := newReportFixture(t, handshakeFixtureOptions{})
+	machine, key := f.register(t, "alternate approved reports")
+	f.approve(t, machine.ID)
+	for _, kind := range []ReportKind{ReportThreadOutput, ReportHarnessDescribed, ReportRepositoryMade} {
+		registerReportOwner(t, f, kind, reportOwner(kind))
+	}
+	peer, _ := openSteady(t, f, newReportWire(t, f), machine.ID, key, 1)
+	sendHandshake(t, peer, heartbeatFrame(nil, nil))
+	requireHeartbeatAck(t, peer)
+
+	tool := threadTextReport(0, "")
+	tool.GetThreadOutput().Kind = linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS
+	tool.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
+		Title: "Scripted tool", Revision: 2, Status: linkv1.ToolStatus_TOOL_STATUS_COMPLETED,
+	}}
+	note := threadTextReport(0, "")
+	note.GetThreadOutput().Kind = linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE
+	note.GetThreadOutput().Part = &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{
+		Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED, Subject: proto.String("fixture subject"),
+	}}
+	failure := harnessDescriptionReport(nil)
+	failure.GetHarnessDescribed().Result = &linkv1.HarnessDescribed_Failure{
+		Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT,
+	}
+	refusal := repositoryMadeReport()
+	refusal.GetRepositoryMade().Result = &linkv1.RepositoryMade_Refusal{
+		Refusal: linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_PATH_NOT_USABLE,
+	}
+	for i, tc := range []sprintFiveReportCase{
+		{"ToolUpdate", ReportThreadOutput, tool},
+		{"PermissionNote", ReportThreadOutput, note},
+		{"HarnessDescriptionFailure", ReportHarnessDescribed, failure},
+		{"RepositoryRefusal", ReportRepositoryMade, refusal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			number := uint64(i + 1)
+			event := numberedReport(tc.event, number)
+			head := f.head(t)
+			sendHandshake(t, peer, eventFrame(event))
+			requireEventAck(t, peer, number)
+			requireReportEffect(t, f, machine.ID, tc.kind, event, head)
+		})
 	}
 }
 
@@ -750,7 +797,17 @@ func testRepositoryReportRoutes(t *testing.T) {
 }
 
 func testReportReplacement(t *testing.T) {
-	f := newReportFixture(t, handshakeFixtureOptions{})
+	ackHeld := make(chan struct{}, 1)
+	ackRelease, resumeAck := storetest.Signal(t)
+	defer resumeAck()
+	f := newReportFixture(t, handshakeFixtureOptions{seams: Seams{
+		BeforeEventAck: func(_ context.Context, _ string, mark uint64) {
+			if mark == 1 {
+				ackHeld <- struct{}{}
+				<-ackRelease
+			}
+		},
+	}})
 	machine, key := f.register(t, "replacement reports")
 	f.approve(t, machine.ID)
 	held := make(chan int32, 1)
@@ -801,28 +858,30 @@ func testReportReplacement(t *testing.T) {
 		t.Fatal("The report advanced the durable mark while its callback was held.")
 	}
 	resume()
+	storetest.Receive(t, "the incumbent reaching its acknowledgement hold", ackHeld)
 	if requireWelcome(t, next).GetLastEventNumber() != 1 {
 		t.Fatal("The replacing stream missed the committed mark of the report holding its machine lock.")
 	}
 	requireReportEffect(t, f, machine.ID, ReportThreadOutput, event, head)
 	awaitAdmissionPublication(t, f, machine.ID)
-	oldResult := oldResponse.Wait(t)
-	// The incumbent can send the committed acknowledgement if it wins the post-commit recheck.
-	if oldResult.frame.GetEventAck().GetThrough() == 1 {
-		sendHandshake(t, old, eventFrame(numberedReport(threadTextReport(0, "stale piece"), 2)))
-		requireOpenEnd(t, old, connect.CodeAborted, openReplaced, "")
-	} else {
-		checkOpenEnd(t, oldResult.frame, oldResult.err, connect.CodeAborted, openReplaced, "")
-	}
+	resumeAck()
+
 	head = f.head(t)
 	stale := numberedReport(threadTextReport(0, "stale piece"), 2)
 	if _, err := f.state.ApplyEvent(t.Context(), machine.ID, oldID, stale); err != ErrNotCurrent {
 		t.Fatal("The applying write accepted a report from the replaced stream.")
 	}
 	requireNoReportEffect(t, f, 2, head)
+	if eventMark(t, f.presenceFixture, machine.ID) != 1 {
+		t.Fatal("The report from the replaced stream changed the committed mark.")
+	}
 	sendHandshake(t, next, eventFrame(stale))
 	requireEventAck(t, next, 2)
 	requireReportEffect(t, f, machine.ID, ReportThreadOutput, stale, head)
+
+	// Replacement canceled the incumbent before its acknowledgement could begin writing.
+	oldResult := oldResponse.Wait(t)
+	checkOpenEnd(t, oldResult.frame, oldResult.err, connect.CodeAborted, openReplaced, "")
 }
 
 func testReportRollbackAndSettlement(t *testing.T) {
@@ -979,7 +1038,10 @@ func testReportRollbackAndSettlement(t *testing.T) {
 }
 
 func testReportHarnessInventory(t *testing.T) {
-	f := newReportFixture(t, handshakeFixtureOptions{})
+	var attempts, ackCalls atomic.Int32
+	f := newReportFixture(t, handshakeFixtureOptions{seams: Seams{
+		BeforeEventAck: func(context.Context, string, uint64) { ackCalls.Add(1) },
+	}})
 	machine, key := f.register(t, "harness inventory")
 	f.approve(t, machine.ID)
 	registerReportOwner(t, f, ReportHarnessesFound, func(ctx context.Context, tx *store.Tx, id string, event *linkv1.Event) error {
@@ -999,20 +1061,71 @@ func testReportHarnessInventory(t *testing.T) {
 		_, err := f.state.EnqueueCommand(ctx, tx, id,
 			&linkv1.Command{Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{Harness: "claude"}}},
 			5*time.Minute)
-		return err
+		if err != nil {
+			return err
+		}
+		if attempts.Add(1) == 1 {
+			return store.NewDomainError("The inventory owner refused its first applying write.")
+		}
+		return nil
 	})
-	peer, _ := openSteady(t, f, newReportWire(t, f), machine.ID, key, 1)
+	client := newReportWire(t, f)
+	peer, _ := openSteady(t, f, client, machine.ID, key, 1)
+	sendHandshake(t, peer, heartbeatFrame(nil, nil))
+	requireHeartbeatAck(t, peer)
+	heard := storetest.Scalar[time.Time](t, f.obs, `SELECT last_heard_at FROM link_connections WHERE machine_id = $1`, machine.ID)
 	head := f.head(t)
 	event := harnessEvent(1, &linkv1.Harness{Name: "claude", Version: proto.String("fixture-v1")})
 	sendHandshake(t, peer, eventFrame(event))
-	requireEventAck(t, peer, 1)
+	failed := receiveOpenFrame(peer)
+	if failed.frame.GetEventAck() != nil || ackCalls.Load() != 0 {
+		t.Fatal("The service acknowledged inventory whose owner refused the applying write.")
+	}
+	checkOpenEnd(t, failed.frame, failed.err, connect.CodeUnavailable, openDatabase, "")
+	if attempts.Load() != 1 {
+		t.Fatal("The inventory owner did not write its marker and enqueue before refusing.")
+	}
+	requireNoReportEffect(t, f, 1, head)
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
+		SELECT FROM machines m JOIN link_connections c ON c.machine_id = m.id
+		WHERE m.id = $1 AND m.harnesses IS NULL AND NOT m.harnesses_scanned
+		AND NOT c.harnesses_received AND c.last_heard_at = $2
+		AND NOT EXISTS (SELECT FROM link_commands q WHERE q.machine_id = m.id))`, machine.ID, heard) ||
+		eventMark(t, f.presenceFixture, machine.ID) != 0 || f.head(t) != head {
+		t.Fatal("The refused inventory changed stored inventory, presence, the queue, the mark or the feed.")
+	}
+
+	replay, proof := startReportProof(t, f, client, machine.ID, machine.ID, key, 2, 0, 1)
+	sendHandshake(t, replay, proof)
+	if requireWelcome(t, replay).GetLastEventNumber() != 0 {
+		t.Fatal("The replay Welcome did not retain the mark before the refused inventory.")
+	}
+	sendHandshake(t, replay, heartbeatFrame(nil, nil))
+	requireHeartbeatAck(t, replay)
+	head = f.head(t)
+	sendHandshake(t, replay, eventFrame(event))
+	requireEventAck(t, replay, 1)
+	if attempts.Load() != 2 || ackCalls.Load() != 1 {
+		t.Fatal("The replay did not run the inventory owner and acknowledge its committed advance once.")
+	}
 	requireReportEffect(t, f, machine.ID, ReportHarnessesFound, event, head)
+	if count := storetest.Scalar[int64](t, f.obs,
+		`SELECT count(*) FROM link_commands WHERE machine_id = $1`, machine.ID); count != 1 {
+		t.Fatal("The replay did not commit exactly one description command.")
+	}
 	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
 		SELECT FROM machines m JOIN link_connections c ON c.machine_id = m.id
 		JOIN link_commands q USING (machine_id) JOIN fixture_report_effects r USING (machine_id)
+		JOIN link_machines lm USING (machine_id)
 		WHERE m.id = $1 AND m.harnesses_scanned AND c.harnesses_received AND q.action = 'describe_harness'
-		AND m.xmin = q.xmin AND q.xmin = r.xmin)`, machine.ID) {
-		t.Fatal("The inventory, presence and description enqueue did not commit together.")
+		AND lm.event_mark = 1 AND r.number = 1
+		AND m.xmin = c.xmin AND c.xmin = q.xmin AND q.xmin = r.xmin AND r.xmin = lm.xmin)`, machine.ID) {
+		t.Fatal("The inventory, presence, marker, queue and mark did not commit together.")
+	}
+	saved := new(linkv1.HarnessesFound)
+	inventory := storetest.Scalar[[]byte](t, f.obs, `SELECT harnesses FROM machines WHERE id = $1`, machine.ID)
+	if proto.Unmarshal(inventory, saved) != nil || !proto.Equal(saved, event.GetHarnessesFound()) {
+		t.Fatal("The replay did not commit the reported inventory.")
 	}
 	payload := storetest.Scalar[[]byte](t, f.obs,
 		`SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'describe_harness'`, machine.ID)
@@ -1021,9 +1134,9 @@ func testReportHarnessInventory(t *testing.T) {
 		t.Fatal("The saved description command did not name the applied harness.")
 	}
 	head = f.head(t)
-	sendHandshake(t, peer, eventFrame(event))
-	requireEventAck(t, peer, 1)
-	if f.head(t) != head || storetest.Scalar[int64](t, f.obs,
+	sendHandshake(t, replay, eventFrame(event))
+	requireEventAck(t, replay, 1)
+	if attempts.Load() != 2 || f.head(t) != head || storetest.Scalar[int64](t, f.obs,
 		`SELECT count(*) FROM link_commands WHERE machine_id = $1 AND action = 'describe_harness'`, machine.ID) != 1 {
 		t.Error("Replaying the scan enqueued or published another description.")
 	}
