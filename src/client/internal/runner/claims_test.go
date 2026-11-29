@@ -48,6 +48,37 @@ func TestSprint5CheckoutClaim(t *testing.T) {
 			return path, second
 		})
 	})
+
+	t.Run("append returns zero without an error", func(t *testing.T) {
+		const (
+			firstStart = "first-start"
+			nextStart  = "next-start"
+			accepted   = linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
+			changed    = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+		)
+		path := filepath.Join(claimTestRoot(t), "saved")
+		first := newClaimTestDirectory(t, path)
+		next := openClaimTestDirectory(t, path)
+		var claims checkoutClaims
+		if reason := claims.claim(firstStart, path, first); reason != accepted {
+			t.Fatalf("the first start could not claim the checkout, reason %d", reason)
+		}
+		number, err := claims.commitRelease(firstStart, func() (uint64, error) { return 0, nil })
+		if number != 0 || err == nil {
+			t.Error("a release append returning zero must return an error and no number")
+		}
+		if reason := claims.claim(nextStart, path, next); reason != changed {
+			t.Fatalf("an unnumbered release must retain the claim, got reason %d", reason)
+		}
+		const releaseNumber = 17
+		number, err = claims.commitRelease(firstStart, func() (uint64, error) { return releaseNumber, nil })
+		if number != releaseNumber || err != nil {
+			t.Fatal("the later release append must return its positive number")
+		}
+		if reason := claims.claim(nextStart, path, next); reason != accepted {
+			t.Fatalf("the next start could not claim the checkout after the release was numbered, reason %d", reason)
+		}
+	})
 }
 
 func checkCheckoutClaimUntilBuffered(t *testing.T, path string, first *os.File, conflictingCheckout func() (string, *os.File)) {

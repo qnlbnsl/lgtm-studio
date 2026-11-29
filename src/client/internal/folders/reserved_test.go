@@ -1,6 +1,7 @@
 package folders
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,6 +82,59 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		f.commit(t, root, "first commit of replacement")
 		if held.FirstCommitAtRelease(t.Context()) != nil {
 			t.Fatal("release reported a first commit from the replacement checkout")
+		}
+	})
+
+	t.Run("Git metadata during verification", func(t *testing.T) {
+		for _, check := range []struct {
+			name       string
+			substitute bool
+		}{
+			{name: "unchanged"},
+			{name: "substituted", substitute: true},
+		} {
+			t.Run(check.name, func(t *testing.T) {
+				t.Run("start", func(t *testing.T) {
+					f := newCheckoutFixture(t)
+					root := newReservedSeparateGitCheckout(t, f, "checkout")
+					first := f.commit(t, root, "original first commit")
+					ctx := reservedCheckoutVerificationContext(t, f, root, first, check.substitute)
+					held, reason := OpenReserved(ctx, root, &first)
+					if held != nil && held.Dir != nil {
+						t.Cleanup(func() { _ = held.Dir.Close() })
+					}
+					if check.substitute {
+						if reason != changed || held != nil {
+							t.Fatalf("changed Git metadata must refuse the start, got reason %d and checkout present %t", reason, held != nil)
+						}
+						return
+					}
+					if reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED || held == nil || held.Dir == nil {
+						t.Fatalf("unchanged Git metadata must allow the start, got reason %d", reason)
+					}
+					requireReservedDirectory(t, held.Dir, root)
+					requireReservedBranch(t, held, "main", false)
+				})
+
+				t.Run("release", func(t *testing.T) {
+					f := newCheckoutFixture(t)
+					root := newReservedSeparateGitCheckout(t, f, "checkout")
+					held := requireReservedCheckout(t, root, nil)
+					requireReservedBranch(t, held, "main", true)
+					first := f.commit(t, root, "original first commit")
+					ctx := reservedCheckoutVerificationContext(t, f, root, first, check.substitute)
+					got := held.FirstCommitAtRelease(ctx)
+					if check.substitute {
+						if got != nil {
+							t.Fatal("release reported a first commit after the Git metadata was substituted")
+						}
+						return
+					}
+					if got == nil || *got != first {
+						t.Fatal("release did not report the first commit from the unchanged Git metadata")
+					}
+				})
+			})
 		}
 	})
 
@@ -202,6 +256,59 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		}
 		if err == nil || dir != nil {
 			t.Fatal("opening a file as the creation root must fail without a descriptor")
+		}
+	})
+}
+
+func newReservedSeparateGitCheckout(t *testing.T, f checkoutFixture, name string) string {
+	t.Helper()
+	root := filepath.Join(f.base, name)
+	makeCheckoutDir(t, root)
+	f.gitCommand(t, root, "init", "--quiet", "--template=", "--initial-branch=main",
+		"--separate-git-dir", filepath.Join(f.base, name+"-metadata"))
+	return root
+}
+
+func reservedCheckoutVerificationContext(t *testing.T, f checkoutFixture, root, first string, substitute bool) context.Context {
+	t.Helper()
+	var replacement, replacementFirst string
+	if substitute {
+		replacement = newReservedSeparateGitCheckout(t, f, "replacement")
+		replacementFirst = f.commit(t, replacement, "different first commit")
+		if replacementFirst == first {
+			t.Fatal("the fixture needs repositories with distinct first commits")
+		}
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		t.Fatal("stat the original fixture working directory")
+	}
+	called := false
+	t.Cleanup(func() {
+		if !called {
+			t.Error("the reserved checkout did not reach the final verification checkpoint")
+		}
+	})
+	return context.WithValue(t.Context(), reservedCheckoutBeforeVerifyKey{}, func() {
+		if called {
+			t.Fatal("the final verification checkpoint ran more than once")
+		}
+		called = true
+		if f.gitCommand(t, root, "rev-parse", "HEAD") != first {
+			t.Fatal("the checkout did not point to the original commit at the checkpoint")
+		}
+		if !substitute {
+			return
+		}
+		if err := os.Rename(filepath.Join(replacement, ".git"), filepath.Join(root, ".git")); err != nil {
+			t.Fatal("substitute the fixture Git directory pointer")
+		}
+		current, err := os.Stat(root)
+		if err != nil || !os.SameFile(rootInfo, current) {
+			t.Fatal("the substitution must keep the original working directory in place")
+		}
+		if f.gitCommand(t, root, "rev-parse", "HEAD") != replacementFirst {
+			t.Fatal("the checkout did not point to the replacement commit after substitution")
 		}
 	})
 }

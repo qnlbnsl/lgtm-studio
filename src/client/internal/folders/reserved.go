@@ -83,6 +83,9 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 	return dir, canonical, nil
 }
 
+// reservedCheckoutBeforeVerifyKey is the test writer's stub for a checkpoint after reading Git facts.
+type reservedCheckoutBeforeVerifyKey struct{}
+
 func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool) {
 	if err := unix.Faccessat(int(dir.Fd()), ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
 		return nil, false
@@ -119,7 +122,13 @@ func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*lin
 	}
 	// A shallow checkout can lack first-commit evidence even when HEAD resolves.
 	head, err := view.resolveRef("HEAD")
-	if err != nil || !view.unchanged() || !reservedPathMatches(ctx, dir, path) {
+	if err != nil {
+		return nil, false
+	}
+	if beforeVerify, ok := ctx.Value(reservedCheckoutBeforeVerifyKey{}).(func()); ok {
+		beforeVerify()
+	}
+	if !view.unchanged() || !reservedPathMatches(ctx, dir, path) {
 		return nil, false
 	}
 	return facts, facts.CheckedOutBranch != nil && head == ""
