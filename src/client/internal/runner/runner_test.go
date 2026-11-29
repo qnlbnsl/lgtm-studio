@@ -1,0 +1,1065 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	runnerAgent = "fixture-lead"
+	runnerStart = "fixture-start"
+	runnerRun   = "fixture-producing-run"
+	runnerGoal  = "Inspect the example.\nPreserve the exact input and café."
+	runnerNext  = "Now check the example again."
+	runnerDone  = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+	runnerFail  = linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+	runnerOther = linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER
+	runnerStop  = linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED
+)
+
+func TestSprint5FastStart(t *testing.T) {
+	build := buildACPFixture(t)
+	t.Run("immediate output and natural exit wait for start numbering", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 2)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
+			frame(runnerText("Immediate café.")).reply(acpFields{"stopReason": "end_turn"}).mark("replied"), false)
+		before := f.gate("before-agent-started-buffered", runnerAgent, runnerStart, 0)
+		after := f.gate("after-agent-started-buffered", runnerAgent, runnerStart, 1)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.waitGate(t, before)
+		full := f.reports.block(func(e *linkv1.Event) bool { return e.GetAgentStarted() != nil })
+		f.marker(t, dir, "replied")
+		f.gone(t, runnerStart)
+		f.requireNoReports(t)
+		start.pending(t)
+		before.open()
+		f.waitAttempt(t, full)
+		f.requireNoReports(t)
+		start.pending(t)
+		f.reports.unblock()
+		f.waitGate(t, after)
+		rows := f.reports.snapshot()
+		if len(rows) == 0 || rows[0].GetAgentStarted().GetSessionId() != acpFixtureSession {
+			t.Fatal("the durable first report did not bind the scripted session")
+		}
+		start.pending(t)
+		after.open()
+		start.require(t, runnerDone)
+		if start.watermark == 0 {
+			t.Fatal("the completed start result covered no report")
+		}
+		f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
+		f.requireSafeRelease(t)
+		requireRunnerFastOrder(t, f.reports.snapshot())
+		requireRunnerStarted(t, f.reports.first(t), runnerAgent, runnerStart, runnerRun)
+	})
+
+	t.Run("start result precedes the held reply and a later prompt reuses the session", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 2)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
+			reply(acpFields{"stopReason": "end_turn"}).turn(runnerNext).mark("second-read").
+			reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.marker(t, dir, "first-read")
+		start.require(t, runnerDone)
+		requireRunnerStarted(t, f.reports.snapshot()[0], runnerAgent, runnerStart, runnerRun)
+		busy := f.prompt(t, runnerStart, 2, "This input must be refused.")
+		busy.require(t, runnerFail)
+		f.release(t, dir, "first-reply")
+		f.turnEnded(t, runnerStart, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+		f.prompt(t, runnerStart, 3, runnerNext).require(t, runnerDone)
+		f.marker(t, dir, "second-read")
+		f.turnEnded(t, runnerStart, 3, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+		if f.launches(runnerStart) != 1 || f.wire(t, runnerStart).sessionWrites.Load() != 1 {
+			t.Fatal("the later prompt did not reuse one process and one session")
+		}
+	})
+}
+
+func TestSprint5StopBeforeSpawn(t *testing.T) {
+	build := buildACPFixture(t)
+	t.Run("stop latches durably during preparation", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 2)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("forbidden-goal").wait("stay"), false)
+		before := f.gate("before-guard-spawn", runnerAgent, runnerStart, 0)
+		latch := f.gate("stop-latched", runnerAgent, runnerStart, 0)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.waitGate(t, before)
+		f.requireHeld(t, runnerStart, runnerRun, false)
+		otherDir := f.repo(t, "separate")
+		f.script(t, "separate-start", acpAutoScript().turn(runnerGoal).
+			reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.start(t, "separate-lead", "separate-start", otherDir, nil).require(t, runnerDone)
+		inventory := f.inventory(t)
+		if len(inventory) != 2 || inventory[0].GetStartId() != runnerStart ||
+			inventory[1].GetStartId() != "separate-start" || !inventory[1].GetProcessAlive() {
+			t.Fatal("the inventory did not include preparation and a different live start in start order")
+		}
+		excessDir := f.repo(t, "excess")
+		f.script(t, "excess-start", acpAutoScript().turn(runnerGoal).wait("stay"), false)
+		f.start(t, "excess-lead", "excess-start", excessDir, nil).require(t, runnerFail)
+		if f.launches("excess-start") != 0 {
+			t.Fatal("the preparing start did not count against the configured limit")
+		}
+		stop := f.stop(t, runnerAgent, runnerStart)
+		f.waitGate(t, latch)
+		record := f.requireRefusal(t, runnerStart)
+		if !record.noProcessIdentity() || f.launches(runnerStart) != 0 {
+			t.Fatal("the refused start had already reached a guard launch")
+		}
+		f.requireNoRelease(t, runnerStart)
+		stop.pending(t)
+		latch.open()
+		before.open()
+		start.require(t, runnerFail)
+		stop.require(t, runnerDone)
+		f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop)
+		f.noMarker(t, dir, "forbidden-goal")
+		if f.launches(runnerStart) != 0 {
+			t.Fatal("the stopped start reached guard launch after its barrier opened")
+		}
+
+		f.reopen(t)
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerFail)
+		if f.launches(runnerStart) != 0 {
+			t.Fatal("a replacement runner launched a durably refused start")
+		}
+	})
+
+	t.Run("startup failure waits for the living child and durable release", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpScript{}.expect("initialize", nil).
+			reply(acpFields{"protocolVersion": 99}).wait("stay"), true)
+		before := f.gate("before-startup-teardown", runnerAgent, runnerStart, 0)
+		release := f.gate("before-release-buffered", runnerAgent, runnerStart, 0)
+		after := f.gate("after-release-buffered", runnerAgent, runnerStart, 1)
+		start := f.start(t, runnerAgent, runnerStart, dir, nil)
+		f.waitGate(t, before)
+		f.liveChild(t, dir, runnerStart)
+		f.requireHeld(t, runnerStart, runnerRun, true)
+		f.requireNoReports(t)
+		start.pending(t)
+		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "Commit before startup teardown.")
+		first := f.git(t, dir, "rev-parse", "HEAD")
+		before.open()
+		f.waitGate(t, release)
+		f.gone(t, runnerStart)
+		f.requireRefusal(t, runnerStart)
+		f.requireHeld(t, runnerStart, runnerRun, false)
+		f.requireNoReports(t)
+		start.pending(t)
+		release.open()
+		f.waitGate(t, after)
+		f.requireUnheld(t, runnerStart)
+		start.pending(t)
+		after.open()
+		start.require(t, runnerFail)
+		f.requireSafeRelease(t)
+		row := f.failedStart(t, runnerAgent, runnerStart, runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED)
+		if row.FirstCommit == nil || *row.FirstCommit != first {
+			t.Fatal("startup failure did not seal its held checkout's first commit")
+		}
+	})
+
+	t.Run("expiry has no side effect and its exact stop can confirm cleanup", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().mark("unexpected-launch").wait("stay"), false)
+		checks := atomic.Int32{}
+		start := f.admit(t, runnerStartCommand(runnerAgent, runnerStart, dir, nil), func() bool {
+			checks.Add(1)
+			return false
+		})
+		start.require(t, linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED)
+		if checks.Load() == 0 || f.launches(runnerStart) != 0 {
+			t.Fatal("an expired admission omitted the clock check or reached guard launch")
+		}
+		f.requireNoReports(t)
+		f.requireUnheld(t, runnerStart)
+		f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+		f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop)
+		f.requireRefusal(t, runnerStart)
+	})
+
+	t.Run("a same-commit substitution before session setup receives no goal", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The reserved checkout's commit.")
+		first := f.git(t, dir, "rev-parse", "HEAD")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("forbidden-goal").wait("stay"), false)
+		guarded := f.gate("after-guard-spawn", runnerAgent, runnerStart, 0)
+		start := f.start(t, runnerAgent, runnerStart, dir, &first)
+		f.waitGate(t, guarded)
+		if os.Rename(dir, dir+"-moved") != nil {
+			t.Fatal("move the held checkout after launch")
+		}
+		f.git(t, f.root, "clone", "--quiet", "--local", "--no-hardlinks", dir+"-moved", dir)
+		if f.git(t, dir, "rev-parse", "HEAD") != first {
+			t.Fatal("the substituted checkout did not have the reserved commit")
+		}
+		guarded.open()
+		start.require(t, runnerFail)
+		f.failedStart(t, runnerAgent, runnerStart, runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
+		f.requireSafeRelease(t)
+		requireRunnerWithheld(t, f.wire(t, runnerStart).promptBytes.Load(), f.wire(t, runnerStart).cancelWrites.Load())
+		f.noMarker(t, dir, "forbidden-goal")
+		f.noMarker(t, dir+"-moved", "forbidden-goal")
+	})
+}
+
+func TestSprint5UnbornRelease(t *testing.T) {
+	build := buildACPFixture(t)
+	t.Run("commit is sealed and the checkout remains held until numbering", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 3)
+		dir := f.repo(t, "unborn")
+		f.running(t, dir)
+		f.marker(t, dir, "first-read")
+		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The fixture's first commit.")
+		commit := f.git(t, dir, "rev-parse", "HEAD")
+
+		full := f.reports.block(func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == runnerStart })
+		stop := f.stop(t, runnerAgent, runnerStart)
+		e := f.waitAttempt(t, full)
+		f.requireSafeRelease(t)
+		f.gone(t, runnerStart)
+		f.requireRefusal(t, runnerStart)
+		f.requireHeld(t, runnerStart, runnerRun, false)
+		f.requireNoRelease(t, runnerStart)
+		stop.pending(t)
+		requireRunnerFirstCommit(t, e.GetAgentEnded(), &commit)
+
+		appendErr := errors.New("the fixture rejected the release append")
+		attempts := 0
+		number, err := f.runner.CommitRelease(e, func() (uint64, error) {
+			attempts++
+			return 0, appendErr
+		})
+		if attempts != 1 || number != 0 || !errors.Is(err, appendErr) {
+			t.Fatal("the release boundary did not return one refused append")
+		}
+		f.requireHeld(t, runnerStart, runnerRun, false)
+
+		f.start(t, "competing-lead", "competing-start", dir, &commit).require(t, runnerFail)
+		f.failedStart(t, "competing-lead", "competing-start", runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
+		if f.launches("competing-start") != 0 {
+			t.Fatal("a second agent launched before the first checkout release was numbered")
+		}
+
+		f.reports.unblock()
+		stop.require(t, runnerDone)
+		released := f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop)
+		requireRunnerFirstCommit(t, released, &commit)
+		f.requireUnheld(t, runnerStart)
+
+		f.script(t, "next-start", acpAutoScript().turn(runnerGoal).mark("next-read").
+			reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.start(t, "next-lead", "next-start", dir, released.FirstCommit).require(t, runnerDone)
+		f.marker(t, dir, "next-read")
+		f.stop(t, "next-lead", "wrong-start").require(t, runnerDone)
+		f.ended(t, "next-lead", "wrong-start", runnerRun, runnerStop)
+		f.requireLive(t, "next-start")
+		f.stop(t, "next-lead", "next-start").require(t, runnerDone)
+		requireRunnerFirstCommit(t, f.ended(t, "next-lead", "next-start", runnerRun, runnerStop), nil)
+
+		f.reopen(t)
+		previous := len(f.reports.snapshot())
+		f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+		replayed := f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop)
+		requireRunnerFirstCommit(t, replayed, &commit)
+		if len(f.reports.snapshot()) != previous+1 || !proto.Equal(released, replayed) {
+			t.Fatal("a fresh exact stop changed the earlier producer's cleanup evidence")
+		}
+		f.stop(t, "unknown-lead", "unknown-start").require(t, runnerDone)
+		requireRunnerFirstCommit(t, f.ended(t, "unknown-lead", "unknown-start", f.opts.RunID, runnerStop), nil)
+	})
+
+	for _, name := range []string{"uncommitted", "missing path", "replaced path"} {
+		t.Run(name, func(t *testing.T) {
+			f := newRunnerFixture(t, build, 2)
+			dir := f.repo(t, "unborn")
+			f.running(t, dir)
+			f.marker(t, dir, "first-read")
+			if name != "uncommitted" {
+				f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The original checkout's commit.")
+				if os.Rename(dir, dir+"-moved") != nil {
+					t.Fatal("move the original checkout out of its reserved path")
+				}
+			}
+			if name == "replaced path" {
+				f.repo(t, "unborn")
+				f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The substitute checkout's commit.")
+			}
+			f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+			requireRunnerFirstCommit(t, f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop), nil)
+		})
+	}
+
+	t.Run("shutdown with a full buffer preserves release evidence for recovery", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.running(t, dir)
+		f.liveChild(t, dir, runnerStart)
+		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The commit before shutdown.")
+		first := f.git(t, dir, "rev-parse", "HEAD")
+		full := f.reports.block(func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil })
+		f.reopen(t)
+		f.gone(t, runnerStart)
+		f.requireRefusal(t, runnerStart)
+		f.requireHeld(t, runnerStart, runnerRun, false)
+		f.requireNoRelease(t, runnerStart)
+		e := f.waitAttempt(t, full)
+		requireRunnerFirstCommit(t, e.GetAgentEnded(), &first)
+		f.reports.unblock()
+		row := f.waitReport(t, func(e *linkv1.Event) bool {
+			return e.GetAgentEnded().GetStartId() == runnerStart
+		}).GetAgentEnded()
+		requireRunnerFirstCommit(t, row, &first)
+		if row.GetAgentId() != runnerAgent || row.GetRunId() != runnerRun {
+			t.Fatal("recovery rebound the earlier producer's unnumbered release")
+		}
+		f.requireUnheld(t, runnerStart)
+	})
+}
+
+func requireRunnerFastOrder(t *testing.T, rows []*linkv1.Event) {
+	t.Helper()
+	if len(rows) < 4 || rows[0].GetAgentStarted() == nil {
+		t.Fatal("the immediate output or terminal report overtook the numbered start")
+	}
+	var text strings.Builder
+	terminal := false
+	for _, e := range rows[1:] {
+		if row := e.GetThreadOutput(); row.GetText() != nil {
+			if terminal || row.GetTurn() != 1 || row.GetAgentId() != runnerAgent ||
+				row.GetStartId() != runnerStart || row.GetRunId() != runnerRun {
+				t.Fatal("the immediate output was late or had the wrong producer")
+			}
+			text.WriteString(row.GetText().GetText())
+		}
+		if row := e.GetTurnEnded(); row != nil {
+			if terminal || text.String() != "Immediate café." || row.GetTurn() != 1 ||
+				row.GetOutcome() != runnerFinished || row.GetAgentId() != runnerAgent ||
+				row.GetStartId() != runnerStart || row.GetRunId() != runnerRun {
+				t.Fatal("the first turn did not finish after its complete answer")
+			}
+			terminal = true
+		}
+	}
+	end := rows[len(rows)-1].GetAgentEnded()
+	if !terminal || end.GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED ||
+		end.GetAgentId() != runnerAgent || end.GetStartId() != runnerStart || end.GetRunId() != runnerRun {
+		t.Fatal("the exact natural cleanup did not follow the finished turn")
+	}
+}
+
+func requireRunnerStarted(t *testing.T, e *linkv1.Event, agent, start, run string) {
+	t.Helper()
+	row := e.GetAgentStarted()
+	if row.GetAgentId() != agent || row.GetStartId() != start || row.GetRunId() != run ||
+		row.GetSessionId() != acpFixtureSession || row.GetCheckedOutBranch() != "main" ||
+		row.GetModeId() != "auto" || row.GetModelId() != "local" || row.GetEffortId() != "medium" {
+		t.Fatal("the start report did not carry the requested identity and effective session choices")
+	}
+}
+
+func requireRunnerFirstCommit(t *testing.T, row *linkv1.AgentEnded, want *string) {
+	t.Helper()
+	if row == nil || (want == nil && row.FirstCommit != nil) ||
+		(want != nil && (row.FirstCommit == nil || *row.FirstCommit != *want)) {
+		t.Fatal("the cleanup did not carry exactly the first commit proved at release")
+	}
+}
+
+type runnerFixture struct {
+	ctx         context.Context
+	root        string
+	build       acpFixtureBuild
+	runner      *Runner
+	opts        Options
+	clock       runnerCancelClock
+	accepted    atomic.Uint64
+	commands    atomic.Uint64
+	closeRunner func(context.Context) error
+
+	mu      sync.Mutex
+	launch  map[string]adapterLaunch
+	guards  map[string][]runnerGuard
+	gates   map[runnerCheckpointKey]*runnerGate
+	reports *runnerLinkDouble
+}
+
+type runnerGuard struct {
+	process *guardProcess
+	wire    *runnerWire
+	journal string
+	group   int
+}
+
+func newRunnerFixture(t *testing.T, build acpFixtureBuild, limit int) *runnerFixture {
+	t.Helper()
+	root := claimTestRoot(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
+	t.Cleanup(cancel)
+	f := &runnerFixture{
+		ctx: ctx, root: root, build: build, launch: make(map[string]adapterLaunch),
+		guards: make(map[string][]runnerGuard), gates: make(map[runnerCheckpointKey]*runnerGate),
+		reports: &runnerLinkDouble{space: make(chan struct{})},
+	}
+	f.opts = Options{
+		StateDir: root, Env: []string{"HOME=" + root, "XDG_CONFIG_HOME=" + root},
+		Limit: limit, HelperExecutable: build.helper, RunID: runnerRun,
+		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
+		Launch: func(_ context.Context, start string, _ *linkv1.StartAgent) (adapterLaunch, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			launch, ok := f.launch[start]
+			if !ok {
+				return adapterLaunch{}, errGuardAdapter
+			}
+			return launch, nil
+		},
+		StartGuard: f.startGuard, Emit: f.reports.emit, SpaceAvailable: f.reports.spaceAvailable,
+		Checkpoint: f.checkpoint, NewCancelTimer: f.clock.newTimer,
+	}
+	f.reports.groupRelease = f.groupProvedAtAppend
+	f.open(t)
+	return f
+}
+
+func (f *runnerFixture) open(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	r, err := New(ctx, f.opts)
+	if err != nil || r == nil {
+		cancel()
+		t.Fatal("the runner could not open its scratch lifecycle state")
+	}
+	f.runner = r
+	f.reports.lifecycle = r
+	var once sync.Once
+	var shutdownErr error
+	shutdown := func(ctx context.Context) error {
+		once.Do(func() {
+			shutdownErr = r.Shutdown(ctx)
+			cancel()
+		})
+		return shutdownErr
+	}
+	f.closeRunner = shutdown
+	t.Cleanup(func() {
+		ctx, done := context.WithTimeout(context.Background(), 8*time.Second)
+		defer done()
+		if shutdown(ctx) != nil {
+			t.Error("the fixture runner did not shut down")
+		}
+		f.mu.Lock()
+		var guards []runnerGuard
+		for _, started := range f.guards {
+			guards = append(guards, started...)
+		}
+		f.mu.Unlock()
+		for _, guard := range guards {
+			stopACPFixture(t, guard.process)
+		}
+	})
+	if r.Recover(f.ctx) != nil {
+		t.Fatal("the runner could not recover its scratch lifecycle state")
+	}
+}
+
+func (f *runnerFixture) reopen(t *testing.T) {
+	t.Helper()
+	if f.closeRunner(f.ctx) != nil {
+		t.Fatal("the earlier runner did not finish shutdown")
+	}
+	f.opts.RunID = "fixture-replacement-run"
+	f.open(t)
+}
+
+func (f *runnerFixture) startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+	record, err := readGuardJournal(spec.JournalPath)
+	if err != nil || record.StartID == "" || record.AgentID == "" {
+		return nil, errors.New("the runner did not persist the exact start before guard launch")
+	}
+	// This dependency always launches through the built guard and the fixture executable.
+	if spec.Launch.Program != f.build.agent || spec.Helper != f.build.helper {
+		return nil, errors.New("the fixture refused an unexpected executable")
+	}
+	p, err := startGuard(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	guarded, err := readGuardJournal(spec.JournalPath)
+	if err != nil || !guarded.hasProcessIdentity() {
+		_ = p.Stop()
+		_ = p.Input.Close()
+		_ = p.Output.Close()
+		_ = p.GroupGone(ctx)
+		return nil, errors.New("the guard did not record its group before returning")
+	}
+	wire := &runnerWire{WriteCloser: p.Input}
+	p.Input = wire
+	f.mu.Lock()
+	f.guards[record.StartID] = append(f.guards[record.StartID], runnerGuard{p, wire, spec.JournalPath, guarded.GroupID})
+	f.mu.Unlock()
+	return p, nil
+}
+
+func (f *runnerFixture) launches(start string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.guards[start])
+}
+
+func (f *runnerFixture) guard(t *testing.T, start string) runnerGuard {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	started := f.guards[start]
+	if len(started) != 1 {
+		t.Fatal("the exact start did not launch precisely one guarded process")
+	}
+	return started[0]
+}
+
+func (f *runnerFixture) wire(t *testing.T, start string) *runnerWire {
+	t.Helper()
+	return f.guard(t, start).wire
+}
+
+func (f *runnerFixture) gone(t *testing.T, start string) {
+	t.Helper()
+	requireRunnerGroupGone(t, f.guard(t, start).process.GroupGone(f.ctx) == nil)
+}
+
+func requireRunnerGroupGone(t *testing.T, proved bool) {
+	t.Helper()
+	if !proved {
+		t.Fatal("the guard did not prove group exit at the required boundary")
+	}
+}
+
+func (f *runnerFixture) requireLive(t *testing.T, start string) {
+	t.Helper()
+	live, err := guardGroupHasLiveMembers(f.guard(t, start).group)
+	if err != nil || !live {
+		t.Fatal("an exact stop for a different start affected the living group")
+	}
+}
+
+func (f *runnerFixture) groupProvedAtAppend(start string) bool {
+	f.mu.Lock()
+	guards := f.guards[start]
+	f.mu.Unlock()
+	if len(guards) == 0 {
+		return true
+	}
+	journal, err := readGuardJournal(guards[0].journal)
+	if err != nil || !journal.GroupGone || (journal.Phase != guardRefused && journal.Phase != guardCleanupPending) {
+		return false
+	}
+	live, err := guardGroupHasLiveMembers(guards[0].group)
+	return err == nil && !live
+}
+
+func (f *runnerFixture) requireSafeRelease(t *testing.T) {
+	t.Helper()
+	requireRunnerSafeRelease(t, f.reports.earlyRelease.Load())
+}
+
+func requireRunnerSafeRelease(t *testing.T, early bool) {
+	t.Helper()
+	if early {
+		t.Fatal("cleanup reached the append path before group exit and durable refusal")
+	}
+}
+
+func (f *runnerFixture) liveChild(t *testing.T, dir, start string) {
+	t.Helper()
+	var child struct {
+		PID  int `json:"pid"`
+		PGID int `json:"pgid"`
+	}
+	if !guardFixtureWait(f.ctx, func() bool {
+		data, err := os.ReadFile(filepath.Join(dir, "child-identity"))
+		return err == nil && json.Unmarshal(data, &child) == nil && child.PID > 1
+	}) {
+		t.Fatal("the scripted child did not record its process identity")
+	}
+	record, err := readGuardJournal(f.guard(t, start).journal)
+	info, probeErr := nativeGuardProcess(child.PID)
+	if err != nil || probeErr != nil || child.PGID != record.GroupID || info.group != record.GroupID || info.exited {
+		t.Fatal("the scripted child was not alive in the verified guard group")
+	}
+}
+
+func (f *runnerFixture) requireRefusal(t *testing.T, start string) guardJournal {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(f.root, "runner"))
+	if err == nil {
+		for _, entry := range entries {
+			if filepath.Ext(entry.Name()) != ".json" {
+				continue
+			}
+			record, err := readGuardJournal(filepath.Join(f.root, "runner", entry.Name()))
+			if err == nil && record.StartID == start && record.AgentID == runnerAgent && record.RunID == runnerRun {
+				if (record.Phase == guardRefused || record.Phase == guardCleanupPending) &&
+					(record.GroupGone || record.noProcessIdentity()) {
+					return record
+				}
+			}
+		}
+	}
+	t.Fatal("the exact start had no durable refusal and exit evidence")
+	return guardJournal{}
+}
+
+func (f *runnerFixture) repo(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join(f.root, name)
+	if os.Mkdir(dir, 0o700) != nil {
+		t.Fatal("create the fixture checkout directory")
+	}
+	f.git(t, dir, "init", "--quiet", "--template=", "--initial-branch=main")
+	return dir
+}
+
+func (f *runnerFixture) git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(f.ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_SYSTEM=" + os.DevNull,
+		"GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+		"GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid",
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the local fixture Git command failed (%T)", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (f *runnerFixture) script(t *testing.T, start string, steps acpScript, child bool) {
+	t.Helper()
+	launch := f.build.launch(t, f.root, start+".json", "fixture", steps)
+	if child {
+		var scenario struct {
+			Steps []json.RawMessage `json:"steps"`
+		}
+		path := launch.Args[0]
+		data, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(data, &scenario) != nil {
+			t.Fatal("read the scripted child scenario")
+		}
+		scenario.Steps = append([]json.RawMessage{json.RawMessage(`{"spawn_child":"child-identity"}`)}, scenario.Steps...)
+		data, err = json.Marshal(scenario)
+		if err != nil || os.WriteFile(path, data, 0o600) != nil {
+			t.Fatal("write the scripted child scenario")
+		}
+	}
+	f.mu.Lock()
+	f.launch[start] = launch
+	f.mu.Unlock()
+}
+
+func runnerText(text string) acpFields {
+	return acpFields{"method": "session/update", "params": acpFields{
+		"sessionId": acpFixtureSession,
+		"update": acpFields{"sessionUpdate": "agent_message_chunk",
+			"content": acpFields{"type": "text", "text": text}},
+	}}
+}
+
+func (f *runnerFixture) marker(t *testing.T, dir, marker string) {
+	t.Helper()
+	if !guardFixtureWait(f.ctx, func() bool {
+		_, err := os.Stat(filepath.Join(dir, marker))
+		return err == nil
+	}) {
+		t.Fatal("the scripted agent did not reach its expected step")
+	}
+}
+
+func (f *runnerFixture) noMarker(t *testing.T, dir, marker string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, marker)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the scripted agent reached a forbidden observation")
+	}
+}
+
+func (f *runnerFixture) release(t *testing.T, dir, marker string) {
+	t.Helper()
+	if os.WriteFile(filepath.Join(dir, marker), nil, 0o600) != nil {
+		t.Fatal("release the scripted agent's observation")
+	}
+}
+
+func (f *runnerFixture) running(t *testing.T, dir string) {
+	t.Helper()
+	f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").
+		reply(acpFields{"stopReason": "end_turn"}).wait("stay"), true)
+	f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+	f.turnEnded(t, runnerStart, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+}
+
+type runnerAction struct {
+	ctx       context.Context
+	done      chan struct{}
+	result    linkv1.CommandOutcome
+	err       error
+	watermark uint64
+	refused   bool
+}
+
+func (a *runnerAction) require(t *testing.T, want linkv1.CommandOutcome) {
+	t.Helper()
+	select {
+	case <-a.done:
+		if a.err != nil || a.result != want {
+			t.Fatalf("the command outcome was %s, want %s (error type %T)", a.result, want, a.err)
+		}
+	case <-a.ctx.Done():
+		t.Fatalf("the command did not complete with %s at the required boundary", want)
+	}
+}
+
+func (a *runnerAction) pending(t *testing.T) {
+	t.Helper()
+	select {
+	case <-a.done:
+		t.Fatal("a command completed before its required evidence")
+	default:
+	}
+}
+
+func (f *runnerFixture) admit(t *testing.T, cmd *linkv1.Command, canStart func() bool) *runnerAction {
+	t.Helper()
+	if canStart == nil {
+		canStart = func() bool { return true }
+	}
+	return f.reports.dispatch(t, f.ctx, f.runner, cmd, canStart)
+}
+
+func (f *runnerFixture) start(t *testing.T, agent, start, dir string, firstCommit *string) *runnerAction {
+	t.Helper()
+	return f.admit(t, runnerStartCommand(agent, start, dir, firstCommit), nil)
+}
+
+func runnerStartCommand(agent, start, dir string, firstCommit *string) *linkv1.Command {
+	return &linkv1.Command{Id: start, Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
+		AgentId: agent, Harness: "claude", ResolvedPath: dir, FirstCommit: firstCommit,
+		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, Goal: runnerGoal,
+	}}}
+}
+
+func (f *runnerFixture) prompt(t *testing.T, start string, turn uint64, text string) *runnerAction {
+	t.Helper()
+	return f.admit(t, &linkv1.Command{Id: fmt.Sprintf("prompt-%d", turn), Action: &linkv1.Command_Prompt{
+		Prompt: &linkv1.Prompt{AgentId: runnerAgent, StartId: start, Turn: turn, Text: text},
+	}}, nil)
+}
+
+func (f *runnerFixture) stop(t *testing.T, agent, start string) *runnerAction {
+	t.Helper()
+	return f.admit(t, &linkv1.Command{Id: fmt.Sprintf("stop-%d", f.commands.Add(1)), Action: &linkv1.Command_StopAgent{
+		StopAgent: &linkv1.StopAgent{AgentId: agent, StartId: start},
+	}}, nil)
+}
+
+type runnerCheckpointKey struct {
+	name, agent, start string
+	number             uint64
+}
+
+type runnerGate struct {
+	reached chan struct{}
+	resume  chan struct{}
+	signal  sync.Once
+	release sync.Once
+}
+
+func (g *runnerGate) open() { g.release.Do(func() { close(g.resume) }) }
+
+func (f *runnerFixture) gate(name, agent, start string, number uint64) *runnerGate {
+	g := &runnerGate{reached: make(chan struct{}), resume: make(chan struct{})}
+	f.mu.Lock()
+	f.gates[runnerCheckpointKey{name, agent, start, number}] = g
+	f.mu.Unlock()
+	return g
+}
+
+func (f *runnerFixture) checkpoint(ctx context.Context, name, agent, start string, number uint64) error {
+	if name == "output-accepted" && agent == runnerAgent && start == runnerStart {
+		f.accepted.Store(number)
+	}
+	f.mu.Lock()
+	g := f.gates[runnerCheckpointKey{name, agent, start, number}]
+	f.mu.Unlock()
+	if g == nil {
+		return nil
+	}
+	g.signal.Do(func() { close(g.reached) })
+	select {
+	case <-g.resume:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-f.ctx.Done():
+		return f.ctx.Err()
+	}
+}
+
+func (f *runnerFixture) waitGate(t *testing.T, g *runnerGate) {
+	t.Helper()
+	select {
+	case <-g.reached:
+	case <-f.ctx.Done():
+		t.Fatal("the runner did not reach the exact lifecycle checkpoint")
+	}
+}
+
+// runnerLinkDouble replaces item 8 dispatch and storage and item 9 release wiring.
+type runnerLinkDouble struct {
+	lifecycle    *Runner
+	mu           sync.Mutex
+	space        chan struct{}
+	rows         []*linkv1.Event
+	blocked      func(*linkv1.Event) bool
+	attempt      chan *linkv1.Event
+	groupRelease func(string) bool
+	earlyRelease atomic.Bool
+}
+
+func (d *runnerLinkDouble) dispatch(t *testing.T, ctx context.Context, r *Runner, cmd *linkv1.Command, canStart func() bool) *runnerAction {
+	t.Helper()
+	execute, err := r.Admit(cmd, canStart)
+	if err != nil || execute == nil {
+		t.Fatalf("the lifecycle did not admit the command to its execution lane (%T)", cmd.Action)
+	}
+	a := &runnerAction{ctx: ctx, done: make(chan struct{})}
+	go func() {
+		defer close(a.done)
+		a.result, a.err = execute(ctx)
+		start := cmd.GetCancelTurn().GetStartId()
+		if a.result == runnerInterrupted && cmd.GetStartAgent() != nil {
+			start = cmd.GetId()
+		}
+		if start != "" {
+			a.refused = d.groupRelease(start)
+		}
+		d.mu.Lock()
+		a.watermark = uint64(len(d.rows))
+		d.mu.Unlock()
+	}()
+	return a
+}
+
+func (d *runnerLinkDouble) emit(_ context.Context, e *linkv1.Event) (uint64, error) {
+	appendEvent := func() (uint64, error) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.blocked != nil && d.blocked(e) {
+			select {
+			case d.attempt <- proto.CloneOf(e):
+			default:
+			}
+			return 0, nil
+		}
+		numbered := proto.CloneOf(e)
+		numbered.Number = uint64(len(d.rows) + 1)
+		d.rows = append(d.rows, numbered)
+		return numbered.Number, nil
+	}
+	start := e.GetAgentStartFailed().GetStartId()
+	if start == "" {
+		start = e.GetAgentEnded().GetStartId()
+	}
+	if start != "" {
+		if !d.groupRelease(start) {
+			d.earlyRelease.Store(true)
+		}
+		return d.lifecycle.CommitRelease(e, appendEvent)
+	}
+	return appendEvent()
+}
+
+func (d *runnerLinkDouble) snapshot() []*linkv1.Event {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]*linkv1.Event(nil), d.rows...)
+}
+
+func (d *runnerLinkDouble) first(t *testing.T) *linkv1.Event {
+	t.Helper()
+	rows := d.snapshot()
+	if len(rows) == 0 {
+		t.Fatal("the start result arrived before any report was numbered")
+	}
+	return rows[0]
+}
+
+func (d *runnerLinkDouble) spaceAvailable() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.space
+}
+
+func (d *runnerLinkDouble) block(match func(*linkv1.Event) bool) <-chan *linkv1.Event {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.blocked = match
+	d.attempt = make(chan *linkv1.Event, 1)
+	return d.attempt
+}
+
+func (d *runnerLinkDouble) unblock() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.blocked = nil
+	close(d.space)
+	d.space = make(chan struct{})
+}
+
+func (f *runnerFixture) waitAttempt(t *testing.T, attempt <-chan *linkv1.Event) *linkv1.Event {
+	t.Helper()
+	select {
+	case row := <-attempt:
+		return row
+	case <-f.ctx.Done():
+		t.Fatal("the emitter did not try the blocked report")
+		return nil
+	}
+}
+
+func (f *runnerFixture) waitReport(t *testing.T, match func(*linkv1.Event) bool) *linkv1.Event {
+	t.Helper()
+	var found *linkv1.Event
+	if !guardFixtureWait(f.ctx, func() bool {
+		for _, row := range f.reports.snapshot() {
+			if match(row) {
+				found = row
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Fatal("the required report did not reach the append boundary")
+	}
+	return found
+}
+
+func (f *runnerFixture) turnEnded(t *testing.T, start string, turn uint64, want linkv1.TurnOutcome) *linkv1.TurnEnded {
+	t.Helper()
+	row := f.waitReport(t, func(e *linkv1.Event) bool {
+		return e.GetTurnEnded().GetStartId() == start && e.GetTurnEnded().GetTurn() == turn
+	}).GetTurnEnded()
+	if row.GetOutcome() != want || row.GetAgentId() != runnerAgent || row.GetRunId() != runnerRun {
+		t.Fatal("the terminal report did not match the exact turn, producer and outcome")
+	}
+	return row
+}
+
+func (f *runnerFixture) ended(t *testing.T, agent, start, run string, reason linkv1.AgentReportReason) *linkv1.AgentEnded {
+	t.Helper()
+	rows := f.reports.snapshot()
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i].GetAgentEnded()
+		if row.GetStartId() == start {
+			if row.GetAgentId() != agent || row.GetRunId() != run || row.GetReason() != reason {
+				t.Fatal("the cleanup had the wrong agent, producing run or reason")
+			}
+			return row
+		}
+	}
+	t.Fatal("the command returned before buffering its matching cleanup")
+	return nil
+}
+
+func (f *runnerFixture) failedStart(t *testing.T, agent, start, run string, reason linkv1.AgentReportReason) *linkv1.AgentStartFailed {
+	t.Helper()
+	for _, e := range f.reports.snapshot() {
+		row := e.GetAgentStartFailed()
+		if row.GetStartId() == start {
+			if row.GetAgentId() != agent || row.GetRunId() != run || row.GetReason() == 0 ||
+				(reason != 0 && row.GetReason() != reason) {
+				t.Fatal("the startup failure did not carry the exact start and reason")
+			}
+			return row
+		}
+	}
+	t.Fatal("the failed start completed before buffering its matching failure")
+	return nil
+}
+
+func (f *runnerFixture) requireNoReports(t *testing.T) {
+	t.Helper()
+	if len(f.reports.snapshot()) != 0 {
+		t.Fatal("a report was numbered before the required lifecycle evidence")
+	}
+}
+
+func (f *runnerFixture) requireNoRelease(t *testing.T, start string) {
+	t.Helper()
+	for _, row := range f.reports.snapshot() {
+		if row.GetAgentEnded().GetStartId() == start || row.GetAgentStartFailed().GetStartId() == start {
+			t.Fatal("cleanup was numbered before the required lifecycle evidence")
+		}
+	}
+}
+
+func (f *runnerFixture) inventory(t *testing.T) []*linkv1.HeldAgentStart {
+	t.Helper()
+	var rows []*linkv1.HeldAgentStart
+	calls := 0
+	err := f.runner.WithInventory(func(snapshot *linkv1.AgentStarts) error {
+		if snapshot == nil {
+			return errors.New("the inventory callback received no report")
+		}
+		calls++
+		rows = proto.CloneOf(snapshot).GetStarts()
+		return nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatal("the lifecycle did not supply one inventory under its append boundary")
+	}
+	return rows
+}
+
+func (f *runnerFixture) requireHeld(t *testing.T, start, run string, live bool) {
+	t.Helper()
+	for _, row := range f.inventory(t) {
+		if row.GetStartId() == start && row.GetAgentId() == runnerAgent &&
+			row.GetRunId() == run && row.GetProcessAlive() == live {
+			return
+		}
+	}
+	t.Fatal("the inventory lost the held start, its producer or group liveness")
+}
+
+func (f *runnerFixture) requireUnheld(t *testing.T, start string) {
+	t.Helper()
+	for _, row := range f.inventory(t) {
+		if row.GetStartId() == start {
+			t.Fatal("numbered cleanup did not retire the checkout claim")
+		}
+	}
+}
