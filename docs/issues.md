@@ -8498,6 +8498,10 @@ Note of 2026-11-28: the owner reviews this screen before deciding, and a scrolli
 
 Decision of 2026-11-29: the thread shows every tool call, and consecutive calls fold into one line that gives their number. A caret opens the folded list. Each call in the list has its own caret that opens a short preview of the call. The limit of eight goes. What the preview holds, and when it is built, is being settled with the owner.
 
+Decision of 2026-11-29, second part: the first step is built without the preview, and the preview follows in sprint 6 with the contract. The wording of the folded line follows what Claude Code and Codex do, which was researched on the same day.
+What the research found: both fold consecutive calls into one line, use the present tense while a call runs and the past tense when it has finished, and open to one line for each call. Claude Code names each kind with a verb and a count, and adds a count of calls that did not succeed. Codex does the same in its desktop app. Where the kinds are mixed or a call still runs, the Codex terminal shows one total and the title of the latest call. Neither uses the first title with a count of the rest.
+What follows for the first step: a call travels as a title and a state, with no kind, so a line by kind cannot be built yet. The folded line gives the total and the title of the latest call, and adds the number of errored calls when there is one. A single call shows its own title with no count. A line by kind follows in sprint 6, when the contract carries the kind of a call beside its preview.
+
 ## 1744. A large reply or an unknown notification on the output path ends the agent
 
 Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The output reader of the client bounds every frame the same way. A reply of 100,000 bytes, or a notification of an unknown method with more than about 8,000 bytes of parameters, ends the agent. Nothing calls this reader outside tests yet, so it is not known whether such frames reach it.
