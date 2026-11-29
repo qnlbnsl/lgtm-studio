@@ -8455,3 +8455,11 @@ Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-run
 What must hold: one native test observes both directory flushes while the option is unset.
 Where: `src/client/internal/folders/make_repository_test.go`; `src/client/internal/folders/make_repository.go`.
 It does not block the build.
+
+## 1740. No test retries an open repository creation while its machine is offline
+
+Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-projects`. A retry with the original key waits for the original outcome, also after the machine has disconnected. The built code does that. The frozen test retries an open creation only while the machine is connected, and it disconnects the machine only after the result is saved. A retry that asked for a connected machine first would pass.
+
+What must hold: one case disconnects the machine while the creation is open, retries with the original key, and observes the wait on the original operation.
+Where: `src/server/internal/projects/create_repository_test.go`; `src/server/internal/projects/operations.go`.
+It does not block the build.
