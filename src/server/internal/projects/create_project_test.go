@@ -157,13 +157,12 @@ func (d *createProjectLinkDouble) AllowAgentStart(ctx context.Context, tx *store
 
 func (d *createProjectLinkDouble) EnqueueCommand(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command, ttl time.Duration) (string, error) {
 	start := command.GetStartAgent()
-	if start == nil || d.closedEnqueue != nil {
-		// Link supplies the actual readiness sentinel. This stream has no accepted starts
-		// inventory or cleanup provider even when the separate preflight double is open.
-		if start != nil {
-			d.closedEnqueue.Store(true)
-		}
+	if start == nil {
 		return d.state.EnqueueCommand(ctx, tx, machine, command, ttl)
+	}
+	if d.closedEnqueue != nil {
+		d.closedEnqueue.Store(true)
+		return "", link.ErrAgentStartsNotReady
 	}
 	id, err := store.NewID()
 	if err != nil {
@@ -840,7 +839,7 @@ func TestCreateProjectCheckoutEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if repository != nil {
-				peer := report.registerPeer(t, "Checkout evidence machine")
+				peer := report.registerPeer(t, "Checkout evidence machine "+tc.name)
 				report.open(t, peer, 0)
 				machine = peer.ID
 			}
