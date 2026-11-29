@@ -587,3 +587,259 @@ func moveRepositoryRoot(from, to string) error {
 	}
 	return os.Mkdir(from, 0o700)
 }
+
+func TestSprint5MakeRepositoryLongPath(t *testing.T) {
+	_, base, opts := newMakeRepositoryFixture(t)
+	const name = "repo"
+	const length = 6005
+	dir, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open the long path fixture: %T", err)
+	}
+	defer dir.Close()
+
+	var relative string
+	for remaining := length - len(base) - len("/"+name); remaining > 0; {
+		step := min(remaining, 241)
+		if remaining-step == 1 {
+			step--
+		}
+		relative = filepath.Join(relative, strings.Repeat("d", step-1))
+		remaining -= step
+	}
+	if err := dir.MkdirAll(relative, 0o700); errors.Is(err, unix.ENAMETOOLONG) {
+		t.Skip("the filesystem cannot create the long repository root")
+	} else if err != nil {
+		t.Fatalf("create the long repository root: %T", err)
+	}
+	root := filepath.Join(base, relative)
+	path := filepath.Join(root, name)
+	if len(path) != length {
+		t.Fatal("the long repository fixture has the wrong path length")
+	}
+	held, err := dir.OpenRoot(relative)
+	if err != nil {
+		t.Fatalf("open the long repository root: %T", err)
+	}
+	defer held.Close()
+	if err := held.Mkdir(name, 0o700); err != nil {
+		t.Fatalf("create a child through the held long root: %T", err)
+	}
+	if err := held.Remove(name); err != nil {
+		t.Fatalf("remove the long path probe: %T", err)
+	}
+
+	facts, refusal, err := makeRepositoryForTest(t, root, root, name, opts)
+	if facts == nil || refusal != repositoryOK || err != nil {
+		t.Fatalf("real initialization did not publish at the long path (facts present %t, refusal %s, error %T)", facts != nil, refusal, err)
+	}
+	requireUnbornRepositoryFacts(t, facts, path)
+	tree := held.FS()
+	entries, err := fs.ReadDir(tree, ".")
+	if err != nil || len(entries) != 1 || entries[0].Name() != name || !entries[0].IsDir() {
+		t.Fatalf("the long root does not contain exactly the published directory (entries %d, error %T)", len(entries), err)
+	}
+	// The metadata reader can resolve a home-relative path within the typed input limit.
+	_, inspected, inspectRefusal := readCheckout(t.Context(), "~/"+name, root)
+	if inspected == nil || inspectRefusal != folderOK {
+		t.Fatalf("inspection could not read the published long repository (refusal %s)", inspectRefusal)
+	}
+	if inspected.GetResolvedPath() != path || inspected.GetName() != name {
+		t.Error("inspection did not identify the published long repository")
+	}
+	checkoutBranches(t, inspected, "main", "main", "")
+	if inspected.Remote != nil || inspected.GetRemoteOmitted() {
+		t.Error("inspection did not find a repository without an origin")
+	}
+	entries, err = fs.ReadDir(tree, name)
+	if err != nil || len(entries) != 1 || entries[0].Name() != ".git" || !entries[0].IsDir() {
+		t.Fatalf("the long repository worktree is not empty (entries %d, error %T)", len(entries), err)
+	}
+	if _, err := fs.Stat(tree, name+"/.git/index"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the new long repository has an index or cannot be inspected (error %T)", err)
+	}
+}
+
+func TestSprint5MakeRepositoryRootRecheck(t *testing.T) {
+	const name = "repo"
+	t.Run("root no longer readable", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("an unprivileged account is needed to test an unreadable repository root")
+		}
+		_, root, opts := newMakeRepositoryFixture(t)
+		var chmodErr error
+		changed := false
+		opts.BeforeRootRecheck = func(context.Context) error {
+			chmodErr = os.Chmod(root, 0o300)
+			changed = chmodErr == nil
+			return chmodErr
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(root, 0o700); err != nil {
+				t.Errorf("restore fixture root permissions: %T", err)
+			}
+		})
+		facts, refusal, err := makeRepositoryForTest(t, root, root, name, opts)
+		if !changed {
+			t.Fatalf("the root did not lose read access at the checkpoint (error %T)", chmodErr)
+		}
+		if err := os.Chmod(root, 0o700); err != nil {
+			t.Fatalf("restore fixture root permissions: %T", err)
+		}
+		requireRepositoryEntries(t, root)
+		requireMakeRepositoryRefusal(t, facts, refusal, err, repositoryUnreadable)
+	})
+
+	t.Run("root identity changed", func(t *testing.T) {
+		f, root, opts := newMakeRepositoryFixture(t)
+		moved := filepath.Join(f.base, "moved")
+		opts.BeforeRootRecheck = func(context.Context) error { return moveRepositoryRoot(root, moved) }
+		facts, refusal, err := makeRepositoryForTest(t, root, root, name, opts)
+		requireMakeRepositoryRefusal(t, facts, refusal, err, repositoryBadPath)
+		requireRepositoryEntries(t, root)
+		requireRepositoryEntries(t, moved)
+	})
+
+	t.Run("context cancelled", func(t *testing.T) {
+		_, root, opts := newMakeRepositoryFixture(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		reached := false
+		opts.BeforeRootRecheck = func(context.Context) error {
+			reached = true
+			cancel()
+			return nil
+		}
+		command := &linkv1.MakeRepository{
+			OperationId:  "00000000-0000-7000-8000-000000000001",
+			ExpectedRoot: root,
+			Name:         name,
+		}
+		facts, refusal, err := MakeRepository(ctx, root, command, opts)
+		if !reached {
+			t.Fatal("creation did not reach the root recheck checkpoint")
+		}
+		requireRepositoryEntries(t, root)
+		requireUnknownRepositoryOutcome(t, facts, refusal, err)
+	})
+}
+
+func TestSprint5MakeRepositoryStageSetup(t *testing.T) {
+	for _, label := range []string{"open failed", "validation failed", "ownership unproved"} {
+		t.Run(label, func(t *testing.T) {
+			f, root, opts := newMakeRepositoryFixture(t)
+			var reached, initialized bool
+			var setupErr error
+			var replacement fs.FileInfo
+			var stageName string
+			opts.BeforeStageOpen = func(parent int, name string) error {
+				var info unix.Stat_t
+				setupErr = unix.Fstatat(parent, name, &info, unix.AT_SYMLINK_NOFOLLOW)
+				if setupErr != nil {
+					return setupErr
+				}
+				reached = info.Mode&unix.S_IFMT == unix.S_IFDIR
+				stageName = name
+				switch label {
+				case "open failed":
+					return unix.EACCES
+				case "validation failed":
+					setupErr = unix.Fchmodat(parent, name, 0o755, 0)
+					return setupErr
+				default:
+					path := filepath.Join(root, name)
+					setupErr = moveRepositoryRoot(path, filepath.Join(f.base, "moved-stage"))
+					if setupErr == nil {
+						replacement, setupErr = os.Lstat(path)
+					}
+					return errors.Join(unix.EACCES, setupErr)
+				}
+			}
+			opts.InitGit = func(context.Context, *os.File) error {
+				initialized = true
+				return errRepositoryFixture
+			}
+			facts, refusal, err := makeRepositoryForTest(t, root, root, "repo", opts)
+			if !reached || setupErr != nil {
+				t.Fatalf("the stage setup fault did not reach a newly created directory (error %T)", setupErr)
+			}
+			if initialized || facts != nil || (refusal == repositoryOK && err == nil) || errors.Is(err, ErrRepositoryExpired) {
+				t.Fatalf("creation did not stop during stage setup (initialized %t, facts present %t, refusal %s, error %T)", initialized, facts != nil, refusal, err)
+			}
+			if label == "ownership unproved" {
+				current, err := os.Lstat(filepath.Join(root, stageName))
+				if err != nil || !os.SameFile(replacement, current) {
+					t.Fatalf("cleanup did not preserve the unowned directory (error %T)", err)
+				}
+				requireRepositoryEntries(t, root, stageName)
+			} else {
+				requireRepositoryEntries(t, root)
+			}
+		})
+	}
+}
+
+func TestSprint5MakeRepositoryFlushesPublication(t *testing.T) {
+	for _, tc := range []struct{ label, fail string }{
+		{label: "both directory flushes"},
+		{label: "child flush failed", fail: "child"},
+		{label: "root flush failed", fail: "root"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			f, root, opts := newMakeRepositoryFixture(t)
+			const name = "repo"
+			final := filepath.Join(root, name)
+			var rootFlushed, childFlushed, failed bool
+			opts.SyncDirectory = func(dir *os.File) error {
+				info, err := dir.Stat()
+				rootInfo, rootErr := os.Lstat(root)
+				childInfo, childErr := os.Lstat(final)
+				if err != nil || rootErr != nil || childErr != nil {
+					t.Error("the flush did not use a published directory or its root")
+					return errRepositoryFixture
+				}
+				var target string
+				switch {
+				case os.SameFile(info, childInfo):
+					target = "child"
+				case os.SameFile(info, rootInfo):
+					target = "root"
+				default:
+					t.Error("the flush used an unrelated directory")
+					return errRepositoryFixture
+				}
+				if target == tc.fail {
+					failed = true
+					return errRepositoryFixture
+				}
+				if err := dir.Sync(); err != nil {
+					t.Errorf("flush the fixture directory: %T", err)
+					return err
+				}
+				if target == "child" {
+					childFlushed = true
+				} else {
+					rootFlushed = true
+				}
+				return nil
+			}
+			facts, refusal, err := makeRepositoryForTest(t, root, root, name, opts)
+			if tc.fail == "" {
+				if !rootFlushed || !childFlushed {
+					t.Error("creation returned before flushing both published directories")
+				}
+				if facts == nil || refusal != repositoryOK || err != nil {
+					t.Fatalf("creation did not return verified facts (present %t, refusal %s, error %T)", facts != nil, refusal, err)
+				}
+				requireUnbornRepositoryFacts(t, facts, final)
+			} else {
+				if !failed {
+					t.Error("creation did not reach the injected flush failure")
+				}
+				requireUnknownRepositoryOutcome(t, facts, refusal, err)
+			}
+			requireRepositoryEntries(t, root, name)
+			requireInspectableRepository(t, f, final)
+		})
+	}
+}

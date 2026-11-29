@@ -21,6 +21,11 @@ type RepositoryOptions struct {
 	CanPublish        func() bool
 	BeforeRootRecheck func(context.Context) error
 	AfterPublish      func(context.Context) error
+
+	// BeforeStageOpen is the test writer's stub for injecting a failure after staging creation and before open.
+	BeforeStageOpen func(parent int, name string) error
+	// SyncDirectory is the test writer's stub for observing or failing a directory flush.
+	SyncDirectory func(*os.File) error
 }
 
 // ErrRepositoryExpired means the final clock check declined before publication.
