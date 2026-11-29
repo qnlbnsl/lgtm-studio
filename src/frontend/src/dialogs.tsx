@@ -217,15 +217,28 @@ const replayCheckInterval = 1000;
 function RealNewProject({ s, d }: DialogProps) {
   const carried: CreationDraft | undefined = d.draft;
   const [scope] = useState(server.captureSession);
-  // The retained requests come back only into the session that their keys belong to.
-  const resumed = !!scope && carried?.scope === scope ? carried : undefined;
-  const initial = (): CreationForm => carried ? carried.form : {
-    goal: d.goal || '',
-    clientId: defaultFolderMachine(s.machines, d.machine),
-    repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
-    name: d.newRepo ?? '',
-    lead: { ...d.lead },
-    submitted: false,
+  const returnedMachine: string | undefined = d.machine;
+  const returnedRepo: string | undefined = d.repo;
+  const attachmentChanged = carried && (
+    (returnedMachine !== undefined && returnedMachine !== carried.form.clientId) ||
+    (returnedRepo !== undefined && returnedRepo !== carried.form.repo)
+  );
+  // A changed attachment is an explicit edit. Retained requests require the same attachment and session.
+  const resumed = !!scope && carried?.scope === scope && !attachmentChanged ? carried : undefined;
+  const initial = (): CreationForm => {
+    if (carried) return attachmentChanged ? {
+      ...carried.form,
+      clientId: returnedMachine ?? carried.form.clientId,
+      repo: returnedRepo ?? carried.form.repo,
+    } : carried.form;
+    return {
+      goal: d.goal || '',
+      clientId: defaultFolderMachine(s.machines, d.machine),
+      repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
+      name: d.newRepo ?? '',
+      lead: { ...d.lead },
+      submitted: false,
+    };
   };
   const form = useRef<CreationForm | null>(null);
   if (!form.current) form.current = initial();
