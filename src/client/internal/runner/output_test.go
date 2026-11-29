@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -36,8 +38,8 @@ func TestSprint5OutputLimits(t *testing.T) {
 			defer cancel()
 			input, script := io.Pipe()
 			defer script.Close()
-			var events []*linkv1.Event
-			done := startOutputFixture(ctx, input, outputFixtureOptions(&events))
+			var recorded outputEventRecorder
+			done := startOutputFixture(ctx, input, outputFixtureOptions(&recorded))
 			first := strings.Repeat("a", 16_383)
 			bulk := strings.Repeat("b", 16_381)
 			runeBytes := "雪"
@@ -45,19 +47,19 @@ func TestSprint5OutputLimits(t *testing.T) {
 
 			time.Sleep(299 * time.Millisecond)
 			synctest.Wait()
-			if len(events) != 0 {
+			if len(recorded.snapshot()) != 0 {
 				t.Error("text was numbered before the first 300 millisecond tick")
 			}
 			time.Sleep(time.Millisecond)
 			synctest.Wait()
-			requireOutputText(t, events, first, []int{16_383}, []uint32{0})
+			requireOutputText(t, recorded.snapshot(), first, []int{16_383}, []uint32{0})
 
 			suffix := "山\"\\\n\uFFFD\uFFFD!"
 			encodedSuffix := "山" + `\"\\\n\u0000` + string([]byte{0xff}) + "!"
 			writeOutputScript(t, done, script, runeBytes[1:]+bulk+encodedSuffix+outputTail)
 			time.Sleep(300 * time.Millisecond)
 			synctest.Wait()
-			requireOutputText(t, events, first+runeBytes+bulk+suffix,
+			requireOutputText(t, recorded.snapshot(), first+runeBytes+bulk+suffix,
 				[]int{16_383, 16_384, len(suffix)}, []uint32{0, 16_383, 0})
 			script.Close()
 			requireOutputDone(t, done)
@@ -87,11 +89,12 @@ func TestSprint5OutputLimits(t *testing.T) {
 				outputJSON(subject) + "}}}\n")
 			script.WriteString(outputTextFrame("after tool and note"))
 
-			var events []*linkv1.Event
+			var recorded outputEventRecorder
 			var diagnostics []string
-			opts := outputFixtureOptions(&events)
+			opts := outputFixtureOptions(&recorded)
 			opts.Diagnostic = func(message string) { diagnostics = append(diagnostics, message) }
 			requireOutputDone(t, startOutputFixture(ctx, strings.NewReader(script.String()), opts))
+			events := recorded.snapshot()
 			if len(events) != 10 {
 				t.Fatalf("got %d numbered events, want three text pieces, five tool revisions, a note and later text", len(events))
 			}
@@ -135,13 +138,14 @@ func TestSprint5OutputLimits(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			var events []*linkv1.Event
+			var recorded outputEventRecorder
 			var diagnostics []string
-			opts := outputFixtureOptions(&events)
+			opts := outputFixtureOptions(&recorded)
 			opts.Diagnostic = func(message string) { diagnostics = append(diagnostics, message) }
 			script := outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool","title":"fixture title","status":"pending"}`) +
 				outputUpdate(`{"sessionUpdate":"tool_call_update","toolCallId":"fixture-tool","status":"unknown-fixture-status"}`)
 			requireOutputDone(t, startOutputFixture(ctx, strings.NewReader(script), opts))
+			events := recorded.snapshot()
 			if len(events) != 1 || events[0].GetThreadOutput().GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_PENDING ||
 				len(diagnostics) != 1 || diagnostics[0] == "" || strings.Contains(diagnostics[0], "unknown-fixture-status") {
 				t.Error("an unknown tool status escaped as a report or kept adapter text in the diagnostic")
@@ -194,8 +198,8 @@ func TestSprint5OutputLimits(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			var events []*linkv1.Event
-			opts := outputFixtureOptions(&events)
+			var recorded outputEventRecorder
+			opts := outputFixtureOptions(&recorded)
 			stopped := false
 			opts.StopGroup = func(context.Context) error {
 				stopped = true
@@ -205,11 +209,12 @@ func TestSprint5OutputLimits(t *testing.T) {
 				if !stopped || reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
 					t.Error("malformed frame cleanup did not confirm group exit with OTHER")
 				}
-				events = append(events, outputEnded(reason))
+				recorded.add(outputEnded(reason))
 				return nil
 			}
 			done := startOutputFixture(ctx, strings.NewReader(outputHead+"accepted prefix\"} broken\n"), opts)
 			synctest.Wait()
+			events := recorded.snapshot()
 			if len(events) != 2 || events[1].GetAgentEnded() == nil || !stopped {
 				t.Fatal("malformed suffix did not drain the accepted prefix and then report cleanup")
 			}
@@ -225,8 +230,8 @@ func TestSprint5OutputLimits(t *testing.T) {
 			input, script := io.Pipe()
 			defer script.Close()
 			value := strings.Join([]string{"planted", "offset", "value", "for", "output"}, "-")
-			var events []*linkv1.Event
-			opts := outputFixtureOptions(&events)
+			var recorded outputEventRecorder
+			opts := outputFixtureOptions(&recorded)
 			opts.Filter.NewText = func() TextStream { return &outputMaskStream{value: value} }
 			opts.Filter.Display = func(text string, limit int) string {
 				return outputDisplay(strings.ReplaceAll(text, value, "[redacted]"), limit)
@@ -235,11 +240,11 @@ func TestSprint5OutputLimits(t *testing.T) {
 			writeOutputScript(t, done, script, outputTextFrame("first "+value))
 			time.Sleep(300 * time.Millisecond)
 			synctest.Wait()
-			requireOutputText(t, events, "first [redacted]", []int{16}, []uint32{0})
+			requireOutputText(t, recorded.snapshot(), "first [redacted]", []int{16}, []uint32{0})
 			writeOutputScript(t, done, script, outputTextFrame(" then more"))
 			script.Close()
 			requireOutputDone(t, done)
-			requireOutputText(t, events, "first [redacted] then more", []int{16, 10}, []uint32{0, 16})
+			requireOutputText(t, recorded.snapshot(), "first [redacted] then more", []int{16, 10}, []uint32{0, 16})
 		})
 	})
 }
@@ -260,20 +265,20 @@ func testOutputPressure(t *testing.T, stop bool) {
 	// locates the exact decoded prefix even as the text rolls over.
 	first := strings.Repeat("雪", 12_000) + strings.Repeat("x", 100_000)
 	raw := &countedOutputReader{Reader: strings.NewReader(outputTextFrame(first))}
-	var events []*linkv1.Event
+	var recorded outputEventRecorder
 	var accepted uint64
 	var peak int
 	var parked, stopped, endedWhileConnected bool
 	space, stops := make(chan struct{}, 1), make(chan *linkv1.StopAgent, 1)
 	connected, occupied := true, true
-	opts := outputFixtureOptions(&events)
+	opts := outputFixtureOptions(&recorded)
 	opts.Ready, opts.Stop = space, stops
 	opts.TryEmit = func(_ context.Context, event *linkv1.Event) (bool, error) {
 		if occupied || !connected {
 			return false, nil
 		}
 		occupied = true
-		events = append(events, proto.CloneOf(event))
+		recorded.add(event)
 		return true, nil
 	}
 	opts.Checkpoint = func(_ context.Context, name, agent, start string, number uint64) error {
@@ -302,7 +307,7 @@ func testOutputPressure(t *testing.T, stop bool) {
 		if !stopped || reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
 			t.Error("end report did not follow independent group shutdown with STOPPED")
 		}
-		events = append(events, outputEnded(reason))
+		recorded.add(outputEnded(reason))
 		return nil
 	}
 
@@ -316,7 +321,7 @@ func testOutputPressure(t *testing.T, stop bool) {
 	atBarrier, acceptedAtBarrier := raw.read, accepted
 	time.Sleep(600 * time.Millisecond)
 	synctest.Wait()
-	if raw.read != atBarrier || accepted != acceptedAtBarrier || len(events) != 0 {
+	if raw.read != atBarrier || accepted != acceptedAtBarrier || len(recorded.snapshot()) != 0 {
 		t.Error("the reader or numbering crossed the full-buffer barrier")
 	}
 
@@ -324,7 +329,7 @@ func testOutputPressure(t *testing.T, stop bool) {
 		stops <- &linkv1.StopAgent{AgentId: outputAgent, StartId: outputStart}
 		connected = false
 		synctest.Wait()
-		if !stopped || len(events) != 0 || raw.read != atBarrier {
+		if !stopped || len(recorded.snapshot()) != 0 || raw.read != atBarrier {
 			t.Fatal("the exact stop did not confirm group exit while the sender remained blocked")
 		}
 		connected = true
@@ -333,7 +338,7 @@ func testOutputPressure(t *testing.T, stop bool) {
 	occupied = false
 	space <- struct{}{}
 	synctest.Wait()
-	if len(events) == 0 || (!stop && raw.read == atBarrier) {
+	if len(recorded.snapshot()) == 0 || (!stop && raw.read == atBarrier) {
 		t.Error("acknowledgement did not wake the sender and eligible reader before another timer tick")
 	}
 	finished := false
@@ -360,6 +365,7 @@ func testOutputPressure(t *testing.T, stop bool) {
 	if !finished {
 		t.Fatal("acknowledgement did not resume the blocked output")
 	}
+	events := recorded.snapshot()
 	want := first
 	if stop {
 		if !endedWhileConnected || len(events) == 0 || events[len(events)-1].GetAgentEnded() == nil {
@@ -420,7 +426,24 @@ func (r *countedOutputReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func outputFixtureOptions(events *[]*linkv1.Event) OutputOptions {
+type outputEventRecorder struct {
+	mu     sync.Mutex
+	events []*linkv1.Event
+}
+
+func (r *outputEventRecorder) add(event *linkv1.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, proto.CloneOf(event))
+}
+
+func (r *outputEventRecorder) snapshot() []*linkv1.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.events)
+}
+
+func outputFixtureOptions(recorded *outputEventRecorder) OutputOptions {
 	return OutputOptions{
 		AgentID: outputAgent, StartID: outputStart, RunID: outputRun, SessionID: outputSession, Turn: 1,
 		Filter: OutputFilter{
@@ -429,7 +452,7 @@ func outputFixtureOptions(events *[]*linkv1.Event) OutputOptions {
 			SafeKey: func(string) bool { return true },
 		},
 		TryEmit: func(_ context.Context, event *linkv1.Event) (bool, error) {
-			*events = append(*events, proto.CloneOf(event))
+			recorded.add(event)
 			return true, nil
 		},
 	}
