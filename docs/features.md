@@ -2695,3 +2695,17 @@ A setup wizard asks the user whether they have skills and whether they want to a
 The wizard installs skills from a small number of supported plugin registries.
 The set of skills that a lead gets is the set chosen in the wizard, which stays cleaner than the user's ordinary install.
 This needs a design of its own: where the chosen skills are stored, which registries are supported, and how a skill reaches the client of each machine.
+
+## One catalog for every screen text
+
+Raised by the owner on 2026-11-29.
+
+Today the texts of the website stand inside the screen files, next to the layout that shows them.
+A catalog holds every text in one file, each under a stable key, and a screen names the key.
+A second language is then a second file with the same keys.
+The catalog also gives one place to read and approve every text, and one file for the check that a text gives no instruction.
+A text with a number in it, such as a count of tool calls, needs a singular and a plural form in the catalog.
+A sentence that the server sends needs a code in the contract, so that the website picks the text and the server does not write it.
+The first step is the English catalog alone, with every screen reading from it and no visible change.
+A language switch and a second language follow only when the owner asks for them.
+This is its own work item after sprint 5 closes, because it touches every screen file.
