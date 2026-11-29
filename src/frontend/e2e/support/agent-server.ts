@@ -159,7 +159,7 @@ export function controlledAgentWatch<I extends DescMessage, O extends DescMessag
 }
 
 type UnaryResult<O extends DescMessage> =
-  | { kind: 'reply' | 'lose'; body: MessageInitShape<O> }
+  | { kind: 'reply' | 'commit' | 'lose'; body: MessageInitShape<O> }
   | { kind: 'refuse'; error: ConnectError }
   | { kind: 'abort' };
 
@@ -167,6 +167,7 @@ interface UnaryCall<I extends DescMessage, O extends DescMessage> extends Record
   aborted: boolean;
   replayed: boolean;
   reply(body: MessageInitShape<O>): boolean;
+  commitReply(body: MessageInitShape<O>): boolean;
   loseReply(body: MessageInitShape<O>): boolean;
   refuse(error: ConnectError): boolean;
 }
@@ -179,6 +180,7 @@ function holdUnary<I extends DescMessage, O extends DescMessage>(body: MessageSh
   const call: UnaryCall<I, O> = {
     body, requestKey, aborted: false, replayed: false,
     reply: (body) => release({ kind: 'reply', body }),
+    commitReply: (body) => release({ kind: 'commit', body }),
     loseReply: (body) => release({ kind: 'lose', body }),
     refuse: (error) => release({ kind: 'refuse', error }),
   };
@@ -200,7 +202,7 @@ function holdUnary<I extends DescMessage, O extends DescMessage>(body: MessageSh
   };
 }
 
-/** Holds replies until released and keeps committed replies whose connection was lost. */
+/** Holds replies until released and keeps receipts for calls marked as committed. */
 export function controlledAgentUnary<I extends DescMessage, O extends DescMessage>(method: DescMethodUnary<I, O>) {
   const calls: UnaryCall<I, O>[] = [];
   const procedure = method.parent.typeName + '/' + method.name;
@@ -235,6 +237,7 @@ export function controlledAgentUnary<I extends DescMessage, O extends DescMessag
             body: toBinary(method.input, body),
             response: toBinary(method.output, create(method.output, result.body)),
           });
+          if (result.kind === 'commit') return result.body;
           context.values.get(disconnect)();
           throw new ConnectError('The fixture connection ended.', Code.Aborted);
         };

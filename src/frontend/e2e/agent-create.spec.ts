@@ -1,0 +1,901 @@
+import { create, equals, type MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
+import { AgentRole, AgentService, AgentState, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { CreateProjectRequestSchema, CreateRepositoryRequestSchema, ProjectService } from '@lgtm/api/projects';
+import { SessionService, SignInResult } from '@lgtm/api/session';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { observeRepositoryWatch, serveWebsite, test } from './support/repository-server';
+
+const exact = { exact: true };
+const promptly = { timeout: 2500 };
+const machine = { id: 'build-machine', name: 'Build machine', state: ClientState.ONLINE, agentLimit: 3, workspace: '/checkouts' };
+const second = { ...machine, id: 'second-machine', name: 'Second machine' };
+const offline = { ...machine, id: 'offline-machine', name: 'Offline machine', state: ClientState.OFFLINE };
+const folder = { id: 'existing-folder', clientId: machine.id, resolvedPath: '/checkouts/existing' };
+const secondFolder = { ...folder, id: 'second-folder', clientId: second.id };
+const existing = { id: 'existing-repo', name: 'Existing checkout', mainBranch: 'main', folders: [folder, secondFolder] };
+const newName = 'new-checkout';
+const createdFolder = { id: 'created-folder', clientId: machine.id, resolvedPath: '/checkouts/' + newName };
+const created = { id: 'created-repo', name: newName, mainBranch: 'main', folders: [createdFolder] };
+const sameName = { ...created, id: 'same-name-repo', folders: [{ ...createdFolder, id: 'same-name-folder', resolvedPath: '/checkouts/other' }] };
+const repositoryReply = { repository: created, folder: createdFolder };
+const projectReply = { projectId: 'receipt-project', leadAgentId: 'receipt-lead' };
+const unrelatedLeadId = 'unrelated-lead';
+const projectRoute = '/p/' + projectReply.projectId + '/end-result';
+const initialRoute = '/machines';
+const goalText = '  Keep this goal.\nUse "quotes" and a \\ path.  ';
+const replacementGoal = '  Use the edited project goal.  ';
+const model = { id: 'explicit-model', label: 'Fixture model', efforts: [{ id: 'explicit-effort', label: 'Fixture deep effort' }] };
+const alternate = { id: 'alternate-model', label: 'Alternate model', efforts: [] };
+const defaultEffort = { id: 'default-effort', label: 'Fixture default effort' };
+const noAnswer = 'The server did not answer.';
+const unknown = 'The outcome of the folder request is unknown.';
+const invalidGoal = 'The goal or message is invalid.';
+const invalidName = 'The repository name is invalid.';
+const unauthenticated = new ConnectError('Sign in to continue.', Code.Unauthenticated);
+const { createRepository, createProject, inspectFolder, addRepository } = ProjectService.method;
+
+function choices(clientId: string, models = [model, alternate]): MessageInitShape<typeof HarnessChoiceSchema> {
+  return {
+    id: clientId + '-claude', clientId, harness: 'claude',
+    result: { case: 'description', value: { signedIn: true, cut: true, models, defaultModelEfforts: [defaultEffort] } },
+  };
+}
+
+async function serveCreation(pageOrigin: string) {
+  const machines = controlledAgentWatch(ClientService.method.watchClients);
+  const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
+  const projects = controlledAgentWatch(ProjectService.method.watchProjects);
+  const agents = controlledAgentWatch(AgentService.method.watchAgents);
+  const harnesses = controlledAgentWatch(AgentService.method.watchHarnessChoices);
+  const makeRepo = controlledAgentUnary(createRepository);
+  const makeProject = controlledAgentUnary(createProject);
+  const inspect = controlledAgentUnary(inspectFolder);
+  const attach = controlledAgentUnary(addRepository);
+  const watches = { machines, repositories, projects, agents, harnesses };
+  const cookie = 'lgtm-create-' + crypto.randomUUID() + '=' + crypto.randomUUID();
+  const authorized = (context: HandlerContext) =>
+    (context.requestHeader.get('cookie') ?? '').split(/; */).includes(cookie);
+  const server = await serveAgentServer({
+    pageOrigin,
+    routes(router) {
+      router.service(SessionService, {
+        getServer(_request, context) {
+          return { product: 'lgtm-studio', contract: 1, signedIn: authorized(context), services: [ProjectService.typeName, AgentService.typeName] };
+        },
+        signIn(_request, context) {
+          context.responseHeader.set('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict');
+          return { result: SignInResult.SIGNED_IN };
+        },
+      });
+      for (const watch of Object.values(watches)) watch.register(router);
+      for (const unary of [makeRepo, makeProject, inspect, attach]) unary.register(router);
+    },
+  });
+  return { ...server, ...watches, makeRepo, makeProject, inspect, attach, watches };
+}
+
+type Peer = Awaited<ReturnType<typeof serveCreation>>;
+type RepositoryFixture = typeof existing;
+type ProjectCall = Peer['makeProject']['calls'][number];
+type RepositoryCall = Peer['makeRepo']['calls'][number];
+
+const creationTest = test.extend<{ rig: { web: string; peer: Peer } }>({
+  rig: async ({ website }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const peer = await serveCreation(web.origin);
+      try { await use({ web: web.origin, peer }); } finally { await peer.stop(); }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+
+interface CreationObservation {
+  paths: string[];
+  reads: Record<string, number>;
+  repositoryTimeouts: number[];
+  hold(path: string): void;
+  drop(path: string): void;
+  held(): boolean;
+  release(): void;
+}
+
+declare global {
+  interface Window { creationObservation: CreationObservation }
+}
+
+function procedurePath(method: { parent: { typeName: string }; name: string }) {
+  return '/' + method.parent.typeName + '/' + method.name;
+}
+
+// The held response has already reached the browser. It can resume after its original signal is aborted.
+async function observeCreation(page: Page) {
+  await page.addInitScript((repositoryPath) => {
+    const fetch = window.fetch.bind(window);
+    const paths: string[] = [];
+    const reads: Record<string, number> = {};
+    const repositoryTimeouts: number[] = [];
+    let heldPath: string | undefined;
+    let droppedPath: string | undefined;
+    let release: (() => void) | undefined;
+    const record = (path: string) => { paths.push(path); };
+    const push = history.pushState.bind(history);
+    const replace = history.replaceState.bind(history);
+    history.pushState = (data, unused, url) => {
+      const previous = location.hash;
+      push(data, unused, url);
+      if (location.hash !== previous) record(location.hash.slice(1));
+    };
+    history.replaceState = (data, unused, url) => {
+      const previous = location.hash;
+      replace(data, unused, url);
+      if (location.hash !== previous) record(location.hash.slice(1));
+    };
+    addEventListener('hashchange', (event) => record(new URL(event.newURL).hash.slice(1)));
+    window.creationObservation = {
+      paths, reads, repositoryTimeouts,
+      hold(path) { heldPath = path; },
+      drop(path) { droppedPath = path; },
+      held() { return release !== undefined; },
+      release() { release?.(); },
+    };
+    window.fetch = async (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+      if (path === repositoryPath) {
+        repositoryTimeouts.push(Number(new Headers(init?.headers).get('Connect-Timeout-Ms')));
+      }
+      const shouldHold = path === heldPath;
+      if (shouldHold) heldPath = undefined;
+      const response = await fetch(input, init);
+      if (path === droppedPath) {
+        droppedPath = undefined;
+        // The peer committed before this response reached the browser. Drop it after HTTP
+        // delivery to keep the browser from transparently retrying a broken connection.
+        await response.arrayBuffer();
+        throw new TypeError('The scripted reply was lost.');
+      }
+      if (shouldHold) {
+        const body = await response.arrayBuffer();
+        await new Promise<void>((done) => { release = done; });
+        release = undefined;
+        return new Response(body, { status: response.status, headers: response.headers });
+      }
+      if (!path.includes('/Watch') || !response.body) return response;
+      const readBody = response.body.getReader.bind(response.body);
+      response.body.getReader = ((...args: []) => {
+        const reader = readBody(...args);
+        const read = reader.read.bind(reader);
+        reader.read = async () => {
+          const next = await read();
+          reads[path] = (reads[path] ?? 0) + 1;
+          return next;
+        };
+        return reader;
+      }) as typeof response.body.getReader;
+      return response;
+    };
+  }, procedurePath(createRepository));
+}
+
+async function render(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
+async function holdReply(page: Page, method: Parameters<typeof procedurePath>[0]) {
+  await page.evaluate((path) => window.creationObservation.hold(path), procedurePath(method));
+}
+
+async function loseCommittedReply(page: Page, method: Parameters<typeof procedurePath>[0], commit: () => boolean) {
+  await page.evaluate((path) => window.creationObservation.drop(path), procedurePath(method));
+  expect(commit()).toBe(true);
+  await feedback(page, noAnswer);
+}
+
+const replyHeld = (page: Page) => page.evaluate(() => window.creationObservation.held());
+
+async function releaseReply(page: Page) {
+  await expect.poll(() => replyHeld(page)).toBe(true);
+  await page.evaluate(() => window.creationObservation.release());
+  await expect.poll(() => replyHeld(page)).toBe(false);
+  await render(page);
+}
+
+async function signIn(page: Page, peer: Peer) {
+  const signedIn = await page.request.post(peer.origin + procedurePath(SessionService.method.signIn), {
+    data: { password: 'browser fixture input' }, headers: { 'Connect-Protocol-Version': '1' },
+  });
+  expect(signedIn.ok()).toBe(true);
+  await signedIn.dispose();
+}
+
+async function snapshots(page: Page, peer: Peer, repos: RepositoryFixture[], index = 0) {
+  await expect.poll(() => Object.values(peer.watches).every((watch) => watch.attempts.length > index)).toBe(true);
+  peer.machines.attempts[index]!.send({ change: { case: 'all', value: { clients: [offline, machine, second] } } });
+  peer.repositories.attempts[index]!.send({ change: { case: 'all', value: { repositories: repos } } });
+  peer.projects.attempts[index]!.send({ change: { case: 'all', value: { projects: [] } } });
+  peer.agents.attempts[index]!.send({ change: { case: 'all', value: { agents: [] } } });
+  peer.harnesses.attempts[index]!.send({ change: { case: 'all', value: { choices: [choices(machine.id), choices(second.id)] } } });
+  await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
+}
+
+async function visit(page: Page, rig: { web: string; peer: Peer }, repos = [existing]) {
+  await observeCreation(page);
+  await signIn(page, rig.peer);
+  await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); }, rig.peer.origin);
+  await page.goto(rig.web + '/#' + initialRoute);
+  await snapshots(page, rig.peer, repos);
+}
+
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'New project', ...exact });
+const goal = (page: Page) => dialog(page).getByRole('textbox', { name: 'Goal', ...exact });
+const repo = (page: Page) => dialog(page).getByRole('combobox', { name: 'Repository', ...exact });
+const runOn = (page: Page) => dialog(page).getByRole('combobox', { name: 'Run on', ...exact });
+const name = (page: Page) => dialog(page).getByRole('textbox', { name: 'New repository name', ...exact });
+const submit = (page: Page) => dialog(page).getByRole('button', { name: 'Create project', ...exact });
+const close = (page: Page) => dialog(page).getByRole('button', { name: 'Close', ...exact });
+const pick = (page: Page, label: 'Model' | 'Effort') => dialog(page).getByRole('button', { name: label, ...exact });
+const navigationCount = (page: Page) => page.evaluate((path) =>
+  window.creationObservation.paths.filter((value) => value === path).length, projectRoute);
+
+async function openProject(page: Page, options: { text?: string; newRepo?: boolean; opener?: string; repository?: string } = {}) {
+  await page.evaluate(({ opener, repository }) =>
+    window.lgtm.act.openDialog({ type: 'new-project', machine: opener, repo: repository }), options);
+  await expect(dialog(page)).toBeVisible();
+  await goal(page).fill(options.text ?? goalText);
+  if (options.newRepo) {
+    await repo(page).selectOption({ label: 'New repository…' });
+    await name(page).fill(newName);
+  }
+}
+
+async function choose(page: Page, field: 'Model' | 'Effort', label: string) {
+  await expect(pick(page, field), 'The real dialog offers the current watched ' + field.toLowerCase() + '.').toBeEnabled(promptly);
+  await pick(page, field).click();
+  await page.getByRole('menuitemradio', { name: label, ...exact }).click();
+}
+
+async function chooseExplicit(page: Page) {
+  await choose(page, 'Model', model.label);
+  await choose(page, 'Effort', model.efforts[0]!.label);
+}
+
+async function clickCreate(page: Page) {
+  await expect(submit(page), 'The current or retained submission is available for an explicit click.').toBeEnabled(promptly);
+  await submit(page).click();
+}
+
+async function callAt<T>(calls: readonly T[], index: number, label: string): Promise<T> {
+  await expect.poll(() => calls.length, { ...promptly, message: label + ' reached the decoded procedure.' }).toBeGreaterThan(index);
+  return calls[index]!;
+}
+
+function keyed(call: { requestKey: string | null }) {
+  expect(Boolean(call.requestKey), 'The procedure carried a nonempty request key.').toBe(true);
+}
+
+function sameKey(first: { requestKey: string | null }, later: { requestKey: string | null }) {
+  keyed(first);
+  keyed(later);
+  expect(first.requestKey === later.requestKey, 'The deliberate replay used its original key.').toBe(true);
+}
+
+function differentKey(first: { requestKey: string | null }, later: { requestKey: string | null }) {
+  keyed(first);
+  keyed(later);
+  expect(first.requestKey !== later.requestKey, 'Independent intents used different keys.').toBe(true);
+}
+
+function repositoryBody(call: RepositoryCall, clientId = machine.id, repoName = newName) {
+  keyed(call);
+  expect(call.body).toEqual(create(CreateRepositoryRequestSchema, { clientId, name: repoName }));
+}
+
+type ProjectInputs = MessageInitShape<typeof CreateProjectRequestSchema>;
+const explicit = { modelId: model.id, effortId: model.efforts[0]!.id };
+function projectBody(call: ProjectCall, inputs: ProjectInputs = {}) {
+  keyed(call);
+  const expected = create(CreateProjectRequestSchema, {
+    clientId: machine.id, repositoryId: existing.id, goal: goalText, harness: 'claude',
+    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, ...inputs,
+  });
+  const { goal: actualGoal, ...actualFields } = call.body;
+  const { goal: expectedGoal, ...expectedFields } = expected;
+  expect(actualFields, 'The decoded optional fields and attachment identity are exact.').toEqual(expectedFields);
+  expect(actualGoal === expectedGoal, 'The decoded goal was sent verbatim.').toBe(true);
+}
+
+async function feedback(page: Page, text: string) {
+  await expect(page.getByText(text, exact)).toBeVisible();
+  await expect(dialog(page)).toBeVisible();
+}
+
+async function machinePresence(page: Page, peer: Peer, state: ClientState) {
+  peer.machines.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, state } } });
+  await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.machines.find((item) => item.id === id)?.status, machine.id))
+    .toBe(state === ClientState.ONLINE ? 'online' : 'offline');
+  await render(page);
+}
+
+async function withdrawModel(page: Page, peer: Peer) {
+  const path = procedurePath(AgentService.method.watchHarnessChoices);
+  const previous = await page.evaluate((path) => window.creationObservation.reads[path] ?? 0, path);
+  peer.harnesses.attempts[0]!.send({ change: { case: 'saved', value: choices(machine.id, [alternate]) } });
+  await expect.poll(() => page.evaluate((path) => window.creationObservation.reads[path] ?? 0, path)).toBeGreaterThan(previous);
+  await render(page);
+}
+
+async function publishRepository(page: Page, peer: Peer, repository: RepositoryFixture, index = 0) {
+  peer.repositories.attempts[index]!.send({ change: { case: 'saved', value: repository } });
+  await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.repos.some((item) => item.id === id), repository.id)).toBe(true);
+  await render(page);
+}
+
+function records(repository = created, agentId = projectReply.leadAgentId, clientId = machine.id) {
+  const project = {
+    id: projectReply.projectId, leadAgentId: agentId, repositoryId: repository.id, clientId,
+    folderId: repository.folders.find((item) => item.clientId === clientId)!.id,
+    name: 'Fixture project', goal: goalText,
+  };
+  return {
+    project,
+    agent: { id: agentId, projectId: project.id, clientId, role: AgentRole.PROJECT_LEAD, name: 'Fixture lead',
+      harness: 'claude', state: AgentState.STARTING, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, holdsFolder: true },
+  };
+}
+
+async function publishRecords(page: Page, peer: Peer, pair: ReturnType<typeof records>, index = 0) {
+  peer.projects.attempts[index]!.send({ change: { case: 'saved', value: pair.project } });
+  peer.agents.attempts[index]!.send({ change: { case: 'saved', value: pair.agent } });
+  await expect.poll(() => page.evaluate(({ project, lead, repository }) => window.lgtm.store.state.projects.some(
+    (item) => item.id === project && item.lead === lead && item.repo === repository,
+  ), { project: pair.project.id, lead: pair.agent.id, repository: pair.project.repositoryId })).toBe(true);
+  await render(page);
+}
+
+async function stillWaiting(page: Page) {
+  expect(new URL(page.url()).hash, 'Creation waits on the original route for the exact receipt join.').toBe('#' + initialRoute);
+  expect(await navigationCount(page)).toBe(0);
+  await expect(dialog(page).getByRole('button', { name: 'Creating…', ...exact })).toBeDisabled();
+  await expect(close(page)).toBeEnabled();
+}
+
+async function openedOnce(page: Page) {
+  await expect(page).toHaveURL(new RegExp('#' + projectRoute + '$'));
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(() => navigationCount(page)).toBe(1);
+}
+
+creationTest('create sends the decoded goal boundary unchanged', async ({ page, rig }) => {
+  await visit(page, rig);
+  const prefix = '  "手" \\ tab\t\n';
+  const suffix = '\n  ';
+  const encoder = new TextEncoder();
+  const legal = prefix + 'a'.repeat(32_768 - encoder.encode(prefix + suffix).length) + suffix;
+  expect(encoder.encode(legal).length).toBe(32_768);
+
+  await openProject(page, { text: legal });
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await clickCreate(page);
+  const accepted = await callAt(rig.peer.makeProject.calls, 0, 'CreateProject at the legal goal limit');
+  projectBody(accepted, { goal: legal });
+  expect(accepted.reply(projectReply)).toBe(true);
+  await publishRecords(page, rig.peer, records(existing));
+  await openedOnce(page);
+
+  await openProject(page, { text: legal + 'x' });
+  await clickCreate(page);
+  const refused = await callAt(rig.peer.makeProject.calls, 1, 'CreateProject one decoded byte over the limit');
+  projectBody(refused, { goal: legal + 'x' });
+  expect(refused.refuse(new ConnectError(invalidGoal, Code.InvalidArgument))).toBe(true);
+  await feedback(page, invalidGoal);
+  expect((await goal(page).inputValue()) === legal + 'x', 'The over-limit goal stayed in the form verbatim.').toBe(true);
+  expect(rig.peer.makeRepo.calls).toHaveLength(0);
+});
+
+creationTest('create sends an explicit default-model effort without a model and uses the registered opener', async ({ page, rig }) => {
+  await visit(page, rig);
+  await openProject(page, { opener: second.id });
+  await expect(runOn(page)).toHaveValue(second.id);
+  await choose(page, 'Effort', defaultEffort.label);
+  await clickCreate(page);
+  projectBody(await callAt(rig.peer.makeProject.calls, 0, 'CreateProject with a default-model effort'),
+    { clientId: second.id, effortId: defaultEffort.id });
+});
+
+creationTest('new repository and project replay their own receipts', async ({ page, rig }) => {
+  await visit(page, rig, [existing, sameName]);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const firstRepository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository');
+  repositoryBody(firstRepository);
+  await loseCommittedReply(page, createRepository, () => firstRepository.commitReply(repositoryReply));
+
+  await machinePresence(page, peer, ClientState.OFFLINE);
+  await clickCreate(page);
+  const replayedRepository = await callAt(peer.makeRepo.calls, 1, 'Offline CreateRepository replay');
+  sameKey(firstRepository, replayedRepository);
+  expect(equals(CreateRepositoryRequestSchema, firstRepository.body, replayedRepository.body)).toBe(true);
+  await expect.poll(() => replayedRepository.replayed).toBe(true);
+  await expect(submit(page)).toBeVisible();
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  await machinePresence(page, peer, ClientState.ONLINE);
+  expect(peer.makeProject.calls, 'Restored eligibility alone cannot start the lead.').toHaveLength(0);
+  await clickCreate(page);
+  const firstProject = await callAt(peer.makeProject.calls, 0, 'CreateProject using the confirmed repository before its watch');
+  projectBody(firstProject, { repositoryId: created.id, ...explicit });
+  differentKey(firstRepository, firstProject);
+  await loseCommittedReply(page, createProject, () => firstProject.commitReply(projectReply));
+
+  await withdrawModel(page, peer);
+  await clickCreate(page);
+  const replayedProject = await callAt(peer.makeProject.calls, 1, 'CreateProject replay after model withdrawal');
+  sameKey(firstProject, replayedProject);
+  expect(equals(CreateProjectRequestSchema, firstProject.body, replayedProject.body)).toBe(true);
+  await expect.poll(() => replayedProject.replayed).toBe(true);
+  await stillWaiting(page);
+
+  await publishRepository(page, peer, created);
+  await publishRecords(page, peer, records());
+  await openedOnce(page);
+  expect(peer.makeRepo.calls.map((call) => call.replayed)).toEqual([false, true]);
+  expect(peer.makeProject.calls.map((call) => call.replayed)).toEqual([false, true]);
+});
+
+creationTest('editing a lost project submission replaces only the project intent', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before a lost project reply');
+  repositoryBody(repository);
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const original = await callAt(peer.makeProject.calls, 0, 'CreateProject before its goal is edited');
+  projectBody(original, { repositoryId: created.id });
+  await loseCommittedReply(page, createProject, () => original.commitReply(projectReply));
+
+  await goal(page).fill(replacementGoal);
+  await render(page);
+  expect(peer.makeProject.calls, 'Editing the goal never triggers a write.').toHaveLength(1);
+  await clickCreate(page);
+  const edited = await callAt(peer.makeProject.calls, 1, 'CreateProject for the edited goal');
+  projectBody(edited, { repositoryId: created.id, goal: replacementGoal });
+  differentKey(original, edited);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+for (const [label, code, sentence] of [
+  ['capacity', Code.ResourceExhausted, 'The machine has reached its agent limit.'],
+  ['inventory', Code.Unavailable, 'The machine is checking its running agents.'],
+  ['mismatched refusal code', Code.InvalidArgument, 'The machine is checking its running agents.'],
+] as const) {
+  creationTest(`new repository and project replay their own receipts after a ${label} refusal`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page, { newRepo: true });
+    await chooseExplicit(page);
+    await clickCreate(page);
+    const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before refusal');
+    repositoryBody(repository);
+    expect(repository.reply(repositoryReply)).toBe(true);
+    const first = await callAt(peer.makeProject.calls, 0, 'Chained CreateProject before refusal');
+    projectBody(first, { repositoryId: created.id, ...explicit });
+    differentKey(repository, first);
+    expect(first.refuse(new ConnectError(sentence, code))).toBe(true);
+    await feedback(page, label === 'mismatched refusal code' ? 'The server refused the request.' : sentence);
+    if (label === 'mismatched refusal code') await expect(page.getByText(sentence, exact)).toHaveCount(0);
+    await expect(goal(page)).toHaveValue(goalText);
+
+    await clickCreate(page);
+    const retry = await callAt(peer.makeProject.calls, 1, 'CreateProject after a fixed refusal');
+    projectBody(retry, { repositoryId: created.id, ...explicit });
+    expect(peer.makeRepo.calls).toHaveLength(1);
+  });
+}
+
+for (const clock of ['wall clock', 'elapsed clock'] as const) {
+  creationTest(`new repository and project replay their own receipts only within retention by ${clock}`, async ({ page, rig }) => {
+    const wall = new Date('2026-11-28T12:00:00Z');
+    await page.clock.install({ time: wall });
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page);
+    await clickCreate(page);
+    const original = await callAt(peer.makeProject.calls, 0, 'CreateProject before retention expires');
+    projectBody(original);
+    await loseCommittedReply(page, createProject, () => original.commitReply(projectReply));
+    await machinePresence(page, peer, ClientState.OFFLINE);
+
+    const windowMs = 23 * 60 * 60 * 1000;
+    if (clock === 'wall clock') {
+      await page.clock.setSystemTime(new Date(wall.getTime() + windowMs + 1000));
+    } else {
+      await page.clock.fastForward(windowMs + 1000);
+      await page.clock.setSystemTime(wall);
+    }
+
+    // The goal's Enter shortcut exercises submit even when the visible button is disabled.
+    await goal(page).press('Enter');
+    await render(page);
+    expect(peer.makeProject.calls, 'An expired intent cannot bypass fresh connectivity.').toHaveLength(1);
+    await expect(goal(page)).toHaveValue(goalText);
+
+    await machinePresence(page, peer, ClientState.ONLINE);
+    await clickCreate(page);
+    const fresh = await callAt(peer.makeProject.calls, 1, 'A fresh CreateProject after retention expires');
+    projectBody(fresh);
+    differentKey(original, fresh);
+  });
+}
+
+creationTest('new repository and project replay their own receipts after the 30-second repository transport deadline', async ({ page, rig }) => {
+  await page.clock.install();
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const pending = await callAt(peer.makeRepo.calls, 0, 'CreateRepository at the start of the wait');
+  repositoryBody(pending);
+  expect(await page.evaluate(() => window.creationObservation.repositoryTimeouts)).toEqual([30_000]);
+  await page.clock.runFor(25_000);
+  expect(pending.aborted, 'The transport still allows the server to answer at its 25-second limit.').toBe(false);
+  await stillWaiting(page);
+
+  await page.clock.runFor(5500);
+  await expect.poll(() => pending.aborted, promptly).toBe(true);
+  await feedback(page, noAnswer);
+  await expect(name(page)).toHaveValue(newName);
+  await expect(goal(page)).toHaveValue(goalText);
+  await clickCreate(page);
+  const retry = await callAt(peer.makeRepo.calls, 1, 'CreateRepository after the browser deadline');
+  sameKey(pending, retry);
+  repositoryBody(retry);
+  expect(peer.makeProject.calls).toHaveLength(0);
+});
+
+for (const edit of ['goal', 'model withdrawal', 'machine', 'name'] as const) {
+  creationTest(`chained creation rechecks the frozen submission after a ${edit} change`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page, { newRepo: true });
+    if (edit === 'model withdrawal') await chooseExplicit(page);
+    await holdReply(page, createRepository);
+    await clickCreate(page);
+    const first = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the form changes');
+    repositoryBody(first);
+    expect(first.reply(repositoryReply)).toBe(true);
+    await expect.poll(() => replyHeld(page)).toBe(true);
+
+    if (edit === 'goal') await goal(page).fill(replacementGoal);
+    if (edit === 'model withdrawal') await withdrawModel(page, peer);
+    if (edit === 'machine') await runOn(page).selectOption(second.id);
+    if (edit === 'name') await name(page).fill('edited-checkout');
+    await render(page);
+    await releaseReply(page);
+    await expect.poll(async () => {
+      const calls = peer.makeProject.calls.length;
+      return { calls, settled: calls > 0 || await submit(page).isVisible() };
+    }, { message: 'Editing the submitted form cannot start a project without another click.' })
+      .toEqual({ calls: 0, settled: true });
+
+    if (edit === 'model withdrawal') {
+      await expect(submit(page), 'A withdrawn explicit model cannot fall back to the default.').toBeDisabled();
+      await choose(page, 'Model', alternate.label);
+    }
+    await clickCreate(page);
+    if (edit === 'goal' || edit === 'model withdrawal') {
+      const next = await callAt(peer.makeProject.calls, 0, 'CreateProject after a deliberate click using the saved identity');
+      projectBody(next, { repositoryId: created.id, ...(edit === 'goal' ? { goal: replacementGoal } : { modelId: alternate.id }) });
+      expect(peer.makeRepo.calls, 'A project-only edit preserves the confirmed repository.').toHaveLength(1);
+    } else {
+      const clientId = edit === 'machine' ? second.id : machine.id;
+      const repoName = edit === 'name' ? 'edited-checkout' : newName;
+      const next = await callAt(peer.makeRepo.calls, 1, 'CreateRepository for the edited identity');
+      repositoryBody(next, clientId, repoName);
+      differentKey(first, next);
+      const folder = { ...createdFolder, id: 'edited-folder', clientId, resolvedPath: '/checkouts/' + repoName };
+      const repository = { ...created, id: 'edited-repo', name: repoName, folders: [folder] };
+      expect(next.reply({ repository, folder })).toBe(true);
+      projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject for the edited repository'),
+        { repositoryId: repository.id, clientId });
+    }
+  });
+}
+
+for (const mismatch of ['missing folder', 'wrong machine', 'folder missing from repository'] as const) {
+  creationTest(`chained creation rechecks the frozen submission when the repository receipt has a ${mismatch}`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page, { newRepo: true });
+    await clickCreate(page);
+    const pending = await callAt(peer.makeRepo.calls, 0, 'CreateRepository with a contradictory reply');
+    repositoryBody(pending);
+    const wrongMachine = { ...createdFolder, clientId: second.id };
+    const reply = mismatch === 'missing folder' ? { repository: created }
+      : mismatch === 'wrong machine' ? { repository: { ...created, folders: [wrongMachine] }, folder: wrongMachine }
+        : { repository: { ...created, folders: [] }, folder: createdFolder };
+    expect(pending.reply(reply)).toBe(true);
+    await expect(submit(page)).toBeVisible();
+    await expect(goal(page)).toHaveValue(goalText);
+    expect(peer.makeProject.calls).toHaveLength(0);
+    expect(await navigationCount(page)).toBe(0);
+  });
+}
+
+async function verifiedAttachment(page: Page, peer: Peer, repository: RepositoryFixture, folder: typeof createdFolder, repositoryId?: string) {
+  const title = repositoryId ? `Add ${repository.name} to a machine` : 'Add repository';
+  const add = page.getByRole('dialog', { name: title, ...exact });
+  await expect(add).toBeVisible();
+  await expect(add.getByText('Give the folder of a git repository.', exact)).toHaveCount(0);
+  await add.getByRole('textbox', { name: 'Folder on ' + machine.name, ...exact }).fill(folder.resolvedPath);
+  const inspection = await callAt(peer.inspect.calls, 0, 'InspectFolder from the existing attachment dialog');
+  keyed(inspection);
+  expect(inspection.body).toMatchObject({ clientId: machine.id, path: folder.resolvedPath });
+  expect(inspection.reply({ facts: { resolvedPath: folder.resolvedPath, mainBranch: 'main', clean: true } })).toBe(true);
+  await add.getByRole('button', { name: 'Add repository', ...exact }).click();
+  const save = await callAt(peer.attach.calls, 0, 'AddRepository for the verified folder');
+  keyed(save);
+  expect(save.body).toMatchObject({ clientId: machine.id, path: folder.resolvedPath });
+  expect(save.body.repositoryId).toBe(repositoryId);
+  expect(save.reply({ repository, folder })).toBe(true);
+  return add;
+}
+
+creationTest('unknown creation recovers through Add repository in a second tab', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const original = await callAt(peer.makeRepo.calls, 0, 'CreateRepository with an unknown outcome');
+  repositoryBody(original);
+  expect(original.refuse(new ConnectError(unknown, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, unknown);
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(name(page)).toHaveValue(newName);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  const tab = await page.context().newPage();
+  await tab.goto(rig.web + '/#' + initialRoute);
+  await snapshots(tab, peer, [existing], 1);
+  await tab.getByRole('button', { name: 'Actions for ' + machine.name, ...exact }).click();
+  await tab.getByRole('menuitem', { name: 'Add repository', ...exact }).click();
+  const attached = { ...created, id: 'manual-repo', folders: [{ ...createdFolder, id: 'manual-folder' }] };
+  const add = await verifiedAttachment(tab, peer, attached, attached.folders[0]!);
+  await publishRepository(tab, peer, attached, 1);
+  await expect(add).toHaveCount(0);
+  await publishRepository(page, peer, attached);
+
+  await expect(dialog(page)).toBeVisible();
+  await expect(name(page)).toHaveValue(newName);
+  await expect(goal(page)).toHaveValue(goalText);
+  expect(peer.makeProject.calls).toHaveLength(0);
+  await repo(page).selectOption(attached.id);
+  await clickCreate(page);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the manually attached watch record'),
+    { repositoryId: attached.id, ...explicit });
+  expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+creationTest('unknown creation recovers through Add repository or replays an eligible late success under the original key', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const original = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before its report is available');
+  repositoryBody(original);
+  expect(original.refuse(new ConnectError(unknown, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, unknown);
+  await expect(name(page)).toHaveValue(newName);
+  await expect(goal(page)).toHaveValue(goalText);
+
+  await clickCreate(page);
+  const replay = await callAt(peer.makeRepo.calls, 1, 'CreateRepository after the late matching report');
+  sameKey(original, replay);
+  repositoryBody(replay);
+  expect(replay.reply(repositoryReply)).toBe(true);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the late confirmed repository'), { repositoryId: created.id });
+  expect(peer.attach.calls).toHaveLength(0);
+});
+
+creationTest('known repositories retain the Add to round trip and the cancelled form', async ({ page, rig }) => {
+  const unattached = { ...existing, folders: [secondFolder] };
+  await visit(page, rig, [unattached]);
+  const { peer } = rig;
+  await openProject(page);
+  await expect(goal(page)).toBeEditable();
+  await expect(dialog(page).getByText('Write the goal.', exact)).toHaveCount(0);
+  await chooseExplicit(page);
+  const addTo = dialog(page).getByRole('button', { name: 'Add to ' + machine.name, ...exact });
+  await addTo.click();
+  const add = page.getByRole('dialog', { name: `Add ${existing.name} to a machine`, ...exact });
+  await add.getByRole('button', { name: 'Close', ...exact }).click();
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await addTo.click();
+  await verifiedAttachment(page, peer, existing, folder, existing.id);
+  await publishRepository(page, peer, existing);
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await clickCreate(page);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject after returning from Add to'), explicit);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
+creationTest('real creation leaves blank inputs without instructional sentences', async ({ page, rig }) => {
+  await visit(page, rig);
+  await openProject(page, { text: '   ', newRepo: true });
+  await expect(dialog(page).getByText('Write the goal.', exact)).toHaveCount(0);
+  await expect(submit(page)).toBeDisabled();
+  await goal(page).fill(goalText);
+  await name(page).clear();
+  await expect(dialog(page).getByText('Name the new repository.', exact)).toHaveCount(0);
+  await expect(submit(page)).toBeDisabled();
+  expect(rig.peer.makeRepo.calls).toHaveLength(0);
+  expect(rig.peer.makeProject.calls).toHaveLength(0);
+});
+
+creationTest('create joins the exact receipt when watches arrive first', async ({ page, rig }) => {
+  await visit(page, rig, [existing, sameName]);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the repository watch');
+  repositoryBody(repository);
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const pending = await callAt(peer.makeProject.calls, 0, 'CreateProject for the returned repository identifier');
+  projectBody(pending, { repositoryId: created.id });
+
+  await publishRepository(page, peer, created);
+  await publishRecords(page, peer, records());
+  await stillWaiting(page);
+  expect(pending.reply(projectReply)).toBe(true);
+  await openedOnce(page);
+  expect(peer.makeProject.calls).toHaveLength(1);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+creationTest('create joins the exact receipt after a replacement snapshot omits the pair', async ({ page, rig }) => {
+  await visit(page, rig, [existing, sameName]);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before receipt-first join');
+  repositoryBody(repository);
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const pending = await callAt(peer.makeProject.calls, 0, 'CreateProject before any matching records');
+  projectBody(pending, { repositoryId: created.id });
+  expect(pending.reply(projectReply)).toBe(true);
+
+  await publishRepository(page, peer, created);
+  await publishRecords(page, peer, records(created, unrelatedLeadId));
+  await stillWaiting(page);
+
+  peer.projects.attempts[0]!.send(Code.Aborted);
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.projects.attempts.length).toBe(2);
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  peer.projects.attempts[1]!.send({ change: { case: 'all', value: { projects: [] } } });
+  peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [] } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.projects.length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.conn.status)).toBe('live');
+
+  await stillWaiting(page);
+  expect(peer.makeProject.calls).toHaveLength(1);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+
+  const correct = records();
+  peer.repositories.attempts[0]!.send({ change: { case: 'removedId', value: created.id } });
+  await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.repos.some((item) => item.id === id), created.id)).toBe(false);
+  peer.projects.attempts[1]!.send({ change: { case: 'saved', value: correct.project } });
+  peer.agents.attempts[1]!.send({ change: { case: 'saved', value: correct.agent } });
+  await render(page);
+  await stillWaiting(page);
+
+  await publishRepository(page, peer, created);
+  await openedOnce(page);
+  await page.evaluate((path) => { location.hash = path; }, initialRoute);
+  await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
+  await publishRecords(page, peer, correct, 1);
+  expect(new URL(page.url()).hash).toBe('#' + initialRoute);
+  expect(await navigationCount(page)).toBe(1);
+  expect(peer.makeProject.calls).toHaveLength(1);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+for (const stage of ['repository', 'project'] as const) {
+  for (const reason of ['dialog replacement', 'expiry', 'server change'] as const) {
+    for (const outcome of ['success', 'refusal'] as const) {
+      creationTest(`obsolete create replies cannot navigate after ${reason} with a ${stage} ${outcome}`, async ({ page, rig }) => {
+        const { peer } = rig;
+        if (reason === 'server change') await observeRepositoryWatch(page, [rig.web, peer.origin]);
+        await visit(page, rig);
+        await openProject(page, { newRepo: stage === 'repository' });
+        await holdReply(page, stage === 'repository' ? createRepository : createProject);
+        await clickCreate(page);
+        if (stage === 'repository') {
+          const pending = await callAt(peer.makeRepo.calls, 0, 'CreateRepository from the original form');
+          repositoryBody(pending);
+          expect(outcome === 'success' ? pending.reply(repositoryReply)
+            : pending.refuse(new ConnectError(invalidName, Code.InvalidArgument))).toBe(true);
+        } else {
+          const pending = await callAt(peer.makeProject.calls, 0, 'CreateProject from the original form');
+          projectBody(pending);
+          expect(outcome === 'success' ? pending.reply(projectReply)
+            : pending.refuse(new ConnectError(invalidGoal, Code.InvalidArgument))).toBe(true);
+        }
+        await expect.poll(() => replyHeld(page)).toBe(true);
+
+        let current = peer;
+        let index = 0;
+        try {
+          if (reason === 'dialog replacement') {
+            await close(page).click();
+            await expect(dialog(page)).toHaveCount(0);
+          } else if (reason === 'expiry') {
+            peer.machines.attempts[0]!.send(Code.Unauthenticated);
+            await expect(page.getByLabel('Password', exact)).toBeVisible();
+            await page.evaluate(() => { void window.lgtm.act.signIn('browser fixture input'); });
+            await snapshots(page, peer, [existing], ++index);
+          } else {
+            current = await serveCreation(rig.web);
+            await signIn(page, current);
+            await page.evaluate((origin) => { void window.repositoryWatchProbe.bridge!.connect(origin); }, current.origin);
+            await snapshots(page, current, [existing]);
+          }
+
+          // A stale project receipt could otherwise match this new workspace immediately.
+          await publishRecords(page, current, records(existing), index);
+          await openProject(page, { text: replacementGoal, newRepo: stage === 'repository' });
+          const previous = await page.evaluate(() => window.lgtm.store.state.toasts.length);
+          await releaseReply(page);
+          await expect(goal(page)).toHaveValue(replacementGoal);
+          if (stage === 'repository') await expect(name(page)).toHaveValue(newName);
+          await expect(submit(page)).toBeEnabled();
+          await expect(page.getByText(outcome === 'refusal' && stage === 'repository' ? invalidName : invalidGoal, exact)).toHaveCount(0);
+          expect(await navigationCount(page)).toBe(0);
+          expect(new URL(page.url()).hash).toBe('#' + initialRoute);
+          expect(await page.evaluate(() => window.lgtm.store.state.toasts.length)).toBe(previous);
+          expect(peer.makeRepo.calls).toHaveLength(stage === 'repository' ? 1 : 0);
+          expect(peer.makeProject.calls).toHaveLength(stage === 'project' ? 1 : 0);
+          if (current !== peer) {
+            expect(current.makeRepo.calls).toHaveLength(0);
+            expect(current.makeProject.calls).toHaveLength(0);
+          }
+
+          if (stage === 'repository') {
+            await clickCreate(page);
+            const fresh = await callAt(current.makeRepo.calls, current === peer ? 1 : 0, 'CreateRepository from the new form');
+            repositoryBody(fresh);
+            differentKey(peer.makeRepo.calls[0]!, fresh);
+          }
+        } finally {
+          if (current !== peer) await current.stop();
+        }
+      });
+    }
+  }
+
+  creationTest(`a current ${stage} create expiry returns to Login`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page, { newRepo: stage === 'repository' });
+    await clickCreate(page);
+    const calls = stage === 'repository' ? peer.makeRepo.calls : peer.makeProject.calls;
+    const pending = await callAt<RepositoryCall | ProjectCall>(calls, 0, 'Current create before its session expires');
+    keyed(pending);
+    expect(pending.refuse(unauthenticated)).toBe(true);
+    await expect(page.getByLabel('Password', exact)).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await navigationCount(page)).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+}
