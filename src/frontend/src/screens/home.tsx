@@ -233,7 +233,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
         <td><StateWord status={st} /></td>
         <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : (lead.activity || agentStatus(s, lead).word)}</td>
         <td class="num muted">{p.archived ? '—' : `${working} of ${ags.length}`}</td>
-        <td class="muted">{machineOf(s, p.machine).name}</td>
+        <td class="muted">{machineOf(s, p.machine)?.name}</td>
         <td class="mono muted">{p.branch}</td>
         <td style="text-align:right">
           {p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>

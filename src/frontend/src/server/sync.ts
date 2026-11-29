@@ -14,6 +14,7 @@ import { FRAMED, persist, store, update } from '../lib';
 import type { FailedMachineRequest, JoiningClient, Machine, Repo, State } from '../types';
 import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememberedAddress, serverUrl } from './address';
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
+import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopenAgentWatch, startAgentRecords, type WatchDelivery } from './agent-records';
 import { applyRepositoryChange } from './repositories';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
@@ -69,15 +70,20 @@ let session: SessionScope | null = null;
 let controller: AbortController | null = null;
 
 interface WatchAttempt { openedAt: number; initialized: boolean }
-interface WatchFeed { attempt?: WatchAttempt; controller: AbortController }
+export interface WatchFeed { attempt?: WatchAttempt; controller: AbortController }
 let machineFeed: WatchFeed | null = null;
 let repositoryFeed: WatchFeed | null = null;
+let stopAgentRecords: (() => void) | undefined;
 
 /** Captures the clients and lifetime that own a protected operation. */
 export function captureSession(): SessionScope | null { return session; }
 
-// Stub of the test writer for refreshing the current agent watch.
-export function refreshAgents(_scope: SessionScope): void {}
+/** Opens a fresh Agent watch without restarting the other collections. */
+export function refreshAgents(scope: SessionScope): void {
+  if (scope !== session || !stopAgentRecords) return;
+  reopenAgentWatch(scope);
+  update(updateWatchConnection);
+}
 
 /** Returns the repository list once the current attempt has received its initial snapshot. */
 export function currentRepositorySnapshot(): { openedAt: number; repos: readonly Repo[] } | undefined {
@@ -98,6 +104,8 @@ function stopWatching(): void {
   session = null;
   machineFeed = null;
   repositoryFeed = null;
+  stopAgentRecords?.();
+  stopAgentRecords = undefined;
   controller?.abort();
   controller = null;
 }
@@ -155,7 +163,8 @@ function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
   });
 }
 
-function applyClientChange(s: State, { change }: WatchClientsResponse): void {
+function applyClientChange(s: State, frame: WatchClientsResponse): void {
+  const { change } = frame;
   if (change.case === 'all') {
     s.machines = change.value.clients.filter((c) => !waits(c)).map((c) => toMachine(c, s.server.repositoryMode));
     s.joining = change.value.clients.filter(waits).map(toJoining);
@@ -169,42 +178,58 @@ function applyClientChange(s: State, { change }: WatchClientsResponse): void {
     s.machines = s.machines.filter((m) => m.id !== change.value);
     s.joining = s.joining.filter((j) => j.id !== change.value);
   }
+  if (s.server.agentMode) applyAgentMachineChange(s, frame);
+}
+
+export function machineWatchReady(scope: SessionScope): boolean {
+  return scope === session && !!machineFeed?.attempt?.initialized;
+}
+
+export function workspaceWatchReady(scope: SessionScope): boolean {
+  return machineWatchReady(scope) && !!repositoryFeed?.attempt?.initialized;
 }
 
 function updateWatchConnection(s: State): void {
-  const live = machineFeed?.attempt?.initialized && repositoryFeed?.attempt?.initialized;
+  const live = session && workspaceWatchReady(session) && (!s.server.agentMode || agentRecordsReady(session));
   if (live) s.server.synced = true;
   s.conn.status = live ? 'live' : 'reconnecting';
 }
 
-async function followWatch<T extends { change: { case: string | undefined } }>(
+export async function followWatch<T extends { change: { case: string | undefined } }>(
   scope: SessionScope,
   feed: WatchFeed,
   open: (signal: AbortSignal) => AsyncIterable<T>,
   apply: (s: State, frame: T) => void,
+  deliver?: WatchDelivery,
 ): Promise<void> {
   const signal = AbortSignal.any([scope.signal, feed.controller.signal]);
   const repositoryMode = store.state.server.repositoryMode;
-  for (let wait = 500; !signal.aborted; wait = Math.min(wait * 2, 8000)) {
+  for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
     const attempt = { openedAt: performance.now(), initialized: false };
     feed.attempt = attempt;
     const current = () => scope.isCurrent() && !signal.aborted && feed.attempt === attempt;
+    const accept = (frame: T): boolean => {
+      if (!current()) return false;
+      const kind = frame.change.case;
+      if (kind === 'all') attempt.initialized = true;
+      if (repositoryMode && (!attempt.initialized || kind === undefined)) return false;
+      wait = 500;
+      update((s) => {
+        apply(s, frame);
+        if (repositoryMode && session === scope) updateWatchConnection(s);
+        else if (!repositoryMode && kind === 'all') {
+          s.server.synced = true;
+          s.conn.status = 'live';
+        }
+        s.conn.lastHeard = Date.now();
+      });
+      return true;
+    };
     try {
       for await (const frame of open(signal)) {
         if (!current()) return;
-        const kind = frame.change.case;
-        if (kind === 'all') attempt.initialized = true;
-        if (repositoryMode && (!attempt.initialized || kind === undefined)) continue;
-        wait = 500;
-        update((s) => {
-          apply(s, frame);
-          if (repositoryMode) updateWatchConnection(s);
-          else if (kind === 'all') {
-            s.server.synced = true;
-            s.conn.status = 'live';
-          }
-          s.conn.lastHeard = Date.now();
-        });
+        if (deliver) deliver(accept, frame);
+        else accept(frame);
       }
     } catch (e) {
       if (!current() || expireSession(scope, e)) return;
@@ -212,7 +237,7 @@ async function followWatch<T extends { change: { case: string | undefined } }>(
     }
     if (!current()) return;
     feed.attempt = undefined;
-    if (repositoryMode) update(updateWatchConnection);
+    if (repositoryMode && session === scope) update(updateWatchConnection);
     await waitForRetry(signal, wait);
   }
 }
@@ -220,7 +245,10 @@ async function followWatch<T extends { change: { case: string | undefined } }>(
 function startRepositoryWatch(scope: SessionScope): void {
   const feed = { controller: new AbortController() };
   repositoryFeed = feed;
-  void followWatch(scope, feed, (signal) => scope.clients.projects.watchRepositories({}, { signal }), applyRepositoryChange);
+  void followWatch(scope, feed, (signal) => scope.clients.projects.watchRepositories({}, { signal }), (s, frame) => {
+    applyRepositoryChange(s, frame);
+    if (s.server.agentMode) projectAgentRecords(s);
+  });
 }
 
 // Reads the collections the server owns and follows their changes until the session ends.
@@ -229,6 +257,7 @@ function watch(scope: SessionScope): void {
   machineFeed = feed;
   void followWatch(scope, feed, (signal) => scope.clients.clients.watchClients({}, { signal }), applyClientChange);
   if (store.state.server.repositoryMode) startRepositoryWatch(scope);
+  if (store.state.server.agentMode) stopAgentRecords = startAgentRecords(scope);
 }
 
 /** Starts reading the server's records, when nothing reads them yet. */
@@ -299,6 +328,7 @@ export function start(select: (repositoryMode: boolean) => void): void {
 export function stop(): void {
   selectWorkspace = null;
   forgetSelection();
+  if (store.state?.server.agentMode) update(clearRepositorySession);
 }
 
 /** Forgets the server, and asks for an address again. */

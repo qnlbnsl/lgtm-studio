@@ -1,30 +1,193 @@
-import type { Agent, HarnessChoice } from '@lgtm/api/agents';
-import type { Client } from '@lgtm/api/clients';
-import type { SessionScope } from './sync';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { AgentRole, AgentState, type Agent, type HarnessChoice } from '@lgtm/api/agents';
+import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
+import type { Project } from '@lgtm/api/projects';
+import { PERMISSION_MODES } from '../data';
+import { store } from '../lib';
+import type { Agent as DisplayAgent, Project as DisplayProject, State } from '../types';
+import { captureSession, followWatch, machineWatchReady, workspaceWatchReady, type SessionScope, type WatchFeed } from './sync';
 
 export type WatchDelivery = <T>(apply: (frame: T) => boolean, frame: T) => void;
 
-// Stubs of the test writer for the item 2 record bindings.
-export function startAgentRecords(_scope: SessionScope, _deliver?: WatchDelivery): () => void {
-  return () => {};
+interface AgentRecords {
+  scope: SessionScope;
+  state: State;
+  deliver?: WatchDelivery;
+  projectFeed: WatchFeed;
+  agentFeed: WatchFeed;
+  choicesFeed: WatchFeed;
+  projects: Map<string, Project>;
+  agents: Map<string, Agent>;
+  choices: Map<string, HarnessChoice>;
+  machines: Map<string, Client>;
 }
 
-export function projectReady(_projectId: string, _leadAgentId: string): boolean {
-  return false;
+let binding: AgentRecords | undefined;
+
+function currentRecords(scope = binding?.scope): AgentRecords | undefined {
+  if (binding && scope === binding.scope && scope.isCurrent() && !scope.signal.aborted && binding.state === store.state) {
+    return binding;
+  }
 }
 
-export function projectAwaitingJoin(_projectId: string): boolean {
-  return false;
+type RecordChange<T, L> =
+  | { case: 'all'; value: L }
+  | { case: 'saved'; value: T }
+  | { case: 'removedId'; value: string }
+  | { case: undefined };
+
+function applyRecordChange<T extends { id: string }, K extends string>(
+  records: Map<string, T>, change: RecordChange<T, Record<K, readonly T[]>>, listKey: K,
+): void {
+  if (change.case === 'all') {
+    records.clear();
+    for (const record of change.value[listKey]) records.set(record.id, record);
+  } else if (change.case === 'saved') {
+    records.set(change.value.id, change.value);
+  } else if (change.case === 'removedId') {
+    records.delete(change.value);
+  }
 }
 
-export function currentLead(_scope: SessionScope, _agentId: string): { attempt: object; agent: Agent | undefined } | undefined {
-  return undefined;
+const displayStates: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: 'starting',
+  [AgentState.WORKING]: 'working',
+  [AgentState.IDLE]: 'idle',
+  [AgentState.STOPPED]: 'stopped',
+  [AgentState.FAILED]: 'failed',
+};
+
+function displayLead(agent: Agent): DisplayAgent {
+  return {
+    id: agent.id, project: agent.projectId, team: null, role: 'project-lead', name: agent.name,
+    harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
+    model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
+    state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: 0, turns: 0, tokens: 0,
+    workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
+    ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+  };
 }
 
-export function currentMachine(_scope: SessionScope, _clientId: string): Client | undefined {
-  return undefined;
+/** Replaces related display records together so a visible project always has its lead and repository. */
+export function projectAgentRecords(s: State): void {
+  const records = currentRecords();
+  if (!records) return;
+  const repos = new Map(s.repos.map((repo) => [repo.id, repo]));
+  const projects: DisplayProject[] = [];
+  const leads: DisplayAgent[] = [];
+  for (const project of records.projects.values()) {
+    const repo = repos.get(project.repositoryId);
+    const lead = records.agents.get(project.leadAgentId);
+    if (!repo || !lead || lead.projectId !== project.id || lead.role !== AgentRole.PROJECT_LEAD) continue;
+    const folder = repo.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
+    projects.push({
+      id: project.id, repo: repo.id, lead: lead.id, machine: project.clientId, name: project.name,
+      goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
+      folder: folder?.resolvedPath ?? '', prefix: '', phase: '', createdAt: 0,
+    });
+    leads.push(displayLead(lead));
+  }
+  s.projects = projects;
+  s.agents = leads;
 }
 
-export function currentChoices(_scope: SessionScope): readonly HarnessChoice[] | undefined {
-  return undefined;
+function usesSlot(agent: Agent): boolean {
+  const final = agent.state === AgentState.STOPPED || agent.state === AgentState.FAILED;
+  return !final || agent.holdsFolder;
+}
+
+function projectMachineSlots(s: State, records: AgentRecords): void {
+  const counts = new Map<string, number>();
+  for (const agent of records.agents.values()) {
+    if (usesSlot(agent)) counts.set(agent.clientId, (counts.get(agent.clientId) ?? 0) + 1);
+  }
+  for (const machine of s.machines) machine.slots.used = counts.get(machine.id) ?? 0;
+}
+
+export function applyAgentMachineChange(s: State, frame: WatchClientsResponse): void {
+  const records = currentRecords();
+  if (!records) return;
+  applyRecordChange(records.machines, frame.change, 'clients');
+  projectMachineSlots(s, records);
+}
+
+function openAgentWatch(records: AgentRecords): void {
+  const { scope, agentFeed, deliver } = records;
+  void followWatch(scope, agentFeed, (signal) => scope.clients.agents.watchAgents({}, { signal }), (s, frame) => {
+    applyRecordChange(records.agents, frame.change, 'agents');
+    projectAgentRecords(s);
+    projectMachineSlots(s, records);
+  }, deliver);
+}
+
+export function startAgentRecords(scope: SessionScope, deliver?: WatchDelivery): () => void {
+  const records: AgentRecords = {
+    scope, state: store.state, ...(deliver && { deliver }),
+    projectFeed: { controller: new AbortController() },
+    agentFeed: { controller: new AbortController() },
+    choicesFeed: { controller: new AbortController() },
+    projects: new Map(), agents: new Map(), choices: new Map(), machines: new Map(),
+  };
+  binding = records;
+  void followWatch(scope, records.projectFeed, (signal) => scope.clients.projects.watchProjects({}, { signal }), (s, frame) => {
+    applyRecordChange(records.projects, frame.change, 'projects');
+    projectAgentRecords(s);
+  }, deliver);
+  openAgentWatch(records);
+  void followWatch(scope, records.choicesFeed, (signal) => scope.clients.agents.watchHarnessChoices({}, { signal }), (_s, frame) => {
+    applyRecordChange(records.choices, frame.change, 'choices');
+  }, deliver);
+  return () => {
+    if (binding === records) binding = undefined;
+    for (const feed of [records.projectFeed, records.agentFeed, records.choicesFeed]) feed.controller.abort();
+    records.projects.clear();
+    records.agents.clear();
+    records.choices.clear();
+    records.machines.clear();
+  };
+}
+
+export function reopenAgentWatch(scope: SessionScope): void {
+  const records = currentRecords(scope);
+  if (!records) return;
+  records.agentFeed.controller.abort();
+  records.agentFeed = { controller: new AbortController() };
+  openAgentWatch(records);
+}
+
+export function agentRecordsReady(scope: SessionScope): boolean {
+  const records = currentRecords(scope);
+  return !!(records?.projectFeed.attempt?.initialized && records.agentFeed.attempt?.initialized);
+}
+
+function joinFeedsReady(scope: SessionScope): boolean {
+  // The records binding can run on its own with repositories already in its store.
+  return agentRecordsReady(scope) && (captureSession() !== scope || workspaceWatchReady(scope));
+}
+
+export function projectReady(projectId: string, leadAgentId: string): boolean {
+  const records = currentRecords();
+  return !!records && joinFeedsReady(records.scope) &&
+    records.state.projects.some((project) => project.id === projectId && project.lead === leadAgentId);
+}
+
+export function projectAwaitingJoin(projectId: string): boolean {
+  const records = currentRecords();
+  return !!records && (!joinFeedsReady(records.scope) ||
+    (records.projects.has(projectId) && !records.state.projects.some((project) => project.id === projectId)));
+}
+
+export function currentLead(scope: SessionScope, agentId: string): { attempt: object; agent: Agent | undefined } | undefined {
+  const records = currentRecords(scope);
+  const attempt = records?.agentFeed.attempt;
+  if (records && attempt?.initialized) return { attempt, agent: records.agents.get(agentId) };
+}
+
+export function currentMachine(scope: SessionScope, clientId: string): Client | undefined {
+  if (machineWatchReady(scope)) return currentRecords(scope)?.machines.get(clientId);
+}
+
+export function currentChoices(scope: SessionScope): readonly HarnessChoice[] | undefined {
+  const records = currentRecords(scope);
+  if (records?.choicesFeed.attempt?.initialized) return [...records.choices.values()];
 }

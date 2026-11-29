@@ -175,7 +175,9 @@ function reportedInstallations(m: Machine) {
 
 function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
   const repositoryMode = s.server.repositoryMode;
-  const ags = machineAgents(s, m.id); const runningAgents = ags.filter(running);
+  const agentMode = s.server.agentMode;
+  const ags = machineAgents(s, m.id);
+  const linkedAgents = agentMode ? ags : ags.filter(running);
   const details = s.machineDetails;
   const folders = s.repos.flatMap((r) => {
     if (repositoryMode) return (r.folderRecords ?? []).filter((f) => f.clientId === m.id)
@@ -273,8 +275,10 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           <a class="link truncate" href={href(`/p/${p.id}/${homeTab()}`)} title={p.branch}>{p.name}</a>
           <span class="grow" />
           <span class="muted" style="white-space:nowrap">
-            {live.on ? s.worktrees.filter((w: Loose) => w.project === p.id || w.id === p.worktreeId).length : 1 + teamsOf(s, p.id).length}
-            {' worktrees · '}
+            {!agentMode && <>
+              {live.on ? s.worktrees.filter((w: Loose) => w.project === p.id || w.id === p.worktreeId).length : 1 + teamsOf(s, p.id).length}
+              {' worktrees · '}
+            </>}
             {n}
             {' of '}
             {pa.length}
@@ -282,8 +286,8 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           </span>
         </li>; })}
       </ul>
-      {runningAgents.length > 0 && <ul class="svc-agents">
-        {runningAgents.map((a) => { const st = agentStatus(s, a);
+      {linkedAgents.length > 0 && <ul class="svc-agents">
+        {linkedAgents.map((a) => { const st = agentStatus(s, a);
         return <li key={a.id}>
           <a class="row" href={href(routeForAgent(s, a))}>
             <Avatar agent={a} s={s} size="sm" />
@@ -312,7 +316,7 @@ export function Machines({ s }: ScreenProps) {
     const scope = server.captureSession();
     const facts = `${m.name} is disconnected and forgotten. Its folders stay on its disk.`;
     const pairingBody = `${facts} Pair it again to bring it back.`;
-    const body = repositoryMode ? (state: State) => {
+    const body = s.server.agentMode ? `${facts} Agents on this machine end when it next reaches the server.` : repositoryMode ? (state: State) => {
       const machine = state.machines.find((x) => x.id === m.id) ?? state.joining.find((x) => x.id === m.id);
       return machine ? pairingBody : facts;
     } : pairingBody;
@@ -355,7 +359,8 @@ export function Machines({ s }: ScreenProps) {
             </tr>
           </thead>
           <tbody>
-            {s.machines.filter((m) => !live.on || m.id === 'local').map((m) => { const k = 'machine:' + m.id; const open = !!s.expanded[k]; const off = m.status === 'offline'; const n = machineAgents(s, m.id).filter(running).length;
+            {s.machines.filter((m) => !live.on || m.id === 'local').map((m) => { const k = 'machine:' + m.id; const open = !!s.expanded[k]; const off = m.status === 'offline';
+        const n = s.server.agentMode ? m.slots.used : machineAgents(s, m.id).filter(running).length;
         const full = n >= m.slots.limit;
         const removalBlocked = !live.on && m.role === 'master';
         let lastSeen = '';
