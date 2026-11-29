@@ -34,6 +34,7 @@ type Handle struct {
 	admissionMark        uint64
 	replayThrough        uint64
 	reset                bool
+	firstFramePending    bool
 	started, finished    bool
 	watchedBeforeWelcome bool
 }

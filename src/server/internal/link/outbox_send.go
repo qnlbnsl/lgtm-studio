@@ -139,7 +139,7 @@ func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, com
 
 	var sent bool
 	var sendErr error
-	var marked bool
+	var handoffCommitted, needsTransport bool
 	claim := []any{command.GetId(), machineID, streamID, int64(command.GetAttempt())}
 	writeAttempt := func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
@@ -150,19 +150,23 @@ func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, com
 		if err != nil || !ready {
 			return err
 		}
-		if !marked && machine.Approval == machines.ApprovalApproved {
-			// Record possible handoff before transport. The next write checks the fence again.
+		firstFramePending, inventoryReceived, err := readCommandGates(ctx, tx, machineID)
+		if err != nil {
+			return err
+		}
+		if !handoffCommitted && machine.Approval == machines.ApprovalApproved && !firstFramePending {
+			// Commit a possible handoff before taking the transport turn. The marker survives reassignment.
 			grace := pgtype.Interval{Microseconds: commandRetryGrace.Microseconds(), Valid: true}
 			tag, err := tx.Exec(ctx, `
 UPDATE link_commands SET handoff_started = true
 `+claimedCommandFence+`
-  AND action <> 'set_state' AND NOT handoff_started
-  AND expires_at > clock_timestamp() - $5::interval`, append(claim, grace)...)
+  AND action <> 'set_state' AND (action <> 'start_agent' OR $6)
+  AND expires_at > clock_timestamp() - $5::interval`, append(claim, grace, inventoryReceived)...)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() != 0 {
-				marked = true
+				needsTransport = true
 				return nil
 			}
 		}
@@ -173,7 +177,7 @@ UPDATE link_commands SET handoff_started = true
 SELECT action, expires_at, clock_timestamp()
 FROM link_commands
 `+claimedCommandFence+`
-  AND (action = 'set_state' OR handoff_started)`, claim...).Scan(&action, &expiresAt, &databaseNow)
+  AND (action = 'set_state' OR ($5 AND handoff_started))`, append(claim, handoffCommitted)...).Scan(&action, &expiresAt, &databaseNow)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
@@ -184,7 +188,8 @@ FROM link_commands
 		writeContext := ctx
 		if action != "set_state" {
 			cutoff := checkedAt.Add(expiresAt.Add(commandRetryGrace).Sub(databaseNow))
-			if machine.Approval != machines.ApprovalApproved || !time.Now().Before(cutoff) {
+			if machine.Approval != machines.ApprovalApproved || firstFramePending || !time.Now().Before(cutoff) ||
+				(action == string(CommandStartAgent) && !inventoryReceived) {
 				return nil
 			}
 			var stop context.CancelFunc
@@ -199,7 +204,13 @@ FROM link_commands
 		return err
 	}
 	err := s.store.Write(budget, writeAttempt)
-	if err == nil && marked {
+	if err == nil && needsTransport {
+		handoffCommitted = true
+		if afterHandoff, _ := ctx.Value(afterCommandHandoffKey{}).(func(context.Context, *linkv1.Command) error); afterHandoff != nil {
+			if err := afterHandoff(budget, command); err != nil {
+				return false, commandStoreError(ctx, err)
+			}
+		}
 		err = s.store.Write(budget, writeAttempt)
 	}
 	// The store sanitizes callback errors. Keep the transport error for Open's fixed status mapping.

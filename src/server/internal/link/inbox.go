@@ -33,7 +33,17 @@ func (s *State) ApplyEvent(ctx context.Context, machineID, streamID string, even
 }
 
 func (s *State) applyEvent(ctx context.Context, machineID, streamID string, event *linkv1.Event, beforeCommit func(context.Context, string, uint64) error) (EventResult, error) {
-	var result EventResult
+	result, err := s.applyEventClassified(ctx, machineID, streamID, event, beforeCommit)
+	return result.EventResult, err
+}
+
+type classifiedEvent struct {
+	EventResult
+	qualifies bool
+}
+
+func (s *State) applyEventClassified(ctx context.Context, machineID, streamID string, event *linkv1.Event, beforeCommit func(context.Context, string, uint64) error) (classifiedEvent, error) {
+	var result classifiedEvent
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if err == machines.ErrNoMachine {
@@ -60,11 +70,14 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 		switch {
 		case number == 0 || number > math.MaxInt64:
 			return ErrEventNumberZero
-		case number <= mark:
+		case number > mark+1:
+			return ErrEventGap
+		}
+		kind := permittedReportKind(machine.Approval, event)
+		result.qualifies = kind != ""
+		if number <= mark {
 			result.Mark = mark
 			return nil
-		case number != mark+1:
-			return ErrEventGap
 		}
 
 		commands, err := readCoveredResults(ctx, tx, machineID, number)
@@ -89,7 +102,7 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 			if err := s.applyInventory(ctx, tx, machineID, event.GetAgentStarts()); err != nil {
 				return err
 			}
-		} else if err := s.applyReport(ctx, tx, machine, event); err != nil {
+		} else if err := s.applyReport(ctx, tx, machine, event, kind); err != nil {
 			return err
 		}
 		if beforeCommit != nil {
@@ -106,11 +119,11 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 		if err := s.promoteRun(ctx, tx, promotion); err != nil {
 			return err
 		}
-		result = EventResult{Mark: number, Applied: true}
+		result.EventResult = EventResult{Mark: number, Applied: true}
 		return s.registry.Touch(ctx, tx, machineID)
 	})
 	if err != nil {
-		return EventResult{}, err
+		return classifiedEvent{}, err
 	}
 	return result, nil
 }
@@ -130,50 +143,67 @@ func (s *State) settleCoveredResults(ctx context.Context, tx *store.Tx, machineI
 	return nil
 }
 
-func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, event *linkv1.Event) error {
-	if proto.Size(event) > commandEventLimit {
-		return nil
-	}
-	approved := machine.Approval == machines.ApprovalApproved
+const (
+	reportFacts       ReportKind = "facts"
+	reportAgentStarts ReportKind = "agent_starts"
+)
+
+func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, event *linkv1.Event, kind ReportKind) error {
 	var factsReceived, harnessesReceived bool
-	switch report := event.GetReport().(type) {
-	case *linkv1.Event_Facts:
-		if report == nil || !validFacts(report.Facts) {
-			return nil
-		}
-		if err := s.registry.ApplyFacts(ctx, tx, machine.ID, report.Facts); err != nil {
+	switch kind {
+	case reportFacts:
+		if err := s.registry.ApplyFacts(ctx, tx, machine.ID, event.GetFacts()); err != nil {
 			return err
 		}
-		factsReceived = approved
-	case *linkv1.Event_HarnessesFound:
-		if !approved || report == nil || !validHarnesses(report.HarnessesFound) {
-			return nil
-		}
-		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, report.HarnessesFound); err != nil {
+		factsReceived = machine.Approval == machines.ApprovalApproved
+	case ReportHarnessesFound:
+		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, event.GetHarnessesFound()); err != nil {
 			return err
 		}
-		if err := s.dispatchReport(ctx, tx, ReportHarnessesFound, machine.ID, event); err != nil {
+		if err := s.dispatchReport(ctx, tx, kind, machine.ID, event); err != nil {
 			return err
 		}
 		harnessesReceived = true
-	case *linkv1.Event_FolderSeen:
-		if !approved || report == nil || !validFolderSeen(report.FolderSeen) {
-			return nil
-		}
-		return s.dispatchReport(ctx, tx, ReportFolderSeen, machine.ID, event)
-	default:
-		if approved {
-			if kind := ordinaryReportKind(event); kind != "" {
-				return s.dispatchReport(ctx, tx, kind, machine.ID, event)
-			}
-		}
+	case "", reportAgentStarts:
 		return nil
+	default:
+		return s.dispatchReport(ctx, tx, kind, machine.ID, event)
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE link_connections SET last_heard_at = clock_timestamp(),
     facts_received = facts_received OR $2, harnesses_received = harnesses_received OR $3
 WHERE machine_id = $1`, machine.ID, factsReceived, harnessesReceived)
 	return err
+}
+
+// permittedReportKind classifies the shape even when replay skips the report's effect.
+func permittedReportKind(approval machines.Approval, event *linkv1.Event) ReportKind {
+	if proto.Size(event) > commandEventLimit {
+		return ""
+	}
+	if report, ok := event.GetReport().(*linkv1.Event_Facts); ok && report != nil && validFacts(report.Facts) {
+		return reportFacts
+	}
+	if approval != machines.ApprovalApproved {
+		return ""
+	}
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_HarnessesFound:
+		if report != nil && validHarnesses(report.HarnessesFound) {
+			return ReportHarnessesFound
+		}
+	case *linkv1.Event_FolderSeen:
+		if report != nil && validFolderSeen(report.FolderSeen) {
+			return ReportFolderSeen
+		}
+	case *linkv1.Event_AgentStarts:
+		if report != nil && validAgentStarts(report.AgentStarts) {
+			return reportAgentStarts
+		}
+	default:
+		return ordinaryReportKind(event)
+	}
+	return ""
 }
 
 // ordinaryReportKind selects a route only when the report has a valid shape.

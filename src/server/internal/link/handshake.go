@@ -245,10 +245,11 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	h.handle.admissionMark = admitted.Mark
 	h.handle.replayThrough = admitted.replayThrough
 	h.handle.reset = admitted.reset
+	h.handle.firstFramePending = admitted.firstFramePending
 	if admitted.Mark > admitted.previousMark {
 		link.options.Logger.Info("link_history_mark_raised", "machine_id", machineID, "old_mark", admitted.previousMark, "new_mark", admitted.Mark)
 	}
-	if admitted.reset {
+	if h.handle.reset {
 		link.options.Logger.Info("link_history_restored", "machine_id", machineID, "mark", admitted.Mark, "client_last_event_number", announcement.LastEventNumber)
 	}
 	if hook := link.options.Seams.AfterAdmission; hook != nil {

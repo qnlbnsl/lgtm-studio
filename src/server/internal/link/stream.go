@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -28,7 +29,7 @@ func (s *Service) Open(ctx context.Context, stream *connect.BidiStream[linkv1.Op
 func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan receivedFrame, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 	machineID, streamID := handle.machineID, handle.streamID
 	hooks := s.streaming.options.Commands
-	standingOnly := handle.reset
+	standingOnly := handle.firstFramePending
 	send := func(response *linkv1.OpenResponse) error {
 		return transport.Send(ctx, func() error { return stream.Send(response) })
 	}
@@ -37,7 +38,6 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 	if _, persistent := hooks.(*State); persistent {
 		session = &commandSession{
 			handle: handle, continuation: make(chan struct{}, 1),
-			cursor: commandCursor{standingOnly: standingOnly},
 		}
 		continuation = session.continuation
 		defer s.commandSlots.release(session)
@@ -96,16 +96,16 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 			break
 		}
 		if ready {
-			ackedMark, err := s.dispatch(ctx, machineID, streamID, frame, send)
+			ackedMark, qualifies, err := s.dispatchClassified(ctx, machineID, streamID, frame, send)
 			if err != nil {
 				return err
 			}
 			replayComplete = replayComplete || ackedMark >= handle.replayThrough
-			if standingOnly {
-				standingOnly = false
-				if session != nil {
-					session.cursor = commandCursor{}
+			if standingOnly && qualifies {
+				if err := s.streaming.state.clearFirstFrameWait(ctx, machineID, streamID); err != nil {
+					return err
 				}
+				standingOnly = false
 			}
 		}
 
@@ -138,23 +138,30 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 
 // dispatch returns the acknowledged event mark after sending the acknowledgement.
 func (s *Service) dispatch(ctx context.Context, machineID, streamID string, frame receivedFrame, send func(*linkv1.OpenResponse) error) (uint64, error) {
+	mark, _, err := s.dispatchClassified(ctx, machineID, streamID, frame, send)
+	return mark, err
+}
+
+func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID string, frame receivedFrame, send func(*linkv1.OpenResponse) error) (uint64, bool, error) {
 	link := s.streaming
 	if frame.err != nil {
 		if malformedOpenFrame(frame.err) {
-			return 0, link.checkFrame(ctx, machineID, streamID, frame)
+			qualifies, err := link.checkFrame(ctx, machineID, streamID, frame)
+			return 0, qualifies, err
 		}
-		return 0, errLinkFinished
+		return 0, false, errLinkFinished
 	}
 	switch kind := frame.request.GetKind().(type) {
 	case *linkv1.OpenRequest_Heartbeat:
 		if err := link.state.Heartbeat(ctx, machineID, streamID, kind.Heartbeat); err != nil {
-			return 0, err
+			return 0, false, err
 		}
-		return 0, send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: &linkv1.HeartbeatAck{}}})
+		err := send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: &linkv1.HeartbeatAck{}}})
+		return 0, err == nil, err
 	case *linkv1.OpenRequest_Event:
-		result, err := link.state.applyEvent(ctx, machineID, streamID, kind.Event, link.options.Seams.BeforeEventCommit)
+		result, err := link.state.applyEventClassified(ctx, machineID, streamID, kind.Event, link.options.Seams.BeforeEventCommit)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if result.Applied {
 			link.options.Logger.Info("link_event_applied", "machine_id", machineID, "sequence", result.Mark)
@@ -163,45 +170,52 @@ func (s *Service) dispatch(ctx context.Context, machineID, streamID string, fram
 			}
 		}
 		if err := context.Cause(ctx); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if _, err := link.state.CheckCurrent(ctx, machineID, streamID); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		ack := &linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{EventAck: &linkv1.EventAck{Through: result.Mark}}}
 		if err := send(ack); err != nil {
-			return 0, err
+			return 0, false, err
 		}
-		return result.Mark, nil
+		return result.Mark, result.qualifies, nil
 	default:
-		return 0, link.checkFrame(ctx, machineID, streamID, frame)
+		qualifies, err := link.checkFrame(ctx, machineID, streamID, frame)
+		return 0, qualifies, err
 	}
 }
 
-func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID string, frame receivedFrame) error {
+func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID string, frame receivedFrame) (bool, error) {
 	approval, err := s.state.CheckCurrent(ctx, machineID, streamID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if frame.err != nil {
-		return ErrInvalidMessage
+		return false, ErrInvalidMessage
 	}
 	switch kind := frame.request.GetKind().(type) {
 	case *linkv1.OpenRequest_Hello, *linkv1.OpenRequest_Proof:
-		return ErrInvalidMessage
+		return false, ErrInvalidMessage
 	case *linkv1.OpenRequest_CommandResult:
 		if approval != machines.ApprovalApproved {
-			return nil
+			return false, nil
 		}
 		result := kind.CommandResult
 		if !canonicalUUID.MatchString(result.GetCommandId()) || result.GetAttempt() == 0 {
-			return ErrInvalidMessage
+			return false, ErrInvalidMessage
 		}
 		if s.options.Commands != nil {
-			return s.options.Commands.AcceptResult(ctx, machineID, streamID, result)
+			if err := s.options.Commands.AcceptResult(ctx, machineID, streamID, result); err != nil {
+				return false, err
+			}
 		}
+		outcome := result.GetOutcome()
+		return result.GetLastEventNumber() <= math.MaxInt64 &&
+			outcome >= linkv1.CommandOutcome_COMMAND_OUTCOME_DONE &&
+			outcome <= linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, nil
 	}
-	return nil
+	return false, nil
 }
 
 // The controls observe the reader and let tests drive its monotonic watchdog.

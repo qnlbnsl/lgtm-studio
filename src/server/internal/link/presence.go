@@ -34,15 +34,16 @@ type State struct {
 }
 
 type Stream struct {
-	ID              string
-	Generation      int64
-	Standing        machines.Machine
-	Mark            uint64
-	previousMark    uint64
-	replayThrough   uint64
-	reset           bool
-	ServerTime      time.Time
-	ConnectionToken string
+	ID                string
+	Generation        int64
+	Standing          machines.Machine
+	Mark              uint64
+	previousMark      uint64
+	replayThrough     uint64
+	reset             bool
+	firstFramePending bool
+	ServerTime        time.Time
+	ConnectionToken   string
 }
 
 func NewState(s *store.Store, r *machines.Registry, h *Hub) *State {
@@ -118,6 +119,13 @@ ON CONFLICT (machine_id) DO UPDATE SET
 		if err != nil {
 			return err
 		}
+		if err := tx.QueryRow(ctx, `
+UPDATE link_machines
+SET history_first_frame_pending = history_first_frame_pending OR $2
+WHERE machine_id = $1
+RETURNING history_first_frame_pending`, machineID, stream.reset).Scan(&stream.firstFramePending); err != nil {
+			return err
+		}
 		ready := stream.Mark >= stream.replayThrough
 		if err := s.dispatchAdmission(ctx, tx, Admission{
 			MachineID: machineID, StreamID: streamID, RunID: announcement.ID,
@@ -140,6 +148,16 @@ ON CONFLICT (machine_id) DO UPDATE SET
 		return Stream{}, err
 	}
 	return stream, nil
+}
+
+func (s *State) clearFirstFrameWait(ctx context.Context, machineID, streamID string) error {
+	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := s.lockCommandStream(ctx, tx, machineID, streamID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE link_machines SET history_first_frame_pending = false WHERE machine_id = $1`, machineID)
+		return err
+	})
 }
 
 func (s *State) CheckCurrent(ctx context.Context, machineID, streamID string) (machines.Approval, error) {

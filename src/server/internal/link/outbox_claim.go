@@ -20,13 +20,13 @@ const (
 )
 
 type commandCursor struct {
-	lastSeq        int64
-	approved       bool
-	standingOnly   bool
-	scanHead       string
-	deferredScan   int64
-	folderHead     string
-	deferredFolder int64
+	lastSeq         int64
+	lastStandingSeq int64
+	approved        bool
+	scanHead        string
+	deferredScan    int64
+	folderHead      string
+	deferredFolder  int64
 }
 
 type commandMetadata struct {
@@ -54,8 +54,16 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 		if err != nil || !ready {
 			return err
 		}
+		firstFramePending, inventoryReceived, err := readCommandGates(ctx, tx, machineID)
+		if err != nil {
+			return err
+		}
+		if firstFramePending {
+			command, more, err = next.claimStanding(ctx, tx, machineID, streamID)
+			return err
+		}
 		if machine.Approval == machines.ApprovalApproved && !next.approved {
-			next = commandCursor{approved: true, standingOnly: next.standingOnly}
+			next = commandCursor{approved: true, lastStandingSeq: next.lastStandingSeq}
 		}
 
 		var now time.Time
@@ -69,12 +77,13 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 		if err := next.revisitCommandHead(ctx, tx, machineID, streamID, cutoff, &next.folderHead, &next.deferredFolder); err != nil {
 			return err
 		}
-		page, err := readClaimPage(ctx, tx, machineID, next.lastSeq, next.standingOnly)
+		page, err := readClaimPage(ctx, tx, machineID, next.lastSeq, false)
 		if err != nil {
 			return err
 		}
 		more = len(page) == claimPageSize
 		for _, row := range page {
+			previousSeq := next.lastSeq
 			next.lastSeq = row.seq
 			if row.action != "set_state" && (!next.approved || !row.expiresAt.After(cutoff)) {
 				continue
@@ -94,6 +103,12 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 			if row.streamID == streamID || row.attempt == math.MaxUint32 {
 				continue
 			}
+			if row.action == string(CommandStartAgent) && !inventoryReceived {
+				// The standing pass has its own cursor so the start keeps its place in the queue.
+				next.lastSeq = previousSeq
+				command, more, err = next.claimStanding(ctx, tx, machineID, streamID)
+				return err
+			}
 			command, err = assignCommand(ctx, tx, row, streamID)
 			return err
 		}
@@ -104,6 +119,31 @@ func (s *State) claimNext(ctx context.Context, machineID, streamID string, curso
 	}
 	*cursor = next
 	return command, more, nil
+}
+
+// readCommandGates reads the current connection after the caller locks and checks it.
+func readCommandGates(ctx context.Context, tx *store.Tx, machineID string) (firstFramePending, inventoryReceived bool, err error) {
+	err = tx.QueryRow(ctx, `
+SELECT m.history_first_frame_pending, c.agent_starts_received
+FROM link_machines m JOIN link_connections c USING (machine_id)
+WHERE m.machine_id = $1`, machineID).Scan(&firstFramePending, &inventoryReceived)
+	return
+}
+
+func (cursor *commandCursor) claimStanding(ctx context.Context, tx *store.Tx, machineID, streamID string) (*linkv1.Command, bool, error) {
+	page, err := readClaimPage(ctx, tx, machineID, cursor.lastStandingSeq, true)
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(page) == claimPageSize
+	for _, row := range page {
+		cursor.lastStandingSeq = row.seq
+		if row.streamID != streamID && row.attempt < math.MaxUint32 {
+			command, err := assignCommand(ctx, tx, row, streamID)
+			return command, more, err
+		}
+	}
+	return nil, more, nil
 }
 
 func readClaimPage(ctx context.Context, tx *store.Tx, machineID string, after int64, standingOnly bool) ([]commandMetadata, error) {
