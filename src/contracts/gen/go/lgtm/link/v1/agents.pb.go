@@ -1355,8 +1355,9 @@ func (x *HarnessModel) GetEfforts() []*HarnessOption {
 	return nil
 }
 
-// AgentStarted reports a session whose goal was written. AgentStarted is numbered before
-// the first output. A matching late AgentStarted can bind the producing run and initial turn
+// AgentStarted reports a session whose goal was written. The ordered sender must number
+// AgentStarted before every report of a successfully started first turn, including a TurnEnded
+// without output. A matching late AgentStarted can bind the producing run and initial turn
 // for historical output even when the lead is final. Keep the first binding on repetition.
 // A conflicting producer cannot replace it. The late binding preserves the final state,
 // failure phase, active turn, branch, stop intent and reservation. Store valid late output once.

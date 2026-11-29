@@ -830,13 +830,14 @@ export declare const ProjectService: GenService<{
    * The command expires after 20 seconds. The caller waits at most 25 seconds outside
    * the transaction. When the call wait ends without a result, the operation remains open.
    * The call returns deadline_exceeded with "The machine did not answer the folder request."
-   * Expired or unsupported without a report returns deadline_exceeded with
+   * In ordinary settlement, expired or unsupported without a report returns deadline_exceeded with
    * "The machine did not take the folder command."
    * Done, failed, interrupted, timed out or history_restored without a report returns
    * deadline_exceeded with "The outcome of the folder request is unknown."
-   * History repair decides a missing report at the fresh AgentStarts cutoff, after
-   * eligible retained reports have applied. Machine removal ends an open or unknown
-   * operation with not_found and "The machine was removed."
+   * At the fresh AgentStarts cutoff for history repair, after eligible retained reports have
+   * applied, any creation still missing its report, including a known expired or unsupported
+   * outcome, returns deadline_exceeded with "The outcome of the folder request is unknown."
+   * Machine removal ends an open or unknown operation with not_found and "The machine was removed."
    *
    * A matching late report can resolve an open or unknown operation while its key is
    * retained and before the 24-hour terminal retention expires. A valid report applied
