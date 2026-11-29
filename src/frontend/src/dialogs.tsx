@@ -190,9 +190,14 @@ function NewProject({ s, d }: DialogProps) {
 const NEW_REPOSITORY = '__new';
 const LEAD_HARNESS = 'claude';
 interface LeadPick { modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string }
-interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick }
+// Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
+// the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
+interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
+// What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
+// A request that was in flight is aborted when the dialog closes, so it comes back without a result and stays replayable.
+interface CreationDraft { form: CreationForm; scope: server.SessionScope | null; repository: RepositoryStage | null; project: ProjectStage | null }
 type CreationProgress = { phase: 'sending'; controller: AbortController } | { phase: 'joining'; stage: ProjectStage };
 type CreationStep =
   | { kind: 'repository'; stage?: RepositoryStage }
@@ -206,29 +211,31 @@ function sameLead(a: LeadPick, b: LeadPick): boolean {
 function replayLeft(intent: RepositoryIntent | ProjectIntent): number {
   return actionReplayWindow - Math.max(Date.now() - intent.firstWall, performance.now() - intent.firstElapsed);
 }
+// A timer cannot follow a wall clock that jumps, so an open replay window is checked again at this interval.
+const replayCheckInterval = 1000;
 
 function RealNewProject({ s, d }: DialogProps) {
+  const carried: CreationDraft | undefined = d.draft;
   const [scope] = useState(server.captureSession);
-  const initial = (): CreationForm => ({
+  // The retained requests come back only into the session that their keys belong to.
+  const resumed = !!scope && carried?.scope === scope ? carried : undefined;
+  const initial = (): CreationForm => carried ? carried.form : {
     goal: d.goal || '',
     clientId: defaultFolderMachine(s.machines, d.machine),
     repo: d.repo || s.repos[0]?.id || NEW_REPOSITORY,
     name: d.newRepo ?? '',
     lead: { ...d.lead },
-  });
+    submitted: false,
+  };
   const form = useRef<CreationForm | null>(null);
   if (!form.current) form.current = initial();
   const [, renderForm] = useState(form.current);
-  const repository = useRef<RepositoryStage | null>(null);
-  const project = useRef<ProjectStage | null>(null);
-  const creation = useRef<CreationProgress | null>(null);
-  // Run on and Repository each hold their own selection. Before the first submission, a selection that leaves the
-  // workspace falls back. Once the form was submitted, it keeps both selections, and only an explicit choice of the
-  // person in that selector replaces one. A fresh request needs both selections present and eligible. A replay of a
-  // retained request needs only its key within its window.
-  const kept = useRef(false);
+  const repository = useRef<RepositoryStage | null>(resumed?.repository ?? null);
+  const project = useRef<ProjectStage | null>(resumed?.project ?? null);
+  // A receipt that was waiting for its records keeps waiting, so the round trip cannot start a second project.
+  const creation = useRef<CreationProgress | null>(resumed?.project?.receipt ? { phase: 'joining', stage: resumed.project } : null);
+  const [progress, renderProgress] = useState(creation.current);
   const [, recheck] = useState({});
-  const [progress, renderProgress] = useState<CreationProgress | null>(null);
   const [feedback, setFeedback] = useState('');
   const { goal, clientId, repo, name, lead } = form.current;
 
@@ -372,16 +379,17 @@ function RealNewProject({ s, d }: DialogProps) {
   ];
   const create = () => {
     if (!scope || !isCurrent() || creation.current) return;
-    const submission = form.current!;
     if (repository.current && !repository.current.confirmed && !withinReplayWindow(repository.current.intent)) repository.current = null;
     if (project.current && !project.current.receipt && !withinReplayWindow(project.current.intent)) project.current = null;
-    const step = nextStep(submission);
+    const step = nextStep(form.current!);
     if (!step) {
       // A discarded request can change the button, so it renders again.
       recheck({});
       return;
     }
-    kept.current = true;
+    // The submission is the form as submitted, so a later edit is a different object and stops the chain.
+    if (!form.current!.submitted) form.current = { ...form.current!, submitted: true };
+    const submission = form.current!;
     setFeedback('');
     if (step.kind === 'repository') {
       void sendRepository(step.stage ?? { intent: repositoryIntent({ clientId: submission.clientId, name: submission.name }) }, submission);
@@ -393,17 +401,25 @@ function RealNewProject({ s, d }: DialogProps) {
   useLayoutEffect(() => () => {
     if (creation.current?.phase === 'sending') creation.current.controller.abort();
   }, []);
-  // The button follows a replay window that ends without an edit or a watch update.
+  // The button follows a replay window that ends without an edit or a watch update. The window is measured by wall
+  // time and by elapsed time, and a timer follows only elapsed time. So the dialog checks the window at an interval
+  // and when the tab is shown again, and renders when a window has ended.
   useEffect(() => {
     if (creation.current) return;
-    const left = unsettled().map(replayLeft).filter((ms) => ms > 0);
-    if (!left.length) return;
-    const timer = setTimeout(() => recheck({}), Math.max(0, Math.min(...left)));
-    return () => clearTimeout(timer);
+    const open = unsettled().filter((intent) => replayLeft(intent) > 0);
+    if (!open.length) return;
+    const check = () => { if (open.some((intent) => replayLeft(intent) <= 0)) recheck({}); };
+    const shown = () => { if (document.visibilityState === 'visible') check(); };
+    const timer = setInterval(check, replayCheckInterval);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', shown);
+    };
   });
   // Before the first submission, a machine or repository that leaves the workspace leaves the form as well.
   useLayoutEffect(() => {
-    if (kept.current) return;
+    if (form.current!.submitted) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
@@ -471,8 +487,8 @@ function RealNewProject({ s, d }: DialogProps) {
       <Icon name="triangle-alert" size={15} />
       <span class="grow">{r.name} is not on {m.name}.</span>
       <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
-        const back = { type: 'new-project', machine: clientId, repo, goal, newRepo: name, lead };
-        act.openDialog({ type: 'add-repository', machine: clientId, repo, back });
+        const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
+        act.openDialog({ type: 'add-repository', machine: clientId, repo, back: { type: 'new-project', machine: clientId, draft } });
       }}>
         {'Add to '}
         {m.name}
