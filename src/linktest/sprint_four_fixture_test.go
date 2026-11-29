@@ -125,6 +125,49 @@ func TestClosedOutboxAcknowledgementObserver(t *testing.T) {
 	}
 }
 
+// barrierAfterAck finds the reply barrier by its command identifier. At
+// revision 3 an applied inventory that lists Claude Code makes the server send
+// DescribeHarness, so its answer and acknowledgement can follow the barrier.
+func barrierAfterAck(sends []frameSend, number uint64, injected func(frameSend) bool) bool {
+	ack := slices.Index(sends, frameSend{kind: "ack", number: number})
+	return ack >= 0 && slices.ContainsFunc(sends[ack+1:], func(send frameSend) bool {
+		return send.kind == "command" && injected(send)
+	})
+}
+
+// relayInjected reports whether the relay itself sent this command attempt.
+func (l *relayLeg) relayInjected(send frameSend) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.injected[commandAttempt{send.commandID, send.attempt}]
+	return ok
+}
+
+func TestRelayAcknowledgementBarrierObserver(t *testing.T) {
+	barrier := frameSend{kind: "command", commandID: "barrier", attempt: 1}
+	describe := frameSend{kind: "command", commandID: "describe", attempt: 1}
+	injected := func(send frameSend) bool { return send == barrier }
+	ack := func(number uint64) frameSend { return frameSend{kind: "ack", number: number} }
+	event := func(number uint64) frameSend { return frameSend{kind: "event", number: number} }
+	for _, c := range []struct {
+		name  string
+		sends []frameSend
+		want  bool
+	}{
+		// The order the paired revision 3 run observed: the description's
+		// acknowledgement arrives after the barrier.
+		{"LateDescriptionAck", []frameSend{event(3), ack(3), describe, event(4), barrier, ack(4)}, true},
+		{"BarrierLast", []frameSend{event(3), ack(3), barrier}, true},
+		{"BarrierBeforeAck", []frameSend{event(3), barrier, ack(3)}, false},
+		{"OnlyServerCommandAfterAck", []frameSend{event(3), ack(3), describe}, false},
+		{"NoAck", []frameSend{event(3), barrier}, false},
+	} {
+		if barrierAfterAck(c.sends, 3, injected) != c.want {
+			t.Fatalf("The barrier observer decided %s wrongly.", c.name)
+		}
+	}
+}
+
 func TestRelayAcknowledgementConsumption(t *testing.T) {
 	requirePostgres(t)
 	f := newCommandFixture(t, relayControls{})
@@ -132,9 +175,7 @@ func TestRelayAcknowledgementConsumption(t *testing.T) {
 	number := mark(t, f.db, f.id)
 	waitForAck(t, leg, number)
 	waitForClientToProcessReplies(t, leg)
-	sends := leg.observe().sends
-	ack := slices.Index(sends, frameSend{kind: "ack", number: number})
-	if ack < 0 || sends[len(sends)-1].kind != "command" || ack >= len(sends)-1 {
+	if !barrierAfterAck(leg.observe().sends, number, leg.relayInjected) {
 		t.Fatal("The reply barrier was not sent after the acknowledgement.")
 	}
 	run.stop(t)

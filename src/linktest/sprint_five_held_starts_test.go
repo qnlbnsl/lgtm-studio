@@ -744,12 +744,19 @@ func testHeldStartsUnknown(t *testing.T, queued bool) {
 		t.Fatal("The unknown group ended before the cleanup offer crossed the relay.")
 	}
 
+	var refused uint64
 	if queued {
 		failure := waitHeldReport(t, leg, "the runner to refuse the queued start in the occupied checkout", func(report sprintFiveRelayReport) bool {
 			return report.kind == "agent_start_failed" && report.stage == "forwarded" &&
 				report.agentID == pending.GetLeadAgentId() && report.startID == pendingID
 		})
-		waitForAck(t, leg, failure.number)
+		// The held cleanup offer stops every later reply on the relay, and the
+		// server may send that offer before it acknowledges the refusal. Observe
+		// the server's apply here, and the acknowledgement after the offer is released.
+		refused = failure.number
+		waitFor(t, 10*time.Second, "the server to apply the queued start's refusal", func() bool {
+			return mark(t, f.db, f.id) >= refused
+		})
 		requireHeldStartOfferOnce(t, leg, pendingID, inventory.number)
 		if heldOfferPosition(leg, stopID) <= heldOfferPosition(leg, pendingID) ||
 			scalar[int64](t, f.db, "SELECT seq FROM link_commands WHERE id=$1", pendingID) != pendingSeq ||
@@ -763,6 +770,9 @@ func testHeldStartsUnknown(t *testing.T, queued bool) {
 	// enough to prove that process exit alone cannot open storage.
 	release := f.checkpoints.hold(t, heldRelease, heldCheckpointOf(start))
 	releaseOffer()
+	if queued {
+		waitForAck(t, leg, refused)
+	}
 	receive(t, release.arrived, "the unknown start's release checkpoint after teardown")
 	if sprintFiveGroupAlive(group.PGID) {
 		t.Fatal("The unknown-start release reached its checkpoint before group exit.")
