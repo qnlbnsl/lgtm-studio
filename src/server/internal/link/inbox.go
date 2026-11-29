@@ -128,6 +128,9 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, report.HarnessesFound); err != nil {
 			return err
 		}
+		if err := s.dispatchReport(ctx, tx, ReportHarnessesFound, machine.ID, event); err != nil {
+			return err
+		}
 		harnessesReceived = true
 	case *linkv1.Event_FolderSeen:
 		if !approved || report == nil || !validFolderSeen(report.FolderSeen) {
@@ -135,6 +138,11 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 		}
 		return s.dispatchReport(ctx, tx, ReportFolderSeen, machine.ID, event)
 	default:
+		if approved {
+			if kind := ordinaryReportKind(event); kind != "" {
+				return s.dispatchReport(ctx, tx, kind, machine.ID, event)
+			}
+		}
 		return nil
 	}
 	_, err := tx.Exec(ctx, `
@@ -142,6 +150,183 @@ UPDATE link_connections SET last_heard_at = clock_timestamp(),
     facts_received = facts_received OR $2, harnesses_received = harnesses_received OR $3
 WHERE machine_id = $1`, machine.ID, factsReceived, harnessesReceived)
 	return err
+}
+
+// ordinaryReportKind selects a route only when the report has a valid shape.
+func ordinaryReportKind(event *linkv1.Event) ReportKind {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentStarted:
+		if report != nil && validAgentStarted(report.AgentStarted) {
+			return ReportAgentStarted
+		}
+	case *linkv1.Event_AgentStartFailed:
+		if report != nil && validAgentStartFailed(report.AgentStartFailed) {
+			return ReportAgentStartFailed
+		}
+	case *linkv1.Event_ThreadOutput:
+		if report != nil && validThreadOutput(report.ThreadOutput) {
+			return ReportThreadOutput
+		}
+	case *linkv1.Event_TurnEnded:
+		if report != nil && validTurnEnded(report.TurnEnded) {
+			return ReportTurnEnded
+		}
+	case *linkv1.Event_AgentEnded:
+		if report != nil && validAgentEnded(report.AgentEnded) {
+			return ReportAgentEnded
+		}
+	case *linkv1.Event_HarnessDescribed:
+		if report != nil && validHarnessDescribed(report.HarnessDescribed) {
+			return ReportHarnessDescribed
+		}
+	case *linkv1.Event_RepositoryMade:
+		if report != nil && validRepositoryMade(report.RepositoryMade) {
+			return ReportRepositoryMade
+		}
+	}
+	return ""
+}
+
+func validReportAgent(agentID, startID, runID string) bool {
+	return validAgentTarget(agentID, startID) && runUUID.MatchString(runID)
+}
+
+func validAgentStarted(report *linkv1.AgentStarted) bool {
+	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		validRequiredReportText(report.SessionId, 256) &&
+		validOptionalReportText(report.CheckedOutBranch, 1024) &&
+		validOptionalReportText(report.ModelId, 128) &&
+		validOptionalReportText(report.EffortId, 128) &&
+		validOptionalReportText(report.ModeId, 128)
+}
+
+func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
+	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
+		!validOptionalReportText(report.FirstCommit, 128) {
+		return false
+	}
+	switch report.Reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
+		return true
+	default:
+		return false
+	}
+}
+
+func validAgentEnded(report *linkv1.AgentEnded) bool {
+	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
+		!validOptionalReportText(report.FirstCommit, 128) {
+		return false
+	}
+	switch report.Reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
+		return true
+	default:
+		return false
+	}
+}
+
+func validThreadOutput(report *linkv1.ThreadOutput) bool {
+	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
+		!runUUID.MatchString(report.ItemId) || !validCommandTurn(report.Turn) {
+		return false
+	}
+	switch part := report.Part.(type) {
+	case *linkv1.ThreadOutput_Text:
+		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT &&
+			part != nil && part.Text != nil && part.Text.Position <= 32_768 &&
+			validRequiredReportText(part.Text.Text, 16_384)
+	case *linkv1.ThreadOutput_Tool:
+		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS &&
+			part != nil && part.Tool != nil && validReportText(part.Tool.Title, 512) &&
+			part.Tool.Revision > 0 && part.Tool.Revision <= math.MaxInt64 &&
+			part.Tool.Status >= linkv1.ToolStatus_TOOL_STATUS_PENDING && part.Tool.Status <= linkv1.ToolStatus_TOOL_STATUS_FAILED
+	case *linkv1.ThreadOutput_Note:
+		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
+			part != nil && part.Note != nil && part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+			validOptionalReportText(part.Note.Subject, 1024)
+	default:
+		return false
+	}
+}
+
+func validTurnEnded(report *linkv1.TurnEnded) bool {
+	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		validCommandTurn(report.Turn) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
+		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+}
+
+func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
+	if report == nil || !runUUID.MatchString(report.CommandId) || report.Harness != "claude" {
+		return false
+	}
+	switch result := report.Result.(type) {
+	case *linkv1.HarnessDescribed_Description:
+		return result != nil && validHarnessDescription(result.Description)
+	case *linkv1.HarnessDescribed_Failure:
+		return result != nil && result.Failure >= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING &&
+			result.Failure <= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER
+	default:
+		return false
+	}
+}
+
+func validHarnessDescription(description *linkv1.HarnessDescription) bool {
+	if description == nil || proto.Size(description) > 32_768 ||
+		!validRequiredReportText(description.AdapterVersion, 128) ||
+		!validHarnessOptions(description.Modes) || !validHarnessOptions(description.DefaultModelEfforts) {
+		return false
+	}
+	for _, model := range description.Models {
+		if !validRequiredReportText(model.GetId(), 128) || !validReportText(model.GetLabel(), 128) ||
+			!validHarnessOptions(model.GetEfforts()) {
+			return false
+		}
+	}
+	return true
+}
+
+func validHarnessOptions(options []*linkv1.HarnessOption) bool {
+	for _, option := range options {
+		if !validRequiredReportText(option.GetId(), 128) || !validReportText(option.GetLabel(), 128) {
+			return false
+		}
+	}
+	return true
+}
+
+func validRepositoryMade(report *linkv1.RepositoryMade) bool {
+	if report == nil || !runUUID.MatchString(report.OperationId) || !runUUID.MatchString(report.CommandId) {
+		return false
+	}
+	switch result := report.Result.(type) {
+	case *linkv1.RepositoryMade_Facts:
+		return result != nil && validRepositoryMadeFacts(result.Facts)
+	case *linkv1.RepositoryMade_Refusal:
+		return result != nil && result.Refusal >= linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_NAME_EXISTS &&
+			result.Refusal <= linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED
+	default:
+		return false
+	}
+}
+
+// Projects decides whether structurally valid facts prove the requested creation.
+func validRepositoryMadeFacts(facts *linkv1.FolderFacts) bool {
+	return facts != nil && validResolvedPath(facts.ResolvedPath) && validRepositoryName(facts.Name) &&
+		validRequiredReportText(facts.MainBranch, 1024) && validOptionalReportText(facts.CheckedOutBranch, 1024) &&
+		validOptionalReportText(facts.FirstCommit, 128) && validOptionalReportText(facts.Remote, 2048)
 }
 
 func validFolderSeen(seen *linkv1.FolderSeen) bool {
@@ -172,7 +357,11 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 }
 
 func validOptionalReportText(text *string, limit int) bool {
-	return text == nil || *text != "" && validReportText(*text, limit)
+	return text == nil || validRequiredReportText(*text, limit)
+}
+
+func validRequiredReportText(text string, limit int) bool {
+	return text != "" && validReportText(text, limit)
 }
 
 func validFacts(facts *linkv1.Facts) bool {

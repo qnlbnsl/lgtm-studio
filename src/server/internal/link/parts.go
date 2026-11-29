@@ -23,10 +23,8 @@ const (
 
 type ReportKind string
 
-const ReportFolderSeen ReportKind = "folder_seen"
-
-// These declarations are stubs of the item 3 test writer.
 const (
+	ReportFolderSeen       ReportKind = "folder_seen"
 	ReportAgentStarted     ReportKind = "agent_started"
 	ReportAgentStartFailed ReportKind = "agent_start_failed"
 	ReportThreadOutput     ReportKind = "thread_output"
@@ -36,9 +34,6 @@ const (
 	ReportRepositoryMade   ReportKind = "repository_made"
 	ReportHarnessesFound   ReportKind = "harnesses_found"
 )
-
-// ordinaryReportKind is a stub of the item 3 test writer. An empty kind rejects the report.
-func ordinaryReportKind(_ *linkv1.Event) ReportKind { return "" }
 
 type SettlementOutcome string
 
