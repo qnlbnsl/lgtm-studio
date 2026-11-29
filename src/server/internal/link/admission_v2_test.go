@@ -1,12 +1,14 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -23,12 +26,14 @@ import (
 )
 
 const (
-	admissionRevision = 2
+	// The active revision is pinned here independently of the production constant.
+	admissionRevision = 3
+	revisionRefusal   = "The server speaks revision 3 of the link."
 	maxRunFirst       = uint64(1) << 63
 	rejectedRunMarker = "fixture-credential-in-rejected-run"
 )
 
-func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
+func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
 			for _, tc := range []struct {
@@ -45,7 +50,17 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 			}{
 				{
 					name: "RevisionOneRefusal", revision: 1, mark: 5, ack: 9, last: 8,
-					code: connect.CodeFailedPrecondition, sentence: "The server speaks revision 2 of the link.",
+					code: connect.CodeFailedPrecondition, sentence: revisionRefusal,
+					reason: "link_revision_mismatch",
+				},
+				{
+					name: "RevisionTwoRefusal", revision: 2, mark: 5, first: 6, ack: 5, last: 5,
+					code: connect.CodeFailedPrecondition, sentence: revisionRefusal,
+					reason: "link_revision_mismatch",
+				},
+				{
+					name: "RevisionTwoPrecedesMalformedRange", revision: 2, mark: 5, first: 6, ack: 9, last: 8,
+					code: connect.CodeFailedPrecondition, sentence: revisionRefusal,
 					reason: "link_revision_mismatch",
 				},
 				{
@@ -95,11 +110,13 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 				{name: "AcknowledgedAboveMaximum", revision: admissionRevision, first: 1, ack: maxRunFirst, last: maxRunFirst, code: connect.CodeInvalidArgument, sentence: openInvalid},
 				{name: "UnknownMachinePrecedesHistoryAndRevision", revision: 1, first: 1, ack: 9, last: 8,
 					code: connect.CodeFailedPrecondition, sentence: openUnknown, reason: "unknown_machine"},
+				{name: "UnknownMachinePrecedesRevisionTwo", revision: 2, first: 1,
+					code: connect.CodeFailedPrecondition, sentence: openUnknown, reason: "unknown_machine"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					logs := new(handshakeLog)
 					f := newHandshakeFixture(t, handshakeFixtureOptions{logger: slog.New(slog.NewTextHandler(logs, nil))})
-					m, key := f.register(t, "revision two peer")
+					m, key := f.register(t, "revision three peer")
 					runID := tc.runID
 					if runID == "" {
 						runID = fixtureStreamID(t)
@@ -107,14 +124,16 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 					seedAdmissionMark(t, f, m.ID, tc.mark)
 					client := f.wire(t, handshakeWireOptions{}, protocol.options...)
 					machineID := m.ID
-					if tc.name == "UnknownMachinePrecedesHistoryAndRevision" {
+					if strings.HasPrefix(tc.name, "UnknownMachinePrecedes") {
 						machineID = fixtureStreamID(t)
 					}
+					incumbentStream := ""
 					if tc.mark == 5 && tc.code != 0 {
 						incumbent := submitAdmission(t, f, client, m.ID, key, fixtureStreamID(t), 6)
 						requireAdmissionWelcome(t, incumbent, 5)
 						awaitAdmissionPublication(t, f, m.ID)
 						queueSendRestart(t, f.presenceFixture, m.ID, 0)
+						incumbentStream = f.current(t, m.ID).StreamID
 					}
 					before := readAdmissionRows(t, f, m.ID)
 					head := f.head(t)
@@ -145,6 +164,13 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 					terminal := receiveOpenFrame(s)
 					checkOpenEnd(t, terminal.frame, terminal.err, tc.code, tc.sentence, tc.reason)
 					requireAdmissionUnchanged(t, f, m.ID, head, before)
+					if tc.reason == "link_revision_mismatch" {
+						requireRevisionRefusalTrailer(t, s)
+						if got := f.current(t, m.ID); got.StreamID != incumbentStream ||
+							storetest.Scalar[uint64](t, f.obs, `SELECT event_mark FROM link_machines WHERE machine_id = $1`, m.ID) != tc.mark {
+							t.Error("The refused earlier revision changed the machine's mark or current stream.")
+						}
+					}
 					if tc.runID == rejectedRunMarker {
 						var refusal *connect.Error
 						if errors.As(terminal.err, &refusal) &&
@@ -182,7 +208,7 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 					defer cancel()
 					s, welcome, err := peer.Connect(ctx, client)
 					if err != nil || s == nil || welcome.GetLinkRevision() != admissionRevision || welcome.GetLastEventNumber() != mark {
-						t.Fatal("The scripted peer did not receive the revision 2 Welcome and committed mark.")
+						t.Fatal("The scripted peer did not receive the revision 3 Welcome and committed mark.")
 					}
 					requireAdmissionRun(t, f, peer.ID, run.ID, run.ID, run.FirstEventNumber)
 					finishAdmissionPeer(t, s)
@@ -202,7 +228,115 @@ func TestRevisionTwoProofAndRunAdmission(t *testing.T) {
 				requireAdmissionHistory(t, f, peer.ID, 2)
 				finishAdmissionPeer(t, s)
 			})
+			t.Run("ScriptedPeerExpectsRevisionThree", func(t *testing.T) {
+				testScriptedPeerWelcomeRevision(t, protocol.options)
+			})
 		})
+	}
+}
+
+// welcomeRevisionPeer is a fixture server that answers the scripted peer with a Welcome of a chosen revision.
+type welcomeRevisionPeer struct {
+	linkv1connect.UnimplementedLinkServiceHandler
+	key      ed25519.PrivateKey
+	machine  ed25519.PublicKey
+	revision uint32
+	hello    chan *linkv1.Hello
+}
+
+func (p *welcomeRevisionPeer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
+	first, err := stream.Receive()
+	if err != nil || first.GetHello() == nil {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("The fixture did not receive Hello."))
+	}
+	hello := first.GetHello()
+	p.hello <- hello
+	nonce := bytes.Repeat([]byte{7}, 32)
+	if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
+		ServerNonce: nonce, ServerSignature: ed25519.Sign(p.key, fixtureProofText("lgtm-link-v1 server", hello, nonce)),
+	}}}); err != nil {
+		return err
+	}
+	proof, err := stream.Receive()
+	if err != nil || !ed25519.Verify(p.machine, fixtureProofText("lgtm-link-v1 machine", hello, nonce), proof.GetProof().GetMachineSignature()) {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("The fixture did not receive a valid Proof."))
+	}
+	if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: &linkv1.Welcome{
+		LinkRevision: p.revision, State: &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING},
+	}}}); err != nil {
+		return err
+	}
+	_, _ = stream.Receive()
+	<-ctx.Done()
+	return nil
+}
+
+// testScriptedPeerWelcomeRevision checks the scripted peer's own revision independently of the server's constant.
+func testScriptedPeerWelcomeRevision(t *testing.T, options []connect.ClientOption) {
+	serverPublic, serverKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal("The fixture server key could not be generated.")
+	}
+	machinePublic, machineKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal("The fixture machine key could not be generated.")
+	}
+	for _, tc := range []struct {
+		name     string
+		revision uint32
+		want     string
+	}{
+		{"AcceptsRevisionThree", admissionRevision, ""},
+		{"RefusesRevisionTwo", 2, "The server did not send a revision 3 Welcome."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := &welcomeRevisionPeer{key: serverKey, machine: machinePublic, revision: tc.revision, hello: make(chan *linkv1.Hello, 1)}
+			mux := http.NewServeMux()
+			mux.Handle(linkv1connect.NewLinkServiceHandler(peer))
+			server := machinetest.NewServer(t, mux, 5*time.Second)
+			client := linkv1connect.NewLinkServiceClient(handshakeHTTPClient(t), server.URL, options...)
+			machine := &machinetest.Machine{
+				ID: fixtureStreamID(t), Key: machineKey, ServerKey: serverPublic,
+				RunID: fixtureStreamID(t), FirstEventNumber: 1,
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), storetest.ObservationTimeout)
+			defer cancel()
+			s, welcome, err := machine.Connect(ctx, client)
+			if s != nil {
+				// The fixture handler returns only after the peer closes its stream.
+				defer func() {
+					_ = s.CloseRequest()
+					_ = s.CloseResponse()
+				}()
+			}
+			hello := storetest.Receive(t, "the scripted peer's Hello", peer.hello)
+			if hello.GetLinkRevision() != admissionRevision {
+				t.Errorf("The scripted peer offered revision %d. Want %d.", hello.GetLinkRevision(), admissionRevision)
+			}
+			if tc.want == "" {
+				if err != nil || s == nil || welcome.GetLinkRevision() != admissionRevision {
+					t.Fatal("The scripted peer did not accept a revision 3 Welcome.")
+				}
+				return
+			}
+			if err == nil || s != nil || welcome != nil {
+				t.Fatal("The scripted peer accepted a Welcome of another revision.")
+			}
+			if err.Error() != tc.want {
+				t.Error("The scripted peer did not refuse the other revision with its fixed sentence.")
+			}
+		})
+	}
+}
+
+// requireRevisionRefusalTrailer checks that the refusal reason travels in the stream trailer after Challenge.
+func requireRevisionRefusalTrailer(t *testing.T, s *openClientStream) {
+	t.Helper()
+	if got := s.ResponseTrailer().Values(LinkRefusalKey); len(got) != 1 || got[0] != "link_revision_mismatch" {
+		t.Error("The revision refusal did not carry its reason in the stream trailer.")
+	}
+	if len(s.ResponseHeader().Values(LinkRefusalKey)) != 0 {
+		t.Error("The revision refusal put its reason in the response header.")
 	}
 }
 
@@ -439,7 +573,7 @@ func requireAdmissionWelcome(t *testing.T, s *openClientStream, mark uint64) {
 	t.Helper()
 	w := requireWelcome(t, s)
 	if w.GetLinkRevision() != admissionRevision || w.GetLastEventNumber() != mark {
-		t.Error("Welcome did not carry revision 2 and the committed event mark.")
+		t.Error("Welcome did not carry revision 3 and the committed event mark.")
 	}
 }
 
