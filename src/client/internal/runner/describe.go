@@ -45,15 +45,17 @@ func (d *describer) Describe(ctx context.Context, commandID string, command *lin
 }
 
 func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, result error) {
-	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
-	defer cancel()
 	if d.resolve == nil {
 		return nil, errGuardAdapter
 	}
+	// An installation has its own five-minute transfer budget, so the guard's
+	// setup deadline starts after the adapter is resolved.
 	launch, err := d.resolve(ctx, true)
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
+	defer cancel()
 	path, err := os.MkdirTemp(d.stateDir, "describe-")
 	if err != nil {
 		return nil, acpSetupFailed

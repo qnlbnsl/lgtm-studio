@@ -47,10 +47,14 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard,
 	}
-	if r.opts.Launch != nil {
+	switch {
+	case r.opts.Launch != nil:
 		d.resolve = func(ctx context.Context, _ bool) (adapterLaunch, error) {
 			return r.opts.Launch(ctx, "", nil)
 		}
+	case r.adapter != nil:
+		// The description is the only path that installs the pinned adapter.
+		d.resolve = r.adapter
 	}
 	return d.Describe(ctx, id, request)
 }

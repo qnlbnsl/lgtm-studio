@@ -206,6 +206,9 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		settings.Checkpoint = fixture.Checkpoint
 		linkOptions.RunnerCheckpoint = fixture.Checkpoint
 		linkOptions.StoreOptions.MaxBytes = int64(fixture.BufferBytes)
+	} else {
+		// The normal client runs the pinned adapter from its private cache in the state folder.
+		settings.AdapterCacheDir = filepath.Join(stateDir, "adapter")
 	}
 	if settings.HelperExecutable == "" {
 		helper, err := os.Executable()

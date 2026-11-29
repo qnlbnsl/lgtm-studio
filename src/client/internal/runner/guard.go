@@ -16,15 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Item 3 replaces this temporary declaration with its cache launch type.
-type adapterLaunch struct {
-	Program        string
-	Args           []string
-	Version        string
-	Members        map[string][32]byte
-	ClaudeOverride string
-}
-
 type guardSpec struct {
 	Helper      string
 	Launch      adapterLaunch
@@ -461,6 +452,12 @@ func validGuardLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
+	// A recorded cache identity belongs to a member whose bytes are also checked.
+	for path := range launch.Identities {
+		if _, ok := launch.Members[path]; !ok {
+			return false
+		}
+	}
 	return true
 }
 
@@ -520,6 +517,11 @@ func openGuardLaunchMembers(launch adapterLaunch) (map[string]guardLaunchMember,
 		if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o022 != 0 ||
 			(stat.Uid != 0 && int(stat.Uid) != os.Geteuid()) ||
 			((path == launch.Program || path == launch.ClaudeOverride) && stat.Mode&0o111 == 0) {
+			closeGuardLaunchMembers(members)
+			return nil, false
+		}
+		// The cache verified this file. A replacement with the same bytes is another file.
+		if identity, ok := launch.Identities[path]; ok && (uint64(stat.Dev) != identity.Device || stat.Ino != identity.Inode) {
 			closeGuardLaunchMembers(members)
 			return nil, false
 		}

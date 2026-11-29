@@ -1,23 +1,461 @@
 package runner
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-// adapterCache is a stub of the test writer.
+// adapterLaunch is what the guard executes and verifies.
+// Args excludes the program. Members maps absolute paths to their SHA-256 digests.
+// Identities maps a member path to the file that the cache verified, so the guard
+// refuses a replacement with the same bytes. A member without an identity is
+// checked by its bytes only.
+type adapterLaunch struct {
+	Program        string
+	Args           []string
+	Version        string
+	Members        map[string][32]byte
+	ClaudeOverride string
+	Identities     map[string]adapterFileIdentity
+}
+
+// adapterFileIdentity names one file by its device and file number.
+type adapterFileIdentity struct {
+	Device, Inode uint64
+}
+
+const (
+	// The transfer budget of one installation.
+	adapterTransferBytes = 256 << 20
+	adapterTransferLimit = 5 * time.Minute
+
+	adapterStagingPrefix  = ".staging-"
+	adapterDownloadPrefix = ".download-"
+)
+
+// adapterCache installs the pinned adapter into a private directory and resolves its launch.
+// Only a description installs. A start resolves an installed entry and never fetches.
 type adapterCache struct {
 	root        string
 	pin         adapterPin
 	openArchive func(context.Context, string) (io.ReadCloser, error)
+
+	mu sync.Mutex
 }
 
-// resolve is a stub of the test writer. The launch type already lives in guard.go.
-func (*adapterCache) resolve(context.Context, bool) (adapterLaunch, error) {
-	return adapterLaunch{}, errGuardAdapter
+// resolve returns the verified launch of the cached entry. With install set it replaces
+// a missing or damaged entry from one fresh archive first. Every failure is errGuardAdapter.
+func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch, error) {
+	if c == nil || c.pin.Asset == "" || c.pin.Version == "" ||
+		!filepath.IsAbs(c.root) || filepath.Clean(c.root) != c.root {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	entry := filepath.Join(c.root, c.pin.Version+"-"+hex.EncodeToString(c.pin.ArchiveSHA256[:]))
+	if launch, err := c.verifyEntry(entry); err == nil || !install {
+		return launch, err
+	}
+	// Only installations take the lock. A start reads an entry that one rename
+	// published, so it never waits for a transfer.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if launch, err := c.verifyEntry(entry); err == nil {
+		return launch, nil
+	}
+	if c.openArchive == nil || ctx.Err() != nil || c.prepareRoot() != nil {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	c.removeLeftovers()
+	if _, err := os.Lstat(entry); !errors.Is(err, os.ErrNotExist) && removeAdapterTree(entry) != nil {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	if c.install(ctx, entry) != nil {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	return c.verifyEntry(entry)
 }
 
-// WithAdapterCacheHooks is a stub of the test writer for observing the ordinary cache with a local transport.
+// verifyEntry checks the private root, the exact members, their sizes, modes and digests.
+func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
+	if !privateAdapterDirectory(c.root) || !privateAdapterDirectory(entry) {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	names, err := readAdapterDirectory(entry)
+	if err != nil || len(names) != 2 {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	launch := adapterLaunch{
+		Program: filepath.Join(entry, adapterMemberName), Version: c.pin.Version,
+		Members:    make(map[string][32]byte, 2),
+		Identities: make(map[string]adapterFileIdentity, 2),
+	}
+	for _, member := range c.members() {
+		path := filepath.Join(entry, member.name)
+		identity, ok := verifyAdapterMember(path, member)
+		if !ok {
+			return adapterLaunch{}, errGuardAdapter
+		}
+		launch.Members[path] = member.digest
+		launch.Identities[path] = identity
+	}
+	return launch, nil
+}
+
+type adapterMember struct {
+	name   string
+	size   int64
+	digest [32]byte
+}
+
+func (c *adapterCache) members() []adapterMember {
+	return []adapterMember{
+		{adapterMemberName, c.pin.AdapterSize, c.pin.AdapterSHA256},
+		{adapterCompanionName, c.pin.CompanionSize, c.pin.CompanionSHA256},
+	}
+}
+
+func privateAdapterDirectory(path string) bool {
+	var stat unix.Stat_t
+	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		stat.Mode&0o077 == 0 && int(stat.Uid) == os.Geteuid()
+}
+
+func readAdapterDirectory(path string) ([]string, error) {
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.Readdirnames(3)
+}
+
+// verifyAdapterMember hashes one published member through a descriptor that matches its name.
+func verifyAdapterMember(path string, member adapterMember) (adapterFileIdentity, bool) {
+	var named unix.Stat_t
+	if unix.Lstat(path, &named) != nil || !publishedAdapterMember(named, member.size) {
+		return adapterFileIdentity{}, false
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return adapterFileIdentity{}, false
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	var opened unix.Stat_t
+	if unix.Fstat(fd, &opened) != nil || opened.Dev != named.Dev || opened.Ino != named.Ino ||
+		!publishedAdapterMember(opened, member.size) {
+		return adapterFileIdentity{}, false
+	}
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.LimitReader(file, member.size+1))
+	if err != nil || n != member.size || [sha256.Size]byte(hash.Sum(nil)) != member.digest {
+		return adapterFileIdentity{}, false
+	}
+	return adapterFileIdentity{Device: uint64(opened.Dev), Inode: opened.Ino}, true
+}
+
+// A published member is a single-link regular file of the owner, readable and executable only by it.
+func publishedAdapterMember(stat unix.Stat_t, size int64) bool {
+	return stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Mode&0o7777 == 0o500 &&
+		int(stat.Uid) == os.Geteuid() && stat.Nlink == 1 && stat.Size == size
+}
+
+func (c *adapterCache) prepareRoot() error {
+	if err := os.Mkdir(c.root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	if !privateAdapterDirectory(c.root) {
+		return errGuardAdapter
+	}
+	return nil
+}
+
+// removeLeftovers removes staging names that an interrupted installation left behind.
+// The state folder lock and the cache lock make every such name stale.
+func (c *adapterCache) removeLeftovers() {
+	names, err := func() ([]string, error) {
+		dir, err := os.Open(c.root)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		return dir.Readdirnames(-1)
+	}()
+	if err != nil {
+		return
+	}
+	for _, name := range names {
+		if strings.HasPrefix(name, adapterStagingPrefix) || strings.HasPrefix(name, adapterDownloadPrefix) {
+			_ = removeAdapterTree(filepath.Join(c.root, name))
+		}
+	}
+}
+
+// removeAdapterTree removes a cache name. A published directory is read-only to its owner.
+func removeAdapterTree(path string) error {
+	var stat unix.Stat_t
+	if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR {
+		if err := os.Chmod(path, 0o700); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(path)
+}
+
+// install fetches the archive into a private file, verifies it and its exact members,
+// and publishes the entry by one rename inside the root.
+func (c *adapterCache) install(ctx context.Context, entry string) (result error) {
+	download, err := os.CreateTemp(c.root, adapterDownloadPrefix)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = download.Close()
+		_ = os.Remove(download.Name())
+	}()
+	staging, err := os.MkdirTemp(c.root, adapterStagingPrefix)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if result != nil {
+			_ = removeAdapterTree(staging)
+		}
+	}()
+
+	size, err := c.fetch(ctx, download)
+	if err != nil {
+		return err
+	}
+	if strings.HasSuffix(c.pin.Asset, ".zip") {
+		err = c.extractZip(download, size, staging)
+	} else if strings.HasSuffix(c.pin.Asset, ".tar.gz") {
+		err = c.extractTar(download, staging)
+	} else {
+		err = errGuardAdapter
+	}
+	if err != nil {
+		return err
+	}
+	if err := syncAdapterPath(staging); err != nil {
+		return err
+	}
+	if err := os.Chmod(staging, 0o500); err != nil {
+		return err
+	}
+	if err := os.Rename(staging, entry); err != nil {
+		return err
+	}
+	if err := syncAdapterPath(c.root); err != nil {
+		_ = removeAdapterTree(entry)
+		return err
+	}
+	return nil
+}
+
+// fetch copies at most the transfer budget into file within five minutes and checks the archive digest.
+func (c *adapterCache) fetch(ctx context.Context, file *os.File) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, adapterTransferLimit)
+	defer cancel()
+	body, err := c.openArchive(ctx, c.pin.Asset)
+	if err != nil {
+		return 0, errGuardAdapter
+	}
+	defer body.Close()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(file, hash),
+		io.LimitReader(adapterContextReader{ctx: ctx, reader: body}, adapterTransferBytes+1))
+	if err != nil || n > adapterTransferBytes || ctx.Err() != nil ||
+		[sha256.Size]byte(hash.Sum(nil)) != c.pin.ArchiveSHA256 {
+		return 0, errGuardAdapter
+	}
+	if err := file.Sync(); err != nil {
+		return 0, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// adapterContextReader ends a transfer whose reader does not watch the deadline itself.
+type adapterContextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r adapterContextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}
+
+// adapterExtraction admits each expected member exactly once.
+type adapterExtraction struct {
+	expected map[string]adapterMember
+	seen     map[string]bool
+	dir      string
+}
+
+func (c *adapterCache) newExtraction(dir string) *adapterExtraction {
+	x := &adapterExtraction{expected: make(map[string]adapterMember, 2), seen: make(map[string]bool, 2), dir: dir}
+	for _, member := range c.members() {
+		x.expected[member.name] = member
+	}
+	return x
+}
+
+func (x *adapterExtraction) write(name string, regular bool, size int64, data io.Reader) error {
+	member, ok := x.expected[name]
+	if !ok || x.seen[name] || !regular || size != member.size {
+		return errGuardAdapter
+	}
+	x.seen[name] = true
+	path := filepath.Join(x.dir, name)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o700)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(data, member.size+1))
+	if err != nil || n != member.size || [sha256.Size]byte(hash.Sum(nil)) != member.digest {
+		return errGuardAdapter
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Chmod(0o500); err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func (x *adapterExtraction) complete() error {
+	if len(x.seen) != len(x.expected) {
+		return errGuardAdapter
+	}
+	return nil
+}
+
+func (c *adapterCache) extractTar(file *os.File, dir string) error {
+	compressed, err := gzip.NewReader(file)
+	if err != nil {
+		return errGuardAdapter
+	}
+	defer compressed.Close()
+	archive := tar.NewReader(compressed)
+	x := c.newExtraction(dir)
+	for {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return errGuardAdapter
+		}
+		// Older writers mark a regular file with the deprecated zero type.
+		regular := header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA
+		if err := x.write(header.Name, regular, header.Size, archive); err != nil {
+			return err
+		}
+	}
+	return x.complete()
+}
+
+func (c *adapterCache) extractZip(file *os.File, size int64, dir string) error {
+	archive, err := zip.NewReader(file, size)
+	if err != nil {
+		return errGuardAdapter
+	}
+	x := c.newExtraction(dir)
+	for _, member := range archive.File {
+		data, err := member.Open()
+		if err != nil {
+			return errGuardAdapter
+		}
+		err = x.write(member.Name, member.Mode().IsRegular(), int64(member.UncompressedSize64), data)
+		_ = data.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return x.complete()
+}
+
+func syncAdapterPath(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+// adapterReleaseArchive fetches one asset of the pinned tag from the adapter's public release page.
+// It sends no credential. Only a description reaches it.
+func adapterReleaseArchive(ctx context.Context, asset string) (io.ReadCloser, error) {
+	client := &http.Client{CheckRedirect: func(request *http.Request, via []*http.Request) error {
+		if request.URL.Scheme != "https" || len(via) > 5 {
+			return errGuardAdapter
+		}
+		return nil
+	}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://github.com/"+adapterReleaseRepository+"/releases/download/"+adapterReleaseTag+"/"+asset, nil)
+	if err != nil {
+		return nil, errGuardAdapter
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, errGuardAdapter
+	}
+	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
+		return nil, errGuardAdapter
+	}
+	return response.Body, nil
+}
+
+type adapterCacheHooksKey struct{}
+
+type adapterCacheHooks struct {
+	openArchive func(context.Context, string) (io.ReadCloser, error)
+	onResolve   func(install bool)
+}
+
+// WithAdapterCacheHooks supplies a local transport and a resolution observer to the adapter
+// cache of a runner constructed with the returned context. Tests use it; the client does not.
 func WithAdapterCacheHooks(ctx context.Context, openArchive func(context.Context, string) (io.ReadCloser, error), onResolve func(install bool)) context.Context {
-	return ctx
+	return context.WithValue(ctx, adapterCacheHooksKey{}, adapterCacheHooks{openArchive: openArchive, onResolve: onResolve})
+}
+
+// newAdapterResolver returns the resolution of the pinned adapter for this host from the cache at root.
+func newAdapterResolver(ctx context.Context, root string) func(context.Context, bool) (adapterLaunch, error) {
+	pin, _ := adapterPinForPlatform(hostAdapterPlatform())
+	cache := &adapterCache{root: root, pin: pin, openArchive: adapterReleaseArchive}
+	hooks, _ := ctx.Value(adapterCacheHooksKey{}).(adapterCacheHooks)
+	if hooks.openArchive != nil {
+		cache.openArchive = hooks.openArchive
+	}
+	return func(ctx context.Context, install bool) (adapterLaunch, error) {
+		if hooks.onResolve != nil {
+			hooks.onResolve(install)
+		}
+		return cache.resolve(ctx, install)
+	}
 }

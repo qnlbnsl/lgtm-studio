@@ -35,9 +35,12 @@ type Options struct {
 	Limit            int
 	HelperExecutable string
 	Launch           func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error)
-	StartGuard       func(context.Context, guardSpec) (*guardProcess, error)
-	Filter           OutputFilter
-	RunID            string
+	// AdapterCacheDir is the private cache of the pinned adapter, used when Launch is nil.
+	// A description installs into it; a start only resolves an installed entry.
+	AdapterCacheDir string
+	StartGuard      func(context.Context, guardSpec) (*guardProcess, error)
+	Filter          OutputFilter
+	RunID           string
 	// Emit tries one append. It calls CommitRelease for cleanup reports.
 	Emit           func(context.Context, *linkv1.Event) (uint64, error)
 	SpaceAvailable func() <-chan struct{}
@@ -73,10 +76,11 @@ type action func(context.Context) (linkv1.CommandOutcome, error)
 
 // Runner owns preparation, live sessions and unnumbered release evidence.
 type Runner struct {
-	opts Options
-	dir  string
-	ctx  context.Context
-	stop context.CancelFunc
+	opts    Options
+	dir     string
+	adapter func(context.Context, bool) (adapterLaunch, error)
+	ctx     context.Context
+	stop    context.CancelFunc
 
 	// Numbering callbacks take this lock after the link's numbering gate.
 	// No checkpoint or emitter runs under it.
@@ -131,8 +135,13 @@ type releaseJob struct {
 // New opens the private lifecycle directory. Recover proves inherited process exit.
 func New(ctx context.Context, opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) || !acpIdentifier(opts.RunID, 128) ||
-		opts.Limit < 1 || opts.Limit > 64 || opts.Emit == nil {
+		opts.Limit < 1 || opts.Limit > 64 || opts.Emit == nil ||
+		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
+	}
+	var adapter func(context.Context, bool) (adapterLaunch, error)
+	if opts.Launch == nil && opts.AdapterCacheDir != "" {
+		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
 	}
 	opts.Env = append([]string(nil), opts.Env...)
 	if opts.StartGuard == nil {
@@ -155,7 +164,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	return &Runner{
-		opts: opts, dir: dir, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}, nil
 }
 
@@ -420,10 +429,17 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 }
 
 func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAgent) (*acpSession, sessionChoices, error) {
-	if r.opts.Launch == nil {
-		return nil, sessionChoices{}, errGuardAdapter
+	var launch adapterLaunch
+	var err error
+	switch {
+	case r.opts.Launch != nil:
+		launch, err = r.opts.Launch(ctx, l.id, request)
+	case r.adapter != nil:
+		// A start never installs. Only a description fetches the pinned archive.
+		launch, err = r.adapter(ctx, false)
+	default:
+		err = errGuardAdapter
 	}
-	launch, err := r.opts.Launch(ctx, l.id, request)
 	if err != nil {
 		return nil, sessionChoices{}, errGuardAdapter
 	}
