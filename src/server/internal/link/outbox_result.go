@@ -91,6 +91,26 @@ FROM link_commands
 
 // finishCommand writes the terminal row before dispatching its hook under the machine lock.
 func (s *State) finishCommand(ctx context.Context, tx *store.Tx, machineID string, pending commandToSettle, outcome SettlementOutcome, watermark *uint64, resultStream string) error {
+	return s.finishCommandWithCause(ctx, tx, machineID, pending, outcome, watermark, resultStream, ordinarySettlement)
+}
+
+type settlementCause uint8
+
+const (
+	ordinarySettlement settlementCause = iota
+	admissionRepairSettlement
+)
+
+func (cause settlementCause) deferForAgentStarts(kind CommandKind) bool {
+	switch kind {
+	case CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandMakeRepository:
+		return cause == admissionRepairSettlement
+	default:
+		return false
+	}
+}
+
+func (s *State) finishCommandWithCause(ctx context.Context, tx *store.Tx, machineID string, pending commandToSettle, outcome SettlementOutcome, watermark *uint64, resultStream string, cause settlementCause) error {
 	query := `
 UPDATE link_commands
 SET outcome = $2, finished_at = clock_timestamp(), payload = NULL,
@@ -124,10 +144,11 @@ WHERE id = $1 AND outcome IS NULL`
 	command.Attempt = uint32(pending.attempt)
 	command.ExpiresAt = timestamppb.New(pending.expiresAt)
 	return s.dispatchSettlement(ctx, tx, pending.kind, Settlement{
-		MachineID:       machineID,
-		Command:         command,
-		Outcome:         outcome,
-		LastEventNumber: watermark,
+		MachineID:           machineID,
+		Command:             command,
+		Outcome:             outcome,
+		LastEventNumber:     watermark,
+		DeferForAgentStarts: cause.deferForAgentStarts(pending.kind),
 	})
 }
 

@@ -65,6 +65,18 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark)
 			return ErrEventGap
 		}
 
+		commands, err := readCoveredResults(ctx, tx, machineID, number)
+		if err != nil {
+			return err
+		}
+		promotion, err := readRunPromotion(ctx, tx, machineID, number)
+		if err != nil {
+			return err
+		}
+		if len(commands) >= 2 || promotion.RunID != "" {
+			ctx = withFeedRefresh(ctx)
+		}
+
 		if err := s.applyReport(ctx, tx, machine, event); err != nil {
 			return err
 		}
@@ -76,10 +88,10 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark)
 		if _, err := tx.Exec(ctx, `UPDATE link_machines SET event_mark = $2 WHERE machine_id = $1`, machineID, int64(number)); err != nil {
 			return err
 		}
-		if err := s.settleCoveredResults(ctx, tx, machineID, number); err != nil {
+		if err := s.settleCoveredResults(ctx, tx, machineID, commands, ordinarySettlement); err != nil {
 			return err
 		}
-		if err := s.promoteRun(ctx, tx, machineID, number); err != nil {
+		if err := s.promoteRun(ctx, tx, promotion); err != nil {
 			return err
 		}
 		result = EventResult{Mark: number, Applied: true}
@@ -91,15 +103,15 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark)
 	return result, nil
 }
 
-func (s *State) settleCoveredResults(ctx context.Context, tx *store.Tx, machineID string, mark uint64) error {
-	commands, err := readCommandsToSettle(ctx, tx, `
+func readCoveredResults(ctx context.Context, tx *store.Tx, machineID string, mark uint64) ([]commandToSettle, error) {
+	return readCommandsToSettle(ctx, tx, `
 WHERE machine_id = $1 AND staged_event_number <= $2
 ORDER BY staged_event_number, seq`, machineID, int64(mark))
-	if err != nil {
-		return err
-	}
+}
+
+func (s *State) settleCoveredResults(ctx context.Context, tx *store.Tx, machineID string, commands []commandToSettle, cause settlementCause) error {
 	for _, command := range commands {
-		if err := s.finishCommand(ctx, tx, machineID, command, command.stagedOutcome, command.stagedWatermark, ""); err != nil {
+		if err := s.finishCommandWithCause(ctx, tx, machineID, command, command.stagedOutcome, command.stagedWatermark, "", cause); err != nil {
 			return err
 		}
 	}

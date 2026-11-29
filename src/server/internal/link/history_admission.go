@@ -11,7 +11,7 @@ import (
 func (s *State) reconcileHistory(ctx context.Context, tx *store.Tx, machineID string, mark uint64, run runAdmission, announcement RunAnnouncement) (bool, error) {
 	raised := mark > uint64(run.mark)
 	if raised {
-		if err := s.settleCoveredResults(ctx, tx, machineID, mark); err != nil {
+		if err := s.settleHistoryResults(ctx, tx, machineID, mark); err != nil {
 			return false, err
 		}
 	}
@@ -28,7 +28,7 @@ WHERE machine_id = $1 AND staged_event_number IS NOT NULL`, machineID).Scan(&sta
 	if !reset {
 		return false, nil
 	}
-	if err := s.settleCoveredResults(ctx, tx, machineID, math.MaxInt64); err != nil {
+	if err := s.settleHistoryResults(ctx, tx, machineID, math.MaxInt64); err != nil {
 		return false, err
 	}
 	handedOver, err := readCommandsToSettle(ctx, tx, `
@@ -39,9 +39,17 @@ ORDER BY seq`, machineID)
 		return false, err
 	}
 	for _, command := range handedOver {
-		if err := s.finishCommand(ctx, tx, machineID, command, OutcomeHistoryRestored, nil, ""); err != nil {
+		if err := s.finishCommandWithCause(ctx, tx, machineID, command, OutcomeHistoryRestored, nil, "", admissionRepairSettlement); err != nil {
 			return false, err
 		}
 	}
 	return true, nil
+}
+
+func (s *State) settleHistoryResults(ctx context.Context, tx *store.Tx, machineID string, mark uint64) error {
+	commands, err := readCoveredResults(ctx, tx, machineID, mark)
+	if err != nil {
+		return err
+	}
+	return s.settleCoveredResults(ctx, tx, machineID, commands, admissionRepairSettlement)
 }

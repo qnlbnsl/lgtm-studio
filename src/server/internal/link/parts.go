@@ -53,8 +53,20 @@ type Settlement struct {
 	Command         *linkv1.Command
 	Outcome         SettlementOutcome
 	LastEventNumber *uint64
-	// DeferForAgentStarts is a staged field of item 4 of the Link plan. It stays false until item 4 sets it.
+	// DeferForAgentStarts tells the owner to persist the effect until fresh inventory arrives.
 	DeferForAgentStarts bool
+}
+
+type feedRefreshKey struct{}
+
+// UseFeedRefresh reports whether owner hooks should coalesce their feed changes.
+func UseFeedRefresh(ctx context.Context) bool {
+	refresh, _ := ctx.Value(feedRefreshKey{}).(bool)
+	return refresh
+}
+
+func withFeedRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, feedRefreshKey{}, true)
 }
 
 type Admission struct {

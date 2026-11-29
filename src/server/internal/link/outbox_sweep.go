@@ -142,6 +142,7 @@ DELETE FROM link_commands
 WHERE machine_id = $1 AND seq = ANY ($2) AND outcome IS NOT NULL AND finished_at < $3`, machineID, sequences, cutoff)
 			return err
 		}
+		ctx = withFeedRefresh(ctx)
 		commands, err := readCommandsToSettle(ctx, tx, `
 WHERE machine_id = $1 AND seq = ANY ($2)
   AND outcome IS NULL AND staged_outcome IS NULL AND action <> 'set_state' AND expires_at < $3

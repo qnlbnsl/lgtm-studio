@@ -59,6 +59,7 @@ func NewState(s *store.Store, r *machines.Registry, h *Hub) *State {
 func (s *State) BecomeCurrent(ctx context.Context, machineID, streamID, address string, announcement RunAnnouncement) (Stream, error) {
 	var stream Stream
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		ctx = withFeedRefresh(ctx)
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if err == machines.ErrNoMachine {
 			return ErrUnknownMachine
@@ -120,7 +121,11 @@ ON CONFLICT (machine_id) DO UPDATE SET
 			return err
 		}
 		if ready {
-			if err := s.promoteRun(ctx, tx, machineID, stream.Mark); err != nil {
+			promotion, err := readRunPromotion(ctx, tx, machineID, stream.Mark)
+			if err != nil {
+				return err
+			}
+			if err := s.promoteRun(ctx, tx, promotion); err != nil {
 				return err
 			}
 		}
@@ -307,6 +312,7 @@ WHERE m.machine_id = ANY($1)`, ids)
 }
 
 func (s *State) Forget(ctx context.Context, tx *store.Tx, machineID string) error {
+	ctx = withFeedRefresh(ctx)
 	commands, err := readCommandsToSettle(ctx, tx, `
 WHERE machine_id = $1 AND outcome IS NULL
 ORDER BY seq`, machineID)

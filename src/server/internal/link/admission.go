@@ -75,9 +75,8 @@ FROM link_machines WHERE machine_id = $1`, machineID).Scan(&ready)
 	return ready, err
 }
 
-// promoteRun makes the latest admitted run ready when the mark covers its replay prefix.
-// The caller holds the machine lock and has established the current stream.
-func (s *State) promoteRun(ctx context.Context, tx *store.Tx, machineID string, mark uint64) error {
+// readRunPromotion selects a promotion under the current stream's machine lock.
+func readRunPromotion(ctx context.Context, tx *store.Tx, machineID string, mark uint64) (RunChange, error) {
 	change := RunChange{MachineID: machineID}
 	var replayThrough int64
 	err := tx.QueryRow(ctx, `
@@ -88,16 +87,24 @@ WHERE m.machine_id = $1 AND r.replay_through <= $2
   AND m.ready_run_id IS DISTINCT FROM m.admitted_run_id`,
 		machineID, mark).Scan(&change.RunID, &change.PreviousRunID, &replayThrough)
 	if err == pgx.ErrNoRows {
-		return nil
+		return RunChange{}, nil
 	}
 	if err != nil {
-		return err
+		return RunChange{}, err
+	}
+	change.FirstEventNumber = uint64(replayThrough) + 1
+	return change, nil
+}
+
+// promoteRun makes the selected run ready while the caller holds the machine lock.
+func (s *State) promoteRun(ctx context.Context, tx *store.Tx, change RunChange) error {
+	if change.RunID == "" {
+		return nil
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE link_machines SET ready_run_id = $2 WHERE machine_id = $1`,
-		machineID, change.RunID); err != nil {
+		change.MachineID, change.RunID); err != nil {
 		return err
 	}
-	change.FirstEventNumber = uint64(replayThrough) + 1
 	return s.dispatchRunChange(ctx, tx, change)
 }
