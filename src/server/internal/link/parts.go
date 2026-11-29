@@ -13,6 +13,16 @@ type CommandKind string
 
 const CommandLookAtFolder CommandKind = "look_at_folder"
 
+// These route declarations are stubs of the test writer.
+const (
+	CommandStartAgent      CommandKind = "start_agent"
+	CommandPrompt          CommandKind = "prompt"
+	CommandCancelTurn      CommandKind = "cancel_turn"
+	CommandStopAgent       CommandKind = "stop_agent"
+	CommandDescribeHarness CommandKind = "describe_harness"
+	CommandMakeRepository  CommandKind = "make_repository"
+)
+
 type ReportKind string
 
 const ReportFolderSeen ReportKind = "folder_seen"
@@ -58,6 +68,9 @@ type PartHooks struct {
 	StreamAdmitted func(context.Context, *store.Tx, Admission) error
 	RunChanged     func(context.Context, *store.Tx, RunChange) error
 	MachineRemoved func(context.Context, *store.Tx, string) error
+	// These hook declarations are stubs of the test writer.
+	AllowAgentStart    func(context.Context, *store.Tx, string) (bool, error)
+	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
 }
 
 var errDuplicatePartRoute = errors.New("A link part route is already registered.")
