@@ -8391,3 +8391,11 @@ Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-link`. The
 What must hold: a test registers a provider with a recognisable result and observes that result through the link.
 Where: the tests of item 5 of the plan `go-s5-server-link`, which is the first reader of the provider; `src/server/internal/link/parts.go`.
 It does not block the build. The task of the test writer of item 5 names it.
+
+## 1732. No test of the release of a lead's folder reports the repository's commit against a different saved first commit
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-projects`. The release keeps the first commit that the checkout has saved. The frozen tests cover a conflicting report while the repository has no commit, and a repository commit while the checkout has none. No case seeds two different commits and reports the repository's one. A release that overwrote the checkout's commit in that case would pass.
+
+What must hold: a release case seeds different commits on the repository and on the checkout, reports the repository's commit, and requires the cleared hold, both original values and no feed reference.
+Where: `src/server/internal/projects/lead_lifecycle_test.go`; `src/server/internal/projects/lead_lifecycle.go`.
+It does not block the build.
