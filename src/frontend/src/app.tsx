@@ -38,6 +38,7 @@ import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
 import * as server from './server/sync';
+import { projectAwaitingJoin } from './server/agent-records';
 import { Usage, seedUsage } from './screens/usage';
 import { emptyWorkflow } from './screens/workflow';
 import { emptyMocks } from './screens/mocks';
@@ -443,15 +444,24 @@ function BoardView({ s, project, route }: { s: State; project: Project; route: R
     <MessagesTab s={s} project={project} route={route} />
   </div>;
 }
+// The views of a real project that the server does not send yet. Each keeps its address and says so.
+const REAL_VIEWS: Record<string, string> = {
+  status: 'Status', actions: 'Actions', design: 'Design', files: 'Files', git: 'Git', settings: 'Settings',
+  board: 'Board', sprint: 'Sprint', task: 'Task', team: 'Team', agents: 'Agents', conversation: 'Conversation',
+  chat: 'Chat', 'message-board': 'Message board', terminal: 'The terminal',
+};
+const REAL_TABS = ['end-result', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
   const tab = route.parts[2] || homeTab(s, project); const lead = leadOf(s, project);
+  // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
+  const real = !!s.server.agentMode;
   // An old address moves to the address of the page that took its place, so a page has one address.
   const oldTask = tab === 'task' ? byId(s.tasks, route.parts[3]) : undefined;
   // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
   const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', chat: 'conversation', mocks: 'design' } as Record<string, string>)[tab];
   const p3 = route.parts[3]; const q = route.query.toString();
-  const moved = oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
+  const moved = real ? null : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
     : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
     : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
     : tab === 'terminal' ? 'board' : (tab === 'board' || tab === 'center') && homeTab(s, project) === 'end-result' ? 'end-result' : null;
@@ -491,7 +501,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
     { id: 'status', label: <>Status<span class="tab-word">{project.stage}</span></> },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
-    { id: 'actions', label: actionsFailed(s, project) ? <>Actions<i class="dot failed" role="img" aria-label="The last full run failed" data-tip="The last full run failed" /></> : 'Actions' },
+    { id: 'actions', label: !real && actionsFailed(s, project) ? <>Actions<i class="dot failed" role="img" aria-label="The last full run failed" data-tip="The last full run failed" /></> : 'Actions' },
     // Design holds the drawn screens, the design file, the running product and the architecture.
     (!live.on || project.hasMocks || project.stage === 'Design' || s.mocks[project.id]?.screens.length) && { id: 'design', label: 'Design' },
     // The mock has no Chat tab: the conversation keeps to the left of every view.
@@ -504,7 +514,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     live.on && { id: 'terminal', label: 'Terminal' },
     { id: 'files', label: 'Files' },
     { id: 'git', label: 'Git' },
-    { id: 'settings', label: !live.on && project.assignment?.state !== 'approved' ? <>Settings<i class="dot waiting" role="img" aria-label="The model assignment waits for your approval" data-tip="The model assignment waits for your approval" /></> : 'Settings' },
+    { id: 'settings', label: !live.on && !real && project.assignment?.state !== 'approved' ? <>Settings<i class="dot waiting" role="img" aria-label="The model assignment waits for your approval" data-tip="The model assignment waits for your approval" /></> : 'Settings' },
   ].filter(Boolean);
   const actions = tab === 'actions' || tab === 'status' && route.parts[3] === 'runs';
   // An address that names an agent the project does not have says so.
@@ -515,8 +525,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const defined = !live.on && homeTab(s, project) === 'center';
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
   // The terminal is a panel under the view, as in a code editor. Its old address opens the board with the panel.
-  const term = !live.on && (!!s.prefs.termOpen || tab === 'terminal');
-  const current = actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const term = !live.on && !real && (!!s.prefs.termOpen || tab === 'terminal');
+  const current = real ? (REAL_TABS.includes(tab) ? tab : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -524,7 +534,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
   let body: ComponentChildren;
-  if (lost) body = <div class="page">
+  if (real) body = tab === 'end-result' ? <EndResultView s={s} project={project} />
+    : tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
+    : REAL_VIEWS[tab] ? <NotConnected what={REAL_VIEWS[tab]} />
+    : <div class="page">
+      <Empty title="This page does not exist">
+        <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
+      </Empty>
+    </div>;
+  else if (lost) body = <div class="page">
     <Empty title="This agent does not exist">
       <a class="link" href={href(`/p/${project.id}/status`)}>Project agents</a>
     </Empty>
@@ -575,7 +593,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
     </Empty>
   </div>;
-  const flush = ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
+  const flush = real ? ['end-result', 'questions'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (flush || tab === 'conversation');
   if (term) body = <div class="with-term">
@@ -585,11 +603,11 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const focus = !!s.ui.focus && (tab === 'board' || tab === 'design' && p3 === 'architecture');
   if (!live.on) {
     // Another agent's thread takes the lead's place in the conversation's column, from its address or from "Open thread".
-    const named = tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
-    const otherAgent = named || side;
+    const named = !real && tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
+    const otherAgent = named || (real ? null : side);
     const back = () => { act.closeSidePanel(); if (named) { if (history.length > 1) history.back(); else go(`/p/${project.id}/${homeTab(s, project)}`); } };
     // Git, Files, the message board and Questions have a list of their own. It sits on the far right, and it can be hidden.
-    const hasList = ['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0);
+    const hasList = !real && (['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0));
     return <div class="workspace">
       <div class="view">
         <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<div class="tabrow" role="tablist" aria-label="Project views" onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
@@ -693,6 +711,9 @@ function App() {
   </div>;
   else if (top === 'setup' && s.server.repositoryMode) content = <div class="view-body"><NotConnected what="This page" /></div>;
   else if (top === 'p' && project) content = <ProjectView s={s} route={route} project={project} />;
+  else if (top === 'p' && projectAwaitingJoin(route.parts[1]!)) content = <div class="view-body">
+    <div class="page" role="status" aria-busy="true"><Empty title="Loading…" /></div>
+  </div>;
   else if (top === 'p') content = <div class="view-body">
     <div class="page">
       <div class="empty" data-empty>

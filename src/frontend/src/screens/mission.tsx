@@ -1,13 +1,16 @@
 // The Project view: the conversation with the project lead in the centre, and the end
 // result beside it. In Define the end result is a draft that the lead rewrites as the owner
 // answers. Each question holds one decision. An answered question stays where it was asked.
-import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { AgentFailureReason, AgentState, ThreadItemKind, type Agent as LeadRecord } from '@lgtm/api/agents';
 import { Icon, cx, href, go, update, clock, dayLabel, ago, useNow, useMedia, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
-import { Avatar, Rich, Paras, RequestBlock, ToolGroup, Composer, Attachments, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
+import { Avatar, Rich, Paras, RequestBlock, ToolGroup, Composer, Attachments, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
 import { pasteCommand } from './terminal';
 import * as act from '../actions';
+import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
+import { captureSession, type SessionScope } from '../server/sync';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, ToolLine, UiState } from '../types';
 
@@ -326,6 +329,113 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
   </div>;
 }
 
+// ---- the real project lead -------------------------------------------------------------
+// A real lead's column reads only the eligible Agent of its thread view, so the state it shows waits for
+// the words that belong to it. The head menu and the composer share one action binding.
+
+// The fixed sentences of the contract for a lead's failure.
+const LEAD_FAILURE: Partial<Record<AgentFailureReason, string>> = {
+  [AgentFailureReason.ADAPTER_MISSING]: 'The machine has no adapter for the agent.',
+  [AgentFailureReason.SIGNED_OUT]: 'Claude Code is signed out on this machine.',
+  [AgentFailureReason.CHOICE_REFUSED]: 'Claude Code refused the selected agent choice.',
+  [AgentFailureReason.START_TIMED_OUT]: 'The agent did not start in time.',
+  [AgentFailureReason.START_NOT_DELIVERED]: 'The machine did not take the start command.',
+  [AgentFailureReason.START_INTERRUPTED]: "The agent's start was interrupted.",
+  [AgentFailureReason.FOLDER_MISSING]: 'The repository folder is missing.',
+  [AgentFailureReason.FOLDER_CHANGED]: 'The repository folder changed before the agent could start.',
+  [AgentFailureReason.PROCESS_ENDED]: "The agent's process ended.",
+  [AgentFailureReason.CANCEL_IGNORED]: 'The agent ended after the reply could not be cancelled.',
+  [AgentFailureReason.CLIENT_RESTARTED]: 'The client restarted.',
+  [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: 'The machine did not answer.',
+  [AgentFailureReason.MACHINE_REMOVED]: 'The machine was removed.',
+  [AgentFailureReason.HISTORY_RESTORED]: "The machine's history was restored before the start could be confirmed.",
+  [AgentFailureReason.PROCESS_NOT_REPORTED]: 'The machine no longer reports this agent running.',
+};
+const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || 'The agent failed.';
+
+// A lead that failed before its start uses the failed composer. A lead that failed after it uses the stopped one.
+const SHOWN_STATE: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: 'starting', [AgentState.WORKING]: 'working', [AgentState.IDLE]: 'idle', [AgentState.STOPPED]: 'stopped',
+};
+const STATE_WORD: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: 'Starting', [AgentState.WORKING]: 'Working', [AgentState.IDLE]: 'Idle',
+  [AgentState.STOPPED]: 'Stopped', [AgentState.FAILED]: 'Failed',
+};
+const isFinal = (record: LeadRecord) => record.state === AgentState.STOPPED || record.state === AgentState.FAILED;
+
+/** The lead as its column shows it: the display record with the state of the thread's eligible Agent. */
+function shownLead(lead: Agent, record: LeadRecord | undefined): Agent {
+  if (!record) return { ...lead, state: 'unknown', failure: null };
+  const failed = record.state === AgentState.FAILED;
+  return {
+    ...lead,
+    state: failed ? (record.failure?.beforeStart ? 'failed' : 'stopped') : SHOWN_STATE[record.state] ?? 'unknown',
+    failure: failed ? { reason: leadFailure(record) } : null,
+  };
+}
+function stateWord(record: LeadRecord | undefined): string | null {
+  if (!record) return null;
+  if (record.stopping && !isFinal(record)) return 'Stopping';
+  return STATE_WORD[record.state] ?? null;
+}
+
+/** Opens the one thread watch of a shown lead, and closes it when the column leaves the page. */
+function useLeadThread(scope: SessionScope, agentId: Id): LeadThreadView {
+  const handle = useMemo(() => followLeadThread(scope, agentId), [scope, agentId]);
+  useEffect(() => () => handle.close(), [handle]);
+  return handle.read();
+}
+
+// Item 7 shows the text of the watched rows as plain text. The transcript renderer comes later.
+function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
+  const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true);
+  const rows = view.items.filter((item) => item.content.case === 'text' && (item.kind === ThreadItemKind.USER || item.kind === ThreadItemKind.AGENT));
+  useLayoutEffect(() => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [view.items]);
+  const onScroll = (e: { currentTarget: HTMLDivElement }) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
+  let lastSpeaker: ThreadItemKind | null = null;
+  return <div ref={box} class="mc-thread" onScroll={onScroll} tabindex={0} aria-label={`Conversation with the ${lead.name.toLowerCase()}`}>
+    <div class="mc-col">
+      {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? 'No messages' : 'Loading thread…'}</strong></div>}
+      {rows.map((item) => {
+        const text = item.content.case === 'text' ? item.content.value : '';
+        const meta = item.kind === ThreadItemKind.AGENT && lastSpeaker !== item.kind; lastSpeaker = item.kind;
+        return item.kind === ThreadItemKind.USER
+          ? <div class="mc-msg mine" key={String(item.number)}><div class="mc-prose"><p style="white-space:pre-wrap">{text}</p></div></div>
+          : <div class="mc-msg" key={String(item.number)}>
+            {meta && <div class="mc-who"><Avatar agent={lead} size="sm" status={false} /><b>{lead.name}</b></div>}
+            <div class="mc-prose"><p style="white-space:pre-wrap">{text}</p></div>
+          </div>;
+      })}
+    </div>
+  </div>;
+}
+
+function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: SessionScope }) {
+  const view = useLeadThread(scope, lead.id);
+  const actions = useRealLeadActions(scope, lead.id, view);
+  const record = view.eligibleAgent;
+  const shown = shownLead(lead, record);
+  const word = stateWord(record);
+  // The composer reads the lead from the state it is given, so it sees the shown lead.
+  const composerState: State = { ...s, agents: s.agents.map((a) => (a.id === lead.id ? shown : a)) };
+  return <>
+    <div class="panel-head">
+      <Avatar agent={shown} size="sm" status={false} />
+      <span class="who truncate">{lead.name}</span>
+      <span class="what truncate grow">{word && <span class="muted">{word}</span>}</span>
+      {actions.showStop && <Menu class="icon-btn" align="end" label="Agent actions" trigger={<Icon name="ellipsis" size={16} />} items={[
+        { label: 'Stop agent', icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
+      ]} />}
+    </div>
+    <LeadRows lead={shown} view={view} />
+    <div class="mc-box">
+      <div class="mc-unit">
+        <Composer s={composerState} agentId={lead.id} bare leadActions={actions} />
+      </div>
+    </div>
+  </>;
+}
+
 // The line that says the next message is about one statement.
 function ReplyTarget({ s, d }: { s: State; d: Define | null }) {
   const about = d && (s.ui as MissionUi).about;
@@ -382,7 +492,10 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
   const statements: StatementRow[] = d ? d.statements : (w?.result.statements || []).map((x, i) => ({ n: i + 1, lead: x.text, rest: x.note, state: x.state }));
   const open = openQuestions(d); const teams = teamsOf(s, project.id);
   const needs = d ? [] : answerableRequests(s, { project: project.id });
-  const badge = !d ? null : d.agreedAt ? ['success', 'Agreed'] : d.draft ? ['', `Draft ${d.draft}`] : ['', 'Not written'];
+  // A real project has no Define record yet. Its goal is the server's, and its end result is not written.
+  const real = !d && !!s.server.agentMode;
+  const goal = d?.goal || (real ? project.goal : '');
+  const badge = !d ? (real ? ['', 'Not written'] : null) : d.agreedAt ? ['success', 'Agreed'] : d.draft ? ['', `Draft ${d.draft}`] : ['', 'Not written'];
   const nextStage = d?.screens ? 'Design' : 'Plan';
   // How far the end result is, in the words its statements carry. A draft has no such count.
   const tally: [number, string][] = d ? [] : (['holds', 'building', 'review', 'stuck', 'open'] as const)
@@ -400,7 +513,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
       {d?.agreedAt && <span class="faint">{d.changes ? `${plural(d.changes, 'change')} asked since · ` : ''}agreed at {clock(d.agreedAt)}</span>}
     </header>
     <div class="mc-doc-body">
-      {d?.goal && <section><h3 class="mc-label">Goal</h3><p class="mc-goal">{d.goal}</p></section>}
+      {goal && <section><h3 class="mc-label">Goal</h3><p class="mc-goal">{goal}</p></section>}
       <section>
         <h3 class="mc-label">Statements <span class="num">{statements.length || ''}</span></h3>
         <ol class="mc-sts">
@@ -504,6 +617,8 @@ interface ProjectShellProps {
 }
 export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, list = true, children }: ProjectShellProps) {
   const lead = leadOf(s, project); const d = defineOf(s, project.id);
+  // A project of the real workspace shows its lead through the thread watch of the session.
+  const real = !!s.server.agentMode; const scope = real ? captureSession() : null;
   // A narrow screen opens on the conversation where the end result is the project's first view, which is a
   // project in Define. It opens on the view for any other address.
   const narrow = useMedia('(max-width: 1100px)'); const pane = (s.ui as MissionUi).mcPane || (home ? 'talk' : 'doc');
@@ -535,7 +650,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     {!focus && tabrow}
     <div ref={cols} class={cx('mc-cols', !(talk && side) && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? 'Agent thread' : lead.name}>
-        {other || <>
+        {other || (real ? scope && <RealLeadColumn s={s} lead={lead} scope={scope} /> : <>
         <Conversation s={s} project={project} agent={lead} d={d} />
         <div class="mc-box">
           <div class="mc-unit">
@@ -544,7 +659,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
             {canMessage(s, lead) ? <Composer s={s} agentId={lead.id} bare /> : <ReadOnlyBar s={s} agent={lead} />}
           </div>
         </div>
-      </>}
+      </>)}
         {both && <Resizer side="right" label="Resize the conversation" value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
       {side && <div class={cx('mc-pane', !list && 'no-list')} style={s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>

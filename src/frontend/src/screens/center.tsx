@@ -314,9 +314,10 @@ function repoFacts(s: State, r: Repo, now: number) {
 type RepoFacts = ReturnType<typeof repoFacts>;
 interface RW { s: State; r: Repo; f: RepoFacts; now: number }
 
-function Projects({ r, rows = [] }: { r: Repo; rows?: RepoFacts['rows'] }) {
+// `joined` says a real repository has projects whose list the website does not show yet. Its tree links open them.
+function Projects({ r, rows = [], joined = false }: { r: Repo; rows?: RepoFacts['rows']; joined?: boolean }) {
   return <Widget title="Projects" n={rows.length} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />New project</button>}>
-    {rows.length === 0 ? <None>No projects</None> : <table class="cc-table">
+    {joined ? <NotConnected what="This page" /> : rows.length === 0 ? <None>No projects</None> : <table class="cc-table">
       <thead><tr><th>Project</th><th>Phase</th><th>Sprints</th><th>Activity</th></tr></thead>
       <tbody>
         {rows.map(({ p, f: pf, st }) => <tr key={p.id}>
@@ -447,7 +448,7 @@ function SampleRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
 export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
   return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
-    projects: <Projects r={r} />,
+    projects: <Projects r={r} joined={s.projects.some((p) => p.repo === r.id)} />,
     needs: <Widget title="Open requests" wide><NoRepoRequests name={r.name} /></Widget>,
     plan: <Widget title="Plan" wide><NotConnected what="This page" /></Widget>,
     merged: <Widget title="Sprints merged"><NotConnected what="This page" /></Widget>,

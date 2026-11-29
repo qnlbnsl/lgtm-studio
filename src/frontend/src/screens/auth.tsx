@@ -50,6 +50,8 @@ export function Login({ s }: ScreenProps) {
   const address = live.on ? (master ? master.address : location.host) : s.server.label;
   const down = status === 'unavailable';
   const blocked = insecure || down;
+  // A server with real agents keeps the outcome controls and its statements, without the inherited instructions.
+  const plain = !!s.server.agentMode;
   // A screen drawn inside a frame is a picture: taking the focus there would scroll the page around it.
   useEffect(() => { if (!blocked && !FRAMED) field.current?.focus(); }, [status, blocked]);
 
@@ -65,18 +67,19 @@ export function Login({ s }: ScreenProps) {
   };
   const retry = () => { setRetrying(true); act.retryService().then(() => setRetrying(false)); };
   const typed = (e: TargetedEvent<HTMLInputElement>) => { setPw(e.currentTarget.value); setEmpty(false); if (status === 'rejected') act.setSession('out'); };
-  const error = empty ? 'Enter the password.' : status === 'rejected' ? 'That password is wrong. Nothing was signed in.' : null;
+  const error = empty ? (plain ? null : 'Enter the password.') : status === 'rejected' ? 'That password is wrong. Nothing was signed in.' : null;
 
   return <main class="auth">
     <div class="auth-card">
-      <Brand sub={master ? `Sign in to the service on ${master.name}` : live.on ? 'Sign in to the service' : 'Sign in to the server'} />
+      <Brand sub={plain ? undefined : master ? `Sign in to the service on ${master.name}` : live.on ? 'Sign in to the service' : 'Sign in to the server'} />
       {status === 'logout-unconfirmed' && <div class="callout error" role="alert">
         <span>
           <b>Session revocation was not confirmed.</b>
-          {' Records were removed from this browser. The service may still accept this session. Sign in and try logging out again when the service is reachable.'}
+          {' Records were removed from this browser. The service may still accept this session.'}
+          {!plain && ' Sign in and try logging out again when the service is reachable.'}
         </span>
       </div>}
-      {status === 'expired' && !insecure && <div class="callout info" role="status">
+      {status === 'expired' && !insecure && !plain && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
         <span>You were signed out because the session expired. Sign in again and you return to where you were.</span>
       </div>}
@@ -86,31 +89,29 @@ export function Login({ s }: ScreenProps) {
           <b>The service is not answering.</b>
           {' This page could not reach '}
           <span class="mono">{address}</span>
-          {'. Agents that were running keep running. Start the service again with '}
-          <span class="mono">lgtm serve --detach</span>
-          .
+          {'. Agents that were running keep running.'}
+          {!plain && <>{' Start the service again with '}<span class="mono">lgtm serve --detach</span>.</>}
         </span>
       </div>}
       {insecure && <div class="callout warn" role="alert">
         <Icon name="shield-alert" size={14} />
         <span>
           <b>This page is not on a secure connection.</b>
-          {' LGTM Studio accepts the password only over HTTPS, or from the computer the service runs on. Open the HTTPS address, or forward the port and open '}
-          <span class="mono">127.0.0.1</span>
-          .
+          {' LGTM Studio accepts the password only over HTTPS, or from the computer the service runs on.'}
+          {!plain && <>{' Open the HTTPS address, or forward the port and open '}<span class="mono">127.0.0.1</span>.</>}
         </span>
       </div>}
       <form class="auth-form" onSubmit={submit} novalidate>
         <div class="field">
           <label for="login-password">Password</label>
           <div class="auth-pass">
-            <input ref={field} id="login-password" class={cx('input lg', error && 'invalid')} type={(show ? 'text' : 'password') as 'text'} value={pw} autocomplete="current-password" aria-invalid={!!error} aria-describedby="login-note" disabled={blocked || busy} onInput={typed} onKeyUp={(e) => setCaps(!!e.getModifierState?.('CapsLock'))} />
+            <input ref={field} id="login-password" class={cx('input lg', (error || empty) && 'invalid')} type={(show ? 'text' : 'password') as 'text'} value={pw} autocomplete="current-password" aria-invalid={!!error || empty} aria-describedby="login-note" disabled={blocked || busy} onInput={typed} onKeyUp={(e) => setCaps(!!e.getModifierState?.('CapsLock'))} />
             <button type="button" class="icon-btn" aria-label={show ? 'Hide the password' : 'Show the password'} aria-pressed={show} disabled={blocked} onClick={() => { setShow(!show); field.current?.focus(); }}>
               <Icon name={show ? 'eye-off' : 'eye'} size={15} />
             </button>
           </div>
           <span id="login-note" class={error ? 'error' : 'hint'} role={error ? 'alert' : null!}>
-            {error || (caps ? <span class="warn-text">Caps Lock is on.</span> : <>The one password set on the service as <span class="mono">LGTM_WEB_PASSWORD</span>.</>)}
+            {error || (caps ? <span class="warn-text">Caps Lock is on.</span> : !plain && <>The one password set on the service as <span class="mono">LGTM_WEB_PASSWORD</span>.</>)}
           </span>
         </div>
         {down
