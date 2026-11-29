@@ -91,6 +91,10 @@ func TestAgentsMigration(t *testing.T) {
 			{"ZeroItemNumber", "UPDATE thread_items SET number = 0 WHERE agent_id = $1", "23514", []any{first.GetId()}},
 			{"ZeroItemRevision", "UPDATE thread_items SET revision = 0 WHERE agent_id = $1", "23514", []any{first.GetId()}},
 			{"UserItemAtWrongTurn", "UPDATE thread_items SET turn = 2 WHERE agent_id = $1", "23514", []any{first.GetId()}},
+			{"StateBarrierAboveHead", "UPDATE agents SET state_thread_revision = 2 WHERE id = $1", "23514", []any{first.GetId()}},
+			{"ZeroStateBarrier", "UPDATE agents SET state_thread_revision = 0 WHERE id = $1", "23514", []any{first.GetId()}},
+			// Set both revisions to zero so the barrier's upper bound cannot reject the zero head on its own.
+			{"ZeroThreadHead", "UPDATE agents SET thread_revision = 0, state_thread_revision = 0 WHERE id = $1", "23514", []any{first.GetId()}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				rejectRecordsSQL(t, f.observer, tc.code, tc.statement, tc.args...)
@@ -104,6 +108,26 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 			var rejected *pgconn.PgError
 			if !errors.As(err, &rejected) || (rejected.Code != "23514" && rejected.Code != "23503") {
 				t.Fatal("The schema did not reject a working turn without its user item.")
+			}
+		})
+		t.Run("NonUserItemCannotOpenWorkingTurn", func(t *testing.T) {
+			working := f.seedCountLead(t, machineID, "working", true)
+			_, err := f.observer.Exec(t.Context(), `
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
+VALUES ($1, 2, 2, transaction_timestamp(), 2, 'agent', 'Scripted answer')`, working)
+			requireRecordsWrite(t, err, "The fixture could not seed a non-user item at the candidate turn.")
+
+			const openCandidateTurn = `
+UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
+    thread_revision = 2, state_thread_revision = 2 WHERE id = $1`
+			rejectRecordsSQL(t, f.observer, "23503", openCandidateTurn, working)
+
+			_, err = f.observer.Exec(t.Context(), "UPDATE thread_items SET kind = 'user' WHERE agent_id = $1 AND number = 2", working)
+			requireRecordsWrite(t, err, "The fixture could not make the candidate item a user item.")
+			_, err = f.observer.Exec(t.Context(), openCandidateTurn, working)
+			requireRecordsWrite(t, err, "The user item could not open the candidate turn.")
+			if !storetest.Scalar[bool](t, f.observer, "SELECT active_turn = 2 FROM agents WHERE id = $1", working) {
+				t.Error("The lead did not save the user item's turn as active.")
 			}
 		})
 	})
@@ -372,6 +396,22 @@ func TestCountHeldLeads(t *testing.T) {
 	if got := f.count(t, second); got != 1 {
 		t.Errorf("The first machine release changed the second machine count to %d, want 1.", got)
 	}
+
+	t.Run("ClearedHoldCountsUntilFinal", func(t *testing.T) {
+		before := f.count(t, first)
+		working := f.seedCountLead(t, first, "working", false)
+		if got := f.count(t, first); got != before+1 {
+			t.Errorf("The working lead with a cleared hold left %d occupied slots, want %d.", got, before+1)
+		}
+		err := f.write(t, first, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET state = 'stopped', active_turn = NULL WHERE id = $1", working)
+			return err
+		})
+		requireRecordsWrite(t, err, "The fixture could not stop the lead with a cleared hold.")
+		if got := f.count(t, first); got != before {
+			t.Errorf("The stopped lead with a cleared hold left %d occupied slots, want %d.", got, before)
+		}
+	})
 }
 
 // TestLeadStopIntentStorage exercises the exact-tuple writers owned by item 1.
