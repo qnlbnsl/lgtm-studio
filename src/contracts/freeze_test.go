@@ -195,6 +195,8 @@ func newFreezeCheck(t *testing.T) (
 	git("init", "-q")
 	write("go.mod", "module example.test/scratch\n\n"+goLine+"\n", 0o644)
 	write("scratch.go", "package scratch\n", 0o644)
+	// The gate also checks the scripted agent of the client, which the pattern ./... skips.
+	write("src/client/clienttest/testdata/scripted-agent/main.go", "package main\n\nfunc main() {}\n", 0o644)
 	write("scripts/check-go.sh", string(script), 0o755)
 	git("add", "-A")
 	git("commit", "-q", "-m", "before the freeze")
