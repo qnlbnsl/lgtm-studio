@@ -8415,3 +8415,19 @@ Found on 2026-11-28 by the review of item 4 of the plan `go-s5-client-runner`. T
 What must hold: every folder from the state root down to the journal folder is owned by the user of the service and is not writable by another account.
 Where: `src/client/internal/runner/guard_journal.go`; the state package of the client.
 It does not block the build.
+
+## 1735. The replay tests of project creation do not vary the machine, the repository, the harness or the model alone
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The receipt of a creation fingerprints the whole request, and the built code includes all fields. The replay test changes the model and the effort together and never changes the machine, the repository or the harness. A fingerprint that left out those four fields would pass every test.
+
+What must hold: one case per field reuses a committed key with only that field changed, gets the conflict reply and creates no second start.
+Where: `src/server/internal/projects/create_project_test.go`; `src/server/internal/projects/create_project.go`.
+It does not block the build.
+
+## 1736. The readiness double of the project creation tests ignores which machine was asked about
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The built code asks about the machine it has locked. The test double discards that argument. A call that passed another identifier would pass every test.
+
+What must hold: the double opens the gate only for the machine chosen for the start, also in the evidence cases that switch machines.
+Where: `src/server/internal/projects/create_project_test.go`. Item 5 of the plan `go-s5-server-link` brings the real provider.
+It does not block the build.
