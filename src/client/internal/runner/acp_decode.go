@@ -327,14 +327,7 @@ func acpField(kind acpObject, key string) uint8 {
 
 func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 	if d.ignoresField(kind, key) {
-		// Keep the surrounding record valid without copying this value.
-		d.skipRecording = true
-		err := d.value(depth)
-		d.skipRecording = false
-		if err != nil {
-			return err
-		}
-		return d.recordNull()
+		return d.skipValue(depth)
 	}
 	switch kind {
 	case acpEnvelope:
@@ -378,7 +371,7 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		switch key {
 		case "title":
 			if d.outputOnly {
-				return d.visibleTitle(&d.titles.tool, outputTitleLimit, outputTitleLimit, depth)
+				return d.visibleTitle(&d.titles.tool, outputTitleLimit, depth)
 			}
 		case "sessionUpdate":
 			if err := d.discriminator(&d.update, 128); err != nil {
@@ -412,9 +405,7 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		}
 	case acpPermissionTool:
 		if key == "title" {
-			// Ordinary permission subjects keep their own display cap.
-			// Titles larger than the record allowance use the compact tool form.
-			return d.visibleTitle(&d.titles.permission, outputSubjectLimit, outputRecordRoom, depth)
+			return d.visibleTitle(&d.titles.permission, outputSubjectLimit, depth)
 		}
 	}
 	return d.value(depth)
@@ -425,7 +416,7 @@ type acpVisibleTitles struct {
 	permission []byte
 }
 
-func (d *acpDecoder) visibleTitle(title *[]byte, limit, ellipsisAt, depth int) error {
+func (d *acpDecoder) visibleTitle(title *[]byte, limit, depth int) error {
 	next, err := d.peek()
 	if err != nil {
 		return err
@@ -435,7 +426,7 @@ func (d *acpDecoder) visibleTitle(title *[]byte, limit, ellipsisAt, depth int) e
 			d.sink.Release(cap(*title))
 			*title = nil
 		}
-		return d.value(depth)
+		return d.skipValue(depth)
 	}
 	if *title == nil {
 		if err := d.sink.Acquire(d.ctx, limit); err != nil {
@@ -450,16 +441,27 @@ func (d *acpDecoder) visibleTitle(title *[]byte, limit, ellipsisAt, depth int) e
 		if remaining := limit - size; remaining > 0 {
 			*title = append(*title, p[:outputPrefix(p, remaining)]...)
 		}
-		size = min(size+len(p), ellipsisAt+1)
+		size = min(size+len(p), limit+1)
 		return nil
 	})
 	d.skipRecording = false
 	if err != nil {
 		return err
 	}
-	if size > ellipsisAt {
-		prefix := (*title)[:outputPrefix(*title, outputTitleLimit-len(outputEllipsis))]
+	if size > limit {
+		prefix := (*title)[:outputPrefix(*title, limit-len(outputEllipsis))]
 		*title = append(bytes.TrimRight(prefix, outputEllipsis), outputEllipsis...)
+	}
+	return d.recordNull()
+}
+
+func (d *acpDecoder) skipValue(depth int) error {
+	// Keep the surrounding record valid without copying this value.
+	d.skipRecording = true
+	err := d.value(depth)
+	d.skipRecording = false
+	if err != nil {
+		return err
 	}
 	return d.recordNull()
 }
