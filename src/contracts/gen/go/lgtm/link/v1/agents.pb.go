@@ -1908,6 +1908,8 @@ func (x *OutputNote) GetSubject() string {
 }
 
 // TurnEnded reports the terminal observation for one exact turn, after its accepted output.
+// For a first turn, the ordered sender numbers TurnEnded after AgentStarted,
+// even if the turn produced no output.
 type TurnEnded struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.

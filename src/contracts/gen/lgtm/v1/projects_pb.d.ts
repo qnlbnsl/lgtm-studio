@@ -835,8 +835,10 @@ export declare const ProjectService: GenService<{
    * Done, failed, interrupted, timed out or history_restored without a report returns
    * deadline_exceeded with "The outcome of the folder request is unknown."
    * At the fresh AgentStarts cutoff for history repair, after eligible retained reports have
-   * applied, any creation still missing its report, including a known expired or unsupported
-   * outcome, returns deadline_exceeded with "The outcome of the folder request is unknown."
+   * applied, a creation whose settlement was deferred by history repair and still lacks an
+   * applied report, including a known expired or unsupported outcome, returns
+   * deadline_exceeded with "The outcome of the folder request is unknown."
+   * The cutoff leaves an untouched queued creation open.
    * Machine removal ends an open or unknown operation with not_found and "The machine was removed."
    *
    * A matching late report can resolve an open or unknown operation while its key is

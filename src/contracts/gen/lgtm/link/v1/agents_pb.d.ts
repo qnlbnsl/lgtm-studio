@@ -859,6 +859,8 @@ export declare const OutputNoteSchema: GenMessage<OutputNote>;
 
 /**
  * TurnEnded reports the terminal observation for one exact turn, after its accepted output.
+ * For a first turn, the ordered sender numbers TurnEnded after AgentStarted,
+ * even if the turn produced no output.
  *
  * @generated from message lgtm.link.v1.TurnEnded
  */

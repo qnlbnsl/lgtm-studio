@@ -380,6 +380,8 @@ enum OutputNoteKind {
 }
 
 // TurnEnded reports the terminal observation for one exact turn, after its accepted output.
+// For a first turn, the ordered sender numbers TurnEnded after AgentStarted,
+// even if the turn produced no output.
 message TurnEnded {
   // The identifier of the agent.
   string agent_id = 1;
