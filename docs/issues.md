@@ -8835,3 +8835,19 @@ Found on 2026-11-29 by the same review. Every test passes when the check that th
 What must hold: one case advances the agent watch past the agent that the thread shows and requires no fresh send and no cancel; one case moves the first attempt beyond 23 hours and requires no replay and no call.
 Where: `src/frontend/e2e/agent-actions.test.ts`.
 It does not block the build. The visible texts of the real composer, which the same review found untested, are covered by the tests of item 7.
+
+## 1786. Two sets of cases for the handoff fences of the link are missing
+
+Found on 2026-11-29 by the review of item 6 of the plan `go-s5-server-link`. The plan asks for the first-frame test to be repeated with a prior handoff. No test sends a row whose handoff marker is already stored, so the second write's checks of the first-frame wait and of the fresh inventory are reached by no case. The conditions of a qualifying result are also untested: a result from a waiting machine, an outcome outside 1 to 5, and a watermark above the bound each have to keep the stored wait. The two cases of issue 1776 are still open as well.
+
+What must hold: a case marks an ordinary row and a start on an earlier stream, admits a stream under a stored wait, and requires no claim and no transport write from both entry points, and again for the start before its inventory; three negative cases beside the positive controls of the first-frame test keep the wait set.
+Where: `src/server/internal/link/sprint_five_delivery_test.go`; `src/server/internal/link/outbox_send.go`; `src/server/internal/link/stream.go`.
+It does not block the build.
+
+## 1787. A marked handoff is rewritten on every retry, and a live seam sits in a file named as a stub
+
+Found on 2026-11-29 by the same review. The first write of a send marks the row again when the marker is already stored, so each retry rewrites the row and uses two transactions under the machine lock. The key that the send reads on every handoff is declared in `sprint_five_delivery_stub.go`, whose name says it is scaffolding.
+
+What must hold: the first write reads the stored marker and skips the update when it is set, with the two writes kept; and the key is declared beside its use, with the stub file removed.
+Where: `src/server/internal/link/outbox_send.go`; `src/server/internal/link/sprint_five_delivery_stub.go`.
+It does not block the build. The builder of items 8 and 9 moves the key.
