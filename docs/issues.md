@@ -8999,3 +8999,14 @@ Found on 2026-11-29 on the first live run of `deploy/test/checks-s5.sh --cutover
 What must hold: a refused cutover run names the step that refused, without a password, a token or a key in its output. The launcher checks the installed Go version before it starts a stack and says so in one sentence when it is too old.
 Where: `s5_driver` in `deploy/test/checks-s5.sh`; `certificate_live_on_fixture` and `certificate_build` in `deploy/test/sprint4-certificate.sh`; `deploy/test/checks-s5-assertions-test.sh`.
 It does not block the build. The guide `deploy/test/README-s5.md` names the Go requirement since 2026-11-29.
+
+## 1806. Two tests of the HTTPS loopback origins leave a gap
+
+Found on 2026-11-29 by the review of item 10a of decision 30 of the plan `go-s5-stack-checks`. The built code is correct. Two wrong versions of it would still pass the tests.
+
+- The startup test checks only readiness and the health answer. The health answer is given before the origin rule applies. A server that validated the listed origins and then served with the public origin alone would pass.
+- The origin test names the Internet Protocol version 6 (IPv6) loopback address only as an unlisted origin that is refused. A server that could not admit that address when it is listed would pass.
+
+What must hold: the startup test sends one session discovery call with each configured HTTPS origin and requires an answer from the running server. A separate origin case lists `https://[::1]:8788` and requires the Secure cookie with the Strict same-site rule.
+Where: `TestStartWithListedHTTPSLoopbackOrigins` in `src/server/internal/app/start_test.go`; `TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins` in `src/server/internal/auth/origin_test.go`.
+It does not block the build. The deployed test of item 10b signs in through the HTTPS address of a real stack, which covers the first gap from outside.
