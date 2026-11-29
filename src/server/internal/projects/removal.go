@@ -8,12 +8,17 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// RemoveMachine fails open folder operations and removes repository membership
-// in Link's write while Machines holds the machine lock.
+// RemoveMachine closes outstanding folder operations and removes repository
+// membership in Link's write while Machines holds the machine lock.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
 	if _, err := tx.Exec(ctx, `
-UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'machine_removed'
-WHERE machine_id = $1 AND state = 'open'`, machineID); err != nil {
+UPDATE folder_operations
+SET state = 'failed', reply = NULL, failure = 'machine_removed', deferred_outcome = NULL,
+    retention_started_at = CASE WHEN kind = 'create'
+        THEN COALESCE(retention_started_at, clock_timestamp())
+        ELSE retention_started_at
+    END
+WHERE machine_id = $1 AND state IN ('open', 'unknown')`, machineID); err != nil {
 		return err
 	}
 
@@ -35,43 +40,22 @@ FOR UPDATE`, machineID)
 	if _, err := tx.Exec(ctx, `DELETE FROM repository_folders WHERE machine_id = $1`, machineID); err != nil {
 		return err
 	}
-	orphanIDs, err := deleteOrphanRepositories(ctx, tx, repositoryIDs)
-	if err != nil {
+	if err := deleteOrphanRepositories(ctx, tx, repositoryIDs); err != nil {
 		return err
 	}
 
-	// Leave room for the Machines reference and one spare reference.
-	if len(repositoryIDs) > store.MaxWriteChanges-2 {
-		return tx.Record(store.ChangeRef{Topic: "repositories", Key: repositoryRefreshKey, Change: store.Saved})
-	}
-
-	orphans := make(map[string]struct{}, len(orphanIDs))
-	for _, id := range orphanIDs {
-		orphans[id] = struct{}{}
-	}
-	for _, id := range repositoryIDs {
-		change := store.Saved
-		if _, removed := orphans[id]; removed {
-			change = store.Removed
-		}
-		if err := tx.Record(store.ChangeRef{Topic: "repositories", Key: id, Change: change}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repositoryRefreshKey, Change: store.Saved})
 }
 
-// deleteOrphanRepositories checks for remaining folders after the caller has
-// locked the repositories and removed the machine's folders.
-func deleteOrphanRepositories(ctx context.Context, tx *store.Tx, repositoryIDs []string) ([]string, error) {
-	rows, err := tx.Query(ctx, `
+// deleteOrphanRepositories preserves repositories with a remaining folder or
+// project after the caller locks the repositories and removes the machine's folders.
+func deleteOrphanRepositories(ctx context.Context, tx *store.Tx, repositoryIDs []string) error {
+	_, err := tx.Exec(ctx, `
 DELETE FROM repositories r
 WHERE r.id = ANY($1) AND NOT EXISTS (
     SELECT 1 FROM repository_folders f WHERE f.repository_id = r.id
-)
-RETURNING r.id`, repositoryIDs)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+) AND NOT EXISTS (
+    SELECT 1 FROM projects p WHERE p.repository_id = r.id
+)`, repositoryIDs)
+	return err
 }
