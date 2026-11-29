@@ -15,16 +15,19 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-11-28
+## Counts on 2026-11-29
+
+Sprint 5 passed every automated check on 2026-11-29, and its lines are marked below.
+The check A22 of the owner, with a real lead on a real machine, is still to be done.
 
 | State | Lines |
 |---|---:|
-| Real today | 15 |
+| Real today | 20 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| The sprint 4 part is real, the rest waits for a later sprint | 3 |
-| Sprint 5 | 7 |
-| Sprint 5, first part of the line | 6 |
+| The sprint 4 and sprint 5 parts are real, the rest waits for a later sprint | 2 |
+| The sprint 5 part is real, the rest waits for a later sprint or a decision | 7 |
+| Sprint 5, not real yet | 2 |
 | Sprint 6 | 1 |
 | Sprint 6, first part of the line | 2 |
 | Sprint 7 | 5 |
@@ -61,15 +64,15 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - [x] Open Home, All projects, Usage, and Settings from the sidebar.
       Where: Navigation. When: works in the browser, needs no server.
 - [ ] Open a repository, project, team, or agent from the expandable tree and see its stage, status, or request count.
-      Where: Navigation → Repositories. When: sprint 4 for repositories, sprint 5 for projects and leads, later for teams and request counts. The sprint 4 part is real since 2026-11-28.
+      Where: Navigation → Repositories. When: sprint 4 for repositories, sprint 5 for projects and leads, later for teams and request counts. The sprint 4 part is real since 2026-11-28. The sprint 5 part is real since 2026-11-29.
 - [ ] Limit the tree to projects with requests you can answer.
       Where: Navigation → Repositories. When: sprint 7.
 - [x] Pin or unpin projects for quick access in the folded sidebar.
       Where: Navigation → Repositories, Pinned projects. When: works in the browser, needs no server.
 - [x] Fold, resize, or peek at the sidebar, or open navigation as a drawer on a phone.
       Where: Navigation. When: works in the browser, needs no server.
-- [ ] Find and open a repository, project, agent, or page by keyboard or search.
-      Where: Find project or agent. When: sprint 4 for repositories, sprint 5 for projects and leads. The sprint 4 part is real since 2026-11-28.
+- [x] Find and open a repository, project, agent, or page by keyboard or search.
+      Where: Find project or agent. When: real today, since 2026-11-29.
 - [x] Navigate through breadcrumbs and use Skip to content to move keyboard focus.
       Where: Where you are, Skip to content. When: works in the browser, needs no server.
 - [x] Open recent destinations through the browser’s back and forward controls, including older addresses that redirect.
@@ -92,9 +95,9 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - [ ] See how many sample accounts are signed in on a machine.
       Where: Settings → Machines → Harnesses. When: sprint 9.
 - [ ] See sample repository checkouts, project worktrees, and running agents for a machine.
-      Where: Settings → Machines → Repositories, Worktrees and agents. When: sprint 4 for folders, sprint 5 for running agents, sprint 10 for clones. The sprint 4 part is real since 2026-11-28.
-- [ ] See how many sample agents run on a machine and whether it is at capacity.
-      Where: Settings → Machines. When: sprint 5.
+      Where: Settings → Machines → Repositories, Worktrees and agents. When: sprint 4 for folders, sprint 5 for running agents, sprint 10 for clones. The sprint 4 part is real since 2026-11-28. The sprint 5 part is real since 2026-11-29.
+- [x] See how many sample agents run on a machine and whether it is at capacity.
+      Where: Settings → Machines. When: real today, since 2026-11-29.
 - [ ] Change the displayed machine’s agent limit.
       Where: Settings → Machines → This machine. When: not assigned yet.
 - [x] Pair a machine using an expiring one-use code and confirm its identity and display name.
@@ -168,7 +171,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - [ ] Talk to the repository agent beside the main checkout’s views.
       Where: Repository agent. When: after sprint 10, with the agent of a repository.
 - [ ] See projects, open requests, checkouts, and base-branch activity for a repository.
-      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet.
+      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet. The list is not shown yet: its design waits for the approval of the owner, and the navigation tree carries the links to the projects until then.
 - [ ] See the repository plan and start a project from an open goal.
       Where: Repository → Command center → Plan. When: after sprint 10, with the agent of a repository.
 - [ ] See repository trends for merged sprints, full runs, and usage by project.
@@ -177,21 +180,21 @@ A line is ticked when the feature works against the Go server, or when it needs 
 ## Projects and the Define stage
 
 - [ ] Search, filter, and open projects, including projects with open requests and archived projects.
-      Where: All projects. When: sprint 5.
+      Where: All projects. When: sprint 5 for the list, the search and the filters, sprint 7 for open requests; archived projects are not assigned yet. The sprint 5 part is real since 2026-11-29.
 - [ ] See each project’s stage, activity, and open-request status.
-      Where: All projects. When: sprint 5.
-- [ ] Create a project from a goal on a chosen machine and use an existing checkout or name a new repository.
-      Where: New project. When: sprint 5, with an existing folder or a new repository by name.
+      Where: All projects. When: sprint 5 for the stage, sprint 7 for the open-request status; activity is not assigned yet. The sprint 5 part is real since 2026-11-29.
+- [x] Create a project from a goal on a chosen machine and use an existing checkout or name a new repository.
+      Where: New project. When: real today, since 2026-11-29, with an existing folder or a new repository by name.
 - [ ] Choose the lead’s account, model, and effort before starting the project.
-      Where: New project → Project lead. When: sprint 5 for model and effort, sprint 9 for the account.
+      Where: New project → Project lead. When: sprint 5 for model and effort, sprint 9 for the account. The sprint 5 part is real since 2026-11-29.
 - [ ] See the project get a name, branch, worktree, and initial reply.
-      Where: End result, Project lead. When: sprint 5 for the name and the first reply, sprint 10 for the branch and the clone.
+      Where: End result, Project lead. When: sprint 5 for the name and the first reply, sprint 10 for the branch and the clone. The sprint 5 part is real since 2026-11-29.
 - [ ] Discuss the goal and see the lead turn replies into a draft with questions, statements, and next steps.
       Where: End result, Project lead. When: after sprint 10, with tasks and the build loop.
 - [ ] Agree to the draft and continue to design or planning.
       Where: End result. When: after sprint 10, with tasks and the build loop.
 - [ ] See open requests and active agents with links to their work.
-      Where: Project → Command center. When: sprint 5 for the lead, sprint 7 for requests.
+      Where: Project → Command center. When: sprint 5 for the lead, sprint 7 for requests. The sprint 5 part is not built: this view shows the unavailable body for a real project, and the lead is reached through its column.
 - [ ] See phase progress, active sprints, and completed-task throughput.
       Where: Project → Command center. When: after sprint 10, with tasks and the build loop.
 - [ ] See checks, usage, and recent commits.
@@ -206,11 +209,11 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - [ ] Switch between the project lead and another team lead, or return from another agent’s conversation.
       Where: Project lead, Agent thread. When: after sprint 10, with teams.
 - [ ] See messages, attributed replies, collapsed activity and tool output, request cards, and work in progress.
-      Where: Project lead, Agent thread. When: sprint 5.
+      Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output, sprint 7 for request cards. The sprint 5 part is real since 2026-11-29. Folded activity follows with issue 1810.
 - [ ] Open oversized tool output and jump to the latest conversation activity.
       Where: Agent thread. When: sprint 6.
-- [ ] Send a message and receive a reply.
-      Where: Project lead, Repository agent, Agent thread. When: sprint 5.
+- [x] Send a message and receive a reply.
+      Where: Project lead, Repository agent, Agent thread. When: real today, since 2026-11-29.
 - [x] Keep a text draft while switching conversations or reloading.
       Where: Message composer. When: works in the browser, needs no server.
 - [ ] Add or remove task and file references for a message.
@@ -219,10 +222,10 @@ A line is ticked when the feature works against the Go server, or when it needs 
       Where: Message composer, Agent thread. When: after sprint 10, with files and images attached to a message.
 - [ ] Change the conversation’s subscription, model, and effort and see context usage.
       Where: Message composer. When: sprint 6 for context usage, sprint 9 for a change of account, model and effort.
-- [ ] Stop a reply in progress.
-      Where: Message composer. When: sprint 5.
+- [x] Stop a reply in progress.
+      Where: Message composer. When: real today, since 2026-11-29.
 - [ ] Stop an agent or resume a stopped agent.
-      Where: Message composer, Agent actions. When: sprint 5 to stop, sprint 6 to resume.
+      Where: Message composer, Agent actions. When: sprint 5 to stop, sprint 6 to resume. The sprint 5 part is real since 2026-11-29.
 - [ ] Read a worker’s conversation and go to its lead when direct replies are disabled.
       Where: Agent thread. When: after sprint 10, with teams.
 - [ ] Open the standalone Chat view and see the agent’s task, configuration, or peers.
@@ -253,7 +256,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - [ ] See evidence for a merge request and approve it or send it back with a note.
       Where: Review merge, Needs attention, Git. When: not assigned yet.
 - [ ] See a failed start, run the sign-in flow, or resume once the account is ready.
-      Where: Needs attention, Agent thread, Sign in. When: sprint 5 to see the failed start, sprint 6 to resume, sprint 9 to sign in.
+      Where: Needs attention, Agent thread, Sign in. When: sprint 5 to see the failed start, sprint 6 to resume, sprint 9 to sign in. The sprint 5 part is real since 2026-11-29.
 
 ## Teams and other agents
 
