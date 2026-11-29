@@ -9057,3 +9057,6 @@ Found on 2026-11-29 by the rerun of the adapter preflight on the macOS host. The
 What must hold: the guide of the macOS client says that the sign-in to Claude Code is made in the desktop session of that Mac, in its own Terminal, not over a remote shell. A first goal that ends signed out on such a machine shows the reason signed out, as issue 1724 already asks.
 Where: the macOS part of the client's guide in `deploy/README.md`; `deploy/dev.lgtmstudio.client.plist`; the record in `.plans/plans/go-s5-client-runner/preflight.md`.
 It does not block the build. It blocks the macOS half of the adapter pin until the owner signs in at the Mac's own screen.
+
+Decision of the owner on 2026-11-29: no client asks a person for a sign-in. The person signs in once, on the server, and the server stores the sign-in and hands it to each machine. This is a key feature of the product, and sprint 9 of the design for running an agent builds it. The sign-in on the machine itself, and with it this issue, is a stopgap until then.
+What sprint 9 must prove for Claude Code: a long-lived token that Claude Code issues for a subscription, placed in the environment of the adapter and never written to the disk of the machine, starts a session under a LaunchAgent on a Mac whose own Claude Code is signed out.
