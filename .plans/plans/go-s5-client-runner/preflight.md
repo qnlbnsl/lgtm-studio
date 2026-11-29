@@ -94,7 +94,7 @@ Still to run on macOS after the sign-in: the prompt, the wrong-digest control, a
 
 The LaunchAgent does not see a sign-in that was made in a remote shell.
 The remote shell cannot open the login keychain of the host, and the sign-in there wrote a credentials file instead.
-The likely cause is that a process of the desktop session reads the keychain first and finds the expired entry. This cause is inferred, not proven. Issue 1811 records it.
+A second look on the same day confirmed the cause. Asked for its sign-in status from inside a temporary LaunchAgent, Claude Code answered signed out, for the pinned companion and for the installed program alike. The keychain entry of Claude Code was last changed on 2026-11-28, before the sign-in in the remote shell. Issue 1811 records it.
 
 Still to run on macOS: the prompt under the LaunchAgent, after a sign-in that is made in the desktop session of that host.
 
