@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clone, create, equals, type DescMessage, type DescMethodServerStreaming, type DescMethodUnary, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
+import { clone, create, equals, fromBinary, toBinary, type DescMessage, type DescMethodServerStreaming, type DescMethodUnary, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, createContextKey, createContextValues, type ConnectRouter, type ContextValues, type HandlerContext } from '@connectrpc/connect';
 import preact from '@preact/preset-vite';
 import { build } from 'vite';
@@ -22,6 +22,19 @@ const disconnect = createContextKey<() => void>(() => {
   throw new Error('The fixture call has no loopback connection.');
 });
 const requestKeyHeader = 'Lgtm-Request-Key';
+
+interface UnaryReceipt {
+  procedure: string;
+  body: Uint8Array;
+  response: Uint8Array;
+}
+
+interface UnaryState {
+  receipts: Map<string, UnaryReceipt>;
+  settlements: Map<string, Promise<void>>;
+}
+
+const unaryState = createContextKey<UnaryState | undefined>(undefined);
 
 export function holdDelivery<T>(deliver: (frame: T) => boolean, frame: T): { release(): boolean } {
   let held = true;
@@ -82,9 +95,12 @@ export async function serveAgentServer({ pageOrigin, routes }: {
   pageOrigin: string;
   routes: (router: ConnectRouter) => void;
 }): Promise<{ origin: string; stop(): Promise<void> }> {
+  const state: UnaryState = { receipts: new Map(), settlements: new Map() };
   const handler = connectNodeAdapter({
     routes,
-    contextValues: (request) => createContextValues().set(disconnect, () => { request.socket.destroy(); }),
+    contextValues: (request) => createContextValues()
+      .set(disconnect, () => { request.socket.destroy(); })
+      .set(unaryState, state),
   });
   const server = createServer((request, response) => {
     if (request.headers.origin === pageOrigin) {
@@ -157,6 +173,7 @@ interface UnaryCall<I extends DescMessage, O extends DescMessage> extends Record
 function holdUnary<I extends DescMessage, O extends DescMessage>(body: MessageShape<I>, context: HandlerContext) {
   let release!: (result: UnaryResult<O>) => boolean;
   let pending = true;
+  let acceptingRelease = false;
   const requestKey = context.requestHeader.get(requestKeyHeader);
   const call: UnaryCall<I, O> = {
     body, requestKey, aborted: false, replayed: false,
@@ -166,7 +183,7 @@ function holdUnary<I extends DescMessage, O extends DescMessage>(body: MessageSh
   };
   const result = new Promise<UnaryResult<O>>((done) => {
     release = (result) => {
-      if (!pending || (context.signal.aborted && result.kind !== 'abort')) return false;
+      if (!pending || (result.kind !== 'abort' && (!acceptingRelease || context.signal.aborted))) return false;
       pending = false;
       done(result);
       return true;
@@ -175,36 +192,63 @@ function holdUnary<I extends DescMessage, O extends DescMessage>(body: MessageSh
   const abort = () => { call.aborted = release({ kind: 'abort' }); };
   if (context.signal.aborted) abort();
   else context.signal.addEventListener('abort', abort, { once: true });
-  return { call, result: result.finally(() => context.signal.removeEventListener('abort', abort)) };
+  return {
+    call,
+    open: () => { acceptingRelease = true; },
+    result: result.finally(() => context.signal.removeEventListener('abort', abort)),
+  };
 }
 
 /** Holds replies until released and keeps committed replies whose connection was lost. */
 export function controlledAgentUnary<I extends DescMessage, O extends DescMessage>(method: DescMethodUnary<I, O>) {
   const calls: UnaryCall<I, O>[] = [];
-  const receipts = new Map<string, { body: MessageShape<I>; response: MessageShape<O> }>();
+  const procedure = method.parent.typeName + '/' + method.name;
   return {
     calls,
     register(router: ConnectRouter) {
       router.rpc(method, async (body, context) => {
+        const state = context.values.get(unaryState);
+        if (!state) throw new ConnectError('The fixture call has no loopback connection.', Code.Internal);
+        const { receipts, settlements } = state;
         const held = holdUnary<I, O>(clone(method.input, body), context);
         const { call } = held;
+        const { requestKey } = call;
         calls.push(call);
-        const receipt = call.requestKey === null ? undefined : receipts.get(call.requestKey);
-        if (receipt) {
-          if (equals(method.input, receipt.body, body)) {
-            call.replayed = call.reply(receipt.response);
-          } else {
-            call.refuse(new ConnectError('That request key was already used for a different request.', Code.AlreadyExists));
+        const settle = async () => {
+          held.open();
+          const receipt = requestKey ? receipts.get(requestKey) : undefined;
+          if (receipt) {
+            if (receipt.procedure === procedure && equals(method.input, fromBinary(method.input, receipt.body), body)) {
+              call.replayed = call.reply(fromBinary(method.output, receipt.response));
+            } else {
+              call.refuse(new ConnectError('That request key was already used for a different request.', Code.AlreadyExists));
+            }
           }
+          const result = await held.result;
+          if (result.kind === 'abort') throw new ConnectError('The fixture call ended.', Code.Canceled);
+          if (result.kind === 'refuse') throw result.error;
+          if (result.kind === 'reply') return result.body;
+          if (!requestKey) throw new ConnectError('The request key is invalid.', Code.InvalidArgument);
+          receipts.set(requestKey, {
+            procedure,
+            body: toBinary(method.input, body),
+            response: toBinary(method.output, create(method.output, result.body)),
+          });
+          context.values.get(disconnect)();
+          throw new ConnectError('The fixture connection ended.', Code.Aborted);
+        };
+        if (!requestKey) return settle();
+
+        // The next call waits for settlement even if the current call refuses or loses its connection.
+        const previous = settlements.get(requestKey);
+        const result = previous ? previous.then(settle) : settle();
+        const settled = result.then(() => {}, () => {});
+        settlements.set(requestKey, settled);
+        try {
+          return await result;
+        } finally {
+          if (settlements.get(requestKey) === settled) settlements.delete(requestKey);
         }
-        const result = await held.result;
-        if (result.kind === 'abort') throw new ConnectError('The fixture call ended.', Code.Canceled);
-        if (result.kind === 'refuse') throw result.error;
-        if (result.kind === 'reply') return result.body;
-        if (!call.requestKey) throw new ConnectError('The request key is invalid.', Code.InvalidArgument);
-        receipts.set(call.requestKey, { body, response: clone(method.output, create(method.output, result.body)) });
-        context.values.get(disconnect)();
-        throw new ConnectError('The fixture connection ended.', Code.Aborted);
       });
     },
   };
