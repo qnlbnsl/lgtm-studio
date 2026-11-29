@@ -17,6 +17,10 @@ const (
 )
 
 // The clean-session preflight observed these built-ins for version 0.113.0.
+// Comparing plugins and skills by name is sound only while session/new sends
+// an empty settingSources list with strictMcpConfig set to true and the adapter's
+// hash is verified at launch. If any of those conditions is relaxed, include
+// the plugin's path in the comparison.
 func adapterBuiltinsForVersion(version string) acpBuiltins {
 	if version != "0.113.0" {
 		return acpBuiltins{}

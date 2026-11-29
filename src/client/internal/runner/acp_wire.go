@@ -403,19 +403,31 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 		}
 		return nil
 	}
-	if !pending.proved {
-		// A terminal reply already ended the adapter's turn.
+	if !pending.proved && control.reply.code == 0 {
+		// A result ended the turn without the required start report.
 		s.failTurnProof(ctx, pending, acpFolderChanged, false)
 		return nil
 	}
 	if pending.observed != nil {
 		pending.observed()
 	}
-	if err := pending.output.finish(io.EOF); err != nil {
-		return err
+	if pending.proved {
+		if err := pending.output.finish(io.EOF); err != nil {
+			return err
+		}
+	} else {
+		pending.output.discard()
 	}
 	if s.clearPending(pending) {
-		pending.turn <- control.reply.outcome()
+		outcome := control.reply.outcome()
+		if !pending.proved && pending.onProof != nil {
+			reason := acpSetupFailed
+			if outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
+				reason = acpSignedOut
+			}
+			pending.onProof(reason)
+		}
+		pending.turn <- outcome
 		close(pending.turn)
 	}
 	return nil

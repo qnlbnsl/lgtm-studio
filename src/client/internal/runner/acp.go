@@ -44,6 +44,7 @@ const (
 	acpAdapterMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
 	acpChoiceRefused  = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
 	acpSignedOut      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
+	acpProcessEnded   = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED)
 	acpSetupFailed    = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
 )
 
@@ -581,19 +582,19 @@ func (s *acpSession) read() {
 	s.readErr = err
 	s.mu.Lock()
 	pending := s.pending
-	unproved := pending.needsProof()
-	if unproved {
-		s.turnErr = acpFolderChanged
-	}
 	s.pending = nil
 	close(s.done)
 	s.mu.Unlock()
 	if pending != nil {
 		if pending.turn != nil {
-			if unproved {
+			if pending.needsProof() {
 				pending.output.discard()
 				if pending.onProof != nil {
-					pending.onProof(acpFolderChanged)
+					reason := acpSetupFailed
+					if err == io.EOF {
+						reason = acpProcessEnded
+					}
+					pending.onProof(reason)
 				}
 			} else {
 				_ = pending.output.finish(err)
