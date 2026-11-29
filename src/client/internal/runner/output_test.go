@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
@@ -28,6 +31,257 @@ const (
 	outputTail    = "\"}}}}\n"
 	outputBudget  = 65_536
 )
+
+const outputInvalidFrameDiagnostic = "The agent returned an invalid protocol frame."
+
+func TestSprint5StopDrainsDecodedText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// Each read after the header supplies exactly one decoded character.
+		// The open text string has no escapes, closing quote or other metadata.
+		payload := strings.Repeat("0123456789abcdef", outputBudget/8)
+		var read atomic.Int64
+		input := &countedOutputReader{
+			Reader: iotest.OneByteReader(strings.NewReader(outputHead + payload)),
+			onRead: func(n int) { read.Add(int64(n)) },
+		}
+		var recorded outputEventRecorder
+		var accepted atomic.Uint64
+		var backpressured, room atomic.Bool
+		stops := make(chan *linkv1.StopAgent, 1)
+		ready := make(chan struct{}, 1)
+		stopped := make(chan struct{})
+		opts := outputFixtureOptions(&recorded)
+		opts.Stop, opts.Ready = stops, ready
+		opts.TryEmit = func(_ context.Context, event *linkv1.Event) (bool, error) {
+			if !room.Load() {
+				return false, nil
+			}
+			recorded.add(event)
+			return true, nil
+		}
+		opts.Checkpoint = func(_ context.Context, name, agent, start string, number uint64) error {
+			if agent == outputAgent && start == outputStart {
+				switch name {
+				case "output-backpressured":
+					backpressured.Store(true)
+				case "output-accepted":
+					accepted.Store(number)
+				}
+			}
+			return nil
+		}
+		opts.StopGroup = func(context.Context) error {
+			close(stopped)
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			recorded.add(outputEnded(reason))
+			return nil
+		}
+
+		done := startOutputFixture(ctx, input, opts)
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		decoded := int(read.Load()) - len(outputHead)
+		acceptedAtStop := accepted.Load()
+		if !backpressured.Load() || decoded <= 0 || decoded >= len(payload) ||
+			acceptedAtStop == 0 || acceptedAtStop > uint64(decoded) || len(recorded.snapshot()) != 0 {
+			t.Fatalf("the fixture did not park inside the text payload (decoded %d bytes, accepted %d)", decoded, acceptedAtStop)
+		}
+
+		stops <- &linkv1.StopAgent{AgentId: outputAgent, StartId: outputStart}
+		synctest.Wait()
+		select {
+		case <-stopped:
+		default:
+			t.Fatal("local stop waited for append space")
+		}
+		if int(read.Load()) != len(outputHead)+decoded || len(recorded.snapshot()) != 0 {
+			t.Fatal("the reader or numbering crossed the stop barrier")
+		}
+
+		room.Store(true)
+		ready <- struct{}{}
+		requireOutputDone(t, done)
+		events := recorded.snapshot()
+		if len(events) < 2 || events[len(events)-1].GetAgentEnded().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+			t.Fatal("the drained text did not precede the confirmed stop report")
+		}
+		var delivered int
+		for _, event := range events[:len(events)-1] {
+			delivered += len(event.GetThreadOutput().GetText().GetText())
+		}
+		if delivered != decoded || accepted.Load() != uint64(delivered) {
+			t.Fatalf("stop delivered %d bytes for %d bytes decoded at the read boundary and %d finally accepted (%d accepted at stop)",
+				delivered, decoded, accepted.Load(), acceptedAtStop)
+		}
+		want := payload[:decoded]
+		pieces, offsets := outputPieceShape(want)
+		requireOutputText(t, events[:len(events)-1], want, pieces, offsets)
+	})
+}
+
+func TestSprint5OutputAllocatedBudget(t *testing.T) {
+	t.Run("text backing capacity and overlapping growth", func(t *testing.T) {
+		var recorded outputEventRecorder
+		sender := outputSender{ctx: t.Context(), opts: outputFixtureOptions(&recorded), credit: outputWorkspace}
+		// The decoder holds these reservations during streaming. Measure the
+		// sender's actual backing storage separately from the credit ledger.
+		const decoderStorage = 4096 + acpLookahead
+		acquired := make(chan error, 1)
+		if err := sender.receive(outputRequest{kind: outputAcquire, size: decoderStorage, done: acquired}); err != nil {
+			t.Fatal("the sender rejected the decoder reservation")
+		}
+		select {
+		case err := <-acquired:
+			if err != nil {
+				t.Fatal("the sender did not reserve decoder storage")
+			}
+		default:
+			t.Fatal("the sender did not reserve decoder storage")
+		}
+
+		var peak, overlappingPeak int
+		chunk := []byte(strings.Repeat("x", 256))
+		for range outputBudget / len(chunk) {
+			oldCapacity := cap(sender.raw)
+			result := make(chan error, 1)
+			if err := sender.receive(outputRequest{kind: outputText, bytes: chunk, size: len(chunk), done: result}); err != nil {
+				t.Fatal("the sender rejected text within the streaming fixture")
+			}
+			capacity := cap(sender.raw)
+			held := outputWorkspace + decoderStorage + capacity
+			peak = max(peak, held)
+			if capacity > oldCapacity {
+				// The old backing array is still needed while unread text
+				// is copied to a larger array.
+				overlappingPeak = max(overlappingPeak, held+oldCapacity)
+			}
+			if sender.parked != nil {
+				break
+			}
+			select {
+			case err := <-result:
+				if err != nil {
+					t.Fatal("the sender did not accept an unparked text chunk")
+				}
+			default:
+				t.Fatal("the text request was neither accepted nor parked")
+			}
+		}
+		if sender.accepted == 0 {
+			t.Fatal("the sender did not buffer any text")
+		}
+		if peak > outputBudget || overlappingPeak > outputBudget {
+			t.Errorf("actual pending storage exceeded %d bytes (held peak %d, overlapping growth peak %d, ledger %d)",
+				outputBudget, peak, overlappingPeak, sender.credit)
+		}
+	})
+
+	t.Run("completed tool state", func(t *testing.T) {
+		var recorded outputEventRecorder
+		sender := outputSender{ctx: t.Context(), opts: outputFixtureOptions(&recorded), credit: outputWorkspace}
+		title := strings.Repeat("x", 512)
+		for i := range 256 {
+			record := outputUpdate(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool-%d","title":%q,"status":"completed"}`, i, title))
+			done := make(chan error, 1)
+			if err := sender.receive(outputRequest{kind: outputRecord, bytes: []byte(record), done: done}); err != nil {
+				t.Fatal("the sender rejected a completed tool call")
+			}
+			if sender.visible == nil {
+				t.Fatal("the completed tool call did not become visible")
+			}
+			if sent, err := sender.sendVisible(); err != nil || !sent {
+				t.Fatal("the completed tool call was not numbered")
+			}
+		}
+		if len(recorded.snapshot()) != 256 {
+			t.Fatal("the fixture did not number all completed tool calls")
+		}
+		// String lengths give a lower bound on retained storage even before
+		// map buckets, string headers and revisions are counted.
+		retained := 0
+		for id, tool := range sender.tools {
+			retained += len(id) + len(tool.item) + len(tool.title)
+		}
+		if held := retained + outputWorkspace + cap(sender.raw); held > outputBudget {
+			t.Errorf("completed tool state retained at least %d bytes across %d calls with %d bytes of sender storage",
+				retained, len(sender.tools), held)
+		}
+	})
+}
+
+func TestSprint5IgnoredFieldSharesOutputCredit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var recorded outputEventRecorder
+		opts := outputFixtureOptions(&recorded)
+		opts.Ready = make(chan struct{})
+		stopped := make(chan struct{})
+		opts.StopGroup = func(context.Context) error {
+			close(stopped)
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			select {
+			case <-stopped:
+				recorded.add(outputEnded(reason))
+			default:
+				t.Error("the end report preceded group exit")
+			}
+			return nil
+		}
+		const want = "text after the ignored field"
+		frame := strings.Replace(outputTextFrame(want), `"sessionId"`,
+			`"_meta":{"ignored":"`+strings.Repeat("q", 10_000)+`"},"sessionId"`, 1)
+		input := bufio.NewReaderSize(strings.NewReader(frame), 8192)
+		done := make(chan error, 1)
+		go func() { done <- RunOutput(ctx, input, opts) }()
+
+		time.Sleep(4 * 300 * time.Millisecond)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			events := recorded.snapshot()
+			switch {
+			case err == nil || errors.Is(err, io.EOF):
+				requireOutputText(t, events, want, []int{len(want)}, []uint32{0})
+			case err.Error() == outputInvalidFrameDiagnostic:
+				if len(events) != 1 || events[0].GetAgentEnded().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
+					t.Error("the unclassifiable frame did not end with only a confirmed OTHER report")
+				}
+			default:
+				t.Error("the shared-credit decoder did not return the fixed frame diagnostic")
+			}
+		default:
+			t.Fatal("the decoder stalled on credit with no numbered output to acknowledge")
+		}
+	})
+}
+
+func TestSprint5TextRequiresJSONRPCVersion(t *testing.T) {
+	frame := outputTextFrame("text without a validated version")
+	for _, test := range []struct {
+		name, frame string
+	}{
+		{"missing version", strings.Replace(frame, `"jsonrpc":"2.0",`, "", 1)},
+		{"wrong version after text", strings.TrimSuffix(strings.Replace(frame, `"jsonrpc":"2.0",`, "", 1), "}\n") + `,"jsonrpc":"1.0"}` + "\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sink := new(outputCreditProbe)
+			err := readACPFrame(t.Context(), bufio.NewReaderSize(strings.NewReader(test.frame), 16), outputSession, sink)
+			if err == nil || err.Error() != outputInvalidFrameDiagnostic {
+				t.Error("the decoder did not return the fixed invalid-frame diagnostic")
+			}
+			if sink.text.Len() != 0 || sink.records != 0 {
+				t.Errorf("the decoder handed off %d text bytes and %d records before validating the version", sink.text.Len(), sink.records)
+			}
+		})
+	}
+}
 
 var outputItemID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 

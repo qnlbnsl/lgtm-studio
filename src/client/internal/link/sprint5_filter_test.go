@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,6 +24,125 @@ const (
 	sprint5FilterStart = "019ad100-0000-7000-8000-000000000002"
 	sprint5FilterRun   = "019ad100-0000-7000-8000-000000000003"
 )
+
+func TestSprint5StaleScreeningRetriesAtFinalAppend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		credential := strings.Join([]string{"planted", "late", "credential", "fixture"}, "-")
+		filter := NewOutgoingFilter()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		input, script := io.Pipe()
+		defer script.Close()
+
+		var mu sync.Mutex
+		var rows, diagnostics []string
+		var staleRejects int
+		var registered bool
+		opts := sprint5ScreenedOutput(filter, func(_ context.Context, event *linkv1.Event) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if len(rows) == 1 && !registered {
+				registered = true
+				if !strings.Contains(event.GetThreadOutput().GetText().GetText(), credential) {
+					t.Error("the credential was not in the already prepared candidate at the append seam")
+				}
+				filter.AddSecrets(credential)
+			}
+			screened, err := filter.screenRunnerReport(event)
+			if err != nil {
+				if errors.Is(err, errStaleOutputFilter) {
+					staleRejects++
+				}
+				return false, err
+			}
+			rows = append(rows, string(filterFixturePayload(t, screened)))
+			return true, nil
+		})
+		// The queue has room throughout. This channel never delivers a wake.
+		opts.Ready = make(chan struct{})
+		opts.Refresh = filter.Refresh
+		opts.Diagnostic = func(note string) {
+			mu.Lock()
+			defer mu.Unlock()
+			diagnostics = append(diagnostics, note)
+		}
+		snapshot := func() ([]string, int) {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), rows...), staleRejects
+		}
+		done := make(chan error, 1)
+		go func() { done <- runner.RunOutput(ctx, bufio.NewReaderSize(input, 16), opts) }()
+
+		const prefix = "committed "
+		sprint5WriteFilterScript(t, script, sprint5FilterText(prefix))
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		before, rejects := snapshot()
+		if len(before) != 1 || rejects != 0 {
+			t.Fatal("the first piece did not commit before registration")
+		}
+
+		sprint5WriteFilterScript(t, script, sprint5FilterText("pending "+credential+" end"))
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		after, rejects := snapshot()
+		if rejects != 1 {
+			t.Fatalf("the final screening gate rejected %d prepared candidates, want one", rejects)
+		}
+		if len(after) != 2 {
+			select {
+			case <-done:
+				t.Fatal("the sender returned after the stale-screening rejection instead of retrying")
+			default:
+				t.Fatal("the sender did not retry stale screening before another timer tick or acknowledgement")
+			}
+		}
+		if after[0] != before[0] {
+			t.Error("registration changed the already numbered row")
+		}
+
+		const masked = "pending [redacted] end"
+		const tail = " continuation"
+		sprint5WriteFilterScript(t, script, sprint5FilterText(tail))
+		script.Close()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil && !errors.Is(err, io.EOF) {
+				t.Fatal("the sender did not finish after retrying stale screening")
+			}
+		default:
+			t.Fatal("the sender did not drain the continuation")
+		}
+		final, rejects := snapshot()
+		if len(final) != 3 || rejects != 1 || final[0] != before[0] || final[1] != after[1] {
+			t.Fatal("the continuation did not preserve the two already numbered rows")
+		}
+		var item string
+		for i, want := range []struct {
+			text     string
+			position uint32
+		}{{prefix, 0}, {masked, uint32(len(prefix))}, {tail, uint32(len(prefix) + len(masked))}} {
+			sprint5CheckFilterBytes(t, final[i], credential)
+			event := new(linkv1.Event)
+			if len(final[i]) < 2 || final[i][0] != 1 || proto.Unmarshal([]byte(final[i][1:]), event) != nil {
+				t.Fatal("a numbered fixture row could not be decoded")
+			}
+			row := event.GetThreadOutput()
+			if i == 0 {
+				item = row.GetItemId()
+			}
+			if item == "" || row.GetItemId() != item || row.GetText().GetText() != want.text ||
+				row.GetText().GetPosition() != want.position {
+				t.Errorf("numbered piece %d did not preserve its item, screened text or committed offset", i+1)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		sprint5CheckFilterBytes(t, strings.Join(diagnostics, "\n"), credential)
+	})
+}
 
 func TestSprint5OutgoingSecrets(t *testing.T) {
 	connection := strings.Join([]string{"planted", "connection", "fixture", "value"}, "-")
