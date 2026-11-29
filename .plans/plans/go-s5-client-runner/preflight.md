@@ -2,7 +2,7 @@
 
 This file records the adapter preflight that the plan names as a step outside its work items.
 The orchestrator ran it on 2026-11-28, on a native Linux host and a native macOS host.
-The Linux recipe is accepted. On macOS every control is run and matches Linux. The prompt under the LaunchAgent waits for a sign-in made in the desktop session of that host; the rerun of 2026-11-29 below says why.
+The Linux recipe is accepted. The macOS recipe is accepted since the third run of 2026-11-29, and every control matches Linux.
 
 ## What was run
 
@@ -96,7 +96,14 @@ The LaunchAgent does not see a sign-in that was made in a remote shell.
 The remote shell cannot open the login keychain of the host, and the sign-in there wrote a credentials file instead.
 A second look on the same day confirmed the cause. Asked for its sign-in status from inside a temporary LaunchAgent, Claude Code answered signed out, for the pinned companion and for the installed program alike. The keychain entry of Claude Code was last changed on 2026-11-28, before the sign-in in the remote shell. Issue 1811 records it.
 
-Still to run on macOS: the prompt under the LaunchAgent, after a sign-in that is made in the desktop session of that host.
+### Third run of 2026-11-29: accepted
+
+The owner unlocked the login keychain in the remote shell and signed in again in the same shell. The keychain entry changed at that moment.
+Asked from inside a temporary LaunchAgent, Claude Code then answered signed in with a subscription.
+The prompt under the LaunchAgent ended with `end_turn` in about fourteen seconds, and the reply held the content of the file in the scratch folder.
+The adapter got only the allowed environment keys, exited with status 0 when its input closed, and left no process.
+
+The macOS recipe is accepted. Its controls for a wrong digest and a moved folder are in the rerun above.
 
 ## What the items may freeze now
 

@@ -9059,4 +9059,5 @@ Where: the macOS part of the client's guide in `deploy/README.md`; `deploy/dev.l
 It does not block the build. It blocks the macOS half of the adapter pin until the owner signs in at the Mac's own screen.
 
 Decision of the owner on 2026-11-29: no client asks a person for a sign-in. The person signs in once, on the server, and the server stores the sign-in and hands it to each machine. This is a key feature of the product, and sprint 9 of the design for running an agent builds it. The sign-in on the machine itself, and with it this issue, is a stopgap until then.
+Note of 2026-11-29: a sign-in over a remote shell does reach the background service when the login keychain is unlocked first in that same shell, with `security unlock-keychain`. The prompt under the LaunchAgent passed after that. The guide may name this as the way for a Mac without a screen.
 What sprint 9 must prove for Claude Code: a long-lived token that Claude Code issues for a subscription, placed in the environment of the adapter and never written to the disk of the machine, starts a session under a LaunchAgent on a Mac whose own Claude Code is signed out.
