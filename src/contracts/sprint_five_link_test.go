@@ -773,7 +773,28 @@ func TestSprintFiveLinkRules(t *testing.T) {
 				`(?:^|[.!?] )(?:the ordered sender (?:must )?numbers? agentstarted|agentstarted (?:must be|is) numbered by the ordered sender) before every report of (?:a|the) successfully started first turn[^.!?]*including[^.!?]*turnended[^.!?]*(?:without|with no) output`},
 		})
 		ended := normalize(commentBefore(t, agents, "message TurnEnded {"))
-		if regexp.MustCompile(`(?i)\bturnended\b[^.!?]*\b(?:may|can) (?:be (?:sent|numbered) (?:before|ahead of)|precede) agentstarted\b`).MatchString(started + " " + ended) {
+		const numbered = `(?:is|must be) numbered|(?:gets|receives) (?:its|a) (?:event )?number`
+		const firstEnd = `(?:\bfirst turn\b[^.!?]*\b(?:numbers? turnended|turnended (?:` + numbered + `))|` +
+			`\bturnended (?:of|for) (?:a|the) first turn (?:` + numbered + `))`
+		const evenWithoutOutput = `\b(?:even (?:if|when) (?:(?:the turn|it) (?:has|produces|produced) no output|no output (?:is|was) produced)|` +
+			`including (?:a )?turns? (?:without|with no) output)\b`
+		requireWrittenRules(t, "TurnEnded", ended, [][2]string{
+			{"a first turn's TurnEnded is numbered after AgentStarted even when the turn produces no output",
+				firstEnd + ` after agentstarted\b[^.!?]*` + evenWithoutOutput},
+		})
+		const turnEnd = `\b(?:turnended|the (?:turn )?end(?: report)?|turn end(?: report)?)\b`
+		const agentStart = `\b(?:agentstarted|(?:the )?start report)\b`
+		const clause = `[^.!?]*`
+		const before = `\b(?:before|ahead of|earlier than|precedes?|lower than|less than)\b`
+		const after = `\b(?:after|behind|later than|follows?|higher than|greater than)\b`
+		reverseOrder := regexp.MustCompile(
+			`(?i)` + turnEnd + clause + before + clause + agentStart + `|` +
+				agentStart + clause + after + clause + turnEnd + `|` +
+				`\bbefore ` + agentStart + clause + turnEnd + `|` +
+				`\bafter ` + turnEnd + clause + agentStart,
+		)
+		if reverseOrder.MatchString(strings.ReplaceAll(started, "`", "")) ||
+			reverseOrder.MatchString(strings.ReplaceAll(ended, "`", "")) {
 			t.Error("TurnEnded must follow AgentStarted even if the first turn has no output")
 		}
 	})
@@ -837,7 +858,8 @@ func linkV3SizeRules(t *testing.T) {
 	t.Helper()
 	agentLines := readLines(t, "agents.proto")
 	agents := normalize(agentLines)
-	events := normalize(readLines(t, "events.proto"))
+	eventLines := readLines(t, "events.proto")
+	events := normalize(eventLines)
 	commands := normalize(readLines(t, "commands.proto"))
 	link := normalize(readLines(t, "link.proto"))
 	const reportRule = "HarnessDescribed carries the description or a fixed failure for the named command. " +
@@ -853,6 +875,10 @@ func linkV3SizeRules(t *testing.T) {
 	if !strings.Contains(description, ". "+descriptionRule) ||
 		len(regexp.MustCompile(`\b32,?768\b`).FindAllString(description, -1)) != 1 {
 		t.Error("HarnessDescription must state exactly one 32,768-byte cap on the encoded nested description, including cut")
+	}
+	arm := normalize(commentBefore(t, eventLines, "HarnessDescribed harness_described ="))
+	if regexp.MustCompile(`(?i)\b(?:32[,_ ]?768|32[ -]?(?:kib|kibibytes?))\b`).MatchString(arm) {
+		t.Error("Event.harness_described must leave the 32,768-byte cap on the nested HarnessDescription")
 	}
 	requireWrittenRules(t, "revision 3 byte limits", agents+" "+events+" "+commands+" "+link, [][2]string{
 		{"the 49,152-byte cap measures the complete command or event",

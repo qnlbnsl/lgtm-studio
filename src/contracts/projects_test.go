@@ -616,6 +616,10 @@ func TestSprintFiveProjectRules(t *testing.T) {
 				`(store|persist)[^.]*(facts|repository and folder)[^.]*publish[^.]*one write[^.]*after[^.]*(caller|call)`},
 		})
 		comment = strings.ReplaceAll(comment, "`", "")
+		cutoffReplies := regexp.MustCompile(`(?i)\bcutoff\b[^.!?]*\b(?:deadline_exceeded|unknown)\b`)
+		if len(cutoffReplies.FindAllString(comment, -1)) > 1 {
+			t.Error("CreateRepository must give a single unknown-outcome rule at the fresh AgentStarts cutoff")
+		}
 		for _, reply := range []struct {
 			rule, condition, code, sentence string
 		}{
@@ -628,8 +632,10 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			{"done, failed, interrupted, timed out and history_restored without a report",
 				`done, failed, interrupted, timed out or history_restored without a report returns`,
 				"deadline_exceeded", "The outcome of the folder request is unknown."},
-			{"a missing report at the fresh AgentStarts history-repair cutoff, including known expired or unsupported outcomes",
-				`(?:fresh agentstarts cutoff[^.]*history repair|history repair[^.]*fresh agentstarts cutoff)[^.]*still (?:missing|lacking)[^.]*report[^.]*(?:including|even for)[^.]*known[^.]*expired or unsupported[^.]*returns`,
+			{"the fresh AgentStarts cutoff for creations whose settlement history repair deferred and which still lack an applied report, including known expired or unsupported outcomes",
+				`(?:^|[.!?]"? )at the fresh agentstarts cutoff(?: for history repair)?, (?:after eligible retained reports have applied, )?` +
+					`(?:only )?(?:a|any) creation whose settlement (?:(?:was|has been) deferred by history repair|history repair deferred)` +
+					` and (?:which |that )?still (?:lacks an|has no) applied report, (?:including|even for) (?:a )?known expired or unsupported outcomes?, returns`,
 				"deadline_exceeded", "The outcome of the folder request is unknown."},
 			{"machine removal while the operation is open or unknown",
 				`machine removal ends an open or unknown operation with`,
@@ -690,11 +696,37 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			}},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
-				comment := normalize(commentBefore(t, lines, scope.declaration))
-				comment = strings.ReplaceAll(comment, "`", "")
+				got := make(map[string]refusal)
+				for i, line := range commentBefore(t, lines, scope.declaration) {
+					line = strings.ReplaceAll(normalize([]string{line}), "`", "")
+					if !strings.HasPrefix(line, "|") {
+						continue
+					}
+					columns := strings.Split(line, "|")
+					if len(columns) != 5 || columns[4] != "" {
+						t.Errorf("%s comment line %d must have a condition, a Connect code and a display sentence", scope.name, i+1)
+						continue
+					}
+					row := refusal{strings.TrimSpace(columns[1]), strings.TrimSpace(columns[2]), strings.TrimSpace(columns[3])}
+					if row == (refusal{"Condition", "Connect code", "Display sentence"}) {
+						continue
+					}
+					if row.condition == "" || row.code == "" || row.sentence == "" {
+						t.Errorf("%s comment line %d has an empty refusal column", scope.name, i+1)
+						continue
+					}
+					condition := strings.ToLower(row.condition)
+					if _, exists := got[condition]; exists {
+						t.Errorf("%s comment line %d repeats a refusal condition", scope.name, i+1)
+						continue
+					}
+					got[condition] = row
+				}
+				if len(got) != len(scope.rows) {
+					t.Errorf("%s has %d distinct refusal conditions, want %d", scope.name, len(got), len(scope.rows))
+				}
 				for _, row := range scope.rows {
-					want := "| " + row.condition + " | " + row.code + " | " + row.sentence + " |"
-					if !strings.Contains(comment, want) {
+					if got[strings.ToLower(row.condition)] != row {
 						t.Errorf("%s must pair %q with %s and %q", scope.name, row.condition, row.code, row.sentence)
 					}
 				}
