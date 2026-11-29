@@ -23,6 +23,11 @@ type RepositoryOptions struct {
 	BeforeRootRecheck func(context.Context) error
 	AfterPublish      func(context.Context) error
 
+	// PrepareTimeout, when positive, bounds the work before publication: staging, Git
+	// initialization, the root recheck and the final clock check. Publication ends that bound.
+	// The checkpoint after publication and the verification run under the caller's context alone.
+	PrepareTimeout time.Duration
+
 	// BeforeStageOpen runs after the new staging entry is identified and before it is opened.
 	BeforeStageOpen func(parent int, name string) error
 	// SyncDirectory overrides the directory flush when supplied.
@@ -43,9 +48,17 @@ const (
 )
 
 // MakeRepository creates an unborn repository and reports it after verifying publication.
+// The caller's context ends the whole creation. The optional preparation bound ends only the
+// work before publication, so a creation that published is still verified and reported.
 func MakeRepository(ctx context.Context, configured string, command *linkv1.MakeRepository, opts RepositoryOptions) (
 	facts *linkv1.FolderFacts, refusal linkv1.RepositoryRefusal, err error,
 ) {
+	published := ctx
+	if opts.PrepareTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.PrepareTimeout)
+		defer cancel()
+	}
 	name := command.GetName()
 	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) {
 		return nil, repositoryPathRefusal, nil
@@ -124,6 +137,8 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		return nil, repositoryInitRefusal, nil
 	}
 	retire = false
+	// The bound of preparation no longer applies. Only the caller's context ends verification.
+	ctx = published
 
 	if opts.AfterPublish != nil && opts.AfterPublish(ctx) != nil {
 		return nil, noRepositoryRefusal, errRepositoryUnknown

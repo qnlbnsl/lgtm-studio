@@ -301,15 +301,17 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 			return checkpoint(ctx, name, "", id, 0)
 		}
 	}
-	createCtx, cancel := context.WithTimeout(ctx, max(budget, 0))
-	facts, refusal, err := folders.MakeRepository(createCtx, h.runner.repositoryRoot, request, folders.RepositoryOptions{
+	// The budget bounds only the work before publication. CanPublish decides expiry there. A
+	// creation that published before expiry is verified, numbered and reported whatever the time,
+	// and only the session's context ends it.
+	facts, refusal, err := folders.MakeRepository(ctx, h.runner.repositoryRoot, request, folders.RepositoryOptions{
 		SafeKey:           func(value string) bool { return !filter.ContainsSecret(value) },
 		InitGit:           h.runner.initRepository,
 		CanPublish:        canStart,
 		BeforeRootRecheck: point(repositoryRecheck),
 		AfterPublish:      point(repositoryCreated),
+		PrepareTimeout:    max(budget, time.Nanosecond),
 	})
-	cancel()
 	completion := runnerCompletion{id: id, outcome: outcomeFailed}
 	switch {
 	case ctx.Err() != nil:
