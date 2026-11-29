@@ -448,7 +448,7 @@ func openCommandReviewPeer(t *testing.T, address string, machine *machinetest.Ma
 	}
 	nonce := bytes.Repeat([]byte{18}, 32)
 	p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: &linkv1.Hello{
-		MachineId: machine.ID, LinkRevision: 2, MachineNonce: nonce,
+		MachineId: machine.ID, LinkRevision: app.SprintFiveAppRevision, MachineNonce: nonce,
 		RunId: machine.RunID, FirstEventNumber: machine.FirstEventNumber,
 	}}})
 	challenge := p.receive(t).GetChallenge()
@@ -459,13 +459,24 @@ func openCommandReviewPeer(t *testing.T, address string, machine *machinetest.Ma
 	proof := ed25519.Sign(machine.Key, appProofText("lgtm-link-v1 machine", machine.ID, nonce, challenge.GetServerNonce()))
 	p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Proof{Proof: &linkv1.Proof{MachineSignature: proof}}})
 	welcome := p.receive(t).GetWelcome()
-	if welcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED || welcome.GetConnectionToken() == "" {
+	if welcome.GetLinkRevision() != app.SprintFiveAppRevision || welcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED || welcome.GetConnectionToken() == "" {
 		t.Fatal("The command peer did not receive an approved Welcome.")
 	}
 	// The acknowledgement proves that the server published the stream before it receives the restart.
 	p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}})
 	if p.receive(t).GetHeartbeatAck() == nil {
 		t.Fatal("The command peer did not receive a heartbeat acknowledgement before withholding credit.")
+	}
+	for _, event := range []*linkv1.Event{
+		{Number: 1, Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Command fixture", Cores: 2}}},
+		{Number: 2, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{}}},
+		{Number: 3, Report: &linkv1.Event_AgentStarts{AgentStarts: &linkv1.AgentStarts{}}},
+	} {
+		p.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}})
+		if p.receive(t).GetEventAck().GetThrough() != event.GetNumber() {
+			t.Fatal("The command peer did not receive acknowledgement of its fresh report.")
+		}
+		machine.AcknowledgedEventNumber, machine.LastEventNumber = event.GetNumber(), event.GetNumber()
 	}
 	return p
 }

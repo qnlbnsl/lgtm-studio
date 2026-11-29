@@ -152,27 +152,43 @@ type projectPeer struct {
 
 func (f *projectApp) online(t *testing.T, machine *machinetest.Machine) *projectPeer {
 	t.Helper()
+	return f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2})
+}
+
+func (f *projectApp) onlineWithFacts(t *testing.T, machine *machinetest.Machine, facts *linkv1.Facts) *projectPeer {
+	t.Helper()
+	p := f.openProjectPeer(t, machine)
+	p.qualify(t, facts)
+	return p
+}
+
+func (f *projectApp) openProjectPeer(t *testing.T, machine *machinetest.Machine) *projectPeer {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	t.Cleanup(cancel)
-	stream, welcome, err := machine.Connect(ctx, f.link)
+	stream, welcome, err := ConnectSprintFiveAppPeer(t, ctx, f.link, machine)
 	if err != nil {
-		t.Fatal("The peer did not complete the revision 2 handshake.")
+		t.Fatal("The peer did not complete the revision 3 handshake.")
 	}
 	t.Cleanup(func() {
 		cancel()
 		_ = stream.CloseRequest()
 		_ = stream.CloseResponse()
 	})
-	p := &projectPeer{stream: stream, mark: welcome.GetLastEventNumber()}
-	p.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Projects fixture", Cores: 2}}})
+	return &projectPeer{stream: stream, mark: welcome.GetLastEventNumber()}
+}
+
+func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {
+	t.Helper()
+	p.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: facts}})
 	p.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{}}})
-	return p
+	p.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarts{AgentStarts: &linkv1.AgentStarts{}}})
 }
 
 func (p *projectPeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 	t.Helper()
 	if err := p.stream.Send(frame); err != nil {
-		t.Fatal("Sending a revision 2 link frame failed.")
+		t.Fatal("Sending a revision 3 link frame failed.")
 	}
 }
 
@@ -967,8 +983,10 @@ func testProjectAppQueuedSave(t *testing.T) {
 	requireProjectSnapshot(t, watch, f.head(t), nil)
 	added := requireProjectAdd(t, f.add(t, peer, machine.ID, typed, key, nil, facts), machine.ID, facts.GetResolvedPath())
 	id := added.GetRepository().GetId()
-	if !proto.Equal(nextProjectFrame(t, watch).GetSaved(), added.GetRepository()) {
-		t.Fatal("The watch did not see the initial repository save before the race.")
+	initial := nextProjectFrame(t, watch)
+	if initial.GetPosition().GetValue() != f.repositoryPosition(t, id, "saved") ||
+		!proto.Equal(initial.GetSaved(), added.GetRepository()) {
+		t.Fatal("The watch did not see the initial positioned repository save before the race.")
 	}
 
 	// Hold the watch's first read of the queued save before its transaction takes a snapshot.
@@ -1385,4 +1403,310 @@ func testProjectAppSocketLag(t *testing.T) {
 		requireProjectSocketEnd(t, tcp, body)
 	}
 	requireProjectSnapshot(t, f.watch(t), f.head(t), []*webv1.Repository{large})
+}
+
+func prepareAppLead(t *testing.T, f *projectApp) (*machinetest.Machine, *projectPeer, *webv1.CreateProjectRequest) {
+	t.Helper()
+	machine := f.join(t)
+	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2, AgentLimit: 4})
+	describeAppHarness(t, f, peer, machine.ID)
+	facts := projectFacts("/resolved/lead", "lead", "https://git.example.test/team/lead")
+	repository := requireProjectAdd(t, f.add(t, peer, machine.ID, "/resolved/lead", "lead-folder", nil, facts), machine.ID, facts.GetResolvedPath())
+	return machine, peer, &webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "claude"}
+}
+
+func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *webv1.CreateProjectResponse, goal string) string {
+	t.Helper()
+	command := peer.receive(t).GetCommand()
+	if command.GetId() == "" || command.GetAttempt() != 1 || reply.GetProjectId() == "" || reply.GetLeadAgentId() == "" ||
+		command.GetStartAgent().GetAgentId() != reply.GetLeadAgentId() || command.GetStartAgent().GetGoal() != goal {
+		t.Fatal("The create reply did not identify the first queued start with the exact goal.")
+	}
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
+		SELECT FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+		JOIN repository_folders f ON f.id=p.folder_id AND f.held_by_agent_id=a.id
+		JOIN thread_items i ON i.agent_id=a.id
+		JOIN link_commands c ON c.id=a.start_id AND c.machine_id=a.machine_id
+		WHERE p.id=$1 AND a.id=$2 AND c.id=$3 AND c.action='start_agent'
+		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$4 AND p.goal=$4
+	)`, reply.GetProjectId(), reply.GetLeadAgentId(), command.GetId(), goal) {
+		t.Fatal("The reply and command did not identify the same committed project, lead, hold and saved goal.")
+	}
+	return command.GetId()
+}
+
+func TestCreateProjectIntegratedAtomicity(t *testing.T) {
+	f := startProjectApp(t)
+	_, peer, message := prepareAppLead(t, f)
+	message.Goal = "Keep this exact goal across the failed bind and retry."
+	const key = "integrated-post-enqueue-bind"
+	const requestFault = "lgtm_app_abort_start_bind"
+	// Sequence changes survive rollback and witness that the fault was after both writes.
+	storetest.Exec(t, f.obs, `
+CREATE SEQUENCE fixture_project_start_bind_witness;
+CREATE FUNCTION fixture_project_start_bind() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT FROM thread_items WHERE agent_id=NEW.id AND number=1 AND turn=1 AND kind='user'
+               AND text='Keep this exact goal across the failed bind and retry.')
+       AND EXISTS (SELECT FROM link_commands WHERE id=NEW.start_id AND machine_id=NEW.machine_id
+                   AND action='start_agent' AND outcome IS NULL) THEN
+        IF nextval('fixture_project_start_bind_witness') = 1 THEN
+            RAISE EXCEPTION 'lgtm_app_abort_start_bind';
+        END IF;
+        -- Skip the second bind without aborting the transaction so propagation is observable.
+        RETURN NULL;
+    END IF;
+    RAISE EXCEPTION 'start bind reached before the expected goal and outbox row';
+END $$;
+CREATE TRIGGER fixture_project_start_bind BEFORE UPDATE OF start_id ON agents
+FOR EACH ROW EXECUTE FUNCTION fixture_project_start_bind();
+`)
+	head := f.head(t)
+	receipts := storetest.Scalar[int64](t, f.obs, "SELECT count(*) FROM receipts")
+	call := func() (*connect.Response[webv1.CreateProjectResponse], error) {
+		return f.web.CreateProject(t.Context(), projectRequest(message, key))
+	}
+	for attempt := int64(1); attempt <= 2; attempt++ {
+		reply, err := call()
+		requireProjectStatus(t, err, connect.CodeUnavailable, "The server cannot reach its database, try again.")
+		if reply != nil || err != nil && strings.Contains(err.Error(), requestFault) {
+			t.Fatal("The failed bind returned a reply or exposed the fixture failure detail.")
+		}
+		if !storetest.Scalar[bool](t, f.obs, "SELECT is_called AND last_value=$1 FROM fixture_project_start_bind_witness", attempt) {
+			t.Fatal("The bind fault did not witness the already stored first goal and matching new start command.")
+		}
+		if f.head(t) != head || !storetest.Scalar[bool](t, f.obs, `SELECT
+			NOT EXISTS (SELECT FROM projects) AND NOT EXISTS (SELECT FROM agents)
+			AND NOT EXISTS (SELECT FROM thread_items) AND NOT EXISTS (SELECT FROM repository_folders WHERE held_by_agent_id IS NOT NULL)
+			AND NOT EXISTS (SELECT FROM link_commands WHERE action='start_agent')
+			AND (SELECT count(*) FROM receipts)=$1`, receipts) {
+			t.Fatal("The failed bind committed part of the lead, hold, command, receipt or feed.")
+		}
+	}
+
+	storetest.Exec(t, f.obs, "DROP TRIGGER fixture_project_start_bind ON agents")
+	reply, err := call()
+	if err != nil || reply == nil {
+		t.Fatal("The original request key could not retry after the bind fault was removed.")
+	}
+	requireAppLeadStart(t, f, peer, reply.Msg, message.Goal)
+	if !storetest.Scalar[bool](t, f.obs, `SELECT
+		(SELECT count(*) FROM projects)=1 AND (SELECT count(*) FROM agents)=1
+		AND (SELECT count(*) FROM thread_items)=1
+		AND (SELECT count(*) FROM repository_folders WHERE held_by_agent_id IS NOT NULL)=1
+		AND (SELECT count(*) FROM link_commands WHERE action='start_agent')=1
+		AND (SELECT count(*) FROM receipts)=$1
+		AND (SELECT count(*) FROM feed WHERE position>$2 AND topic='projects' AND key=$3 AND change='saved')=1`,
+		receipts+1, int64(head), reply.Msg.GetProjectId()) {
+		t.Fatal("The retry did not commit exactly one project, lead, hold, start, goal and project feed reference.")
+	}
+	replayed, err := call()
+	if err != nil || replayed == nil || !proto.Equal(replayed.Msg, reply.Msg) {
+		t.Fatal("The successful retry did not leave a replayable keyed reply.")
+	}
+}
+
+func TestCreateProjectProtectedReadLimit(t *testing.T) {
+	for _, encoding := range []struct {
+		name string
+		opts []connect.ClientOption
+	}{
+		{"Binary", nil},
+		{"BrowserJSON", []connect.ClientOption{connect.WithProtoJSON()}},
+	} {
+		t.Run(encoding.name, func(t *testing.T) {
+			f := startProjectApp(t)
+			_, peer, message := prepareAppLead(t, f)
+			client := lgtmv1connect.NewProjectServiceClient(f.http, f.cfg.PublicURL, encoding.opts...)
+			const goalLimit = 32_768
+			const transportLimit = 256 << 10
+			// The browser encoding must carry six bytes per escaped control character.
+			exactGoal := "g" + strings.Repeat("\x01", goalLimit-1)
+			head := f.head(t)
+			call := func(goal, key string) (*connect.Response[webv1.CreateProjectResponse], error) {
+				body := proto.CloneOf(message)
+				body.Goal = goal
+				return client.CreateProject(t.Context(), projectRequest(body, key))
+			}
+			_, err := call(exactGoal+"x", "one-byte-over-goal")
+			requireProjectStatus(t, err, connect.CodeInvalidArgument, "The goal or message is invalid.")
+			_, err = call(strings.Repeat("x", transportLimit+1), "over-transport-cap")
+			if connect.CodeOf(err) != connect.CodeResourceExhausted {
+				t.Fatalf("An oversized transport body returned %s.", connect.CodeOf(err))
+			}
+			if f.head(t) != head || storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM projects)") {
+				t.Fatal("A refused goal changed the project or feed.")
+			}
+			reply, err := call(exactGoal, "exact-goal-limit")
+			if err != nil || reply == nil {
+				t.Fatalf("The exact decoded goal limit did not reach the create handler. Received code %s.", connect.CodeOf(err))
+			}
+			requireAppLeadStart(t, f, peer, reply.Msg, exactGoal)
+		})
+	}
+}
+
+func TestWatchProjectsProtectedDecode(t *testing.T) {
+	f := startProjectApp(t)
+	guest := &http.Client{Transport: f.http.Transport, Timeout: f.http.Timeout}
+	for _, body := range []struct {
+		encoding string
+		message  []byte
+	}{
+		{"json", []byte(`{"fixture":`)},
+		{"proto", []byte{0x0a, 0x04, 0x00}},
+	} {
+		for _, caller := range []struct {
+			name, code, diagnostic string
+			client                 *http.Client
+		}{
+			{"SignedIn", "invalid_argument", "The request body is invalid.", f.http},
+			{"SignedOut", "unauthenticated", projectSignInSentence, guest},
+		} {
+			t.Run(body.encoding+"/"+caller.name, func(t *testing.T) {
+				frame := make([]byte, 5, 5+len(body.message))
+				binary.BigEndian.PutUint32(frame[1:], uint32(len(body.message)))
+				frame = append(frame, body.message...)
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+					f.cfg.PublicURL+lgtmv1connect.ProjectServiceWatchProjectsProcedure, bytes.NewReader(frame))
+				if err != nil {
+					t.Fatal("The fixture could not construct the protected watch request.")
+				}
+				req.Header.Set("Content-Type", "application/connect+"+body.encoding)
+				req.Header.Set("Connect-Protocol-Version", "1")
+				res, err := caller.client.Do(req)
+				if err != nil {
+					t.Fatal("The protected project watch did not answer.")
+				}
+				defer res.Body.Close()
+				type wireError struct{ Code, Message string }
+				var got wireError
+				if res.StatusCode == http.StatusOK {
+					flags, size := projectEnvelope(t, res.Body)
+					var end struct{ Error wireError }
+					if flags != 2 || size > 4096 || json.NewDecoder(io.LimitReader(res.Body, size)).Decode(&end) != nil {
+						t.Fatal("The malformed watch did not return a Connect error end frame before any data.")
+					}
+					got = end.Error
+				} else if res.StatusCode != http.StatusUnauthorized || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&got) != nil {
+					t.Fatal("The malformed watch did not return a session refusal or a stream error.")
+				}
+				if got.Code != caller.code || got.Message != caller.diagnostic {
+					t.Errorf("The protected watch did not return the fixed %s diagnostic.", caller.code)
+				}
+			})
+		}
+	}
+}
+
+func beginAppRepositoryCreate(t *testing.T, f *projectApp, peer *projectPeer, machine, root, name, key string) (
+	*linkv1.Command, *storetest.Task[projectRPC[webv1.CreateRepositoryResponse]],
+) {
+	t.Helper()
+	call := beginProjectRPC(t, func() (*connect.Response[webv1.CreateRepositoryResponse], error) {
+		return f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{ClientId: machine, Name: name}, key))
+	})
+	storetest.Poll(t, "the protected repository request storing its creation command", func() bool {
+		select {
+		case <-call.Done():
+			t.Fatalf("Repository creation ended before storing its command. Received code %s.", connect.CodeOf(call.Result().err))
+		default:
+		}
+		return storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
+			SELECT FROM folder_operations o JOIN link_commands c ON c.id=o.command_id
+			WHERE o.machine_id=$1 AND o.requested_name=$2 AND o.state='open' AND c.action='make_repository'
+		)`, machine, name)
+	})
+	command := peer.receive(t).GetCommand()
+	makeRepository := command.GetMakeRepository()
+	if command.GetId() == "" || command.GetAttempt() != 1 || makeRepository.GetOperationId() == "" ||
+		makeRepository.GetName() != name || makeRepository.GetExpectedRoot() != root {
+		t.Fatal("The protected repository request did not deliver the correlated creation command and current root.")
+	}
+	return command, call
+}
+
+func TestCreateRepositoryIntegratedReport(t *testing.T) {
+	const root = "/resolved/repositories"
+	t.Run("TypedEvidenceAndReplay", func(t *testing.T) {
+		f := startProjectApp(t)
+		machine := f.join(t)
+		peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2, RepositoryRoot: proto.String(root)})
+		watch := f.watch(t)
+		requireProjectSnapshot(t, watch, f.head(t), nil)
+		const key, name = "integrated-create-repository", "typed-repository"
+		command, call := beginAppRepositoryCreate(t, f, peer, machine.ID, root, name, key)
+		operation := command.GetMakeRepository().GetOperationId()
+		facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
+			CheckedOutBranch: proto.String("main"), Clean: true}
+		before := f.head(t)
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_FolderSeen{FolderSeen: &linkv1.FolderSeen{
+			OperationId: operation, CommandId: command.GetId(), Result: &linkv1.FolderSeen_Facts{Facts: facts},
+		}}})
+		report := func(operationID, commandID string) {
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_RepositoryMade{RepositoryMade: &linkv1.RepositoryMade{
+				OperationId: operationID, CommandId: commandID, Result: &linkv1.RepositoryMade_Facts{Facts: facts},
+			}}})
+		}
+		report(projectTestID(t), command.GetId())
+		report(operation, projectTestID(t))
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM folder_operations WHERE id=$1 AND state='open')
+			AND NOT EXISTS (SELECT FROM repositories)
+			AND NOT EXISTS (SELECT FROM feed WHERE position>$2 AND topic='repositories')`, operation, int64(before)) {
+			t.Fatal("Wrongly typed or uncorrelated evidence changed the waiting folder operation or repository feed.")
+		}
+		report(operation, command.GetId())
+		peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+		created := call.Wait(t)
+		if created.err != nil || created.reply == nil {
+			t.Fatal("The correlated typed repository report did not finish the protected call.")
+		}
+		reply := created.reply.Msg
+		saved := nextProjectFrame(t, watch)
+		if reply.GetRepository().GetId() == "" || reply.GetFolder().GetId() == "" || reply.GetFolder().GetClientId() != machine.ID ||
+			reply.GetFolder().GetResolvedPath() != facts.GetResolvedPath() || !proto.Equal(saved.GetSaved(), reply.GetRepository()) ||
+			saved.GetPosition().GetValue() != f.repositoryPosition(t, reply.GetRepository().GetId(), "saved") {
+			t.Fatal("The creation reply and positioned watch frame did not identify the same saved repository and folder.")
+		}
+		_ = peer.stream.CloseRequest()
+		replayed, err := f.web.CreateRepository(t.Context(), projectRequest(&webv1.CreateRepositoryRequest{ClientId: machine.ID, Name: name}, key))
+		if err != nil || replayed == nil || !proto.Equal(replayed.Msg, reply) ||
+			!storetest.Scalar[bool](t, f.obs, "SELECT count(*)=1 FROM link_commands WHERE action='make_repository'") {
+			t.Fatal("Replaying the keyed create did not return the original repository exactly once.")
+		}
+	})
+
+	t.Run("HistoryDefersUntilFreshInventory", func(t *testing.T) {
+		f := startProjectApp(t)
+		machine := f.join(t)
+		facts := &linkv1.Facts{Os: "Projects fixture", Cores: 2, RepositoryRoot: proto.String(root)}
+		peer := f.onlineWithFacts(t, machine, facts)
+		command, call := beginAppRepositoryCreate(t, f, peer, machine.ID, root, "restored-repository", "integrated-deferred-repository")
+		operation := command.GetMakeRepository().GetOperationId()
+		// Wait for the handoff to persist before reconnecting from a lost history.
+		storetest.Poll(t, "the creation command persisting its handoff", func() bool {
+			return storetest.Scalar[bool](t, f.obs, "SELECT dispatched FROM link_commands WHERE id=$1", command.GetId())
+		})
+		_ = peer.stream.CloseRequest()
+		recovered := *machine
+		recovered.RunID = projectTestID(t)
+		next := f.openProjectPeer(t, &recovered)
+		if next.mark != peer.mark {
+			t.Fatal("The history repair did not preserve the committed event mark.")
+		}
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
+			SELECT FROM folder_operations o JOIN link_commands c ON c.id=o.command_id
+			WHERE o.id=$1 AND c.outcome='history_restored' AND o.state='open' AND o.deferred_outcome='history_restored'
+		)`, operation) {
+			t.Fatal("The assembled Projects settlement did not preserve the defer flag until fresh inventory.")
+		}
+		next.qualify(t, facts)
+		failed := call.Wait(t)
+		requireProjectStatus(t, failed.err, connect.CodeDeadlineExceeded, "The outcome of the folder request is unknown.")
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
+			SELECT FROM folder_operations WHERE id=$1 AND state='unknown' AND failure='unknown' AND deferred_outcome IS NULL
+		)`, operation) {
+			t.Fatal("The Projects inventory callback did not apply the deferred creation exactly at the fresh cutoff.")
+		}
+	})
 }

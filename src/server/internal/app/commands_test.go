@@ -59,7 +59,8 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 		return m.GetState() == webv1.ClientState_CLIENT_STATE_JOINING && m.GetOs() == "Startup report" && m.GetCores() == 2
 	})
 	appCommandInventory(t, open, 2, "1.0")
-	appWatchMachine(t, watch, machine.ID, "Both fresh reports did not bring the original stream online.", func(m *webv1.Client) bool {
+	appLinkAgentStarts(t, open, 3)
+	appWatchMachine(t, watch, machine.ID, "The fresh report suffix did not bring the original stream online.", func(m *webv1.Client) bool {
 		return m.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && m.GetOs() == "Startup report" && appHasHarnessVersion(m, "1.0")
 	})
 	if !storetest.Scalar[bool](t, obs, "SELECT generation = 1 FROM link_connections WHERE machine_id = $1", machine.ID) {
@@ -72,7 +73,7 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 	if scan.GetScanHarnesses() == nil || scan.GetAttempt() != 1 {
 		t.Fatal("The signed-in scan reached the machine with the wrong action or attempt.")
 	}
-	appCommandInventory(t, open, 3, "2.0")
+	appCommandInventory(t, open, 4, "2.0")
 	appSendCommandDone(t, open, scan)
 	appWatchMachine(t, watch, machine.ID, "The signed-in watch did not publish the inventory reported for the scan.", func(m *webv1.Client) bool {
 		return m.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && appHasHarnessVersion(m, "2.0")
@@ -99,10 +100,10 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 
 	server.Restart(t)
 	replay := *machine
-	replay.AcknowledgedEventNumber, replay.LastEventNumber = 3, 3
+	replay.AcknowledgedEventNumber, replay.LastEventNumber = 4, 4
 	reconnected, newWelcome := applicationLinkStream(t, &replay, server.Link())
 	if newWelcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED ||
-		newWelcome.GetConnectionToken() == "" || newWelcome.GetLastEventNumber() != 3 {
+		newWelcome.GetConnectionToken() == "" || newWelcome.GetLastEventNumber() != 4 {
 		t.Fatal("The restarted application did not admit the approved machine with its report mark.")
 	}
 	retry := appReceiveCommand(t, reconnected, "The restarted application did not deliver the pending restart again.")
@@ -112,6 +113,9 @@ func TestServerRoutesStoredCommands(t *testing.T) {
 	}
 	appSendCommandDone(t, reconnected, retry)
 	appAwaitCommandDone(t, obs, machine.ID, retry, "The restarted application did not persist the matching restart result.")
+	appLinkEvent(t, reconnected, 5)
+	appCommandInventory(t, reconnected, 6, "2.0")
+	appLinkAgentStarts(t, reconnected, 7)
 }
 
 func appReceiveCommand(t *testing.T, stream *appOpenStream, failure string) *linkv1.Command {
@@ -327,6 +331,7 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 	}
 	appLinkEvent(t, live, 1)
 	appCommandInventory(t, live, 2, "1.0")
+	appLinkAgentStarts(t, live, 3)
 	watch := fixtureMachinesWatch(t, owner)
 	var canApprove, canAct bool
 	for _, m := range fixtureMachinesSnapshot(t, watch) {

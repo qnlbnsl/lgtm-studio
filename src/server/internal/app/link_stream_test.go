@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +92,7 @@ func appChallenge(t *testing.T, s *appOpenStream, m *machinetest.Machine, nonceB
 	t.Helper()
 	nonce := bytes.Repeat([]byte{nonceByte}, 32)
 	sendAppOpen(t, s, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: &linkv1.Hello{
-		MachineId: m.ID, LinkRevision: 2, MachineNonce: nonce,
+		MachineId: m.ID, LinkRevision: app.SprintFiveAppRevision, MachineNonce: nonce,
 		RunId: m.RunID, FirstEventNumber: m.FirstEventNumber,
 	}}})
 	frame, err := s.Receive()
@@ -153,11 +154,10 @@ func fixtureLinkConfig(t *testing.T, s *servertest.Server) (config.Config, *pgx.
 
 func applicationLinkStream(t *testing.T, m *machinetest.Machine, client linkv1connect.LinkServiceClient) (*appOpenStream, *linkv1.Welcome) {
 	t.Helper()
-	s, w, err := m.Connect(appOpenContext(t), client)
+	s, w, err := app.ConnectSprintFiveAppPeer(t, appOpenContext(t), client, m)
 	if err != nil || s == nil || w == nil {
 		t.Fatal("The running application did not complete a scripted Open.")
 	}
-	t.Cleanup(func() { _ = s.CloseResponse(); _ = s.CloseRequest() })
 	return s, w
 }
 
@@ -170,10 +170,22 @@ func appLinkEvent(t *testing.T, s *appOpenStream, n uint64) {
 	}
 }
 
+func appLinkAgentStarts(t *testing.T, s *appOpenStream, n uint64) {
+	t.Helper()
+	sendAppOpen(t, s, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
+		Number: n, Report: &linkv1.Event_AgentStarts{AgentStarts: &linkv1.AgentStarts{}},
+	}}})
+	reply, err := s.Receive()
+	if err != nil || reply.GetEventAck().GetThrough() != n {
+		t.Fatal("The application did not acknowledge the fresh held-start inventory.")
+	}
+}
+
 func requireLinkTables(t *testing.T, obs *pgx.Conn) {
 	t.Helper()
-	if !storetest.Scalar[bool](t, obs, "SELECT to_regclass('link_connections') IS NOT NULL AND to_regclass('link_machines') IS NOT NULL") {
-		t.Fatal("Startup did not register and apply the link migration.")
+	if !storetest.Scalar[bool](t, obs, `SELECT to_regclass('link_connections') IS NOT NULL AND to_regclass('link_machines') IS NOT NULL
+		AND (SELECT version FROM schema_migrations WHERE part='link') = 4`) {
+		t.Fatal("Startup did not register and apply the Link version 4 manifest.")
 	}
 }
 
@@ -186,10 +198,10 @@ func seedStale(t *testing.T, obs *pgx.Conn, id string, generation, mark int64) {
 	}
 	storetest.Exec(t, obs, `INSERT INTO link_machines(machine_id, event_mark, stream_generation) VALUES ($1,$2,$3)
 		ON CONFLICT (machine_id) DO UPDATE SET event_mark=EXCLUDED.event_mark, stream_generation=EXCLUDED.stream_generation`, id, mark, generation)
-	storetest.Exec(t, obs, `INSERT INTO link_connections(machine_id, stream_id, generation, connected_at, last_heard_at, facts_received, harnesses_received)
-		VALUES ($1,$2,$3,'2000-01-01','2000-01-02',true,true)
+	storetest.Exec(t, obs, `INSERT INTO link_connections(machine_id, stream_id, generation, connected_at, last_heard_at, facts_received, harnesses_received, agent_starts_received)
+		VALUES ($1,$2,$3,'2000-01-01','2000-01-02',true,true,true)
 		ON CONFLICT (machine_id) DO UPDATE SET stream_id=EXCLUDED.stream_id, generation=EXCLUDED.generation,
-			connected_at=EXCLUDED.connected_at, last_heard_at=EXCLUDED.last_heard_at, facts_received=true, harnesses_received=true`, id, stream, generation)
+			connected_at=EXCLUDED.connected_at, last_heard_at=EXCLUDED.last_heard_at, facts_received=true, harnesses_received=true, agent_starts_received=true`, id, stream, generation)
 }
 
 func requireFirstOffline(t *testing.T, clients lgtmv1connect.ClientServiceClient, ids ...string) {
@@ -219,13 +231,22 @@ func TestStreamStartClearsStalePresence(t *testing.T) {
 	m := joinAppLink(t, server, clients, "restart stream")
 	approveAppLink(t, clients, m.ID, "Restart stream")
 	s, _ := applicationLinkStream(t, m, server.Link())
+	standing := appReceiveCommand(t, s, "The stale-presence peer did not receive its approved standing.")
+	if standing.GetSetState() == nil {
+		t.Fatal("The stale-presence peer received an unexpected startup command.")
+	}
+	appSendCommandDone(t, s, standing)
+	appAwaitCommandDone(t, obs, m.ID, standing, "The stale-presence peer did not settle its approved standing.")
 	appLinkEvent(t, s, 1)
+	appCommandInventory(t, s, 2, "1.0")
+	appLinkAgentStarts(t, s, 3)
 	requireLinkTables(t, obs)
 	generation := storetest.Scalar[int64](t, obs, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", m.ID)
 	savedKey := bytes.Clone(server.SigningPublicKey)
 	_ = s.CloseRequest()
 	server.Stop(t)
-	seedStale(t, obs, m.ID, generation, 1)
+	seedStale(t, obs, m.ID, generation, 3)
+	m.AcknowledgedEventNumber, m.LastEventNumber = 3, 3
 	server.Restart(t)
 	if !bytes.Equal(server.SigningPublicKey, savedKey) {
 		t.Fatal("Restart changed the server signing public key.")
@@ -235,7 +256,7 @@ func TestStreamStartClearsStalePresence(t *testing.T) {
 		t.Fatal("Startup retained the stale connection row.")
 	}
 	_, w := applicationLinkStream(t, m, server.Link())
-	if w.LastEventNumber != 1 || storetest.Scalar[int64](t, obs, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", m.ID) != generation+1 {
+	if w.LastEventNumber != 3 || storetest.Scalar[int64](t, obs, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", m.ID) != generation+1 {
 		t.Fatal("Reconnect did not reuse the mark and advance the retained generation.")
 	}
 }
@@ -507,5 +528,87 @@ func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
 	}
 	if err := s.Migrate(ctx, partA...); err == nil {
 		t.Fatal("The Part A migration set silently accepted the new link ledger.")
+	}
+}
+
+func TestAgentAppReleaseRollback(t *testing.T) {
+	var failNumber atomic.Uint64
+	var injected atomic.Bool
+	server := servertest.Start(t, servertest.Options{
+		Password: machinesFixturePassword,
+		LinkSeams: servertest.LinkSeams{BeforeEventCommit: func(_ context.Context, _ string, number uint64) error {
+			if failNumber.CompareAndSwap(number, 0) && !injected.Swap(true) {
+				return errors.New("The fixture refused the release write before commit.")
+			}
+			return nil
+		}},
+	})
+	_ = server.Clients(t)
+	cfg, obs := fixtureLinkConfig(t, server)
+	f := app.PrepareSprintFiveAppRelease(t, cfg, obs, server.HTTPClient, server.Link())
+	number := f.Mark + 1
+	release := &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
+		Number: number, Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
+			AgentId: f.AgentID, StartId: f.StartID, RunId: f.Machine.RunID,
+			Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		}},
+	}}}
+	head := storetest.Scalar[int64](t, obs, "SELECT coalesce(max(position), 0) FROM feed")
+	check := func(mark uint64, state string, held bool, notes int) bool {
+		return storetest.Scalar[bool](t, obs, `SELECT EXISTS (
+			SELECT FROM agents a JOIN projects p ON p.id=a.project_id
+			JOIN repository_folders f ON f.id=p.folder_id JOIN link_machines l ON l.machine_id=a.machine_id
+			WHERE a.id=$1 AND l.event_mark=$2 AND a.state=$3 AND a.holds_folder=$4
+			  AND CASE WHEN $4 THEN f.held_by_agent_id=a.id ELSE f.held_by_agent_id IS NULL END
+			  AND (SELECT count(*) FROM thread_items WHERE agent_id=a.id AND kind='note')=$5
+		)`, f.AgentID, int64(mark), state, held, notes)
+	}
+	if !check(f.Mark, "starting", true, 0) {
+		t.Fatal("The fixture did not observe both holds before the release.")
+	}
+	// The sequence keeps a witness of both writes when the transaction rolls back.
+	storetest.Exec(t, obs, `
+CREATE SEQUENCE fixture_release_witness;
+CREATE FUNCTION fixture_witness_release() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM nextval('fixture_release_witness'); RETURN NEW; END $$;
+CREATE TRIGGER fixture_agent_release AFTER UPDATE OF holds_folder ON agents
+FOR EACH ROW WHEN (OLD.holds_folder AND NOT NEW.holds_folder) EXECUTE FUNCTION fixture_witness_release();
+CREATE TRIGGER fixture_project_release AFTER UPDATE OF held_by_agent_id ON repository_folders
+FOR EACH ROW WHEN (OLD.held_by_agent_id IS NOT NULL AND NEW.held_by_agent_id IS NULL) EXECUTE FUNCTION fixture_witness_release();
+`)
+	failNumber.Store(number)
+	sendAppOpen(t, f.Stream, release)
+	frame, err := f.Stream.Receive()
+	if frame != nil || connect.CodeOf(err) != connect.CodeUnavailable || !injected.Load() {
+		t.Fatal("The aborted release did not reach the commit seam and end the stream without acknowledging.")
+	}
+	if !storetest.Scalar[bool](t, obs, "SELECT is_called AND last_value=2 FROM fixture_release_witness") {
+		t.Fatal("The commit seam did not interrupt the release after both holders were updated.")
+	}
+	if !check(f.Mark, "starting", true, 0) ||
+		storetest.Scalar[bool](t, obs, `SELECT EXISTS (
+			SELECT FROM feed WHERE position>$1 AND (topic='agents' AND key=$2 OR topic='agent_thread' AND scope=$2)
+		)`, head, f.AgentID) {
+		t.Fatal("The aborted release advanced the mark, freed a checkout, or published a lead change.")
+	}
+
+	peer := *f.Machine
+	peer.AcknowledgedEventNumber, peer.LastEventNumber = f.Mark, number
+	replay, welcome := applicationLinkStream(t, &peer, server.Link())
+	if welcome.GetLastEventNumber() != f.Mark {
+		t.Fatal("Reconnect did not return the pre-release mark for the replay.")
+	}
+	// A qualified release may be replayed before the fresh startup suffix.
+	for i := 0; i < 2; i++ {
+		sendAppOpen(t, replay, release)
+		ack, err := replay.Receive()
+		if err != nil || ack.GetEventAck().GetThrough() != number {
+			t.Fatal("The replay or its duplicate did not acknowledge the exact released event.")
+		}
+	}
+	if !check(number, "failed", false, 1) ||
+		!storetest.Scalar[bool](t, obs, "SELECT last_value=4 FROM fixture_release_witness") ||
+		!storetest.Scalar[bool](t, obs, "SELECT count(*)=1 FROM feed WHERE position>$1 AND topic='agents' AND key=$2", head, f.AgentID) {
+		t.Fatal("Replay did not commit both releases and one lead change.")
 	}
 }

@@ -377,6 +377,41 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()
 	}
 }
 
+func TestAgentMigrationFailureFromCommand(t *testing.T) {
+	cfg := storetest.NewDatabase(t, "public")
+	obs := commandObserver(t, cfg)
+	// The existing table collides with the first statement of the Agents migration.
+	storetest.Exec(t, obs, "CREATE TABLE agents (fixture_marker integer)")
+	env := commandSettings(t, cfg)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	command := storetest.Start(t, func() commandResult { return callRun(ctx, nil, lookupMap(env)) })
+	storetest.Poll(t, "the command refusing the Agents migration before listening", func() bool {
+		select {
+		case <-command.Done():
+			return true
+		default:
+		}
+		dialer := net.Dialer{Timeout: 100 * time.Millisecond}
+		if conn, err := dialer.DialContext(ctx, "tcp", env["LGTM_LISTEN_ADDR"]); err == nil {
+			_ = conn.Close()
+			t.Error("The command opened its listener despite the Agents migration fault.")
+			cancel()
+			return true
+		}
+		return false
+	})
+	result := command.Wait(t)
+	requireCommandFailure(t, result, []string{cfg.ConnConfig.Password, commandPassword, privateDetail},
+		"The server could not migrate its PostgreSQL database.", reconcileFailed)
+	if strings.Contains(result.stdout, "link_signing_key_loaded") {
+		t.Error("The command logged readiness despite the Agents migration fault.")
+	}
+	if storetest.Scalar[bool](t, obs, "SELECT to_regclass('thread_items') IS NOT NULL") {
+		t.Fatal("The refused command left a partial Agents migration.")
+	}
+}
+
 func healthResult(t *testing.T, ctx context.Context, address string) commandResult {
 	t.Helper()
 	var readListen, readOther bool
