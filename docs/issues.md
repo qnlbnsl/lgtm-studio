@@ -8551,3 +8551,27 @@ Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. A
 What must hold: one case sends a real refusal report and requires the subject in the next live frame of the watch. The replacement assertion stays as a control.
 Where: `src/server/internal/agents/thread_watch_test.go`; `src/server/internal/agents/thread_watch.go`.
 It does not block the build.
+
+## 1752. The project of an errored lead opens as a blank page in a workspace of the server
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. Item 2 keeps an errored lead and shows links to its project on the Machines screen and in the All projects table. The project screen still follows the path of the sample data for an errored lead and reads the name of a machine that a workspace of the server does not hold. Following the link throws in the browser and shows no project. The same happens when the error arrives while the project is open. The plan gives the project route and the composer of a real workspace to item 7.
+
+What must hold: item 7 reads the watched phase of the error and treats the machine as optional. Its tests open the project of a lead that errored after its start, once while the project is open and once on a fresh visit after the machine was removed, and require a rendered view and no page error.
+Where: `src/frontend/src/ui.tsx`; `src/frontend/src/server/agent-records.ts`; item 7 of `.plans/plans/go-s5-web-agents/plan.md`.
+It does not block the build. Item 7 of the plan carries it, and no real workspace is usable before item 7.
+
+## 1753. A lead that errored after its start shows the label of an errored start
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. The Machines screen and the All projects table take the label of an errored lead from the helper of the sample data, which shows the label of an errored start for every error. The server record tells an error before the start from an error after it. The plan names one label for an errored lead in a real workspace.
+
+What must hold: both views use the label that the plan names, and a view that tells the two apart reads the phase from the record.
+Where: `src/frontend/src/data.ts`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/home.tsx`.
+It does not block the build. Item 7 of the plan carries it.
+
+## 1754. A project without an assignment record shows the approval badge on its Settings tab
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. A project of the server has no model assignment record. The Settings tab reads the empty assignment as one that waits for approval and shows its badge. The plan says that a badge without a record behind it is not shown.
+
+What must hold: a project of the server without an assignment record shows the Settings tab without the badge, and a test of item 7 requires it.
+Where: `src/frontend/src/app.tsx`; `src/frontend/src/server/agent-records.ts`.
+It does not block the build. Item 7 of the plan carries it.
