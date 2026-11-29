@@ -8309,3 +8309,27 @@ Found on 2026-11-28 by the review of item 5 of the contract of sprint 5. The tes
 What must hold: the test pins the clause that says the two names enable real-agent mode, as one unit, and a comment that reverses it fails.
 Where: `src/contracts/service_discovery_test.go`, the test `TestSprintFiveServiceDiscovery`.
 It does not block the build. The comment in the contract is correct today.
+
+## 1722. A lead's session keeps the name of its folder, so a folder replaced during a turn is not noticed
+
+Found on 2026-11-28 by the adapter preflight of the client runner. The pinned Claude Code adapter resolves the folder of a session once, when the session is created, and uses that name afterwards. A folder that is moved or replaced later is not followed.
+
+What must hold: before each goal, the runner proves that the name the session holds, the working directory of the adapter and the working directory of its companion are the folder that the runner holds open. A mismatch ends the start or the turn with the reason for a changed folder.
+Where: item 5 of the plan `go-s5-client-runner`, and the record in `.plans/plans/go-s5-client-runner/preflight.md`.
+A replacement during a running turn stays unnoticed until the next goal. It does not block the build. It stands beside issue 1718.
+
+## 1723. A lead loads the Claude Code setup of the user who runs the client
+
+Found on 2026-11-28 by the adapter preflight of the client runner. The session was opened with an empty list of tool servers. The companion still started a tool server from that user's own Claude Code configuration, and took its default model, effort and mode from it.
+
+What must hold: the owner chooses whether a lead loads the user's own Claude Code setup or starts clean. The runner then either starts the session clean and proves it, or the design says plainly that the user's setup is part of every lead on that machine.
+Where: item 5 of the plan `go-s5-client-runner`; the section on the session in `docs/specs/2026-11-27-running-an-agent-design.md`.
+It blocks only the tests of item 5 that are about external tools.
+
+## 1724. The adapter reports a sign-in as valid when it has expired
+
+Found on 2026-11-28 by the adapter preflight of the client runner on a host whose Claude Code sign-in had expired. The adapter reported the state authenticated, opened a session and changed its mode. The first prompt then failed with the protocol's authentication error.
+
+What must hold: the server and the website treat a harness description that says signed in as a claim, not as proof. A first goal that fails with the authentication error ends the start with the reason signed out, and the next description of that machine is requested again.
+Where: items 5 and 7 of the plan `go-s5-client-runner`; item of the harness choices in the plan `go-s5-server-agents`.
+It does not block the build.
