@@ -8713,3 +8713,11 @@ Found on 2026-11-28 by the same review. The plan names the test `TestServerLinkR
 What must hold: the composed test exists and shows that one machine write of the real application stays inside the publication bound of the feed.
 Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-s5-server-link/plan.md`.
 It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
+
+## 1771. The shutdown test of the link streams can fail when the host is busy
+
+Found on 2026-11-28 during a whole-server run beside other test runs. `TestShutdownEndsLinkStreams` reported that the fixture application did not start. The same test passed five times in a row on the same code when it ran alone. The fixture gives the application a short time to start.
+
+What must hold: the test waits for the start of the fixture application on a signal or on a bound that holds on a busy host.
+Where: `src/server/internal/app/link_stream_test.go`.
+It does not block the build.
