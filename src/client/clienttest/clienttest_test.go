@@ -71,7 +71,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 		return err
 	}
 	hello := frame.GetHello()
-	if hello.GetMachineId() != machineID || hello.GetLinkRevision() != 2 {
+	if hello.GetMachineId() != machineID || hello.GetLinkRevision() != 3 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("wrong machine identity"))
 	}
 	first := hello.GetFirstEventNumber()
@@ -101,7 +101,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 	command := p.folderCommand.Load()
 	welcome := &linkv1.Welcome{
 		State:      &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1},
-		ServerTime: timestamppb.Now(), LinkRevision: 2,
+		ServerTime: timestamppb.Now(), LinkRevision: 3,
 	}
 	if command != nil {
 		welcome.State.Approval = linkv1.Approval_APPROVAL_APPROVED

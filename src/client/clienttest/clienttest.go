@@ -23,7 +23,13 @@ type Options struct {
 	AfterFolderReport func(context.Context, uint64) error
 	// AfterHistoryAdoption runs after durable Welcome reconciliation and before any handoff or fresh report.
 	AfterHistoryAdoption func(context.Context)
+	// Runner replaces the adapter with the scripted agent. A nil fixture uses normal settings.
+	// It is a stub of the test writer for item 9: the client does not read it yet.
+	Runner *RunnerFixture
 }
+
+// RunnerFixture is the scripted runner of the client. It is a stub of the test writer for item 9.
+type RunnerFixture = app.RunnerFixture
 
 // Join enrolls a client using the supplied state folder.
 func Join(ctx context.Context, opts Options, address, token string) error {

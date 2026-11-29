@@ -123,7 +123,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 		for {
 			frame, err := stream.Receive()
 			if errors.Is(err, io.EOF) && requestedRestart {
-				if !slices.Equal(numbers, []uint64{1, 2}) || !slices.Equal(results, directCommandIDs(commands, restart)) {
+				if !slices.Equal(numbers, []uint64{1, 2, 3}) || !slices.Equal(results, directCommandIDs(commands, restart)) {
 					return fmt.Errorf("the peer received reports %v and %d results in an unexpected order", numbers, len(results))
 				}
 				if heartbeats != 1 {
@@ -168,6 +168,10 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 					if inventoryVersion(event, "codex") != "2.3.4-before.[redacted].after" {
 						t.Error("the released read did not mask the new sign-in value in the inventory")
 					}
+				case 3:
+					if event.GetAgentStarts() == nil || len(event.GetAgentStarts().GetStarts()) != 0 {
+						t.Error("the third startup report was not the empty held-start inventory")
+					}
 				}
 				if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{
 					EventAck: &linkv1.EventAck{Through: event.GetNumber()},
@@ -183,7 +187,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 			default:
 				return errors.New("the peer received an unexpected frame after Welcome")
 			}
-			if !requestedRestart && heartbeats != 0 && len(numbers) >= 2 && len(results) >= len(commands) {
+			if !requestedRestart && heartbeats != 0 && len(numbers) >= 3 && len(results) >= len(commands) {
 				requestedRestart = true
 				if err := sendDirectCommand(stream, restart); err != nil {
 					return err

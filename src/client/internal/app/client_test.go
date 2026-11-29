@@ -114,7 +114,7 @@ func (p *appPeer) challenge(stream *connect.BidiStream[linkv1.OpenRequest, linkv
 		return err
 	}
 	hello := frame.GetHello()
-	if hello.GetMachineId() != appMachineID || hello.GetLinkRevision() != 2 {
+	if hello.GetMachineId() != appMachineID || hello.GetLinkRevision() != 3 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("unexpected hello"))
 	}
 	first := hello.GetFirstEventNumber()
@@ -146,7 +146,7 @@ func (p *appPeer) welcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("missing proof"))
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 2}
+	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 3}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "test machine"
 		welcome.ConnectionToken = "fixture-stream"

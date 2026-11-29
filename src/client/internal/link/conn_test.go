@@ -391,14 +391,14 @@ func TestOpenProofFixture(t *testing.T) {
 			note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
 			welcomeRecorded := make(chan struct{})
 			welcome := goodWelcome()
-			welcome.LinkRevision = 2
+			welcome.LinkRevision = 3
 			s, client, server, cred := startScene(t, p, func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 				hello, err := s.readHello(stream)
 				if err != nil {
 					return err
 				}
 				note("hello")
-				if hello.GetMachineId() != f.MachineID || hello.GetLinkRevision() != 2 || len(hello.GetMachineNonce()) != 32 {
+				if hello.GetMachineId() != f.MachineID || hello.GetLinkRevision() != 3 || len(hello.GetMachineNonce()) != 32 {
 					return connect.NewError(connect.CodeInvalidArgument, errors.New("malformed hello"))
 				}
 				if hello.GetRunId() != fixtureRunIdentity.id || hello.GetFirstEventNumber() != fixtureRunIdentity.firstEventNumber {
@@ -959,7 +959,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 				}
 			})
 
-			for _, revision := range []uint32{0, 1, 1 << 31} {
+			for _, revision := range []uint32{0, 1, 2, 1 << 31} {
 				t.Run("a welcome of another revision", func(t *testing.T) {
 					w := goodWelcome()
 					w.LinkRevision = revision

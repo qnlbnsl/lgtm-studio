@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -36,6 +37,16 @@ type RunOptions struct {
 	AfterFolderReport       func(context.Context, uint64) error
 	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)
+
+	// NewRunner composes the process-lifetime runner after the store and run are known.
+	// It is a stub of the test writer for item 9: Run does not call it yet.
+	NewRunner func(context.Context, runner.Runtime) (*runner.Runner, error)
+	// RunnerCheckpoint observes named points of the repository dispatcher.
+	// It is a stub of the test writer for item 9: Run does not read it yet.
+	RunnerCheckpoint func(context.Context, string, string, string, uint64) error
+	// StoreOptions sizes the outbox that Run opens.
+	// It is a stub of the test writer for item 9: Run does not read it yet.
+	StoreOptions StoreOptions
 }
 
 type RunOutcome uint8

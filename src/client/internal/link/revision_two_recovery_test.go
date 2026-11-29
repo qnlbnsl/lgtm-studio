@@ -3,6 +3,7 @@ package link
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"math"
@@ -326,13 +327,20 @@ func testRecoveryWriteFence(t *testing.T) {
 
 		acked := watchFixtureAcks(t)
 		commitAck := commit
+		// written observes the highest durable number. Corruption is armed only for the one
+		// outage append that the test selects after the startup numbers are known.
+		var written, armed atomic.Uint64
 		t.Cleanup(swapCommit(func(db *bolt.DB, write func(*bolt.Tx) error) error {
 			return commitAck(db, func(tx *bolt.Tx) error {
 				rows := tx.Bucket(eventsBucket)
-				key := numberKey(3)
-				missing := rows.Get(key[:]) == nil
+				target := armed.Load()
+				key := numberKey(target)
+				missing := target != 0 && rows.Get(key[:]) == nil
 				if err := write(tx); err != nil {
 					return err
+				}
+				if last, _ := rows.Cursor().Last(); len(last) == len(key) {
+					written.Store(max(written.Load(), binary.BigEndian.Uint64(last)))
 				}
 				if missing && rows.Get(key[:]) != nil {
 					return rows.Put(key[:], []byte{1, 0xff})
@@ -351,15 +359,19 @@ func testRecoveryWriteFence(t *testing.T) {
 		}()
 		first := f.next(t, 0)
 		f.welcome(t, first, runWelcome(approvedApproval, 1, 0))
-		for number := uint64(1); number <= 2; number++ {
+		// Observe the actual startup numbers, then acknowledge each in order.
+		var startup uint64
+		for number := uint64(1); startup == 0 || number <= startup; number++ {
 			if event := eventOnLeg(t, first); event.GetNumber() != number {
-				t.Fatal("approved startup did not publish the expected two reports")
+				t.Fatal("approved startup did not publish its reports in number order")
 			}
 			first.send(t, ackEvent(number))
-		}
-		for number := uint64(1); number <= 2; number++ {
 			if receiveNow(t, acked, "the good prefix was not acknowledged durably") != number {
 				t.Fatal("the wrong startup event was acknowledged")
+			}
+			synctest.Wait()
+			if number >= 2 && written.Load() == number {
+				startup = number
 			}
 		}
 		scan := scanCommand(3, 1, time.Now().Add(time.Minute))
@@ -367,14 +379,22 @@ func testRecoveryWriteFence(t *testing.T) {
 		receiveNow(t, started, "the requested scan never reached its held probe")
 		// Discard the observation from the two approved startup reports.
 		receiveNow(t, frames, "startup did not hand off its reports")
+		if written.Load() != startup {
+			t.Fatal("an event was appended between startup and the outage")
+		}
+		outage := startup + 1
+		armed.Store(outage)
 
 		first.refuse <- peerError(connect.CodeUnavailable, "", "")
 		second := f.next(t, 0)
 		hello := second.hello(t)
 		before := readBytes(t, f.file())
 		f.peer.prove(t, second, hello)
+		if hello.GetLastEventNumber() != outage {
+			t.Fatal("the outage did not append exactly the selected event")
+		}
 		// The authenticated peer still requires the unreadable outage event.
-		second.send(t, welcomeFrame(runWelcome(waitingApproval, 2, 2)))
+		second.send(t, welcomeFrame(runWelcome(waitingApproval, 2, outage-1)))
 		receiveNow(t, second.closed, "recovery did not close the invalid stream")
 		close(release)
 		released = true

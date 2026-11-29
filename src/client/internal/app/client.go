@@ -31,6 +31,25 @@ type Options struct {
 	AfterFolderReport       func(context.Context, uint64) error
 	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)
+	// Runner replaces the adapter with a scripted agent in tests. A nil fixture uses normal settings.
+	// It is a stub of the test writer for item 9: Run does not read it yet.
+	Runner *RunnerFixture
+}
+
+// RunnerFixture supplies the built client for private helpers, the scripted adapter and its
+// required Secure Hash Algorithm digest, and scratch inputs.
+// It is a stub of the test writer for item 9.
+type RunnerFixture struct {
+	HelperExecutable string
+	AdapterPath      string
+	AdapterSHA256    [32]byte
+	// ScriptDirectory holds describe.json and one <start-id>.json for each start.
+	ScriptDirectory string
+	SignInPath      string
+	// BufferBytes is the outbox cap. It must allow the largest single event of the scenario.
+	BufferBytes int
+	// Checkpoint receives context, checkpoint, agent, start-or-command and number.
+	Checkpoint func(context.Context, string, string, string, uint64) error
 }
 
 var (

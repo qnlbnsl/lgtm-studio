@@ -159,8 +159,8 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			if err := p.welcome(stream, 7, true); err != nil {
 				return err
 			}
-			var facts, inventory bool
-			for number := uint64(8); number <= 9; {
+			var facts, inventory, held bool
+			for number := uint64(8); number <= 10; {
 				frame, err := stream.Receive()
 				if err != nil {
 					return err
@@ -170,14 +170,15 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				}
 				event := frame.GetEvent()
 				if event.GetNumber() != number {
-					return errors.New("the recreated store did not send reports eight and nine")
+					return errors.New("the recreated store did not send reports eight to ten")
 				}
 				facts = facts || event.GetFacts() != nil
 				inventory = inventory || event.GetHarnessesFound() != nil
+				held = held || event.GetAgentStarts() != nil && number == 10
 				number++
 			}
-			if !facts || !inventory {
-				return errors.New("the recreated store did not send current Facts and HarnessesFound")
+			if !facts || !inventory || !held {
+				return errors.New("the recreated store did not send current Facts, HarnessesFound and AgentStarts")
 			}
 			observed = true
 			reports <- nil
@@ -259,8 +260,8 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			t.Fatal("the recreated history did not reopen")
 		}
 		next := store.Next()
-		if store.Close() != nil || next != 10 {
-			t.Fatal("the recreated history did not save the two fresh reports' next number")
+		if store.Close() != nil || next != 11 {
+			t.Fatal("the recreated history did not save the three fresh reports' next number")
 		}
 	})
 
@@ -350,7 +351,8 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			if err := p.welcome(stream, 0, true); err != nil {
 				return err
 			}
-			for number := uint64(1); number <= 2; {
+			// The startup reports are Facts, HarnessesFound and the held-start inventory.
+			for number := uint64(1); number <= 3; {
 				frame, err := stream.Receive()
 				if err != nil {
 					return err
@@ -358,7 +360,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				if frame.GetHeartbeat() != nil {
 					continue
 				}
-				if frame.GetEvent().GetNumber() != number {
+				if frame.GetEvent().GetNumber() != number || number == 3 && frame.GetEvent().GetAgentStarts() == nil {
 					return errors.New("unexpected startup report number")
 				}
 				err = stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{
@@ -415,7 +417,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		select {
 		case result := <-results:
 			if result.GetCommandId() != commandID || result.GetAttempt() != 1 ||
-				result.GetOutcome() != outcome || result.GetLastEventNumber() != 2 {
+				result.GetOutcome() != outcome || result.GetLastEventNumber() != 3 {
 				t.Error("the restart result did not have the expected outcome and watermark")
 			}
 		default:
@@ -436,7 +438,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			}
 			saved := tx.Bucket([]byte("receipts")).Get([]byte(commandID))
 			if json.Unmarshal(saved, &receipt) != nil || receipt.Version != 2 || receipt.State != "finished" ||
-				!bytes.Equal(receipt.Result, []byte{byte(outcome)}) || receipt.LastEventNumber == nil || *receipt.LastEventNumber != 2 {
+				!bytes.Equal(receipt.Result, []byte{byte(outcome)}) || receipt.LastEventNumber == nil || *receipt.LastEventNumber != 3 {
 				return errors.New("the restart result did not survive in its finished receipt")
 			}
 			return nil

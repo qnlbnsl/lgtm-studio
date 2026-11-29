@@ -101,7 +101,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 				return err
 			}
 			scanRequested := false
-			for len(seen.events) < 3 || seen.result == nil {
+			for len(seen.events) < 4 || seen.result == nil {
 				frame, err := stream.Receive()
 				if err != nil {
 					return err
@@ -117,7 +117,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 				if result := frame.GetCommandResult(); result != nil {
 					seen.result = result
 				}
-				if len(seen.events) == 2 && !scanRequested {
+				if len(seen.events) == 3 && !scanRequested {
 					if stageOutgoingRotation(credentials, bin) != nil {
 						return errors.New("could not stage the sign-in replacement for the requested scan")
 					}
@@ -153,22 +153,27 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 		checkOutgoingRotationOnDisk(t, opts.StateDir)
 		select {
 		case seen := <-traces:
-			if seen.err != nil || len(seen.events) != 3 {
-				t.Fatal("the signed peer did not receive all three reports and the scan result")
+			if seen.err != nil || len(seen.events) != 4 {
+				t.Fatal("the signed peer did not receive all four reports and the scan result")
 			}
-			if seen.events[0].GetNumber() != 1 || seen.events[1].GetNumber() != 2 || seen.events[2].GetNumber() != 3 {
-				t.Error("the approved stream changed the report numbering")
+			for i, event := range seen.events {
+				if event.GetNumber() != uint64(i+1) {
+					t.Error("the approved stream changed the report numbering")
+				}
+			}
+			if starts := seen.events[2].GetAgentStarts(); starts == nil || len(starts.GetStarts()) != 0 {
+				t.Error("the third startup report was not the empty held-start inventory")
 			}
 			facts := seen.events[0].GetFacts()
 			if facts.GetWorkspace() != "" || facts.GetClientVersion() != outgoingVersionSafe || facts.GetAgentLimit() != 7 || facts.GetCores() == 0 {
 				t.Error("wire Facts did not omit the workspace, mask both values and preserve the numeric facts")
 			}
-			if inventoryVersion(seen.events[1], "claude") != outgoingMask || inventoryVersion(seen.events[2], "claude") != outgoingMask ||
-				inventoryVersion(seen.events[2], "codex") != "2.3.4-before.[redacted].[redacted].after" {
+			if inventoryVersion(seen.events[1], "claude") != outgoingMask || inventoryVersion(seen.events[3], "claude") != outgoingMask ||
+				inventoryVersion(seen.events[3], "codex") != "2.3.4-before.[redacted].[redacted].after" {
 				t.Error("wire inventory did not mask the peer token and both sign-ins while preserving the version's safe text")
 			}
 			if seen.result.GetCommandId() != outgoingScanID || seen.result.GetAttempt() != 1 ||
-				seen.result.GetOutcome() != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE || seen.result.GetLastEventNumber() != 3 {
+				seen.result.GetOutcome() != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE || seen.result.GetLastEventNumber() != 4 {
 				t.Error("the fresh inventory did not settle its command at the durable watermark")
 			}
 			for _, wire := range seen.frames {
@@ -176,7 +181,8 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 				p.checkRedaction(t, string(wire), key)
 			}
 			checkOutgoingReports(t, p, opts.StateDir, key, seen.events, outgoingSignIn, outgoingRefresh, outgoingPeerToken)
-			checkOutgoingReportLogs(t, stderr, 1, 2, 3)
+			// The held-start inventory is a runner report, which the report log does not record.
+			checkOutgoingReportLogs(t, stderr, 1, 2, 4)
 		default:
 			t.Fatal("the process finished before the signed peer observed the reports")
 		}
@@ -445,7 +451,7 @@ func welcomeOutgoingPeer(p *appPeer, stream *connect.BidiStream[linkv1.OpenReque
 
 func sendOutgoingWelcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse], approved bool, through uint64) error {
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: 2, LastEventNumber: through}
+	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: 3, LastEventNumber: through}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "filter fixture"
 		welcome.ConnectionToken = outgoingPeerToken
@@ -600,8 +606,8 @@ func checkOutgoingReports(t *testing.T, peer *appPeer, dir string, key []byte, e
 
 func checkOutgoingRotationOnDisk(t *testing.T, dir string) {
 	t.Helper()
-	rows := readOutgoingRows(t, dir, 3, 1)
-	if len(rows) != 1 || rows[0].Seq != 3 {
+	rows := readOutgoingRows(t, dir, 4, 1)
+	if len(rows) != 1 || rows[0].Seq != 4 {
 		t.Fatal("the requested inventory was not appended to the outbox")
 	}
 	payload := rows[0].Payload
