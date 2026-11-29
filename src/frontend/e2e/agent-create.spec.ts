@@ -1,6 +1,6 @@
 import { create, equals, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
-import { AgentRole, AgentService, AgentState, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { CreateProjectRequestSchema, CreateRepositoryRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
@@ -98,6 +98,7 @@ interface CreationObservation {
   paths: string[];
   reads: Record<string, number>;
   repositoryTimeouts: number[];
+  projectTimeouts: number[];
   hold(path: string): void;
   drop(path: string): void;
   held(): boolean;
@@ -114,11 +115,12 @@ function procedurePath(method: { parent: { typeName: string }; name: string }) {
 
 // The held response has already reached the browser. It can resume after its original signal is aborted.
 async function observeCreation(page: Page) {
-  await page.addInitScript((repositoryPath) => {
+  await page.addInitScript(({ repositoryPath, projectPath }) => {
     const fetch = window.fetch.bind(window);
     const paths: string[] = [];
     const reads: Record<string, number> = {};
     const repositoryTimeouts: number[] = [];
+    const projectTimeouts: number[] = [];
     let heldPath: string | undefined;
     let droppedPath: string | undefined;
     let release: (() => void) | undefined;
@@ -137,7 +139,7 @@ async function observeCreation(page: Page) {
     };
     addEventListener('hashchange', (event) => record(new URL(event.newURL).hash.slice(1)));
     window.creationObservation = {
-      paths, reads, repositoryTimeouts,
+      paths, reads, repositoryTimeouts, projectTimeouts,
       hold(path) { heldPath = path; },
       drop(path) { droppedPath = path; },
       held() { return release !== undefined; },
@@ -147,6 +149,9 @@ async function observeCreation(page: Page) {
       const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
       if (path === repositoryPath) {
         repositoryTimeouts.push(Number(new Headers(init?.headers).get('Connect-Timeout-Ms')));
+      }
+      if (path === projectPath) {
+        projectTimeouts.push(Number(new Headers(init?.headers).get('Connect-Timeout-Ms')));
       }
       const shouldHold = path === heldPath;
       if (shouldHold) heldPath = undefined;
@@ -178,7 +183,7 @@ async function observeCreation(page: Page) {
       }) as typeof response.body.getReader;
       return response;
     };
-  }, procedurePath(createRepository));
+  }, { repositoryPath: procedurePath(createRepository), projectPath: procedurePath(createProject) });
 }
 
 async function render(page: Page) {
@@ -322,11 +327,19 @@ async function machinePresence(page: Page, peer: Peer, state: ClientState) {
 }
 
 async function withdrawModel(page: Page, peer: Peer) {
+  await publishChoice(page, peer, choices(machine.id, [alternate]));
+}
+
+async function publishChoice(page: Page, peer: Peer, choice: MessageInitShape<typeof HarnessChoiceSchema>) {
   const path = procedurePath(AgentService.method.watchHarnessChoices);
   const previous = await page.evaluate((path) => window.creationObservation.reads[path] ?? 0, path);
-  peer.harnesses.attempts[0]!.send({ change: { case: 'saved', value: choices(machine.id, [alternate]) } });
+  peer.harnesses.attempts[0]!.send({ change: { case: 'saved', value: choice } });
   await expect.poll(() => page.evaluate((path) => window.creationObservation.reads[path] ?? 0, path)).toBeGreaterThan(previous);
   await render(page);
+}
+
+function signedOutChoice(): MessageInitShape<typeof HarnessChoiceSchema> {
+  return { ...choices(machine.id), result: { case: 'description', value: { signedIn: false } } };
 }
 
 async function publishRepository(page: Page, peer: Peer, repository: RepositoryFixture, index = 0) {
@@ -493,9 +506,22 @@ for (const [label, code, sentence] of [
     if (label === 'mismatched refusal code') await expect(page.getByText(sentence, exact)).toHaveCount(0);
     await expect(goal(page)).toHaveValue(goalText);
 
+    // Finding 5 requires current eligibility after a definitive capacity refusal.
+    if (label === 'capacity') {
+      await withdrawModel(page, peer);
+      await goal(page).press('Enter');
+      await render(page);
+      expect(await page.evaluate(() => window.creationObservation.projectTimeouts.length),
+        'A withdrawn model cannot send another CreateProject after a definitive refusal.').toBe(1);
+      expect(peer.makeProject.calls).toHaveLength(1);
+      await expect(submit(page)).toBeDisabled();
+      await publishChoice(page, peer, choices(machine.id));
+    }
+
     await clickCreate(page);
     const retry = await callAt(peer.makeProject.calls, 1, 'CreateProject after a fixed refusal');
     projectBody(retry, { repositoryId: created.id, ...explicit });
+    if (label === 'capacity') differentKey(first, retry);
     expect(peer.makeRepo.calls).toHaveLength(1);
   });
 }
@@ -559,6 +585,269 @@ creationTest('new repository and project replay their own receipts after the 30-
   repositoryBody(retry);
   expect(peer.makeProject.calls).toHaveLength(0);
 });
+
+// Finding 1 requires a machine snapshot replacement to preserve the pending repository intent.
+creationTest('a replacement machine snapshot preserves the lost repository receipt', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the machine snapshot changes');
+  repositoryBody(first);
+  await loseCommittedReply(page, createRepository, () => first.commitReply(repositoryReply));
+
+  peer.machines.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.machines.attempts.length).toBe(2);
+  peer.machines.attempts[1]!.send({ change: { case: 'all', value: { clients: [] } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.length)).toBe(0);
+  await render(page);
+  await expect(goal(page)).toHaveValue(goalText);
+  await expect(name(page)).toHaveValue(newName);
+  expect(peer.makeRepo.calls).toHaveLength(1);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  peer.machines.attempts[1]!.send({ change: { case: 'saved', value: machine } });
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await clickCreate(page);
+  const retry = await callAt(peer.makeRepo.calls, 1, 'CreateRepository replay after the machine returns');
+  repositoryBody(retry);
+  sameKey(first, retry);
+  await expect.poll(() => retry.replayed).toBe(true);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the original repository receipt'),
+    { repositoryId: created.id, ...explicit });
+});
+
+// Finding 1 requires a repository snapshot replacement to preserve the pending project intent.
+creationTest('an empty replacement repository snapshot preserves a project replay and its selection', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'CreateProject before the repository snapshot changes');
+  projectBody(first, explicit);
+  await loseCommittedReply(page, createProject, () => first.commitReply(projectReply));
+
+  peer.repositories.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.repositories.attempts.length).toBe(2);
+  await expect(submit(page), 'A retired repository watch does not block a retained project replay.').toBeEnabled();
+  peer.repositories.attempts[1]!.send({ change: { case: 'all', value: { repositories: [] } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.repos.length)).toBe(0);
+  await render(page);
+  await expect(goal(page)).toHaveValue(goalText);
+  expect(peer.makeProject.calls).toHaveLength(1);
+
+  await clickCreate(page);
+  const retry = await callAt(peer.makeProject.calls, 1, 'CreateProject replay while the repository is absent');
+  projectBody(retry, explicit);
+  sameKey(first, retry);
+  await expect.poll(() => retry.replayed).toBe(true);
+  await stillWaiting(page);
+  await publishRepository(page, peer, existing, 1);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await publishRecords(page, peer, records(existing));
+  await openedOnce(page);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+  expect(peer.makeProject.calls).toHaveLength(2);
+});
+
+// Finding 2 requires a current repository watch for a fresh project against a watched attachment.
+creationTest('fresh project creation waits for the replacement repository snapshot', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await expect(submit(page)).toBeEnabled();
+
+  peer.repositories.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.repositories.attempts.length).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.conn.status)).toBe('reconnecting');
+  await expect(repo(page)).toHaveValue(existing.id);
+  await expect(submit(page), 'A retained repository row cannot authorize a fresh project.').toBeDisabled();
+  await goal(page).press('Enter');
+  await render(page);
+  expect(await page.evaluate(() => window.creationObservation.projectTimeouts.length)).toBe(0);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  await repo(page).selectOption({ label: 'New repository…' });
+  await name(page).fill(newName);
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository during the repository watch gap');
+  repositoryBody(repository);
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const chained = await callAt(peer.makeProject.calls, 0, 'CreateProject using the locally confirmed repository');
+  projectBody(chained, { repositoryId: created.id });
+  expect(chained.refuse(new ConnectError(invalidGoal, Code.InvalidArgument))).toBe(true);
+  await feedback(page, invalidGoal);
+
+  await repo(page).selectOption(existing.id);
+  await expect(submit(page)).toBeDisabled();
+  const unattached = { ...existing, folders: [secondFolder] };
+  peer.repositories.attempts[1]!.send({ change: { case: 'all', value: { repositories: [unattached] } } });
+  await expect(dialog(page).getByRole('button', { name: 'Add to ' + machine.name, ...exact })).toBeVisible();
+  await expect(submit(page)).toBeDisabled();
+  await publishRepository(page, peer, existing, 1);
+  await clickCreate(page);
+  projectBody(await callAt(peer.makeProject.calls, 1, 'CreateProject after the current attachment returns'));
+  expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+// Finding 3 distinguishes a terminal folder refusal from an open folder wait with the same code.
+creationTest('a terminal folder refusal retires the key while an open folder wait keeps it', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await clickCreate(page);
+  const first = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the open wait ends');
+  repositoryBody(first);
+  const waiting = 'The machine did not answer the folder request.';
+  expect(first.refuse(new ConnectError(waiting, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, waiting);
+
+  await clickCreate(page);
+  const replay = await callAt(peer.makeRepo.calls, 1, 'CreateRepository replay after the open wait');
+  repositoryBody(replay);
+  sameKey(first, replay);
+  const terminal = 'The machine did not take the folder command.';
+  expect(replay.refuse(new ConnectError(terminal, Code.DeadlineExceeded))).toBe(true);
+  await feedback(page, terminal);
+  await expect(name(page)).toHaveValue(newName);
+  await expect(goal(page)).toHaveValue(goalText);
+
+  await clickCreate(page);
+  const fresh = await callAt(peer.makeRepo.calls, 2, 'Fresh CreateRepository after the terminal refusal');
+  repositoryBody(fresh);
+  differentKey(replay, fresh);
+  expect(peer.makeProject.calls).toHaveLength(0);
+  expect(fresh.reply(repositoryReply)).toBe(true);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the fresh repository receipt'), { repositoryId: created.id });
+});
+
+// Finding 4 requires silent project transport to settle in time for an explicit same-key retry.
+creationTest('a silent project transport expires and replays the same project request', async ({ page, rig }) => {
+  await page.clock.install();
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'Silent CreateProject');
+  projectBody(first, explicit);
+  await stillWaiting(page);
+
+  await page.clock.fastForward(119_999);
+  await feedback(page, noAnswer);
+  const [deadline] = await page.evaluate(() => window.creationObservation.projectTimeouts);
+  expect(deadline, 'CreateProject carries a transport deadline.').toBeGreaterThan(0);
+  expect(deadline).toBeLessThan(120_000);
+  await expect.poll(() => first.aborted, promptly).toBe(true);
+  await expect(goal(page)).toHaveValue(goalText);
+  expect(peer.makeProject.calls).toHaveLength(1);
+
+  await clickCreate(page);
+  const retry = await callAt(peer.makeProject.calls, 1, 'CreateProject after its transport deadline');
+  sameKey(first, retry);
+  expect(equals(CreateProjectRequestSchema, first.body, retry.body)).toBe(true);
+  expect(retry.reply(projectReply)).toBe(true);
+  await stillWaiting(page);
+  await publishRecords(page, peer, records(existing));
+  await openedOnce(page);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+  expect(peer.makeProject.calls).toHaveLength(2);
+});
+
+for (const [state, unavailableChoice] of [
+  ['signed out', signedOutChoice()],
+  ['without a description', { ...choices(machine.id), result: { case: 'failure', value: HarnessDescriptionFailure.ADAPTER_MISSING } }],
+] as const) {
+  // Finding 7 requires a named but unavailable subscription for an unusable watched choice.
+  creationTest(`the subscription entry stays visible and unavailable when the harness is ${state}`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page);
+    const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
+    await expect(subscription).toHaveText('Claude Code');
+    await expect(subscription).toBeEnabled();
+    await publishChoice(page, peer, unavailableChoice);
+
+    if (await subscription.isDisabled()) {
+      await expect(subscription).toBeVisible();
+      await expect(subscription).toContainText('Claude Code');
+    } else {
+      await subscription.click();
+      const menu = dialog(page).getByRole('menu');
+      const harness = { name: /Claude Code/ };
+      const entry = menu.getByRole('menuitemradio', harness).or(menu.getByRole('menuitem', harness));
+      await expect(entry).toBeVisible();
+      await expect(entry).toBeDisabled();
+    }
+    await expect(submit(page)).toBeDisabled();
+    expect(peer.makeProject.calls).toHaveLength(0);
+  });
+}
+
+// Finding 8 requires the fixed sign-in sentence during an online machine's choice watch gap.
+creationTest('the sign-in sentence stays visible while the replacement choice snapshot is withheld', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  const noSubscription = 'No signed-in subscription is available for the project lead.';
+  await publishChoice(page, peer, signedOutChoice());
+  await feedback(page, noSubscription);
+
+  peer.harnesses.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => peer.harnesses.attempts.length).toBe(2);
+  await render(page);
+  await expect(submit(page)).toBeDisabled();
+  await feedback(page, noSubscription);
+  expect(peer.makeProject.calls).toHaveLength(0);
+
+  peer.harnesses.attempts[1]!.send({ change: { case: 'all', value: { choices: [choices(machine.id)] } } });
+  await expect(submit(page)).toBeEnabled();
+  await expect(dialog(page).getByText(noSubscription, exact)).toHaveCount(0);
+});
+
+// Finding 9 requires the selected model control to show its current watched label.
+creationTest('the selected model shows a watched rename without changing the request choice', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await expect(pick(page, 'Model')).toHaveText(model.label);
+  const renamedModel = { ...model, label: 'Renamed fixture model' };
+  await publishChoice(page, peer, choices(machine.id, [renamedModel, alternate]));
+  await expect(pick(page, 'Model')).toHaveText(renamedModel.label);
+  await expect(pick(page, 'Effort')).toHaveText(model.efforts[0]!.label);
+  await clickCreate(page);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject after a model label changes'), explicit);
+});
+
+for (const selection of ['explicit model', 'harness default'] as const) {
+  // Finding 10 requires the selected effort control to show the current label for its model.
+  creationTest(`the selected effort for the ${selection} shows a watched rename without changing the request choice`, async ({ page, rig }) => {
+    await visit(page, rig);
+    const { peer } = rig;
+    await openProject(page);
+    const isExplicit = selection === 'explicit model';
+    const effort = isExplicit ? model.efforts[0]! : defaultEffort;
+    if (isExplicit) await choose(page, 'Model', model.label);
+    await choose(page, 'Effort', effort.label);
+    await expect(pick(page, 'Effort')).toHaveText(effort.label);
+    const renamedEffort = { ...effort, label: 'Renamed fixture effort' };
+    const update: MessageInitShape<typeof HarnessChoiceSchema> = {
+      ...choices(machine.id), result: { case: 'description', value: {
+        signedIn: true, cut: true,
+        models: isExplicit ? [{ ...model, efforts: [renamedEffort] }, alternate] : [model, alternate],
+        defaultModelEfforts: isExplicit ? [defaultEffort] : [renamedEffort],
+      } },
+    };
+    await publishChoice(page, peer, update);
+    await expect(pick(page, 'Effort')).toHaveText(renamedEffort.label);
+    await clickCreate(page);
+    projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject after an effort label changes'),
+      isExplicit ? explicit : { effortId: defaultEffort.id });
+  });
+}
 
 for (const edit of ['goal', 'model withdrawal', 'machine', 'name'] as const) {
   creationTest(`chained creation rechecks the frozen submission after a ${edit} change`, async ({ page, rig }) => {
