@@ -5,7 +5,9 @@ import { HARNESSES, usableSubscription } from './data';
 import { Menu } from './ui';
 import * as liveGit from './live/git';
 import { loadProjectLeadChoices, loadSetup } from './live/board';
+import type { HarnessChoice, PermissionLevel } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
+import type { SessionScope } from './server/sync';
 import type { Id, State } from './types';
 
 /** A model or an effort the project lead can use. */
@@ -18,6 +20,20 @@ export interface LeadRequest {
   harness: string; account: { _tag: 'named'; accountId: Id }; model?: string; effort?: string; permission: string;
 }
 export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | null; fields: ComponentChildren }
+
+// Test writer's stub for the current options on one machine.
+export function realLeadChoiceOptions(_scope: SessionScope, _machineId: string): readonly HarnessChoice[] {
+  return [];
+}
+
+// Test writer's stub for validating one explicit or default choice.
+export function resolveRealLeadChoice(
+  _scope: SessionScope,
+  _machineId: string,
+  _selection: { harness: string; modelId?: string; effortId?: string },
+): { harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel } | undefined {
+  return undefined;
+}
 
 export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   const accounts = s.subscriptions.filter((a) => a.enabled && usableSubscription(a) && a.machine === machine && HARNESSES[a.harness]);
