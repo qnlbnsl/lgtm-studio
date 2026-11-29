@@ -452,11 +452,11 @@ const ANY = '*';
 const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   'end-result': { name: '', subs: [[]] }, questions: { name: '', subs: [[], [ANY]] },
   center: { name: 'Command center', subs: [[]] },
-  status: { name: 'Status', subs: [[], ['review'], ['result'], ['runs']] },
+  status: { name: 'Status', subs: [[], ['overview'], ['review'], ['messages'], ['result'], ['runs']] },
   actions: { name: 'Actions', subs: [[]] },
   design: { name: 'Design', subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
   files: { name: 'Files', subs: [[]] }, git: { name: 'Git', subs: [[]] },
-  settings: { name: 'Settings', subs: [[], ['agents'], ['workflow'], ['previews']] },
+  settings: { name: 'Settings', subs: [[], ['general'], ['agents'], ['workflow'], ['previews']] },
   board: { name: 'Board', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: 'Sprint', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: 'Task', subs: [[ANY]] }, team: { name: 'Team', subs: [[ANY]] }, agents: { name: 'Agents', subs: [[]] },
@@ -465,8 +465,9 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   terminal: { name: 'The terminal', subs: [[]] },
 };
 const realView = (tab: string, rest: string[]) => {
+  if (!Object.hasOwn(REAL_VIEWS, tab)) return null;
   const view = REAL_VIEWS[tab];
-  return view && view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
+  return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
 };
 const REAL_TABS = ['end-result', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
