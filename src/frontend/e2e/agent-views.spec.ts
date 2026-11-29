@@ -586,6 +586,60 @@ viewTest('Finding 6 keeps the lead separator name and limits its title to the sa
   }
 });
 
+// The tests of the second repair of item 7, after the review in `attack/post-build-item-7r.md`.
+const projectTabs = [/^End result$/, /^Questions$/, /^Status/, /^Actions$/, /^Design$/, /^Files$/, /^Git$/, /^Settings$/];
+
+viewTest('Second review finding 1 shows the missing page at an inherited view name', async ({ page, rig }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.name + ': ' + error.message));
+  await page.goto(rig.web);
+  // The first name is an ordinary unknown view. It shows that the case reaches the missing page without inherited names.
+  for (const view of ['unknown-view', 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    await test.step(view, async () => {
+      const path = projectRoot + '/' + view;
+      const peer = await rig.freshPeer();
+      // A fresh document opens the bookmarked address before the workspace joins the project.
+      await page.goto(peer.bookmark.slice(0, peer.bookmark.indexOf('#')) + '#' + path);
+      await expect.poll(() => page.evaluate(() => Boolean(window.lgtm))).toBe(true);
+      await waitForCollections(peer);
+      await seed(peer, idle(2n));
+      await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
+      const tabs = page.getByRole('tablist', { name: 'Project views', ...exact });
+      await expect(tabs, 'The joined project at ' + path + ' shows its project tabs.').toBeVisible();
+      for (const name of projectTabs) await expect(tabs.getByRole('tab', { name })).toBeVisible();
+      await showView(page);
+      await expect(page.locator('.view-body').getByText(missingPage, exact),
+        'The joined project at ' + path + ' shows the existing missing-page body.').toBeVisible();
+      await address(page, path);
+      expect(errors, 'The bookmark to ' + path + ' raises no page error.').toEqual([]);
+    });
+  }
+});
+
+viewTest('Second review finding 2 keeps the named Status and Settings pages unavailable', async ({ page, rig }) => {
+  test.setTimeout(90_000);
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  const body = page.locator('.view-body');
+  // `status/review` and `settings/agents` are recognized at HEAD. They are the positive controls of the sweep.
+  // `status/overview` and `settings/general` are the two addresses of the review. `status/messages` is the third
+  // named page of the sample's Status views, and the plan's inventory names it among the Status subviews.
+  for (const suffix of ['status/review', 'settings/agents', 'status/overview', 'settings/general', 'status/messages']) {
+    const path = projectRoot + '/' + suffix;
+    await test.step(path, async () => {
+      await navigate(page, path);
+      await showView(page);
+      await address(page, path);
+      await expect(body.getByText(unavailableBody, exact),
+        'The joined project keeps ' + path + ' and shows the existing unavailable body.').toBeVisible();
+      await expect(body.getByText(missingPage, exact)).toHaveCount(0);
+      await noSampleActions(page);
+    });
+  }
+});
+
 viewTest('lead stays working until the answer is shown', async ({ page, rig }) => {
   test.setTimeout(90_000);
   await page.goto(rig.web);
