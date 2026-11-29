@@ -342,12 +342,21 @@ func (l *relayLeg) forwardRequests(
 				}
 			}
 			if frame.GetEvent() != nil {
+				heldForDrain := false
 				if controls.releaseReports != nil {
 					if all := controls.releaseReports(); all != nil {
 						select {
 						case <-all:
 						case <-ctx.Done():
 							return
+						default:
+							l.recordSprintFiveRequest(frame, "held")
+							heldForDrain = true
+							select {
+							case <-all:
+							case <-ctx.Done():
+								return
+							}
 						}
 					}
 				}
@@ -359,6 +368,9 @@ func (l *relayLeg) forwardRequests(
 				}
 				// Keep the numbered suffix in order while results and heartbeats pass.
 				if release != nil {
+					if !heldForDrain {
+						l.recordSprintFiveRequest(frame, "held")
+					}
 					held = append(held, frame)
 					continue
 				}
@@ -371,9 +383,9 @@ func (l *relayLeg) forwardRequests(
 }
 
 func (l *relayLeg) recordRequest(frame *linkv1.OpenRequest) (reportDelivery, noticeResult, bool) {
+	l.recordSprintFiveRequest(frame, "received")
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.recordSprintFiveRequest(frame)
 	var report reportDelivery
 	var result noticeResult
 	var injected bool
@@ -421,7 +433,11 @@ func (l *relayLeg) sendRequest(ctx context.Context, stream *connect.BidiStreamFo
 	case frame.GetHeartbeat() != nil && l.observeUpstream:
 		l.recordSend(frameSend{kind: "heartbeat"})
 	}
-	return stream.Send(frame) == nil
+	if err := stream.Send(frame); err != nil {
+		return false
+	}
+	l.recordSprintFiveRequest(frame, "forwarded")
+	return true
 }
 
 func (l *relayLeg) recordReplySend(frame *linkv1.OpenResponse) {

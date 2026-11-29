@@ -348,25 +348,22 @@ type sprintFiveRelayReport struct {
 	itemID           string
 	turnOutcome      linkv1.TurnOutcome
 
-	// These fields are stubs of the test writer.
 	stage  string
 	starts []sprintFiveHeldStart
 }
 
-// sprintFiveHeldStart is a stub of the test writer.
 type sprintFiveHeldStart struct {
 	agentID, startID, runID string
 	processAlive            bool
 }
 
-// recordSprintFiveRequest is a stub of the test writer.
-func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest) {
+func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest, stage string) {
 	event := frame.GetEvent()
 	if event == nil {
 		return
 	}
 
-	report := sprintFiveRelayReport{number: event.GetNumber()}
+	report := sprintFiveRelayReport{number: event.GetNumber(), stage: stage}
 	switch payload := event.GetReport().(type) {
 	case *linkv1.Event_AgentStarted:
 		started := payload.AgentStarted
@@ -393,9 +390,19 @@ func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest) {
 		report.agentID, report.startID, report.runID = ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()
 	case *linkv1.Event_AgentStarts:
 		report.kind = "agent_starts"
+		for _, start := range payload.AgentStarts.GetStarts() {
+			report.starts = append(report.starts, sprintFiveHeldStart{
+				agentID:      start.GetAgentId(),
+				startID:      start.GetStartId(),
+				runID:        start.GetRunId(),
+				processAlive: start.GetProcessAlive(),
+			})
+		}
 	default:
 		return
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.sprintFiveTrace.reports = append(l.sprintFiveTrace.reports, report)
 }
 
@@ -432,13 +439,15 @@ func (l *relayLeg) recordSprintFiveReply(frame *linkv1.OpenResponse) {
 	l.sprintFiveTrace.commands = append(l.sprintFiveTrace.commands, delivery)
 }
 
-// observeSprintFive is a stub of the test writer.
 func (l *relayLeg) observeSprintFive() sprintFiveRelayObservation {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	trace := l.sprintFiveTrace
 	trace.commands = slices.Clone(trace.commands)
 	trace.reports = slices.Clone(trace.reports)
+	for i := range trace.reports {
+		trace.reports[i].starts = slices.Clone(trace.reports[i].starts)
+	}
 	return trace
 }
 
