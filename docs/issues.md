@@ -9010,3 +9010,15 @@ Found on 2026-11-29 by the review of item 10a of decision 30 of the plan `go-s5-
 What must hold: the startup test sends one session discovery call with each configured HTTPS origin and requires an answer from the running server. A separate origin case lists `https://[::1]:8788` and requires the Secure cookie with the Strict same-site rule.
 Where: `TestStartWithListedHTTPSLoopbackOrigins` in `src/server/internal/app/start_test.go`; `TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins` in `src/server/internal/auth/origin_test.go`.
 It does not block the build. The deployed test of item 10b signs in through the HTTPS address of a real stack, which covers the first gap from outside.
+
+## 1807. A network change of the browser's computer reopens every watch over HTTP/2 and closes an open agent menu
+
+Found on 2026-11-29 by the test writer of item 10c of decision 30 of the plan `go-s5-stack-checks`, by observation in Chromium and by reading the website.
+
+- Over the HTTPS listener, the tab holds one connection with Hypertext Transfer Protocol version 2 (HTTP/2). When the network of the browser's computer changes, Chromium ends that connection with all its streams. Every watch then reconnects. A container network that appears or disappears on the same computer is such a change.
+- Over the plain listener, the open watches stay, but a call that waits behind them is dropped. Issue 1788 records that.
+- While the agents watch reconnects, the lead has no current record, so the head of its column offers no Stop agent. The menu is removed and its open state is lost. A person who had the menu open sees it close.
+
+What must hold: the owner decides whether the head menu stays open while the agents watch reconnects, and what its items show in that moment. A reconnect of the watches after a network change stays without a visible error when it succeeds.
+Where: `RealLeadColumn` in `src/frontend/src/screens/mission.tsx`; `readiness` in `bindRealLeadActions` in `src/frontend/src/server/agent-actions.ts`; `currentLead` in `src/frontend/src/server/agent-records.ts`; `followWatch` in `src/frontend/src/server/sync.ts`; `Menu` in `src/frontend/src/ui.tsx`.
+It does not block the build. The visible part is a choice of the owner.
