@@ -8737,3 +8737,11 @@ Found on 2026-11-28 by the same review. A second stop keeps the first attributio
 What must hold: one case with a held machine that is not approved requires the sentence that the machine is not connected and no command; and one case requires that a second stop whose intent already points to a command queues no command.
 Where: `src/server/internal/agents/actions_test.go`; `src/server/internal/agents/actions.go`; `src/server/internal/agents/stop_intents.go`.
 It does not block the build.
+
+## 1774. Two paired tests of sprint 4 still expect the removal of a machine to publish itemized repository changes
+
+Found on 2026-11-28 after the build of machine removal in the project part (item 7 of the plan `go-s5-server-projects`). Removal now publishes one refresh reference for the repositories and no change for each repository. `TestSprintFourFolderSettlement/R10/StagedAcrossRestart` and `TestSprintFourWaitingReplay/StreamFencing` in `src/linktest/` count the saved repository references after a removal and expect the earlier itemized form, so both fail since that build. The plan named the two application assertions for this change and did not name these two paired cases. A run of each commit on the host showed the first red commit.
+
+What must hold: the two paired cases assert the new form after a removal: the itemized saves from before the removal are unchanged in number, one refresh reference follows the removal, and no itemized removal is published. Every other assertion of the two cases stays.
+Where: `src/linktest/sprint_four_settlement_test.go`; `src/linktest/sprint_four_waiting_test.go`; `src/linktest/sprint_four_projects_test.go`.
+It blocks the whole paired gate until it is amended.
