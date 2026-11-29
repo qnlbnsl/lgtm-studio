@@ -876,22 +876,35 @@ func testProjectAppAttachmentAndRemoval(t *testing.T) {
 		t.Fatal("The attachment reply and watch did not identify the same two saved folders.")
 	}
 
+	// Removal publishes one repository refresh in place of a removal delta. The open stream
+	// ends with the fixed lag refusal, and only then does a replacement read the committed snapshot.
+	before := f.head(t)
 	f.remove(t, first.ID, "remove-first-folder")
-	surviving := nextProjectFrame(t, watch)
+	requireProjectRemovalRefresh(t, f, before)
+	requireProjectWatchEnd(t, watch, nil, connect.CodeAborted, projectLagSentence)
 	want := proto.CloneOf(attached.GetRepository())
 	want.Folders = []*webv1.RepositoryFolder{attached.GetFolder()}
-	if surviving.GetPosition().GetValue() <= saved.GetPosition().GetValue() ||
-		surviving.GetPosition().GetValue() != f.repositoryPosition(t, id, "saved") || !proto.Equal(surviving.GetSaved(), want) {
-		t.Fatal("The ordinary removal did not publish the surviving repository with its other folder.")
-	}
+	replacement := f.watch(t)
+	requireProjectSnapshot(t, replacement, f.head(t), []*webv1.Repository{want})
 
+	before = f.head(t)
 	f.remove(t, second.ID, "remove-last-folder")
-	removed := nextProjectFrame(t, watch)
-	if removed.GetPosition().GetValue() <= surviving.GetPosition().GetValue() ||
-		removed.GetPosition().GetValue() != f.repositoryPosition(t, id, "removed") || removed.GetRemovedId() != id {
-		t.Fatal("The final removal did not publish the same repository identifier as removed.")
+	requireProjectRemovalRefresh(t, f, before)
+	requireProjectWatchEnd(t, replacement, nil, connect.CodeAborted, projectLagSentence)
+	if storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM repositories WHERE id=$1)", id) {
+		t.Fatal("The final removal kept the repository without a folder or project.")
 	}
 	requireProjectSnapshot(t, f.watch(t), f.head(t), nil)
+}
+
+// requireProjectRemovalRefresh requires that the repository references after before are exactly
+// the one reserved refresh, with no itemized save or removal of a repository.
+func requireProjectRemovalRefresh(t *testing.T, f *projectApp, before uint64) {
+	t.Helper()
+	if rows := storetest.Rows[string](t, f.obs, `SELECT scope || '/' || key || '/' || change
+		FROM feed WHERE topic='repositories' AND position>$1 ORDER BY position`, int64(before)); !slices.Equal(rows, []string{"/refresh/saved"}) {
+		t.Fatalf("The removal did not publish exactly one reserved repository refresh. Received %d repository references.", len(rows))
+	}
 }
 
 // projectWatchReadGate holds the first server statement that contains match after each arm.
@@ -964,15 +977,15 @@ func testProjectAppQueuedSave(t *testing.T) {
 	queued := f.head(t)
 	storetest.Receive(t, "the queued repository change entering its first read", hold.entered)
 	f.remove(t, machine.ID, "remove-before-watch-read")
+	requireProjectRemovalRefresh(t, f, queued)
 	hold.open()
+	// The queued save keeps its own feed position and reads the committed absence.
 	change := nextProjectFrame(t, watch)
 	if change.GetPosition().GetValue() != queued || change.GetRemovedId() != id {
 		t.Fatal("The queued save restored the repository after removal had committed.")
 	}
-	removed := nextProjectFrame(t, watch)
-	if removed.GetPosition().GetValue() != f.repositoryPosition(t, id, "removed") || removed.GetRemovedId() != id {
-		t.Fatal("The watch did not deliver the committed orphan removal.")
-	}
+	// The removal's refresh then ends the same open stream before any replacement opens.
+	requireProjectWatchEnd(t, watch, nil, connect.CodeAborted, projectLagSentence)
 	replay, err := f.web.AddRepository(t.Context(), request())
 	if err != nil || replay == nil || !proto.Equal(replay.Msg, added) {
 		t.Fatal("The earlier Add reply did not remain replayable across removal.")
