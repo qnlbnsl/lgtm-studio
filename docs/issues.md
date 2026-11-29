@@ -8763,3 +8763,51 @@ Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-link`. A c
 What must hold: a case with a covered settlement that errors once after both hooks requires the full rollback, the command still staged, and one application on the retry; and a positive case with two differing identifier orders requires that both hooks receive the original order.
 Where: `src/server/internal/link/sprint_five_inventory_test.go`; `src/server/internal/link/inbox.go`; `src/server/internal/link/agent_readiness.go`.
 It does not block the build. Item 6 of the plan may carry both cases, because it changes the same files.
+
+## 1777. The client does not prove that the adapter works in the held checkout
+
+Found on 2026-11-29 by the review of item 5 of the plan `go-s5-client-runner`. The session sends the saved name of the checkout as the working directory of the adapter. The client compares the held folder with that name before the session opens and before each prompt. The plan says that this comparison alone is insufficient. The session has no place for a proof supplied by the adapter, so the later pin of the adapter cannot attach to it without a change.
+
+What must hold: before the goal is delivered, the client holds proof that the adapter and its tools use the held directory, and the start ends with the folder-changed outcome when the proof is absent. A case replaces the checkout after the last comparison.
+Where: `src/client/internal/runner/acp.go`; the plan `go-s5-client-runner`, items 3 and 5.
+The second half of item 3 (the adapter pin, after the macOS preflight) carries it. Check A1 is not accepted on a signed-in machine before it is closed.
+
+## 1778. Two valid frame shapes from an adapter end the agent or its setup
+
+Found on 2026-11-29 by the same review. A frame whose top-level key straddles the 4,096-byte buffer of the header read ends the session as an invalid frame, although the frame is valid. A blank line between frames does the same. A setup or configuration reply larger than 32,768 bytes ends setup with the general failure, so a long list of choices cannot be cut as the plan describes.
+
+What must hold: a failed read of a header key leaves the method unknown and lets the control reader classify the frame; the plan says whether a blank line ends the agent; and a setup reply over the bound either fits a raised bound or gets its own outcome. Cases cover a discriminating key after 4,096 bytes of small fields and a reply just over the bound.
+Where: `src/client/internal/runner/acp_wire.go`.
+It does not block the build.
+
+## 1779. The reader of an adapter waits behind a parked prompt write
+
+Found on 2026-11-29 by the same review. The reader answers requests of the adapter through the same writer as the prompt. While a prompt write is parked on a full pipe, the reader stops draining the adapter's output, and a cancellation waits as well, until the prompt's own deadline ends.
+
+What must hold: the reader never waits on the prompt write; its replies have a bounded queue or a short deadline of their own. A case uses an undrained input and a pending request.
+Where: `src/client/internal/runner/acp_wire.go`.
+It does not block the build.
+
+## 1780. The description of a harness keeps probing after the size cut
+
+Found on 2026-11-29 by the same review. The plan asks for fitting prefixes in one order: modes, efforts of the default model, the default model, the remaining models. The built description cuts each group on its own, and it still sends one configuration call for every remaining model after a model did not fit.
+
+What must hold: probing stops at the first model that does not fit, and the plan says whether the prefix is global or per group. A case cuts in the middle group.
+Where: `src/client/internal/runner/describe.go`.
+It does not block the build.
+
+## 1781. A describer or session without a display filter screens nothing
+
+Found on 2026-11-29 by the same review. The filter of the describer and of the session is unset by default, and the display functions skip the check when it is unset.
+
+What must hold: every production constructor of a describer or a live session passes the shared filter, and a missing filter refuses to start. A test fails when the filter is absent.
+Where: `src/client/internal/runner/describe.go`; `src/client/internal/runner/acp.go`; the constructors of items 7 and 8.
+It does not block the build. It is also on the security list.
+
+## 1782. Three wrong forms of session setup pass every test
+
+Found on 2026-11-29 by the same review. The tests pass when the check of the effort after the last mode re-application is removed, when the describe deadline is one hundred times the startup limit, and for any handling of an oversized reply or an unknown notification.
+
+What must hold: a script whose last mode reply resets the effort, a describe case whose command context ends early, and the oversized frames of issue 1778.
+Where: `src/client/internal/runner/acp_test.go`; `src/client/internal/runner/describe_test.go`.
+It does not block the build.
