@@ -8365,3 +8365,11 @@ Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-projects`.
 What must hold: the parent fixture applies the manifest, the case `Manifest` keeps the check of the repeated application, and every case passes when selected alone.
 Where: `TestSprintFiveProjectSchema` in `src/server/internal/projects/sprint_five_schema_test.go`.
 It does not block the build.
+
+## 1729. No browser test observes the session cookie on a request to the agent service
+
+Found on 2026-11-28 by the review of item 1 of the plan `go-s5-web-agents`. The built client of the agent service uses the shared transport with credentials. The frozen tests of item 1 read the capability before sign-in and never observe a signed-in request to the agent service. A client that omitted credentials would pass them.
+
+What must hold: the first signed-in watch of the agent service in a browser test requires the fixture to receive the session cookie before it sends the first snapshot.
+Where: the tests of item 2 of the plan `go-s5-web-agents`; `src/frontend/src/server/api.ts`.
+It does not block the build. The task of the test writer of item 2 names it.
