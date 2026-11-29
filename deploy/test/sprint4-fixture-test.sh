@@ -96,10 +96,19 @@ if ! git clone --quiet --shared --no-checkout -- "$suite_root" "$root" >/dev/nul
 fi
 export S4_TEST_DOCKER=$real_docker
 export PATH="$work/bin:$PATH"
+# The candidate is the commit of the suite's own checkout, so the fixture under test and the
+# stack it selects come from one commit and the pin cannot go stale. The candidate must hold
+# the stack that publishes the website over HTTPS, the only model the fixture accepts. The
+# freeze objects and the revision 1 commit stay pinned: the candidate must retain them.
 contract=89506b7c
 legacy=f6cbea30
 previous_freeze=fcfa96c3
-commit=$(git -C "$root" rev-parse --verify "$contract^{commit}") || exit 2
+https_stack=5bf4cb35caef4607d15b6beccb9bccfef28cb188
+commit=$(git -C "$root" rev-parse --verify 'HEAD^{commit}') || exit 2
+if ! git -C "$root" merge-base --is-ancestor "$https_stack" "$commit" >/dev/null 2>&1; then
+    printf '%s\n' 'The fixture tests need a candidate that publishes the website over HTTPS.' >&2
+    exit 2
+fi
 
 # All fixture output is discarded. Assertions report only descriptions.
 fixture_call() {
@@ -151,7 +160,7 @@ in_case() (
     export TMPDIR="$S4_TEST_DIR/tmp"
     unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PATH_SEPARATOR
     unset COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES LGTM_STACK_STATE_DIR LGTM_IMAGE_TAG
-    unset LGTM_WEB_PORT LGTM_WEB_PASSWORD
+    unset LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT LGTM_WEB_PASSWORD S4_LEGACY_ROOT
     # A fixture may install its own exit trap. The outer shell retains the test's cleanup.
     (
         fixture_call source "$suite_root/deploy/test/sprint4-fixture.sh" ||
@@ -164,13 +173,15 @@ select_fresh() {
     fixture_call sprint4_fixture_open "$1" "$commit" &&
         fixture_call sprint4_select "${2:-4}" &&
         [[ ${COMPOSE_PROJECT_NAME:-} =~ ^lgtm-s4-[a-z0-9_-]+$ &&
-           ${LGTM_WEB_PORT:-} =~ ^[1-9][0-9]{0,4}$ ]] &&
-        (( LGTM_WEB_PORT <= 65535 && LGTM_WEB_PORT != 8787 )) &&
+           ${LGTM_WEB_PORT:-} =~ ^[1-9][0-9]{0,4}$ && ${LGTM_WEB_HTTPS_PORT:-} =~ ^[1-9][0-9]{0,4}$ ]] &&
+        (( LGTM_WEB_PORT <= 65535 && LGTM_WEB_PORT != 8787 && LGTM_WEB_PORT != 8788 )) &&
+        (( LGTM_WEB_HTTPS_PORT <= 65535 && LGTM_WEB_HTTPS_PORT != 8787 && LGTM_WEB_HTTPS_PORT != 8788 &&
+           LGTM_WEB_HTTPS_PORT != LGTM_WEB_PORT )) &&
         [[ ${S4_FIXTURE_DIR:-} == "$TMPDIR/"* && -d $S4_FIXTURE_DIR &&
            $(realpath -- "$S4_FIXTURE_DIR" 2>/dev/null) == "$S4_FIXTURE_DIR" &&
            ${LGTM_STACK_STATE_DIR:-} == "$S4_FIXTURE_DIR/"* &&
            $(realpath -m -- "$LGTM_STACK_STATE_DIR" 2>/dev/null) == "$LGTM_STACK_STATE_DIR" ]] ||
-        fail 'Selection must export a fresh project, state directory and nondefault loopback port.'
+        fail 'Selection must export a fresh project, state directory and two nondefault loopback ports.'
 }
 
 selected_model() {
@@ -190,14 +201,16 @@ check_model() {
     done
     S4_TEST_PASSWORD=$LGTM_WEB_PASSWORD jq -e \
         --arg root "$tree" --arg state "$LGTM_STACK_STATE_DIR" --arg project "$COMPOSE_PROJECT_NAME" \
-        --arg port "$LGTM_WEB_PORT" --arg tag "$LGTM_IMAGE_TAG" '
+        --arg port "$LGTM_WEB_PORT" --arg https "$LGTM_WEB_HTTPS_PORT" --arg tag "$LGTM_IMAGE_TAG" '
         .name == $project and .volumes.pgdata.name == ($project + "_pgdata")
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
         and .services.server.environment.LGTM_WEB_PASSWORD == env.S4_TEST_PASSWORD
         and .services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port)
-        and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]]
-            == [["127.0.0.1", $port, 8080, "tcp"]])
+        and .services.server.environment.LGTM_ALLOWED_ORIGINS ==
+            ("https://127.0.0.1:" + $https + ",https://localhost:" + $https)
+        and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2])
+            == [["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]])
         and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and ([.services[].volumes[]? | select(.type == "bind") | .source] |
             any(. == $state or startswith($state + "/")) and
@@ -222,17 +235,22 @@ missing_selector() {
         fail 'A missing selector must be refused before an application request or Docker lifecycle action.'
 }
 
+# Each default port of the installed stack is refused: 8787 for the plain website and 8788
+# for the website over HTTPS.
 reserved_port() {
+    local name=${1:-LGTM_WEB_PORT} value=${2:-8787}
     select_fresh "$root" || return 1
-    export LGTM_WEB_PORT=8787
+    export "$name=$value"
     without_action sprint4_select 4 ||
-        fail 'A selected port of 8787 must be refused before an application request or Docker lifecycle action.'
+        fail "A selected port of $value must be refused before an application request or Docker lifecycle action."
 }
 
 # A listening socket announces readiness after bind and records any application bytes.
+# The listener holds the plain port or, with LGTM_WEB_HTTPS_PORT, the port of the website over HTTPS.
 occupied_port() {
+    local name=${1:-LGTM_WEB_PORT}
     select_fresh "$root" || return 1
-    python3 - "$LGTM_WEB_PORT" "$S4_TEST_DIR" >/dev/null 2>&1 <<'PY' &
+    python3 - "${!name}" "$S4_TEST_DIR" >/dev/null 2>&1 <<'PY' &
 import pathlib
 import socket
 import sys
@@ -269,20 +287,23 @@ PY
         fail 'An occupied loopback port must be refused before a request or Docker lifecycle action.'
 }
 
+# The foreign web container publishes the plain port or, with LGTM_WEB_HTTPS_PORT, the HTTPS port.
 foreign_stack() {
+    local name=${1:-LGTM_WEB_PORT} port
     select_fresh "$root" || return 1
+    port=${!name}
     local image=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     local binding fingerprint logs foreign_name foreign_container
     foreign_name=lgtm-s4-test-${S4_TEST_DIR##*.}
     foreign_name=${foreign_name,,}
     foreign_container=$("$real_docker" run -d --pull never --name "$foreign_name" \
         --label "lgtm.s4.test-owner=$foreign_name" --label "com.docker.compose.project=$foreign_name" \
-        --label com.docker.compose.service=web --publish "127.0.0.1:$LGTM_WEB_PORT:8080" \
+        --label com.docker.compose.service=web --publish "127.0.0.1:$port:8080" \
         "$image" caddy respond --listen :8080 --access-log --body fixture 2>/dev/null) ||
         { fail 'The foreign web control needs the pinned Caddy image used by web-testlib.sh.'; return 1; }
     printf '%s %s\n' "$foreign_container" "$foreign_name" >"$S4_TEST_DIR/container-id"
     binding=$("$real_docker" port "$foreign_container" 8080/tcp 2>/dev/null) &&
-        [[ $binding == "127.0.0.1:$LGTM_WEB_PORT" ]] ||
+        [[ $binding == "127.0.0.1:$port" ]] ||
         { fail 'The foreign web control must own the selected binding.'; return 1; }
     fingerprint=$(docker_identity container "$foreign_container")
     without_action sprint4_select 4 &&
@@ -350,6 +371,9 @@ s4_private_stack_selection() {
     for check in missing_selector reserved_port occupied_port foreign_stack stale_volume; do
         in_case "$check" || result=1
     done
+    in_case reserved_port LGTM_WEB_HTTPS_PORT 8788 || result=1
+    in_case occupied_port LGTM_WEB_HTTPS_PORT || result=1
+    in_case foreign_stack LGTM_WEB_HTTPS_PORT || result=1
     in_case source_drift tracked || result=1
     in_case source_drift untracked || result=1
     return "$result"
@@ -371,30 +395,33 @@ create_owned_volume() {
     plant_volume "$S4_TEST_DIR/owned-volume" "${project}_pgdata" "${labels[@]}"
 }
 
-run_cutover() {
-    local caller=$1 model project state port secret tag fixture
-    select_fresh "$caller" 3 ||
-        { fail 'The cleanup proof requires an owned revision 3 selection.'; return 1; }
-    project=$COMPOSE_PROJECT_NAME state=$LGTM_STACK_STATE_DIR port=$LGTM_WEB_PORT
+# One owned run: select the two-port candidate, give its model a PostgreSQL volume, select it
+# again, and close. Cleanup removes only what the run owns.
+run_owned() {
+    local caller=$1 model project state port https_port secret tag fixture
+    select_fresh "$caller" 4 ||
+        { fail 'The cleanup proof requires an owned candidate selection.'; return 1; }
+    project=$COMPOSE_PROJECT_NAME state=$LGTM_STACK_STATE_DIR port=$LGTM_WEB_PORT https_port=$LGTM_WEB_HTTPS_PORT
     secret=$LGTM_WEB_PASSWORD tag=$LGTM_IMAGE_TAG fixture=$S4_FIXTURE_DIR
-    model=$(selected_model) && check_model "$S4_LEGACY_ROOT" "$model" && tags_unused ||
-        { fail 'Revision 3 must resolve the archived base, private credentials, mounts and binding.'; return 1; }
+    model=$(selected_model) && check_model "$S4_CANDIDATE_ROOT" "$model" && tags_unused ||
+        { fail 'The candidate must resolve its base, private credentials, mounts and both bindings.'; return 1; }
     create_owned_volume "$model" "$project" ||
         { fail 'The published model must provide a run label for the PostgreSQL volume.'; return 1; }
 
     fixture_call sprint4_select 4 && model=$(selected_model) && check_model "$S4_CANDIDATE_ROOT" "$model" &&
         tags_unused &&
         [[ $COMPOSE_PROJECT_NAME == "$project" && $LGTM_STACK_STATE_DIR == "$state" &&
-           $LGTM_WEB_PORT == "$port" && $LGTM_WEB_PASSWORD == "$secret" && $LGTM_IMAGE_TAG != "$tag" ]] &&
+           $LGTM_WEB_PORT == "$port" && $LGTM_WEB_HTTPS_PORT == "$https_port" &&
+           $LGTM_WEB_PASSWORD == "$secret" && $LGTM_IMAGE_TAG == "$tag" ]] &&
         volume_unchanged "$S4_TEST_DIR/owned-volume" ||
-        { fail 'Cutover must change the image tag and preserve the project, volume, state, port and password.'; return 1; }
+        { fail 'A second selection must keep the project, volume, state, both ports, password and image tag.'; return 1; }
 
     fixture_call sprint4_fixture_close &&
         [[ ! -e $fixture && ! -s $S4_TEST_DIR/actions ]] &&
         ! "$real_docker" volume inspect "${project}_pgdata" >/dev/null 2>&1 ||
         { fail 'Cleanup must remove the run directory and the verified owned PostgreSQL volume.'; return 1; }
 
-    printf '%s\n' "$project" "$state" "$tag" >"$S4_TEST_DIR/cutover"
+    printf '%s\n' "$project" "$state" "$tag" >"$S4_TEST_DIR/owned-run"
 }
 
 owned_cleanup_case() {
@@ -416,15 +443,15 @@ owned_cleanup_case() {
     export COMPOSE_FILE=$caller/deploy/compose.yaml COMPOSE_ENV_FILES=$caller/caller-file
     export COMPOSE_PROJECT_NAME=$other COMPOSE_PROFILES=foreign COMPOSE_PATH_SEPARATOR=';'
     export COMPOSE_DISABLE_ENV_FILE=1 LGTM_STACK_STATE_DIR=$caller
-    export LGTM_IMAGE_TAG=local LGTM_WEB_PORT=4321 LGTM_WEB_PASSWORD=fixture-caller-marker
-    run_cutover "$caller" || return 1
-    { read -r first && read -r first_state && read -r first_tag; } <"$S4_TEST_DIR/cutover" || return 1
+    export LGTM_IMAGE_TAG=local LGTM_WEB_PORT=4321 LGTM_WEB_HTTPS_PORT=4322 LGTM_WEB_PASSWORD=fixture-caller-marker
+    run_owned "$caller" || return 1
+    { read -r first && read -r first_state && read -r first_tag; } <"$S4_TEST_DIR/owned-run" || return 1
     after=$(caller_snapshot "$caller") &&
         [[ $before == "$after" ]] && volume_unchanged "$S4_TEST_DIR/foreign-volume" ||
         { fail 'The first run must preserve the unrelated volume, caller files and local certificate.'; return 1; }
 
-    run_cutover "$caller" || return 1
-    { read -r second && read -r second_state && read -r second_tag; } <"$S4_TEST_DIR/cutover" || return 1
+    run_owned "$caller" || return 1
+    { read -r second && read -r second_state && read -r second_tag; } <"$S4_TEST_DIR/owned-run" || return 1
     after=$(caller_snapshot "$caller") &&
         [[ $first != "$second" && $first_state != "$second_state" &&
            $first_tag != "$second_tag" && $before == "$after" ]] &&
@@ -444,7 +471,9 @@ checkout_is_private() {
 }
 
 git_workspaces_case() {
-    local actual status legacy_root branch branch_tip base_tip origin work_a work_b dirty
+    local actual status branch branch_tip base_tip origin work_a work_b dirty
+    # A caller's leftover name for the old tree must not survive the open.
+    export S4_LEGACY_ROOT=$S4_TEST_DIR
     fixture_call sprint4_fixture_open "$root" "$commit" &&
         [[ ${S4_FIXTURE_DIR:-} == "$TMPDIR/"* && -d $S4_FIXTURE_DIR ]] &&
         checkout_is_private "${S4_CANDIDATE_ROOT:-}" &&
@@ -456,11 +485,14 @@ git_workspaces_case() {
         git -C "$S4_CANDIDATE_ROOT" cat-file -e "$legacy^{commit}" 2>/dev/null ||
         { fail 'The private candidate checkout must be clean at the exact commit and retain both freeze objects and the legacy revision.'; return 1; }
 
-    legacy_root=$(cd -- "${S4_LEGACY_ROOT:-/dev/null}" 2>/dev/null && pwd -P) &&
-        [[ $legacy_root == "$S4_FIXTURE_DIR/"* && ! -e $legacy_root/.git ]] &&
-        git -C "$root" show "$legacy:src/contracts/proto/lgtm/link/v1/link.proto" 2>/dev/null |
-        cmp -s - "$legacy_root/src/contracts/proto/lgtm/link/v1/link.proto" ||
-        { fail 'The private legacy tree must contain the pinned revision 1 archive.'; return 1; }
+    # The fixture extracts no older stack tree and refuses the removed Sprint 3 selector. The
+    # revision 1 commit above stays an object of the candidate for the R11 check.
+    [[ -z ${S4_LEGACY_ROOT+set} ]] &&
+        [[ -z $(find "$S4_FIXTURE_DIR" -mindepth 1 -maxdepth 1 ! -name candidate ! -name state \
+            ! -name origin ! -name repo-a ! -name repo-b ! -name objects ! -name ownership.yaml \
+            ! -name settings.env -print -quit) ]] &&
+        without_action sprint4_select 3 ||
+        { fail 'The fixture must offer no older stack tree to select.'; return 1; }
 
     checkout_is_private "${S4_REPO_A:-}" && checkout_is_private "${S4_REPO_B:-}" &&
         work_a=$(cd -- "$S4_REPO_A" && pwd -P) && work_b=$(cd -- "$S4_REPO_B" && pwd -P) &&

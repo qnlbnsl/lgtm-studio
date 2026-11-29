@@ -117,6 +117,15 @@ if [[ -z $S4_TEST_DOCKER ]] || ! "$S4_TEST_DOCKER" compose version >/dev/null 2>
     printf '%s\n' 'The fixture review tests require Docker Compose, jq, Python 3 and Git.' >&2
     exit 2
 fi
+# The reviewed candidate is the commit of the suite's own checkout, so the guard under review
+# and the stack it selects come from one commit and the pin cannot go stale. It must hold the
+# stack that publishes the website over HTTPS, the only model the fixture accepts.
+https_stack=5bf4cb35caef4607d15b6beccb9bccfef28cb188
+if ! candidate_commit=$(git -C "$suite_root" rev-parse --verify 'HEAD^{commit}' 2>/dev/null) ||
+    ! git -C "$suite_root" merge-base --is-ancestor "$https_stack" "$candidate_commit" >/dev/null 2>&1; then
+    printf '%s\n' 'The fixture review tests need a candidate that publishes the website over HTTPS.' >&2
+    exit 2
+fi
 
 tests=(s4_owned_inspection s4_docker_refusals s4_compose_acceptance s4_compose_refusals
     s4_curl_acceptance s4_curl_refusals s4_foreign_cleanup s4_checkout_divergence)
@@ -157,7 +166,7 @@ in_fixture() (
     mkdir -p "$TMPDIR" "$S4_TEST_DIR/daemon/"{container,network,image} || return 1
 
     quiet source "$suite_root/deploy/test/sprint4-fixture.sh" &&
-        commit=$(git -C "$suite_root" rev-parse --verify '89506b7c^{commit}' 2>/dev/null) &&
+        commit=$candidate_commit &&
         quiet sprint4_fixture_open "$suite_root" "$commit" ||
         { fail 'The review case must open a private fixture at the reviewed candidate.'; return 1; }
     if [[ $test_name != s4_checkout_divergence ]]; then
@@ -172,14 +181,18 @@ run_label() {
         jq -er '.services.web.labels["lgtm.sprint4.run"]' 2>/dev/null
 }
 
+# A web container publishes the plain port on 8080 and the port of the website over HTTPS on 8443.
 plant_container() {
-    local id=$1 project=$2 service=$3 label=$4 port=${5:-}
+    local id=$1 project=$2 service=$3 label=$4 port=${5:-} https=${6:-}
     jq -n --arg id "$id" --arg project "$project" --arg service "$service" --arg label "$label" \
-        --arg tree "$S4_CANDIDATE_ROOT" --arg port "$port" '
-        (if $port == "" then {} else
-            {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}]} end) as $bindings |
+        --arg tree "$S4_CANDIDATE_ROOT" --arg port "$port" --arg https "$https" '
+        ((if $port == "" then {} else
+            {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": $port}]} end) +
+         (if $https == "" then {} else
+            {"8443/tcp": [{"HostIp": "127.0.0.1", "HostPort": $https}]} end)) as $bindings |
         {Id: $id, Name: ($project + "-" + $service + "-1"),
-         Ports: (if $port == "" then "" else "127.0.0.1:" + $port + "->8080/tcp" end),
+         Ports: ([(if $port == "" then empty else "127.0.0.1:" + $port + "->8080/tcp" end),
+                  (if $https == "" then empty else "127.0.0.1:" + $https + "->8443/tcp" end)] | join(", ")),
          Config: {Labels: {
             "lgtm.sprint4.run": $label, "com.docker.compose.project": $project,
             "com.docker.compose.service": $service,
@@ -193,7 +206,7 @@ plant_container() {
 plant_guard_containers() {
     local label
     label=$(run_label) &&
-        plant_container "$owned_id" "$COMPOSE_PROJECT_NAME" web "$label" "$LGTM_WEB_PORT" &&
+        plant_container "$owned_id" "$COMPOSE_PROJECT_NAME" web "$label" "$LGTM_WEB_PORT" "$LGTM_WEB_HTTPS_PORT" &&
         plant_container "$foreign_id" "other-${COMPOSE_PROJECT_NAME}" server other-owner &&
         quiet sprint4_fixture_ready ||
         fail 'The guard controls must include a ready owned web container and a different container.'
@@ -257,8 +270,12 @@ s4_compose_refusals() {
     local status=0
     refused docker compose -p other-project config --quiet ||
         { fail 'The Compose guard must refuse a project supplied with -p.'; status=1; }
-    refused docker compose -f "$S4_LEGACY_ROOT/deploy/compose.yaml" config --quiet ||
-        { fail 'The Compose guard must refuse a base from the unselected tree.'; status=1; }
+    # The fixture selects only the candidate. A byte-identical copy of its base outside the
+    # selected tree is still another base.
+    local other_base=$S4_TEST_DIR/other-tree/deploy/compose.yaml
+    mkdir -p -- "${other_base%/*}" && cp -- "$S4_CANDIDATE_ROOT/deploy/compose.yaml" "$other_base" || return 1
+    refused docker compose -f "$other_base" config --quiet ||
+        { fail 'The Compose guard must refuse a base outside the selected tree.'; status=1; }
     refused docker compose --profile other-profile config --quiet ||
         { fail 'The Compose guard must refuse a profile outside setup and the wildcard.'; status=1; }
     refused docker compose down ||
@@ -312,7 +329,7 @@ s4_foreign_cleanup() {
     label=$(run_label) &&
         plant_container "$owned_id" "$COMPOSE_PROJECT_NAME" server "$label" &&
         plant_network_and_image "$label" app lgtm-web &&
-        plant_container "$foreign_id" "$COMPOSE_PROJECT_NAME" web other-owner "$LGTM_WEB_PORT" &&
+        plant_container "$foreign_id" "$COMPOSE_PROJECT_NAME" web other-owner "$LGTM_WEB_PORT" "$LGTM_WEB_HTTPS_PORT" &&
         plant_network_and_image other-owner data lgtm-server ||
         { fail 'The owned and foreign cleanup controls must be planted in the shim.'; return 1; }
     local -a kinds=(container network image)

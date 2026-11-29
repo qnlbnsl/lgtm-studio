@@ -34,12 +34,12 @@ s4_checkouts() {
     for object in fcfa96c3 89506b7c f6cbea30; do
         s4_git -C "$s4_candidate" update-ref "refs/sprint4/$object" "$object" || return 1
     done
-    # Keep a private object store even when the caller uses Git alternates.
+    # Keep a private object store even when the caller uses Git alternates. The revision 1
+    # commit stays an object of the candidate for the R11 check, which archives it itself.
+    # No older stack tree is extracted: the fixture selects only the candidate.
     s4_git -C "$s4_candidate" repack -a -d &&
         rm -- "$s4_candidate/.git/objects/info/alternates" &&
-        s4_git -C "$s4_candidate" remote remove origin &&
-        mkdir -- "$s4_legacy" &&
-        (set -o pipefail; s4_git -C "$s4_candidate" archive f6cbea30 | tar -x -C "$s4_legacy") ||
+        s4_git -C "$s4_candidate" remote remove origin ||
         return 1
 
     repo=$s4_dir/origin
@@ -160,19 +160,18 @@ s4_valid_model() {
 
 s4_container() {
     local service=$1
-    jq -e --arg service "$service" --arg run "$s4_run" --arg project "$s4_project"         --arg state "$s4_state" --arg legacy "$s4_legacy" --arg candidate "$s4_candidate"         --arg port "$s4_port" --arg https "$s4_https_port" '
+    jq -e --arg service "$service" --arg run "$s4_run" --arg project "$s4_project"         --arg state "$s4_state" --arg candidate "$s4_candidate"         --arg port "$s4_port" --arg https "$s4_https_port" '
         .[0] |
         .Config.Labels as $labels |
         $labels["lgtm.sprint4.run"] == $run
         and $labels["com.docker.compose.project"] == $project
         and $labels["com.docker.compose.service"] == $service
-        and ($labels["com.docker.compose.project.working_dir"] |
-            . == ($legacy + "/deploy") or . == ($candidate + "/deploy"))
-        and ($labels["com.docker.compose.project.config_files"] | split(",")[0] |
-            . == ($legacy + "/deploy/compose.yaml") or . == ($candidate + "/deploy/compose.yaml"))
+        and $labels["com.docker.compose.project.working_dir"] == ($candidate + "/deploy")
+        and ($labels["com.docker.compose.project.config_files"] | split(",")[0] ==
+            ($candidate + "/deploy/compose.yaml"))
         and (.Mounts | all(.[]; if .Type == "bind" then
             .Source == $state or (.Source | startswith($state + "/")
-                or startswith($legacy + "/deploy/") or startswith($candidate + "/deploy/"))
+                or startswith($candidate + "/deploy/"))
             else .Type == "volume" and .Name == ($project + "_pgdata") end))
         and (if $service == "postgres" or $service == "prepare" then
             any(.Mounts[]; .Type == "volume" and .Name == ($project + "_pgdata")
@@ -272,7 +271,7 @@ s4_scan() {
 
     rows=$("$s4_docker" image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null) || return 1
     for image in lgtm-server lgtm-web; do
-        for ref in "$image:$s4_project-3" "$image:$s4_project-4"; do
+        for ref in "$image:$s4_project-4"; do
             [[ $'\n'$rows$'\n' == *$'\n'"$ref"$'\n'* ]] || continue
             [[ $mode != fresh ]] || return 1
             if model=$("$s4_docker" image inspect "$ref" 2>/dev/null) &&
@@ -365,7 +364,7 @@ sprint4_fixture_open() {
     s4_run=$(python3 -c 'import secrets; print(secrets.token_hex(16))') || return 1
     s4_project=lgtm-s4-$s4_run
     s4_commit=$commit
-    s4_candidate=$s4_dir/candidate s4_legacy=$s4_dir/legacy s4_state=$s4_dir/state
+    s4_candidate=$s4_dir/candidate s4_state=$s4_dir/state
     S4_REPO_A=$s4_dir/repo-a S4_REPO_B=$s4_dir/repo-b
 
     # The stack publishes the plain website and the website over HTTPS, each on its own private
@@ -396,8 +395,9 @@ sprint4_fixture_open() {
     s4_checkouts "$source" >/dev/null 2>&1 && s4_config_id=$(s4_config_identity) ||
         { s4_fail 'The private stack and checkout could not be reserved.'; return 1; }
 
-    S4_FIXTURE_DIR=$s4_dir S4_CANDIDATE_ROOT=$s4_candidate S4_LEGACY_ROOT=$s4_legacy
-    export S4_FIXTURE_DIR S4_CANDIDATE_ROOT S4_LEGACY_ROOT S4_REPO_A S4_REPO_B
+    unset S4_LEGACY_ROOT
+    S4_FIXTURE_DIR=$s4_dir S4_CANDIDATE_ROOT=$s4_candidate
+    export S4_FIXTURE_DIR S4_CANDIDATE_ROOT S4_REPO_A S4_REPO_B
     unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PROFILES
     unset COMPOSE_DISABLE_ENV_FILE COMPOSE_PATH_SEPARATOR COMPOSE_REMOVE_ORPHANS COMPOSE_IGNORE_ORPHANS
     unset COMPOSE_COMPATIBILITY COMPOSE_CONVERT_WINDOWS_PATHS
@@ -408,13 +408,11 @@ sprint4_fixture_open() {
 sprint4_select() {
     set +x
     local tree tag
-    [[ $# == 1 && -n ${s4_dir:-} ]] || { s4_fail 'Select Sprint 3 or Sprint 4 in an open fixture.'; return 1; }
-    case $1 in
-        3) tree=$s4_legacy ;;
-        4) tree=$s4_candidate ;;
-        *) s4_fail 'Select Sprint 3 or Sprint 4 in an open fixture.'; return 1 ;;
-    esac
-    tag=$s4_project-$1
+    # Only the candidate is a stack: every accepted model publishes the plain website and the
+    # website over HTTPS. The selector stays 4 for the callers.
+    [[ $# == 1 && $1 == 4 && -n ${s4_dir:-} ]] || { s4_fail 'Select Sprint 4 in an open fixture.'; return 1; }
+    tree=$s4_candidate
+    tag=$s4_project-4
     if [[ ${LGTM_WEB_PORT:-$s4_port} != "$s4_port" ]] ||
         [[ ${LGTM_WEB_HTTPS_PORT:-$s4_https_port} != "$s4_https_port" ]] ||
         ! s4_same_config ||
@@ -453,7 +451,7 @@ s4_password() {
 
 s4_config_identity() {
     python3 - "$s4_dir/ownership.yaml" "$s4_dir/settings.env" \
-        "$s4_legacy/deploy/compose.yaml" "$s4_candidate/deploy/compose.yaml" 2>/dev/null <<'PY'
+        "$s4_candidate/deploy/compose.yaml" 2>/dev/null <<'PY'
 import hashlib
 import os
 from pathlib import Path
@@ -519,7 +517,7 @@ sprint4_fixture_close() {
         return 1
     fi
     unset s4_dir s4_folder_id s4_paths s4_tree s4_tag s4_config_id s4_claimed
-    unset S4_FIXTURE_DIR S4_CANDIDATE_ROOT S4_LEGACY_ROOT S4_REPO_A S4_REPO_B
+    unset S4_FIXTURE_DIR S4_CANDIDATE_ROOT S4_REPO_A S4_REPO_B
     unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_STACK_STATE_DIR
     unset LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT LGTM_WEB_PASSWORD
 }
@@ -689,7 +687,7 @@ sprint4_fixture_run() (
             chmod 0700 "$s4_dir/bin/$tool" || exit 1
     done
     export s4_library s4_dir s4_state s4_paths s4_docker s4_daemon_id s4_curl s4_config_id
-    export s4_run s4_project s4_port s4_https_port s4_tree s4_tag s4_legacy s4_candidate
+    export s4_run s4_project s4_port s4_https_port s4_tree s4_tag s4_candidate
     export BUILDX_CONFIG=$s4_dir/buildx
     unset BUILDX_BUILDER
     PATH="$s4_dir/bin:$PATH" "$@" || status=$?
