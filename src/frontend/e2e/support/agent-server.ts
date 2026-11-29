@@ -1,9 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type RequestListener } from 'node:http';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type RequestListener, type ServerResponse } from 'node:http';
+import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse, type Http2Session } from 'node:http2';
 import { createRequire } from 'node:module';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { clone, create, equals, fromBinary, toBinary, type DescMessage, type DescMethodServerStreaming, type DescMethodUnary, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, createContextKey, createContextValues, type ConnectRouter, type ContextValues, type HandlerContext } from '@connectrpc/connect';
 import preact from '@preact/preset-vite';
@@ -91,19 +95,44 @@ export async function serveAgentProbe(entry: string, plugins: Plugin[] = []): Pr
   }
 }
 
-/** Serves only the caller's fixture routes, on a system-selected loopback port. */
-export async function serveAgentServer({ pageOrigin, routes }: {
+/** Makes a self-signed loopback pair in a new temporary folder, with the command of `ownCertificate` in `vite.config.ts`. */
+async function loopbackCertificate(): Promise<{ key: Buffer; cert: Buffer }> {
+  const directory = await mkdtemp(join(tmpdir(), 'lgtm-agent-tls-'));
+  try {
+    const key = join(directory, 'key.pem');
+    const cert = join(directory, 'cert.pem');
+    await promisify(execFile)('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+      '-days', '1', '-subj', '/CN=LGTM Studio fixture', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
+      '-keyout', key, '-out', cert]);
+    return { key: await readFile(key), cert: await readFile(cert) };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Serves only the caller's fixture routes, on a system-selected loopback port.
+ * With `tls`, the peer speaks HTTPS and offers HTTP/2 beside HTTP/1.1, as the stack's HTTPS listener does.
+ * `versions` records the HTTP version of every request that reached the peer.
+ */
+export async function serveAgentServer({ pageOrigin, routes, tls = false }: {
   pageOrigin: string;
   routes: (router: ConnectRouter) => void;
-}): Promise<{ origin: string; stop(): Promise<void> }> {
+  tls?: boolean;
+}): Promise<{ origin: string; versions: string[]; stop(): Promise<void> }> {
   const state: UnaryState = { receipts: new Map(), settlements: new Map() };
+  const versions: string[] = [];
   const handler = connectNodeAdapter({
     routes,
     contextValues: (request) => createContextValues()
       .set(disconnect, () => { request.socket.destroy(); })
       .set(unaryState, state),
   });
-  const server = createServer((request, response) => {
+  // The HTTP/2 compatibility API offers the same calls that the plain server's request and response offer here.
+  const listener = (incoming: IncomingMessage | Http2ServerRequest, outgoing: ServerResponse | Http2ServerResponse) => {
+    const request = incoming as IncomingMessage;
+    const response = outgoing as ServerResponse;
+    versions.push(request.httpVersion);
     if (request.headers.origin === pageOrigin) {
       response.setHeader('Access-Control-Allow-Origin', pageOrigin);
       response.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -117,11 +146,35 @@ export async function serveAgentServer({ pageOrigin, routes }: {
       }
     }
     handler(request, response);
-  });
-  const stop = () => new Promise<void>((done, fail) => {
-    server.close((error) => error ? fail(error) : done());
-    server.closeAllConnections();
-  });
+  };
+  let server: ReturnType<typeof createServer> | ReturnType<typeof createSecureServer>;
+  let stop: () => Promise<void>;
+  if (tls) {
+    const sessions = new Set<Http2Session>();
+    const secure = createSecureServer({ ...await loopbackCertificate(), allowHTTP1: true }, listener);
+    const sockets = new Set<Socket>();
+    secure.on('session', (session) => {
+      sessions.add(session);
+      session.once('close', () => sessions.delete(session));
+    });
+    secure.on('secureConnection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    server = secure;
+    stop = () => new Promise<void>((done, fail) => {
+      secure.close((error) => error ? fail(error) : done());
+      for (const session of sessions) session.destroy();
+      for (const socket of sockets) socket.destroy();
+    });
+  } else {
+    const plain = createServer(listener);
+    server = plain;
+    stop = () => new Promise<void>((done, fail) => {
+      plain.close((error) => error ? fail(error) : done());
+      plain.closeAllConnections();
+    });
+  }
   await new Promise<void>((done, fail) => {
     server.once('error', fail);
     server.listen(0, '127.0.0.1', () => {
@@ -134,7 +187,7 @@ export async function serveAgentServer({ pageOrigin, routes }: {
     await stop();
     throw new Error('The fixture needs a free loopback port.');
   }
-  return { origin: 'http://127.0.0.1:' + address.port, stop };
+  return { origin: (tls ? 'https' : 'http') + '://127.0.0.1:' + address.port, versions, stop };
 }
 
 interface RecordedCall<I extends DescMessage> {
