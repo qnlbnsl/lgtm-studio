@@ -559,7 +559,10 @@ certificate_live_on_fixture() (
 
     resource=lgtm-s4cert-$s4_run
     network_name=$resource-net
-    container_options=(--label "lgtm.sprint4.certificate=$s4_run" --log-driver none
+    # An image that Compose built carries its project and service labels. Clear them here,
+    # so that the stack's inventory does not read these helpers as services of the stack.
+    container_options=(--label "lgtm.sprint4.certificate=$s4_run"
+        --label com.docker.compose.project= --label com.docker.compose.service= --log-driver none
         --read-only --no-healthcheck --cap-drop ALL --security-opt no-new-privileges
         --mount "type=bind,source=$work/bin,target=/proof,readonly")
     network_id=$("$s4_docker" network create --driver bridge --internal \

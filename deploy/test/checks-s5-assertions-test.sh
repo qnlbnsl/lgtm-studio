@@ -1304,11 +1304,17 @@ elif a[:3] == ["network", "connect", "--alias"] and len(a) == 6 and a[4] in netw
     containers[a[5]]["networks"][networks[a[4]]["name"]] = {"NetworkID": a[4], "IPAddress": "10.2.3.4"}
     save()
 elif a[:2] == ["run", "-d"]:
-    # The container is created and then fails to start.
+    # The container is created and then fails to start. Like Docker, the stand-in
+    # gives it the labels of its image, and a --label value replaces an inherited one.
     names = option_values("--name")
+    images = table.get("images", {})
+    image = next((argument for argument in a[2:] if argument in images), "")
+    labels = dict(images[image]["labels"]) if image else {}
+    labels.update(labels_of(option_values("--label")))
+    with open(os.path.join(case_dir, "created-labels"), "a") as created:
+        created.write(json.dumps(labels) + "\n")
     containers[table["next_container"]] = {
-        "name": names[0] if names else "", "image": "", "networks": {},
-        "labels": labels_of(option_values("--label"))}
+        "name": names[0] if names else "", "image": image, "networks": {}, "labels": labels}
     save()
     sys.exit(125)
 elif a[:5] == ["container", "ls", "--all", "--no-trunc", "--quiet"]:
@@ -1373,6 +1379,8 @@ run_collector_case() (
             labels: {"com.docker.compose.project": "lgtm-s5-assertions"},
             networks: {"lgtm-s5-assertions_default": {NetworkID: $compose_network, IPAddress: "10.2.3.4"}}};
         {next_container: $relay, next_network: $network,
+         images: {"sha256:caller": {labels: {"com.docker.compose.project": "lgtm-s5-assertions",
+             "com.docker.compose.service": "web"}}},
          containers: {($caddy): caller("web"), ($server): caller("server"), ($database): caller("postgres"),
              ($other): {name: "lgtm-s4cert-other-relay", image: "sha256:caller", networks: {},
                  labels: {"lgtm.sprint4.certificate": $other_run}}},
@@ -1413,7 +1421,28 @@ run_collector_case() (
             ["network", "disconnect", $network, $caddy],
             ["network", "rm", $network]]
     ' "$case_dir/docker-calls" >/dev/null || return 1
-    ! grep -Eq -- "$server|$database|$other|com\\.docker\\.compose" "$case_dir/docker-calls"
+    # No call names another container of the caller or the other run's container. No call
+    # that lists, inspects, removes, disconnects or filters names a Compose label.
+    ! grep -Eq -- "$server|$database|$other" "$case_dir/docker-calls" || return 1
+    jq -es '
+        map(select(.[0] != "run")) | all(.[]; all(.[]; test("com\\.docker\\.compose") | not))
+    ' "$case_dir/docker-calls" >/dev/null || return 1
+    # The first live cutover showed that the stand-in's image, like the stack's web image,
+    # carries the Compose project and service labels. Every run of the collector clears
+    # both with an empty value and sets no other Compose label.
+    jq -es '
+        map(select(.[0] == "run")) as $runs
+        | ($runs | length) > 0 and all($runs[];
+            . as $call
+            | [range(0; length - 1) | select($call[.] == "--label") | $call[. + 1]
+                | select(startswith("com.docker.compose."))] | sort
+            | . == ["com.docker.compose.project=", "com.docker.compose.service="])
+    ' "$case_dir/docker-calls" >/dev/null || return 1
+    # Each container the collector created holds no inherited Compose value.
+    jq -es '
+        length > 0 and all(.[]; to_entries
+            | all(.[]; (.key | startswith("com.docker.compose.") | not) or .value == ""))
+    ' "$case_dir/created-labels" >/dev/null
 )
 
 assert_certificate_collector() {
