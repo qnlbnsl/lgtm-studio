@@ -289,6 +289,18 @@ func sessionCount(t *testing.T, obs *pgx.Conn, want int) {
 	}
 }
 
+func TestStartWithListedHTTPSLoopbackOrigins(t *testing.T) {
+	cfg, _ := appConfig(t)
+	cfg.AllowedOrigins = []string{"https://127.0.0.1:8788", "https://localhost:8788"}
+	task := launchApp(t, cfg, testBudgets(), io.Discard)
+	result := task.Wait(t)
+	if result.err != nil && strings.Contains(result.err.Error(), "The LGTM_ALLOWED_ORIGINS setting is invalid.") {
+		t.Fatal("Startup rejected the listed HTTPS loopback origins as an invalid LGTM_ALLOWED_ORIGINS setting.")
+	}
+	started(t, task)
+	requireHealthy(t, appClient(t), cfg)
+}
+
 func TestStartRevokesBeforeListen(t *testing.T) {
 	t.Run("changed password blocks readiness", func(t *testing.T) {
 		cfg, obs := appConfig(t)

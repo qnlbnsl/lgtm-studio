@@ -367,6 +367,60 @@ func testSessionCookieModes(t *testing.T) {
 	requireSessionCookie(t, res.Result(), auth.CrossSiteCookieName, http.SameSiteNoneMode, true, true)
 	check("", bothCookies, true)
 	check(crossSite, bothCookies, false)
+
+	t.Run("HTTPS loopback beside plaintext", testHTTPSLoopbackSessionCookies)
+}
+
+func testHTTPSLoopbackSessionCookies(t *testing.T) {
+	const plainOrigin = "http://127.0.0.1:8787"
+	const httpsOrigin = "https://127.0.0.1:8788"
+	fixture := newSessionDatabase(t)
+	handler := sessionHandler(t, fixture, plainOrigin, httpsOrigin)
+
+	signIn := func(origin, name string, secure bool) *http.Cookie {
+		t.Helper()
+		req := signInRequest(t, testPassword)
+		req.Header.Set("Origin", origin)
+		res := serveRequest(handler, req)
+		var msg webv1.SignInResponse
+		if res.Code != http.StatusOK || protojson.Unmarshal(res.Body.Bytes(), &msg) != nil ||
+			msg.GetResult() != webv1.SignInResult_SIGN_IN_RESULT_SIGNED_IN {
+			t.Fatalf("SignIn for origin %q did not report a successful sign-in (HTTP %d).", origin, res.Code)
+		}
+		value := requireSessionCookie(t, res.Result(), name, http.SameSiteStrictMode, secure, false)
+		return &http.Cookie{Name: name, Value: value}
+	}
+	plain := signIn(plainOrigin, auth.CookieName, false)
+	secure := signIn(httpsOrigin, auth.SecureCookieName, true)
+
+	check := func(origin string, cookie *http.Cookie, want bool) {
+		t.Helper()
+		req := jsonProcedure(t, webrpc.SessionServiceGetServerProcedure, "{}")
+		req.Header.Set("Origin", origin)
+		req.AddCookie(cookie)
+		res := serveRequest(handler, req)
+		var msg webv1.GetServerResponse
+		if res.Code != http.StatusOK || protojson.Unmarshal(res.Body.Bytes(), &msg) != nil || msg.GetSignedIn() != want {
+			t.Errorf("GetServer for origin %q with cookie %s reported signed_in %t (HTTP %d), want %t and HTTP 200.",
+				origin, cookie.Name, msg.GetSignedIn(), res.Code, want)
+		}
+	}
+	check(httpsOrigin, plain, false)
+	check(plainOrigin, secure, false)
+	check(httpsOrigin, secure, true)
+	check(plainOrigin, plain, true)
+
+	req := jsonProcedure(t, webrpc.SessionServiceSignOutProcedure, "{}")
+	req.Header.Set("Origin", httpsOrigin)
+	req.AddCookie(plain)
+	req.AddCookie(secure)
+	res := serveRequest(handler, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("HTTPS loopback SignOut returned HTTP %d, want 200.", res.Code)
+	}
+	requireSessionCookie(t, res.Result(), auth.SecureCookieName, http.SameSiteStrictMode, true, true)
+	check(httpsOrigin, secure, false)
+	check(plainOrigin, plain, true)
 }
 
 type failedDiscard struct{}

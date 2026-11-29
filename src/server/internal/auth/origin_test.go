@@ -71,6 +71,29 @@ func runOriginCases(t *testing.T, p *OriginPolicy, cases []originCase) {
 	}
 }
 
+func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
+	const public = "http://127.0.0.1:8787"
+	const httpsIP = "https://127.0.0.1:8788"
+	const httpsLocalhost = "https://localhost:8788"
+
+	t.Run("listed loopback origins", func(t *testing.T) {
+		p := mustPolicy(t, public, []string{httpsIP, httpsLocalhost})
+		runOriginCases(t, p, []originCase{
+			{name: "listed IP address", origin: httpsIP, mode: secureMode},
+			{name: "listed localhost", origin: httpsLocalhost, mode: secureMode},
+			{name: "unlisted port", origin: "https://127.0.0.1:8789", refuse: true},
+			{name: "unlisted IPv6 address", origin: "https://[::1]:8788", refuse: true},
+			{name: "plaintext at the HTTPS port", origin: "http://127.0.0.1:8788", refuse: true},
+		})
+	})
+
+	t.Run("listed non-loopback origin", func(t *testing.T) {
+		if _, err := NewOriginPolicy(public, []string{"https://studio.example.org"}); err == nil {
+			t.Fatal("NewOriginPolicy accepted a listed non-loopback HTTPS origin beside a plaintext public origin.")
+		}
+	})
+}
+
 func TestOriginPolicies(t *testing.T) {
 	// The tenants test depends on the private section of the public suffix list.
 	if got, err := publicsuffix.EffectiveTLDPlusOne("a.github.io"); err != nil || got != "a.github.io" {
