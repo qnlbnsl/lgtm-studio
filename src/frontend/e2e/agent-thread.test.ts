@@ -329,3 +329,88 @@ threadTest('thread rollback retires the old presentation', async ({ page, withPe
     });
   }
 });
+
+async function retryAgent(page: Page, peer: Peer) {
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => currentAgent(page)).toBeUndefined();
+  await page.clock.runFor(1000);
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+}
+
+threadTest('thread rollback retires the Agent attempt that backed the unchanged window', async ({ page, withPeer }) => {
+  await withPeer(async (peer) => {
+    const working = { ...lead, state: AgentState.WORKING, activeTurn: 1n, threadRevision: 2n };
+    const restoredGoal = { ...goal, threadRevision: 1n };
+    const retained = [restoredGoal, answer(2n, 21n, 'The full answer before the restore.')];
+    const restored = [restoredGoal, answer(2n, 3n, 'The retained answer prefix.')];
+    await sendAgent(page, peer, working, 800n, true);
+    await openThread(page, peer, snapshot(21n, retained));
+    await expect.poll(() => read(page)).toMatchObject({ revision: 21n, items: retained, agent: working, ready: true });
+
+    await retryAgent(page, peer);
+    expect(await read(page)).toMatchObject({ ready: false });
+    await sendAgent(page, peer, working, 801n, true, 1);
+    expect(await read(page)).toMatchObject({ revision: 21n, items: retained, agent: working, ready: true });
+
+    await retryThread(page, peer, 0);
+    await sendThread(page, peer, snapshot(3n, restored, false, 60n), 1);
+    const replacement = { revision: 3n, items: restored, agent: undefined, ready: false };
+    expect(await read(page), 'The restored thread withdraws the Agent that last backed the old window.').toMatchObject(replacement);
+    await expect.poll(async () => (await observations(page)).find((view) => view?.revision === 3n)).toMatchObject(replacement);
+    await expect.poll(() => peer.agents.attempts.length).toBe(3);
+    await expect.poll(() => peer.agents.attempts[1]!.aborted).toBe(true);
+    expect(await read(page)).toMatchObject(replacement);
+
+    await sendAgent(page, peer, working, 61n, true, 2);
+    expect(await read(page)).toMatchObject({ revision: 3n, items: restored, agent: working, ready: true });
+  });
+});
+
+threadTest('Agent-first restore waits for a thread replacement at an intermediate revision', async ({ page, withPeer }) => {
+  await withPeer(async (peer) => {
+    const working = { ...lead, state: AgentState.WORKING, activeTurn: 1n, threadRevision: 10n };
+    const idle = { ...lead, state: AgentState.IDLE, threadRevision: 13n };
+    const restored = [goal, answer(2n, 13n, 'The first reply survived the restore.')];
+    const retained = [
+      ...restored,
+      { ...answer(3n, 14n, 'A later message lost in the restore.', 3n), kind: ThreadItemKind.USER },
+      answer(4n, 21n, 'A later reply lost in the restore.', 3n),
+    ];
+    await sendAgent(page, peer, working, 800n, true);
+    await openThread(page, peer, snapshot(21n, retained));
+    await expect.poll(() => read(page)).toMatchObject({ revision: 21n, items: retained, agent: working, ready: true });
+
+    await retryAgent(page, peer);
+    const observationsBeforeIdle = (await observations(page)).length;
+    await sendAgent(page, peer, idle, 60n, true, 1);
+    const pending = await read(page);
+    expect.soft(pending?.agent?.state, 'The new Idle record waits for the replacement thread.').not.toBe(AgentState.IDLE);
+    expect(pending, 'Exact-turn readiness stays withdrawn while the replacement thread is pending.').toMatchObject({ ready: false });
+
+    await page.clock.runFor(1000);
+    await expect.poll(() => peer.threads.attempts.length, { message: 'The Agent snapshot prompts a fresh thread watch.' }).toBe(2);
+    const waitingViews = (await observations(page)).slice(observationsBeforeIdle);
+    expect(waitingViews.some((view) => view?.agent?.state === AgentState.IDLE || view?.ready)).toBe(false);
+    await sendThread(page, peer, snapshot(13n, restored, false, 60n), 1);
+    await expect.poll(async () => (await observations(page)).find((view) => view?.revision === 13n))
+      .toMatchObject({ revision: 13n, items: restored, agent: idle, ready: true });
+  });
+});
+
+threadTest('empty Agent replacement withdraws the eligible lead in the next update', async ({ page, withPeer }) => {
+  await withPeer(async (peer) => {
+    const idle = { ...lead, state: AgentState.IDLE, threadRevision: 21n };
+    const items = [goal, answer(2n, 21n, 'The last answer before the Agent watch reopened.')];
+    await sendAgent(page, peer, idle, 800n, true);
+    await openThread(page, peer, snapshot(21n, items));
+    await expect.poll(() => read(page)).toMatchObject({ revision: 21n, items, agent: idle, ready: true });
+
+    await retryAgent(page, peer);
+    const omitted = () => page.evaluate(() => window.agentThreadProbe.agentOmissions);
+    expect(await omitted()).toHaveLength(0);
+    peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [] } }, position: position(60n) });
+    await expect.poll(async () => (await omitted()).length).toBeGreaterThan(0);
+    expect((await omitted())[0], 'The first update observing the empty Agent snapshot withdraws the lead.')
+      .toMatchObject({ agent: undefined, ready: false });
+  });
+});

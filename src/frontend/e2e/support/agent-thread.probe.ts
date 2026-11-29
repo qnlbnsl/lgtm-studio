@@ -27,10 +27,15 @@ function read() {
 }
 
 const observations: ReturnType<typeof read>[] = [];
+const agentOmissions: ReturnType<typeof read>[] = [];
 
-function ObserveThread() {
+function ObserveThread({ agentId }: { agentId: string }) {
   useStore();
-  observations.push(read());
+  const view = read();
+  observations.push(view);
+  const scope = captureSession();
+  const lead = scope && currentLead(scope, agentId);
+  if (lead && !lead.agent) agentOmissions.push(view);
   return null;
 }
 
@@ -55,10 +60,11 @@ const probe = {
     const scope = captureSession();
     if (!scope) throw new Error('The fixture has no current session.');
     thread = followLeadThread(scope, agentId, deliver);
-    render(createElement(ObserveThread, null), observer);
+    render(createElement(ObserveThread, { agentId }), observer);
   },
   read,
   observations,
+  agentOmissions,
   currentAgent(agentId: string) {
     const scope = captureSession();
     return scope ? currentLead(scope, agentId)?.agent : undefined;
