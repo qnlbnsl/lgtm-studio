@@ -8463,3 +8463,43 @@ Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-projects`.
 What must hold: one case disconnects the machine while the creation is open, retries with the original key, and observes the wait on the original operation.
 Where: `src/server/internal/projects/create_repository_test.go`; `src/server/internal/projects/operations.go`.
 It does not block the build.
+
+## 1741. No test saves an older project while the project watch is open
+
+Found on 2026-11-28 by the review of item 8 of the plan `go-s5-server-projects`. Each save on the project watch carries the complete record of the project that the feed names. The built code loads that project. The frozen tests save only the newest project, so a loader that returned the newest project for every save would pass.
+
+What must hold: one case saves an older project while two or more projects exist, and the watch delivers the record of that project.
+Where: `src/server/internal/projects/project_watch_test.go`; `src/server/internal/projects/project_watch.go`.
+It does not block the build.
+
+## 1742. A large tool result ahead of its update kind ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The decoder of the client skips the large fields of a tool record only after it has read the kind of the update. The pinned adapter writes the kind first, so this order does not occur today. Another adapter, or a later version of this one, that writes a `content` of 20,000 bytes or more before the kind would end the agent.
+
+What must hold: a tool record is classified the same way in any order of its members.
+Where: `src/client/internal/runner/acp_decode.go`.
+It does not block the build.
+
+## 1743. A lead with more than eight tool calls in flight shows eight of them
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The client keeps eight tool slots for one agent. A ninth call that starts while eight are in flight is left out of the thread, and so are its updates. The agent keeps running. A lead that starts a dozen tasks at once shows eight of them on the website.
+
+What must hold: the owner decides whether eight is the limit that the thread shows, or whether the thread shows every call.
+Where: `src/client/internal/runner/output.go`; item 6 of `.plans/plans/go-s5-client-runner/plan.md`.
+This changes what a screen shows, so it waits for the owner. It does not block the build.
+
+## 1744. A large reply or an unknown notification on the output path ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The output reader of the client bounds every frame the same way. A reply of 100,000 bytes, or a notification of an unknown method with more than about 8,000 bytes of parameters, ends the agent. Nothing calls this reader outside tests yet, so it is not known whether such frames reach it.
+
+What must hold: when item 5 of the plan wires the dispatcher, replies never reach this reader, or an unknown method is skipped without being recorded.
+Where: `src/client/internal/runner/output.go`; `src/client/internal/runner/acp.go`.
+It does not block the build. Item 5 of the plan carries it.
+
+## 1745. Any failed append of an output record ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The client ends the agent with the reason other when the event buffer refuses a record. The plan states that rule for a stale screening and for a repeated candidate only. A short local error of the event buffer would end a healthy agent.
+
+What must hold: the plan states which refusals end the agent, and the code ends it for those only.
+Where: `src/client/internal/runner/output.go`; `.plans/plans/go-s5-client-runner/plan.md`.
+It does not block the build.
