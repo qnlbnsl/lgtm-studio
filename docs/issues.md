@@ -8535,3 +8535,19 @@ Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-run
 What must hold: one case replaces the named lease file while recovery holds the old one, and requires that the record of the earlier boot is left without proof.
 Where: `src/client/internal/runner/guard_test.go`; `src/client/internal/runner/guard_journal.go`.
 It does not block the build.
+
+## 1750. The item number of a lead's output is not checked for overflow before the write
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. The plan asks for a capacity check before an item number is reserved. The built code adds one to a signed 64-bit number without that check, once for an identity and once more for a gap note. At the largest value the number wraps, and PostgreSQL refuses the write and rolls it back, so nothing wrong is saved. The caller gets a database error in place of the fixed error that the plan names.
+
+What must hold: the reducer checks the capacity before it reserves either number and returns its fixed error. The rollback assertions stay at both boundaries.
+Where: `src/server/internal/agents/output.go`; `src/server/internal/agents/output_test.go`.
+It does not block the build.
+
+## 1751. No test reads the subject of a permission refusal from a live frame of the thread watch
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. A refusal note carries the masked subject of the permission request. The built code delivers it. The frozen tests read the subject from storage and from a replacement snapshot only, so a live frame without the subject would pass, and a viewer would see an incomplete refusal until the watch reopened.
+
+What must hold: one case sends a real refusal report and requires the subject in the next live frame of the watch. The replacement assertion stays as a control.
+Where: `src/server/internal/agents/thread_watch_test.go`; `src/server/internal/agents/thread_watch.go`.
+It does not block the build.
