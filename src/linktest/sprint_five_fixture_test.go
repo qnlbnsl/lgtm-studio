@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -25,8 +26,11 @@ import (
 
 func TestSprintFiveFixtureControl(t *testing.T) {
 	t.Run("Script", testSprintFiveScript)
-	t.Run("RelayRelease", func(t *testing.T) { testSprintFiveRelayHold(t, false) })
-	t.Run("RelayCancel", func(t *testing.T) { testSprintFiveRelayHold(t, true) })
+	t.Run("RelayRelease", func(t *testing.T) { testSprintFiveRelayHold(t, false, false) })
+	t.Run("RelayCancel", func(t *testing.T) { testSprintFiveRelayHold(t, true, false) })
+	t.Run("RelayEarlyOutput", func(t *testing.T) { testSprintFiveRelayHold(t, false, true) })
+	t.Run("RelayInventory", testSprintFiveRelayInventory)
+	t.Run("RelayCommands", testSprintFiveRelayCommands)
 }
 
 func writeSprintFiveA1Scenario(t *testing.T, path, checkout string) {
@@ -169,36 +173,79 @@ func testSprintFiveScript(t *testing.T) {
 		return frame
 	}
 
-	encodedCheckout, err := json.Marshal(checkout)
-	if err != nil {
-		t.Fatal("Could not encode the fixture checkout input.")
-	}
-	for i, call := range []struct{ method, params, marker string }{
-		{"initialize", `{"protocolVersion":1}`, "initialized"},
-		{"session/new", `{"cwd":` + string(encodedCheckout) + `,"mcpServers":[]}`, "session-open"},
-		{"session/set_config_option", `{"sessionId":"fixture-session","configId":"mode","value":"plan"}`, "mode-set"},
-		{"session/set_config_option", `{"sessionId":"fixture-session","configId":"model","value":"fixture-model"}`, "model-set"},
-		{"session/set_config_option", `{"sessionId":"fixture-session","configId":"effort","value":"high"}`, "effort-set"},
-		{"session/prompt", `{"sessionId":"fixture-session","prompt":[{"type":"text","text":"paired first goal"}]}`, "goal-read"},
-	} {
-		id := fmt.Sprintf("request-%d", i+1)
-		if _, err := fmt.Fprintf(stdin, "{\"jsonrpc\":\"2.0\",\"id\":%q,\"method\":%q,\"params\":%s}\n", id, call.method, call.params); err != nil {
+	requestNumber := 0
+	send := func(method, marker string, params any) string {
+		t.Helper()
+		encoded, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal("Could not encode the scripted request.")
+		}
+		requestNumber++
+		id := fmt.Sprintf("request-%d", requestNumber)
+		if _, err := fmt.Fprintf(stdin, "{\"jsonrpc\":\"2.0\",\"id\":%q,\"method\":%q,\"params\":%s}\n", id, method, encoded); err != nil {
 			t.Fatal("Could not write the scripted request.")
 		}
-		waitForSprintFiveMarker(t, checkout, call.marker, done)
-		if call.method != "session/prompt" {
-			reply := next(t)
-			requireSprintFiveScriptReply(t, reply, id)
-			if call.method == "initialize" {
-				var result struct {
-					ProtocolVersion int `json:"protocolVersion"`
-				}
-				if json.Unmarshal(reply.Result, &result) != nil || result.ProtocolVersion != 1 {
-					t.Fatal("The scripted agent did not negotiate protocol version 1.")
-				}
-			}
-		}
+		waitForSprintFiveMarker(t, checkout, marker, done)
+		return id
 	}
+	request := func(method, marker string, params any) json.RawMessage {
+		t.Helper()
+		id := send(method, marker, params)
+		reply := next(t)
+		requireSprintFiveScriptReply(t, reply, id)
+		return reply.Result
+	}
+	initialized := request("initialize", "initialized", map[string]int{"protocolVersion": 1})
+	var protocol struct {
+		Version int `json:"protocolVersion"`
+	}
+	if json.Unmarshal(initialized, &protocol) != nil || protocol.Version != 1 {
+		t.Fatal("The scripted agent did not negotiate protocol version 1.")
+	}
+
+	opened := request("session/new", "session-open", map[string]any{"cwd": checkout, "mcpServers": []string{}})
+	type choice struct {
+		Value string `json:"value"`
+		Name  string `json:"name"`
+	}
+	type configOption struct {
+		ID           string   `json:"id"`
+		Name         string   `json:"name"`
+		Category     string   `json:"category"`
+		Type         string   `json:"type"`
+		CurrentValue string   `json:"currentValue"`
+		Options      []choice `json:"options"`
+	}
+	var session struct {
+		ID            string         `json:"sessionId"`
+		ConfigOptions []configOption `json:"configOptions"`
+	}
+	if json.Unmarshal(opened, &session) != nil || session.ID != "fixture-session" {
+		t.Fatal("The scripted agent did not return the expected session identifier.")
+	}
+	if want := []configOption{
+		{ID: "mode", Name: "Mode", Category: "mode", Type: "select", CurrentValue: "auto",
+			Options: []choice{{"auto", "Auto"}, {"plan", "Plan"}}},
+		{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: "standard",
+			Options: []choice{{"standard", "Standard"}, {"fixture-model", "Fixture model"}}},
+		{ID: "effort", Name: "Effort", Category: "thought_level", Type: "select", CurrentValue: "low",
+			Options: []choice{{"low", "Low"}, {"high", "High"}}},
+	}; !reflect.DeepEqual(session.ConfigOptions, want) {
+		t.Fatal("The scripted agent did not offer the expected mode, model and effort configuration.")
+	}
+	for _, option := range []struct{ id, value, marker string }{
+		{"mode", "plan", "mode-set"},
+		{"model", "fixture-model", "model-set"},
+		{"effort", "high", "effort-set"},
+	} {
+		request("session/set_config_option", option.marker, map[string]string{
+			"sessionId": session.ID, "configId": option.id, "value": option.value,
+		})
+	}
+	promptID := send("session/prompt", "goal-read", map[string]any{
+		"sessionId": session.ID,
+		"prompt":    []map[string]string{{"type": "text", "text": "paired first goal"}},
+	})
 	if stdin.Close() != nil {
 		t.Fatal("Could not close the scripted agent input after its one goal.")
 	}
@@ -214,13 +261,13 @@ func testSprintFiveScript(t *testing.T) {
 		waitForSprintFiveMarker(t, checkout, stage.marker, done)
 		frame := next(t)
 		if frame.Method != "session/update" || frame.ID != nil || frame.Result != nil ||
-			frame.Params.SessionID != "fixture-session" || frame.Params.Update.Kind != "agent_message_chunk" ||
+			frame.Params.SessionID != session.ID || frame.Params.Update.Kind != "agent_message_chunk" ||
 			frame.Params.Update.Content.Type != "text" || frame.Params.Update.Content.Text != stage.text {
 			t.Fatalf("The agent did not emit the exact answer piece after %s.", stage.release)
 		}
 	}
 	reply := next(t)
-	requireSprintFiveScriptReply(t, reply, "request-6")
+	requireSprintFiveScriptReply(t, reply, promptID)
 	var result struct {
 		StopReason string `json:"stopReason"`
 	}
@@ -300,6 +347,16 @@ type sprintFiveRelayReport struct {
 	turn             uint64
 	itemID           string
 	turnOutcome      linkv1.TurnOutcome
+
+	// These fields are stubs of the test writer.
+	stage  string
+	starts []sprintFiveHeldStart
+}
+
+// sprintFiveHeldStart is a stub of the test writer.
+type sprintFiveHeldStart struct {
+	agentID, startID, runID string
+	processAlive            bool
 }
 
 // recordSprintFiveRequest is a stub of the test writer.
@@ -387,7 +444,8 @@ func (l *relayLeg) observeSprintFive() sprintFiveRelayObservation {
 
 type sprintFiveFixturePeer struct {
 	relayControlPeer
-	welcome *linkv1.Welcome
+	welcome  *linkv1.Welcome
+	commands []*linkv1.Command
 }
 
 func (p *sprintFiveFixturePeer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -404,13 +462,100 @@ func (p *sprintFiveFixturePeer) Open(ctx context.Context, stream *connect.BidiSt
 	if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: p.welcome}}); err != nil {
 		return err
 	}
-	if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Command{Command: p.command}}); err != nil {
-		return err
+	for _, command := range p.commands {
+		if err := stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Command{Command: command}}); err != nil {
+			return err
+		}
 	}
 	return p.relayControlPeer.Open(ctx, stream)
 }
 
-func testSprintFiveRelayHold(t *testing.T, cancel bool) {
+func startSprintFiveFixtureRelay(t *testing.T, controls relayControls, welcome *linkv1.Welcome, commands ...*linkv1.Command) (*relay, *sprintFiveFixturePeer, linkv1connect.LinkServiceClient) {
+	t.Helper()
+	peer := &sprintFiveFixturePeer{
+		relayControlPeer: relayControlPeer{arrived: make(chan *linkv1.OpenRequest, 16)},
+		welcome:          welcome,
+		commands:         commands,
+	}
+	_, handler := linkv1connect.NewLinkServiceHandler(peer)
+	upstream := httptest.NewUnstartedServer(handler)
+	upstream.Config.Protocols = new(http.Protocols)
+	upstream.Config.Protocols.SetUnencryptedHTTP2(true)
+	upstream.Start()
+	t.Cleanup(upstream.Close)
+	transport := &http.Transport{Protocols: upstream.Config.Protocols}
+	t.Cleanup(transport.CloseIdleConnections)
+	httpClient := &http.Client{Transport: transport}
+	r := startRelayWithControls(t, linkv1connect.NewLinkServiceClient(httpClient, upstream.URL), controls)
+	return r, peer, linkv1connect.NewLinkServiceClient(httpClient, r.address)
+}
+
+func openSprintFiveFixtureRelay(t *testing.T, r *relay, peer *sprintFiveFixturePeer, client linkv1connect.LinkServiceClient, hello *linkv1.Hello) (*connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], *relayLeg) {
+	t.Helper()
+	stream := openPairedStream(t, client)
+	frame := pairedHello(hello)
+	sendPairedFrame(t, stream, frame)
+	leg := receive(t, r.legs, "the relay leg")
+	if !proto.Equal(receive(t, peer.arrived, "the upstream Hello"), frame) {
+		t.Fatal("The upstream peer did not receive the exact Hello.")
+	}
+	if !proto.Equal(receivePairedFrame(t, stream).GetWelcome(), peer.welcome) {
+		t.Fatal("The downstream peer did not receive the expected Welcome.")
+	}
+	for i, command := range peer.commands {
+		if !proto.Equal(receivePairedFrame(t, stream).GetCommand(), command) {
+			t.Fatalf("The downstream peer did not receive the expected command at position %d.", i+1)
+		}
+	}
+	return stream, leg
+}
+
+func sprintFiveRelayHeartbeat(t *testing.T, peer *sprintFiveFixturePeer, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]) {
+	t.Helper()
+	sendPairedFrame(t, stream, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}})
+	if receive(t, peer.arrived, "the upstream heartbeat").GetHeartbeat() == nil ||
+		receivePairedFrame(t, stream).GetHeartbeatAck() == nil {
+		t.Fatal("A numbered report crossed the relay before the heartbeat fence.")
+	}
+}
+
+func requireSprintFiveRelayEvents(t *testing.T, peer *sprintFiveFixturePeer, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], events []*linkv1.Event) {
+	t.Helper()
+	for _, event := range events {
+		got := receive(t, peer.arrived, "the next upstream numbered report").GetEvent()
+		if !proto.Equal(got, event) {
+			t.Errorf("The upstream relay sent the wrong report or order at event %d.", event.GetNumber())
+		}
+		if receivePairedFrame(t, stream).GetEventAck().GetThrough() != event.GetNumber() {
+			t.Fatalf("The downstream relay missed the acknowledgement of event %d.", event.GetNumber())
+		}
+	}
+	sprintFiveRelayHeartbeat(t, peer, stream)
+}
+
+func sprintFiveReportsAtStage(leg *relayLeg, stage string) []sprintFiveRelayReport {
+	var reports []sprintFiveRelayReport
+	for _, report := range leg.observeSprintFive().reports {
+		if report.stage == stage {
+			reports = append(reports, report)
+		}
+	}
+	return reports
+}
+
+func requireSprintFiveReportOrder(t *testing.T, leg *relayLeg, stage string, want []sprintFiveRelayReport) {
+	t.Helper()
+	got := sprintFiveReportsAtStage(leg, stage)
+	for i := range got {
+		got[i].stage = ""
+		got[i].starts = nil
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("The relay's %s trace did not match the expected report identities and wire order.", stage)
+	}
+}
+
+func testSprintFiveRelayHold(t *testing.T, cancel, earlyOutput bool) {
 	const (
 		machineID = "10000000-0000-4000-8000-000000000001"
 		runID     = "10000000-0000-4000-8000-000000000002"
@@ -425,8 +570,8 @@ func testSprintFiveRelayHold(t *testing.T, cancel bool) {
 		revision = 3
 	}
 	fixtureTime := time.Unix(1_800_000_000, 0)
-	hello := pairedHello(&linkv1.Hello{MachineId: machineID, RunId: runID, LinkRevision: revision,
-		FirstEventNumber: 8, AcknowledgedEventNumber: 7, LastEventNumber: 10})
+	hello := &linkv1.Hello{MachineId: machineID, RunId: runID, LinkRevision: revision,
+		FirstEventNumber: 8, AcknowledgedEventNumber: 7, LastEventNumber: 10}
 	welcome := &linkv1.Welcome{LinkRevision: revision, LastEventNumber: 7, State: &linkv1.MachineState{Revision: 19}, ServerTime: timestamppb.New(fixtureTime)}
 	command := &linkv1.Command{Id: startID, Attempt: 3, ExpiresAt: timestamppb.New(fixtureTime.Add(5 * time.Minute)),
 		Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
@@ -448,22 +593,21 @@ func testSprintFiveRelayHold(t *testing.T, cancel bool) {
 			Starts: []*linkv1.HeldAgentStart{{AgentId: agentID, StartId: startID, RunId: runID, ProcessAlive: true}},
 		}}},
 	}
+	reports := []sprintFiveRelayReport{
+		{kind: "agent_started", number: 8, agentID: agentID, startID: startID, runID: runID, sessionID: sessionID},
+		{kind: "thread_output", number: 9, agentID: agentID, startID: startID, runID: runID, turn: 1, itemID: itemID},
+		{kind: "turn_ended", number: 10, agentID: agentID, startID: startID, runID: runID, turn: 1, turnOutcome: finished},
+		{kind: "agent_starts", number: 11},
+	}
+	if earlyOutput {
+		// Keep the event numbers fixed while the output crosses before the start.
+		events[0].Report, events[1].Report = events[1].Report, events[0].Report
+		reports[0], reports[1] = reports[1], reports[0]
+		reports[0].number, reports[1].number = 8, 9
+	}
 	release, held := make(chan struct{}), make(chan struct{})
 	var selected atomic.Bool
-	peer := &sprintFiveFixturePeer{
-		relayControlPeer: relayControlPeer{command: command, arrived: make(chan *linkv1.OpenRequest, 16)},
-		welcome:          welcome,
-	}
-	_, handler := linkv1connect.NewLinkServiceHandler(peer)
-	upstream := httptest.NewUnstartedServer(handler)
-	upstream.Config.Protocols = new(http.Protocols)
-	upstream.Config.Protocols.SetUnencryptedHTTP2(true)
-	upstream.Start()
-	t.Cleanup(upstream.Close)
-	transport := &http.Transport{Protocols: upstream.Config.Protocols}
-	t.Cleanup(transport.CloseIdleConnections)
-	httpClient := &http.Client{Transport: transport}
-	r := startRelayWithControls(t, linkv1connect.NewLinkServiceClient(httpClient, upstream.URL), relayControls{
+	r, peer, client := startSprintFiveFixtureRelay(t, relayControls{
 		holdEvent: func(number uint64) <-chan struct{} {
 			if number != 8 || selected.Swap(true) {
 				return nil
@@ -471,45 +615,9 @@ func testSprintFiveRelayHold(t *testing.T, cancel bool) {
 			close(held)
 			return release
 		},
-	})
-	client := linkv1connect.NewLinkServiceClient(httpClient, r.address)
-	open := func(t *testing.T) (*connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], *relayLeg) {
-		t.Helper()
-		stream := openPairedStream(t, client)
-		sendPairedFrame(t, stream, hello)
-		leg := receive(t, r.legs, "the relay leg")
-		if !proto.Equal(receive(t, peer.arrived, "the upstream Hello"), hello) {
-			t.Fatal("The upstream peer did not receive the exact Hello.")
-		}
-		if !proto.Equal(receivePairedFrame(t, stream).GetWelcome(), welcome) ||
-			!proto.Equal(receivePairedFrame(t, stream).GetCommand(), command) {
-			t.Fatal("The downstream peer did not receive the expected Welcome and start command.")
-		}
-		return stream, leg
-	}
-	heartbeat := func(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]) {
-		t.Helper()
-		sendPairedFrame(t, stream, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}})
-		if receive(t, peer.arrived, "the upstream heartbeat").GetHeartbeat() == nil ||
-			receivePairedFrame(t, stream).GetHeartbeatAck() == nil {
-			t.Fatal("A numbered report crossed the relay before the heartbeat fence.")
-		}
-	}
-	readEvents := func(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]) {
-		t.Helper()
-		for _, event := range events {
-			got := receive(t, peer.arrived, "the next upstream numbered report").GetEvent()
-			if !proto.Equal(got, event) {
-				t.Fatalf("The upstream relay sent the wrong report or order at event %d.", event.GetNumber())
-			}
-			if receivePairedFrame(t, stream).GetEventAck().GetThrough() != event.GetNumber() {
-				t.Fatalf("The downstream relay missed the acknowledgement of event %d.", event.GetNumber())
-			}
-		}
-		heartbeat(t, stream)
-	}
+	}, welcome, command)
 
-	stream, leg := open(t)
+	stream, leg := openSprintFiveFixtureRelay(t, r, peer, client, hello)
 	sendPairedFrame(t, stream, pairedEvent(events[0]))
 	receive(t, held, "the selected numbered event to reach its hold")
 	for _, event := range events[1:] {
@@ -520,24 +628,32 @@ func testSprintFiveRelayHold(t *testing.T, cancel bool) {
 	if !proto.Equal(receive(t, peer.arrived, "the upstream result while the reports are held"), result) {
 		t.Fatal("The held report or its numbered suffix crossed ahead of the result.")
 	}
-	heartbeat(t, stream)
+	sprintFiveRelayHeartbeat(t, peer, stream)
+	requireSprintFiveReportOrder(t, leg, "received", reports)
+	requireSprintFiveReportOrder(t, leg, "held", reports)
+	requireSprintFiveReportOrder(t, leg, "forwarded", nil)
 
 	if cancel {
 		leg.cut()
 		receive(t, leg.requestsDone, "the cancelled request relay to stop with its gate closed")
 		receive(t, leg.repliesDone, "the cancelled reply relay to stop")
 		close(release)
-		next, _ := open(t)
+		next, nextLeg := openSprintFiveFixtureRelay(t, r, peer, client, hello)
 		for _, event := range events {
 			sendPairedFrame(t, next, pairedEvent(event))
 		}
-		readEvents(t, next)
+		requireSprintFiveRelayEvents(t, peer, next, events)
+		requireSprintFiveReportOrder(t, leg, "forwarded", nil)
+		requireSprintFiveReportOrder(t, nextLeg, "received", reports)
+		requireSprintFiveReportOrder(t, nextLeg, "held", nil)
+		requireSprintFiveReportOrder(t, nextLeg, "forwarded", reports)
 		if slices.ContainsFunc(leg.observe().sends, func(send frameSend) bool { return send.kind == "event" }) {
 			t.Fatal("The cancelled relay attempted to send a held report.")
 		}
 	} else {
 		close(release)
-		readEvents(t, stream)
+		requireSprintFiveRelayEvents(t, peer, stream, events)
+		requireSprintFiveReportOrder(t, leg, "forwarded", reports)
 		forwarded := slices.DeleteFunc(leg.observe().sends, func(send frameSend) bool {
 			return send.kind != "event" && send.kind != "result"
 		})
@@ -556,17 +672,109 @@ func testSprintFiveRelayHold(t *testing.T, cancel bool) {
 		t.Fatal("The relay lost the actual Hello range, Welcome mark or command result watermark.")
 	}
 	observed := leg.observeSprintFive()
-	if !slices.Equal(observed.reports, []sprintFiveRelayReport{
-		{kind: "agent_started", number: 8, agentID: agentID, startID: startID, runID: runID, sessionID: sessionID},
-		{kind: "thread_output", number: 9, agentID: agentID, startID: startID, runID: runID, turn: 1, itemID: itemID},
-		{kind: "turn_ended", number: 10, agentID: agentID, startID: startID, runID: runID, turn: 1, turnOutcome: finished},
-		{kind: "agent_starts", number: 11},
-	}) {
-		t.Error("The relay did not observe the matching AgentStarted, ThreadOutput, TurnEnded and AgentStarts receipts in wire order.")
-	}
 	if observed.welcomeRevision != revision || !slices.Equal(observed.commands, []sprintFiveRelayCommand{
 		{kind: "start_agent", commandID: startID, attempt: 3, agentID: agentID, startID: startID},
 	}) {
 		t.Error("The relay lost the Welcome link revision or the exact start command identity.")
+	}
+}
+
+func testSprintFiveRelayInventory(t *testing.T) {
+	const (
+		revision = 2
+		number   = 11
+		agentID  = "10000000-0000-4000-8000-000000000004"
+		startID  = "10000000-0000-4000-8000-000000000003"
+		runID    = "10000000-0000-4000-8000-000000000002"
+		oldRunID = "10000000-0000-4000-8000-000000000005"
+	)
+	for _, tc := range []struct {
+		name   string
+		starts []sprintFiveHeldStart
+	}{
+		{"Empty", nil},
+		{"Preparing", []sprintFiveHeldStart{{agentID, startID, runID, false}}},
+		{"OldRun", []sprintFiveHeldStart{{agentID, startID, oldRunID, false}}},
+		{"Living", []sprintFiveHeldStart{{agentID, startID, runID, true}}},
+		{"Multiple", []sprintFiveHeldStart{
+			{agentID, startID, runID, true},
+			{"10000000-0000-4000-8000-000000000006", "10000000-0000-4000-8000-000000000007", oldRunID, false},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			welcome := &linkv1.Welcome{LinkRevision: revision, LastEventNumber: number - 1}
+			hello := &linkv1.Hello{RunId: runID, LinkRevision: revision, FirstEventNumber: number,
+				AcknowledgedEventNumber: number - 1, LastEventNumber: number}
+			r, peer, client := startSprintFiveFixtureRelay(t, relayControls{}, welcome)
+			stream, leg := openSprintFiveFixtureRelay(t, r, peer, client, hello)
+
+			inventory := new(linkv1.AgentStarts)
+			for _, start := range tc.starts {
+				inventory.Starts = append(inventory.Starts, &linkv1.HeldAgentStart{
+					AgentId: start.agentID, StartId: start.startID, RunId: start.runID, ProcessAlive: start.processAlive,
+				})
+			}
+			event := &linkv1.Event{Number: number, HappenedAt: timestamppb.New(time.Unix(1_800_000_000, 0)),
+				Report: &linkv1.Event_AgentStarts{AgentStarts: inventory}}
+			sendPairedFrame(t, stream, pairedEvent(event))
+			requireSprintFiveRelayEvents(t, peer, stream, []*linkv1.Event{event})
+
+			for _, stage := range []string{"received", "forwarded"} {
+				got := sprintFiveReportsAtStage(leg, stage)
+				if len(got) != 1 || got[0].kind != "agent_starts" || got[0].number != number {
+					t.Errorf("The relay's %s trace did not record the inventory report at event %d.", stage, number)
+					continue
+				}
+				if !slices.Equal(got[0].starts, tc.starts) {
+					t.Errorf("The relay's %s inventory did not preserve each agent, start, producing run and liveness.", stage)
+				}
+			}
+		})
+	}
+}
+
+func testSprintFiveRelayCommands(t *testing.T) {
+	const (
+		revision      = 2
+		agentID       = "10000000-0000-4000-8000-000000000004"
+		startID       = "10000000-0000-4000-8000-000000000003"
+		firstCancelID = "10000000-0000-4000-8000-000000000008"
+		promptID      = "10000000-0000-4000-8000-000000000009"
+		nextCancelID  = "10000000-0000-4000-8000-000000000010"
+		firstTurn     = 1
+		nextTurn      = 7
+	)
+	expiry := timestamppb.New(time.Unix(1_800_000_000, 0))
+	commands := []*linkv1.Command{
+		{Id: firstCancelID, Attempt: 5, ExpiresAt: expiry, Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+			AgentId: agentID, StartId: startID, Turn: firstTurn,
+		}}},
+		{Id: promptID, Attempt: 2, ExpiresAt: expiry, Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
+			AgentId: agentID, StartId: startID, Turn: nextTurn, Text: "paired next goal",
+		}}},
+		{Id: nextCancelID, Attempt: 8, ExpiresAt: expiry, Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
+			AgentId: agentID, StartId: startID, Turn: nextTurn,
+		}}},
+	}
+	welcome := &linkv1.Welcome{LinkRevision: revision}
+	hello := &linkv1.Hello{LinkRevision: revision, FirstEventNumber: 1}
+	r, peer, client := startSprintFiveFixtureRelay(t, relayControls{}, welcome, commands...)
+	stream, leg := openSprintFiveFixtureRelay(t, r, peer, client, hello)
+	// The downstream heartbeat acknowledgement follows all command observations.
+	sprintFiveRelayHeartbeat(t, peer, stream)
+
+	got := leg.observeSprintFive().commands
+	want := []sprintFiveRelayCommand{
+		{kind: "cancel_turn", commandID: firstCancelID, attempt: 5, agentID: agentID, startID: startID, turn: firstTurn},
+		{kind: "prompt", commandID: promptID, attempt: 2, agentID: agentID, startID: startID, turn: nextTurn},
+		{kind: "cancel_turn", commandID: nextCancelID, attempt: 8, agentID: agentID, startID: startID, turn: nextTurn},
+	}
+	if len(got) != len(want) {
+		t.Fatal("The relay did not observe the three commands sent by the upstream peer.")
+	}
+	for i, command := range want {
+		if got[i] != command {
+			t.Errorf("The relay recorded the wrong identity, attempt or turn for %s at command %d.", command.kind, i+1)
+		}
 	}
 }
