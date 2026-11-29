@@ -8431,3 +8431,11 @@ Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`.
 What must hold: the double opens the gate only for the machine chosen for the start, also in the evidence cases that switch machines.
 Where: `src/server/internal/projects/create_project_test.go`. Item 5 of the plan `go-s5-server-link` brings the real provider.
 It does not block the build.
+
+## 1737. The table of all projects has no decided text for a project whose machine was removed
+
+Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. A project is kept after its machine and its folder are removed. The table of all projects looks up the machine of every project and expects to find one. The plan names the kept record and the links of the tree, and it does not say what the machine cell shows for such a project.
+
+What must hold: the owner decides what the machine cell shows, and the table renders such a project without an error.
+Where: `src/frontend/src/screens/home.ts`; items 7 and 8 of the plan `go-s5-web-agents`.
+It is a change of a visible screen and waits for the owner.

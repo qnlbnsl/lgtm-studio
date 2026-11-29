@@ -76,6 +76,9 @@ let repositoryFeed: WatchFeed | null = null;
 /** Captures the clients and lifetime that own a protected operation. */
 export function captureSession(): SessionScope | null { return session; }
 
+// Stub of the test writer for refreshing the current agent watch.
+export function refreshAgents(_scope: SessionScope): void {}
+
 /** Returns the repository list once the current attempt has received its initial snapshot. */
 export function currentRepositorySnapshot(): { openedAt: number; repos: readonly Repo[] } | undefined {
   const attempt = repositoryFeed?.attempt;
