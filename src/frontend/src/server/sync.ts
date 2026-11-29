@@ -71,6 +71,7 @@ let controller: AbortController | null = null;
 
 interface WatchAttempt { openedAt: number; initialized: boolean }
 export interface WatchFeed { attempt?: WatchAttempt; controller: AbortController }
+const watchObservers = new WeakMap<SessionScope, Set<() => void>>();
 let machineFeed: WatchFeed | null = null;
 let repositoryFeed: WatchFeed | null = null;
 let stopAgentRecords: (() => void) | undefined;
@@ -82,7 +83,15 @@ export function captureSession(): SessionScope | null { return session; }
 export function refreshAgents(scope: SessionScope): void {
   if (scope !== session || !stopAgentRecords) return;
   reopenAgentWatch(scope);
-  update(updateWatchConnection);
+  update((s) => finishWatchUpdate(s, scope));
+}
+
+/** Updates projections that combine watches before the store notifies their readers. */
+export function observeWatchUpdates(scope: SessionScope, observe: () => void): () => void {
+  let observers = watchObservers.get(scope);
+  if (!observers) watchObservers.set(scope, observers = new Set());
+  observers.add(observe);
+  return () => { observers.delete(observe); };
 }
 
 /** Returns the repository list once the current attempt has received its initial snapshot. */
@@ -195,49 +204,66 @@ function updateWatchConnection(s: State): void {
   s.conn.status = live ? 'live' : 'reconnecting';
 }
 
+function finishWatchUpdate(s: State, scope: SessionScope): void {
+  if (s.server.repositoryMode && session === scope) updateWatchConnection(s);
+  watchObservers.get(scope)?.forEach((observe) => observe());
+}
+
 export async function followWatch<T extends { change: { case: string | undefined } }>(
   scope: SessionScope,
   feed: WatchFeed,
   open: (signal: AbortSignal) => AsyncIterable<T>,
   apply: (s: State, frame: T) => void,
   deliver?: WatchDelivery,
+  restartOn?: (frame: T) => boolean,
 ): Promise<void> {
   const signal = AbortSignal.any([scope.signal, feed.controller.signal]);
   const repositoryMode = store.state.server.repositoryMode;
   for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
     const attempt = { openedAt: performance.now(), initialized: false };
+    const restart = new AbortController();
+    const attemptSignal = AbortSignal.any([signal, restart.signal]);
     feed.attempt = attempt;
-    const current = () => scope.isCurrent() && !signal.aborted && feed.attempt === attempt;
+    const ownsAttempt = () => scope.isCurrent() && !signal.aborted && feed.attempt === attempt;
+    const current = () => ownsAttempt() && !restart.signal.aborted;
     const accept = (frame: T): boolean => {
       if (!current()) return false;
+      if (restartOn?.(frame)) {
+        attempt.initialized = false;
+        restart.abort();
+        update((s) => finishWatchUpdate(s, scope));
+        return false;
+      }
       const kind = frame.change.case;
       if (kind === 'all') attempt.initialized = true;
       if (repositoryMode && (!attempt.initialized || kind === undefined)) return false;
       wait = 500;
       update((s) => {
         apply(s, frame);
-        if (repositoryMode && session === scope) updateWatchConnection(s);
-        else if (!repositoryMode && kind === 'all') {
+        if (!repositoryMode && kind === 'all') {
           s.server.synced = true;
           s.conn.status = 'live';
         }
         s.conn.lastHeard = Date.now();
+        finishWatchUpdate(s, scope);
       });
       return true;
     };
     try {
-      for await (const frame of open(signal)) {
-        if (!current()) return;
+      for await (const frame of open(attemptSignal)) {
+        if (!current()) break;
         if (deliver) deliver(accept, frame);
         else accept(frame);
       }
     } catch (e) {
-      if (!current() || expireSession(scope, e)) return;
+      if (!ownsAttempt() || (current() && expireSession(scope, e))) return;
       if (!repositoryMode) update((s) => { s.conn.status = 'reconnecting'; });
     }
-    if (!current()) return;
+    if (!ownsAttempt()) return;
     feed.attempt = undefined;
-    if (repositoryMode && session === scope) update(updateWatchConnection);
+    if ((repositoryMode && session === scope) || watchObservers.get(scope)?.size) {
+      update((s) => finishWatchUpdate(s, scope));
+    }
     await waitForRetry(signal, wait);
   }
 }
