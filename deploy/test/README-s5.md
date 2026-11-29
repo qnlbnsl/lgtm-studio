@@ -29,6 +29,11 @@ read-only mount or owned by root and unwritable by the smoke user, group,
 and others. For a link, the same rules apply along the path to its target.
 The smoke checks verify this path before enrolling a client.
 
+The private stack checks run Go with `GOTOOLCHAIN=local` and `GOPROXY=off`, so
+they download nothing. The `go` program that is first on the path must
+already be the version that `go.mod` names. Check it with
+`GOTOOLCHAIN=local go version` before a run.
+
 On the private cutover host, export `LGTM_S5_RECEIPT_DIR` to select an evidence
 directory outside the disposable fixture. The default is
 `${HOME}/.local/state/lgtm-studio/sprint5-receipts`. A successful

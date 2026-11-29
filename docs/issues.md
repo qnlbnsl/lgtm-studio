@@ -8987,3 +8987,11 @@ Found on 2026-11-29 while the paired restart scenarios were repaired for the joi
 What must hold: the person learns from the client's own output that an earlier agent of this machine is still running and which process group it is. The owner decides whether the supervisor moves out of the client's process group, or whether the next client may end a group that its own record names.
 Where: `startGuardHelper`, `superviseGuard` and `recoverGuard` in `src/client/internal/runner/guard.go`; the call of `Runner.Recover` in `src/client/internal/link/session.go`.
 It does not block the build. A kill of the client's process alone, as in a crash, recovers as designed.
+
+## 1805. A failed cutover run does not say which step refused
+
+Found on 2026-11-29 on the first live run of `deploy/test/checks-s5.sh --cutover`. The driver discards the error output of the certificate proof and of the Go commands it starts. Two different faults therefore read the same, as "The private Sprint 5 certificate proof did not pass.": helper containers that inherited the Compose labels of the web image, and an installed Go program older than the version `go.mod` names, which the driver's `GOTOOLCHAIN=local` refuses. Each took a traced run on a private stack to find. The synthetic assertions cannot see either fault, because they replace Docker and Go with stand-ins.
+
+What must hold: a refused cutover run names the step that refused, without a password, a token or a key in its output. The launcher checks the installed Go version before it starts a stack and says so in one sentence when it is too old.
+Where: `s5_driver` in `deploy/test/checks-s5.sh`; `certificate_live_on_fixture` and `certificate_build` in `deploy/test/sprint4-certificate.sh`; `deploy/test/checks-s5-assertions-test.sh`.
+It does not block the build. The guide `deploy/test/README-s5.md` names the Go requirement since 2026-11-29.
