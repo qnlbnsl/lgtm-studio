@@ -24,11 +24,14 @@ bash deploy/test/checks-s5-guide-test.sh --check deploy/test/README-s5.md
 
 ## Adapter preflight
 
-Use the [adapter preflight record](../../.plans/plans/go-s5-client-runner/preflight.md)
-for the Linux and macOS package and service details.
+Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md#L147)
+for the temporary service, directory check, digest control, and teardown on
+Linux and macOS. Keep the platform results in the
+[adapter preflight record](../../.plans/plans/go-s5-client-runner/preflight.md).
 
-1. **Native service start**. Run the pinned adapter through the native service
-   under its installed service account. Verify the adapter package digest.
+1. **Native service start**. Run the pinned adapter through the temporary
+   native service under the installed client service account. Verify the
+   adapter package digest.
    Open a signed-in Claude Code session and send a short prompt. Observe an
    answer from that session.
 2. Record the candidate commit, platform, package, adapter version, digest
@@ -57,9 +60,10 @@ for the Linux and macOS package and service details.
 1. Open the project creation form. Choose the repository added in R14,
    the enrolled machine, and its signed-in Claude Code option. Enter a
    goal that invites a visible answer, such as asking for a read-only summary
-   of the checkout with a shell command shown as an example. Submit the form.
-   Wait for the actual project and its lead to open. Keep that project address
-   in the browser for the reload.
+   of the checkout with a shell command shown as an example. If the client
+   already has other leads, take the process listing from step 7 before you
+   submit the form. Submit the form. Wait for the actual project and its
+   lead to open. Keep that project address in the browser for the reload.
 2. **First answer**. Confirm the project shows the saved goal and the lead's
    thread starts with that goal. Watch the first answer grow in the lead's
    column. Wait for the complete answer and for the lead to become idle.
@@ -75,21 +79,60 @@ for the Linux and macOS package and service details.
    cancellation note are still present in the same order. Confirm the lead is
    idle.
 7. **Stop the lead**. While the lead is idle, identify its adapter process
-   group on the client machine with `ps -ax -o pid=,ppid=,pgid=,comm=`. Use the
-   menu at the head of the lead's column to stop it. Observe the lead enter a
-   stopping state. Repeat the process listing to confirm that no member of the
-   group remains. Confirm the website reaches the stopped state after exit.
+   on the client machine. Follow the parent process identifiers back to the
+   installed client to identify the lead's adapter. If you took a listing
+   before creating the lead, compare the two listings. Record the process
+   group identifier from the third column before you request the stop. If you
+   cannot identify the exact group, mark the stop order pending.
+
+   ```bash
+   ps -ax -o pid=,ppid=,pgid=,comm=
+   ```
+
+   Keep the client terminal visible beside the lead's column. Run the following
+   in Bash on the client machine and enter the recorded group identifier when
+   prompted. Confirm the group is alive before the stop.
+
+   ```bash
+   (
+       read -r -p 'Lead process group identifier: ' lead_group || exit 1
+       if [[ ! $lead_group =~ ^[1-9][0-9]*$ ]]; then
+           printf '%s\n' 'Enter a positive process group identifier.' >&2
+           exit 1
+       fi
+       while :; do
+           groups=$(ps -ax -o pgid=) || exit 1
+           state=$(awk -v group="$lead_group" '
+               $1 == group { found = 1; exit }
+               END { print (found ? "alive" : "gone") }
+           ' <<<"$groups") || exit 1
+           printf 'Group %s is %s.\n' "$lead_group" "$state"
+           sleep 0.1 || exit 1
+       done
+   )
+   ```
+
+   Use the menu at the head of the lead's column to stop it. Watch the column
+   continuously until it first shows the stopped state. Record the group
+   liveness alongside the website state for each observed change. For a pass,
+   observe that the group is gone while the stop is still in progress.
+   Observe the website first show the stopped state afterward. If a sample
+   taken after the website first shows the stopped state still finds a group
+   member, record a failure. If the observations cannot establish the order,
+   mark the order pending. Press Control-C in the terminal when you have
+   finished recording the observations.
+
    Verify the release by starting a verification lead with the same machine
    and repository. Wait for the verification lead to answer and become idle,
    then stop it.
 
 Record the growing first answer, the complete second answer, the separate
 cancellation, the return to idle, and the saved content at the original
-address. Record the stopping state, the confirmed process group exit, the
-stopped state, and the checkout release. Record that the address stayed the
-same, and keep the address, checkout details, and credentials out of the
-handoff. Keep the deployed browser evidence with the candidate's release
-record. Mark unobserved checks pending.
+address. Keep the paired stop observations and the order they establish.
+Record the checkout release. Record that the address stayed the same.
+Keep the address, checkout details, and credentials out of the handoff.
+Keep the deployed browser evidence with the candidate's release record.
+Mark unobserved checks pending.
 
 ## Check the other visible changes for a real project
 

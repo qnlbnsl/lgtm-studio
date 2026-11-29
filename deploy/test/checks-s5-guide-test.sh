@@ -18,22 +18,63 @@ check_s5_guide() {
             for (i = 1; i <= count; i++) step[labels[i]] = i
         }
 
+        function outside_comments(line, visible, boundary) {
+            while (1) {
+                if (in_comment) {
+                    boundary = index(line, "-->")
+                    if (!boundary) return visible
+                    line = substr(line, boundary + 3)
+                    in_comment = 0
+                }
+                boundary = index(line, "<!--")
+                if (!boundary) return visible line
+                visible = visible substr(line, 1, boundary - 1) " "
+                line = substr(line, boundary + 4)
+                in_comment = 1
+            }
+        }
+
+        in_comment { outside_comments($0); next }
+
         { sub(/[[:space:]]+$/, "") }
-        /^ ? ? ?(```|~~~)/ {
-            marker = substr($0, match($0, /```|~~~/), 3)
-            if (fence == marker) fence = ""
-            else if (fence == "") fence = marker
+        /^ ? ? ?(```+|~~~+)/ {
+            match($0, /```+|~~~+/)
+            marker = substr($0, RSTART, 1)
+            rest = substr($0, RSTART + RLENGTH)
+            if (fence == "" && (marker == "~" || rest !~ /`/)) {
+                fence = marker
+                fence_length = RLENGTH
+            } else if (fence == marker && RLENGTH >= fence_length && rest == "") {
+                fence = ""
+            }
             next
         }
         fence != "" { next }
 
-        /^##?([[:blank:]]|$)/ {
+        /^ ? ? ?<!--/ { outside_comments($0); next }
+        { $0 = outside_comments($0); sub(/[[:space:]]+$/, "") }
+
+        /^ ? ? ?#+([[:blank:]]|$)/ {
+            sub(/^ +/, "")
             section = $0
+            in_stop = 0
             next
         }
 
-        /^ ? ? ?[0-9]+\.[[:blank:]]+\*\*/ {
-            sub(/^ ? ? ?[0-9]+\.[[:blank:]]+\*\*/, "")
+        section == "## Adapter preflight" {
+            link_text = $0
+            gsub(/`+[^`]*`+/, " ", link_text)
+            if (link_text ~ /(^|[^!\\])\[[^][]+\]\(\.\.\/\.\.\/\.plans\/plans\/go-s5-client-runner\/plan\.md#L[0-9]+\)/) {
+                procedure = 1
+            }
+            if (link_text ~ /(^|[^!\\])\[[^][]+\]\(\.\.\/\.\.\/\.plans\/plans\/go-s5-client-runner\/preflight\.md\)/) {
+                record = 1
+            }
+        }
+
+        /^ ? ? ?[0-9]+[.)][[:blank:]]+/ {
+            in_stop = 0
+            if (!sub(/^ ? ? ?[0-9]+[.)][[:blank:]]+\*\*/, "")) next
             closing = index($0, "**")
             if (closing == 0) next
             label = substr($0, 1, closing - 1)
@@ -41,8 +82,20 @@ check_s5_guide() {
             if (section == "## Adapter preflight" && label == "Native service start") native = 1
             if (section == "## A22. First real lead" && label in step) {
                 if (step[label] != ++seen) wrong_order = 1
+                if (label == "Stop the lead") {
+                    in_stop = 1
+                    stop = " " tolower(substr($0, closing + 2))
+                }
             }
+            next
         }
+
+        in_stop && /^[[:blank:]]/ {
+            sub(/^[[:blank:]]+/, "")
+            stop = stop " " tolower($0)
+            next
+        }
+        NF { in_stop = 0 }
 
         END {
             if (!native) {
@@ -51,6 +104,20 @@ check_s5_guide() {
             }
             if (wrong_order || seen != count) {
                 print "The guide lacks the required browser evidence order."
+                exit 1
+            }
+            if (stop != "" &&
+                (stop !~ /process group identifier/ ||
+                 stop !~ /group liveness alongside the website state/ ||
+                 stop !~ /alive before the stop/ ||
+                 stop !~ /gone while the stop (is|was) still in progress/ ||
+                 stop !~ /stopped state afterward/ ||
+                 stop !~ /order pending/)) {
+                print "The guide lacks paired process group and website observations across the stop."
+                exit 1
+            }
+            if (!procedure || !record) {
+                print "The guide lacks the required adapter preflight links."
                 exit 1
             }
         }
