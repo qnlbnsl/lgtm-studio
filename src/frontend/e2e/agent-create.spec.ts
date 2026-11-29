@@ -1304,6 +1304,197 @@ for (const absent of ['Repository', 'Run on'] as const) {
   });
 }
 
+// The repair of the review post-build-item-4r4. Finding 1: the Add dialog can hand back another machine than the
+// form's. Finding 2: the round trip carries the retained project request and its receipt. Each case stays in one tab.
+const nowhere = { ...existing, folders: [] as RepositoryFixture['folders'] };
+const addToDialog = (page: Page) => page.getByRole('dialog', { name: `Add ${existing.name} to a machine`, ...exact });
+
+async function openAddTo(page: Page) {
+  await dialog(page).getByRole('button', { name: 'Add to ' + machine.name, ...exact }).click();
+  await expect(addToDialog(page)).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+}
+
+async function backFromAddTo(page: Page) {
+  await addToDialog(page).getByRole('button', { name: 'Back', ...exact }).click();
+  await expect(dialog(page)).toBeVisible();
+  await render(page);
+}
+
+// Inside the Add dialog the person picks Second machine, gives its folder and adds. The watch then shows the folder,
+// and the Add dialog hands back the second machine and the repository.
+async function attachOnSecondMachine(page: Page, peer: Peer) {
+  const add = addToDialog(page);
+  await add.getByRole('combobox', { name: 'Machine', ...exact }).selectOption(second.id);
+  await add.getByRole('textbox', { name: 'Folder on ' + second.name, ...exact }).fill(secondFolder.resolvedPath);
+  const asked = (call: Peer['inspect']['calls'][number]) => call.body.clientId === second.id && call.body.path === secondFolder.resolvedPath;
+  await expect.poll(() => peer.inspect.calls.some(asked), { ...promptly, message: 'InspectFolder ran on Second machine.' }).toBe(true);
+  const inspection = peer.inspect.calls.find(asked)!;
+  keyed(inspection);
+  expect(inspection.reply({ facts: { resolvedPath: secondFolder.resolvedPath, mainBranch: 'main', clean: true } })).toBe(true);
+  await add.getByRole('button', { name: 'Add repository', ...exact }).click();
+  const save = await callAt(peer.attach.calls, 0, 'AddRepository on Second machine');
+  keyed(save);
+  expect(save.body).toMatchObject({ clientId: second.id, path: secondFolder.resolvedPath, repositoryId: existing.id });
+  const attached = { ...existing, folders: [secondFolder] };
+  expect(save.reply({ repository: attached, folder: secondFolder })).toBe(true);
+  await publishRepository(page, peer, attached);
+  await expect(page.getByText(`Added ${existing.name} on ${second.name}`, exact)).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await expect(dialog(page)).toBeVisible();
+  await render(page);
+}
+
+creationTest('Add to hand-back follows the machine chosen in the Add dialog before a submission', async ({ page, rig }) => {
+  await visit(page, rig, [nowhere]);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await openAddTo(page);
+  await attachOnSecondMachine(page, peer);
+
+  await expect(runOn(page), 'Run on follows the machine that the Add dialog handed back.').toHaveValue(second.id);
+  await expect(repo(page), 'Repository follows the repository that the Add dialog handed back.').toHaveValue(existing.id);
+  await expect(goal(page)).toHaveValue(goalText);
+  await clickCreate(page);
+  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject on the handed-back machine'), { clientId: second.id, ...explicit });
+  await render(page);
+  expect(peer.makeProject.calls).toHaveLength(1);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
+// The orchestrator's ruling for the case that the review leaves open: a submitted form follows a handed-back pair
+// that differs from its own as an explicit choice of the person, so the retained request is dropped as after an edit.
+creationTest('Add to hand-back follows a different machine after a submission with a fresh request', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'CreateProject on Build machine before Add to');
+  projectBody(first, explicit);
+  await loseCommittedReply(page, createProject, () => first.commitReply(projectReply));
+
+  await publishRepository(page, peer, nowhere);
+  await openAddTo(page);
+  await attachOnSecondMachine(page, peer);
+
+  await expect(runOn(page), 'A submitted form follows a handed-back machine that differs from its own.').toHaveValue(second.id);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await expect(goal(page)).toHaveValue(goalText);
+  await clickCreate(page);
+  const fresh = await callAt(peer.makeProject.calls, 1, 'CreateProject on the handed-back machine after a submission');
+  projectBody(fresh, { clientId: second.id, ...explicit });
+  differentKey(first, fresh);
+  await render(page);
+  expect(fresh.replayed, 'The request on the handed-back machine is not a replay of the dropped one.').toBe(false);
+  expect(peer.makeProject.calls).toHaveLength(2);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
+// Experiment E1 of the review: a lost reply, Add to, Back, then one replay under the original key.
+creationTest('Add to hand-back replays a lost project reply under its original key', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'CreateProject before its reply is lost');
+  projectBody(first, explicit);
+  await loseCommittedReply(page, createProject, () => first.commitReply(projectReply));
+
+  await publishRepository(page, peer, nowhere);
+  await openAddTo(page);
+  await backFromAddTo(page);
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await expect(goal(page)).toHaveValue(goalText);
+  expect(peer.makeProject.calls, 'Back alone sends nothing.').toHaveLength(1);
+
+  await clickCreate(page);
+  const replay = await callAt(peer.makeProject.calls, 1, 'CreateProject replay after Add to and Back');
+  sameKey(first, replay);
+  expect(equals(CreateProjectRequestSchema, first.body, replay.body)).toBe(true);
+  await expect.poll(() => replay.replayed).toBe(true);
+  await stillWaiting(page);
+
+  await publishRepository(page, peer, existing);
+  await publishRecords(page, peer, records(existing));
+  await openedOnce(page);
+  expect(peer.makeProject.calls.map((call) => call.replayed)).toEqual([false, true]);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
+// Experiment E5 of the review: a receipt waiting for its records, Add to, Back, then one navigation and one CreateProject.
+creationTest('Add to hand-back keeps a waiting receipt to one navigation and one CreateProject', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'CreateProject before its records arrive');
+  projectBody(first, explicit);
+  expect(first.reply(projectReply)).toBe(true);
+  await stillWaiting(page);
+
+  await publishRepository(page, peer, nowhere);
+  await openAddTo(page);
+  await backFromAddTo(page);
+  await stillWaiting(page);
+  await goal(page).press('Enter');
+  await render(page);
+  expect(await page.evaluate(() => window.creationObservation.projectTimeouts.length),
+    'The waiting receipt sends no second CreateProject after Back.').toBe(1);
+
+  await publishRepository(page, peer, existing);
+  await publishRecords(page, peer, records(existing));
+  await openedOnce(page);
+  expect(peer.makeProject.calls).toHaveLength(1);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
+// Experiment E7 of the review: a request in flight at Add to, Back, then a replay under the original key. The server
+// commits before Add to, and the browser holds its reply until the Add dialog is open, so the reply arrives there.
+creationTest('Add to hand-back replays a request in flight under its original key', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page);
+  await chooseExplicit(page);
+  await holdReply(page, createProject);
+  await clickCreate(page);
+  const first = await callAt(peer.makeProject.calls, 0, 'CreateProject in flight at Add to');
+  projectBody(first, explicit);
+  expect(first.commitReply(projectReply)).toBe(true);
+  await expect.poll(() => replyHeld(page)).toBe(true);
+  await expect(dialog(page).getByRole('button', { name: 'Creating…', ...exact })).toBeDisabled();
+
+  await publishRepository(page, peer, nowhere);
+  await openAddTo(page);
+  await releaseReply(page);
+  await expect(addToDialog(page), 'The reply that arrives during the Add dialog changes nothing.').toBeVisible();
+  expect(await navigationCount(page)).toBe(0);
+  await backFromAddTo(page);
+  await expect(runOn(page)).toHaveValue(machine.id);
+  await expect(repo(page)).toHaveValue(existing.id);
+  await expect(goal(page)).toHaveValue(goalText);
+  expect(peer.makeProject.calls, 'Back alone sends nothing.').toHaveLength(1);
+
+  await clickCreate(page);
+  const replay = await callAt(peer.makeProject.calls, 1, 'CreateProject replay of the request in flight');
+  sameKey(first, replay);
+  expect(equals(CreateProjectRequestSchema, first.body, replay.body)).toBe(true);
+  await expect.poll(() => replay.replayed).toBe(true);
+  await stillWaiting(page);
+
+  await publishRepository(page, peer, existing);
+  await publishRecords(page, peer, records(existing));
+  await openedOnce(page);
+  expect(peer.makeProject.calls.map((call) => call.replayed)).toEqual([false, true]);
+  expect(peer.makeRepo.calls).toHaveLength(0);
+});
+
 creationTest('real creation leaves blank inputs without instructional sentences', async ({ page, rig }) => {
   await visit(page, rig);
   await openProject(page, { text: '   ', newRepo: true });
