@@ -47,7 +47,9 @@ type LinkSeams struct {
 	AfterProof, AfterAdmission func(context.Context, string)
 	// BeforeEventAck observes each committed mark advance before the acknowledgement.
 	BeforeEventAck func(context.Context, string, uint64)
-	// BeforeEventCommit can fail an event write after report handling and before the mark advances.
+	// BeforeEventCommit can abort the whole event write after report handling and before the mark advances.
+	// For a fresh AgentStarts inventory it runs after both inventory hooks and the covered settlements,
+	// so an abort also rolls back their effects, the readiness bit and the outbox wake.
 	BeforeEventCommit func(context.Context, string, uint64) error
 	// BeforeCommandSend runs after the command claim commits and before the send begins.
 	BeforeCommandSend func(context.Context, string, string) error
