@@ -135,6 +135,8 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 				OperationId: operationID, Path: typedPath,
 			}},
 		}, nil
+	default:
+		return agentCommandAction(command)
 	}
 	return "", nil, ErrInvalidMessage
 }

@@ -11,10 +11,8 @@ import (
 
 type CommandKind string
 
-const CommandLookAtFolder CommandKind = "look_at_folder"
-
-// These route declarations are stubs of the test writer.
 const (
+	CommandLookAtFolder    CommandKind = "look_at_folder"
 	CommandStartAgent      CommandKind = "start_agent"
 	CommandPrompt          CommandKind = "prompt"
 	CommandCancelTurn      CommandKind = "cancel_turn"
@@ -68,7 +66,7 @@ type PartHooks struct {
 	StreamAdmitted func(context.Context, *store.Tx, Admission) error
 	RunChanged     func(context.Context, *store.Tx, RunChange) error
 	MachineRemoved func(context.Context, *store.Tx, string) error
-	// These hook declarations are stubs of the test writer.
+	// AllowAgentStart is the single provider of cleanup readiness for a machine.
 	AllowAgentStart    func(context.Context, *store.Tx, string) (bool, error)
 	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
 }
@@ -87,12 +85,21 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 			return errDuplicatePartRoute
 		}
 	}
+	if hooks.AllowAgentStart != nil {
+		for _, registered := range s.lifecycleHooks {
+			if registered.AllowAgentStart != nil {
+				return errDuplicatePartRoute
+			}
+		}
+	}
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
 	s.lifecycleHooks = append(s.lifecycleHooks, PartHooks{
-		StreamAdmitted: hooks.StreamAdmitted,
-		RunChanged:     hooks.RunChanged,
-		MachineRemoved: hooks.MachineRemoved,
+		StreamAdmitted:     hooks.StreamAdmitted,
+		RunChanged:         hooks.RunChanged,
+		MachineRemoved:     hooks.MachineRemoved,
+		AllowAgentStart:    hooks.AllowAgentStart,
+		AgentStartsApplied: hooks.AgentStartsApplied,
 	})
 	return nil
 }
