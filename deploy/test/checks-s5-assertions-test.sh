@@ -192,6 +192,16 @@ run_launcher_case() (
                 [[ $# == 2 && $1 == "$mode" && $2 == "$s4_dir/"* ]] || return 1
                 case $variant in
                     dirty-driver) : >"$s4_candidate/trace"; return 1 ;;
+                    record-missing) rm -- "$s4_dir/objects"; return 1 ;;
+                    record-linked)
+                        # A record with the same rows, reached through a link, is not the launcher's own file.
+                        cp -- "$s4_dir/objects" "$case_dir/substitute-objects" &&
+                            cp -- "$s4_dir/objects" "$case_dir/substitute-objects.expected" &&
+                            ln -sf -- "$case_dir/substitute-objects" "$s4_dir/objects" &&
+                            printf '%s\n' "$candidate" >"$2" || return 1
+                        printf '%s\n' 'driver-exited-zero' >>"$case_dir/events"
+                        return 0
+                        ;;
                     driver-*|receipt-*)
                         local driver_status=0
                         s5_driver "$@" || driver_status=$?
@@ -301,6 +311,20 @@ run_launcher_case() (
                     grep -Fxq 'The private Sprint 5 driver did not execute and pass its required tests.' "$case_dir/log"
             fi
             ;;
+        record-*)
+            # Cleanup is refused, so nothing is removed, and the failure is reported.
+            ((status != 0)) &&
+                grep -Fxq 'The private Sprint 5 stack could not be cleaned up.' "$case_dir/log" &&
+                grep -Fxq driver "$case_dir/events" && ! grep -Fxq cleanup "$case_dir/events" &&
+                [[ $(<"$case_dir/volume") == owned-volume &&
+                    $(<"$case_dir/unrelated-volume") == unrelated-volume &&
+                    $(<"$case_dir/unrelated-listener") == unrelated-listener ]] || return 1
+            if [[ $variant == record-linked ]]; then
+                [[ -f $case_dir/substitute-objects && ! -L $case_dir/substitute-objects &&
+                    -L $case_dir/fixture/objects ]] &&
+                    cmp -s -- "$case_dir/substitute-objects" "$case_dir/substitute-objects.expected"
+            fi
+            ;;
         receipt-*)
             [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && ! -e $case_dir/fixture ]] &&
                 ! grep -Fq -- "$planted_value" "$case_dir/log" || return 1
@@ -396,6 +420,24 @@ prepare_cutover_records() {
             "$case_dir/admission.json" >"$case_dir/bad-admission.json" &&
             mv -- "$case_dir/bad-admission.json" "$case_dir/admission.json" || return 1
     fi
+    # Each refused record changes one validity condition of the accepted control.
+    local admission_change='' certificate_change=''
+    case $outcome in
+        refused-commit) admission_change='.candidate_commit = "2222222222222222222222222222222222222222"' ;;
+        refused-revision) admission_change='.link_revision = 2 | .welcome.link_revision = 2' ;;
+        refused-refusal) admission_change='.refusal.message = "The server speaks revision 2 of the link."' ;;
+        refused-welcome-revision) admission_change='.welcome.link_revision = 2' ;;
+        refused-report-below-mark) admission_change='.welcome.last_event_number = 60' ;;
+        refused-report-at-cutoff) admission_change='.retained_cutoff = .fresh_report_number' ;;
+        refused-rotated-refusal) certificate_change='.rotated.join.refusal = "certificate_revoked"' ;;
+        refused-rotated-joined) certificate_change='.rotated.join.status = 0' ;;
+        refused-forwarded-count) certificate_change='.rotated.forwarded_requests = 1' ;;
+        refused-forwarded-relay) certificate_change='.rotated.relay = [.initial.relay[0]]' ;;
+    esac
+    if [[ -n $admission_change ]]; then
+        jq -c "$admission_change" "$case_dir/admission.json" >"$case_dir/bad-admission.json" &&
+            mv -- "$case_dir/bad-admission.json" "$case_dir/admission.json" || return 1
+    fi
 
     jq -nc --arg commit "$commit" '
         def trusted: {join:{status:0},relay:[
@@ -405,6 +447,10 @@ prepare_cutover_records() {
         {candidate_commit:$commit, initial:trusted, restored:trusted,
          rotated:{join:{status:1,refusal:"certificate_key_mismatch"},relay:[],forwarded_requests:0}}
     ' >"$case_dir/certificate.json" || return 1
+    if [[ -n $certificate_change ]]; then
+        jq -c "$certificate_change" "$case_dir/certificate.json" >"$case_dir/bad-certificate.json" &&
+            mv -- "$case_dir/bad-certificate.json" "$case_dir/certificate.json" || return 1
+    fi
 
     # These are test-writer stubs for the candidate's live certificate calls.
     cat >"$case_dir/certificate.sh" <<'SH' || return 1
@@ -615,6 +661,192 @@ assert_driver_results() {
         run_launcher_case driver-failed || :
 }
 
+# A refused record differs from the accepted control in one condition. The
+# driver fails, and neither a receipt nor a completion result is left.
+run_refused_receipt() {
+    local log=$WORK/receipt-refused-$1-volume/log
+    run_launcher_case "receipt-refused-$1" &&
+        grep -Fxq 'The private Sprint 5 driver did not finish.' "$log" &&
+        ! grep -Fq 'Executed and passed' "$log"
+}
+
+assert_receipt_conditions() {
+    local condition
+    ASSERTIONS+=(receipt-conditions)
+    check receipt-conditions 'The accepted control record leaves a receipt bound to the candidate.' \
+        run_launcher_case receipt-retained control || :
+    for condition in commit revision refusal welcome-revision report-below-mark report-at-cutoff \
+        rotated-refusal rotated-joined forwarded-count forwarded-relay; do
+        check receipt-conditions "A cutover record with a wrong $condition leaves no receipt and fails the driver." \
+            run_refused_receipt "$condition" || :
+    done
+}
+
+assert_cleanup_record() {
+    ASSERTIONS+=(cleanup-record)
+    check cleanup-record 'A missing objects record refuses cleanup and reports the failure.' \
+        run_launcher_case record-missing || :
+    check cleanup-record 'A linked objects record refuses cleanup, reports the failure and leaves other resources alone.' \
+        run_launcher_case record-linked || :
+}
+
+# These test-writer stand-ins answer the mount query and the owner and mode
+# query. The walk, the link handling and the access checks stay in the launcher.
+fixture_git_mount() {
+    [[ $# == 1 ]] || return 1
+    if [[ $1 == "$tree" || $1 == "$tree/"* ]]; then
+        grep -Fxq -- "$1" "$case_dir/read-only-mounts"
+    else
+        ! grep -Fxq -- "$1" "$case_dir/writable-mounts"
+    fi
+}
+
+fixture_git_stat() {
+    local entry
+    if [[ $# == 4 && $1 == -c && $2 == '%u %a' && $3 == -- ]]; then
+        if entry=$(awk -F '\t' -v path="$4" '$1 == path {print $2; found = 1} END {exit !found}' \
+            "$case_dir/owners"); then
+            printf '%s\n' "$entry"
+            return 0
+        fi
+        if [[ $4 == "$tree" || $4 == "$tree/"* ]]; then
+            printf '%s\n' '0 755'
+            return 0
+        fi
+    fi
+    command stat "$@"
+}
+
+# The walk runs in a child shell under a failure deadline, so a walk that
+# never ends shows as status 124 instead of a refusal.
+git_trust_walk() {
+    local -a prefix=(timeout 20)
+    if [[ $1 == superuser ]]; then
+        prefix+=(unshare -r)
+    fi
+    "${prefix[@]}" bash -c '
+        source "$1" || exit 2
+        s5_git_path_read_only() { fixture_git_mount "$@"; }
+        stat() { fixture_git_stat "$@"; }
+        s5_trusted_git_executable "$2"
+    ' bash "$test_dir/checks-s5.sh" "$2"
+}
+
+git_owner() { printf '%s\t%s\n' "$1" "$2" >>"$case_dir/owners"; }
+
+run_git_trust_case() (
+    local variant=$1 expected=$2
+    local case_dir=$WORK/git-trust-$variant
+    local tree=$case_dir/tree path user=ordinary status=0 link next
+    mkdir -p -- "$tree/bin" || return 1
+    trap 'find "$case_dir" ! -type l -exec chmod u+w {} + 2>/dev/null' EXIT
+    : >"$case_dir/owners" && : >"$case_dir/read-only-mounts" && : >"$case_dir/writable-mounts" &&
+        printf '%s\n' '#!/bin/sh' 'exit 0' >"$tree/bin/git" && chmod 0755 -- "$tree/bin/git" || return 1
+    path=$tree/bin/git
+
+    case $variant in
+        root-owned) ;;
+        root-group-write) git_owner "$tree/bin" '0 775' ;;
+        root-other-write) git_owner "$tree/bin" '0 757' ;;
+        root-not-owner) git_owner "$tree/bin" '4242 755' ;;
+        root-writable) ;;
+        absolute-link|absolute-link-untrusted)
+            ln -s -- "$tree/bin" "$tree/link" || return 1
+            path=$tree/link/git
+            [[ $variant == absolute-link ]] || git_owner "$tree/bin" '0 777'
+            ;;
+        relative-link|relative-link-untrusted)
+            # A distinct name keeps a target resolved from the root from finding a host folder.
+            mkdir -- "$tree/s5-relative" && cp -- "$tree/bin/git" "$tree/s5-relative/git" &&
+                ln -s -- s5-relative "$tree/link" || return 1
+            path=$tree/link/git
+            [[ $variant == relative-link ]] || git_owner "$tree/s5-relative" '0 777'
+            ;;
+        link-chain)
+            ln -s -- chain-b "$tree/chain-a" && ln -s -- bin "$tree/chain-b" || return 1
+            path=$tree/chain-a/git
+            ;;
+        link-loop)
+            ln -s -- loop-b "$tree/loop-a" && ln -s -- loop-a "$tree/loop-b" || return 1
+            path=$tree/loop-a/git
+            ;;
+        dotdot)
+            mkdir -- "$tree/side" || return 1
+            path=$tree/side/../bin/git
+            ;;
+        dotdot-after-link)
+            # The parent of a link target is the physical one, not the lexical one.
+            mkdir -p -- "$tree/deep/inner" "$tree/deep/bin" &&
+                cp -- "$tree/bin/git" "$tree/deep/bin/git" &&
+                ln -s -- "$tree/deep/inner" "$tree/jump" || return 1
+            git_owner "$tree/deep/bin" '0 777'
+            path=$tree/jump/../bin/git
+            ;;
+        links-40|links-41)
+            local count=${variant#links-} index
+            for ((index = 1; index < count; index++)); do
+                ln -s -- "l$((index + 1))" "$tree/l$index" || return 1
+            done
+            ln -s -- bin "$tree/l$count" || return 1
+            path=$tree/l1/git
+            ;;
+        executable) ;;
+        directory)
+            rm -- "$tree/bin/git" && mkdir -- "$tree/bin/git" || return 1
+            ;;
+        not-executable) chmod 0644 -- "$tree/bin/git" || return 1 ;;
+        superuser-read-only|superuser)
+            user=superuser
+            for next in "$tree" "$tree/bin" "$tree/bin/git"; do
+                printf '%s\n' "$next" >>"$case_dir/read-only-mounts"
+            done
+            if [[ $variant == superuser ]]; then
+                printf '%s\n' / >>"$case_dir/writable-mounts"
+                git_owner / '0 755'
+            fi
+            ;;
+        *) return 1 ;;
+    esac
+
+    find "$tree" ! -type l -exec chmod a-w {} + || return 1
+    if [[ $variant == root-writable ]]; then
+        chmod u+w -- "$tree/bin" || return 1
+    fi
+    export case_dir tree test_dir
+    export -f fixture_git_mount fixture_git_stat
+    git_trust_walk "$user" "$path" >/dev/null 2>&1 || status=$?
+    [[ $status == "$expected" ]]
+)
+
+assert_git_trust() {
+    local assertion variant expected description
+    while IFS='|' read -r assertion variant expected description; do
+        [[ ${NCHECKS[$assertion]:-0} -gt 0 ]] || ASSERTIONS+=("$assertion")
+        check "$assertion" "$description" run_git_trust_case "$variant" "$expected" || :
+    done <<'CASES'
+git-trust-root-owned|root-owned|0|A root-owned path closed to others is trusted without a read-only mount.
+git-trust-root-owned|root-group-write|1|A root-owned folder writable by its group is refused.
+git-trust-root-owned|root-other-write|1|A root-owned folder writable by others is refused.
+git-trust-root-owned|root-not-owner|1|A folder owned by another user is refused.
+git-trust-root-owned|root-writable|1|A root-owned folder that the launcher can write is refused.
+git-trust-absolute-link|absolute-link|0|An absolute link to a trusted folder is followed and trusted.
+git-trust-absolute-link|absolute-link-untrusted|1|An absolute link to a writable folder is refused.
+git-trust-relative-link|relative-link|0|A relative link is resolved from its own folder and trusted.
+git-trust-relative-link|relative-link-untrusted|1|A relative link to a writable folder is refused.
+git-trust-link-loop|link-chain|0|A chain of two links to a trusted folder is trusted.
+git-trust-link-loop|link-loop|1|A link loop is refused within the deadline.
+git-trust-dotdot|dotdot|0|A path with a parent step inside trusted folders is trusted.
+git-trust-dotdot|dotdot-after-link|1|A parent step after a link uses the physical parent and refuses its writable folder.
+git-trust-link-limit|links-40|0|A path through 40 links is trusted.
+git-trust-link-limit|links-41|1|A path through 41 links is refused.
+git-trust-final-executable|executable|0|A regular executable file at the end of the path is trusted.
+git-trust-final-executable|directory|1|A folder at the end of the path is refused.
+git-trust-final-executable|not-executable|1|A file without the execute permission at the end of the path is refused.
+git-trust-superuser|superuser-read-only|0|The superuser trusts a path whose every entry is on a read-only mount.
+git-trust-superuser|superuser|1|The superuser refuses a root-owned entry that is not on a read-only mount.
+CASES
+}
+
 case "$#" in
     0)
         ASSERTIONS=(valid-owner missing-owner foreign-resource wrong-candidate skipped-driver)
@@ -631,9 +863,15 @@ case "$#" in
         assert_cleanup_repair
         assert_cutover_receipts
         assert_driver_results
+        assert_receipt_conditions
+        assert_cleanup_record
+        assert_git_trust
         ;;
     1)
         case "$1" in
+            --receipt-conditions) assert_receipt_conditions ;;
+            --cleanup-record) assert_cleanup_record ;;
+            --git-trust) assert_git_trust ;;
             --repair-cleanup) assert_cleanup_repair ;;
             --git-prerequisite) assert_git_prerequisite ;;
             --receipts) assert_cutover_receipts ;;
