@@ -22,8 +22,8 @@ const ContractRevision uint32 = 1
 // Version is the server's own version.
 const Version = "0.1.0"
 
-// projectDiscoveryKey marks GetServer calls on a router that serves Projects.
-type projectDiscoveryKey struct{}
+// serviceDiscoveryKey carries the service names mounted by the router for GetServer.
+type serviceDiscoveryKey struct{}
 
 type sessionService struct {
 	password auth.Password
@@ -43,10 +43,7 @@ func (s *sessionService) GetServer(ctx context.Context, req *connect.Request[web
 	if err != nil {
 		return nil, err
 	}
-	var services []string
-	if mounted, _ := ctx.Value(projectDiscoveryKey{}).(bool); mounted {
-		services = []string{lgtmv1connect.ProjectServiceName}
-	}
+	services, _ := ctx.Value(serviceDiscoveryKey{}).([]string)
 	return connect.NewResponse(&webv1.GetServerResponse{
 		Product:  Product,
 		Version:  Version,

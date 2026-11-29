@@ -24,14 +24,18 @@ type Options struct {
 	Session  lgtmv1connect.SessionServiceHandler
 	Clients  lgtmv1connect.ClientServiceHandler
 	Projects lgtmv1connect.ProjectServiceHandler
+	Agents   lgtmv1connect.AgentServiceHandler
 	Link     linkv1connect.LinkServiceHandler
 }
 
 // sessionReadMaxBytes bounds every message that the Session service reads, after decompression.
 const sessionReadMaxBytes = 32 << 10
 
-// projectReadMaxBytes allows an escaped typed path and bounds each decompressed message.
-const projectReadMaxBytes = 32 << 10
+// protectedReadMaxBytes bounds each decompressed Project and Agent request by default.
+const protectedReadMaxBytes = 32 << 10
+
+// textReadMaxBytes allows for escaped text and the other fields in a large text request.
+const textReadMaxBytes = 256 << 10
 
 // linkReadLimit bounds each incoming Link message after decompression.
 const linkReadLimit = 64 << 10
@@ -78,6 +82,16 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceWatchRepositoriesProcedure: true,
 	lgtmv1connect.ProjectServiceInspectFolderProcedure:     true,
 	lgtmv1connect.ProjectServiceAddRepositoryProcedure:     true,
+	lgtmv1connect.ProjectServiceWatchProjectsProcedure:     true,
+	lgtmv1connect.ProjectServiceCreateRepositoryProcedure:  true,
+	lgtmv1connect.ProjectServiceCreateProjectProcedure:     true,
+
+	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
+	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
+	lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure: true,
+	lgtmv1connect.AgentServiceSendMessageProcedure:         true,
+	lgtmv1connect.AgentServiceCancelReplyProcedure:         true,
+	lgtmv1connect.AgentServiceStopAgentProcedure:           true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -156,13 +170,39 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ClientServiceReconnectClientProcedure,
 			lgtmv1connect.ClientServiceRemoveClientProcedure)
 	}
+	webDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
+		switch spec.Procedure {
+		case lgtmv1connect.ProjectServiceWatchRepositoriesProcedure,
+			lgtmv1connect.ProjectServiceInspectFolderProcedure,
+			lgtmv1connect.ProjectServiceAddRepositoryProcedure:
+			return []connect.HandlerOption{redactMalformedJSON(messageMalformed)}
+		case lgtmv1connect.ProjectServiceCreateProjectProcedure, lgtmv1connect.AgentServiceSendMessageProcedure:
+			return []connect.HandlerOption{redactMalformedWebBody(), connect.WithReadMaxBytes(textReadMaxBytes)}
+		default:
+			return []connect.HandlerOption{redactMalformedWebBody()}
+		}
+	})
 	if options.Projects != nil {
 		_, handler := lgtmv1connect.NewProjectServiceHandler(redactingProjectService{options.Projects},
-			protocol, guard, connect.WithReadMaxBytes(projectReadMaxBytes), redactMalformedJSON(messageMalformed))
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ProjectServiceWatchRepositoriesProcedure,
 			lgtmv1connect.ProjectServiceInspectFolderProcedure,
-			lgtmv1connect.ProjectServiceAddRepositoryProcedure)
+			lgtmv1connect.ProjectServiceAddRepositoryProcedure,
+			lgtmv1connect.ProjectServiceWatchProjectsProcedure,
+			lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
+			lgtmv1connect.ProjectServiceCreateProjectProcedure)
+	}
+	if options.Agents != nil {
+		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), webDecoding)
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.AgentServiceWatchAgentsProcedure,
+			lgtmv1connect.AgentServiceWatchThreadProcedure,
+			lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure,
+			lgtmv1connect.AgentServiceSendMessageProcedure,
+			lgtmv1connect.AgentServiceCancelReplyProcedure,
+			lgtmv1connect.AgentServiceStopAgentProcedure)
 	}
 	r.link = r.unsupported
 	if options.Link != nil {
@@ -328,8 +368,15 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 	}
 
 	ctx := withCookieMode(req.Context(), mode)
-	if procedure == lgtmv1connect.SessionServiceGetServerProcedure && r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
-		ctx = context.WithValue(ctx, projectDiscoveryKey{}, true)
+	if procedure == lgtmv1connect.SessionServiceGetServerProcedure {
+		var services []string
+		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
+			services = append(services, lgtmv1connect.ProjectServiceName)
+		}
+		if r.web[lgtmv1connect.AgentServiceWatchAgentsProcedure] != nil {
+			services = append(services, lgtmv1connect.AgentServiceName)
+		}
+		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
 	if handler, ok := r.web[procedure]; ok {
 		handler.ServeHTTP(w, req.WithContext(ctx))

@@ -22,6 +22,8 @@ type Source[T any] struct {
 	Authorize func(context.Context, *store.ReadTx) error
 	Snapshot  func(context.Context, *store.ReadTx) ([]T, error)
 	Load      func(context.Context, *store.ReadTx, string) (T, bool, error)
+	// RefreshKey identifies a global save that requires a new snapshot.
+	RefreshKey string
 }
 
 // Snapshot holds the complete list, including when the list is empty.
@@ -121,8 +123,9 @@ func serve[T any](
 		if err != nil {
 			return err
 		}
-		if row.Topic == source.Topic && row.Scope == source.Scope {
-			message, err := readChange(ctx, s, source, row)
+		refresh := source.RefreshKey != "" && row.Scope == "" && row.Change == store.Saved && row.Key == source.RefreshKey
+		if row.Topic == source.Topic && (refresh || row.Scope == source.Scope) {
+			message, err := readChange(ctx, s, source, row, refresh)
 			if err != nil {
 				return err
 			}
@@ -139,7 +142,7 @@ func serve[T any](
 	}
 }
 
-func readChange[T any](ctx context.Context, s *store.Store, source Source[T], row store.FeedRow) (Message[T], error) {
+func readChange[T any](ctx context.Context, s *store.Store, source Source[T], row store.FeedRow, refresh bool) (Message[T], error) {
 	// Bound acquisition and authorization. The record load uses the stream context.
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
@@ -160,6 +163,9 @@ func readChange[T any](ctx context.Context, s *store.Store, source Source[T], ro
 		finishCheck()
 		authorized = true
 
+		if refresh {
+			return store.ErrWatchLagged
+		}
 		if row.Change == store.Saved {
 			record, found, err := source.Load(readCtx, tx, row.Key)
 			if err != nil {

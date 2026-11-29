@@ -662,3 +662,117 @@ func requireNoLeak(t *testing.T, err error) {
 		}
 	}
 }
+
+func TestWatchGlobalRefresh(t *testing.T) {
+	for _, refreshKey := range []string{"!refresh", "refresh"} {
+		t.Run(refreshKey+"/ScopedRefreshAndReplacement", func(t *testing.T) {
+			x := newFix(t)
+			before := wRec{"row", "p1", "before"}
+			position := x.save(before.ID, before.Scope, before.Value)
+
+			source := x.source("p1")
+			source.RefreshKey = refreshKey
+			var markerLoads atomic.Int32
+			load := source.Load
+			source.Load = func(ctx context.Context, tx *store.ReadTx, key string) (wRec, bool, error) {
+				if key == refreshKey {
+					markerLoads.Add(1)
+				}
+				return load(ctx, tx, key)
+			}
+			ticks := make(chan time.Time)
+			affected := x.serve(source, ticks, nil)
+			defer affected.cancel()
+			requireSnapshot(t, affected.next(t, "the scoped snapshot"), position, before)
+
+			otherTopic := source
+			otherTopic.Topic = "other"
+			unaffectedTopic := x.serve(otherTopic, ticks, nil)
+			defer unaffectedTopic.cancel()
+			requireSnapshot(t, unaffectedTopic.next(t, "the other topic's snapshot"), position, before)
+			otherKey := source
+			otherKey.RefreshKey = "a-different-refresh-key"
+			unaffectedKey := x.serve(otherKey, ticks, nil)
+			defer unaffectedKey.cancel()
+			requireSnapshot(t, unaffectedKey.next(t, "the other source's snapshot"), position, before)
+
+			x.note(source.Topic, "p2", refreshKey)
+			x.note(source.Topic, "", otherKey.RefreshKey+"-ordinary")
+			x.write(func(_ context.Context, tx *store.Tx) error {
+				return tx.Record(ref(source.Topic, "", refreshKey, store.Removed))
+			})
+			ordinary := x.note(source.Topic, source.Scope, refreshKey)
+			requireRemoved(t, affected.next(t, "an ordinary matching scoped change"), ordinary, refreshKey)
+			requireRemoved(t, unaffectedKey.next(t, "the other source's ordinary scoped change"), ordinary, refreshKey)
+			markerLoads.Store(0)
+
+			after := wRec{"row", "p1", "after"}
+			x.write(func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE records SET value = $1 WHERE id = $2", after.Value, after.ID); err != nil {
+					return err
+				}
+				return tx.Record(ref(source.Topic, "", refreshKey, store.Saved))
+			})
+			ordinary = x.note(source.Topic, source.Scope, before.ID)
+			requireSaved(t, unaffectedKey.next(t, "the other source after the refresh"), ordinary, after)
+			otherPosition := x.note(otherTopic.Topic, source.Scope, before.ID)
+			requireSaved(t, unaffectedTopic.next(t, "the other topic after the refresh"), otherPosition, after)
+
+			select {
+			case <-affected.task.Done():
+				if !errors.Is(affected.task.Result(), store.ErrWatchLagged) {
+					t.Error("The matching global saved marker must terminate the scoped watch with ErrWatchLagged.")
+				}
+			case <-affected.msgs:
+				t.Fatal("The scoped watch sent a frame after the global refresh.")
+			case <-time.After(storetest.ObservationTimeout):
+				t.Fatal("The scoped watch continued past the global refresh.")
+			}
+			if markerLoads.Load() != 0 || affected.sends.Load() != 2 {
+				t.Error("The refresh marker must never reach the record loader or the sender.")
+			}
+
+			replacement := x.serve(source, ticks, nil)
+			defer replacement.cancel()
+			requireSnapshot(t, replacement.next(t, "the replacement snapshot"), otherPosition, after)
+		})
+	}
+
+	t.Run("RevocationBeforeRefresh", func(t *testing.T) {
+		x := newFix(t)
+		source := x.source("p1")
+		source.RefreshKey = "!refresh"
+		var authReads atomic.Int32
+		var refreshBounded atomic.Bool
+		source.Authorize = func(ctx context.Context, tx *store.ReadTx) error {
+			if authReads.Add(1) == 2 {
+				_, hasDeadline := ctx.Deadline()
+				refreshBounded.Store(hasDeadline)
+			}
+			return x.authorize(ctx, tx)
+		}
+		var loads atomic.Int32
+		load := source.Load
+		source.Load = func(ctx context.Context, tx *store.ReadTx, key string) (wRec, bool, error) {
+			loads.Add(1)
+			return load(ctx, tx, key)
+		}
+		ticks := make(chan time.Time)
+		r := x.serve(source, ticks, nil)
+		defer r.cancel()
+		requireSnapshot(t, r.next(t, "the authorized snapshot"), 0)
+		x.setSession(false)
+		x.note(source.Topic, "", source.RefreshKey)
+		// The test sends no clock tick, so only delivery of the refresh can recheck the session.
+		err := r.wait(t, "the refresh-time authorization check")
+		if !errors.Is(err, ErrWatchUnauthorized) || errors.Is(err, store.ErrWatchLagged) {
+			t.Error("A revoked session must get the session-ended error when the refresh arrives.")
+		}
+		if authReads.Load() != 2 || !refreshBounded.Load() {
+			t.Error("The refresh must make one bounded authorization read after the snapshot.")
+		}
+		if loads.Load() != 0 || r.sends.Load() != 1 {
+			t.Error("The revoked watch must end without loading a record or sending another frame.")
+		}
+	})
+}

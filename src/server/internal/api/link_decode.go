@@ -11,6 +11,7 @@ import (
 )
 
 const linkEventLimit = 48 << 10
+const linkDescriptionLimit = 32 << 10
 
 var errMalformedLinkFrame = errors.New(messageMalformedJoin)
 
@@ -34,45 +35,78 @@ func (linkOpenProto) Unmarshal(data []byte, message any) error {
 	}
 	if event := msg.GetEvent(); event != nil {
 		fields := msg.ProtoReflect().Descriptor().Fields()
-		size, err := openEventWireSize(data, fields)
+		eventSize, descriptionSize, err := openEventWireSizes(data, fields)
 		if err != nil {
 			return err
 		}
-		if size > linkEventLimit {
+		if eventSize > linkEventLimit || descriptionSize > linkDescriptionLimit {
 			event.Report = nil
 		}
 	}
 	return nil
 }
 
-func openEventWireSize(data []byte, fields protoreflect.FieldDescriptors) (int, error) {
-	eventNumber := fields.ByName("event").Number()
-	var size int
+func openEventWireSizes(data []byte, fields protoreflect.FieldDescriptors) (eventSize, descriptionSize int, err error) {
+	event := fields.ByName("event")
+	report := event.Message().Fields().ByName("harness_described")
+	description := report.Message().Fields().ByName("description")
+
+	// Repeated message arms merge until a different arm replaces them.
+	err = visitWireArms(data, event.ContainingOneof(), func(arm protoreflect.FieldNumber, body []byte) error {
+		if arm != event.Number() {
+			eventSize, descriptionSize = 0, 0
+			return nil
+		}
+		eventSize += len(body)
+		return visitWireArms(body, report.ContainingOneof(), func(arm protoreflect.FieldNumber, body []byte) error {
+			if arm != report.Number() {
+				descriptionSize = 0
+				return nil
+			}
+			return visitWireArms(body, description.ContainingOneof(), func(arm protoreflect.FieldNumber, body []byte) error {
+				if arm == description.Number() {
+					descriptionSize += len(body)
+				} else {
+					descriptionSize = 0
+				}
+				return nil
+			})
+		})
+	})
+	return eventSize, descriptionSize, err
+}
+
+// visitWireArms visits the recognized message and enum arms in wire order.
+// The received message has already passed the Protocol Buffers decoder.
+func visitWireArms(data []byte, oneof protoreflect.OneofDescriptor, visit func(protoreflect.FieldNumber, []byte) error) error {
 	for len(data) > 0 {
 		number, wireType, tagSize := protowire.ConsumeTag(data)
 		if tagSize < 0 {
-			return 0, errMalformedLinkFrame
+			return errMalformedLinkFrame
 		}
 		data = data[tagSize:]
-		if wireType == protowire.BytesType {
+		field := oneof.Fields().ByNumber(number)
+		if field != nil && field.Kind() == protoreflect.MessageKind && wireType == protowire.BytesType {
 			value, fieldSize := protowire.ConsumeBytes(data)
 			if fieldSize < 0 {
-				return 0, errMalformedLinkFrame
+				return errMalformedLinkFrame
 			}
-			// Repeated message fields merge until another Open arm takes their place.
-			if number == eventNumber {
-				size += len(value)
-			} else if field := fields.ByNumber(number); field != nil && field.ContainingOneof() != nil {
-				size = 0
+			if err := visit(number, value); err != nil {
+				return err
 			}
 			data = data[fieldSize:]
 			continue
 		}
 		fieldSize := protowire.ConsumeFieldValue(number, wireType, data)
 		if fieldSize < 0 {
-			return 0, errMalformedLinkFrame
+			return errMalformedLinkFrame
+		}
+		if field != nil && field.Kind() == protoreflect.EnumKind && wireType == protowire.VarintType {
+			if err := visit(number, nil); err != nil {
+				return err
+			}
 		}
 		data = data[fieldSize:]
 	}
-	return size, nil
+	return nil
 }
