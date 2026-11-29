@@ -146,3 +146,14 @@ What the recipe does not close:
 - The four plugins, twenty skills and six agent kinds that are built into Claude Code stay.
 
 What this gives item 3 and issue 1777: the start report is a statement of the adapter about the folder its tools use. The client can compare it with the held folder before the goal is delivered. The report arrives with the first prompt of a session, not with `session/new`.
+
+### The pinned built-in set of decision 38
+
+The clean runs on Linux and on macOS reported the same names on 2026-11-29, for the adapter of tag `v0.113.0`.
+This list is the pinned set of that adapter, and a later pin of the adapter records its own list.
+
+The four built-in plugins are `cc-plugin-agents-md`, `cc-plugin-plugin-authoring`, `cc-plugin-privacy` and `cc-plugin-telemetry`.
+
+The twenty built-in skills are `batch`, `claude-api`, `claude-approvals`, `code-review`, `dataviz`, `debug`, `deep-research`, `design`, `design-sync`, `doctor`, `fewer-permission-prompts`, `loop`, `plugin-authoring`, `run`, `run-skill-generator`, `schedule`, `simplify`, `update-config`, `verify` and `workflow-authoring`.
+
+Both runs reported no tool server.
