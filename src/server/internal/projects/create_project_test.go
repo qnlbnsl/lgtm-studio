@@ -1,0 +1,932 @@
+package projects_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"net"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+const (
+	createInvalidChoice = "The identifier, turn, or agent choice is invalid."
+	createInvalidGoal   = "The goal or message is invalid."
+	createNoRepository  = "The repository was not found."
+	createStartGate     = "The machine is checking its running agents."
+	createNoFolder      = "The repository has no usable folder on this machine."
+	createFolderHeld    = "A lead already holds this folder."
+	createCapacity      = "The machine has reached its agent limit."
+	createHarness       = "This harness cannot start a lead yet."
+	createChoice        = "The selected agent choice is not available on this machine."
+	createGoal          = "  Review\tthe\nchosen  checkout before writing anything.  "
+	createName          = "Review the chosen checkout before writing"
+)
+
+type createProjectFixture struct {
+	*operationFixture
+	commands *createProjectLinkDouble
+	agents   *createProjectAgentsDouble
+}
+
+func newCreateProjectFixture(t *testing.T, f *operationFixture) *createProjectFixture {
+	t.Helper()
+	// These fixture tables model the joined Agents writes until Agents item 1 is built.
+	execProjectMigrationSQL(t, f.observer, `
+CREATE TABLE project_test_leads (
+    id text PRIMARY KEY, machine_id text NOT NULL, agent bytea NOT NULL,
+    state integer NOT NULL, holds_folder boolean NOT NULL, start_id text UNIQUE,
+    created_at timestamptz NOT NULL
+);
+CREATE TABLE project_test_items (
+    agent_id text NOT NULL REFERENCES project_test_leads(id), number bigint NOT NULL,
+    turn bigint NOT NULL, goal text NOT NULL, began_at timestamptz NOT NULL,
+    PRIMARY KEY (agent_id, number)
+);`)
+	return &createProjectFixture{
+		operationFixture: f,
+		commands:         &createProjectLinkDouble{state: f.state, currentInventory: true},
+		agents:           &createProjectAgentsDouble{},
+	}
+}
+
+func (f *createProjectFixture) projectService(t *testing.T, db *store.Store, commands projects.CommandLink) *projects.Service {
+	t.Helper()
+	service := f.service(t, db, commands)
+	service.SetAgentLifecycle(f.agents)
+	return service
+}
+
+func (f *createProjectFixture) applyLimit(t *testing.T, machine string, limit uint32) {
+	t.Helper()
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyFacts(ctx, tx, machine, &linkv1.Facts{Os: "Linux", AgentLimit: limit})
+	}); err != nil {
+		t.Fatal("The machine fixture could not apply its agent limit.")
+	}
+}
+
+// createProjectAgentsDouble writes its lead, user item, binding and feed references in the supplied transaction.
+type createProjectAgentsDouble struct {
+	rejectChoices bool
+}
+
+func (*createProjectAgentsDouble) CountHeldLeads(ctx context.Context, tx *store.Tx, machine string) (uint32, error) {
+	var count uint32
+	err := tx.QueryRow(ctx, `
+SELECT count(*) FROM project_test_leads WHERE machine_id = $1 AND (holds_folder OR state NOT IN ($2, $3))`,
+		machine, int32(webv1.AgentState_AGENT_STATE_FAILED), int32(webv1.AgentState_AGENT_STATE_STOPPED)).Scan(&count)
+	return count, err
+}
+
+func (d *createProjectAgentsDouble) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
+	validModel := lead.ModelId == nil || lead.GetModelId() == "model" || lead.GetModelId() == strings.Repeat("m", 128)
+	validEffort := lead.EffortId == nil || lead.GetEffortId() == "effort" || lead.GetEffortId() == strings.Repeat("e", 128)
+	if d.rejectChoices || !validModel || !validEffort {
+		return projects.ErrLeadChoiceUnavailable
+	}
+	encoded, err := proto.Marshal(lead)
+	if err != nil {
+		return err
+	}
+	var created time.Time
+	if err := tx.QueryRow(ctx, `
+INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, created_at)
+VALUES ($1, $2, $3, $4, $5, transaction_timestamp()) RETURNING created_at`,
+		lead.GetId(), lead.GetClientId(), encoded, int32(lead.GetState()), lead.GetHoldsFolder()).Scan(&created); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO project_test_items (agent_id, number, turn, goal, began_at) VALUES ($1, 1, 1, $2, $3)`,
+		lead.GetId(), goal, created); err != nil {
+		return err
+	}
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead.GetId(), Change: store.Saved}); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "agent_thread", Scope: lead.GetId(), Key: "1/1", Change: store.Saved})
+}
+
+func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
+	tag, err := tx.Exec(ctx, "UPDATE project_test_leads SET start_id = $2 WHERE id = $1", agentID, startID)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errors.New("The fixture could not bind exactly one lead to its start.")
+	}
+	return err
+}
+
+// createProjectLinkDouble uses signed-stream presence and writes the staged start to the real outbox table.
+type createProjectLinkDouble struct {
+	state            *link.State
+	currentInventory bool
+	cleanupPending   bool
+	beforeReadiness  func(context.Context, *store.Tx) error
+	closedEnqueue    *atomic.Bool
+	outboxFault      *atomic.Pointer[store.Error]
+}
+
+func (d *createProjectLinkDouble) Presence(ctx context.Context, tx machines.Querier, ids []string) (map[string]machines.Presence, error) {
+	return d.state.Presence(ctx, tx, ids)
+}
+
+func (d *createProjectLinkDouble) AllowAgentStart(ctx context.Context, tx *store.Tx, _ string) (bool, error) {
+	if d.beforeReadiness != nil {
+		if err := d.beforeReadiness(ctx, tx); err != nil {
+			return false, err
+		}
+	}
+	return d.currentInventory && !d.cleanupPending, nil
+}
+
+func (d *createProjectLinkDouble) EnqueueCommand(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command, ttl time.Duration) (string, error) {
+	start := command.GetStartAgent()
+	if start == nil || d.closedEnqueue != nil {
+		// Link supplies the actual readiness sentinel. This stream has no accepted starts
+		// inventory or cleanup provider even when the separate preflight double is open.
+		if start != nil {
+			d.closedEnqueue.Store(true)
+		}
+		return d.state.EnqueueCommand(ctx, tx, machine, command, ttl)
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return "", err
+	}
+	payload, err := proto.Marshal(command)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `
+INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
+VALUES ($1, $2, 'start_agent', $3, transaction_timestamp(), transaction_timestamp() + $4::bigint * interval '1 microsecond')`,
+		id, machine, payload, ttl.Microseconds())
+	if err != nil {
+		var fault *store.Error
+		if d.outboxFault != nil && errors.As(err, &fault) {
+			d.outboxFault.Store(fault)
+		}
+		return "", err
+	}
+	return id, tx.RecordOnce(store.ChangeRef{Topic: "machine_outbox", Key: machine, Change: store.Saved})
+}
+
+type createProjectFolder struct {
+	id, path string
+	commit   *string
+}
+
+func (f *createProjectFixture) addFolder(t *testing.T, machine, repository, path string, commit *string) createProjectFolder {
+	t.Helper()
+	folder := createProjectFolder{projectMigrationID(t), path, commit}
+	f.insertFolder(t, machine, repository, folder)
+	return folder
+}
+
+func (f *createProjectFixture) insertFolder(t *testing.T, machine, repository string, folder createProjectFolder) {
+	t.Helper()
+	execProjectMigrationSQL(t, f.observer, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
+VALUES ($1, $2, $3, $4, $5)`, folder.id, repository, machine, folder.path, folder.commit)
+}
+
+func (f *createProjectFixture) snapshot(t *testing.T) [7]int64 {
+	t.Helper()
+	counts := observeCreateProject[[]int64](t, f, `
+SELECT ARRAY[(SELECT count(*) FROM projects), (SELECT count(*) FROM repository_folders WHERE held_by_agent_id IS NOT NULL),
+    (SELECT count(*) FROM project_test_leads), (SELECT count(*) FROM project_test_items),
+    (SELECT count(*) FROM link_commands), (SELECT count(*) FROM receipts), (SELECT count(*) FROM feed)]`)
+	return [7]int64(counts)
+}
+
+func observeCreateProject[V any](t *testing.T, f *createProjectFixture, sql string, args ...any) V {
+	t.Helper()
+	var value V
+	if err := f.observer.QueryRow(t.Context(), sql, args...).Scan(&value); err != nil {
+		t.Fatal("The independent observer could not read the project fixture state.")
+	}
+	return value
+}
+
+func (f *createProjectFixture) requireUnchanged(t *testing.T, before [7]int64) {
+	t.Helper()
+	if f.snapshot(t) != before {
+		t.Fatal("The project, hold, lead, item, outbox, receipt or feed changed after a refusal or replay.")
+	}
+}
+
+func createProjectRequest(machine, repository string) *webv1.CreateProjectRequest {
+	return &webv1.CreateProjectRequest{ClientId: machine, RepositoryId: repository, Goal: createGoal, Harness: "claude"}
+}
+
+func runCreateProject(ctx context.Context, service *projects.Service, msg *webv1.CreateProjectRequest, keys ...string) operationResult {
+	req := connect.NewRequest(msg)
+	for _, key := range keys {
+		req.Header().Add(store.RequestKeyHeader, key)
+	}
+	return invokeCreateProject(ctx, service, req)
+}
+
+func invokeCreateProject(ctx context.Context, service *projects.Service, req *connect.Request[webv1.CreateProjectRequest]) operationResult {
+	res, err := service.CreateProject(ctx, req)
+	if res == nil || res.Msg == nil {
+		return operationResult{err: err}
+	}
+	return operationResult{reply: res.Msg, err: err}
+}
+
+func requireCreatedProject(t *testing.T, result operationResult) *webv1.CreateProjectResponse {
+	t.Helper()
+	reply, ok := result.reply.(*webv1.CreateProjectResponse)
+	if result.err != nil || !ok || reply.GetProjectId() == "" || reply.GetLeadAgentId() == "" {
+		t.Fatal("A fresh or replayed project write must return both identifiers.")
+	}
+	if !operationUUID.MatchString(reply.GetProjectId()) || !operationUUID.MatchString(reply.GetLeadAgentId()) ||
+		reply.GetProjectId() == reply.GetLeadAgentId() {
+		t.Fatal("The project write must allocate distinct canonical version 7 identifiers.")
+	}
+	return reply
+}
+
+func (f *createProjectFixture) readCreateReceipt(t *testing.T, key string) *webv1.CreateProjectResponse {
+	t.Helper()
+	owner := sha256.Sum256([]byte("owner"))
+	data := observeCreateProject[[]byte](t, f, `
+SELECT reply FROM receipts
+WHERE request_key = $1 AND principal_hash = $2 AND fingerprint_version = 1 AND NOT held`, key, owner[:])
+	var receipt webv1.CreateProjectResponse
+	if proto.Unmarshal(data, &receipt) != nil || len(receipt.ProtoReflect().GetUnknown()) != 0 {
+		t.Fatal("The keyed receipt must encode only the creation reply.")
+	}
+	return &receipt
+}
+
+func (f *createProjectFixture) requireCommit(t *testing.T, before [7]int64, reply *webv1.CreateProjectResponse,
+	msg *webv1.CreateProjectRequest, key, name string, folder createProjectFolder) {
+	t.Helper()
+	after := f.snapshot(t)
+	for i := range 6 {
+		if after[i] != before[i]+1 {
+			t.Errorf("A commit must add one project, hold, lead, item, outbox row and receipt. Counts before and after were %v and %v.", before[:6], after[:6])
+			break
+		}
+	}
+	projectID, leadID := reply.GetProjectId(), reply.GetLeadAgentId()
+	if !observeCreateProject[bool](t, f, `
+SELECT EXISTS (
+    SELECT FROM projects p JOIN repository_folders f ON f.id = p.folder_id
+    WHERE p.id = $1 AND p.lead_agent_id = $2 AND p.repository_id = $3 AND p.machine_id = $4
+      AND p.folder_id = $5 AND p.name = $6 AND p.goal = $7 AND p.branch IS NULL AND f.held_by_agent_id = $2
+)`, projectID, leadID, msg.GetRepositoryId(), msg.GetClientId(), folder.id, name, msg.GetGoal()) {
+		t.Error("The project must preserve its selection, goal, name, held lead and absent initial branch.")
+	}
+	if !observeCreateProject[bool](t, f, `
+SELECT EXISTS (
+    SELECT FROM project_test_leads a JOIN project_test_items i ON i.agent_id = a.id
+    WHERE a.id = $1 AND i.number = 1 AND i.turn = 1 AND i.goal = $2 AND i.began_at = a.created_at
+)`, leadID, msg.GetGoal()) {
+		t.Error("The lead must have exactly the saved goal as user item one of turn one.")
+	}
+	permission := webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	if msg.PermissionLevel != nil {
+		permission = msg.GetPermissionLevel()
+	}
+	savedLead := observeCreateProject[[]byte](t, f, "SELECT agent FROM project_test_leads WHERE id = $1", leadID)
+	var lead webv1.Agent
+	if proto.Unmarshal(savedLead, &lead) != nil || lead.GetId() != leadID || lead.GetProjectId() != projectID ||
+		lead.GetClientId() != msg.GetClientId() || lead.GetRole() != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD ||
+		lead.GetName() != "Project lead" || lead.GetState() != webv1.AgentState_AGENT_STATE_STARTING ||
+		!lead.GetHoldsFolder() || lead.ActiveTurn != nil || lead.StartedAt != nil ||
+		lead.GetPermissionLevel() != permission || lead.GetHarness() != msg.GetHarness() ||
+		!reflect.DeepEqual(lead.ModelId, msg.ModelId) || !reflect.DeepEqual(lead.EffortId, msg.EffortId) {
+		t.Error("Projects must pass a starting, held project lead with the exact normalized choices to Agents.")
+	}
+	payload := observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id
+WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome IS NULL
+  AND c.attempt = 1 AND NOT c.dispatched AND c.expires_at - c.created_at = interval '5 minutes'`, leadID, msg.GetClientId())
+	var command linkv1.Command
+	wantStart := &linkv1.StartAgent{
+		AgentId: leadID, Harness: msg.GetHarness(), ResolvedPath: folder.path, FirstCommit: folder.commit,
+		Goal: msg.GetGoal(), ModelId: msg.ModelId, EffortId: msg.EffortId,
+		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
+	}
+	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
+		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
+	}
+	if !proto.Equal(f.readCreateReceipt(t, key), reply) {
+		t.Error("The receipt and response must carry the same project and lead identifiers.")
+	}
+	if !observeCreateProject[bool](t, f, `
+SELECT count(*) = 4
+FROM (SELECT topic, scope, key, change FROM feed ORDER BY position DESC LIMIT 4) AS recent
+WHERE change = 'saved' AND (topic, scope, key) IN (
+    ('projects', '', $1), ('agents', '', $2), ('agent_thread', $2, '1/1'), ('machine_outbox', '', $3)
+)`, projectID, leadID, msg.GetClientId()) || after[6] != before[6]+4 {
+		t.Error("The commit must publish one global project save with the lead, first item and outbox references.")
+	}
+}
+
+func TestCreateProjectAtomicReplay(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 2)
+	repo := seedSprintFiveRepository(t, f.observer)
+	folder := f.addFolder(t, f.machine, repo, "/work/replay", new("saved-commit"))
+	s := f.projectService(t, f.db, f.commands)
+	msg := createProjectRequest(f.machine, repo)
+	msg.ModelId, msg.EffortId = new("model"), new("effort")
+	const key = "project-replay-fixture"
+	before := f.snapshot(t)
+
+	// Drop the service response after commit and take the original identities from the observer.
+	requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+	original := f.readCreateReceipt(t, key)
+	f.requireCommit(t, before, original, msg, key, createName, folder)
+
+	t.Run("MultibyteNameAndExplicitPermission", func(t *testing.T) {
+		repo := seedSprintFiveRepository(t, f.observer)
+		folder := f.addFolder(t, f.machine, repo, "/work/multibyte", nil)
+		msg := createProjectRequest(f.machine, repo)
+		msg.Goal = "ab " + strings.Repeat("界", 60) + " tail"
+		msg.EffortId = new("effort")
+		msg.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+		const key = "project-multibyte-fixture"
+		before := f.snapshot(t)
+		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+		f.requireCommit(t, before, reply, msg, key, "ab "+strings.Repeat("界", 41), folder)
+	})
+	committed := f.snapshot(t)
+	f.disconnect(t)
+	f.db.Close()
+	db := openOperationStore(t, f.config)
+	f.agents.rejectChoices = true
+	f.commands.state = link.NewState(db, f.registry, link.NewHub())
+	f.commands.currentInventory = false
+	s = f.projectService(t, db, f.commands)
+	offline := f.snapshot(t)
+	if offline[0] != committed[0] || offline[4] != committed[4] {
+		t.Fatal("Disconnecting the machine changed a committed project or command.")
+	}
+
+	retry := proto.CloneOf(msg)
+	retry.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 101, protowire.VarintType), 1))
+	req := connect.NewRequest(retry)
+	req.Header().Add(store.RequestKeyHeader, key)
+	req.Header().Set("Authorization", "Bearer replay-fixture")
+	req.Header().Set("Cookie", "fixture_session=changed")
+	if !proto.Equal(requireCreatedProject(t, invokeCreateProject(t.Context(), s, req)), original) {
+		t.Fatal("The reopened store did not replay the original identifiers.")
+	}
+
+	for _, change := range []func(*webv1.CreateProjectRequest){
+		func(copy *webv1.CreateProjectRequest) {
+			copy.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
+		},
+		func(copy *webv1.CreateProjectRequest) { copy.Goal += " " },
+		func(copy *webv1.CreateProjectRequest) { copy.ModelId, copy.EffortId = new("mode"), new("leffort") },
+		func(copy *webv1.CreateProjectRequest) { copy.EffortId = nil },
+	} {
+		changed := proto.CloneOf(msg)
+		change(changed)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, changed, key), connect.CodeAlreadyExists, operationConflict)
+	}
+	other := operationCall{machine: f.machine, path: "/work/replay"}
+	requireOperationRefusal(t, other.run(t.Context(), s, key), connect.CodeAlreadyExists, operationConflict)
+	f.requireUnchanged(t, offline)
+}
+
+func TestCreateProjectRollbackAfterLead(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 1)
+	repo := seedSprintFiveRepository(t, f.observer)
+	folder := f.addFolder(t, f.machine, repo, "/work/rollback", nil)
+	s := f.projectService(t, f.db, f.commands)
+	msg := createProjectRequest(f.machine, repo)
+	const key = "project-rollback-fixture"
+
+	var outboxFault atomic.Pointer[store.Error]
+	f.commands.outboxFault = &outboxFault
+	execProjectMigrationSQL(t, f.observer, `
+CREATE FUNCTION project_test_fail_start() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.action = 'start_agent' THEN
+        IF NOT EXISTS (
+            SELECT FROM project_test_leads a JOIN project_test_items i ON i.agent_id = a.id
+            WHERE a.machine_id = NEW.machine_id AND i.number = 1 AND i.turn = 1
+        ) THEN
+            RAISE EXCEPTION 'The fixture lead and goal were absent before enqueue.' USING ERRCODE = '23514';
+        END IF;
+        RAISE EXCEPTION 'The fixture refused the start insert.'
+            USING ERRCODE = TG_ARGV[0], CONSTRAINT = 'project_test_outbox_fault';
+    END IF;
+    RETURN NEW;
+END;
+$$;`)
+	before := f.snapshot(t)
+	for _, tc := range []struct {
+		name, sqlState, constraint, sentence string
+		code                                 connect.Code
+	}{
+		{"OutboxConstraint", "23514", "project_test_outbox_fault", operationDatabase, connect.CodeUnavailable},
+		{"RetryableRollback", "40001", "", "The database was busy, retry the request.", connect.CodeAborted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execProjectMigrationSQL(t, f.observer, `
+CREATE TRIGGER project_test_fail_start BEFORE INSERT ON link_commands
+    FOR EACH ROW EXECUTE FUNCTION project_test_fail_start('`+tc.sqlState+`')`)
+			defer execProjectMigrationSQL(t, f.observer, "DROP TRIGGER project_test_fail_start ON link_commands")
+			outboxFault.Store(nil)
+			ctx, cancel := context.WithTimeout(t.Context(), 2*storetest.ObservationTimeout)
+			defer cancel()
+			requireOperationRefusal(t, runCreateProject(ctx, s, msg, key), tc.code, tc.sentence)
+			fault := outboxFault.Load()
+			if fault == nil || fault.SQLState != tc.sqlState || fault.Constraint != tc.constraint {
+				t.Error("Enqueue did not reach the injected outbox fault after creating the lead and item.")
+			}
+			f.requireUnchanged(t, before)
+		})
+	}
+
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+	f.requireCommit(t, before, reply, msg, key, createName, folder)
+}
+
+func TestCreateProjectPreconditions(t *testing.T) {
+	t.Run("MalformedInputs", testCreateProjectMalformedInputs)
+	t.Run("SelectionAndAdmission", testCreateProjectSelectionAndAdmission)
+	t.Run("ValidBoundariesAndPermissions", testCreateProjectValidBoundaries)
+}
+
+func testCreateProjectMalformedInputs(t *testing.T) {
+	// Malformed requests must be refused before Projects needs a database.
+	service := projects.NewService(nil, nil, nil, nil, nil, t.Context())
+	valid := createProjectRequest("019ae900-0000-7aba-8000-000000000001", "019ae900-0000-7aba-8000-000000000002")
+	for _, tc := range []struct {
+		name   string
+		change func(*webv1.CreateProjectRequest)
+		want   string
+	}{
+		{"MalformedMachine", func(m *webv1.CreateProjectRequest) { m.ClientId = "invalid" }, createInvalidChoice},
+		{"UppercaseMachine", func(m *webv1.CreateProjectRequest) { m.ClientId = strings.ToUpper(m.ClientId) }, createInvalidChoice},
+		{"WrongRepositoryVersion", func(m *webv1.CreateProjectRequest) { m.RepositoryId = "019ae900-0000-4aba-8000-000000000002" }, createInvalidChoice},
+		{"WrongRepositoryVariant", func(m *webv1.CreateProjectRequest) { m.RepositoryId = "019ae900-0000-7aba-c000-000000000002" }, createInvalidChoice},
+		{"BlankGoal", func(m *webv1.CreateProjectRequest) { m.Goal = " \t\u2003\n" }, createInvalidGoal},
+		{"GoalWithZeroByte", func(m *webv1.CreateProjectRequest) { m.Goal = "a\x00b" }, createInvalidGoal},
+		{"MalformedGoal", func(m *webv1.CreateProjectRequest) { m.Goal = "a\xffb" }, createInvalidGoal},
+		{"OversizedGoal", func(m *webv1.CreateProjectRequest) { m.Goal = strings.Repeat("é", 16384) + "a" }, createInvalidGoal},
+		{"EmptyHarness", func(m *webv1.CreateProjectRequest) { m.Harness = "" }, createInvalidChoice},
+		{"MalformedHarness", func(m *webv1.CreateProjectRequest) { m.Harness = "claude\xff" }, createInvalidChoice},
+		{"HarnessWithZeroByte", func(m *webv1.CreateProjectRequest) { m.Harness = "cla\x00ude" }, createInvalidChoice},
+		{"OversizedHarness", func(m *webv1.CreateProjectRequest) { m.Harness = strings.Repeat("é", 16) + "a" }, createInvalidChoice},
+		{"EmptyModel", func(m *webv1.CreateProjectRequest) { m.ModelId = new("") }, createInvalidChoice},
+		{"MalformedModel", func(m *webv1.CreateProjectRequest) { m.ModelId = new("model\xff") }, createInvalidChoice},
+		{"ModelWithZeroByte", func(m *webv1.CreateProjectRequest) { m.ModelId = new("model\x00") }, createInvalidChoice},
+		{"OversizedModel", func(m *webv1.CreateProjectRequest) { m.ModelId = new(strings.Repeat("é", 64) + "a") }, createInvalidChoice},
+		{"EmptyEffort", func(m *webv1.CreateProjectRequest) { m.EffortId = new("") }, createInvalidChoice},
+		{"MalformedEffort", func(m *webv1.CreateProjectRequest) { m.EffortId = new("effort\xff") }, createInvalidChoice},
+		{"EffortWithZeroByte", func(m *webv1.CreateProjectRequest) { m.EffortId = new("effort\x00") }, createInvalidChoice},
+		{"OversizedEffort", func(m *webv1.CreateProjectRequest) { m.EffortId = new(strings.Repeat("é", 64) + "a") }, createInvalidChoice},
+		{"ExplicitUnspecified", func(m *webv1.CreateProjectRequest) {
+			m.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED)
+		}, createInvalidChoice},
+		{"UnknownPermission", func(m *webv1.CreateProjectRequest) { m.PermissionLevel = new(webv1.PermissionLevel(99)) }, createInvalidChoice},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := proto.CloneOf(valid)
+			tc.change(msg)
+			requireOperationRefusal(t, runCreateProject(t.Context(), service, msg, "validation-fixture"), connect.CodeInvalidArgument, tc.want)
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		keys []string
+	}{
+		{"MissingKey", nil},
+		{"EmptyKey", []string{""}},
+		{"RepeatedKey", []string{"fixture", "fixture"}},
+		{"DifferentKeys", []string{"fixture", "other-fixture"}},
+		{"EmptyAndNonemptyKeys", []string{"", "fixture"}},
+		{"OversizedKey", []string{strings.Repeat("é", 128) + "a"}},
+		{"KeyWithZeroByte", []string{"fixture\x00"}},
+		{"MalformedKey", []string{"fixture\xff"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireOperationRefusal(t, runCreateProject(t.Context(), service, proto.CloneOf(valid), tc.keys...),
+				connect.CodeInvalidArgument, operationInvalidKey)
+		})
+	}
+}
+
+func testCreateProjectSelectionAndAdmission(t *testing.T) {
+	base := newOperationFixture(t)
+	f := newCreateProjectFixture(t, base)
+	repo := seedSprintFiveRepository(t, f.observer)
+	valid := createProjectRequest(f.machine, repo)
+	missing := projectMigrationID(t)
+	const key = "project-admission-fixture"
+	s := f.projectService(t, f.db, f.commands)
+	refuse := func(t *testing.T, msg *webv1.CreateProjectRequest, code connect.Code, sentence string) {
+		t.Helper()
+		before := f.snapshot(t)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, key), code, sentence)
+		f.requireUnchanged(t, before)
+	}
+
+	t.Run("MissingMachineBeforeRepository", func(t *testing.T) {
+		refuse(t, createProjectRequest(missing, missing), connect.CodeNotFound, operationUnknown)
+	})
+	t.Run("MissingRepositoryBeforeApproval", func(t *testing.T) {
+		refuse(t, createProjectRequest(f.machine, missing), connect.CodeNotFound, createNoRepository)
+	})
+	t.Run("UnapprovedBeforeStartGate", func(t *testing.T) {
+		f.commands.currentInventory = false
+		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
+	})
+	base.approve(t)
+	t.Run("OfflineBeforeStartGate", func(t *testing.T) {
+		online := f.commands.state
+		f.commands.state = link.NewState(f.db, f.registry, link.NewHub())
+		defer func() { f.commands.state = online }()
+		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
+	})
+	t.Run("MissingInventoryBeforeFolder", func(t *testing.T) {
+		refuse(t, valid, connect.CodeUnavailable, createStartGate)
+	})
+	t.Run("StaleInventoryBeforeFolder", func(t *testing.T) {
+		f.applyLimit(t, f.machine, 1)
+		refuse(t, valid, connect.CodeUnavailable, createStartGate)
+	})
+	f.commands.currentInventory = true
+	t.Run("UnknownStartCleanupBeforeFolder", func(t *testing.T) {
+		f.commands.cleanupPending = true
+		defer func() { f.commands.cleanupPending = false }()
+		refuse(t, valid, connect.CodeUnavailable, createStartGate)
+	})
+	t.Run("FolderOnAnotherMachineDoesNotQualify", func(t *testing.T) {
+		f.addFolder(t, missing, repo, "/work/other-machine", new("other-machine-commit"))
+		f.applyLimit(t, f.machine, 0)
+		defer f.applyLimit(t, f.machine, 1)
+		refuse(t, valid, connect.CodeFailedPrecondition, createNoFolder)
+	})
+
+	// Insert the higher identifier first so that insertion order cannot select the folder.
+	lower := createProjectFolder{"019ae900-0000-7aba-8000-000000000011", "/work/lower", new("lower-commit")}
+	higher := createProjectFolder{"019ae900-0000-7aba-8000-000000000012", "/work/higher", new("higher-commit")}
+	f.insertFolder(t, f.machine, repo, higher)
+	f.insertFolder(t, f.machine, repo, lower)
+	for _, tc := range []struct {
+		name   string
+		path   string
+		commit *string
+	}{
+		{"RelativeFirstFolder", "work/lower", lower.commit},
+		{"NoncanonicalFirstFolder", "/work/./lower", lower.commit},
+		{"BlankFirstCommit", lower.path, new("")},
+		{"OversizedFirstCommit", lower.path, new(strings.Repeat("c", 129))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const update = "UPDATE repository_folders SET resolved_path = $2, first_commit = $3 WHERE id = $1"
+			execProjectMigrationSQL(t, f.observer, update, lower.id, tc.path, tc.commit)
+			defer execProjectMigrationSQL(t, f.observer, update, lower.id, lower.path, lower.commit)
+			refuse(t, valid, connect.CodeFailedPrecondition, createNoFolder)
+		})
+	}
+	t.Run("HeldFirstFolderBeforeCapacity", func(t *testing.T) {
+		f.applyLimit(t, f.machine, 0)
+		holder := projectMigrationID(t)
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = $2 WHERE id = $1", lower.id, holder)
+		defer execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = NULL WHERE id = $1", lower.id)
+		refuse(t, valid, connect.CodeAlreadyExists, createFolderHeld)
+	})
+	unsupported := proto.CloneOf(valid)
+	unsupported.Harness = "codex"
+	t.Run("MissingCapacityBeforeHarness", func(t *testing.T) {
+		execProjectMigrationSQL(t, f.observer, "UPDATE machines SET facts = NULL WHERE id = $1", f.machine)
+		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)
+	})
+	t.Run("ZeroCapacityBeforeHarness", func(t *testing.T) {
+		f.applyLimit(t, f.machine, 0)
+		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)
+	})
+	f.applyLimit(t, f.machine, 1)
+	t.Run("UnsupportedHarnessBeforeUnavailableChoice", func(t *testing.T) {
+		f.agents.rejectChoices = true
+		defer func() { f.agents.rejectChoices = false }()
+		refuse(t, unsupported, connect.CodeFailedPrecondition, createHarness)
+	})
+	t.Run("UnavailableHarnessDescription", func(t *testing.T) {
+		f.agents.rejectChoices = true
+		defer func() { f.agents.rejectChoices = false }()
+		refuse(t, valid, connect.CodeFailedPrecondition, createChoice)
+	})
+	t.Run("UnavailableModel", func(t *testing.T) {
+		msg := proto.CloneOf(valid)
+		msg.ModelId = new("unavailable-model")
+		refuse(t, msg, connect.CodeFailedPrecondition, createChoice)
+	})
+	t.Run("UnavailableEffortForDefaultModel", func(t *testing.T) {
+		msg := proto.CloneOf(valid)
+		msg.EffortId = new("unavailable-effort")
+		refuse(t, msg, connect.CodeFailedPrecondition, createChoice)
+	})
+	t.Run("MissingReadFailsClosed", func(t *testing.T) {
+		// The embedded interface intentionally exposes only the original two methods.
+		commands := struct{ projects.CommandLink }{f.commands}
+		before := f.snapshot(t)
+		result := runCreateProject(t.Context(), f.projectService(t, f.db, commands), valid, key)
+		if result.reply != nil || result.err == nil {
+			t.Error("A command dependency without the readiness read must refuse creation.")
+		}
+		f.requireUnchanged(t, before)
+	})
+	t.Run("EnqueueReadinessClosesAfterPreflight", func(t *testing.T) {
+		var reached atomic.Bool
+		f.commands.closedEnqueue = &reached
+		defer func() { f.commands.closedEnqueue = nil }()
+		refuse(t, valid, connect.CodeUnavailable, createStartGate)
+		if !reached.Load() {
+			t.Error("The closed gate must be observed at enqueue after allowing preflight.")
+		}
+	})
+	t.Run("AppliedLimitIsCapped", func(t *testing.T) {
+		f.applyLimit(t, f.machine, 65)
+		defer f.applyLimit(t, f.machine, 1)
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, created_at)
+SELECT 'capacity-' || n, $1, ''::bytea, $2, true, transaction_timestamp()
+FROM generate_series(1, 64) AS n`, f.machine, int32(webv1.AgentState_AGENT_STATE_STARTING))
+		defer execProjectMigrationSQL(t, f.observer, "DELETE FROM project_test_leads WHERE id LIKE 'capacity-%'")
+		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
+	})
+	t.Run("FinalLeadCountsUntilRelease", func(t *testing.T) {
+		holder := projectMigrationID(t)
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, created_at)
+VALUES ($1, $2, ''::bytea, $3, true, transaction_timestamp())`,
+			holder, f.machine, int32(webv1.AgentState_AGENT_STATE_FAILED))
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = $2 WHERE id = $1", higher.id, holder)
+		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = NULL WHERE id = $1", higher.id)
+		execProjectMigrationSQL(t, f.observer, "UPDATE project_test_leads SET holds_folder = false WHERE id = $1", holder)
+		before := f.snapshot(t)
+		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, valid, key))
+		f.requireCommit(t, before, reply, valid, key, createName, lower)
+	})
+}
+
+func testCreateProjectValidBoundaries(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	levels := []webv1.PermissionLevel{
+		webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+		webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
+		webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING,
+		webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+		webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS,
+	}
+	f.applyLimit(t, f.machine, uint32(len(levels)))
+	s := f.projectService(t, f.db, f.commands)
+	for i, level := range levels {
+		t.Run(level.String(), func(t *testing.T) {
+			repo := seedSprintFiveRepository(t, f.observer)
+			msg := createProjectRequest(f.machine, repo)
+			msg.PermissionLevel = new(level)
+			path, name, key := "/work/"+level.String(), createName, "fixture-"+level.String()
+			var commit *string
+			if i == 0 {
+				msg.Goal = strings.Repeat("é", 16384)
+				msg.ModelId, msg.EffortId = new(strings.Repeat("m", 128)), new(strings.Repeat("e", 128))
+				path = "/" + strings.Repeat("p", 8191)
+				name = strings.Repeat("é", 64)
+				key = strings.Repeat("k", 256)
+				commit = new(strings.Repeat("c", 128))
+			}
+			folder := f.addFolder(t, f.machine, repo, path, commit)
+			before := f.snapshot(t)
+			reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+			f.requireCommit(t, before, reply, msg, key, name, folder)
+		})
+	}
+}
+
+func awaitCreateProjectBoundary[V any](t *testing.T, task *storetest.Task[operationResult], name string, events <-chan V) V {
+	t.Helper()
+	select {
+	case v := <-events:
+		return v
+	case <-task.Done():
+		t.Fatalf("CreateProject returned before reaching %s.", name)
+	case <-time.After(storetest.ObservationTimeout):
+		t.Fatalf("CreateProject did not reach %s before the fixture deadline.", name)
+	}
+	var zero V
+	return zero
+}
+
+func TestCreateProjectMachineLock(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		different bool
+		refusal   connect.Code
+		sentence  string
+	}{
+		{"SameFolder", false, connect.CodeAlreadyExists, createFolderHeld},
+		{"DifferentRepositoriesOneSlot", true, connect.CodeResourceExhausted, createCapacity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newOperationFixture(t)
+			base.approve(t)
+			f := newCreateProjectFixture(t, base)
+			f.applyLimit(t, f.machine, 1)
+			firstRepository := seedSprintFiveRepository(t, f.observer)
+			firstFolder := f.addFolder(t, f.machine, firstRepository, "/work/first-race", nil)
+			secondRepository := firstRepository
+			if tc.different {
+				secondRepository = seedSprintFiveRepository(t, f.observer)
+				f.addFolder(t, f.machine, secondRepository, "/work/second-race", nil)
+			}
+
+			gate, release := storetest.Signal(t)
+			defer release()
+			blockerPID := make(chan int32, 1)
+			firstLink := *f.commands
+			firstLink.beforeReadiness = func(ctx context.Context, tx *store.Tx) error {
+				var pid int32
+				if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+					return err
+				}
+				blockerPID <- pid
+				select {
+				case <-gate:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			waiterPID := make(chan int32, 1)
+			config := f.config.Copy()
+			config.ConnConfig.Tracer = operationQueryTrace(func(_ context.Context, conn *pgx.Conn, query pgx.TraceQueryStartData) {
+				if strings.HasPrefix(strings.ToLower(query.SQL), "begin") {
+					select {
+					case waiterPID <- int32(conn.PgConn().PID()):
+					default:
+					}
+				}
+			})
+			waiterDB := openOperationStore(t, config)
+			firstService := f.projectService(t, f.db, &firstLink)
+			secondService := f.projectService(t, waiterDB, f.commands)
+			firstMsg := createProjectRequest(f.machine, firstRepository)
+			secondMsg := createProjectRequest(f.machine, secondRepository)
+			const firstKey, secondKey = "project-lock-first", "project-lock-second"
+			before := f.snapshot(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*storetest.ObservationTimeout)
+			defer cancel()
+			first := storetest.Start(t, func() operationResult {
+				return runCreateProject(ctx, firstService, firstMsg, firstKey)
+			})
+			blocker := awaitCreateProjectBoundary(t, first, "the parked admission read", blockerPID)
+			rejectProjectMigrationSQL(t, f.observer, "55P03", "SELECT id FROM machines WHERE id = $1 FOR UPDATE NOWAIT", f.machine)
+
+			second := storetest.Start(t, func() operationResult {
+				return runCreateProject(ctx, secondService, secondMsg, secondKey)
+			})
+			waiter := awaitCreateProjectBoundary(t, second, "the competing transaction", waiterPID)
+			storetest.WaitOnRow(t, f.observer, waiter, blocker)
+			f.requireUnchanged(t, before)
+			release()
+			reply := requireCreatedProject(t, first.Wait(t))
+			requireOperationRefusal(t, second.Wait(t), tc.refusal, tc.sentence)
+			f.requireCommit(t, before, reply, firstMsg, firstKey, createName, firstFolder)
+		})
+	}
+}
+
+func TestCreateProjectCheckoutEvidence(t *testing.T) {
+	report := newReportFixture(t, reportControls{})
+	f := newCreateProjectFixture(t, report.operationFixture)
+	service := f.projectService(t, f.db, f.commands)
+	machine := report.machine
+	var repository *string
+	for _, tc := range []struct {
+		name, key, path string
+		commit          *string
+	}{
+		{"First", "checkout-evidence-first", "/work/first-origin", new("first-origin-commit")},
+		{"Different", "checkout-evidence-different", "/work/second-origin", new("different-origin-commit")},
+		{"Absent", "checkout-evidence-absent", "/work/unborn-origin", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if repository != nil {
+				peer := report.registerPeer(t, "Checkout evidence machine")
+				report.open(t, peer, 0)
+				machine = peer.ID
+			}
+			f.applyLimit(t, machine, 1)
+			var mark uint64
+			_, attached := applyRepositoryAdd(t, report, machine, repositoryStreamID(t, report, machine), &mark, repository, tc.path,
+				repositoryOrigin{remote: new("https://example.test/shared.git"), first: tc.commit})
+			if repository == nil {
+				repository = new(attached.GetRepository().GetId())
+			}
+			if attached.GetRepository().GetId() != *repository ||
+				attached.GetRepository().GetFirstCommit() != "first-origin-commit" {
+				t.Fatal("The fixture must attach each checkout to the same repository and preserve its original baseline.")
+			}
+			folder := createProjectFolder{attached.GetFolder().GetId(), tc.path, tc.commit}
+			msg := createProjectRequest(machine, *repository)
+			before := f.snapshot(t)
+			reply := requireCreatedProject(t, runCreateProject(t.Context(), service, msg, tc.key))
+			f.requireCommit(t, before, reply, msg, tc.key, createName, folder)
+		})
+	}
+}
+
+// createProjectCommitBarrier holds the dropped COMMIT reply away from Store until the observer has read the commit.
+type createProjectCommitBarrier struct {
+	*operationCommitWire
+	arrived chan<- struct{}
+	release <-chan struct{}
+}
+
+func (c *createProjectCommitBarrier) Read(buffer []byte) (int, error) {
+	wasDropped := c.dropped.Load()
+	n, err := c.operationCommitWire.Read(buffer)
+	if !wasDropped && errors.Is(err, io.ErrUnexpectedEOF) && c.dropped.Load() {
+		c.arrived <- struct{}{}
+		<-c.release
+	}
+	return n, err
+}
+
+func TestCreateProjectUnconfirmedCommit(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 1)
+	repo := seedSprintFiveRepository(t, f.observer)
+	folder := f.addFolder(t, f.machine, repo, "/work/unconfirmed", new("saved-commit"))
+	msg := createProjectRequest(f.machine, repo)
+	const key = "project-unconfirmed-fixture"
+
+	config := f.config.Copy()
+	var armed, dropped atomic.Bool
+	arrived := make(chan struct{}, 1)
+	gate, release := storetest.Signal(t)
+	defer release()
+	dial := config.ConnConfig.DialFunc
+	config.ConnConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &createProjectCommitBarrier{
+			operationCommitWire: &operationCommitWire{Conn: conn, armed: &armed, dropped: &dropped},
+			arrived:             arrived,
+			release:             gate,
+		}, nil
+	}
+	db := openOperationStore(t, config)
+	s := f.projectService(t, db, f.commands)
+	before := f.snapshot(t)
+	armed.Store(true)
+	task := storetest.Start(t, func() operationResult {
+		return runCreateProject(t.Context(), s, msg, key)
+	})
+	awaitCreateProjectBoundary(t, task, "the dropped database commit acknowledgement", arrived)
+	original := f.readCreateReceipt(t, key)
+	f.requireCommit(t, before, original, msg, key, createName, folder)
+	committed := f.snapshot(t)
+	release()
+	requireOperationRefusal(t, task.Wait(t), connect.CodeUnavailable, operationUncertain)
+
+	db.Close()
+	s = f.projectService(t, openOperationStore(t, f.config), f.commands)
+	replay := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+	if !proto.Equal(replay, original) {
+		t.Fatal("A retry after the unconfirmed commit must recover the original project and lead.")
+	}
+	f.requireUnchanged(t, committed)
+}
