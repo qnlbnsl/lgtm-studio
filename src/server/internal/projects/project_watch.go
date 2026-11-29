@@ -2,13 +2,71 @@ package projects
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
-// WatchProjects is a stub of the test writer.
-func (s *Service) WatchProjects(context.Context, *connect.Request[webv1.WatchProjectsRequest], *connect.ServerStream[webv1.WatchProjectsResponse]) error {
-	return nil
+const projectSelect = `
+SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch
+FROM projects`
+
+// WatchProjects streams the project snapshot and subsequent changes for a live session.
+func (s *Service) WatchProjects(
+	ctx context.Context,
+	_ *connect.Request[webv1.WatchProjectsRequest],
+	stream *connect.ServerStream[webv1.WatchProjectsResponse],
+) error {
+	source := watch.Source[*webv1.Project]{
+		Topic:      "projects",
+		RefreshKey: "refresh",
+		Snapshot:   listProjects,
+		Load:       loadProject,
+	}
+	return serveProjectWatch(ctx, s, source, func(message watch.Message[*webv1.Project]) error {
+		response := &webv1.WatchProjectsResponse{
+			Position: &webv1.FeedPosition{Value: uint64(message.Position)},
+		}
+		switch {
+		case message.Snapshot != nil:
+			response.Change = &webv1.WatchProjectsResponse_All{All: &webv1.ProjectList{Projects: message.Snapshot.Records}}
+		case message.Saved != nil:
+			response.Change = &webv1.WatchProjectsResponse_Saved{Saved: *message.Saved}
+		default:
+			response.Change = &webv1.WatchProjectsResponse_RemovedId{RemovedId: message.RemovedKey}
+		}
+		return stream.Send(response)
+	})
+}
+
+func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, error) {
+	rows, err := tx.Query(ctx, projectSelect+" ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Project, error) {
+		return scanProject(row)
+	})
+}
+
+func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Project, bool, error) {
+	project, err := scanProject(tx.QueryRow(ctx, projectSelect+" WHERE id = $1", id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	return project, err == nil, err
+}
+
+func scanProject(row pgx.Row) (*webv1.Project, error) {
+	var project webv1.Project
+	if err := row.Scan(&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
+		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch); err != nil {
+		return nil, err
+	}
+	return &project, nil
 }

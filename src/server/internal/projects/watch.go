@@ -60,6 +60,27 @@ func (s *Service) WatchRepositories(
 	_ *connect.Request[webv1.WatchRepositoriesRequest],
 	stream *connect.ServerStream[webv1.WatchRepositoriesResponse],
 ) error {
+	source := watch.Source[*webv1.Repository]{
+		Topic:      "repositories",
+		RefreshKey: repositoryRefreshKey,
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Repository, error) {
+			return listRepositories(ctx, tx)
+		},
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Repository, bool, error) {
+			return loadRepository(ctx, tx, id)
+		},
+	}
+	return serveProjectWatch(ctx, s, source, func(message watch.Message[*webv1.Repository]) error {
+		return stream.Send(watchResponse(message))
+	})
+}
+
+func serveProjectWatch[T any](
+	ctx context.Context,
+	s *Service,
+	source watch.Source[T],
+	send func(watch.Message[T]) error,
+) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 
 	verifier, ok := api.SessionVerifier(ctx)
@@ -80,27 +101,16 @@ func (s *Service) WatchRepositories(
 		return watchError(store.ErrFeedUnavailable, false)
 	}
 
-	source := watch.Source[*webv1.Repository]{
-		Topic: "repositories",
-		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
-			err := s.sessions.CheckInRead(ctx, tx, verifier)
-			if errors.Is(err, auth.ErrNoSession) {
-				return watch.ErrWatchUnauthorized
-			}
-			return err
-		},
-		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Repository, error) {
-			return listRepositories(ctx, tx)
-		},
-		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Repository, bool, error) {
-			return loadRepository(ctx, tx, id)
-		},
+	source.Authorize = func(ctx context.Context, tx *store.ReadTx) error {
+		err := s.sessions.CheckInRead(ctx, tx, verifier)
+		if errors.Is(err, auth.ErrNoSession) {
+			return watch.ErrWatchUnauthorized
+		}
+		return err
 	}
 	sentSnapshot := false
-	err := watch.Serve(ctx, s.store, s.follower, source, func(ctx context.Context, message watch.Message[*webv1.Repository]) error {
-		err := transport.Send(ctx, func() error {
-			return stream.Send(watchResponse(message))
-		})
+	err := watch.Serve(ctx, s.store, s.follower, source, func(ctx context.Context, message watch.Message[T]) error {
+		err := transport.Send(ctx, func() error { return send(message) })
 		if err == nil && message.Snapshot != nil {
 			sentSnapshot = true
 		}
