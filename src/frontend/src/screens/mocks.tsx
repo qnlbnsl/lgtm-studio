@@ -15,6 +15,7 @@ import type { DisplaySelection } from '../live/mocks';
 import type { Id, Ms, Project, Route, State } from '../types';
 import type { SeededSlices } from '../data';
 import type { RepoDesignRecord } from './design';
+import { t } from '../texts';
 
 interface MockComment { from: Id; ts: Ms; text: string }
 /** One drawn screen of a project's mocks. */
@@ -32,15 +33,15 @@ export interface Mocks {
 }
 
 const VIEWPORTS: Record<string, [number, number]> = { phone: [390, 780], desktop: [1180, 780] };
-const STATUS: Record<string, [string, string]> = { draft: ['', 'Draft'], changed: ['warn', 'Changed'], approved: ['success', 'Approved'] };
+const STATUS: Record<string, [string, string]> = { draft: ['', t('mocks.status.draft_draft')], changed: ['warn', t('mocks.status.changed_changed')], approved: ['success', t('mocks.status.approved_approved')] };
 
 // ---- the drawn screens ---------------------------------------------------------------
 const ROWS = [
-  ['Question', 'Where should an agent\'s thread open?', 'Build lead · Agent console', '18 min'],
-  ['Approval', 'Run the web tests', 'Builder 2 · Agent console', '6 min'],
-  ['Approval', 'Read the review trace', 'Reviewer · Agent console', '2 min'],
-  ['Merge', 'Merge docs/api-reference into main', 'Project lead · API reference', '1 hr 25 min'],
-  ['Question', 'Statement 7 is stuck. Keep, change or drop it?', 'Planning lead · Standing permission rules', '34 min'],
+  ['Question', t('mocks.rows.where_should_an_agent_s_thread'), t('mocks.rows.build_lead_agent_console'), '18 min'],
+  ['Approval', t('mocks.rows.run_the_web_tests'), t('mocks.rows.builder_2_agent_console'), '6 min'],
+  ['Approval', t('mocks.rows.read_the_review_trace'), t('mocks.rows.reviewer_agent_console'), '2 min'],
+  ['Merge', t('mocks.rows.merge_docs_api_reference_into_main'), t('mocks.rows.project_lead_api_reference'), '1 hr 25 min'],
+  ['Question', t('mocks.rows.statement_7_is_stuck_keep_change'), t('mocks.rows.planning_lead_standing_permission_rules'), '34 min'],
 ];
 function PhoneTabs({ at }: { at: string }) {
   return <nav class="mu-tabs">
@@ -49,33 +50,33 @@ function PhoneTabs({ at }: { at: string }) {
 }
 function RequestBody({ before }: { before?: boolean }) {
   return <div class="mu-req">
-    <span class="mu-kind">Approval</span>
-    <h4>Run the web tests</h4>
+    <span class="mu-kind">{t('mocks.request_body.approval')}</span>
+    <h4>{t('mocks.request_body.run_the_web_tests')}</h4>
     <dl>
-      <dt>Command</dt>
-      <dd>pnpm --filter @lgtm/web test</dd>
-      <dt>Folder</dt>
-      <dd>~/projects/lgtm-studio/.worktrees/agent-console-shell</dd>
+      <dt>{t('mocks.request_body.command')}</dt>
+      <dd>{t('mocks.request_body.pnpm_filter_lgtm_web_test')}</dd>
+      <dt>{t('mocks.request_body.folder')}</dt>
+      <dd>{t('mocks.request_body.projects_lgtm_studio_worktrees_agent_console')}</dd>
     </dl>
     <p class="mu-agent">
       <span class="avatar sm"><Icon name="hammer" size={12} /></span>
-      <b>Builder 2</b>
-      <span>Build team · Shell</span>
+      <b>{t('mocks.request_body.builder_2')}</b>
+      <span>{t('mocks.request_body.build_team_shell')}</span>
       <span class="grow" />
-      <span>Waiting 6 min</span>
+      <span>{t('mocks.request_body.waiting_6_min')}</span>
     </p>
     <div class="mu-actions">
-      <span class="btn primary lg">Allow</span>
-      {!before && <span class="btn lg">Always allow</span>}
-      <span class="btn lg ghost">Deny</span>
+      <span class="btn primary lg">{t('mocks.request_body.allow')}</span>
+      {!before && <span class="btn lg">{t('mocks.request_body.always_allow')}</span>}
+      <span class="btn lg ghost">{t('mocks.request_body.deny')}</span>
     </div>
   </div>;
 }
 function ListUI({ before }: { before?: boolean }) {
   return <div class="mu mu-split">
     <div class="mu-main">
-      <header class="mu-bar"><b>Requests</b><span class="count warn">5</span><span class="grow" /><Icon name="search" size={18} /></header>
-      {!before && <div class="mu-chips"><span class="on">All 5</span><span>Questions 2</span><span>Approvals 2</span><span>Merges 1</span></div>}
+      <header class="mu-bar"><b>{t('mocks.list_ui.requests')}</b><span class="count warn">5</span><span class="grow" /><Icon name="search" size={18} /></header>
+      {!before && <div class="mu-chips"><span class="on">{t('mocks.list_ui.all_5')}</span><span>{t('mocks.list_ui.questions_2')}</span><span>{t('mocks.list_ui.approvals_2')}</span><span>{t('mocks.list_ui.merges_1')}</span></div>}
       <ul class="mu-list">
         {ROWS.map((r, i) => <li key={i} class={cx(i === 1 && 'sel')}>
         <span class="mu-kind">{r[0]}</span>
@@ -94,9 +95,9 @@ function RequestUI({ before }: { before?: boolean }) {
     <div class="mu-main">
       <header class="mu-bar">
         <Icon name="chevron-left" size={20} />
-        <b>Request</b>
+        <b>{t('mocks.request_ui.request')}</b>
         <span class="grow" />
-        <span class="mu-of">2 of 5</span>
+        <span class="mu-of">{t('mocks.request_ui.2_of_5')}</span>
       </header>
       <RequestBody before={before} />
       <PhoneTabs at="Requests" />
@@ -104,22 +105,22 @@ function RequestUI({ before }: { before?: boolean }) {
   </div>;
 }
 function SettingsUI() {
-  const rows: [string, string, boolean][] = [['An agent asks you a question', 'Sent at once.', true], ['An approval has waited 10 minutes', 'One alert for each approval.', true], ['A stalled agent reached you', 'Only after its lead could not help.', true], ['A full run failed', 'Nightly runs are in the morning summary.', false]];
+  const rows: [string, string, boolean][] = [[t('mocks.settings_ui.an_agent_asks_you_a_question'), t('mocks.settings_ui.sent_at_once'), true], [t('mocks.settings_ui.an_approval_has_waited_10_minutes'), t('mocks.settings_ui.one_alert_for_each_approval'), true], [t('mocks.settings_ui.a_stalled_agent_reached_you'), t('mocks.settings_ui.only_after_its_lead_could_not'), true], [t('mocks.settings_ui.a_full_run_failed'), t('mocks.settings_ui.nightly_runs_are_in_the_morning'), false]];
   return <div class="mu">
     <div class="mu-main">
-      <header class="mu-bar"><b>Notifications</b></header>
+      <header class="mu-bar"><b>{t('mocks.settings_ui.notifications')}</b></header>
       <div class="mu-form">
-        <h5>Alerts on this phone</h5>
+        <h5>{t('mocks.settings_ui.alerts_on_this_phone')}</h5>
         {rows.map(([t, h, on]) => <div class="mu-set" key={t}><div><b>{t}</b><span>{h}</span></div><span class="switch" aria-checked={on} /></div>)}
-        <h5>Quiet hours</h5>
+        <h5>{t('mocks.settings_ui.quiet_hours')}</h5>
         <div class="mu-set">
-          <div><b>22:00 to 07:00</b><span>Failed starts still come through.</span></div>
+          <div><b>{t('mocks.settings_ui.22_00_to_07_00')}</b><span>{t('mocks.settings_ui.failed_starts_still_come_through')}</span></div>
           <Icon name="chevron-right" size={16} />
         </div>
-        <h5>Server</h5>
+        <h5>{t('mocks.settings_ui.server')}</h5>
         <div class="mu-set">
-          <div><b>ntfy.example.net</b><span>Topic lgtm-owner · last alert 6 min ago</span></div>
-          <span class="badge success">Connected</span>
+          <div><b>{t('mocks.settings_ui.ntfy_example_net')}</b><span>{t('mocks.settings_ui.topic_lgtm_owner_last_alert_6')}</span></div>
+          <span class="badge success">{t('mocks.settings_ui.connected')}</span>
         </div>
       </div>
       <PhoneTabs at="Settings" />
@@ -127,12 +128,12 @@ function SettingsUI() {
   </div>;
 }
 function BoardUI() {
-  const cols: [string, [string, string][]][] = [['Planned', [['LS-A01-5', 'Project board'], ['LS-A01-6', 'Git and merge review']]], ['In progress', [['LS-A01-9', 'Fix the flaky reconnect test'], ['LS-A01-3', 'Sidebar and attention'], ['LS-A01-2', 'Thread view']]], ['Review', [['LS-A01-4', 'Narrow-screen pass']]], ['Done', [['LS-A01-1', 'Navigation foundation']]]];
+  const cols: [string, [string, string][]][] = [['Planned', [['LS-A01-5', t('mocks.board_ui.cols.project_board')], ['LS-A01-6', t('mocks.board_ui.cols.git_and_merge_review')]]], [t('mocks.board_ui.in_progress'), [['LS-A01-9', t('mocks.board_ui.cols.fix_the_flaky_reconnect_test')], ['LS-A01-3', t('mocks.board_ui.cols.sidebar_and_attention')], ['LS-A01-2', t('mocks.board_ui.cols.thread_view')]]], ['Review', [['LS-A01-4', t('mocks.board_ui.cols.narrow_screen_pass')]]], ['Done', [['LS-A01-1', t('mocks.board_ui.cols.navigation_foundation')]]]];
   return <div class="mu">
     <div class="mu-main">
       <header class="mu-bar">
-        <b>Agent console</b>
-        <span class="badge info">Build</span>
+        <b>{t('mocks.board_ui.agent_console')}</b>
+        <span class="badge info">{t('mocks.board_ui.build')}</span>
         <span class="grow" />
         <Icon name="message-square" size={18} />
       </header>
@@ -156,18 +157,18 @@ function ChatUI() {
       <header class="mu-bar">
         <Icon name="chevron-left" size={20} />
         <span class="avatar sm lead"><Icon name="crown" size={12} /></span>
-        <b>Project lead</b>
+        <b>{t('mocks.chat_ui.project_lead')}</b>
         <span class="grow" />
-        <span class="mu-of">Waiting on 3</span>
+        <span class="mu-of">{t('mocks.chat_ui.waiting_on_3')}</span>
       </header>
       <div class="mu-thread">
-        <p class="me">Good. Start the shell and threads teams. Keep the review team small.</p>
-        <p>Started <b>Build team · Shell</b> and <b>Build team · Threads</b>, with one reviewer in the Review team.</p>
-        <p>Three things need you before the shell team can finish.</p>
-        <div class="mu-mini"><span class="mu-kind">Question</span><b>Where should an agent's thread open?</b></div>
-        <div class="mu-mini"><span class="mu-kind">Approval</span><b>Run the web tests</b></div>
+        <p class="me">{t('mocks.chat_ui.good_start_the_shell_and_threads')}</p>
+        <p>{t('mocks.chat_ui.started_build_team_shell_and_build', { b: (children) => <b>{children}</b>, b_2: (children) => <b>{children}</b> })}</p>
+        <p>{t('mocks.chat_ui.three_things_need_you_before_the')}</p>
+        <div class="mu-mini"><span class="mu-kind">{t('mocks.chat_ui.question')}</span><b>{t('mocks.chat_ui.where_should_an_agent_s_thread')}</b></div>
+        <div class="mu-mini"><span class="mu-kind">{t('mocks.chat_ui.approval')}</span><b>{t('mocks.chat_ui.run_the_web_tests')}</b></div>
       </div>
-      <div class="mu-compose"><span>Message the project lead…</span><i><Icon name="arrow-up" size={15} /></i></div>
+      <div class="mu-compose"><span>{t('mocks.chat_ui.message_the_project_lead')}</span><i><Icon name="arrow-up" size={15} /></i></div>
     </div>
   </div>;
 }
@@ -227,7 +228,7 @@ export function seedMocks(state: Omit<State, SeededSlices> & { mocks?: Record<Id
       { id: 'c3', screen: 'notify', from: 0, to: 1, ts: at(4 * HOUR), by: D, seen: true, text: 'First drawing of the screen.' },
     ],
     data: [
-      { field: 'request.title', on: 'Requests, Request', sample: 'Run the web tests', schema: 'matches' },
+      { field: 'request.title', on: 'Requests, Request', sample: t('mocks.seed_mocks.data.sample'), schema: 'matches' },
       { field: 'request.kind', on: 'Requests, Request', sample: 'approval', schema: 'matches' },
       { field: 'request.createdAt', on: 'Requests, Request', sample: '6 min ago', schema: 'matches' },
       { field: 'request.command', on: 'Request', sample: 'pnpm --filter @lgtm/web test', schema: 'matches' },
@@ -253,9 +254,9 @@ export function seedMocks(state: Omit<State, SeededSlices> & { mocks?: Record<Id
       { id: 'c2', screen: 'board', from: 2, to: 3, ts: at(3 * DAY + 4 * HOUR), by: 'console-lead', seen: true, text: 'The lead chat moved into a panel on the right. The Board row left the tree.' },
     ],
     data: [
-      { field: 'request.title', on: 'Home, Request', sample: 'Run the web tests', schema: 'matches' },
+      { field: 'request.title', on: 'Home, Request', sample: t('mocks.seed_mocks.data.sample'), schema: 'matches' },
       { field: 'request.createdAt', on: 'Home, Request', sample: '6 min ago', schema: 'matches' },
-      { field: 'sprint.column', on: 'Project board', sample: 'In progress', schema: 'matches' },
+      { field: 'sprint.column', on: t('mocks.seed_mocks.data.on'), sample: t('mocks.seed_mocks.data.sample_2'), schema: 'matches' },
       { field: 'sprint.progress', on: 'Project board', sample: '2 of 4', schema: 'differs', note: 'The engine counts tasks. The mock shows a share.' },
       { field: 'agent.contextUse', on: 'Agent thread', sample: '34%', schema: 'unavailable', note: 'Some harnesses do not report it.' },
     ],
@@ -284,17 +285,17 @@ function comment(s: State, p: Project, sc: MockScreen, text: string): void {
   const d = designerOf(s, p);
   update(() => { sc.comments.push({ from: 'owner', ts: Date.now(), text }); sc.replying = true; });
   act.sampleLater(() => update(() => {
-    sc.replying = false; if (ensure(s, p).approvedAt) { sc.comments.push({ from: d.id, ts: Date.now(), text: 'The design is approved, so I passed this to the project lead as a change request.' }); return; }
-    const from = sc.rev; sc.rev += 1; sc.status = 'changed'; sc.updatedAt = Date.now(); sc.note = 'Changed after your comment.';
-    sc.comments.push({ from: d.id, ts: Date.now(), text: `Done in revision ${sc.rev}. Open Changes to compare it with revision ${from}.` });
-    ensure(s, p).changes.unshift({ id: uid('c'), screen: sc.id, from, to: sc.rev, ts: Date.now(), by: d.id, seen: false, text: `Changed after your comment: "${text}"` });
+    sc.replying = false; if (ensure(s, p).approvedAt) { sc.comments.push({ from: d.id, ts: Date.now(), text: t('mocks.comment.the_design_is_approved_so_i') }); return; }
+    const from = sc.rev; sc.rev += 1; sc.status = 'changed'; sc.updatedAt = Date.now(); sc.note = t('mocks.comment.changed_after_your_comment');
+    sc.comments.push({ from: d.id, ts: Date.now(), text: t('mocks.comment.done_in_revision_rev_open_changes', { rev: sc.rev, from }) });
+    ensure(s, p).changes.unshift({ id: uid('c'), screen: sc.id, from, to: sc.rev, ts: Date.now(), by: d.id, seen: false, text: t('mocks.comment.changed_after_your_comment_text', { text }) });
   }), 1800);
 }
 function approveAll(s: State, p: Project): void {
   if (live.on) return mocks.approveMocks(p);
   const m = ensure(s, p);
-  act.confirm({ title: 'Approve the design?', danger: false, action: 'Approve design',
-    body: `${plural(m.screens.length, 'screen')} become the reference for ${p.name}. The project moves to Plan, and the project lead starts a Planning team.`,
+  act.confirm({ title: t('mocks.approve_all.approve_the_design'), danger: false, action: t('mocks.approve_all.approve_design'),
+    body: t('mocks.approve_all.count_screens_become_the_reference_for', { count: m.screens.length, name: p.name }),
     onConfirm: () => { update((st) => {
       m.approvedAt = Date.now(); for (const sc of m.screens) sc.status = 'approved'; for (const c of m.changes) c.seen = true;
       const pr = projectOf(st, p.id); pr.stage = 'Plan'; pr.phase = 'design';
@@ -307,9 +308,9 @@ function approveAll(s: State, p: Project): void {
         st.channels.push({ id: 'ch-' + tid, project: p.id, kind: 'team', team: tid, name: 'planning', members: [tid + '-lead', tid + '-p1'] });
         st.expanded['team:' + tid] = true;
       }
-      const lead = leadOf(st, pr); lead.state = 'working'; lead.activity = 'Splitting the work into sprints';
+      const lead = leadOf(st, pr); lead.state = 'working'; lead.activity = t('mocks.approve_all.splitting_the_work_into_sprints');
       threadOf(st, lead.id).push({ id: uid('m'), type: 'note', ts: Date.now(), text: 'You approved the design.' }, { id: uid('m'), type: 'agent', ts: Date.now() + 1, text: `The ${plural(m.screens.length, 'screen')} are now the reference. I started a **Planning team** and I am splitting the work into sprints. They appear on the board as they are sized.` });
-    }); act.toast('Design approved. The project moved to Plan.'); go(`/p/${p.id}/design`); } });
+    }); act.toast(t('mocks.approve_all.design_approved_the_project_moved_to')); go(`/p/${p.id}/design`); } });
 }
 registerDialog('mock-changes', ({ d, s }) => {
   const p = projectOf(s, d.project); const m = ensure(s, p); const des = designerOf(s, p);
@@ -356,15 +357,15 @@ function Screens({ s, p, m }: MocksViewProps) {
       <thead>
         <tr>
           <th class="mk-th-thumb" />
-          <th>Screen</th>
-          <th>{main ? 'Changing in' : 'Status'}</th>
-          <th class="num">Revision</th>
-          {!main && <th class="num">Comments</th>}
-          <th class="num">Updated</th>
+          <th>{t('mocks.screens.screen')}</th>
+          <th>{main ? t('mocks.screens.changing_in') : t('mocks.screens.status')}</th>
+          <th class="num">{t('mocks.screens.revision')}</th>
+          {!main && <th class="num">{t('mocks.screens.comments')}</th>}
+          <th class="num">{t('mocks.screens.updated')}</th>
         </tr>
       </thead>
       <tbody>
-        {m.screens.length === 0 && <tr><td /><td colspan={main ? 4 : 5} class="muted" data-empty>No screens</td></tr>}
+        {m.screens.length === 0 && <tr><td /><td colspan={main ? 4 : 5} class="muted" data-empty>{t('mocks.screens.no_screens')}</td></tr>}
         {m.screens.map((sc) => <tr key={sc.id} class={cx('click', sc.status === 'changed' && 's-warn')} onClick={() => go(`${placePath(p)}/design/screen/${sc.id}`)}>
       <td class="mk-td-thumb"><span class="mk-mini">{!live.on && <Frame kind={sc.kind} fit="both" max={.12} />}</span></td>
       <td class="wrap mk-note">
@@ -387,17 +388,17 @@ function ScreenView({ s, p, m, id }: MocksViewProps & { id: Id | undefined }) {
   const now = useNow(); const sc = byId(m.screens, id); const [vp, setVp] = useState('phone'); const [text, setText] = useState(''); const des = designerOf(s, p); const main = isMain(p);
   const stage = useRef<PreviewStage>({ c: null, listeners: new Set() }).current;
   if (!sc) return <div class="page">
-    <Empty title="This screen does not exist"><a class="link" href={href(`${placePath(p)}/design`)}>Screens</a></Empty>
+    <Empty title={t('mocks.screen_view.this_screen_does_not_exist')}><a class="link" href={href(`${placePath(p)}/design`)}>{t('mocks.screen_view.screens')}</a></Empty>
   </div>;
   const i = m.screens.indexOf(sc); const prev = m.screens[i - 1], next = m.screens[i + 1];
   const send = (e: Event) => { e.preventDefault(); if (!text.trim()) return; comment(s, p, sc, text.trim()); setText(''); };
   return <div class="mk-detail">
     <div class="mk-stagecol">
       <div class="mk-stagebar">
-        <Back path={`${placePath(p)}/design`} or={<a class="icon-btn" aria-label="Screens" href={href(`${placePath(p)}/design`)}><Icon name="arrow-left" size={15} /></a>} />
+        <Back path={`${placePath(p)}/design`} or={<a class="icon-btn" aria-label={t('mocks.screen_view.screens')} href={href(`${placePath(p)}/design`)}><Icon name="arrow-left" size={15} /></a>} />
         <b class="mk-name">{sc.name}</b>
         {!main && <Status sc={sc} />}
-        <span class="muted">Revision {sc.rev}</span>
+        <span class="muted">{t('mocks.screen_view.revision_rev', { rev: sc.rev })}</span>
         <span class="grow" />
         <div class="seg">
           {[['phone', 'smartphone', 'Phone'], ['desktop', 'monitor', 'Desktop']].map(([v, ic, l]: string[]) => <button type="button" key={v} aria-pressed={vp === v} aria-label={l} data-tip={l} onClick={() => setVp(v!)}>
@@ -405,20 +406,20 @@ function ScreenView({ s, p, m, id }: MocksViewProps & { id: Id | undefined }) {
         </button>)}
         </div>
         {!live.on && <StageZoom stage={stage} />}
-        <a class="icon-btn" aria-label="Previous screen" aria-disabled={!prev} href={prev ? href(`${placePath(p)}/design/screen/${prev.id}`) : undefined}>
+        <a class="icon-btn" aria-label={t('mocks.screen_view.previous_screen')} aria-disabled={!prev} href={prev ? href(`${placePath(p)}/design/screen/${prev.id}`) : undefined}>
           <Icon name="chevron-left" size={16} />
         </a>
-        <a class="icon-btn" aria-label="Next screen" aria-disabled={!next} href={next ? href(`${placePath(p)}/design/screen/${next.id}`) : undefined}>
+        <a class="icon-btn" aria-label={t('mocks.screen_view.next_screen')} aria-disabled={!next} href={next ? href(`${placePath(p)}/design/screen/${next.id}`) : undefined}>
           <Icon name="chevron-right" size={16} />
         </a>
       </div>
-      {live.on ? <mocks.Display key={sc.id + sc.rev} selection={sc.selection} viewport={vp} title={sc.name + ' preview'} /> : <Stage key={vp + sc.id + sc.rev} stage={stage} kind={sc.kind} vp={vp} />}
+      {live.on ? <mocks.Display key={sc.id + sc.rev} selection={sc.selection} viewport={vp} title={t('mocks.screen_view.name_preview', { name: sc.name })} /> : <Stage key={vp + sc.id + sc.rev} stage={stage} kind={sc.kind} vp={vp} />}
     </div>
     {/* A screen of the main checkout is changed in a project, so it has no approval and no comments here. */}
     {main ? <aside class="mk-aside">
       <section>
         <p class="note">{sc.note}</p>
-        {changing(s, p, sc.id).length > 0 && <dl class="kv"><dt>Changing in</dt><dd><ChangingIn s={s} p={p} id={sc.id} /></dd></dl>}
+        {changing(s, p, sc.id).length > 0 && <dl class="kv"><dt>{t('mocks.screen_view.changing_in')}</dt><dd><ChangingIn s={s} p={p} id={sc.id} /></dd></dl>}
       </section>
     </aside> : <aside class="mk-aside">
       <section>
@@ -426,28 +427,28 @@ function ScreenView({ s, p, m, id }: MocksViewProps & { id: Id | undefined }) {
         <div class="row" style="flex-wrap:wrap">
           {sc.status !== 'approved' && <button type="button" class="btn primary" onClick={() => { if (live.on) { refuse(); return; } update(() => { sc.status = 'approved'; for (const c of m.changes) if (c.screen === sc.id) c.seen = true; }); act.toast(`${sc.name} approved`); }}>
             <Icon name="check" size={14} />
-            Approve
+            {t('mocks.screen_view.approve')}
           </button>}
-          {live.on ? <mocks.Display key={m.designRevision} title="Mock design editor" action="Edit design" disabled={!m.designRevision} selection={m.designRevision ? { _tag: 'editor', repoId: p.repo, projectId: p.id, revisionId: m.designRevision } : null} /> : <button type="button" class="btn ghost" onClick={() => act.toast(`Opening ${sc.name} in OpenPencil`)}>
+          {live.on ? <mocks.Display key={m.designRevision} title={t('mocks.screen_view.mock_design_editor')} action="Edit design" disabled={!m.designRevision} selection={m.designRevision ? { _tag: 'editor', repoId: p.repo, projectId: p.id, revisionId: m.designRevision } : null} /> : <button type="button" class="btn ghost" onClick={() => act.toast(t('mocks.screen_view.opening_name_in_openpencil', { name: sc.name }))}>
             <Icon name="pencil-ruler" size={14} />
-            Edit design
+            {t('mocks.screen_view.edit_design')}
           </button>}
         </div>
       </section>
       <section class="mk-comments">
-        <h3>Comments</h3>
-        {sc.comments.length === 0 && !sc.replying && <p class="muted" data-empty>No comments</p>}
+        <h3>{t('mocks.screen_view.comments')}</h3>
+        {sc.comments.length === 0 && !sc.replying && <p class="muted" data-empty>{t('mocks.screen_view.no_comments')}</p>}
         <ol>
           {sc.comments.map((c, n) => { const a = c.from === 'owner' ? null : agentOf(s, c.from);
           return <li key={n}>
             {a ? <Avatar agent={a} s={s} size="sm" status={false} /> : <OwnerAvatar s={s} size="sm" />}
-            <div><p class="who"><b>{a ? a.name : 'You'}</b><time>{since(c.ts, now)}</time></p><p>{c.text}</p></div>
+            <div><p class="who"><b>{a ? a.name : t('mocks.screen_view.you')}</b><time>{since(c.ts, now)}</time></p><p>{c.text}</p></div>
           </li>; })}
           {sc.replying && <li><Avatar agent={des} s={s} size="sm" status={false} /><div><span class="typing"><i /><i /><i /></span></div></li>}
         </ol>
         <form class="mk-say" onSubmit={send}>
-          <input class="input" placeholder={`Request a change from the ${des.name.toLowerCase()}`} aria-label="Comment" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-          <button type="submit" class="btn" disabled={!text.trim()}>Send</button>
+          <input class="input" placeholder={t('mocks.screen_view.request_a_change_from_the_name', { name: des.name.toLowerCase() })} aria-label={t('mocks.screen_view.comment')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+          <button type="submit" class="btn" disabled={!text.trim()}>{t('mocks.screen_view.send')}</button>
         </form>
       </section>
     </aside>}
@@ -472,9 +473,9 @@ function Changes({ s, p, m }: MocksViewProps) {
   const now = useNow(); const [open, setOpen] = useState<Id | null>(null);
   return <div class="table-wrap">
     <table class="table mk-changes">
-      <thead><tr><th>Screen</th><th>Revision</th><th>Change</th><th>By</th><th class="num">Date</th></tr></thead>
+      <thead><tr><th>{t('mocks.changes.screen')}</th><th>{t('mocks.changes.revision')}</th><th>{t('mocks.changes.change')}</th><th>{t('mocks.changes.by')}</th><th class="num">{t('mocks.changes.date')}</th></tr></thead>
       <tbody>
-        {m.changes.length === 0 && <tr><td colspan={5} class="muted" data-empty>No changes</td></tr>}
+        {m.changes.length === 0 && <tr><td colspan={5} class="muted" data-empty>{t('mocks.changes.no_changes')}</td></tr>}
         {m.changes.map((c) => { const sc = byId(m.screens, c.screen); const by = agentOf(s, c.by); if (!sc && !live.on) return null; const ex = open === c.id;
       return <>
         <tr key={c.id} class={cx(c.compare && 'click', !live.on && !c.seen && 's-warn')} onClick={() => c.compare && setOpen(ex ? null : c.id)}>
@@ -482,21 +483,21 @@ function Changes({ s, p, m }: MocksViewProps) {
             <a class="link" href={href(sc ? `${placePath(p)}/design/screen/${sc.id}` : `/p/${p.id}/design`)} onClick={(e) => e.stopPropagation()}>
               {sc ? sc.name : c.name}
             </a>
-            {!live.on && !c.seen && <> <span class="badge warn">New</span></>}
+            {!live.on && !c.seen && <> <span class="badge warn">{t('mocks.changes.new')}</span></>}
           </td>
           <td class="mono muted">{live.on ? c.to : c.from ? `${c.from} → ${c.to}` : '1'}</td>
-          <td class="wrap">{c.text}{c.compare && <> <span class="link mk-cmp">{ex ? 'Hide' : 'Compare'}</span></>}</td>
-          <td class="muted">{by ? by.name : live.on ? (c.by === 'owner' ? 'Owner' : c.by) : 'Designer'}</td>
+          <td class="wrap">{c.text}{c.compare && <> <span class="link mk-cmp">{ex ? t('mocks.changes.hide') : t('mocks.changes.compare')}</span></>}</td>
+          <td class="muted">{by ? by.name : live.on ? (c.by === 'owner' ? t('mocks.changes.owner') : c.by) : t('mocks.changes.designer')}</td>
           <td class="num muted">{since(c.ts, now)}</td>
         </tr>
         {ex && <tr class="mk-cmprow">
           <td colspan={5}>
             <div class="mk-pair">
               <figure>
-                <figcaption>Revision {c.from}</figcaption>
+                <figcaption>{t('mocks.changes.revision_from', { from: c.from })}</figcaption>
                 <div class="mk-thumb"><Frame kind={sc!.kind} before={true} max={.42} /></div>
               </figure>
-              <figure><figcaption>Revision {c.to}</figcaption><div class="mk-thumb"><Frame kind={sc!.kind} max={.42} /></div></figure>
+              <figure><figcaption>{t('mocks.changes.revision_to', { to: c.to })}</figcaption><div class="mk-thumb"><Frame kind={sc!.kind} max={.42} /></div></figure>
             </div>
           </td>
         </tr>}
@@ -513,16 +514,16 @@ function Data({ m }: { m: Mocks }) {
     <div class="wf-bar">
       <div class="seg">
         {['all', 'new', 'differs', 'matches', 'unavailable'].map((k) => <button type="button" key={k} aria-pressed={f === k} onClick={() => setF(k)}>
-    {k === 'all' ? 'All' : SCHEMA[k]![1]}
+    {k === 'all' ? t('mocks.data.all') : SCHEMA[k]![1]}
     <span class="faint num">{k === 'all' ? m.data.length : m.data.filter((d) => d.schema === k).length}</span>
   </button>)}
       </div>
     </div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Field</th><th>Schema</th><th>Sample value</th><th>Shown on</th><th>Note</th></tr></thead>
+        <thead><tr><th>{t('mocks.data.field')}</th><th>{t('mocks.data.schema')}</th><th>{t('mocks.data.sample_value')}</th><th>{t('mocks.data.shown_on')}</th><th>{t('mocks.data.note')}</th></tr></thead>
         <tbody>
-          {rows.length === 0 && <tr><td colspan={5} class="muted" data-empty>No fields</td></tr>}
+          {rows.length === 0 && <tr><td colspan={5} class="muted" data-empty>{t('mocks.data.no_fields')}</td></tr>}
           {rows.map((d) => <tr key={d.field} class={cx(d.schema === 'differs' && 's-warn')}>
         <td class="state-cell mono">{d.field}</td>
         <td><span class={cx('badge', SCHEMA[d.schema]![0])}>{SCHEMA[d.schema]![1]}</span></td>
@@ -536,34 +537,34 @@ function Data({ m }: { m: Mocks }) {
   </>;
 }
 function Demo({ kind }: { kind: string }) {
-  if (kind === 'button') return <span class="row"><span class="btn sm primary">Allow</span><span class="btn sm">Deny</span></span>;
+  if (kind === 'button') return <span class="row"><span class="btn sm primary">{t('mocks.demo.allow')}</span><span class="btn sm">{t('mocks.demo.deny')}</span></span>;
   if (kind === 'switch') return <span class="row"><span class="switch" aria-checked="true" /><span class="switch" aria-checked="false" /></span>;
   if (kind === 'avatar') return <span class="row" style="gap:4px">
     <span class="avatar sm lead"><Icon name="crown" size={12} /></span>
     <span class="avatar sm"><Icon name="flag" size={12} /></span>
     <span class="avatar sm"><Icon name="hammer" size={12} /></span>
   </span>;
-  if (kind === 'badge') return <span class="row" style="gap:4px"><span class="badge warn">Waiting</span><span class="badge success">Connected</span></span>;
-  if (kind === 'chips') return <span class="mu-chips demo"><span class="on">All 5</span><span>Questions 2</span></span>;
+  if (kind === 'badge') return <span class="row" style="gap:4px"><span class="badge warn">{t('mocks.demo.waiting')}</span><span class="badge success">{t('mocks.demo.connected')}</span></span>;
+  if (kind === 'chips') return <span class="mu-chips demo"><span class="on">{t('mocks.demo.all_5')}</span><span>{t('mocks.demo.questions_2')}</span></span>;
   if (kind === 'tabs') return <span class="row muted" style="gap:10px">
     <Icon name="bell" size={15} />
     <Icon name="kanban" size={15} />
     <Icon name="settings" size={15} />
   </span>;
-  return <span class="mk-reqdemo"><b>Approval</b><i /><i /></span>;
+  return <span class="mk-reqdemo"><b>{t('mocks.demo.approval')}</b><i /><i /></span>;
 }
 function Components({ m }: { m: Mocks }) {
   return <div class="table-wrap">
     <table class="table mk-comps">
-      <thead><tr><th>Component</th><th>Source</th><th>Preview</th><th class="num">Uses</th><th>Screens</th></tr></thead>
+      <thead><tr><th>{t('mocks.components.component')}</th><th>{t('mocks.components.source')}</th><th>{t('mocks.components.preview')}</th><th class="num">{t('mocks.components.uses')}</th><th>{t('mocks.components.screens')}</th></tr></thead>
       <tbody>
-        {m.components.length === 0 && <tr><td colspan={5} class="muted" data-empty>No components</td></tr>}
+        {m.components.length === 0 && <tr><td colspan={5} class="muted" data-empty>{t('mocks.components.no_components')}</td></tr>}
         {m.components.map((c) => <tr key={c.name} class={cx(!c.real && 's-warn')}>
         <td class="state-cell wrap">
           <b style="font-weight:var(--weight-medium)">{c.name}</b>
           {c.note && <small class="mk-small">{c.note}</small>}
         </td>
-        <td><span class={cx('badge', c.real ? 'success' : 'warn')}>{c.real ? 'Real' : 'Draft'}</span></td>
+        <td><span class={cx('badge', c.real ? 'success' : 'warn')}>{c.real ? t('mocks.components.real') : t('mocks.components.draft')}</span></td>
         <td>{!live.on && <Demo kind={c.demo} />}</td>
         <td class="num">{c.uses}</td>
         <td class="muted">{c.on.join(', ')}</td>
@@ -591,7 +592,7 @@ export function DesignTab({ s, project: p, route }: { s: State; project: Project
   const open = m.screens.filter((x) => x.status !== 'approved').length;
   const row = useRef<HTMLElement>(null);
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
-  const nav = <nav class="wf-nav mk-nav" aria-label="Design views" ref={row}>
+  const nav = <nav class="wf-nav mk-nav" aria-label={t('mocks.design_tab.design_views')} ref={row}>
     <Back path={`/p/${p.id}/design`} class="wf-back" />
     {tabs.flatMap(([id, label, n, tone]) => [
       (id === 'browser' || id === 'architecture') && <span key={id + '-sep'} class="mk-sep" aria-hidden="true" />,
@@ -610,24 +611,24 @@ export function DesignTab({ s, project: p, route }: { s: State; project: Project
     {nav}
     <div class="wf-body">
       <div class="wf-status">
-        {m.approvedAt ? <><span class="badge success"><Icon name="check" size={11} />Approved</span><span>{since(m.approvedAt, now)}</span></>
-          : <span><b class="num">{m.screens.length - open}</b> of {plural(m.screens.length, 'screen')} approved</span>}
-        {unseen > 0 && <span class="warn-text">{plural(unseen, 'change')} not seen</span>}
+        {m.approvedAt ? <><span class="badge success"><Icon name="check" size={11} />{t('mocks.design_tab.approved')}</span><span>{since(m.approvedAt, now)}</span></>
+          : <span>{t('mocks.design_tab.open_of_count_screens_approved', { count: m.screens.length, open: <b class="num">{m.screens.length - open}</b> })}</span>}
+        {unseen > 0 && <span class="warn-text">{t('mocks.design_tab.count_changes_not_seen', { count: unseen })}</span>}
         <span class="grow" />
-        {live.on && <button type="button" class="icon-btn sm" aria-label="Refresh the design" disabled={mocks.busy('read-mocks:' + p.id)} onClick={() => mocks.loadMocks(p.id)}>
+        {live.on && <button type="button" class="icon-btn sm" aria-label={t('mocks.design_tab.refresh_the_design')} disabled={mocks.busy('read-mocks:' + p.id)} onClick={() => mocks.loadMocks(p.id)}>
           <Icon name="refresh-cw" size={13} />
         </button>}
         {view === 'changes' && unseen > 0 && <button type="button" class="btn sm ghost" onClick={() => update(() => { for (const c of m.changes) c.seen = true; })}>
           <Icon name="check" size={13} />
-          Mark seen
+          {t('mocks.design_tab.mark_seen')}
         </button>}
         <button type="button" class="btn sm" disabled={!m.screens.length} onClick={() => act.openDialog({ type: 'mock-changes', project: p.id, screen: '' })}>
           <Icon name="message-square" size={13} />
-          Request changes
+          {t('mocks.design_tab.request_changes')}
         </button>
         {!m.approvedAt && <button type="button" class="btn sm primary" disabled={!m.screens.length || live.on && mocks.busy('approve-mocks:' + p.id)} onClick={() => approveAll(s, p)}>
           <Icon name="check" size={13} />
-          {live.on && mocks.busy('approve-mocks:' + p.id) ? 'Approving…' : 'Approve design'}
+          {live.on && mocks.busy('approve-mocks:' + p.id) ? t('mocks.design_tab.approving') : t('mocks.design_tab.approve_design')}
         </button>}
       </div>
       {body}

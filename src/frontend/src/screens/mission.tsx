@@ -13,6 +13,7 @@ import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, ToolLine, UiState } from '../types';
+import { t as tx } from '../texts';
 
 /** The Define record of a project, as define.ts holds it. */
 type Define = NonNullable<ReturnType<typeof defineOf>>;
@@ -30,8 +31,8 @@ interface Answered { text?: string | undefined; note?: string | undefined; ts?: 
 /** One statement of the end result: a Define draft statement, or one of the workflow's. */
 interface StatementRow { n: number; lead: string; rest?: string | null | undefined; state: string; was?: string | null; question?: string | null; asked?: boolean; notes?: string[] }
 
-const RESULT_WORD: Record<string, [string, string]> = { holds: ['success', 'Holds'], building: ['plain', 'Being built'], review: ['info', 'In review'], stuck: ['warn', 'Stuck'], dropped: ['', 'Dropped'], open: ['', 'Not started'] };
-const DRAFT_WORD: Record<string, [string, string]> = { changed: ['info', 'Changed'], agreed: ['success', 'Agreed'] };
+const RESULT_WORD: Record<string, [string, string]> = { holds: ['success', tx('mission.result_word.holds_holds')], building: ['plain', tx('mission.result_word.building_being_built')], review: ['info', tx('mission.result_word.review_in_review')], stuck: ['warn', tx('mission.result_word.stuck_stuck')], dropped: ['', tx('mission.result_word.dropped_dropped')], open: ['', tx('mission.result_word.open_not_started')] };
+const DRAFT_WORD: Record<string, [string, string]> = { changed: ['info', tx('mission.draft_word.changed_changed')], agreed: ['success', tx('mission.draft_word.agreed_agreed')] };
 
 const since = (ts: number, now: number) => { const a = ago(ts, now); return a === 'now' ? 'just now' : a + ' ago'; };
 const setPane = (pane: string) => update((s) => { (s.ui as MissionUi).mcPane = pane; });
@@ -56,12 +57,12 @@ function Activity({ item, legacy }: { item?: ActivityItem; legacy?: ThreadItem[]
     <summary>
       <Icon name="chevron-right" size={13} class="chev" />
       <span class="truncate">{label}</span>
-      {!legacy && <span class="faint num">· {String(item!.secs)} s{failed ? ` · ${failed} failed` : ''}</span>}
+      {!legacy && <span class="faint num">{failed ? tx('mission.activity.secs_s_failed', { secs: String(item!.secs), failed }) : tx('mission.activity.secs_s', { secs: String(item!.secs) })}</span>}
     </summary>
     {legacy
       ? <div class="mc-act-old">{legacy.map((it) => <ToolGroup key={it.id} item={it} />)}</div>
       : <ol>
-        {item!.lines.map((l, i) => <li key={i} class={cx(l.failed && 'failed')}><b>{l.verb}</b><span>{l.arg}</span>{l.failed && <i>failed</i>}</li>)}
+        {item!.lines.map((l, i) => <li key={i} class={cx(l.failed && 'failed')}><b>{l.verb}</b><span>{l.arg}</span>{l.failed && <i>{tx('mission.activity.failed')}</i>}</li>)}
       </ol>}
   </details>;
 }
@@ -118,29 +119,29 @@ function Ask({ s, id, open, answered = null, kind = 'Question', from, askedAt, t
   const row = (o: AskOption, cls?: string) => <button type="button" key={o.id} role="radio" aria-checked={chosen.option === o.id} disabled={!!answered} class={cx('mc-opt', cls)} onClick={() => { pick(id, { option: o.id }); if (o.id === 'own') setTimeout(() => document.getElementById(id + '-note')?.focus(), 30); }}>
     <Icon name={chosen.option === o.id ? 'circle-dot' : 'circle'} size={14} class="radio" />
     <span class="grow">{o.label}{o.example && <> <span class="mono eg">{o.example}</span></>}</span>
-    {o.rec && <span class="mc-rec"><Icon name="sparkles" size={12} />Recommended</span>}
+    {o.rec && <span class="mc-rec"><Icon name="sparkles" size={12} />{tx('mission.ask.recommended')}</span>}
   </button>;
   const body = open && <div class="mc-ask-body">
     {children}
-    <div class={cx('mc-opts', !own && options.length === 2 && 'pair')} role="radiogroup" aria-label="Answers">
+    <div class={cx('mc-opts', !own && options.length === 2 && 'pair')} role="radiogroup" aria-label={tx('mission.ask.answers')}>
       {options.map((o) => row(o))}
       {own && !answered && row({ id: 'own', label: 'Other' }, 'own')}
     </div>
     {marked?.note && <p class="mc-opt-note">{marked.note}</p>}
-    {isOwn && <GrowText id={id + '-note'} class="textarea mc-q-note" rows={2} aria-label="Your answer" placeholder="Your answer" value={chosen.note} onInput={(e) => pick(id, { note: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />}
+    {isOwn && <GrowText id={id + '-note'} class="textarea mc-q-note" rows={2} aria-label={tx('mission.ask.your_answer')} placeholder={tx('mission.ask.your_answer')} value={chosen.note} onInput={(e) => pick(id, { note: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />}
     {why && whyOpen && <div class="mc-why">{why}</div>}
     {(why || thread || !answered) && <footer>
       {why && <button type="button" class="mc-was-toggle" aria-expanded={whyOpen} onClick={() => setWhyOpen(!whyOpen)}>
         <Icon name="chevron-right" size={12} class="chev" />
-        Impact
+        {tx('mission.ask.impact')}
       </button>}
-      {thread && <button type="button" class="btn ghost sm" onClick={thread}><Icon name="message-square" size={13} />Open thread</button>}
+      {thread && <button type="button" class="btn ghost sm" onClick={thread}><Icon name="message-square" size={13} />{tx('mission.ask.open_thread')}</button>}
       {!answered && <span class="mc-q-go">
         {standing && marked && <label class="check mc-standing">
         <input type="checkbox" checked={chosen.always} onChange={(e) => pick(id, { always: e.currentTarget.checked })} />
         {standing[chosen.option!]}
       </label>}
-        <button type="button" class="btn mc-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />Send answer</button>
+        <button type="button" class="btn mc-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />{tx('mission.ask.send_answer')}</button>
       </span>}
     </footer>}
   </div>;
@@ -153,7 +154,7 @@ function Ask({ s, id, open, answered = null, kind = 'Question', from, askedAt, t
       {chev}
     </button>
     <div class="mc-q-said">
-      <span class="who">You</span>
+      <span class="who">{tx('mission.ask.you')}</span>
       <p>{answered.text}{answered.note && <span>{answered.note}</span>}</p>
       <time>{clock(answered.ts!)}</time>
     </div>
@@ -172,7 +173,7 @@ function Ask({ s, id, open, answered = null, kind = 'Question', from, askedAt, t
         </span>
         <Icon name="chevrons-up-down" size={13} class="chev both" />
       </button>
-      {details && <a class="icon-btn sm mc-ask-go" href={href(details)} aria-label={`Open in Questions: ${title}`} data-tip="Open in Questions" data-tip-side="left"><Icon name="arrow-up-right" size={14} /></a>}
+      {details && <a class="icon-btn sm mc-ask-go" href={href(details)} aria-label={tx('mission.ask.open_in_questions_title', { title })} data-tip={tx('mission.ask.open_in_questions')} data-tip-side="left"><Icon name="arrow-up-right" size={14} /></a>}
     </div>
     {body}
   </section>;
@@ -186,8 +187,7 @@ function Question({ s, project, q, open }: { s: State; project: Project; q: Defi
       {q.text}
       {' '}
       <button type="button" class="mc-ref" onClick={() => jump(`mc-st-${project.id}-${q.statement}`, 'doc')}>
-        {'Statement '}
-        {q.statement}
+        {tx('mission.question.statement', { statement: q.statement })}
       </button>
     </p>
   </Ask>;
@@ -196,11 +196,11 @@ function Question({ s, project, q, open }: { s: State; project: Project; q: Defi
 // A question or an approval that a team sent up. The owner answers it here. A question has
 // Details, which opens it in the Questions view. Where the shell has that view, an approval has
 // Details too, in place of its reason and its thread.
-const ALWAYS: Record<string, string> = { allow: 'Always allow in this project', deny: 'Always deny in this project' };
+const ALWAYS: Record<string, string> = { allow: tx('mission.always.allow'), deny: tx('mission.always.deny') };
 function TeamAsk({ s, project, r, lead, open }: { s: State; project: Project; r: Request; lead: Agent; open: boolean }) {
   const a = agentOf(s, r.agent); const isQ = r.kind === 'question'; const id = askId(r);
   const title = r.brief || r.title; const from = a && a.id !== lead.id ? a : null;
-  if (r.status === 'open' && r.heldBy) return <div class="mc-note" id={id}><Icon name="clock" size={13} /><span>{title} · waiting on {agentOf(s, r.heldBy)?.name}</span></div>;
+  if (r.status === 'open' && r.heldBy) return <div class="mc-note" id={id}><Icon name="clock" size={13} /><span>{tx('mission.team_ask.title_waiting_on_name', { title, name: agentOf(s, r.heldBy)?.name })}</span></div>;
   const text = r.summary || (r.body && r.body !== title ? r.body : null);
   const first = <T,>(x: T | T[] | undefined): T | null => (Array.isArray(x) ? x[0] : x) || null;
   const options: AskOption[] = isQ
@@ -214,20 +214,19 @@ function TeamAsk({ s, project, r, lead, open }: { s: State; project: Project; r:
   const answered = r.status === 'open' ? null : { text: r.answer, ts: r.answeredAt,
     option: isQ ? (r.options || []).find((o) => o.label === r.answer)?.id || null : /^Allowed/.test(r.answer || '') ? 'allow' : /^Denied/.test(r.answer || '') ? 'deny' : null };
   const why = r.whyText || r.why;
-  return <Ask s={s} id={id} open={open} answered={answered} kind={KIND_LABEL[r.kind]} from={from} askedAt={r.createdAt} title={title} options={options} own={isQ} standing={isQ ? null : ALWAYS} onSend={send} thread={from && !isQ && !questionsView.on ? () => act.openSidePanel(r.agent, r.id) : null} details={isQ || questionsView.on ? questionRoute(r) : null} why={!isQ && !questionsView.on && (why || r.blocks) && <><Paras list={why} />{r.blocks && <p>Blocks {r.blocks}</p>}</>}>
+  return <Ask s={s} id={id} open={open} answered={answered} kind={KIND_LABEL[r.kind]} from={from} askedAt={r.createdAt} title={title} options={options} own={isQ} standing={isQ ? null : ALWAYS} onSend={send} thread={from && !isQ && !questionsView.on ? () => act.openSidePanel(r.agent, r.id) : null} details={isQ || questionsView.on ? questionRoute(r) : null} why={!isQ && !questionsView.on && (why || r.blocks) && <><Paras list={why} />{r.blocks && <p>{tx('mission.team_ask.blocks', { blocks: r.blocks })}</p>}</>}>
     {text && <p>
       {text}
       {r.statement && <>
       {' '}
       <button type="button" class="mc-ref" onClick={() => jump(`mc-st-${project.id}-${r.statement}`, 'doc')}>
-        {'Statement '}
-        {r.statement}
+        {tx('mission.team_ask.statement', { statement: r.statement })}
       </button>
     </>}
     </p>}
     {!isQ && <div class="mc-cmd">
       {r.command ? <pre>{r.command}</pre> : <pre class="hid">Input hidden by the harness</pre>}
-      <small>{r.tool ? r.tool + ' in ' : 'In '}<span class="mono">{r.folder}</span></small>
+      <small>{r.tool ? tx('mission.team_ask.tool_in', { tool: r.tool }) : tx('mission.team_ask.in')}<span class="mono">{r.folder}</span></small>
     </div>}
   </Ask>;
 }
@@ -238,10 +237,10 @@ function Dock({ s, project, lead, d }: { s: State; project: Project; lead: Agent
   if (!list.length) return null;
   const shown = !!((s.ui as MissionUi).docks || {})[project.id];
   const approvals = list.filter((x) => x.kind === 'approval').length; const questions = list.length - approvals;
-  const kinds = [questions && plural(questions, 'question'), approvals && plural(approvals, 'approval')].filter(Boolean).join(' · ');
+  const kinds = [questions && tx('mission.dock.count_questions', { count: questions }), approvals && tx('mission.dock.count_approvals', { count: approvals })].filter(Boolean).join(' · ');
   return <div class={cx('mc-dock', shown && 'open')}>
     <button type="button" class="mc-dock-head" aria-expanded={shown} onClick={() => setDock(project.id, !shown)}>
-      <b>Waiting on {plural(list.length, 'answer')}</b>
+      <b>{tx('mission.dock.waiting_on_count_answers', { count: list.length })}</b>
       {approvals > 0 && <span class="faint">{kinds}</span>}
       <span class="grow" />
       <Icon name="chevron-down" size={13} class="chev" />
@@ -284,9 +283,9 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
     : r.status === 'open' && !r.heldBy ? null
       : <TeamAsk key={r.id} s={s} project={project} r={r} lead={agent} open={isOpen(askId(r))} />);
   let lastDay: string | null = null; let lastSpeaker: string | null | undefined = null;
-  return <div ref={box} class="mc-thread" onScroll={onScroll} tabindex={0} aria-label={`Conversation with the ${agent.name.toLowerCase()}`}>
+  return <div ref={box} class="mc-thread" onScroll={onScroll} tabindex={0} aria-label={tx('mission.conversation.conversation_with_the_name', { name: agent.name.toLowerCase() })}>
     <div class="mc-col">
-      {rows.length === 0 && <div class="empty" data-empty><strong>No messages</strong></div>}
+      {rows.length === 0 && <div class="empty" data-empty><strong>{tx('mission.conversation.no_messages')}</strong></div>}
       {rows.map((it) => {
         const day = it.ts == null ? null : dayLabel(it.ts, now); const head = day !== lastDay ? <div class="day" key={'d' + it.id}>{day}</div> : null; lastDay = day;
         let body: ComponentChildren = null;
@@ -294,8 +293,7 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
           lastSpeaker = 'you';
           body = <div class="mc-msg mine" key={it.id}>
             {it.about && <button type="button" class="mc-ref" onClick={() => jump(`mc-st-${project.id}-${it.about}`, 'doc')}>
-              {'About statement '}
-              {it.about}
+              {tx('mission.conversation.about_statement_about', { about: it.about })}
             </button>}
             <div class="mc-prose">{it.text && <Rich text={it.text} pid={project.id} />}<Attachments files={it.files} sent={true} /></div>
             <time>{clock(it.ts)}</time>
@@ -324,7 +322,7 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
         else if (it.text) body = <div class="mc-note" key={it.id}><span>{it.text}</span><time>{clock(it.ts)}</time></div>;
         return [head, body];
       })}
-      {(s.pending[agent.id] || agent.state === 'working') && <div class="mc-working" role="status"><i class="dot working pulse" /><span>{agent.activity || 'Working'}</span></div>}
+      {(s.pending[agent.id] || agent.state === 'working') && <div class="mc-working" role="status"><i class="dot working pulse" /><span>{agent.activity || tx('mission.conversation.working')}</span></div>}
     </div>
   </div>;
 }
@@ -335,31 +333,31 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
 
 // The fixed sentences of the contract for a lead's failure.
 const LEAD_FAILURE: Partial<Record<AgentFailureReason, string>> = {
-  [AgentFailureReason.ADAPTER_MISSING]: 'The machine has no adapter for the agent.',
-  [AgentFailureReason.SIGNED_OUT]: 'Claude Code is signed out on this machine.',
-  [AgentFailureReason.CHOICE_REFUSED]: 'Claude Code refused the selected agent choice.',
-  [AgentFailureReason.START_TIMED_OUT]: 'The agent did not start in time.',
-  [AgentFailureReason.START_NOT_DELIVERED]: 'The machine did not take the start command.',
-  [AgentFailureReason.START_INTERRUPTED]: "The agent's start was interrupted.",
-  [AgentFailureReason.FOLDER_MISSING]: 'The repository folder is missing.',
-  [AgentFailureReason.FOLDER_CHANGED]: 'The repository folder changed before the agent could start.',
-  [AgentFailureReason.PROCESS_ENDED]: "The agent's process ended.",
-  [AgentFailureReason.CANCEL_IGNORED]: 'The agent ended after the reply could not be cancelled.',
-  [AgentFailureReason.CLIENT_RESTARTED]: 'The client restarted.',
-  [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: 'The machine did not answer.',
-  [AgentFailureReason.MACHINE_REMOVED]: 'The machine was removed.',
-  [AgentFailureReason.HISTORY_RESTORED]: "The machine's history was restored before the start could be confirmed.",
-  [AgentFailureReason.PROCESS_NOT_REPORTED]: 'The machine no longer reports this agent running.',
+  [AgentFailureReason.ADAPTER_MISSING]: tx('mission.lead_failure.adapter_missing'),
+  [AgentFailureReason.SIGNED_OUT]: tx('mission.lead_failure.signed_out'),
+  [AgentFailureReason.CHOICE_REFUSED]: tx('mission.lead_failure.choice_refused'),
+  [AgentFailureReason.START_TIMED_OUT]: tx('mission.lead_failure.start_timed_out'),
+  [AgentFailureReason.START_NOT_DELIVERED]: tx('mission.lead_failure.start_not_delivered'),
+  [AgentFailureReason.START_INTERRUPTED]: tx('mission.lead_failure.start_interrupted'),
+  [AgentFailureReason.FOLDER_MISSING]: tx('mission.lead_failure.folder_missing'),
+  [AgentFailureReason.FOLDER_CHANGED]: tx('mission.lead_failure.folder_changed'),
+  [AgentFailureReason.PROCESS_ENDED]: tx('mission.lead_failure.process_ended'),
+  [AgentFailureReason.CANCEL_IGNORED]: tx('mission.lead_failure.cancel_ignored'),
+  [AgentFailureReason.CLIENT_RESTARTED]: tx('mission.lead_failure.client_restarted'),
+  [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: tx('mission.lead_failure.machine_did_not_answer'),
+  [AgentFailureReason.MACHINE_REMOVED]: tx('mission.lead_failure.machine_removed'),
+  [AgentFailureReason.HISTORY_RESTORED]: tx('mission.lead_failure.history_restored'),
+  [AgentFailureReason.PROCESS_NOT_REPORTED]: tx('mission.lead_failure.process_not_reported'),
 };
-const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || 'The agent failed.';
+const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 
 // A lead that failed before its start uses the failed composer. A lead that failed after it uses the stopped one.
 const SHOWN_STATE: Partial<Record<AgentState, string>> = {
   [AgentState.STARTING]: 'starting', [AgentState.WORKING]: 'working', [AgentState.IDLE]: 'idle', [AgentState.STOPPED]: 'stopped',
 };
 const STATE_WORD: Partial<Record<AgentState, string>> = {
-  [AgentState.STARTING]: 'Starting', [AgentState.WORKING]: 'Working', [AgentState.IDLE]: 'Idle',
-  [AgentState.STOPPED]: 'Stopped', [AgentState.FAILED]: 'Failed',
+  [AgentState.STARTING]: tx('mission.state_word.starting'), [AgentState.WORKING]: tx('mission.state_word.working'), [AgentState.IDLE]: tx('mission.state_word.idle'),
+  [AgentState.STOPPED]: tx('mission.state_word.stopped'), [AgentState.FAILED]: tx('mission.state_word.failed'),
 };
 const isFinal = (record: LeadRecord) => record.state === AgentState.STOPPED || record.state === AgentState.FAILED;
 
@@ -375,7 +373,7 @@ function shownLead(lead: Agent, record: LeadRecord | undefined): Agent {
 }
 function stateWord(record: LeadRecord | undefined): string | null {
   if (!record) return null;
-  if (record.stopping && !isFinal(record)) return 'Stopping';
+  if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
   return STATE_WORD[record.state] ?? null;
 }
 
@@ -387,27 +385,27 @@ function useLeadThread(scope: SessionScope, agentId: Id): LeadThreadView {
 }
 
 const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
-  [ThreadNoteKind.CANCELLED]: 'The reply was cancelled.',
-  [ThreadNoteKind.REFUSED]: 'The agent refused this message.',
-  [ThreadNoteKind.NO_USAGE_LEFT]: 'The agent has no usage left.',
-  [ThreadNoteKind.SIGNED_OUT]: 'Claude Code is signed out on this machine.',
-  [ThreadNoteKind.TURN_FAILED]: 'The reply failed.',
-  [ThreadNoteKind.PERMISSION_REFUSED]: "The agent's permission request was refused.",
-  [ThreadNoteKind.AGENT_STOPPED]: 'The agent stopped. Some output may be missing.',
-  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: 'This message did not reach the agent.',
-  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: 'The cancellation did not reach the agent.',
-  [ThreadNoteKind.OUTPUT_MISSING]: 'Some output of the agent is missing here.',
-  [ThreadNoteKind.CLIENT_RESTARTED]: 'The client restarted.',
-  [ThreadNoteKind.HISTORY_RESTORED]: "The machine's history was restored. This message may not have reached the agent.",
-  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: "The machine's history was restored before cancellation could be confirmed.",
-  [ThreadNoteKind.AGENT_FAILED]: 'The agent failed before this turn could finish.',
+  [ThreadNoteKind.CANCELLED]: tx('mission.lead_note_text.cancelled'),
+  [ThreadNoteKind.REFUSED]: tx('mission.lead_note_text.refused'),
+  [ThreadNoteKind.NO_USAGE_LEFT]: tx('mission.lead_note_text.no_usage_left'),
+  [ThreadNoteKind.SIGNED_OUT]: tx('mission.lead_note_text.signed_out'),
+  [ThreadNoteKind.TURN_FAILED]: tx('mission.lead_note_text.turn_failed'),
+  [ThreadNoteKind.PERMISSION_REFUSED]: tx('mission.lead_note_text.permission_refused'),
+  [ThreadNoteKind.AGENT_STOPPED]: tx('mission.lead_note_text.agent_stopped'),
+  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: tx('mission.lead_note_text.message_not_delivered'),
+  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: tx('mission.lead_note_text.cancellation_not_delivered'),
+  [ThreadNoteKind.OUTPUT_MISSING]: tx('mission.lead_note_text.output_missing'),
+  [ThreadNoteKind.CLIENT_RESTARTED]: tx('mission.lead_note_text.client_restarted'),
+  [ThreadNoteKind.HISTORY_RESTORED]: tx('mission.lead_note_text.history_restored'),
+  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
+  [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
 };
 
 const leadToolStatus: Partial<Record<ToolStatus, string>> = {
-  [ToolStatus.PENDING]: 'Pending',
-  [ToolStatus.IN_PROGRESS]: 'In progress',
-  [ToolStatus.COMPLETED]: 'Completed',
-  [ToolStatus.FAILED]: 'Errored',
+  [ToolStatus.PENDING]: tx('mission.lead_tool_status.pending'),
+  [ToolStatus.IN_PROGRESS]: tx('mission.lead_tool_status.in_progress'),
+  [ToolStatus.COMPLETED]: tx('mission.lead_tool_status.completed'),
+  [ToolStatus.FAILED]: tx('mission.lead_tool_status.failed'),
 };
 
 // The watch supplies item order. The two uncertain actions move next to their own
@@ -480,9 +478,9 @@ function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
   };
   let lastSpeaker: ThreadItemKind | null = null;
-  return <div ref={box} class="mc-thread mc-lead-thread" onScroll={onScroll} tabindex={0} aria-label={`Conversation with the ${lead.name.toLowerCase()}`}>
+  return <div ref={box} class="mc-thread mc-lead-thread" onScroll={onScroll} tabindex={0} aria-label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}>
     <div class="mc-col">
-      {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? 'No messages' : 'Loading thread…'}</strong></div>}
+      {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')}</strong></div>}
       {rows.map((item) => {
         const { content } = item;
         const key = String(item.number);
@@ -529,8 +527,8 @@ function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: Sess
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{lead.name}</span>
       <span class="what truncate grow">{word && <span class="muted">{word}</span>}</span>
-      {actions.showStop && <Menu class="icon-btn" align="end" label="Agent actions" trigger={<Icon name="ellipsis" size={16} />} items={[
-        { label: 'Stop agent', icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
+      {actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+        { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
       ]} />}
     </div>
     <LeadRows key={lead.id} lead={shown} view={view} />
@@ -548,15 +546,15 @@ function ReplyTarget({ s, d }: { s: State; d: Define | null }) {
   if (!about) return null;
   return <div class="mc-target">
     <Icon name="corner-down-right" size={13} />
-    <span class="truncate">About <b>statement {about}</b></span>
-    <button type="button" class="icon-btn sm" aria-label="Cancel" onClick={() => setAbout(null)}><Icon name="x" size={13} /></button>
+    <span class="truncate">{tx('mission.reply_target.about_statement_about', { b: (children) => <b>{children}</b>, about })}</span>
+    <button type="button" class="icon-btn sm" aria-label={tx('mission.reply_target.cancel')} onClick={() => setAbout(null)}><Icon name="x" size={13} /></button>
   </div>;
 }
 
 // ---- the end result ----------------------------------------------------------------
 function Statement({ project, x, d, agentId, draft, asks = [] }: { project: Project; x: StatementRow; d: Define | null; agentId: Id; draft: boolean; asks?: Request[] }) {
   const [was, setWas] = useState(false);
-  const [tone, word] = (x.asked ? ['warn', 'Change requested'] : draft ? DRAFT_WORD[x.state] : RESULT_WORD[x.state] || RESULT_WORD.open) || [];
+  const [tone, word] = (x.asked ? ['warn', tx('mission.statement.tone_word.change_requested')] : draft ? DRAFT_WORD[x.state] : RESULT_WORD[x.state] || RESULT_WORD.open) || [];
   const q = draft && x.question && d!.questions.find((y: DefineQuestion) => y.id === x.question && y.status === 'open');
   const showWas = draft && x.was && x.state === 'changed';
   const canChange = draft;
@@ -575,15 +573,15 @@ function Statement({ project, x, d, agentId, draft, asks = [] }: { project: Proj
         </button>}
         {showWas && <button type="button" class="mc-was-toggle" aria-expanded={was} onClick={() => setWas(!was)}>
           <Icon name="chevron-right" size={12} class="chev" />
-          Previous wording
+          {tx('mission.statement.previous_wording')}
         </button>}
         {canChange && <button type="button" class="mc-change" onClick={() => { setAbout(x.n); setPane('talk'); focusBox(agentId); }}>
           <Icon name="pencil" size={12} />
-          Ask for a change
+          {tx('mission.statement.ask_for_a_change')}
         </button>}
       </div>}
       {was && showWas && <p class="mc-was">{x.was}</p>}
-      {draft && x.notes?.map((t, i) => <p key={i} class="mc-st-note"><span>Note</span>{t}</p>)}
+      {draft && x.notes?.map((t, i) => <p key={i} class="mc-st-note"><span>{tx('mission.statement.note')}</span>{t}</p>)}
     </div>
     {word ? <span class={cx('mc-st-state', tone)}>
       {word}
@@ -601,46 +599,46 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
   // A real project has no Define record yet. Its goal is the server's, and its end result is not written.
   const real = !d && !!s.server.agentMode;
   const goal = d?.goal || (real ? project.goal : '');
-  const badge = !d ? (real ? ['', 'Not written'] : null) : d.agreedAt ? ['success', 'Agreed'] : d.draft ? ['', `Draft ${d.draft}`] : ['', 'Not written'];
+  const badge = !d ? (real ? ['', tx('mission.end_result.badge.not_written')] : null) : d.agreedAt ? ['success', 'Agreed'] : d.draft ? ['', `Draft ${d.draft}`] : ['', tx('mission.end_result.badge.not_written')];
   const nextStage = d?.screens ? 'Design' : 'Plan';
   // How far the end result is, in the words its statements carry. A draft has no such count.
   const tally: [number, string][] = d ? [] : (['holds', 'building', 'review', 'stuck', 'open'] as const)
     .map((k): [number, string] => [statements.filter((x) => (RESULT_WORD[x.state] ? x.state : 'open') === k).length, RESULT_WORD[k]![1].toLowerCase()]).filter(([n]) => n > 0);
   // A waiting question or approval that names a statement shows at that statement.
   const asksOf = (n: number) => needs.filter((r) => r.statement === n);
-  return <aside class="mc-doc" aria-label="End result">
+  return <aside class="mc-doc" aria-label={tx('mission.end_result.end_result')}>
     <header class="mc-doc-head">
-      <h2>End result</h2>
+      <h2>{tx('mission.end_result.end_result')}</h2>
       {badge && <span class={cx('badge', badge[0])}>{badge[1]}</span>}
       {tally.length > 0 && <span class="mc-tally">{tally.map(([n, word]) => <span key={word}><b class="num">{n}</b> {word}</span>)}</span>}
       <span class="grow" />
-      {needs.length > 0 && <a class="btn sm mc-needs" href={href(`/p/${project.id}/questions`)}>Open requests<span class="num">{needs.length}</span></a>}
-      {d?.changedAt && !d.agreedAt && <span class="faint">changed {since(d.changedAt, now)}</span>}
-      {d?.agreedAt && <span class="faint">{d.changes ? `${plural(d.changes, 'change')} asked since · ` : ''}agreed at {clock(d.agreedAt)}</span>}
+      {needs.length > 0 && <a class="btn sm mc-needs" href={href(`/p/${project.id}/questions`)}>{tx('mission.end_result.open_requests_needs', { needs: <span class="num">{needs.length}</span> })}</a>}
+      {d?.changedAt && !d.agreedAt && <span class="faint">{tx('mission.end_result.changed_since', { since: since(d.changedAt, now) })}</span>}
+      {d?.agreedAt && <span class="faint">{d.changes ? tx('mission.end_result.count_changes_asked_since_agreed_at', { count: d.changes, clock: clock(d.agreedAt) }) : tx('mission.end_result.agreed_at_clock', { clock: clock(d.agreedAt) })}</span>}
     </header>
     <div class="mc-doc-body">
-      {goal && <section><h3 class="mc-label">Goal</h3><p class="mc-goal">{goal}</p></section>}
+      {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
       <section>
-        <h3 class="mc-label">Statements <span class="num">{statements.length || ''}</span></h3>
+        <h3 class="mc-label">{tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
-          {statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">No statements</p></div></li>}
+          {statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
           {statements.map((x) => <Statement key={x.n} project={project} x={x} d={d} agentId={lead.id} draft={!!d} asks={asksOf(x.n)} />)}
         </ol>
       </section>
       {d && <section>
-        <h3 class="mc-label">Out of scope</h3>
-        {d.leftOut.length ? <ul class="mc-out">{d.leftOut.map((t: string, i: number) => <li key={i}>{t}</li>)}</ul> : <p class="muted">None</p>}
+        <h3 class="mc-label">{tx('mission.end_result.out_of_scope')}</h3>
+        {d.leftOut.length ? <ul class="mc-out">{d.leftOut.map((t: string, i: number) => <li key={i}>{t}</li>)}</ul> : <p class="muted">{tx('mission.end_result.none')}</p>}
       </section>}
       {(d?.next?.length ?? 0) > 0 && <section>
-        <h3 class="mc-label">Next</h3>
+        <h3 class="mc-label">{tx('mission.end_result.next')}</h3>
         <dl class="mc-path">
           {d!.next!.map((x: { stage: string; text: string }) => <><dt key={x.stage}>{x.stage}</dt><dd>{x.text}</dd></>)}
-          <dt>Agents</dt>
+          <dt>{tx('mission.end_result.agents')}</dt>
           <dd>{d!.agents}</dd>
         </dl>
       </section>}
       {teams.length > 0 && <section>
-        <h3 class="mc-label">Teams <span class="num">{teams.length}</span></h3>
+        <h3 class="mc-label">{tx('mission.end_result.teams', { teams: <span class="num">{teams.length}</span> })}</h3>
         <ul class="mc-rows">
           {teams.map((t) => { const tl = agentsOfTeam(s, t.id).find((a) => a.role === 'team-lead'); const st = tl ? agentStatus(s, tl) : null; const n = answerableRequests(s, { team: t.id }).length;
           return <li key={t.id}>
@@ -648,7 +646,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
               {tl && <Avatar agent={tl} s={s} size="sm" />}
               <span class="truncate grow">{teamName(t)}</span>
               <span class={cx('truncate', st?.tone === 'warn' ? 'warn-text' : 'faint')}>
-                {n ? plural(n, 'request') : tl?.activity || st?.word}
+                {n ? tx('mission.end_result.count_requests', { count: n }) : tl?.activity || st?.word}
               </span>
             </a>
           </li>; })}
@@ -657,17 +655,16 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
     </div>
     {d && statements.length > 0 && <footer class="mc-doc-foot">
       {d.agreedAt ? <>
-        <span class="mc-foot-say"><Icon name="circle-check" size={15} class="success-text" /><b>Agreed</b></span>
-        {project.hasMocks ? <a class="btn" href={href(`/p/${project.id}/design`)}>Open the design</a> : <a class="btn" href={href(`/p/${project.id}/board`)}>Open the board</a>}
+        <span class="mc-foot-say"><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></span>
+        {project.hasMocks ? <a class="btn" href={href(`/p/${project.id}/design`)}>{tx('mission.end_result.open_the_design')}</a> : <a class="btn" href={href(`/p/${project.id}/board`)}>{tx('mission.end_result.open_the_board')}</a>}
       </>
         : <>
           <span class="mc-foot-say">
-            {open.length > 0 && <><Icon name="circle-help" size={15} class="warn-text" /><b>{plural(open.length, 'question')} open</b></>}
+            {open.length > 0 && <><Icon name="circle-help" size={15} class="warn-text" /><b>{tx('mission.end_result.count_questions_open', { count: open.length })}</b></>}
           </span>
           <button type="button" class="btn primary" disabled={open.length > 0} onClick={() => agree(project.id, () => act.startDesignTeam(project.id))}>
             <Icon name="check" size={13} />
-            {'Agree and start '}
-            {nextStage}
+            {tx('mission.end_result.agree_and_start_next_stage', { next_stage: nextStage })}
           </button>
         </>}
     </footer>}
@@ -683,10 +680,10 @@ export function EndResultView({ s, project }: { s: State; project: Project }) {
 // The button at the left end of the row of views. On a wide screen it shows or hides the conversation
 // beside the view. On a narrow screen one half shows at a time, and it switches between the two.
 // `locked` says another agent's thread holds the conversation's column, which then cannot be hidden.
-export function TalkToggle({ s, home, locked, who = 'Project lead', short = 'Lead' }: { s: State; home: boolean; locked: boolean; who?: string; short?: string }) {
+export function TalkToggle({ s, home, locked, who = tx('mission.talk_toggle.project_lead'), short = 'Lead' }: { s: State; home: boolean; locked: boolean; who?: string; short?: string }) {
   const narrow = useMedia('(max-width: 1100px)'); const pane = (s.ui as MissionUi).mcPane || (home ? 'talk' : 'doc');
-  const on = narrow ? pane === 'talk' : !!s.prefs.panelOpen || locked; const label = on ? 'Hide the conversation' : 'Show the conversation';
-  return <button type="button" class="btn sm ghost tab-start" aria-pressed={on} disabled={!narrow && locked} aria-label={`${label} with the ${who.toLowerCase()}`} title={label} onClick={() => (narrow ? setPane(on ? 'doc' : 'talk') : act.setPref('panelOpen', !s.prefs.panelOpen))}>
+  const on = narrow ? pane === 'talk' : !!s.prefs.panelOpen || locked; const label = on ? tx('mission.talk_toggle.hide_the_conversation') : tx('mission.talk_toggle.show_the_conversation');
+  return <button type="button" class="btn sm ghost tab-start" aria-pressed={on} disabled={!narrow && locked} aria-label={tx('mission.talk_toggle.label_with_the_who', { label, who: who.toLowerCase() })} title={label} onClick={() => (narrow ? setPane(on ? 'doc' : 'talk') : act.setPref('panelOpen', !s.prefs.panelOpen))}>
     <Icon name="message-square" size={15} />
     <span class="tab-start-k">{who}</span>
     {/* A narrow window has no room for the whole name, so the button says a short one. */}
@@ -701,7 +698,7 @@ export function TalkPick({ s, project, current }: { s: State; project: Project; 
   const lead = leadOf(s, project); const leads = agentsOfProject(s, project.id).filter((a) => a.role === 'team-lead');
   if (!leads.length) return null;
   const choose = (a: Agent) => { if (a.id === lead.id) act.closeSidePanel(); else act.openSidePanel(a.id); };
-  return <Menu class="icon-btn tab-pick" align="start" width={250} label={`Switch lead. Current: ${agentLabel(s, current, { withTeam: true })}`} trigger={<Icon name="chevron-down" size={14} />}
+  return <Menu class="icon-btn tab-pick" align="start" width={250} label={tx('mission.talk_pick.switch_lead_current_agent_label', { agent_label: agentLabel(s, current, { withTeam: true }) })} trigger={<Icon name="chevron-down" size={14} />}
     items={[lead, ...leads].map((a) => ({ label: agentLabel(s, a, { withTeam: true }), icon: ROLES[a.role]?.icon, checked: a.id === current.id, onSelect: () => choose(a) }))} />;
 }
 // Choosing a view on a narrow screen shows the view, also when it is the view already chosen.
@@ -755,7 +752,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
   return <div ref={root} class={cx('mc', narrow && 'narrow')}>
     {!focus && tabrow}
     <div ref={cols} class={cx('mc-cols', !(talk && side) && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
-      {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? 'Agent thread' : lead.name}>
+      {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? tx('mission.project_shell.agent_thread') : lead.name}>
         {other || (real ? scope && <RealLeadColumn s={s} lead={lead} scope={scope} /> : <>
         <Conversation s={s} project={project} agent={lead} d={d} />
         <div class="mc-box">
@@ -766,7 +763,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
           </div>
         </div>
       </>)}
-        {both && <Resizer side="right" label="Resize the conversation" tip={!real} value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
+        {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={!real} value={box.talk} min={320} max={Math.max(320, box.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
       {side && <div class={cx('mc-pane', !list && 'no-list')} style={s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
         <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>

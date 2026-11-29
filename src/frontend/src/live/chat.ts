@@ -6,6 +6,7 @@ import * as engine from '../engine';
 import { confirm, toast } from '../actions';
 import type { LiveMaps } from '../engine';
 import type { Agent, Attachment, Id, Request, State, ThreadItem } from '../types';
+import { t } from '../texts';
 
 /** An item on the engine's stream: an event in an envelope, or a notice such as client.Oversized. Its shape belongs to packages/studio. */
 interface EngineEvent { _tag: string; agentId?: Id; [field: string]: unknown }
@@ -236,9 +237,9 @@ export function stopAgent(agentId: Id): Promise<boolean> | void {
   const agent = S().agents.find((a) => a.id === agentId);
   const approvals = S().requests.filter((r) => r.agent === agentId && r.kind === 'approval' && r.status === 'open');
   const send = () => attempt('agent:' + agentId, () => engine.request('stop', { agentId }));
-  if (agent?.state === 'working' || approvals.length) return confirm({ title: `Stop ${agent!.name}?`,
-    body: 'The agent stops where it is. Resume continues from its last turn.',
-    lost: approvals.length ? [`${approvals.length} waiting approvals will be cancelled`] : [], action: 'Stop agent', onConfirm: send });
+  if (agent?.state === 'working' || approvals.length) return confirm({ title: t('live.chat.stop_agent.stop_name', { name: agent!.name }),
+    body: t('live.chat.stop_agent.the_agent_stops_where_it_is'),
+    lost: approvals.length ? [`${approvals.length} waiting approvals will be cancelled`] : [], action: t('live.chat.stop_agent.stop_agent'), onConfirm: send });
   return send();
 }
 export function resumeAgent(agentId: Id): Promise<boolean> {

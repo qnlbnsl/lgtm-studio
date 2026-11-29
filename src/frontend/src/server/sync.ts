@@ -16,6 +16,7 @@ import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememb
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
 import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopenAgentWatch, startAgentRecords, type WatchDelivery } from './agent-records';
 import { applyRepositoryChange } from './repositories';
+import { t } from '../texts';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   id: c.id, name: c.name, role: c.hostsServer ? 'master' : 'worker',
@@ -38,8 +39,8 @@ const waits = (c: Client) => c.state === ClientState.WAITING_FOR_APPROVAL;
 /** What a failed call says, as a sentence for the page. */
 export function reason(e: unknown): string {
   if (e instanceof BadAddress || e instanceof WrongServer) return e.message;
-  if (e instanceof ConnectError) return e.rawMessage || 'The server refused the request.';
-  return 'The server did not answer.';
+  if (e instanceof ConnectError) return e.rawMessage || t('server.sync.reason.the_server_refused_the_request');
+  return t('server.sync.reason.the_server_did_not_answer');
 }
 
 let selectWorkspace: ((repositoryMode: boolean) => void) | null = null;

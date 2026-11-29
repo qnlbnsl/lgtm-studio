@@ -8,6 +8,7 @@ import { machineOf } from '../data';
 import * as act from '../actions';
 import { Dialog, registerDialog, Menu, CodeBox } from '../ui';
 import type { State, DialogState } from '../types';
+import { t } from '../texts';
 
 export interface Supported {
   name: string; version: string; licence: string; site: string;
@@ -60,25 +61,25 @@ function install(id: string) {
 export function AddHarness({ s }: { s: State }) {
   const list = addable(s);
   if (live.on || s.server.repositoryMode || !list.length) return null;
-  return <Menu class="btn" label="Add harness" width={240} disabled={!!s.ui.installing} trigger={<><Icon name="plus" size={14} /><span>Add harness</span></>}
-    items={[{ heading: 'Supported harnesses' }, ...list.map(([id, x]) => ({ label: x.name, onSelect: () => act.openDialog({ type: 'install-harness', id }) }))]} />;
+  return <Menu class="btn" label={t('harness_catalog.add_harness.add_harness')} width={240} disabled={!!s.ui.installing} trigger={<><Icon name="plus" size={14} /><span>{t('harness_catalog.add_harness.add_harness')}</span></>}
+    items={[{ heading: t('harness_catalog.add_harness.supported_harnesses') }, ...list.map(([id, x]) => ({ label: x.name, onSelect: () => act.openDialog({ type: 'install-harness', id }) }))]} />;
 }
 
 function InstallHarness({ s, d }: { s: State; d: DialogState }) {
   const id: string = d.id; const x = SUPPORTED[id]!;
   const m = s.machines.find((y) => y.role === 'master') || machineOf(s, 'studio');
-  return <Dialog title={'Install ' + x.name} onClose={act.closeDialog} onSubmit={() => { act.closeDialog(); install(id); }} foot={<>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
-      <button type="submit" class="btn primary">Install on {m?.name}</button>
+  return <Dialog title={t('harness_catalog.install_harness.install_name', { name: x.name })} onClose={act.closeDialog} onSubmit={() => { act.closeDialog(); install(id); }} foot={<>
+      <button type="button" class="btn" onClick={act.closeDialog}>{t('harness_catalog.install_harness.cancel')}</button>
+      <button type="submit" class="btn primary">{t('harness_catalog.install_harness.install_on_name', { name: m?.name })}</button>
     </>}>
     <dl class="dl hc-facts">
-      <dt>Version</dt><dd class="num">{x.version}</dd>
-      <dt>Publisher's page</dt><dd><a class="link" href={x.site} target="_blank" rel="noreferrer">{x.site.replace(/^https:\/\//, '')}</a></dd>
-      <dt>Licence</dt><dd>{x.licence}</dd>
-      <dt>Checksum</dt><dd>{x.from === 'npm' ? 'Checked by npm' : x.sha256 ? 'SHA-256 published' : <span class="warn-text">Not published</span>}</dd>
-      <dt>Starts as</dt><dd class="mono">{x.run}</dd>
+      <dt>{t('harness_catalog.install_harness.version')}</dt><dd class="num">{x.version}</dd>
+      <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={x.site} target="_blank" rel="noreferrer">{x.site.replace(/^https:\/\//, '')}</a></dd>
+      <dt>{t('harness_catalog.install_harness.licence')}</dt><dd>{x.licence}</dd>
+      <dt>{t('harness_catalog.install_harness.checksum')}</dt><dd>{x.from === 'npm' ? t('harness_catalog.install_harness.checked_by_npm') : x.sha256 ? t('harness_catalog.install_harness.sha_256_published') : <span class="warn-text">{t('harness_catalog.install_harness.not_published')}</span>}</dd>
+      <dt>{t('harness_catalog.install_harness.starts_as')}</dt><dd class="mono">{x.run}</dd>
     </dl>
-    <CodeBox text={installCommands(id, x).join('\n')} label="install commands" />
+    <CodeBox text={installCommands(id, x).join('\n')} label={t('harness_catalog.install_harness.install_commands')} />
   </Dialog>;
 }
 registerDialog('install-harness', InstallHarness);

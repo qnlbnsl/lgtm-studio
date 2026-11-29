@@ -11,6 +11,7 @@ import * as board from '../live/board';
 import * as alertsLive from '../live/alerts';
 import type { TargetedEvent } from 'preact';
 import type { Loose, State } from '../types';
+import { t } from '../texts';
 
 interface ScreenProps { s: State }
 // `null!` keeps a null the source passes where the attribute types want undefined. Preact 11
@@ -29,7 +30,7 @@ function insecureOrigin(s: State) {
   try { const u = new URL(serverUrl(s.server.address)); return open(u.protocol, u.hostname); } catch { return false; }
 }
 function Brand({ sub }: { sub?: string }) {
-  return <div class="auth-brand"><span class="auth-mark">LG</span><div><h1>LGTM Studio</h1>{sub && <p>{sub}</p>}</div></div>;
+  return <div class="auth-brand"><span class="auth-mark">{t('auth.brand.lg')}</span><div><h1>{t('auth.brand.lgtm_studio')}</h1>{sub && <p>{sub}</p>}</div></div>;
 }
 function Spinner({ size = 14 }: { size?: number }) { return <Icon name="loader-circle" size={size} class="auth-spin" />; }
 
@@ -67,83 +68,81 @@ export function Login({ s }: ScreenProps) {
   };
   const retry = () => { setRetrying(true); act.retryService().then(() => setRetrying(false)); };
   const typed = (e: TargetedEvent<HTMLInputElement>) => { setPw(e.currentTarget.value); setEmpty(false); if (status === 'rejected') act.setSession('out'); };
-  const error = empty ? (plain ? null : 'Enter the password.') : status === 'rejected' ? 'That password is wrong. Nothing was signed in.' : null;
+  const error = empty ? (plain ? null : t('auth.login.enter_the_password')) : status === 'rejected' ? t('auth.login.that_password_is_wrong_nothing_was') : null;
 
   return <main class="auth">
     <div class="auth-card">
-      <Brand sub={plain ? undefined : master ? `Sign in to the service on ${master.name}` : live.on ? 'Sign in to the service' : 'Sign in to the server'} />
+      <Brand sub={plain ? undefined : master ? t('auth.login.sign_in_to_the_service_on', { name: master.name }) : live.on ? t('auth.login.sign_in_to_the_service') : t('auth.login.sign_in_to_the_server')} />
       {status === 'logout-unconfirmed' && <div class="callout error" role="alert">
         <span>
-          <b>Session revocation was not confirmed.</b>
-          {' Records were removed from this browser. The service may still accept this session.'}
-          {!plain && ' Sign in and try logging out again when the service is reachable.'}
+          <b>{t('auth.login.session_revocation_was_not_confirmed')}</b>
+          {t('auth.login.records_were_removed_from_this_browser')}
+          {!plain && t('auth.login.sign_in_and_try_logging_out')}
         </span>
       </div>}
       {status === 'expired' && !insecure && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
         <span>
-          {'You were signed out because the session expired.'}
-          {!plain && ' Sign in again and you return to where you were.'}
+          {t('auth.login.you_were_signed_out_because_the')}
+          {!plain && t('auth.login.sign_in_again_and_you_return')}
         </span>
       </div>}
       {down && !insecure && <div class="callout error" role="alert">
         <Icon name="wifi-off" size={14} />
         <span class="grow">
-          <b>The service is not answering.</b>
-          {' This page could not reach '}
-          <span class="mono">{address}</span>
-          {'. Agents that were running keep running.'}
-          {!plain && <>{' Start the service again with '}<span class="mono">lgtm serve --detach</span>.</>}
+          <b>{t('auth.login.the_service_is_not_answering')}</b>
+          {t('auth.login.this_page_could_not_reach_address', { address: <span class="mono">{address}</span> })}
+          {!plain && <>{t('auth.login.start_the_service_again_with_code', { code: <span class="mono">lgtm serve --detach</span> })}</>}
         </span>
       </div>}
       {insecure && <div class="callout warn" role="alert">
         <Icon name="shield-alert" size={14} />
         <span>
-          <b>This page is not on a secure connection.</b>
-          {' LGTM Studio accepts the password only over HTTPS, or from the computer the service runs on.'}
-          {!plain && <>{' Open the HTTPS address, or forward the port and open '}<span class="mono">127.0.0.1</span>.</>}
+          <b>{t('auth.login.this_page_is_not_on_a')}</b>
+          {t('auth.login.lgtm_studio_accepts_the_password_only')}
+          {!plain && <>{t('auth.login.open_the_https_address_or_forward', { code: <span class="mono">127.0.0.1</span> })}</>}
         </span>
       </div>}
       <form class="auth-form" onSubmit={submit} novalidate>
         <div class="field">
-          <label for="login-password">Password</label>
+          <label for="login-password">{t('auth.login.password')}</label>
           <div class="auth-pass">
             <input ref={field} id="login-password" class={cx('input lg', (error || empty) && 'invalid')} type={(show ? 'text' : 'password') as 'text'} value={pw} autocomplete="current-password" aria-invalid={!!error || empty} aria-describedby="login-note" disabled={blocked || busy} onInput={typed} onKeyUp={(e) => setCaps(!!e.getModifierState?.('CapsLock'))} />
-            <button type="button" class="icon-btn" aria-label={show ? 'Hide the password' : 'Show the password'} aria-pressed={show} disabled={blocked} onClick={() => { setShow(!show); field.current?.focus(); }}>
+            <button type="button" class="icon-btn" aria-label={show ? t('auth.login.hide_the_password') : t('auth.login.show_the_password')} aria-pressed={show} disabled={blocked} onClick={() => { setShow(!show); field.current?.focus(); }}>
               <Icon name={show ? 'eye-off' : 'eye'} size={15} />
             </button>
           </div>
           <span id="login-note" class={error ? 'error' : 'hint'} role={error ? 'alert' : null!}>
-            {error || (caps ? <span class="warn-text">Caps Lock is on.</span> : !plain && <>The one password set on the service as <span class="mono">LGTM_WEB_PASSWORD</span>.</>)}
+            {error || (caps ? <span class="warn-text">{t('auth.login.caps_lock_is_on')}</span> : !plain && <>{t('auth.login.the_one_password_set_on_the', { code: <span class="mono">LGTM_WEB_PASSWORD</span> })}</>)}
           </span>
         </div>
         {down
           ? <button type="button" class="btn lg block" disabled={retrying} onClick={retry}>
-            {retrying ? <><Spinner /><span>Trying…</span></> : <><Icon name="refresh-cw" size={14} /><span>Try again</span></>}
+            {retrying ? <><Spinner /><span>{t('auth.login.trying')}</span></> : <><Icon name="refresh-cw" size={14} /><span>{t('auth.login.try_again')}</span></>}
           </button>
           : <button type="submit" class="btn primary lg block" disabled={blocked || busy}>
-            {busy ? <><Spinner /><span>Signing in…</span></> : <span>Sign in</span>}
+            {busy ? <><Spinner /><span>{t('auth.login.signing_in')}</span></> : <span>{t('auth.login.sign_in')}</span>}
           </button>}
       </form>
       <div class="auth-foot">
         <span class="auth-conn">
           <i class={cx('dot', down ? 'failed' : insecure ? 'waiting' : 'working')} />
-          {down ? 'Service unreachable' : insecure ? 'Sign-in is blocked on this connection' : 'Service reachable'}
+          {down ? t('auth.login.service_unreachable') : insecure ? t('auth.login.sign_in_is_blocked_on_this') : t('auth.login.service_reachable')}
         </span>
         {live.on || s.server.fixed ? <span class="mono">{insecure ? location.host : address}</span>
-          : <button type="button" class="link mono" aria-label={`Change the server. It is ${address}`} data-tip="Change server" onClick={changeServer}>{address}</button>}
+          : <button type="button" class="link mono" aria-label={t('auth.login.change_the_server_it_is_address', { address })} data-tip={t('auth.login.change_server')} onClick={changeServer}>{address}</button>}
       </div>
     </div>
   </main>;
 }
 
 // ---- first run ------------------------------------------------------------------
-const STEPS = ['Harnesses', 'Repository', 'First project'];
+const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.steps.first_project')];
 const PLANS: Record<string, string> = { claude: 'Max', codex: 'Pro' };
 const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
 
 function Steps({ step, go: goTo, reach }: { step: number; go: (i: number) => unknown; reach: number }) {
-  return <ol class="auth-steps" aria-label="Setup steps">
+  return <ol class="auth-steps" aria-label={t('auth.steps.setup_steps')}>
     {STEPS.map((label, i) => <li key={label} class={cx(i < step && 'done', i === step && 'now')} aria-current={i === step ? 'step' : undefined}>
       <button type="button" disabled={i > reach} onClick={() => goTo(i)}>
         <span class="mark">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>
@@ -157,11 +156,11 @@ function Steps({ step, go: goTo, reach }: { step: number; go: (i: number) => unk
 interface PathCheck { error?: string; name?: string; repo?: string | null; branch?: string; remote?: string | null | undefined; commits?: string; path?: string }
 function checkPath(raw: string, s: State): PathCheck {
   const path = raw.trim().replace(/\/+$/, '');
-  if (!path) return { error: 'Enter the folder that holds the repository.' };
-  if (!/^(~|\/)/.test(path)) return { error: 'Use a full path, such as ~/projects/my-app.' };
+  if (!path) return { error: t('auth.check_path.enter_the_folder_that_holds_the') };
+  if (!/^(~|\/)/.test(path)) return { error: t('auth.check_path.use_a_full_path_such_as') };
   const name = path.split('/').pop();
-  if (!name || name === '~' || path.split('/').length < 3) return { error: 'That is a folder of projects, not one repository. Add the repository folder to the path.' };
-  if (/\s/.test(name)) return { error: 'No Git repository was found there. Check the spelling of the folder.' };
+  if (!name || name === '~' || path.split('/').length < 3) return { error: t('auth.check_path.that_is_a_folder_of_projects') };
+  if (/\s/.test(name)) return { error: t('auth.check_path.no_git_repository_was_found_there') };
   const known = s.repos.find((r) => Object.values(r.folders).includes(path)) || s.repos.find((r) => r.name === name);
   return known
     ? { name: known.name, repo: known.id, branch: known.main, remote: known.remote, commits: known.id === 'lgtm' ? '1,204' : '386', path }
@@ -202,7 +201,7 @@ export function FirstRun({ s }: ScreenProps) {
   }, [path, step]);
   const found = checked && !checked.error ? checked : null;
   const suggestions = s.repos.filter((r) => r.folders[master.id]).map((r) => r.folders[master.id]);
-  const goalError = !goal.trim() ? 'Write the goal.' : null;
+  const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
 
   const finish = () => {
     setTried(true);
@@ -224,49 +223,43 @@ export function FirstRun({ s }: ScreenProps) {
   let body;
   if (step === 0) {
     body = <>
-      <h2>Harnesses</h2>
-      <ul class="auth-options auth-harnesses" aria-label="Detected harnesses">
+      <h2>{t('auth.first_run.harnesses')}</h2>
+      <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
         {detected.map(([id, h]) => {
           const state = signin[id];
           return <li key={id} class={cx('auth-option', state === 'done' && 'done')}>
             <div class="auth-h">
-              <span class="grow"><b>{h.name}</b>{installing === id ? <small>Installing…</small> : h.version && <small class="num">Version {h.version}</small>}</span>
+              <span class="grow"><b>{h.name}</b>{installing === id ? <small>{t('auth.first_run.installing')}</small> : h.version && <small class="num">{t('auth.first_run.version', { version: h.version })}</small>}</span>
               {installing === id ? <Spinner />
-                : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} /> Signed in{PLANS[id] ? ' · ' + PLANS[id] : ''}</span>
-                : state === 'waiting' ? <button type="button" class="btn sm ghost" onClick={() => cancelSignin(id)}>Cancel</button>
-                : <button type="button" class="btn sm" onClick={() => startSignin(id)}><Icon name="log-in" size={14} /><span>Sign in</span></button>}
+                : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{PLANS[id] ? t('auth.first_run.signed_in_plans', { plans: PLANS[id] }) : t('auth.first_run.signed_in')}</span>
+                : state === 'waiting' ? <button type="button" class="btn sm ghost" onClick={() => cancelSignin(id)}>{t('auth.first_run.cancel')}</button>
+                : <button type="button" class="btn sm" onClick={() => startSignin(id)}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
             </div>
             {state === 'waiting' && <div class="auth-option-body">
-              <p>A sign-in page opened in your browser. Approve the request there, and check that it shows this code.</p>
-              <div class="auth-code" aria-label="Sign-in code">{CODES[id] || 'K4TZ-9PLW'}</div>
-              <div class="row" style="gap:8px"><Spinner /><span class="muted grow">Waiting for you to approve…</span></div>
+              <p>{t('auth.first_run.a_sign_in_page_opened_in')}</p>
+              <div class="auth-code" aria-label={t('auth.first_run.sign_in_code')}>{CODES[id] || 'K4TZ-9PLW'}</div>
+              <div class="row" style="gap:8px"><Spinner /><span class="muted grow">{t('auth.first_run.waiting_for_you_to_approve')}</span></div>
             </div>}
           </li>;
         })}
-        {detected.length === 0 && <li class="auth-h muted" data-empty>No harness detected</li>}
+        {detected.length === 0 && <li class="auth-h muted" data-empty>{t('auth.first_run.no_harness_detected')}</li>}
       </ul>
       <div><AddHarness s={s} /></div>
-      {tried && !connected.length && <p class="error-text auth-need" role="alert">Sign in to one harness to continue, or skip this step.</p>}
+      {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.sign_in_to_one_harness_to')}</p>}
     </>;
   } else if (step === 1) {
     body = <>
-      <h2>Add a repository</h2>
+      <h2>{t('auth.first_run.add_a_repository')}</h2>
       <div class="field">
-        <label for="setup-path">Repository folder on {master.name}</label>
+        <label for="setup-path">{t('auth.first_run.repository_folder_on_name', { name: master.name })}</label>
         <input id="setup-path" class={cx('input lg mono', tried && checked?.error && 'invalid')} value={path} spellcheck={false} autocapitalize="off" autocomplete="off" onInput={(e) => setPath(e.currentTarget.value)} autofocus />
         <div class="auth-check" aria-live="polite">
-          {checking ? <><Spinner size={13} /><span class="muted">Looking in the folder…</span></>
+          {checking ? <><Spinner size={13} /><span class="muted">{t('auth.first_run.looking_in_the_folder')}</span></>
             : found ? <>
               <Icon name="circle-check" size={14} class="success-text" />
               <span>
-                <b>Git repository found.</b>
-                {' Branch '}
-                <span class="mono">{found.branch}</span>
-                {', '}
-                {found.commits}
-                {' commits'}
-                {found.remote ? <>, remote <span class="mono">{found.remote}</span></> : ', no remote'}
-                .
+                <b>{t('auth.first_run.git_repository_found')}</b>
+                {found.remote ? t('auth.first_run.branch_commits_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits, remote: <span class="mono">{found.remote}</span> }) : t('auth.first_run.branch_commits_no_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits })}
               </span>
             </>
             : checked?.error ? <>
@@ -276,7 +269,7 @@ export function FirstRun({ s }: ScreenProps) {
         </div>
       </div>
       <div class="auth-suggest">
-        <span class="label">Found in <span class="mono">{master.workspace}</span></span>
+        <span class="label">{t('auth.first_run.found_in_workspace', { workspace: <span class="mono">{master.workspace}</span> })}</span>
         <ul>
           {suggestions.map((p) => <li key={p}>
           <button type="button" class={cx('auth-pick', path.replace(/\/+$/, '') === p && 'on')} onClick={() => setPath(p)}>
@@ -290,53 +283,53 @@ export function FirstRun({ s }: ScreenProps) {
   } else {
     const sub = connected.length ? HARNESSES[connected[0]!]!.name + (PLANS[connected[0]!] ? ' · ' + PLANS[connected[0]!] : '') : null;
     body = <>
-      <h2>Start the first project</h2>
+      <h2>{t('auth.first_run.start_the_first_project')}</h2>
       <div class="field">
-        <label for="setup-goal">Goal</label>
-        <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder="Make a mock for the LGTM Studio phone app" onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
+        <label for="setup-goal">{t('auth.first_run.goal')}</label>
+        <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
         {tried && goalError && <span class="error" role="alert">{goalError}</span>}
       </div>
       <div class="field">
-        <label for="setup-git">Model for commit and pull request messages</label>
+        <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
         <select id="setup-git" class="select" value={gitModel} onChange={(e) => setGitModel(e.currentTarget.value)}>
           {Object.entries(HARNESSES).map(([id, h]) => <optgroup label={h.name}>{h.models.map((m) => <option value={m}>{m}</option>)}</optgroup>)}
         </select>
       </div>
       <dl class="dl auth-summary">
-        <dt>Repository</dt>
+        <dt>{t('auth.first_run.repository')}</dt>
         <dd>
-          {found ? <><span class="mono">{found.path}</span> <span class="muted">on {found.branch}</span></> : <button type="button" class="link" onClick={() => to(1)}>Add a repository first</button>}
+          {found ? <>{t('auth.first_run.path_on_branch', { path: <span class="mono">{found.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: found.branch })}</> : <button type="button" class="link" onClick={() => to(1)}>{t('auth.first_run.add_a_repository_first')}</button>}
         </dd>
-        <dt>Project lead</dt>
+        <dt>{t('auth.first_run.project_lead')}</dt>
         <dd>
           {sub || <>
-          <span class="warn-text">No subscription</span>
+          <span class="warn-text">{t('auth.first_run.no_subscription')}</span>
         </>}
         </dd>
-        <dt>Machine</dt>
-        <dd>{master.name} <span class="muted">· this computer</span></dd>
+        <dt>{t('auth.first_run.machine')}</dt>
+        <dd>{t('auth.first_run.name_this_computer', { name: master.name, span: (children) => <span class="muted">{children}</span> })}</dd>
       </dl>
-      {tried && !found && <p class="error-text auth-need" role="alert">A project needs a repository.</p>}
+      {tried && !found && <p class="error-text auth-need" role="alert">{t('auth.first_run.a_project_needs_a_repository')}</p>}
     </>;
   }
 
   const waiting = step === 0 && Object.values(signin).includes('waiting');
   return <main class="auth setup">
-    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={skipAll}>Skip setup</button></header>
+    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={skipAll}>{t('auth.first_run.skip_setup')}</button></header>
     <form class="auth-card wide" onSubmit={next} novalidate>
       <Steps step={step} reach={reach} go={to} />
       <div class="auth-step" key={step}>{body}</div>
       <div class="auth-actions">
-        {step > 0 && <button type="button" class="btn lg" onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>Back</span></button>}
+        {step > 0 && <button type="button" class="btn lg" onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
         <span class="grow" />
-        {step === 0 && !connected.length && <button type="button" class="btn lg ghost" disabled={waiting} onClick={() => to(1)}>Skip for now</button>}
+        {step === 0 && !connected.length && <button type="button" class="btn lg ghost" disabled={waiting} onClick={() => to(1)}>{t('auth.first_run.skip_for_now')}</button>}
         <button type="submit" class="btn primary lg" disabled={(step === 0 && waiting) || (step === 1 && checking)}>
-          <span>{step === 2 ? 'Create project' : 'Continue'}</span>
+          <span>{step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
           {step < 2 && <Icon name="arrow-right" size={14} />}
         </button>
       </div>
     </form>
-    <p class="auth-under">Step {step + 1} of 3</p>
+    <p class="auth-under">{t('auth.first_run.step_of_3', { step: step + 1 })}</p>
   </main>;
 }
 
@@ -379,52 +372,52 @@ function LiveFirstRun({ s }: ScreenProps) {
     }
   };
   return <main class="auth setup">
-    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={refuse}>Skip setup</button></header>
+    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={refuse}>{t('auth.live_first_run.skip_setup')}</button></header>
     <form class="auth-card wide" onSubmit={next} novalidate aria-busy={working}>
       <Steps step={step} reach={reach} go={change} />
       <div class="auth-step" key={step}>
         {!data ? <>
-          <p class="muted" role="status">Loading setup…</p>
-          <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>Retry</button>
+          <p class="muted" role="status">{t('auth.live_first_run.loading_setup')}</p>
+          <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>{t('auth.live_first_run.retry')}</button>
         </>
           : step === 0 ? <>
-            <h2>Connect a subscription</h2>
-            <div class="auth-options" role="radiogroup" aria-label="Harness">
+            <h2>{t('auth.live_first_run.connect_a_subscription')}</h2>
+            <div class="auth-options" role="radiogroup" aria-label={t('auth.live_first_run.harness')}>
               {data.harnesses.map((h: Loose) => <div class="auth-option" key={h.harness}>
               <div class="auth-option-head">
                 <span class="grow">
                   <b>{h.harness}</b>
-                  <small>{h.installed ? 'Installed' : 'Not installed'} · {h.configured ? 'Configured' : 'Not configured'}</small>
+                  <small>{h.installed ? t('auth.live_first_run.installed') : t('auth.live_first_run.not_installed')} · {h.configured ? t('auth.live_first_run.configured') : t('auth.live_first_run.not_configured')}</small>
                 </span>
               </div>
               <div class="auth-option-body">
                 {h.accounts.map((a: Loose) => <p key={a.accountId}>{a.accountId} · {a.state}</p>)}
-                <button type="button" class="btn" onClick={refuse}>Sign in with {h.harness}</button>
+                <button type="button" class="btn" onClick={refuse}>{t('auth.live_first_run.sign_in_with_harness', { harness: h.harness })}</button>
               </div>
             </div>)}
             </div>
             {!data.available && <p class="error-text" role="alert">{data.reason}</p>}
             <div class="field">
-              <label for="setup-workspace">Workspace folder</label>
+              <label for="setup-workspace">{t('auth.live_first_run.workspace_folder')}</label>
               <input id="setup-workspace" class="input mono" value={workspace} disabled={working} onInput={(e) => setWorkspace(e.currentTarget.value)} />
             </div>
             <div class="field">
-              <label for="setup-shell">Shell</label>
+              <label for="setup-shell">{t('auth.live_first_run.shell')}</label>
               <input id="setup-shell" class="input" value={shell} disabled={working} onInput={(e) => setShell(e.currentTarget.value)} />
             </div>
-            <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>Refresh discovery</button>
+            <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>{t('auth.live_first_run.refresh_discovery')}</button>
           </>
           : step === 1 ? <>
-            <h2>Add a repository</h2>
+            <h2>{t('auth.live_first_run.add_a_repository')}</h2>
             <div class="field">
-              <label for="setup-path">Repository folder on local</label>
+              <label for="setup-path">{t('auth.live_first_run.repository_folder_on_local')}</label>
               <input id="setup-path" class="input lg mono" value={path} disabled={working} onInput={(e) => { setPath(e.currentTarget.value); setFound(null); }} />
             </div>
             <div class="auth-check" aria-live="polite">
-              {found ? <span class="success-text">Repository registered: {found.path}</span> : ''}
+              {found ? <span class="success-text">{t('auth.live_first_run.repository_registered')}{found.path}</span> : ''}
             </div>
             <div class="auth-suggest">
-              <span class="label">Found in <span class="mono">{data.workspace}</span></span>
+              <span class="label">{t('auth.live_first_run.found_in_workspace', { workspace: <span class="mono">{data.workspace}</span> })}</span>
               <ul>
                 {data.repositories.map((r: Loose) => <li key={r.path}>
                 <button type="button" class="auth-pick" onClick={() => { setPath(r.path); setFound(null); }}>
@@ -436,36 +429,36 @@ function LiveFirstRun({ s }: ScreenProps) {
             </div>
           </>
           : <>
-            <h2>Start the first project</h2>
+            <h2>{t('auth.live_first_run.start_the_first_project')}</h2>
             <div class="field">
-              <label for="setup-goal">Goal</label>
+              <label for="setup-goal">{t('auth.live_first_run.goal')}</label>
               <textarea id="setup-goal" class="textarea" rows={4} value={goal} disabled={working} onInput={(e) => setGoal(e.currentTarget.value)} />
             </div>
             <div class="field">
-              <label for="setup-git">Model for commit and pull request messages</label>
+              <label for="setup-git">{t('auth.live_first_run.model_for_commit_and_pull_request')}</label>
               <select id="setup-git" class="select" onChange={refuse}><option value="" /></select>
             </div>
             <dl class="dl auth-summary">
-              <dt>Repository</dt>
-              <dd>{found?.path || <button type="button" class="link" onClick={() => change(1)}>Add a repository first</button>}</dd>
-              <dt>Project lead</dt>
+              <dt>{t('auth.live_first_run.repository')}</dt>
+              <dd>{found?.path || <button type="button" class="link" onClick={() => change(1)}>{t('auth.live_first_run.add_a_repository_first')}</button>}</dd>
+              <dt>{t('auth.live_first_run.project_lead')}</dt>
               <dd>
                 {data.lead ? `${data.lead.harness} · ${data.lead.account._tag === 'named' ? data.lead.account.accountId : 'Any ready account'}${data.lead.model ? ' · ' + data.lead.model : ''}${data.lead.effort ? ' · ' + data.lead.effort : ''}` : ''}
               </dd>
-              <dt>Machine</dt>
-              <dd>local</dd>
+              <dt>{t('auth.live_first_run.machine')}</dt>
+              <dd>{t('auth.live_first_run.local')}</dd>
             </dl>
-            {s.ui.setupCreated && <p class="muted">The project exists. Retry to finish setup after its lead is ready.</p>}
+            {s.ui.setupCreated && <p class="muted">{t('auth.live_first_run.the_project_exists_retry_to_finish')}</p>}
           </>}
       </div>
       <div class="auth-actions">
-        {step > 0 && <button type="button" class="btn lg" disabled={working} onClick={() => change(step - 1)}>Back</button>}
+        {step > 0 && <button type="button" class="btn lg" disabled={working} onClick={() => change(step - 1)}>{t('auth.live_first_run.back')}</button>}
         <span class="grow" />
         <button type="submit" class="btn primary lg" disabled={working || !data || (step === 0 && (!workspace.trim() || !shell.trim())) || (step === 1 && !path.trim()) || (step === 2 && (!goal.trim() || !found))}>
-          {working ? 'Working…' : step === 2 ? s.ui.setupCreated ? 'Finish setup' : 'Create project' : 'Continue'}
+          {working ? t('auth.live_first_run.working') : step === 2 ? s.ui.setupCreated ? t('auth.live_first_run.finish_setup') : t('auth.live_first_run.create_project') : t('auth.live_first_run.continue')}
         </button>
       </div>
     </form>
-    <p class="auth-under">Step {step + 1} of 3</p>
+    <p class="auth-under">{t('auth.live_first_run.step_of_3', { step: step + 1 })}</p>
   </main>;
 }

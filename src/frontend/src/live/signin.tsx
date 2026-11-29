@@ -4,10 +4,11 @@ import { live, store, engineWrite, update, uid } from '../lib';
 import * as engine from '../engine';
 import * as liveGit from './git';
 import type { Id, Subscription } from '../types';
+import { t as tx } from '../texts';
 
 /** The result of a local sign-in check. */
 export interface SignInCheck { state: 'local-credential' | 'signed-out' | 'missing-executable' | 'unavailable' | string; signInCommand?: string; [more: string]: unknown }
-export const checkWords = (check: SignInCheck | null | undefined): string => (({ 'local-credential': 'Local sign-in found. The provider checks it when an agent starts.', 'signed-out': 'No local sign-in found.', 'missing-executable': 'The harness is not installed.', unavailable: 'Local sign-in could not be checked.' } as Record<string, string>)[check?.state as string] || 'Local sign-in could not be checked.');
+export const checkWords = (check: SignInCheck | null | undefined): string => (({ 'local-credential': tx('live.signin.check_words.local_credential'), 'signed-out': tx('live.signin.check_words.signed_out'), 'missing-executable': tx('live.signin.check_words.missing_executable'), unavailable: tx('live.signin.check_words.unavailable') } as Record<string, string>)[check?.state as string] || tx('live.signin.check_words.unavailable'));
 export const folderLabel = (account: Partial<Subscription> | null | undefined): string => account?.home ? account.harness === 'gemini' ? account.home + '/.gemini' : account.home : '~/' + (({ claude: '.claude', codex: '.codex', gemini: '.gemini', cursor: '.cursor' } as Record<string, string>)[account?.harness as string] || 'the harness default folder');
 export async function addAccount(harness: string, name: string, folder: string, home: string, machine: Id): Promise<Subscription> {
   if (!live.on) {
@@ -62,8 +63,8 @@ export function useSignIn() {
   const current = useRef<string | null>(null), detach = useRef<(() => void) | null>(null), render = useRef(terminal()), accountRef = useRef<Subscription | null>(null), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), alive = useRef(true);
   const stop = () => {
     if (!current.current) return;
-    if (live.on) void engine.request('client.harness.signin.stop', { sessionId: current.current }).catch(() => { if (alive.current) setError('The terminal disconnected. The service stops sign-in after a short grace period.'); });
-    else (finish as (result: SignInCheck, why: string) => void)({ state: 'signed-out' }, 'The owner stopped the sign-in.');
+    if (live.on) void engine.request('client.harness.signin.stop', { sessionId: current.current }).catch(() => { if (alive.current) setError(tx('live.signin.use_sign_in.the_terminal_disconnected_the_service_stops')); });
+    else (finish as (result: SignInCheck, why: string) => void)({ state: 'signed-out' }, tx('live.signin.use_sign_in.the_owner_stopped_the_sign_in'));
   };
   const finish = (result: SignInCheck) => { clearTimeout(timer.current); current.current = null; if (!alive.current) return; setCheck(result); applyCheck(accountRef.current!, result); };
   useEffect(() => () => { alive.current = false; stop(); detach.current?.(); clearTimeout(timer.current); }, []);
@@ -71,7 +72,7 @@ export function useSignIn() {
     if (pending || current.current) return;
     setPending(true); setError(''); setCheck(null); setSession(null); setOutput(''); render.current = terminal(); accountRef.current = account;
     try {
-      if (!live.on) { current.current = 'sample'; setSession('sample'); setOutput(render.current('Sample sign-in code MAYA-4821\r\nOpen https://example.test/signin and enter the code.\r\nPress any key after signing in.')); timer.current = setTimeout(() => finish({ state: 'local-credential' }), 8000); return; }
+      if (!live.on) { current.current = 'sample'; setSession('sample'); setOutput(render.current(tx('live.signin.use_sign_in.sample_sign_in_code_maya_4821'))); timer.current = setTimeout(() => finish({ state: 'local-credential' }), 8000); return; }
       const reply = await engine.request('client.harness.signin.start', { accountId: account.id });
       current.current = reply.sessionId;
       if (!alive.current) { stop(); return; }
@@ -79,14 +80,14 @@ export function useSignIn() {
       detach.current = engine.connection().signInOutput!(reply.sessionId, item => {
         if (item._tag === 'output') setOutput(render.current(item.text));
         else finish(item.check);
-      }, () => { current.current = null; if (alive.current) { setError('The sign-in terminal disconnected. Retry after it stops.'); setCheck({ state: 'unavailable' }); } });
-    } catch (e) { if (alive.current) setError((e as Error).message || 'The sign-in program could not run. Use the command in your terminal.'); }
+      }, () => { current.current = null; if (alive.current) { setError(tx('live.signin.use_sign_in.the_sign_in_terminal_disconnected_retry')); setCheck({ state: 'unavailable' }); } });
+    } catch (e) { if (alive.current) setError((e as Error).message || tx('live.signin.use_sign_in.the_sign_in_program_could_not')); }
     finally { if (alive.current) setPending(false); }
   };
   const write = (text: string) => {
     if (!current.current || !text) return;
     if (!live.on) { finish({ state: 'local-credential' }); return; }
-    void engine.request('client.harness.signin.write', { sessionId: current.current, text }).catch(() => { if (alive.current) setError('The sign-in no longer accepts keys.'); });
+    void engine.request('client.harness.signin.write', { sessionId: current.current, text }).catch(() => { if (alive.current) setError(tx('live.signin.use_sign_in.the_sign_in_no_longer_accepts')); });
   };
   return { start, stop, write, session, output, check, error, pending, running: !!session && !check };
 }
@@ -101,24 +102,24 @@ export function TerminalPanel({ terminal: t }: { terminal: SignIn }) {
     let text = specials[e.key] || (e.key.length === 1 && !e.metaKey ? e.ctrlKey ? String.fromCharCode(e.key.toUpperCase().charCodeAt(0) & 31) : e.key : '');
     if (text) { e.preventDefault(); e.stopPropagation(); t.write(text); }
   };
-  return <aside class="signin-terminal" aria-label="Sign-in terminal">
+  return <aside class="signin-terminal" aria-label={tx('live.signin.terminal_panel.sign_in_terminal')}>
     <div class="signin-terminal-head">
-      <b>Sign-in terminal</b>
-      <button type="button" class="btn sm" disabled={!t.running} onClick={t.stop}>Stop</button>
+      <b>{tx('live.signin.terminal_panel.sign_in_terminal')}</b>
+      <button type="button" class="btn sm" disabled={!t.running} onClick={t.stop}>{tx('live.signin.terminal_panel.stop')}</button>
     </div>
-    <pre ref={log} role="log" aria-label="Sign-in output" class="signin-output">{t.output || 'Starting sign-in…'}</pre>
+    <pre ref={log} role="log" aria-label={tx('live.signin.terminal_panel.sign_in_output')} class="signin-output">{t.output || tx('live.signin.terminal_panel.starting_sign_in')}</pre>
     {links.map(url => <div key={url} class="signin-link">
       <a href={url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{url}</a>
-      <button type="button" class="btn sm" aria-label={'Copy ' + url} onClick={() => navigator.clipboard?.writeText(url).catch(() => {})}>
-        Copy
+      <button type="button" class="btn sm" aria-label={tx('live.signin.terminal_panel.copy_url', { url })} onClick={() => navigator.clipboard?.writeText(url).catch(() => {})}>
+        {tx('live.signin.terminal_panel.copy')}
       </button>
     </div>)}
     <label class="field">
-      Terminal keys
-      <textarea aria-label="Sign-in terminal keys" class="input mono" rows={1} disabled={!t.running} value="" autocomplete="off" autocapitalize="off" spellcheck={'false' as unknown as boolean} onKeyDown={keys} onInput={e => { t.write(e.currentTarget.value); e.currentTarget.value = ''; }} onPaste={e => { e.preventDefault(); t.write(e.clipboardData!.getData('text').slice(0, 4096)); }} />
+      {tx('live.signin.terminal_panel.terminal_keys')}
+      <textarea aria-label={tx('live.signin.terminal_panel.sign_in_terminal_keys')} class="input mono" rows={1} disabled={!t.running} value="" autocomplete="off" autocapitalize="off" spellcheck={'false' as unknown as boolean} onKeyDown={keys} onInput={e => { t.write(e.currentTarget.value); e.currentTarget.value = ''; }} onPaste={e => { e.preventDefault(); t.write(e.clipboardData!.getData('text').slice(0, 4096)); }} />
     </label>
     <p class="hint">
-      Keys go directly to this sign-in. Closing this dialog stops it. Plain text omits colours and full-screen cursor controls.
+      {tx('live.signin.terminal_panel.keys_go_directly_to_this_sign')}
     </p>
     {t.check && <p role="status">{checkWords(t.check)}</p>}
     {t.error && <p role="alert">{t.error}</p>}

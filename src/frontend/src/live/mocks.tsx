@@ -8,6 +8,7 @@ import { toast, closeDialog, confirm, openDialog } from '../actions';
 import type { Agent, Id, Project, State } from '../types';
 import type { MockScreen, Mocks } from '../screens/mocks';
 import type { RepoDesignRecord } from '../screens/design';
+import { t } from '../texts';
 export { busy };
 
 /** What a display opens: a recorded screen, a component preview, or the design editor. Its shape belongs to packages/studio. */
@@ -47,8 +48,8 @@ export function loadMocks(projectId: Id): Promise<unknown> {
 export function approveMocks(project: Project): void {
   const revisionId = S().mocks[project.id]?.revisionId;
   if (!revisionId) return;
-  confirm({ title: 'Approve the mocks?', action: 'Approve mocks', danger: false,
-    body: `Approve revision ${revisionId}. Its screens become the reference, the project moves to Plan, and the worklist goes to the project lead.`,
+  confirm({ title: t('live.mocks.approve_mocks.approve_the_mocks'), action: t('live.mocks.approve_mocks.approve_mocks'), danger: false,
+    body: t('live.mocks.approve_mocks.approve_revision_id_its_screens_become', { revision_id: revisionId }),
     onConfirm: () => run('approve-mocks:' + project.id, async () => {
       const current = await readMocks(project.id);
       if (current.revisionId !== revisionId) throw new Error('The mock revision changed. Refresh and review it before approving.');
@@ -63,7 +64,7 @@ export function approveMocks(project: Project): void {
 }
 export function requestChanges(project: Project, screen: MockScreen | undefined, text: string, designer: Agent): Promise<unknown> {
   return run('mock-changes:' + project.id, async () => {
-    await engine.request('prompt', { agentId: designer.id, text: screen ? `Change the ${screen.name} screen: ${text.trim()}` : `Change the mocks: ${text.trim()}` });
+    await engine.request('prompt', { agentId: designer.id, text: screen ? t('live.mocks.request_changes.change_the_name_screen_text', { name: screen.name, text: text.trim() }) : t('live.mocks.request_changes.change_the_mocks_text', { text: text.trim() }) });
     closeDialog();
     return true;
   }, 'Change request sent');
@@ -93,7 +94,7 @@ export function loadMachines(): Promise<unknown> {
 // Displays use only identities from engine records. The connection validates the URL.
 // A late open is closed after navigation, so it cannot leak an editor session.
 interface DisplayProps { selection: DisplaySelection | null | undefined; title?: string; action?: string; disabled?: boolean; viewport?: string }
-export function Display({ selection, title = 'Recorded preview', action = 'Open preview', disabled = false, viewport }: DisplayProps) {
+export function Display({ selection, title = t('live.mocks.display.recorded_preview'), action = t('live.mocks.display.open_preview'), disabled = false, viewport }: DisplayProps) {
   const [frame, setFrame] = useState<DisplayFrame | null>(null), [pending, setPending] = useState(false);
   const [unclosed, setUnclosed] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null), openButton = useRef<HTMLButtonElement>(null);
@@ -129,12 +130,12 @@ export function Display({ selection, title = 'Recorded preview', action = 'Open 
       <div inert={selection!._tag === 'component'}>
         <iframe tabindex={selection!._tag === 'component' ? -1 : undefined} title={title} src={frame.url} sandbox={selection!._tag === 'editor' ? 'allow-scripts allow-same-origin' : 'allow-scripts'} referrerpolicy="same-origin" style={{ border: '0', width: viewport === 'phone' ? '390px' : '100%', maxWidth: '100%', height: '780px', background: 'white' }} />
       </div>
-      <button ref={closeButton} type="button" class="btn sm" disabled={pending} onClick={close}>Close display</button>
+      <button ref={closeButton} type="button" class="btn sm" disabled={pending} onClick={close}>{t('live.mocks.display.close_display')}</button>
     </>
       : <button ref={openButton} type="button" class="btn sm" disabled={pending || disabled || !selection || unclosed} onClick={open}>
-        {pending ? 'Opening…' : action}
+        {pending ? t('live.mocks.display.opening') : action}
       </button>}
-    {unclosed && <button type="button" class="btn sm" disabled={pending} onClick={close}>Retry closing display</button>}
+    {unclosed && <button type="button" class="btn sm" disabled={pending} onClick={close}>{t('live.mocks.display.retry_closing_display')}</button>}
   </section>;
 }
 

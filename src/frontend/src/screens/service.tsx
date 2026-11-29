@@ -28,6 +28,7 @@ import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
 import type { Agent, DialogState, Harness, HarnessRecipe, Id, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
+import { t as tx } from '../texts';
 
 interface ScreenProps { s: State }
 interface DialogProps { s: State; d: DialogState }
@@ -63,7 +64,7 @@ export function seedService(st: State): void {
   for (const [id, h] of Object.entries(st.harnessCatalog)) {
     const pkg = ({ claude: '@anthropic-ai/claude-code@2.1.325', gemini: '@google/gemini-cli@0.68.0' } as Record<string, string>)[id];
     Object.assign(h, { installed: ['claude', 'codex'].includes(id), version: ({ claude: '2.4.1', codex: '0.61.0' } as Record<string, string>)[id] ?? null, defaultModel: h.models[0] || '', defaultEffort: h.efforts[1] || '' });
-    h.recipe = { automatic: id === 'gemini', packages: pkg ? [pkg] : [], commands: id === 'codex' ? [] : [id === 'claude' ? `npm install -g ${pkg}` : pkg ? `'/usr/local/bin/node' '/usr/local/lib/node_modules/npm/bin/npm-cli.js' 'ci' '--prefix' '/home/maya/.local/share/lgtm/harnesses/${id}' '--registry' 'https://registry.npmjs.org' '--ignore-scripts' '--no-audit' '--no-fund'` : 'curl https://cursor.com/install -fsS | bash'], source: ({ claude: 'https://code.claude.com/docs/en/setup', codex: '', gemini: 'https://geminicli.com/docs/get-started/installation/', cursor: 'https://cursor.com/docs/cli/installation' } as Record<string, string>)[id], signInCommand: ({ claude: 'claude auth login', codex: 'codex login', gemini: 'gemini', cursor: 'agent login' } as Record<string, string>)[id], reason: id === 'codex' ? 'Codex is bundled. There is nothing to install.' : ['claude', 'cursor'].includes(id) ? 'Run the official installer in your terminal, then check again.' : 'Install scripts are disabled. The committed lockfile fixes the dependency tree and integrity hashes.' };
+    h.recipe = { automatic: id === 'gemini', packages: pkg ? [pkg] : [], commands: id === 'codex' ? [] : [id === 'claude' ? `npm install -g ${pkg}` : pkg ? `'/usr/local/bin/node' '/usr/local/lib/node_modules/npm/bin/npm-cli.js' 'ci' '--prefix' '/home/maya/.local/share/lgtm/harnesses/${id}' '--registry' 'https://registry.npmjs.org' '--ignore-scripts' '--no-audit' '--no-fund'` : 'curl https://cursor.com/install -fsS | bash'], source: ({ claude: 'https://code.claude.com/docs/en/setup', codex: '', gemini: 'https://geminicli.com/docs/get-started/installation/', cursor: 'https://cursor.com/docs/cli/installation' } as Record<string, string>)[id], signInCommand: ({ claude: 'claude auth login', codex: 'codex login', gemini: 'gemini', cursor: 'agent login' } as Record<string, string>)[id], reason: id === 'codex' ? tx('service.seed_service.codex_is_bundled_there_is_nothing') : ['claude', 'cursor'].includes(id) ? tx('service.seed_service.run_the_official_installer_in_your') : tx('service.seed_service.install_scripts_are_disabled_the_committed') };
   }
 
   // What the bell has shown, newest first, and whether each one reached the phone.
@@ -103,12 +104,12 @@ export function markSaved() {
 const setS = (patch: Partial<Settings>) => { if (live.on) return liveGit.saveSettings(patch); update((s) => { Object.assign(s.settings, patch); }); markSaved(); };
 export function Saved({ s }: ScreenProps) {
   return <span class={cx('svc-saved', s.ui.saved && 'on')} role="status" aria-live="polite">
-    {s.ui.saved && <><Icon name="check" size={13} />Saved</>}
+    {s.ui.saved && <><Icon name="check" size={13} />{tx('service.saved.saved')}</>}
   </span>;
 }
 interface SwitchProps { on: boolean | null | undefined; onChange: (on: boolean) => unknown; label: string; disabled?: boolean }
 export function Switch({ on, onChange, label, disabled }: SwitchProps) {
-  return <button type="button" class="switch" role="switch" aria-checked={!!on} title={live.on && on == null ? 'Not set by the service' : null!} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
+  return <button type="button" class="switch" role="switch" aria-checked={!!on} title={live.on && on == null ? tx('service.switch.not_set_by_the_service') : null!} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
 }
 interface SegOption { id: string; label: string; icon?: string }
 function Seg({ value, options, onChange, label }: { value: string; options: SegOption[]; onChange: (id: string) => unknown; label: string }) {
@@ -124,7 +125,7 @@ function Meter({ pct, wide }: { pct: number | undefined; wide?: boolean }) {
   if (typeof pct !== 'number') return <span class="faint">—</span>;
   const tone = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : null;
   return <span class={cx('svc-meter', wide && 'wide')}>
-    <span class="progress" role="img" aria-label={pct + ' percent used'}>
+    <span class="progress" role="img" aria-label={tx('service.meter.pct_percent_used', { pct })}>
       <i class={tone!} style={{ width: Math.min(100, pct) + '%' }} />
     </span>
     <span class={cx('num', tone === 'full' && 'error-text', tone === 'warn' && 'warn-text')}>{pct}%</span>
@@ -157,11 +158,11 @@ export function Section({ title, sub, children, action }: { title: string; sub?:
     {children}
   </section>;
 }
-const copy = (text: string) => { navigator.clipboard?.writeText(text); act.toast('Copied'); };
+const copy = (text: string) => { navigator.clipboard?.writeText(text); act.toast(tx('service.copy.copied')); };
 function Command({ text }: { text: string }) {
   return <div class="svc-cmd">
     <code class="mono">{text}</code>
-    <button type="button" class="icon-btn sm" aria-label="Copy the command" data-tip="Copy" data-tip-side="left" onClick={() => copy(text)}>
+    <button type="button" class="icon-btn sm" aria-label={tx('service.command.copy_the_command')} data-tip={tx('service.command.copy')} data-tip-side="left" onClick={() => copy(text)}>
       <Icon name="copy" size={13} />
     </button>
   </div>;
@@ -191,48 +192,39 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
     {m.status === 'offline' && (!repositoryMode || Number.isFinite(m.lastSeen)) && <div class="callout warn" style="grid-column:1/-1">
       <Icon name="wifi-off" size={15} />
       <span class="grow">
-        {m.name}
-        {' stopped answering at '}
-        {clock(m.lastSeen)}
-        {!repositoryMode && <>
-          {'. Its agents are paused, and they start again when it reconnects. On '}
-          {m.name}
-          {', run '}
-          <code>lgtm connect</code>
-        </>}
-        .
+        {!repositoryMode ? tx('service.machine_detail.name_stopped_answering_at_clock_its', { name: m.name, clock: clock(m.lastSeen), code: <code>lgtm connect</code> }) : tx('service.machine_detail.name_stopped_answering_at_clock', { name: m.name, clock: clock(m.lastSeen) })}
       </span>
     </div>}
     {!repositoryMode && m.status === 'pairing' && <div class="callout info" style="grid-column:1/-1">
       <Icon name="loader-circle" size={15} class="svc-spin" />
-      <span class="grow">{m.name} is connected. LGTM Studio is scanning it for harnesses and repositories.</span>
+      <span class="grow">{tx('service.machine_detail.name_is_connected_lgtm_studio_is', { name: m.name })}</span>
     </div>}
     <div>
-      <h3>This machine</h3>
+      <h3>{tx('service.machine_detail.this_machine')}</h3>
       <dl class="dl">
-        <dt>Workspace</dt>
+        <dt>{tx('service.machine_detail.workspace')}</dt>
         <dd class="mono">{live.on ? details?.workspace : m.workspace}</dd>
-        <dt>System</dt>
-        <dd>{!live.on && <>{m.os} · {m.cores} cores · {m.ram} GB</>}</dd>
-        <dt>LGTM Studio</dt>
+        <dt>{tx('service.machine_detail.system')}</dt>
+        <dd>{!live.on && <>{tx('service.machine_detail.os_cores_ram_gb', { os: m.os, cores: m.cores, ram: m.ram })}</>}</dd>
+        <dt>{tx('service.machine_detail.lgtm_studio')}</dt>
         <dd>
           {!live.on && m.version}
-          {!live.on && !repositoryMode && m.version !== s.settings.version ? <> <span class="warn-text">· older than the service ({s.settings.version})</span></> : ''}
+          {!live.on && !repositoryMode && m.version !== s.settings.version ? <> <span class="warn-text">{tx('service.machine_detail.older_than_the_service_version', { version: s.settings.version })}</span></> : ''}
         </dd>
-        {m.connectedFor && m.status === 'online' && <><dt>Connected</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
-        <dt>Agent limit</dt>
+        {m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
+        <dt>{tx('service.machine_detail.agent_limit')}</dt>
         <dd>
-          {repositoryMode ? <>{m.slots.limit} at once</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
+          {repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
         </dd>
       </dl>
     </div>
     <div>
-      <h3>Harnesses</h3>
+      <h3>{tx('service.machine_detail.harnesses')}</h3>
       <ul class="svc-lines">
         {live.on ? (details?.harnesses || []).map((h: Loose) => <li key={h.id}>
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
         <b>{HARNESSES[h.id]?.name || h.id}</b>
-        <span class="muted">{h.installed ? `Installed · ${h.signedIn} signed in` : 'Not installed'}</span>
+        <span class="muted">{h.installed ? tx('service.machine_detail.installed_signed_in_signed_in', { signed_in: String(h.signedIn) }) : tx('service.machine_detail.not_installed')}</span>
       </li>) : repositoryMode ? reportedInstallations(m).map(([h, version]) => <li key={h}>
         <Icon name="circle-check" size={14} class="success-text" />
         <b>{HARNESSES[h]?.name || h}</b>
@@ -242,12 +234,12 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           <li key={h}>
             <Icon name={v ? 'circle-check' : 'circle-alert'} size={14} class={v ? 'success-text' : 'warn-text'} />
             <b>{HARNESSES[h]!.name}</b>
-            {v ? <span class="muted">{v} · {n ? n + ' signed in' : 'not signed in'}</span> : <span class="muted">Not installed</span>}
+            {v ? <span class="muted">{n ? tx('service.machine_detail.v_n_signed_in', { v, n }) : tx('service.machine_detail.v_not_signed_in', { v })}</span> : <span class="muted">{tx('service.machine_detail.not_installed')}</span>}
           </li>
           {!v && <li><Command text={h === 'codex' ? 'npm install -g @openai/codex' : 'npm install -g @anthropic-ai/claude-code'} /></li>}
         </>; })}
       </ul>
-      <h3 style="margin-top:var(--space-4)">Repositories</h3>
+      <h3 style="margin-top:var(--space-4)">{tx('service.machine_detail.repositories')}</h3>
       <ul class="svc-lines">
         {folders.map(({ key, repo, path }) => <li key={key}>
         <Icon name="folder-git-2" size={14} class="faint" />
@@ -258,16 +250,16 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           title={repositoryMode ? path : undefined}
         >{path}</span>
       </li>)}
-        {folders.length === 0 && <li class="muted">No repositories</li>}
+        {folders.length === 0 && <li class="muted">{tx('service.machine_detail.no_repositories')}</li>}
       </ul>
       <button type="button" class="btn sm" style="margin-top:6px" disabled={m.status !== 'online'} onClick={() => act.openDialog({ type: 'add-repository', machine: m.id })}>
         <Icon name="plus" size={13} />
-        Add repository
+        {tx('service.machine_detail.add_repository')}
       </button>
     </div>
     <div>
-      <h3>Worktrees and agents</h3>
-      {trees.length === 0 && <p class="muted">No projects</p>}
+      <h3>{tx('service.machine_detail.worktrees_and_agents')}</h3>
+      {trees.length === 0 && <p class="muted">{tx('service.machine_detail.no_projects')}</p>}
       <ul class="svc-lines">
         {trees.map((p) => { const pa = agentsOfProject(s, p.id); const n = pa.filter(running).length;
         return <li key={p.id}>
@@ -275,14 +267,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           <a class="link truncate" href={href(`/p/${p.id}/${homeTab()}`)} title={p.branch}>{p.name}</a>
           <span class="grow" />
           <span class="muted" style="white-space:nowrap">
-            {!agentMode && <>
-              {live.on ? s.worktrees.filter((w: Loose) => w.project === p.id || w.id === p.worktreeId).length : 1 + teamsOf(s, p.id).length}
-              {' worktrees · '}
-            </>}
-            {n}
-            {' of '}
-            {pa.length}
-            {' running'}
+            {!agentMode ? tx('service.machine_detail.id_worktrees_n_of_pa_running', { id: live.on ? s.worktrees.filter((w: Loose) => w.project === p.id || w.id === p.worktreeId).length : 1 + teamsOf(s, p.id).length, n, pa: pa.length }) : tx('service.machine_detail.n_of_pa_running', { n, pa: pa.length })}
           </span>
         </li>; })}
       </ul>
@@ -314,18 +299,18 @@ export function Machines({ s }: ScreenProps) {
   const remove = (m: Pick<Machine, 'id' | 'name'>) => {
     const ags = machineAgents(s, m.id).filter(running); const subs = s.subscriptions.filter((x) => x.machine === m.id);
     const scope = server.captureSession();
-    const facts = `${m.name} is disconnected and forgotten. Its folders stay on its disk.`;
-    const pairingBody = `${facts} Pair it again to bring it back.`;
-    const body = s.server.agentMode ? `${facts} Agents on this machine end when it next reaches the server.` : repositoryMode ? (state: State) => {
+    const facts = tx('service.machines.name_is_disconnected_and_forgotten_its', { name: m.name });
+    const pairingBody = tx('service.machines.facts_pair_it_again_to_bring', { facts });
+    const body = s.server.agentMode ? tx('service.machines.facts_agents_on_this_machine_end', { facts }) : repositoryMode ? (state: State) => {
       const machine = state.machines.find((x) => x.id === m.id) ?? state.joining.find((x) => x.id === m.id);
       return machine ? pairingBody : facts;
     } : pairingBody;
-    act.confirm({ title: `Remove ${m.name}?`, body, action: 'Remove machine',
-      lost: repositoryMode ? [] : [ags.length ? `${plural(ags.length, 'running agent')} will stop` : null, subs.length ? `${plural(subs.length, 'subscription')} on it will be removed` : null, s.projects.some((p) => p.machine === m.id && !p.archived) ? 'Projects that run here need another machine' : null].filter(Boolean) as string[],
+    act.confirm({ title: tx('service.machines.remove_name', { name: m.name }), body, action: tx('service.machines.remove_machine'),
+      lost: repositoryMode ? [] : [ags.length ? `${plural(ags.length, 'running agent')} will stop` : null, subs.length ? `${plural(subs.length, 'subscription')} on it will be removed` : null, s.projects.some((p) => p.machine === m.id && !p.archived) ? tx('service.machines.projects_that_run_here_need_another') : null].filter(Boolean) as string[],
       onConfirm: () => machineAction(scope, (scope) => server.removeClient(scope, m.id), () => {
         if (!store.state.server.repositoryMode) update((st) => { st.subscriptions = st.subscriptions.filter((x) => x.machine !== m.id);
-          for (const a of st.agents) if (projectOf(st, a.project)?.machine === m.id && running(a)) { a.prevState = a.state; a.state = 'stopped'; a.activity = `Stopped · ${m.name} was removed`; } });
-        act.toast(`Removed ${m.name}`); }) }); };
+          for (const a of st.agents) if (projectOf(st, a.project)?.machine === m.id && running(a)) { a.prevState = a.state; a.state = 'stopped'; a.activity = tx('service.machines.stopped_name_was_removed', { name: m.name }); } });
+        act.toast(tx('service.machines.removed_name', { name: m.name })); }) }); };
   const rename = (m: Machine) => {
     const scope = server.captureSession();
     act.openDialog({ type: 'rename', title: `Rename ${m.name}`, value: m.name, taken: s.machines.map((x) => x.name),
@@ -334,27 +319,27 @@ export function Machines({ s }: ScreenProps) {
   return <div class="view-body">
     <div class="page">
       <div class="page-head">
-        <h1 class="page-title">Machines</h1>
-        <span class="sub">{!live.on && <>{online} of {s.machines.length} online</>}</span>
+        <h1 class="page-title">{tx('service.machines.machines')}</h1>
+        <span class="sub">{!live.on && <>{tx('service.machines.online_of_machines_online', { online, machines: s.machines.length })}</>}</span>
         <span class="grow" />
         <button type="button" class="btn primary" onClick={() => live.on ? refuse() : act.openDialog({ type: 'pair-machine' })}>
           <Icon name="plus" size={14} />
-          Add machine
+          {tx('service.machines.add_machine')}
         </button>
       </div>
       <div class="table-wrap" data-main aria-busy={live.on && mocks.busy('read-machines')}>
         <table class="table svc-machines">
           <thead>
             <tr>
-              <th>Machine</th>
-              <th class="c-mid">Role</th>
-              <th>Status</th>
-              <th class="c-wide">{live.on ? 'Web port' : 'Address'}</th>
-              <th class="c-wide">Harnesses</th>
-              <th>Agents</th>
-              <th class="c-mid">CPU</th>
-              <th class="c-mid">Memory</th>
-              <th class="c-mid">Last seen</th>
+              <th>{tx('service.machines.machine')}</th>
+              <th class="c-mid">{tx('service.machines.role')}</th>
+              <th>{tx('service.machines.status')}</th>
+              <th class="c-wide">{live.on ? tx('service.machines.web_port') : tx('service.machines.address')}</th>
+              <th class="c-wide">{tx('service.machines.harnesses')}</th>
+              <th>{tx('service.machines.agents')}</th>
+              <th class="c-mid">{tx('service.machines.cpu')}</th>
+              <th class="c-mid">{tx('service.machines.memory')}</th>
+              <th class="c-mid">{tx('service.machines.last_seen')}</th>
               <th />
             </tr>
           </thead>
@@ -375,20 +360,20 @@ export function Machines({ s }: ScreenProps) {
           <tr key={m.id} class={cx('click', off && 's-warn', off && 'off')} aria-expanded={open} onClick={() => act.toggleExpanded(k)}>
             <td class="state-cell">
               <span class="row" style="gap:8px">
-                <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={(open ? 'Hide' : 'Show') + ' details for ' + m.name} onClick={(e) => { e.stopPropagation(); act.toggleExpanded(k); }}>
+                <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={open ? tx('service.machines.hide_details_for_name', { name: m.name }) : tx('service.machines.show_details_for_name', { name: m.name })} onClick={(e) => { e.stopPropagation(); act.toggleExpanded(k); }}>
                   <Icon name="chevron-right" size={13} />
                 </button>
                 <Icon name="server" size={14} class="faint" />
                 <b>{m.name}</b>
-                {m.here && !live.on && <span class="badge outline not-phone">This computer</span>}
+                {m.here && !live.on && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
             </td>
-            <td class="muted c-mid">{live.on ? '' : m.role === 'master' ? 'Master' : 'Worker'}</td>
+            <td class="muted c-mid">{live.on ? '' : m.role === 'master' ? tx('service.machines.master') : tx('service.machines.worker')}</td>
             <td>
               {!live.on && <span class="row" style="gap:6px">
               <i class={cx('dot', off ? 'waiting' : m.status === 'pairing' ? 'starting' : 'working')} />
               <span class={cx(off && 'warn-text')} style={off ? 'font-weight:var(--weight-medium)' : ''}>
-                {off ? 'Offline' : m.status === 'pairing' ? 'Pairing' : 'Online'}
+                {off ? tx('service.machines.offline') : m.status === 'pairing' ? tx('service.machines.pairing') : tx('service.machines.online')}
               </span>
             </span>}
             </td>
@@ -396,26 +381,26 @@ export function Machines({ s }: ScreenProps) {
             <td class="c-wide">
               {live.on ? (s.machineDetails?.harnesses || []).filter((h: Loose) => h.installed).map((h: Loose) => <span key={h.id} class="tag" style="margin-right:4px">{HARNESSES[h.id]?.name || h.id}</span>) : s.server.repositoryMode ? reportedInstallations(m).map(([h]) => <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]?.name || h}</span>) : <>
               {Object.keys(HARNESSES).map((h) => m.harnesses?.[h] ? <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]!.name}</span> : null)}
-              {m.harnesses && !m.harnesses.codex && <span class="warn-text" style="font-size:var(--text-sm)">Codex missing</span>}
-              {!m.harnesses && <span class="muted">Scanning…</span>}
+              {m.harnesses && !m.harnesses.codex && <span class="warn-text" style="font-size:var(--text-sm)">{tx('service.machines.codex_missing')}</span>}
+              {!m.harnesses && <span class="muted">{tx('service.machines.scanning')}</span>}
             </>}
             </td>
             <td class="num" style="text-align:left">
               <span class={cx(!live.on && full && 'warn-text')}>{n}</span>
-              {!live.on && <span class="muted"> of {m.slots.limit}</span>}
+              {!live.on && <span class="muted">{tx('service.machines.of_limit', { limit: m.slots.limit })}</span>}
             </td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.cpu} />}</td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.mem} />}</td>
             <td class={cx('c-mid', off ? 'warn-text' : 'muted')}>{lastSeen}</td>
             <td class="svc-acts" onClick={(e) => e.stopPropagation()}>
-              <Menu class="icon-btn sm" label={'Actions for ' + m.name} align="end" width={230} trigger={<Icon name="ellipsis" size={15} />} items={[
-                { label: 'Rename', icon: 'pencil', onSelect: () => rename(m) },
-                { label: 'Scan harnesses again', icon: 'scan-search', disabled: off || live.on && mocks.busy('read-machines'), why: off ? `${m.name} is offline.` : null,
+              <Menu class="icon-btn sm" label={tx('service.machines.actions_for_name', { name: m.name })} align="end" width={230} trigger={<Icon name="ellipsis" size={15} />} items={[
+                { label: tx('service.machines.rename'), icon: 'pencil', onSelect: () => rename(m) },
+                { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || live.on && mocks.busy('read-machines'), why: off ? `${m.name} is offline.` : null,
                   onSelect: () => live.on ? mocks.loadMachines() : machineAction(server.captureSession(), (scope) => server.scanClientHarnesses(scope, m.id), s.server.repositoryMode ? undefined : () => act.toast(`Scanned ${m.name}. Nothing changed.`)) },
-                { label: 'Add repository', icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
-                off && !s.server.repositoryMode && { label: 'Try to reconnect', icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectClient(scope, m.id)); } },
+                { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
+                off && !s.server.repositoryMode && { label: tx('service.machines.try_to_reconnect'), icon: 'refresh-cw', onSelect: () => { if (act.refused()) return; act.toast(`Calling ${m.name}…`); machineAction(server.captureSession(), (scope) => server.reconnectClient(scope, m.id)); } },
                 { sep: true },
-                { label: 'Remove machine', icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? 'The master runs the service and cannot be removed.' : null, onSelect: () => live.on ? refuse() : remove(m) },
+                { label: tx('service.machines.remove_machine'), icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? 'The master runs the service and cannot be removed.' : null, onSelect: () => live.on ? refuse() : remove(m) },
               ].filter(Boolean)} />
             </td>
           </tr>
@@ -424,7 +409,7 @@ export function Machines({ s }: ScreenProps) {
           </tbody>
         </table>
       </div>
-      {live.on && <p class="svc-foot-note">The service accepts only the local machine.</p>}
+      {live.on && <p class="svc-foot-note">{tx('service.machines.the_service_accepts_only_the_local')}</p>}
     </div>
   </div>;
 }
@@ -468,27 +453,26 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
       act.closeDialog(); act.toast(`${name.trim()} is paired`);
     }, (e) => { if (current()) { setBusy(false); setFailed(server.reason(e)); } });
   };
-  return <Dialog title="Add a machine" onClose={act.closeDialog} onSubmit={confirm} foot={<>
+  return <Dialog title={tx('service.pair_machine.add_a_machine')} onClose={act.closeDialog} onSubmit={confirm} foot={<>
       <span class="why">
-        {failed || (step === 0 ? `The code works once and expires in ${mm}:${String(ss).padStart(2, '0')}.` : taken ? 'A machine already has that name.' : 'Confirm only a machine you started yourself.')}
+        {failed || (step === 0 ? tx('service.pair_machine.the_code_works_once_and_expires', { mm, pad_start: String(ss).padStart(2, '0') }) : taken ? tx('service.pair_machine.a_machine_already_has_that_name') : tx('service.pair_machine.confirm_only_a_machine_you_started'))}
       </span>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('service.pair_machine.cancel')}</button>
       <button type="submit" class="btn primary" disabled={step === 0 || !name.trim() || taken || busy}>
-        {'Confirm '}
-        {step === 1 && name.trim() ? name.trim() : 'machine'}
+        {(step === 1 && name.trim()) ? tx('service.pair_machine.confirm_name', { name: name.trim() }) : tx('service.pair_machine.confirm_machine')}
       </button>
     </>}>
     <ol class="svc-steps">
       <li class="done">
         <span class="n">1</span>
-        <div><b>Install LGTM Studio on the other machine.</b>
+        <div><b>{tx('service.pair_machine.install_lgtm_studio_on_the_other')}</b>
           {/* The Go client has no published installer yet. It is built from a checkout of the repository. */}
           <Command text="go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client" /></div>
       </li>
       <li class={step > 0 ? 'done' : 'now'}>
         <span class="n">2</span>
         <div>
-          <b>Run this command there.</b>
+          <b>{tx('service.pair_machine.run_this_command_there')}</b>
           {/* A sample server gives no address a client could reach, so the page shows an example. */}
           <Command text={`lgtm-client join ${token?.address || 'https://workstation.lan:8787'} ${code}`} />
         </div>
@@ -496,20 +480,20 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
       <li class={step > 0 ? 'now' : ''}>
         <span class="n">3</span>
         <div>
-          <b>Confirm the machine here.</b>
-          {step === 0 ? <p class="row muted"><Icon name="loader-circle" size={14} class="svc-spin" />Waiting for a machine to use the code…</p>
+          <b>{tx('service.pair_machine.confirm_the_machine_here')}</b>
+          {step === 0 ? <p class="row muted"><Icon name="loader-circle" size={14} class="svc-spin" />{tx('service.pair_machine.waiting_for_a_machine_to_use')}</p>
           : <>
             <div class="svc-found">
               <Icon name="server" size={16} />
               <div class="grow">
                 <b>{found?.host}</b>
-                <span class="muted"> wants to connect</span>
+                <span class="muted">{tx('service.pair_machine.wants_to_connect')}</span>
                 <div class="mono muted" style="font-size:var(--text-sm)">{found && `${found.address} · ${found.os} · ${found.cores} cores · ${found.ram} GB`}</div>
               </div>
-              <span class="badge success">Code matched</span>
+              <span class="badge success">{tx('service.pair_machine.code_matched')}</span>
             </div>
             <div class="field" style="margin-top:8px">
-              <label for="pair-name">Name</label>
+              <label for="pair-name">{tx('service.pair_machine.name')}</label>
               <input id="pair-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
             </div>
           </>}
@@ -679,7 +663,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
         st.expanded['repo:' + repo.id] = true;
         st.dialog = d.back ? { ...d.back, machine: machine.id, repo: repo.id } : null;
       });
-      act.toast(`Added ${repo.name} on ${machine.name}`);
+      act.toast(tx('service.watched_add_repository.added_name_on_name_2', { name: repo.name, name_2: machine.name }));
     } else if (snapshot.openedAt > saved.receivedAt) {
       setProgress(null);
       clearInspection();
@@ -753,39 +737,39 @@ function WatchedAddRepository({ s, d }: DialogProps) {
 
   const busy = progress?.phase === 'sending' || progress?.phase === 'joining';
   // The real agent workspace states outcomes only, so it leaves out the sentence that asks for a folder.
-  const why = feedback || (m && !online ? `${m.name} is offline.` : m && !valid ? (s.server.agentMode ? '' : 'Give the folder of a git repository.')
-    : checking ? 'Looking at the folder…' : '');
+  const why = feedback || (m && !online ? tx('service.watched_add_repository.name_is_offline', { name: m.name }) : m && !valid ? (s.server.agentMode ? '' : 'Give the folder of a git repository.')
+    : checking ? tx('service.watched_add_repository.looking_at_the_folder') : '');
   const canAdd = !!m && !busy && (!!progress || (online && !!facts));
-  const pendingFact = <span class="faint">{checking ? 'Detecting…' : '—'}</span>;
-  return <Dialog title={known ? `Add ${known.name} to a machine` : 'Add repository'} onClose={close} onSubmit={add} foot={<>
+  const pendingFact = <span class="faint">{checking ? tx('service.watched_add_repository.detecting') : '—'}</span>;
+  return <Dialog title={known ? tx('service.watched_add_repository.add_name_to_a_machine', { name: known.name }) : tx('service.watched_add_repository.add_repository')} onClose={close} onSubmit={add} foot={<>
       {why && <span class="why" style="overflow-wrap:anywhere">{why}</span>}
-      <button type="button" class="btn" onClick={close}>{d.back ? 'Back' : 'Cancel'}</button>
-      <button type="submit" class="btn primary" disabled={!canAdd} aria-busy={busy}>{busy ? 'Adding…' : 'Add repository'}</button>
+      <button type="button" class="btn" onClick={close}>{d.back ? tx('service.watched_add_repository.back') : tx('service.watched_add_repository.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={!canAdd} aria-busy={busy}>{busy ? tx('service.watched_add_repository.adding') : tx('service.watched_add_repository.add_repository')}</button>
     </>}>
     <div class="field">
-      <label for="ar-machine">Machine</label>
+      <label for="ar-machine">{tx('service.watched_add_repository.machine')}</label>
       <select id="ar-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value, path })}>
         {!m && <option value="" />}
         {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? ' (offline)' : x.here ? ' (this computer)' : ''}
+          {x.status !== 'online' ? tx('service.watched_add_repository.offline') : x.here ? tx('service.watched_add_repository.this_computer') : ''}
         </option>)}
       </select>
     </div>
     <div class="field">
-      <label for="ar-path">{m ? `Folder on ${m.name}` : 'Folder'}</label>
+      <label for="ar-path">{m ? tx('service.watched_add_repository.folder_on_name', { name: m.name }) : tx('service.watched_add_repository.folder')}</label>
       <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ clientId, path: e.currentTarget.value })}
-        placeholder={m ? `${m.workspace}/my-repository` : undefined} autofocus spellcheck={false} />
+        placeholder={m ? tx('service.watched_add_repository.workspace_my_repository', { workspace: m.workspace }) : undefined} autofocus spellcheck={false} />
     </div>
     <dl class="dl svc-detected">
-      <dt>Base branch</dt>
+      <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
-      <dt>Remote</dt>
+      <dt>{tx('service.watched_add_repository.remote')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.remoteOmitted ? '—' : facts.remote ?? 'No remote' : pendingFact}</dd>
-      <dt>Status</dt>
+      <dt>{tx('service.watched_add_repository.status')}</dt>
       <dd>{facts ? facts.clean
-        ? <span class="row success-text"><Icon name="circle-check" size={14} />A git repository with a clean working tree</span>
-        : 'This Git repository has uncommitted changes.'
+        ? <span class="row success-text"><Icon name="circle-check" size={14} />{tx('service.watched_add_repository.a_git_repository_with_a_clean')}</span>
+        : tx('service.watched_add_repository.this_git_repository_has_uncommitted_changes')
         : <span class="faint">—</span>}</dd>
     </dl>
   </Dialog>;
@@ -806,7 +790,7 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
   }, [path, machine]);
   const id = act.slug(name); const dup = !known && s.repos.some((r) => r.id === id);
   const here = known ? known.folders[machine] : dup && byId(s.repos, id)!.folders[machine];
-  const why = m.status !== 'online' ? `${m.name} is offline.` : !valid ? 'Give the folder of a git repository.' : here ? `${name} is already on ${m.name}.` : !live.on && !found ? 'Looking at the folder…' : null;
+  const why = m.status !== 'online' ? tx('service.compatibility_add_repository.name_is_offline', { name: m.name }) : !valid ? tx('service.compatibility_add_repository.give_the_folder_of_a_git') : here ? tx('service.compatibility_add_repository.name_is_already_on_name_2', { name, name_2: m.name }) : !live.on && !found ? tx('service.compatibility_add_repository.looking_at_the_folder') : null;
   const add = () => {
     if (why) return;
     if (live.on) return board.addRepository({ path, name, repo: known?.id, back: d.back });
@@ -814,40 +798,40 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
       if (r) r.folders[machine] = path.trim();
       else st.repos.push({ id, name, main: found!.main, remote: found!.remote, folders: { [machine]: path.trim() } });
       st.expanded['repo:' + (r ? r.id : id)] = true; });
-    act.toast(`Added ${name} on ${m.name}`);
+    act.toast(tx('service.compatibility_add_repository.added_name_on_name_2', { name, name_2: m.name }));
     if (d.back) act.openDialog({ ...d.back, machine, repo: known ? known.id : id }); else act.closeDialog();
   };
   const close = () => (d.back ? act.openDialog(d.back) : act.closeDialog());
-  return <Dialog title={known ? `Add ${known.name} to a machine` : 'Add repository'} onClose={close} onSubmit={add} foot={<>
+  return <Dialog title={known ? tx('service.compatibility_add_repository.add_name_to_a_machine', { name: known.name }) : tx('service.compatibility_add_repository.add_repository')} onClose={close} onSubmit={add} foot={<>
       {why && <span class="why">{why}</span>}
-      <button type="button" class="btn" onClick={close}>{d.back ? 'Back' : 'Cancel'}</button>
+      <button type="button" class="btn" onClick={close}>{d.back ? tx('service.compatibility_add_repository.back') : tx('service.compatibility_add_repository.cancel')}</button>
       <button type="submit" class="btn primary" disabled={!!why || (live.on && board.busy('add-repository'))} aria-busy={live.on && board.busy('add-repository')}>
-        {live.on && board.busy('add-repository') ? 'Adding…' : 'Add repository'}
+        {live.on && board.busy('add-repository') ? tx('service.compatibility_add_repository.adding') : tx('service.compatibility_add_repository.add_repository')}
       </button>
     </>}>
     <div class="field">
-      <label for="ar-machine">Machine</label>
+      <label for="ar-machine">{tx('service.compatibility_add_repository.machine')}</label>
       <select id="ar-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
         {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? ' (offline)' : x.here ? ' (this computer)' : ''}
+          {x.status !== 'online' ? tx('service.compatibility_add_repository.offline') : x.here ? tx('service.compatibility_add_repository.this_computer') : ''}
         </option>)}
       </select>
     </div>
     <div class="field">
-      <label for="ar-path">Folder on {m.name}</label>
-      <input id="ar-path" class="input mono" value={path} onInput={(e) => setPath(e.currentTarget.value)} placeholder={m.workspace + '/my-repository'} autofocus spellcheck={'false' as unknown as boolean} />
+      <label for="ar-path">{tx('service.compatibility_add_repository.folder_on_name', { name: m.name })}</label>
+      <input id="ar-path" class="input mono" value={path} onInput={(e) => setPath(e.currentTarget.value)} placeholder={tx('service.compatibility_add_repository.workspace_my_repository', { workspace: m.workspace })} autofocus spellcheck={'false' as unknown as boolean} />
     </div>
     <dl class="dl svc-detected">
-      <dt>Base branch</dt>
-      <dd class="mono">{found ? found.main : <span class="faint">{live.on ? '' : valid ? 'Detecting…' : '—'}</span>}</dd>
-      <dt>Remote</dt>
+      <dt>{tx('service.compatibility_add_repository.base_branch')}</dt>
+      <dd class="mono">{found ? found.main : <span class="faint">{live.on ? '' : valid ? tx('service.compatibility_add_repository.detecting') : '—'}</span>}</dd>
+      <dt>{tx('service.compatibility_add_repository.remote')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">
-        {found ? (found.remote || 'No remote') : <span class="faint">{live.on ? '' : valid ? 'Detecting…' : '—'}</span>}
+        {found ? (found.remote || tx('service.compatibility_add_repository.no_remote')) : <span class="faint">{live.on ? '' : valid ? tx('service.compatibility_add_repository.detecting') : '—'}</span>}
       </dd>
-      <dt>Status</dt>
+      <dt>{tx('service.compatibility_add_repository.status')}</dt>
       <dd>
-        {found ? <span class="row success-text"><Icon name="circle-check" size={14} />A git repository with a clean working tree</span> : <span class="faint">—</span>}
+        {found ? <span class="row success-text"><Icon name="circle-check" size={14} />{tx('service.compatibility_add_repository.a_git_repository_with_a_clean')}</span> : <span class="faint">—</span>}
       </dd>
     </dl>
   </Dialog>;
@@ -874,7 +858,7 @@ const GITHUB: Record<string, { kind: string; all: boolean; repos: GitHubRepo[] }
 const accountsOf = (s: State): string[] => (s.ui.github || []).filter((a) => GITHUB[a]);
 const connectGitHub = (account?: string) => update((st) => {
   const have = (st.ui.github || []).filter((a) => GITHUB[a]); const next = account || Object.keys(GITHUB).find((a) => !have.includes(a));
-  if (next && !have.includes(next)) { st.ui.github = [...have, next]; act.toast(`GitHub connected to ${next}`); }
+  if (next && !have.includes(next)) { st.ui.github = [...have, next]; act.toast(tx('service.connect_git_hub.github_connected_to_next', { next })); }
 });
 // The dialog has one field, after the "New project" page of Vercel: it searches the repositories
 // of the connected accounts, and a pasted link becomes the first row of the list.
@@ -889,46 +873,46 @@ function TrackRepository({ s }: DialogProps) {
   };
   const list = account ? GITHUB[account]!.repos.filter((r) => r.name.includes(word)) : [];
   const more = Object.keys(GITHUB).some((a) => !accounts.includes(a));
-  return <Dialog title="Add a repository" size="track" onClose={act.closeDialog} onSubmit={() => { if (parsed) track(parsed.remote, parsed.name); }} foot={<>
-      <a class="btn ghost" style="margin-right:auto" href={href('/settings?section=connections')} onClick={act.closeDialog}><Icon name="settings" size={14} />Connections</a>
-      <button type="button" class="btn ghost" onClick={() => act.openDialog({ type: 'add-repository' })}>Use a folder on a machine</button>
-      <button type="button" class="btn" onClick={act.closeDialog}>Close</button>
+  return <Dialog title={tx('service.track_repository.add_a_repository')} size="track" onClose={act.closeDialog} onSubmit={() => { if (parsed) track(parsed.remote, parsed.name); }} foot={<>
+      <a class="btn ghost" style="margin-right:auto" href={href('/settings?section=connections')} onClick={act.closeDialog}><Icon name="settings" size={14} />{tx('service.track_repository.connections')}</a>
+      <button type="button" class="btn ghost" onClick={() => act.openDialog({ type: 'add-repository' })}>{tx('service.track_repository.use_a_folder_on_a_machine')}</button>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('service.track_repository.close')}</button>
     </>}>
     <div class="tr-find">
       <Icon name="search" size={15} class="faint" />
-      <input id="tr-link" class="input" autocomplete="off" spellcheck={false} aria-label="Search the repositories, or paste an HTTPS or SSH link" placeholder="Search, or paste an HTTPS or SSH link" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-invalid={looksLikeLink && !parsed} aria-describedby={looksLikeLink && !parsed ? 'tr-link-err' : undefined} />
+      <input id="tr-link" class="input" autocomplete="off" spellcheck={false} aria-label={tx('service.track_repository.search_the_repositories_or_paste_an')} placeholder={tx('service.track_repository.search_or_paste_an_https_or')} value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-invalid={looksLikeLink && !parsed} aria-describedby={looksLikeLink && !parsed ? 'tr-link-err' : undefined} />
     </div>
-    {looksLikeLink && !parsed && <span class="error" id="tr-link-err">This is not an HTTPS or SSH link to a repository.</span>}
+    {looksLikeLink && !parsed && <span class="error" id="tr-link-err">{tx('service.track_repository.this_is_not_an_https_or')}</span>}
     {parsed && <ul class="tr-list">
       <li>
         <Icon name="link" size={14} class="faint" />
         <span class="mono truncate">{parsed.remote}</span>
         <span />
-        {s.repos.some((r) => r.remote === parsed.remote) ? <span class="faint tr-added">Added</span> : <button type="submit" class="btn sm primary">Add</button>}
+        {s.repos.some((r) => r.remote === parsed.remote) ? <span class="faint tr-added">{tx('service.track_repository.added')}</span> : <button type="submit" class="btn sm primary">{tx('service.track_repository.add')}</button>}
       </li>
     </ul>}
     {!parsed && accounts.length === 0 && <div class="tr-off">
       <Icon name="folder-git-2" size={20} class="faint" />
-      <strong>GitHub is not connected</strong>
-      <button type="button" class="btn primary" onClick={() => connectGitHub()}>Connect GitHub</button>
+      <strong>{tx('service.track_repository.github_is_not_connected')}</strong>
+      <button type="button" class="btn primary" onClick={() => connectGitHub()}>{tx('service.track_repository.connect_github')}</button>
     </div>}
     {!parsed && accounts.length > 0 && <>
       <div class="tr-accounts">
-        <div class="seg" role="group" aria-label="GitHub account">
+        <div class="seg" role="group" aria-label={tx('service.track_repository.github_account')}>
           {accounts.map((a) => <button type="button" key={a} aria-pressed={a === account} onClick={() => setPick(a)}>{a}</button>)}
         </div>
-        {more && <button type="button" class="icon-btn" aria-label="Connect another account" data-tip="Connect another account" onClick={() => connectGitHub()}><Icon name="plus" size={15} /></button>}
+        {more && <button type="button" class="icon-btn" aria-label={tx('service.track_repository.connect_another_account')} data-tip={tx('service.track_repository.connect_another_account')} onClick={() => connectGitHub()}><Icon name="plus" size={15} /></button>}
         <span class="grow" />
-        <span class="muted num">{plural(list.length, 'repository', 'repositories')}</span>
+        <span class="muted num">{tx('service.track_repository.count_repositories', { count: list.length })}</span>
       </div>
       <ul class="tr-list" data-main>
-        {list.length === 0 && <li class="muted" data-empty>No repository matches</li>}
+        {list.length === 0 && <li class="muted" data-empty>{tx('service.track_repository.no_repository_matches')}</li>}
         {list.map((r) => { const remote = `github.com/${account}/${r.name}`; const known = s.repos.find((x) => x.remote === remote);
           return <li key={r.name}>
-            <Icon name={r.priv ? 'lock' : 'folder-git-2'} size={14} class="faint" aria-label={r.priv ? 'Private' : 'Public'} />
+            <Icon name={r.priv ? 'lock' : 'folder-git-2'} size={14} class="faint" aria-label={r.priv ? tx('service.track_repository.private') : tx('service.track_repository.public')} />
             <span class="mono truncate">{r.name}</span>
-            <span class="muted num">{r.days ? ago(now - r.days * DAY, now) + ' ago' : 'today'}</span>
-            {known ? <a class="link tr-added" href={href('/r/' + known.id)} onClick={act.closeDialog}>Open</a> : <button type="button" class="btn sm" aria-label={`Add ${r.name}`} onClick={() => track(remote, r.name)}>Add</button>}
+            <span class="muted num">{r.days ? tx('service.track_repository.ago', { ago: ago(now - r.days * DAY, now) }) : tx('service.track_repository.today')}</span>
+            {known ? <a class="link tr-added" href={href('/r/' + known.id)} onClick={act.closeDialog}>{tx('service.track_repository.open')}</a> : <button type="button" class="btn sm" aria-label={tx('service.track_repository.add_name', { name: r.name })} onClick={() => track(remote, r.name)}>{tx('service.track_repository.add')}</button>}
           </li>; })}
       </ul>
     </>}
@@ -953,22 +937,22 @@ export function RepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; na
       delete st.ui.settingUp![r.id];
     }), 2600);
   };
-  const remove = () => act.confirm({ title: `Stop tracking ${r.name}?`, action: 'Stop tracking', body: 'The repository leaves the list. Nothing was cloned, so nothing is deleted.', lost: [], onConfirm: () => { update((st) => { st.repos = st.repos.filter((x) => x.id !== r.id); }); go('/home'); } });
+  const remove = () => act.confirm({ title: tx('service.repo_setup.stop_tracking_name', { name: r.name }), action: tx('service.repo_setup.stop_tracking'), body: tx('service.repo_setup.the_repository_leaves_the_list_nothing'), lost: [], onConfirm: () => { update((st) => { st.repos = st.repos.filter((x) => x.id !== r.id); }); go('/home'); } });
   return <div class="view-body">
     <div class="page rs" data-main>
       <h1 class="mono">{r.name}</h1>
       <dl class="rs-facts">
-        <dt>Link</dt><dd class="mono">{r.remote}</dd>
-        <dt>State</dt><dd>{busy ? `Cloning on ${on?.name}…` : 'Tracked. On no machine.'}</dd>
-        <dt>Folder</dt><dd class="mono">{on ? `${on.workspace}/${r.name}` : '—'}</dd>
+        <dt>{tx('service.repo_setup.link')}</dt><dd class="mono">{r.remote}</dd>
+        <dt>{tx('service.repo_setup.state')}</dt><dd>{busy ? tx('service.repo_setup.cloning_on_name', { name: String(on?.name) }) : tx('service.repo_setup.tracked_on_no_machine')}</dd>
+        <dt>{tx('service.repo_setup.folder')}</dt><dd class="mono">{on ? `${on.workspace}/${r.name}` : '—'}</dd>
       </dl>
       <div class="rs-act">
-        <select class="select" aria-label="Machine" value={busy || machine} disabled={!!busy} onChange={(e) => setMachine(e.currentTarget.value)}>
-          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? ' (offline)' : ''}</option>)}
+        <select class="select" aria-label={tx('service.repo_setup.machine')} value={busy || machine} disabled={!!busy} onChange={(e) => setMachine(e.currentTarget.value)}>
+          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
         </select>
-        <button type="button" class="btn primary" disabled={!!busy || !m || m.status !== 'online'} aria-busy={!!busy} onClick={start}>{busy ? 'Setting up…' : `Set up on ${m?.name || 'a machine'}`}</button>
+        <button type="button" class="btn primary" disabled={!!busy || !m || m.status !== 'online'} aria-busy={!!busy} onClick={start}>{busy ? tx('service.repo_setup.setting_up') : m?.name ? tx('service.repo_setup.set_up_on_name', { name: String(m?.name) }) : tx('service.repo_setup.set_up_on_a_machine')}</button>
         <span class="grow" />
-        <button type="button" class="btn ghost" disabled={!!busy} onClick={remove}>Stop tracking</button>
+        <button type="button" class="btn ghost" disabled={!!busy} onClick={remove}>{tx('service.repo_setup.stop_tracking')}</button>
       </div>
     </div>
   </div>;
@@ -976,36 +960,36 @@ export function RepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; na
 
 // ---- subscriptions ---------------------------------------------------------------
 function subState(x: Subscription): { word: string; tone: string | null; dot: string } {
-  if (x.status === 'out-of-usage') return { word: 'Limit reached', tone: 'error', dot: 'failed' };
-  if (!usableSubscription(x)) return { word: 'Signed out', tone: 'warn', dot: 'waiting' };
-  if (!x.enabled) return { word: 'Turned off', tone: null, dot: 'idle' };
-  if (x.window && x.window.pct >= 100) return { word: 'Limit reached', tone: 'error', dot: 'failed' };
-  if (x.usage && x.usage.pct >= 100) return { word: 'Weekly limit reached', tone: 'error', dot: 'failed' };
-  if ((x.window && x.window.pct >= 80) || (x.usage && x.usage.pct >= 80)) return { word: 'Near its limit', tone: 'warn', dot: 'waiting' };
-  if (x.signInKnown === false) return { word: 'Not reported', tone: null, dot: 'idle' };
-  return { word: 'Signed in', tone: null, dot: 'working' };
+  if (x.status === 'out-of-usage') return { word: tx('service.sub_state.limit_reached'), tone: 'error', dot: 'failed' };
+  if (!usableSubscription(x)) return { word: tx('service.sub_state.signed_out'), tone: 'warn', dot: 'waiting' };
+  if (!x.enabled) return { word: tx('service.sub_state.turned_off'), tone: null, dot: 'idle' };
+  if (x.window && x.window.pct >= 100) return { word: tx('service.sub_state.limit_reached'), tone: 'error', dot: 'failed' };
+  if (x.usage && x.usage.pct >= 100) return { word: tx('service.sub_state.weekly_limit_reached'), tone: 'error', dot: 'failed' };
+  if ((x.window && x.window.pct >= 80) || (x.usage && x.usage.pct >= 80)) return { word: tx('service.sub_state.near_its_limit'), tone: 'warn', dot: 'waiting' };
+  if (x.signInKnown === false) return { word: tx('service.sub_state.not_reported'), tone: null, dot: 'idle' };
+  return { word: tx('service.sub_state.signed_in'), tone: null, dot: 'working' };
 }
 function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
   const st = subState(x); const m = machineOf(s, x.machine) || { name: '' }; const h = HARNESSES[x.harness]; const ags = subAgents(s, x.id); const active = ags.filter(running).length;
   const k = 'sub:' + x.id; const open = !!s.expanded[k];
-  const makeDefault = () => { if (live.on) return liveGit.makeDefault(x.id); update((stt) => { for (const y of stt.subscriptions) if (y.harness === x.harness && y.machine === x.machine) y.useForNew = y.id === x.id; }); act.toast(`New ${h.name} agents on ${m.name} use ${x.name}`); };
-  const signOut = () => live.on ? refuse() : act.confirm({ title: `Sign out of ${h.name} · ${x.name}?`, body: `The sign-in on ${m.name} is removed. Sign in again at any time.`, action: 'Sign out',
+  const makeDefault = () => { if (live.on) return liveGit.makeDefault(x.id); update((stt) => { for (const y of stt.subscriptions) if (y.harness === x.harness && y.machine === x.machine) y.useForNew = y.id === x.id; }); act.toast(tx('service.sub_row.new_name_agents_on_name_2', { name: h.name, name_2: m.name, name_3: x.name })); };
+  const signOut = () => live.on ? refuse() : act.confirm({ title: tx('service.sub_row.sign_out_of_name_2', { name: h.name, name_2: x.name }), body: tx('service.sub_row.the_sign_in_on_name_is', { name: m.name }), action: tx('service.sub_row.sign_out'),
     lost: ags.length ? [`${plural(ags.length, 'agent')} ${ags.length === 1 ? 'uses' : 'use'} it and will pause at the next turn`] : [],
-    onConfirm: () => { update(() => { x.signInKnown = true; x.signedIn = false; x.usage = null; x.window = null; x.useForNew = false; }); act.toast(`Signed out of ${h.name} · ${x.name}`); } });
-  const remove = () => act.confirm({ title: `Remove ${h.name} · ${x.name}?`, body: live.on ? 'The account is removed. Its sign-in and running agents are kept.' : 'The subscription and its sign-in are removed from LGTM Studio.', action: 'Remove subscription',
+    onConfirm: () => { update(() => { x.signInKnown = true; x.signedIn = false; x.usage = null; x.window = null; x.useForNew = false; }); act.toast(tx('service.sub_row.signed_out_of_name_2', { name: h.name, name_2: x.name })); } });
+  const remove = () => act.confirm({ title: tx('service.sub_row.remove_name_2', { name: h.name, name_2: x.name }), body: live.on ? tx('service.sub_row.the_account_is_removed_its_sign') : tx('service.sub_row.the_subscription_and_its_sign_in'), action: tx('service.sub_row.remove_subscription'),
     lost: ags.length ? [`${plural(ags.length, 'agent')} will need another subscription`] : [],
-    onConfirm: () => { if (live.on) return liveGit.accountAction(x.id, 'remove'); update((stt) => { stt.subscriptions = stt.subscriptions.filter((y) => y.id !== x.id); }); act.toast('Subscription removed'); } });
-  const signIn = () => { if (live.on) return act.openDialog({ type: 'harness-signin', account: x.id }); update(() => { x.signInKnown = true; x.signedIn = true; x.account = 'owner@example.com'; }); act.toast(`Signed in to ${h.name} · ${x.name}`); };
+    onConfirm: () => { if (live.on) return liveGit.accountAction(x.id, 'remove'); update((stt) => { stt.subscriptions = stt.subscriptions.filter((y) => y.id !== x.id); }); act.toast(tx('service.sub_row.subscription_removed')); } });
+  const signIn = () => { if (live.on) return act.openDialog({ type: 'harness-signin', account: x.id }); update(() => { x.signInKnown = true; x.signedIn = true; x.account = 'owner@example.com'; }); act.toast(tx('service.sub_row.signed_in_to_name_2', { name: h.name, name_2: x.name })); };
   return <div class={cx('svc-sub', st.tone === 'warn' && 'warn', st.tone === 'error' && 'error', !x.enabled && 'dim')}>
     <div class="svc-sub-row">
       <div class="c-name">
-        <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={(open ? 'Hide' : 'Show') + ' agents on ' + x.name} onClick={() => act.toggleExpanded(k)}>
+        <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={open ? tx('service.sub_row.hide_agents_on_name', { name: x.name }) : tx('service.sub_row.show_agents_on_name', { name: x.name })} onClick={() => act.toggleExpanded(k)}>
           <Icon name="chevron-right" size={13} />
         </button>
         <div class="col">
           <span class="row" style="gap:6px">
             <b>{x.name}</b>
-            {x.useForNew && usableSubscription(x) && <span class="badge outline" data-tip={`New ${h.name} agents on ${m.name} use it`}>Default</span>}
+            {x.useForNew && usableSubscription(x) && <span class="badge outline" data-tip={tx('service.sub_row.new_name_agents_on_name_2_2', { name: h.name, name_2: m.name })}>{tx('service.sub_row.default')}</span>}
           </span>
           <span class="muted truncate" style="font-size:var(--text-sm)">{live.on ? '' : (x.account || 'No account') + ' · ' + m.name}</span>
         </div>
@@ -1019,67 +1003,60 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
         </span>
       </div>
       <div class="c-use" data-label="5 hours">
-        {live.on && s.accountLimits?.[x.id] ? <small class="muted">Resets in {until(s.accountLimits[x.id], now)}</small> : x.window ? <>
+        {live.on && s.accountLimits?.[x.id] ? <small class="muted">{tx('service.sub_row.resets_in_until', { until: until(s.accountLimits[x.id], now) })}</small> : x.window ? <>
         <Meter pct={x.window.pct} wide />
-        <small class={cx(x.window.pct >= 100 ? 'error-text' : 'muted')}>Resets in {until(x.window.resetsAt, now)}</small>
-      </> : <span class="faint">Not reported</span>}
+        <small class={cx(x.window.pct >= 100 ? 'error-text' : 'muted')}>{tx('service.sub_row.resets_in_until', { until: until(x.window.resetsAt, now) })}</small>
+      </> : <span class="faint">{tx('service.sub_row.not_reported')}</span>}
       </div>
       <div class="c-use" data-label="This week">
         {x.usage ? <>
         <Meter pct={x.usage.pct} wide />
         <small class="muted">
-          {'Resets '}
-          {x.usage.resetsAt - now < DAY ? 'in ' + until(x.usage.resetsAt, now) : new Date(x.usage.resetsAt).toLocaleDateString('en-GB', { weekday: 'long' })}
+          {(x.usage.resetsAt - now < DAY) ? tx('service.sub_row.resets_in_until', { until: until(x.usage.resetsAt, now) }) : tx('service.sub_row.resets_long', { long: new Date(x.usage.resetsAt).toLocaleDateString('en-GB', { weekday: 'long' }) })}
         </small>
-      </> : <span class="faint">Not reported</span>}
+      </> : <span class="faint">{tx('service.sub_row.not_reported')}</span>}
       </div>
       <div class="c-agents" data-label="Agents">
         {ags.length ? <>
         <button type="button" class="link" onClick={() => act.toggleExpanded(k, true)}>{ags.length}</button>
-        <span class="muted"> · {active} running</span>
-      </> : <span class="faint">None</span>}
+        <span class="muted">{tx('service.sub_row.active_running', { active })}</span>
+      </> : <span class="faint">{tx('service.sub_row.none')}</span>}
       </div>
       <div class="c-model" data-label="Model for new agents">
-        <select class="select" aria-label={'Model for new agents on ' + x.name} value={x.model} disabled={!usableSubscription(x)} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return liveGit.accountModel(x.harness, v); update(() => { x.model = v; }); markSaved(); }}>
+        <select class="select" aria-label={tx('service.sub_row.model_for_new_agents_on_name', { name: x.name })} value={x.model} disabled={!usableSubscription(x)} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return liveGit.accountModel(x.harness, v); update(() => { x.model = v; }); markSaved(); }}>
           {live.on && !x.model && <option value="" />}
           {h.models.map((mo) => <option value={mo}>{mo}</option>)}
         </select>
       </div>
       <div class="c-act">
-        {!usableSubscription(x) ? <button type="button" class="btn sm primary" onClick={signIn}>Sign in</button> : null}
-        <Menu class="icon-btn sm" label={'Actions for ' + x.name} align="end" width={250} trigger={<Icon name="ellipsis" size={15} />} items={[
-            usableSubscription(x) && { label: live.on ? 'Use for new project leads' : `Use for new agents on ${m.name}`, icon: 'star', checked: x.useForNew, disabled: !x.enabled, onSelect: makeDefault },
-            { label: x.enabled ? 'Turn off' : 'Turn on', icon: x.enabled ? 'pause' : 'play', hint: x.enabled ? 'No agent starts on it. Running agents finish their turn.' : null, onSelect: () => { if (live.on) return liveGit.accountAction(x.id, x.enabled ? 'disable' : 'set', { enabled: true }); update(() => { x.enabled = !x.enabled; if (!x.enabled) x.useForNew = false; }); act.toast(x.enabled ? 'Subscription turned on' : 'Subscription turned off'); } },
-            { label: 'Rename', icon: 'pencil', onSelect: () => act.openDialog({ type: 'rename', title: 'Rename subscription', value: x.name, taken: s.subscriptions.filter((y) => y.harness === x.harness).map((y) => y.name), onRename: (v: string) => { if (live.on) return liveGit.accountAction(x.id, 'set', { displayName: v }); update(() => { x.name = v; }); act.toast('Subscription renamed'); } }) },
-            { label: 'Check sign-in again', icon: 'refresh-cw', onSelect: () => act.openDialog({ type: 'harness-signin', account: x.id }) },
-            live.on && { label: 'Account works again', icon: 'play', onSelect: () => liveGit.markAvailable(x.id) },
+        {!usableSubscription(x) ? <button type="button" class="btn sm primary" onClick={signIn}>{tx('service.sub_row.sign_in')}</button> : null}
+        <Menu class="icon-btn sm" label={tx('service.sub_row.actions_for_name', { name: x.name })} align="end" width={250} trigger={<Icon name="ellipsis" size={15} />} items={[
+            usableSubscription(x) && { label: live.on ? tx('service.sub_row.use_for_new_project_leads') : tx('service.sub_row.use_for_new_agents_on_name', { name: m.name }), icon: 'star', checked: x.useForNew, disabled: !x.enabled, onSelect: makeDefault },
+            { label: x.enabled ? tx('service.sub_row.turn_off') : tx('service.sub_row.turn_on'), icon: x.enabled ? 'pause' : 'play', hint: x.enabled ? tx('service.sub_row.no_agent_starts_on_it_running') : null, onSelect: () => { if (live.on) return liveGit.accountAction(x.id, x.enabled ? 'disable' : 'set', { enabled: true }); update(() => { x.enabled = !x.enabled; if (!x.enabled) x.useForNew = false; }); act.toast(x.enabled ? tx('service.sub_row.subscription_turned_on') : tx('service.sub_row.subscription_turned_off')); } },
+            { label: tx('service.sub_row.rename'), icon: 'pencil', onSelect: () => act.openDialog({ type: 'rename', title: 'Rename subscription', value: x.name, taken: s.subscriptions.filter((y) => y.harness === x.harness).map((y) => y.name), onRename: (v: string) => { if (live.on) return liveGit.accountAction(x.id, 'set', { displayName: v }); update(() => { x.name = v; }); act.toast('Subscription renamed'); } }) },
+            { label: tx('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => act.openDialog({ type: 'harness-signin', account: x.id }) },
+            live.on && { label: tx('service.sub_row.account_works_again'), icon: 'play', onSelect: () => liveGit.markAvailable(x.id) },
             { sep: true },
-            usableSubscription(x) ? { label: 'Sign out', icon: 'log-out', onSelect: signOut } : { label: 'Sign in', icon: 'log-in', onSelect: signIn },
-            { label: 'Remove', icon: 'trash-2', danger: true, onSelect: remove },
+            usableSubscription(x) ? { label: tx('service.sub_row.sign_out'), icon: 'log-out', onSelect: signOut } : { label: tx('service.sub_row.sign_in'), icon: 'log-in', onSelect: signIn },
+            { label: tx('service.sub_row.remove'), icon: 'trash-2', danger: true, onSelect: remove },
           ].filter(Boolean)} />
       </div>
     </div>
     {!live.on && st.word === 'Limit reached' && <div class="svc-sub-note error-text">
       <Icon name="circle-alert" size={14} />
       <span>
-        {'The five-hour limit is used up. Agents on this subscription wait, and try again every '}
-        {s.settings.capacityBackoff}
-        {' minutes until '}
-        {clock(x.window!.resetsAt)}
-        .
+        {tx('service.sub_row.the_five_hour_limit_is_used', { capacity_backoff: s.settings.capacityBackoff, clock: clock(x.window!.resetsAt) })}
       </span>
     </div>}
     {!x.signedIn && x.signInKnown !== false && <div class="svc-sub-note warn-text">
       <Icon name="triangle-alert" size={14} />
       <span>
-        {'No sign-in on '}
-        {m.name}
-        {'. '}
-        {ags.length ? `${plural(ags.length, 'agent')} cannot start until you sign in.` : 'No agent can start on it.'}
+        {tx('service.sub_row.no_sign_in_on_name', { name: m.name })}
+        {ags.length ? tx('service.sub_row.count_agents_cannot_start_until_you', { count: ags.length }) : tx('service.sub_row.no_agent_can_start_on_it')}
       </span>
     </div>}
     {open && <div class="svc-sub-agents">
-      {ags.length === 0 ? <span class="muted">No agent uses this subscription.</span> : ags.map((a) => { const as = agentStatus(s, a);
+      {ags.length === 0 ? <span class="muted">{tx('service.sub_row.no_agent_uses_this_subscription')}</span> : ags.map((a) => { const as = agentStatus(s, a);
       return <a key={a.id} class="list-row" href={href(routeForAgent(s, a))}>
         <Avatar agent={a} s={s} size="sm" />
         <b style="font-weight:var(--weight-medium)">{a.name}</b>
@@ -1119,94 +1096,94 @@ export function Harnesses({ s }: ScreenProps) {
   return <div class="view-body">
     <div class="page">
       <div class="page-head">
-        <h1 class="page-title">Harnesses</h1>
+        <h1 class="page-title">{tx('service.harnesses.harnesses')}</h1>
         <Saved s={s} />
         <span class="grow" />
         <AddHarness s={s} />
-        <button type="button" class="btn" disabled={s.server.repositoryMode || live.on && liveGit.busy('read-service')} onClick={() => live.on ? liveGit.checkHarnesses() : act.toast('Sample harnesses checked.')}>
+        <button type="button" class="btn" disabled={s.server.repositoryMode || live.on && liveGit.busy('read-service')} onClick={() => live.on ? liveGit.checkHarnesses() : act.toast(tx('service.harnesses.sample_harnesses_checked'))}>
           <Icon name="refresh-cw" size={14} />
-          Check again
+          {tx('service.harnesses.check_again')}
         </button>
       </div>
       <p class="muted">
-        {s.subscriptions.length === unknown ? `${unknown} Not reported${limited ? `, ${limited} at its limit` : ''}` : `${signed} of ${s.subscriptions.length - unknown} signed in${unknown ? `, ${unknown} Not reported` : ''}, ${limited} at its limit`}
+        {s.subscriptions.length === unknown ? limited ? tx('service.harnesses.unknown_not_reported_limited_at_its', { unknown, limited }) : tx('service.harnesses.unknown_not_reported', { unknown }) : unknown ? tx('service.harnesses.signed_of_unknown_signed_in_unknown', { signed, unknown: s.subscriptions.length - unknown, unknown_2: unknown, limited }) : tx('service.harnesses.signed_of_unknown_signed_in_limited', { signed, unknown: s.subscriptions.length - unknown, limited })}
       </p>
-      {ready && <nav class="svc-jump" aria-label="Harnesses on this page">
+      {ready && <nav class="svc-jump" aria-label={tx('service.harnesses.harnesses_on_this_page')}>
       {harnesses.map(([hid, h]) => { const n = s.subscriptions.filter((x) => x.harness === hid).length;
       return <a key={hid} class="svc-jump-item" href={'#harness-' + hid} onClick={(e) => { e.preventDefault(); document.getElementById('harness-' + hid)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
         <i class={cx('dot', !h.installed ? 'waiting' : n ? 'working' : 'idle')} />
         <b>{h.name}</b>
-        <span class="muted">{!h.installed ? 'Not installed' : n ? plural(n, 'account') : 'No account'}</span>
+        <span class="muted">{!h.installed ? tx('service.harnesses.not_installed') : n ? tx('service.harnesses.count_accounts', { count: n }) : tx('service.harnesses.no_account')}</span>
       </a>; })}
     </nav>}
-      {live.on && (liveGit.busy('subscriptions') || liveGit.busy('settings')) && <span role="status">Saving…</span>}
+      {live.on && (liveGit.busy('subscriptions') || liveGit.busy('settings')) && <span role="status">{tx('service.harnesses.saving')}</span>}
       <fieldset disabled={s.server.repositoryMode || live.on && liveGit.busy('subscriptions')} style="border:0;padding:0;margin:0;min-width:0" aria-busy={live.on && liveGit.busy('read-service')}>
         <div data-main>
-          {ready && <div class="svc-card svc-card-defaults"><Section title="Defaults for new project leads"><HarnessDefaults s={s} /></Section></div>}
+          {ready && <div class="svc-card svc-card-defaults"><Section title={tx('service.harnesses.defaults_for_new_project_leads')}><HarnessDefaults s={s} /></Section></div>}
           {harnesses.map(([hid, h]) => { const list = s.subscriptions.filter((x) => x.harness === hid);
       const save = (patch: Partial<Harness>) => { if (live.on) return liveGit.harnessSetting(hid, patch); update(() => Object.assign(h, patch)); markSaved(); };
       return <section key={hid} id={'harness-' + hid} class="svc-harness svc-card" aria-label={h.name}>
         <div class="section-head svc-card-head">
           <h2>{h.name}</h2>
           <span class={cx('badge outline', !h.installed && 'warn')}>
-            {h.installed ? 'Installed' + (h.version ? ' · ' + h.version : '') : 'Not installed'}
+            {h.installed ? h.version ? tx('service.harnesses.installed_version', { version: h.version }) : tx('service.harnesses.installed') : tx('service.harnesses.not_installed')}
           </span>
           <span class="grow" />
           <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'add-subscription', harness: hid })}>
             <Icon name="plus" size={13} />
-            Add account
+            {tx('service.harnesses.add_account')}
           </button>
         </div>
         <div class="svc-seg">
-          <h3 class="svc-seg-title">Program</h3>
-          {h.installationReason ? <p>{h.installationReason}</p> : <p class="muted">{h.installed ? 'Installed on this machine.' : 'Not installed on this machine.'}</p>}
+          <h3 class="svc-seg-title">{tx('service.harnesses.program')}</h3>
+          {h.installationReason ? <p>{h.installationReason}</p> : <p class="muted">{h.installed ? tx('service.harnesses.installed_on_this_machine') : tx('service.harnesses.not_installed_on_this_machine')}</p>}
           {h.autoPermissionReason && <p class="muted">{h.autoPermissionReason}</p>}
-          {h.path && <details class="svc-path"><summary>Install location</summary><p class="mono muted">{h.path}</p></details>}
+          {h.path && <details class="svc-path"><summary>{tx('service.harnesses.install_location')}</summary><p class="mono muted">{h.path}</p></details>}
         </div>
         <div class="svc-seg">
-          <h3 class="svc-seg-title">Defaults for this harness</h3>
+          <h3 class="svc-seg-title">{tx('service.harnesses.defaults_for_this_harness')}</h3>
           <div class="svc-rows svc-trio">
-            <Row label="Run mode" id={'hm-' + hid}>
+            <Row label={tx('service.harnesses.run_mode')} id={'hm-' + hid}>
               <select id={'hm-' + hid} class="select" value={h.runMode?.toLowerCase()} onChange={(e) => save({ runMode: e.currentTarget.value })}>
-                <option value="acp">Agent Client Protocol (ACP)</option>
-                <option value="interactive">Interactive</option>
+                <option value="acp">{tx('service.harnesses.agent_client_protocol_acp')}</option>
+                <option value="interactive">{tx('service.harnesses.interactive')}</option>
               </select>
             </Row>
-            <Row label="Default model" id={'hmodel-' + hid}>
+            <Row label={tx('service.harnesses.default_model')} id={'hmodel-' + hid}>
               {h.models.length ? <select id={'hmodel-' + hid} class="select" value={h.defaultModel || ''} onChange={(e) => save({ defaultModel: e.currentTarget.value })}>
-            <option value="">Harness default</option>
+            <option value="">{tx('service.harnesses.harness_default')}</option>
             {h.models.map((m) => <option value={m}>{h.modelLabels?.[m] || m}</option>)}
-          </select> : <span class="muted">{h.reason || 'This harness did not report model choices.'}</span>}
+          </select> : <span class="muted">{h.reason || tx('service.harnesses.this_harness_did_not_report_model')}</span>}
             </Row>
-            <Row label="Default effort" id={'heffort-' + hid}>
+            <Row label={tx('service.harnesses.default_effort')} id={'heffort-' + hid}>
               {h.efforts.length ? <select id={'heffort-' + hid} class="select" value={h.defaultEffort || ''} onChange={(e) => save({ defaultEffort: e.currentTarget.value })}>
-            <option value="">Harness default</option>
+            <option value="">{tx('service.harnesses.harness_default')}</option>
             {h.efforts.map((e) => <option value={e}>{h.effortLabels?.[e] || e}</option>)}
-          </select> : <span class="muted">{h.effortReason || 'This harness did not report effort choices.'}</span>}
+          </select> : <span class="muted">{h.effortReason || tx('service.harnesses.this_harness_did_not_report_effort')}</span>}
             </Row>
           </div>
         </div>
         <div class="svc-seg">
-          <h3 class="svc-seg-title">Accounts</h3>
+          <h3 class="svc-seg-title">{tx('service.harnesses.accounts')}</h3>
           <div class="svc-subs">
             <div class="svc-sub-row svc-sub-head" aria-hidden="true">
-              <div class="c-name">Account</div>
-              <div>Status</div>
-              <div>5 hours</div>
-              <div>This week</div>
-              <div>Agents</div>
-              <div>Model for new agents</div>
+              <div class="c-name">{tx('service.harnesses.account')}</div>
+              <div>{tx('service.harnesses.status')}</div>
+              <div>{tx('service.harnesses.5_hours')}</div>
+              <div>{tx('service.harnesses.this_week')}</div>
+              <div>{tx('service.harnesses.agents')}</div>
+              <div>{tx('service.harnesses.model_for_new_agents')}</div>
               <div />
             </div>
             {list.map((x) => <SubRow key={x.id} s={s} x={x} now={now} />)}
-            {list.length === 0 && <Empty title={`No ${h.name} account`} />}
+            {list.length === 0 && <Empty title={tx('service.harnesses.no_name_account', { name: h.name })} />}
           </div>
         </div>
       </section>; })}
         </div>
       </fieldset>
       <p class="svc-foot-note">
-        Sign in through the harness's own program. Check again reads local sign-in evidence. Provider authentication is checked when an agent starts.
+        {tx('service.harnesses.sign_in_through_the_harness_s')}
       </p>
     </div>
   </div>;
@@ -1227,12 +1204,12 @@ function AddSubscription({ s, d }: DialogProps) {
   useEffect(() => { if (live.on && step === 'install') liveGit.harnessRecipe(harness).then(setRecipe).catch((e) => setError(errorText(e))); }, [harness]);
   const install = async () => { setPending(true); setError(''); try {
     if (live.on) setResult(await liveGit.installHarness(harness));
-    else { const next: InstallResult = { state: 'installed', installation: { installed: true, version: 'Sample installation' }, output: '' }; update(() => { Object.assign(h, next.installation); const m = machineOf(s, machine); if (m?.status === 'online') { m.harnesses ||= {}; m.harnesses[harness] = 'Sample installation'; } }); setResult(next); }
+    else { const next: InstallResult = { state: 'installed', installation: { installed: true, version: 'Sample installation' }, output: '' }; update(() => { Object.assign(h, next.installation); const m = machineOf(s, machine); if (m?.status === 'online') { m.harnesses ||= {}; m.harnesses[harness] = tx('service.add_subscription.sample_installation'); } }); setResult(next); }
   } catch (e) { setError(errorText(e)); } finally { setPending(false); } };
   const check = async () => { setPending(true); try { if (live.on) await liveGit.checkHarnesses(); if (h.installed || HARNESSES[harness]?.installed) { setStep('account'); setResult(null); } } finally { setPending(false); } };
   const dup = s.subscriptions.some((x) => x.id !== account?.id && x.harness === harness && (live.on || x.machine === machine) && x.name.toLowerCase() === name.trim().toLowerCase());
   const selectedMachine = machineOf(s, machine);
-  const why = !live.on && selectedMachine?.status !== 'online' ? `${selectedMachine?.name || 'This machine'} is offline.` : !live.on && !selectedMachine?.harnesses?.[harness] ? `${h.name} is not installed on ${selectedMachine?.name || 'this machine'}.` : !name.trim() ? 'Give the account a name.' : dup ? 'This harness already has an account with that name.' : folder === 'advanced' && !home.startsWith('/') ? 'Use an absolute login folder.' : '';
+  const why = !live.on && selectedMachine?.status !== 'online' ? selectedMachine?.name ? tx('service.add_subscription.name_is_offline', { name: selectedMachine?.name }) : tx('service.add_subscription.this_machine_is_offline') : !live.on && !selectedMachine?.harnesses?.[harness] ? selectedMachine?.name ? tx('service.add_subscription.name_is_not_installed_on_name', { name: h.name, name_2: selectedMachine?.name }) : tx('service.add_subscription.name_is_not_installed_on_this', { name: h.name }) : !name.trim() ? tx('service.add_subscription.give_the_account_a_name') : dup ? tx('service.add_subscription.this_harness_already_has_an_account') : folder === 'advanced' && !home.startsWith('/') ? tx('service.add_subscription.use_an_absolute_login_folder') : '';
   const add = async (run = false) => { if (why || step !== 'account' || pending) return; setPending(true); setError('');
     const scope = server.captureSession();
     const current = () => store.state === s && s.dialog === d && (scope?.isCurrent() ?? true);
@@ -1243,69 +1220,69 @@ function AddSubscription({ s, d }: DialogProps) {
       if (run) await terminal.start(added);
       else close();
     } catch (e) { if (current()) setError(errorText(e)); } finally { if (current()) setPending(false); } };
-  return <Dialog title={'Add account · ' + h.name} size={terminal.session ? 'signin-wide' : ''} onClose={pending ? () => {} : close} onSubmit={step === 'account' ? () => add(false) : () => {}} foot={<>
-      <button type="button" class="btn" disabled={pending} onClick={close}>{account ? 'Done' : 'Cancel'}</button>
-      {step === 'install' ? result?.state === 'installed' ? <button type="button" class="btn primary" onClick={() => setStep('account')}>Continue</button> : <>
-        <button type="button" class="btn" disabled={pending} onClick={check}>Check again</button>
+  return <Dialog title={tx('service.add_subscription.add_account_name', { name: h.name })} size={terminal.session ? 'signin-wide' : ''} onClose={pending ? () => {} : close} onSubmit={step === 'account' ? () => add(false) : () => {}} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{account ? tx('service.add_subscription.done') : tx('service.add_subscription.cancel')}</button>
+      {step === 'install' ? result?.state === 'installed' ? <button type="button" class="btn primary" onClick={() => setStep('account')}>{tx('service.add_subscription.continue')}</button> : <>
+        <button type="button" class="btn" disabled={pending} onClick={check}>{tx('service.add_subscription.check_again')}</button>
         <button type="button" class="btn primary" disabled={pending || !recipe?.automatic} onClick={install}>
-          {pending ? 'Installing…' : 'Install'}
+          {pending ? tx('service.add_subscription.installing') : tx('service.add_subscription.install')}
         </button>
-      </> : <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>Add account</button>}
+      </> : <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
     </>}>
     {step === 'install' ? <>
-      <p>{h.name} must be installed before adding an account.</p>
+      <p>{tx('service.add_subscription.name_must_be_installed_before_adding', { name: h.name })}</p>
       {recipe && <>
-        <CodeBox text={recipe.commands.join('\n')} label="install recipe" />
+        <CodeBox text={recipe.commands.join('\n')} label={tx('service.add_subscription.install_recipe')} />
         <p class="muted">{recipe.packages.join(', ')}</p>
-        <p><a class="link" href={recipe.source} target="_blank" rel="noreferrer">Official installation documentation</a></p>
+        <p><a class="link" href={recipe.source} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_installation_documentation')}</a></p>
         {recipe.reason && <p>{recipe.reason}</p>}
       </>}
       {result && <>
         <p role="status" class={result.state === 'installed' ? 'success-text' : 'error-text'}>
-          {result.state === 'installed' ? 'Installed · ' + (result.installation!.version || 'Version not reported') : result.reason}
+          {result.state === 'installed' ? result.installation!.version ? tx('service.add_subscription.installed_version', { version: String(result.installation!.version) }) : tx('service.add_subscription.installed_version_not_reported') : result.reason}
         </p>
-        {result.output && <CodeBox text={result.output} label="install output" />}
+        {result.output && <CodeBox text={result.output} label={tx('service.add_subscription.install_output')} />}
       </>}
     </> : <>
         <div class="field">
-          <label for="as-name">Name</label>
+          <label for="as-name">{tx('service.add_subscription.name')}</label>
           <input id="as-name" class="input" disabled={!!account} value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
           {name && why && <span class="error">{why}</span>}
         </div>
         {!live.on && <div class="field">
-        <label for="as-machine">Machine</label>
+        <label for="as-machine">{tx('service.add_subscription.machine')}</label>
         <select id="as-machine" class="select" value={machine} onChange={(e) => setMachine(e.currentTarget.value)}>
-          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? ' (offline)' : ''}</option>)}
+          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.add_subscription.offline') : ''}</option>)}
         </select>
       </div>}
         <fieldset class="signin-folders" disabled={!!account || pending}>
-          <legend>Login folder</legend>
+          <legend>{tx('service.add_subscription.login_folder')}</legend>
           <label>
             <input type="radio" name="as-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />
-            Use my existing sign-in
+            {tx('service.add_subscription.use_my_existing_sign_in')}
           </label>
           <label>
             <input type="radio" name="as-folder" value="separate" disabled={!separateSupported} checked={folder === 'separate'} onChange={() => setFolder('separate')} />
-            A separate sign-in
+            {tx('service.add_subscription.a_separate_sign_in')}
           </label>
           <details>
-            <summary>Advanced login folder</summary>
+            <summary>{tx('service.add_subscription.advanced_login_folder')}</summary>
             <label>
               <input type="radio" name="as-folder" checked={folder === 'advanced'} onChange={() => setFolder('advanced')} />
-              Use an absolute folder
+              {tx('service.add_subscription.use_an_absolute_folder')}
             </label>
-            <input id="as-home" aria-label="Absolute login folder" class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
+            <input id="as-home" aria-label={tx('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
           </details>
         </fieldset>
-        <p>Sign in here, or run the command in your own terminal.</p>
-        <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label="sign-in command" />
+        <p>{tx('service.add_subscription.sign_in_here_or_run_the')}</p>
+        <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
         <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
-          Sign in here
+          {tx('service.add_subscription.sign_in_here')}
         </button>
-        {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">Official sign-in documentation</a></p>}
+        {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
     {terminal.session && <signInUi.TerminalPanel terminal={terminal} />}
-    {!terminal.session && terminal.error && <p role="alert">{terminal.error} You can use the command in your own terminal.</p>}
+    {!terminal.session && terminal.error && <p role="alert">{tx('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
@@ -1318,99 +1295,99 @@ function HarnessSignIn({ s, d }: DialogProps) {
   const close = () => { terminal.stop(); act.closeDialog(); };
   const again = async () => { setPending(true); setError(''); try { setCheck(live.on ? await liveGit.checkAccount(account!.id) : { state: account!.signedIn ? 'local-credential' : 'signed-out', signInCommand: h!.recipe?.signInCommand }); } catch (e) { setError(errorText(e)); } finally { setPending(false); } };
   useEffect(() => { void again(); }, [d.account]);
-  return <Dialog title={'Sign in · ' + (account?.name || '')} size={terminal.session ? 'signin-wide' : ''} onClose={close} foot={<>
-    <button type="button" class="btn" onClick={close}>Done</button>
-    <button type="button" class="btn" disabled={pending || terminal.running} onClick={again}>Check again</button>
+  return <Dialog title={tx('service.harness_sign_in.sign_in_name', { name: account?.name || '' })} size={terminal.session ? 'signin-wide' : ''} onClose={close} foot={<>
+    <button type="button" class="btn" onClick={close}>{tx('service.harness_sign_in.done')}</button>
+    <button type="button" class="btn" disabled={pending || terminal.running} onClick={again}>{tx('service.harness_sign_in.check_again')}</button>
   </>}>
-    <p>Sign in here, or run this command in your terminal.</p>
-    <CodeBox text={check?.signInCommand || h?.signInCommand || h?.recipe?.signInCommand || ''} label="sign-in command" />
-    <p class="hint">Login folder: {signInUi.folderLabel(account)}.</p>
+    <p>{tx('service.harness_sign_in.sign_in_here_or_run_this')}</p>
+    <CodeBox text={check?.signInCommand || h?.signInCommand || h?.recipe?.signInCommand || ''} label={tx('service.harness_sign_in.sign_in_command')} />
+    <p class="hint">{tx('service.harness_sign_in.login_folder')}{signInUi.folderLabel(account)}.</p>
     <button type="button" class="btn primary" disabled={pending || terminal.pending || terminal.running || !account} onClick={() => terminal.start(account!)}>
-      Sign in here
+      {tx('service.harness_sign_in.sign_in_here')}
     </button>
-    {h?.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">Official sign-in documentation</a></p>}
+    {h?.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.harness_sign_in.official_sign_in_documentation')}</a></p>}
     {terminal.session ? <signInUi.TerminalPanel terminal={terminal} /> : check && <p role="status">{signInUi.checkWords(check)}</p>}
-    {(error || terminal.error) && !terminal.session && <p role="alert">{error || terminal.error} Use the command in your terminal if sign-in cannot run here.</p>}
+    {(error || terminal.error) && !terminal.session && <p role="alert">{tx('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
   </Dialog>;
 }
 registerDialog('harness-signin', HarnessSignIn);
 
 // ---- notifications ---------------------------------------------------------
 const EVENTS: [string, string, string][] = [
-  ['question', 'Question from an agent', 'Sent when a question needs your answer.'],
-  ['approval', 'Approval waiting', 'Sent when permission needs your approval.'],
-  ['merge', 'Merge ready', 'A project is done and reviewed, and the merge is yours.'],
-  ['failed', 'Agent start failure', 'A sign-in is missing or a machine is offline.'],
-  ['sprint', 'Sprint finished', 'Sprint alerts stay here until you dismiss them.'],
+  ['question', tx('service.events.question_from_an_agent'), tx('service.events.sent_when_a_question_needs_your')],
+  ['approval', tx('service.events.approval_waiting'), tx('service.events.sent_when_permission_needs_your_approval')],
+  ['merge', tx('service.events.merge_ready'), tx('service.events.a_project_is_done_and_reviewed')],
+  ['failed', tx('service.events.agent_start_failure'), tx('service.events.a_sign_in_is_missing_or')],
+  ['sprint', tx('service.events.sprint_finished'), tx('service.events.sprint_alerts_stay_here_until_you')],
 ];
 const EXTRA_EVENTS: [string, string][] = [
-  ['account', 'Account attention'],
-  ['other', 'Other attention'],
-  ['client.web-down', 'Web server down'],
-  ['board.post', 'Board post awaiting reply'],
-  ['board.no-answer', 'Unanswered board post'],
-  ['roles.stall', 'Stalled agent'],
-  ['roles.replace', 'Worker replacement'],
-  ['roles.runaway', 'Overdue work'],
-  ['roles.rule-first-use', 'First use of a permission rule'],
+  ['account', tx('service.extra_events.account_attention')],
+  ['other', tx('service.extra_events.other_attention')],
+  ['client.web-down', tx('service.extra_events.web_server_down')],
+  ['board.post', tx('service.extra_events.board_post_awaiting_reply')],
+  ['board.no-answer', tx('service.extra_events.unanswered_board_post')],
+  ['roles.stall', tx('service.extra_events.stalled_agent')],
+  ['roles.replace', tx('service.extra_events.worker_replacement')],
+  ['roles.runaway', tx('service.extra_events.overdue_work')],
+  ['roles.rule-first-use', tx('service.extra_events.first_use_of_a_permission_rule')],
 ];
-const NOTE_KIND: Record<string, string> = { ...KIND_LABEL, sprint: 'Sprint done', test: 'Test' };
-const DELIVERY: Record<string, [string, string]> = { sent: ['Sent', 'muted'], off: ['Not sent', 'faint'], failed: ['Failed', 'error-text'], quiet: ['Held until quiet hours end', 'muted'], muted: ['Not sent · turned off', 'faint'] };
+const NOTE_KIND: Record<string, string> = { ...KIND_LABEL, sprint: tx('service.note_kind.sprint_done'), test: 'Test' };
+const DELIVERY: Record<string, [string, string]> = { sent: ['Sent', 'muted'], off: [tx('service.delivery.off_not_sent'), 'faint'], failed: ['Failed', 'error-text'], quiet: [tx('service.delivery.quiet_held_until_quiet_hours_end'), 'muted'], muted: [tx('service.delivery.muted_not_sent_turned_off'), 'faint'] };
 function sendTest(name = "ntfy") { if (live.on) return liveGit.sendTest(name);
-  if (name === "email") { act.toast("Sample email accepted. No email was sent."); return; }
+  if (name === "email") { act.toast(tx('service.send_test.sample_email_accepted_no_email_was')); return; }
   const s = store.state; const server = s.settings.ntfyServer;
   const ok = /\./.test(server) && !/localhost/.test(server);
   update((st) => { st.notifications.unshift({ id: uid('n'), ts: Date.now(), kind: 'test', title: 'Test notification from LGTM Studio', read: true, delivery: ok ? 'sent' : 'failed', error: ok ? null : `Could not reach ${server}` }); });
-  act.toast(ok ? `Test sent to ${s.settings.ntfyTopic}` : `Could not reach ${server}`, ok ? 'ok' : 'error');
+  act.toast(ok ? tx('service.send_test.test_sent_to_ntfy_topic', { ntfy_topic: s.settings.ntfyTopic }) : tx('service.send_test.could_not_reach_server', { server }), ok ? 'ok' : 'error');
 }
 function NtfyForm({ s }: ScreenProps) {
   const set = s.settings; const on = !!set.ntfyServer;
   const [f, setF] = useState({ server: set.ntfyServer, topic: set.ntfyTopic, token: '' }); const [show, setShow] = useState(false);
   const dirty = f.server !== set.ntfyServer || f.topic !== set.ntfyTopic || !!f.token;
-  const bad = f.server.trim() && !/^https?:\/\/\S+$/.test(f.server.trim()) ? 'Start the address with https://' : null;
-  const badTopic = f.topic && !/^[\w-]+$/.test(f.topic) ? 'A topic has letters, digits, hyphens and underscores only.' : null;
+  const bad = f.server.trim() && !/^https?:\/\/\S+$/.test(f.server.trim()) ? tx('service.ntfy_form.start_the_address_with_https') : null;
+  const badTopic = f.topic && !/^[\w-]+$/.test(f.topic) ? tx('service.ntfy_form.a_topic_has_letters_digits_hyphens') : null;
   const can = f.server.trim() && f.topic.trim() && !bad && !badTopic && dirty;
-  const save = async () => { if (!can) return; if (live.on) { const token = f.token; setF({ ...f, token: '' }); await liveGit.saveCarrier({ ...f, token }); return; } setS({ ntfyServer: f.server.trim(), ntfyTopic: f.topic.trim(), ntfyToken: '', tokenSet: !!f.token || set.tokenSet, ntfyEnabled: true }); setF({ ...f, token: '' }); act.toast('Notifications are on'); };
-  const off = () => act.confirm({ title: 'Turn off notifications?', body: 'The server, topic and token are forgotten. Requests still show on Home and in the bell.', action: 'Turn off', onConfirm: () => { if (live.on) return liveGit.saveCarrier({ server: '', topic: '', token: '' }); setS({ ntfyServer: '', ntfyTopic: '', ntfyToken: '' }); setF({ server: '', topic: '', token: '' }); } });
+  const save = async () => { if (!can) return; if (live.on) { const token = f.token; setF({ ...f, token: '' }); await liveGit.saveCarrier({ ...f, token }); return; } setS({ ntfyServer: f.server.trim(), ntfyTopic: f.topic.trim(), ntfyToken: '', tokenSet: !!f.token || set.tokenSet, ntfyEnabled: true }); setF({ ...f, token: '' }); act.toast(tx('service.ntfy_form.notifications_are_on')); };
+  const off = () => act.confirm({ title: tx('service.ntfy_form.turn_off_notifications'), body: tx('service.ntfy_form.the_server_topic_and_token_are'), action: tx('service.ntfy_form.turn_off'), onConfirm: () => { if (live.on) return liveGit.saveCarrier({ server: '', topic: '', token: '' }); setS({ ntfyServer: '', ntfyTopic: '', ntfyToken: '' }); setF({ server: '', topic: '', token: '' }); } });
   const fld = (k: string) => (e: Field) => setF({ ...f, [k]: e.currentTarget.value });
-  return <form class="svc-form" aria-label="ntfy delivery" onSubmit={(e) => { e.preventDefault(); save(); }}>
-    {on && <Row label="ntfy delivery">
-      <Switch on={set.ntfyEnabled !== false} label="ntfy enabled" onChange={(enabled) => live.on ? liveGit.carrierEnabled('ntfy', enabled) : setS({ ntfyEnabled: enabled })} />
+  return <form class="svc-form" aria-label={tx('service.ntfy_form.ntfy_delivery')} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    {on && <Row label={tx('service.ntfy_form.ntfy_delivery')}>
+      <Switch on={set.ntfyEnabled !== false} label={tx('service.ntfy_form.ntfy_enabled')} onChange={(enabled) => live.on ? liveGit.carrierEnabled('ntfy', enabled) : setS({ ntfyEnabled: enabled })} />
     </Row>}
     <div class="field">
-      <label for="nt-server">ntfy server</label>
+      <label for="nt-server">{tx('service.ntfy_form.ntfy_server')}</label>
       <input id="nt-server" class="input mono" value={f.server} onInput={fld('server')} placeholder="https://ntfy.example.com" spellcheck={'false' as unknown as boolean} autocapitalize="off" />
       {bad && <span class="error">{bad}</span>}
     </div>
     <div class="field">
-      <label for="nt-topic">Topic</label>
-      <input id="nt-topic" class="input mono" value={f.topic} onInput={fld('topic')} placeholder="lgtm-alerts" spellcheck={'false' as unknown as boolean} autocapitalize="off" />
+      <label for="nt-topic">{tx('service.ntfy_form.topic')}</label>
+      <input id="nt-topic" class="input mono" value={f.topic} onInput={fld('topic')} placeholder={tx('service.ntfy_form.lgtm_alerts')} spellcheck={'false' as unknown as boolean} autocapitalize="off" />
       {badTopic ? <span class="error">{badTopic}</span> : <span class="hint">
-        Subscribe to the same topic in the ntfy app on your phone. Anyone who knows the topic can read the alerts, so pick a long one.
+        {tx('service.ntfy_form.subscribe_to_the_same_topic_in')}
       </span>}
     </div>
     <div class="field">
-      <label for="nt-token">Access token <span class="faint" style="font-weight:var(--weight-body)">· optional</span></label>
+      <label for="nt-token">{tx('service.ntfy_form.access_token_optional', { span: (children) => <span class="faint" style="font-weight:var(--weight-body)">{children}</span> })}</label>
       <span class="row">
-        <input id="nt-token" class="input mono grow" type={(show ? 'text' : 'password') as 'text'} value={f.token} onInput={fld('token')} placeholder={set.tokenSet ? 'Token is set. Enter a replacement.' : 'tk_…'} autocomplete="off" spellcheck={'false' as unknown as boolean} />
-        <button type="button" class="btn icon" aria-label={show ? 'Hide the token' : 'Show the token'} aria-pressed={show} onClick={() => setShow(!show)}>
+        <input id="nt-token" class="input mono grow" type={(show ? 'text' : 'password') as 'text'} value={f.token} onInput={fld('token')} placeholder={set.tokenSet ? tx('service.ntfy_form.token_is_set_enter_a_replacement') : tx('service.ntfy_form.tk')} autocomplete="off" spellcheck={'false' as unknown as boolean} />
+        <button type="button" class="btn icon" aria-label={show ? tx('service.ntfy_form.hide_the_token') : tx('service.ntfy_form.show_the_token')} aria-pressed={show} onClick={() => setShow(!show)}>
           <Icon name={show ? 'eye-off' : 'eye'} size={14} />
         </button>
       </span>
     </div>
     <div class="row" style="flex-wrap:wrap">
       <button type="submit" class="btn primary" disabled={!can || (live.on && liveGit.busy('notifications'))}>
-        {live.on && liveGit.busy('notifications') ? 'Saving…' : on ? 'Save changes' : 'Turn on'}
+        {live.on && liveGit.busy('notifications') ? tx('service.ntfy_form.saving') : on ? tx('service.ntfy_form.save_changes') : tx('service.ntfy_form.turn_on')}
       </button>
-      <button type="button" class="btn" disabled={!on || dirty || ((!set.tokenSet || set.ntfyEnabled === false || (live.on && liveGit.busy('notifications'))))} data-tip={!on ? 'Turn notifications on first' : dirty ? 'Save your changes first' : null!} onClick={() => sendTest('ntfy')}>
+      <button type="button" class="btn" disabled={!on || dirty || ((!set.tokenSet || set.ntfyEnabled === false || (live.on && liveGit.busy('notifications'))))} data-tip={!on ? tx('service.ntfy_form.turn_notifications_on_first') : dirty ? tx('service.ntfy_form.save_your_changes_first') : null!} onClick={() => sendTest('ntfy')}>
         <Icon name="send" size={13} />
-        Send a test
+        {tx('service.ntfy_form.send_a_test')}
       </button>
       <span class="grow" />
       {set.tokenSet && <button type="button" class="btn ghost" onClick={() => live.on ? liveGit.clearToken() : setS({ tokenSet: false })}>
-        Clear token
+        {tx('service.ntfy_form.clear_token')}
       </button>}
-      {on && <button type="button" class="btn ghost" onClick={off}>Turn off</button>}
+      {on && <button type="button" class="btn ghost" onClick={off}>{tx('service.ntfy_form.turn_off')}</button>}
     </div>
   </form>;
 }
@@ -1428,56 +1405,56 @@ function EmailForm({ s }: ScreenProps) {
     const form = { ...f }; setF({ ...f, secret: '' });
     if (live.on) return liveGit.saveEmail(form);
     setS({ email: { ...values, ...form, port: Number(form.port), secret: undefined, tokenSet: !!form.secret || saved.tokenSet, enabled: saved.host ? saved.enabled : true } });
-    act.toast('Email settings saved.');
+    act.toast(tx('service.email_form.email_settings_saved'));
   };
   const enabled = (v: boolean) => live.on ? liveGit.carrierEnabled('email', v) : setS({ email: { ...saved, enabled: v } });
   const clear = () => live.on ? liveGit.clearEmailSecret() : setS({ email: { ...saved, tokenSet: false, enabled: false } });
-  const remove = () => act.confirm({ title: 'Remove email settings?', body: 'The mail server settings and stored password are forgotten. Other delivery carriers stay as they are.', action: 'Remove email', onConfirm: () => live.on ? liveGit.removeEmail() : setS({ email: {} as Settings['email'] }) });
-  return <form class="svc-form" aria-label="Email delivery" onSubmit={(e) => { e.preventDefault(); save(); }}>
-    {saved.host && <Row label="Email delivery"><Switch on={saved.enabled} label="Email enabled" onChange={enabled} /></Row>}
+  const remove = () => act.confirm({ title: tx('service.email_form.remove_email_settings'), body: tx('service.email_form.the_mail_server_settings_and_stored'), action: tx('service.email_form.remove_email'), onConfirm: () => live.on ? liveGit.removeEmail() : setS({ email: {} as Settings['email'] }) });
+  return <form class="svc-form" aria-label={tx('service.email_form.email_delivery')} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    {saved.host && <Row label={tx('service.email_form.email_delivery')}><Switch on={saved.enabled} label={tx('service.email_form.email_enabled')} onChange={enabled} /></Row>}
     <div class="field">
-      <label for="em-host">SMTP host</label>
-      <input id="em-host" class="input mono" value={f.host} onInput={fld('host')} placeholder="smtp.example.com" autocomplete="off" spellcheck={'false' as unknown as boolean} />
+      <label for="em-host">{tx('service.email_form.smtp_host')}</label>
+      <input id="em-host" class="input mono" value={f.host} onInput={fld('host')} placeholder={tx('service.email_form.smtp_example_com')} autocomplete="off" spellcheck={'false' as unknown as boolean} />
     </div>
     <div class="field">
-      <label for="em-port">SMTP port</label>
+      <label for="em-port">{tx('service.email_form.smtp_port')}</label>
       <input id="em-port" class="input mono" type="number" min="1" max="65535" value={f.port} onInput={fld('port')} />
     </div>
     <div class="field">
-      <label for="em-security">Connection security</label>
+      <label for="em-security">{tx('service.email_form.connection_security')}</label>
       <select id="em-security" class="input" value={f.security} onChange={fld('security')}>
-        <option value="tls">TLS from connection (usually 465)</option>
-        <option value="starttls">Require STARTTLS (usually 587)</option>
-        <option value="plain">Plain connection on 127.0.0.1 only</option>
+        <option value="tls">{tx('service.email_form.tls_from_connection_usually_465')}</option>
+        <option value="starttls">{tx('service.email_form.require_starttls_usually_587')}</option>
+        <option value="plain">{tx('service.email_form.plain_connection_on_127_0_1')}</option>
       </select>
     </div>
     <div class="field">
-      <label for="em-username">Mail user name</label>
+      <label for="em-username">{tx('service.email_form.mail_user_name')}</label>
       <input id="em-username" class="input" value={f.username} onInput={fld('username')} autocomplete="off" spellcheck={'false' as unknown as boolean} />
     </div>
     <div class="field">
-      <label for="em-secret">Password or app key</label>
-      <input id="em-secret" class="input mono" type="password" required={passwordRequired} value={f.secret} onInput={fld('secret')} placeholder={saved.tokenSet ? 'Password is set. Enter a replacement.' : 'Enter a password or app key'} autocomplete="new-password" spellcheck={'false' as unknown as boolean} />
+      <label for="em-secret">{tx('service.email_form.password_or_app_key')}</label>
+      <input id="em-secret" class="input mono" type="password" required={passwordRequired} value={f.secret} onInput={fld('secret')} placeholder={saved.tokenSet ? tx('service.email_form.password_is_set_enter_a_replacement') : tx('service.email_form.enter_a_password_or_app_key')} autocomplete="new-password" spellcheck={'false' as unknown as boolean} />
       <span class="hint">
-        {credentialChanged && saved.tokenSet ? 'Changing the mail server or user name will clear the stored password. Enter a password or app key before saving.' : 'A stored password is never shown. Leave this blank to keep it for the same mail server and user name.'}
+        {credentialChanged && saved.tokenSet ? tx('service.email_form.changing_the_mail_server_or_user') : tx('service.email_form.a_stored_password_is_never_shown')}
       </span>
     </div>
     <div class="field">
-      <label for="em-from">Sender address</label>
+      <label for="em-from">{tx('service.email_form.sender_address')}</label>
       <input id="em-from" class="input" type="email" value={f.from} onInput={fld('from')} autocomplete="off" />
     </div>
     <div class="field">
-      <label for="em-to">Recipient address</label>
+      <label for="em-to">{tx('service.email_form.recipient_address')}</label>
       <input id="em-to" class="input" type="email" value={f.to} onInput={fld('to')} autocomplete="off" />
     </div>
     <div class="row" style="flex-wrap:wrap">
-      <button type="submit" class="btn primary" disabled={!can}>Save email</button>
+      <button type="submit" class="btn primary" disabled={!can}>{tx('service.email_form.save_email')}</button>
       <button type="button" class="btn" disabled={!saved.enabled || !saved.tokenSet || dirty} onClick={() => sendTest('email')}>
         <Icon name="send" size={13} />
-        Send a test
+        {tx('service.email_form.send_a_test')}
       </button>
-      {saved.tokenSet && <button type="button" class="btn ghost" onClick={clear}>Clear password</button>}
-      {saved.host && <button type="button" class="btn ghost" onClick={remove}>Remove email</button>}
+      {saved.tokenSet && <button type="button" class="btn ghost" onClick={clear}>{tx('service.email_form.clear_password')}</button>}
+      {saved.host && <button type="button" class="btn ghost" onClick={remove}>{tx('service.email_form.remove_email')}</button>}
     </div>
   </form>;
 }
@@ -1487,34 +1464,34 @@ function QuietForm({ s }: ScreenProps) {
   const dirty = (['on', 'from', 'to', 'timeZone', 'failed'] as const).some((k) => f[k] !== saved[k]);
   const patch = (p: Partial<Settings['quiet']>) => setF({ ...f, ...p });
   const save = () => live.on ? liveGit.saveQuiet(f) : setS({ quiet: { ...f } });
-  return <form class="svc-form" aria-label="Quiet hours" onSubmit={(e) => { e.preventDefault(); save(); }}>
-    <Row label="Hold alerts at night" hint="Open alerts are sent when quiet hours end.">
-      <Switch on={f.on} label="Quiet hours" onChange={(on) => patch({ on })} />
+  return <form class="svc-form" aria-label={tx('service.quiet_form.quiet_hours')} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Row label={tx('service.quiet_form.hold_alerts_at_night')} hint={tx('service.quiet_form.open_alerts_are_sent_when_quiet')}>
+      <Switch on={f.on} label={tx('service.quiet_form.quiet_hours')} onChange={(on) => patch({ on })} />
     </Row>
     <div class="field">
-      <label for="q-from">From</label>
+      <label for="q-from">{tx('service.quiet_form.from')}</label>
       <input id="q-from" class="input" type="time" value={f.from} onInput={(e) => patch({ from: e.currentTarget.value })} />
     </div>
     <div class="field">
-      <label for="q-to">Quiet hours end</label>
+      <label for="q-to">{tx('service.quiet_form.quiet_hours_end')}</label>
       <input id="q-to" class="input" type="time" value={f.to} onInput={(e) => patch({ to: e.currentTarget.value })} />
     </div>
     <div class="field">
-      <label for="q-zone">Time zone</label>
-      <input id="q-zone" class="input" value={f.timeZone || ''} onInput={(e) => patch({ timeZone: e.currentTarget.value })} placeholder="America/Chicago" spellcheck={'false' as unknown as boolean} />
+      <label for="q-zone">{tx('service.quiet_form.time_zone')}</label>
+      <input id="q-zone" class="input" value={f.timeZone || ''} onInput={(e) => patch({ timeZone: e.currentTarget.value })} placeholder={tx('service.quiet_form.america_chicago')} spellcheck={'false' as unknown as boolean} />
     </div>
-    <Row label="Let urgent alerts through" hint="Agent failures, account problems, and a web server outage can reach you during quiet hours.">
-      <Switch on={f.failed} label="Let urgent alerts through" onChange={(failed) => patch({ failed })} />
+    <Row label={tx('service.quiet_form.let_urgent_alerts_through')} hint={tx('service.quiet_form.agent_failures_account_problems_and_a')}>
+      <Switch on={f.failed} label={tx('service.quiet_form.let_urgent_alerts_through')} onChange={(failed) => patch({ failed })} />
     </Row>
-    <button type="submit" class="btn primary" disabled={!dirty || !f.from || !f.to || !f.timeZone}>Save quiet hours</button>
+    <button type="submit" class="btn primary" disabled={!dirty || !f.from || !f.to || !f.timeZone}>{tx('service.quiet_form.save_quiet_hours')}</button>
   </form>;
 }
 
 export function Notifications({ s }: ScreenProps) {
   if (s.server.repositoryMode) return <div class="view-body">
     <div class="page">
-      <div class="page-head"><h1 class="page-title">Notifications</h1></div>
-      <Empty title="No notifications" icon="bell" />
+      <div class="page-head"><h1 class="page-title">{tx('service.notifications.notifications')}</h1></div>
+      <Empty title={tx('service.notifications.no_notifications')} icon="bell" />
     </div>
   </div>;
   return <NotificationSettings s={s} />;
@@ -1526,51 +1503,51 @@ function NotificationSettings({ s }: ScreenProps) {
   const list = s.notifications; const unread = list.filter((n) => !n.read).length; const failed = list.filter((n) => n.delivery === 'failed').length;
   const [showAll, setShowAll] = useState(false); const shown = showAll ? list : list.slice(0, 12);
   const open = (n: Notification) => { if (live.on) { const r = n.request && byId(s.requests, n.request); if (r) go(routeForRequest(s, r)); else if (n.to) go(n.to); return; } update(() => { n.read = true; }); const r = n.request && byId(s.requests, n.request); if (r) go(routeForRequest(s, r)); else if (n.to) go(n.to); };
-  const retry = (n: Notification) => { if (live.on) return liveGit.retryAlert(n); act.toast('Sending again…'); act.sampleLater(() => { const ok = /\./.test(set.ntfyServer) && !/localhost/.test(set.ntfyServer); update(() => { n.delivery = ok ? 'sent' : 'failed'; }); act.toast(ok ? 'Sent to phone' : n.error, ok ? 'ok' : 'error'); }, 700); };
+  const retry = (n: Notification) => { if (live.on) return liveGit.retryAlert(n); act.toast(tx('service.notification_settings.sending_again')); act.sampleLater(() => { const ok = /\./.test(set.ntfyServer) && !/localhost/.test(set.ntfyServer); update(() => { n.delivery = ok ? 'sent' : 'failed'; }); act.toast(ok ? tx('service.notification_settings.sent_to_phone') : n.error, ok ? 'ok' : 'error'); }, 700); };
   const setOn = (k: string, v: boolean) => live.on ? liveGit.notifyKind(k, v) : setS({ notifyOn: { ...set.notifyOn, [k]: v } });
   let lastDay: string | null = null;
   return <div class="view-body">
     <div class="page">
       <div class="page-head">
-        <h1 class="page-title">Notifications</h1>
+        <h1 class="page-title">{tx('service.notification_settings.notifications')}</h1>
         <span class="sub row" style="gap:6px">
           <i class={cx('dot', on ? (failed ? 'failed' : 'working') : 'idle')} />
-          {on ? (set.ntfyServer && set.ntfyEnabled !== false ? <>Sending to <span class="mono">{set.ntfyTopic}</span>{set.email?.enabled ? ' and email' : ''}</> : 'Sending by email') : 'Not set up'}
+          {on ? (set.ntfyServer && set.ntfyEnabled !== false ? <>{set.email?.enabled ? tx('service.notification_settings.sending_to_ntfy_topic_and_email', { ntfy_topic: <span class="mono">{set.ntfyTopic}</span> }) : tx('service.notification_settings.sending_to_ntfy_topic', { ntfy_topic: <span class="mono">{set.ntfyTopic}</span> })}</> : tx('service.notification_settings.sending_by_email')) : tx('service.notification_settings.not_set_up')}
         </span>
         <Saved s={s} />
       </div>
       <fieldset class="svc-split" disabled={live.on && liveGit.busy('notifications')} aria-busy={live.on && liveGit.busy('notifications')} style="border:0;padding:0;margin:0;min-width:0">
         <div class="svc-side">
-          <Section title="ntfy" sub="Send alerts to your ntfy topic">
+          <Section title={tx('service.notification_settings.ntfy')} sub={tx('service.notification_settings.send_alerts_to_your_ntfy_topic')}>
             {!on && s.phoneOffer === 'open' && <div class="callout info" style="align-items:center;margin-bottom:var(--space-3)">
             <Icon name="smartphone" size={15} />
             <span class="grow">
-              Alerts reach your phone when an agent waits for you. Until then, requests show here, on Home and in the bell.
+              {tx('service.notification_settings.alerts_reach_your_phone_when_an')}
             </span>
-            <button type="button" class="icon-btn sm" aria-label="Dismiss" onClick={act.declinePhoneOffer}>
+            <button type="button" class="icon-btn sm" aria-label={tx('service.notification_settings.dismiss')} onClick={act.declinePhoneOffer}>
               <Icon name="x" size={13} />
             </button>
           </div>}
             {(!live.on || s.settings.notifyOn && Object.keys(s.settings.notifyOn).length > 0) && <NtfyForm key={live.on ? set.ntfyServer + set.ntfyTopic : 'mock'} s={s} />}
           </Section>
-          <Section title="Email" sub="Send through your own mail server">
+          <Section title={tx('service.notification_settings.email')} sub={tx('service.notification_settings.send_through_your_own_mail_server')}>
             {(!live.on || Object.keys(set.notifyOn || {}).length > 0) && <EmailForm key={JSON.stringify(set.email || {})} s={s} />}
           </Section>
-          <Section title="Events">
+          <Section title={tx('service.notification_settings.events')}>
             <div class={cx('svc-rows', !on && 'svc-off')}>
-              {(live.on ? Object.keys(set.notifyOn).map((k) => [k, [...EVENTS, ...EXTRA_EVENTS].find((x) => x[0] === k)?.[1] || 'Attention needed', EVENTS.find((x) => x[0] === k)?.[2] || '']) : EVENTS).map(([k, label, hint]) => <Row key={k} label={label} hint={hint}><Switch on={set.notifyOn[k]} label={label} onChange={(v) => setOn(k, v)} /></Row>)}
+              {(live.on ? Object.keys(set.notifyOn).map((k) => [k, [...EVENTS, ...EXTRA_EVENTS].find((x) => x[0] === k)?.[1] || tx('service.notification_settings.attention_needed'), EVENTS.find((x) => x[0] === k)?.[2] || '']) : EVENTS).map(([k, label, hint]) => <Row key={k} label={label} hint={hint}><Switch on={set.notifyOn[k]} label={label} onChange={(v) => setOn(k, v)} /></Row>)}
             </div>
           </Section>
-          <Section title="Quiet hours">
+          <Section title={tx('service.notification_settings.quiet_hours')}>
             {(!live.on || Object.keys(set.notifyOn || {}).length > 0) && <QuietForm key={JSON.stringify(set.quiet)} s={s} />}
           </Section>
         </div>
         <div class="svc-main" data-main>
-          <Section title="Recent notifications" sub={unread ? `${unread} ${live.on ? 'open' : 'unread'}` : live.on ? 'All cleared' : 'All read'} action={<button type="button" class="btn sm ghost" disabled={!unread} onClick={() => live.on ? liveGit.dismissAlerts() : update((st) => { for (const n of st.notifications) n.read = true; })}>
+          <Section title={tx('service.notification_settings.recent_notifications')} sub={unread ? live.on ? tx('service.notification_settings.unread_open', { unread }) : tx('service.notification_settings.unread', { unread }) : live.on ? tx('service.notification_settings.all_cleared') : tx('service.notification_settings.all_read')} action={<button type="button" class="btn sm ghost" disabled={!unread} onClick={() => live.on ? liveGit.dismissAlerts() : update((st) => { for (const n of st.notifications) n.read = true; })}>
             <Icon name="check" size={13} />
-            {live.on ? 'Dismiss all' : 'Mark all read'}
+            {live.on ? tx('service.notification_settings.dismiss_all') : tx('service.notification_settings.mark_all_read')}
           </button>}>
-            {list.length === 0 && <Empty title="No notifications" icon="bell" />}
+            {list.length === 0 && <Empty title={tx('service.notification_settings.no_notifications')} icon="bell" />}
             <ul class="svc-notes">
               {shown.map((n) => { const d = dayLabel(n.ts, now); const head = d !== lastDay ? <li class="svc-day" key={'d' + n.id}>{d}</li> : null; lastDay = d;
             const a = n.agent && agentOf(s, n.agent); const p = n.project && projectOf(s, n.project); const r = n.request && byId(s.requests, n.request);
@@ -1579,7 +1556,7 @@ function NotificationSettings({ s }: ScreenProps) {
             return <>
               {head}
               <li key={n.id} class={cx('svc-note', !n.read && 'unread', n.kind === 'failed' && 'failed')}>
-                <i class="pip" aria-label={n.read ? null! : live.on ? 'Open' : 'Unread'} />
+                <i class="pip" aria-label={n.read ? null! : live.on ? tx('service.notification_settings.open') : tx('service.notification_settings.unread_2')} />
                 <span class={cx('kind', n.kind === 'failed' ? 'failed' : r && r.status === 'open' ? n.kind : 'closed')}>
                   {NOTE_KIND[n.kind] || n.kind}
                 </span>
@@ -1587,21 +1564,21 @@ function NotificationSettings({ s }: ScreenProps) {
                 {n.title}
               </a> : <span class="title truncate">{n.title}</span>}
                 <span class="from muted truncate">
-                  {a ? a.name : 'LGTM Studio'}
+                  {a ? a.name : tx('service.notification_settings.lgtm_studio')}
                   {p ? ' · ' + p.name : ''}
                   {r && r.status !== 'open' ? ' · ' + r.answer : n.answer ? ' · ' + n.answer : ''}
                 </span>
-                <span class={cx('del', dc)} title={n.deliveries?.length ? n.deliveries.map((d) => `${d.carrier}: ${d.status === 'delivered' ? 'Sent' : d.reason}`).join(' · ') : n.error || (del === 'off' ? 'Notifications were not set up' : null!)}>
+                <span class={cx('del', dc)} title={n.deliveries?.length ? n.deliveries.map((d) => `${d.carrier}: ${d.status === 'delivered' ? 'Sent' : d.reason}`).join(' · ') : n.error || (del === 'off' ? tx('service.notification_settings.notifications_were_not_set_up') : null!)}>
                   {del === 'failed' ? <Icon name="circle-alert" size={13} /> : del === 'sent' ? <Icon name="check" size={13} /> : null}
                   {dw}
-                  {del === 'failed' && <button type="button" class="link" onClick={() => retry(n)}>Retry</button>}
+                  {del === 'failed' && <button type="button" class="link" onClick={() => retry(n)}>{tx('service.notification_settings.retry')}</button>}
                 </span>
-                <time class="muted">{now - n.ts < DAY ? clock(n.ts) : ago(n.ts, now) + ' ago'}</time>
+                <time class="muted">{now - n.ts < DAY ? clock(n.ts) : tx('service.notification_settings.ago', { ago: ago(n.ts, now) })}</time>
               </li>
             </>; })}
             </ul>
             {list.length > 12 && <button type="button" class="btn sm ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>
-            {showAll ? 'Show fewer' : `Show all ${list.length}`}
+            {showAll ? tx('service.notification_settings.show_fewer') : tx('service.notification_settings.show_all_list', { list: list.length })}
           </button>}
           </Section>
         </div>
@@ -1612,14 +1589,14 @@ function NotificationSettings({ s }: ScreenProps) {
 
 // ---- service settings ------------------------------------------------------------
 const PERMISSION_HINT: Record<string, string> = {
-  'Read only': 'The agent reads and searches. Every change and command is refused.',
-  'Ask before every change': 'Each edit and each command becomes an approval for you.',
-  'Edit files without asking': 'Edits inside the worktree are free. Commands still ask.',
-  'Automatic review': 'The harness may approve, ask or refuse an action. Uses edit mode when no automatic mapping is configured.',
-  'Full access': 'Edits and commands inside the worktree run without asking.',
+  'Read only': tx('service.permission_hint.read_only'),
+  'Ask before every change': tx('service.permission_hint.ask_before_every_change'),
+  'Edit files without asking': tx('service.permission_hint.edit_files_without_asking'),
+  'Automatic review': tx('service.permission_hint.automatic_review'),
+  'Full access': tx('service.permission_hint.full_access'),
 };
 function PermissionPicker({ value, onChange, name }: { value: string | null; onChange: (mode: string) => unknown; name: string }) {
-  return <div class="svc-radios" role="radiogroup" aria-label="Permission">
+  return <div class="svc-radios" role="radiogroup" aria-label={tx('service.permission_picker.permission')}>
     {PERMISSION_MODES.map((p) => <label key={p} class={cx('svc-radio', value === p && 'on')}>
     <input type="radio" name={name} checked={value === p} onChange={() => onChange(p)} />
     <span><b>{p}</b><small>{PERMISSION_HINT[p]}</small></span>
@@ -1629,38 +1606,38 @@ function PermissionPicker({ value, onChange, name }: { value: string | null; onC
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
   return <div class="svc-rows">
-    <Row label="Theme" hint="Field is the light palette. Dusk is the dark palette.">
-      <Seg label="Theme" value={p.theme} onChange={(v) => { act.setPref('theme', v); markSaved(); }} options={[{ id: 'light', label: 'Field', icon: 'sun' }, { id: 'dark', label: 'Dusk', icon: 'moon' }, { id: 'system', label: 'Match system', icon: 'monitor' }]} />
+    <Row label={tx('service.appearance.theme')} hint={tx('service.appearance.field_is_the_light_palette_dusk')}>
+      <Seg label={tx('service.appearance.theme')} value={p.theme} onChange={(v) => { act.setPref('theme', v); markSaved(); }} options={[{ id: 'light', label: 'Field', icon: 'sun' }, { id: 'dark', label: 'Dusk', icon: 'moon' }, { id: 'system', label: 'Match system', icon: 'monitor' }]} />
     </Row>
-    <Row label="Density" hint="Compact fits more rows. Regular gives each row more room.">
-      <Seg label="Density" value={p.density} onChange={(v) => { act.setPref('density', v); markSaved(); }} options={[{ id: 'compact', label: 'Compact' }, { id: 'regular', label: 'Regular' }]} />
+    <Row label={tx('service.appearance.density')} hint={tx('service.appearance.compact_fits_more_rows_regular_gives')}>
+      <Seg label={tx('service.appearance.density')} value={p.density} onChange={(v) => { act.setPref('density', v); markSaved(); }} options={[{ id: 'compact', label: 'Compact' }, { id: 'regular', label: 'Regular' }]} />
     </Row>
-    <Row label="Sidebar" hint={'Fold it to a rail of icons.'}>
-      <Switch on={p.sidebarFolded} label="Fold the sidebar" onChange={(v) => { act.setPref('sidebarFolded', v); markSaved(); }} />
+    <Row label={tx('service.appearance.sidebar')} hint={tx('service.appearance.fold_it_to_a_rail_of')}>
+      <Switch on={p.sidebarFolded} label={tx('service.appearance.fold_the_sidebar')} onChange={(v) => { act.setPref('sidebarFolded', v); markSaved(); }} />
     </Row>
-    <Row label="Preview" top>
+    <Row label={tx('service.appearance.preview')} top>
       <div class="svc-preview" aria-hidden="true">
         <div class="list-row" aria-selected="true">
           <i class="dot waiting" />
-          <b style="font-weight:var(--weight-medium)">Build lead</b>
-          <span class="muted grow truncate">Waiting for your answer</span>
-          <span class="warn-text" style="font-size:var(--text-sm)">18 min</span>
+          <b style="font-weight:var(--weight-medium)">{tx('service.appearance.build_lead')}</b>
+          <span class="muted grow truncate">{tx('service.appearance.waiting_for_your_answer')}</span>
+          <span class="warn-text" style="font-size:var(--text-sm)">{tx('service.appearance.18_min')}</span>
         </div>
         <div class="list-row">
           <i class="dot working" />
-          <b style="font-weight:var(--weight-medium)">Builder 1</b>
-          <span class="muted grow truncate">Editing Sidebar.tsx</span>
-          <span class="tag">LS-A01-14</span>
+          <b style="font-weight:var(--weight-medium)">{tx('service.appearance.builder_1')}</b>
+          <span class="muted grow truncate">{tx('service.appearance.editing_sidebar_tsx')}</span>
+          <span class="tag">{tx('service.appearance.ls_a01_14')}</span>
         </div>
         <div class="list-row">
           <i class="dot idle" />
-          <b style="font-weight:var(--weight-medium)">Test runner</b>
-          <span class="muted grow truncate">Idle</span>
+          <b style="font-weight:var(--weight-medium)">{tx('service.appearance.test_runner')}</b>
+          <span class="muted grow truncate">{tx('service.appearance.idle')}</span>
         </div>
         <div class="row" style="padding:8px var(--inset) 4px">
-          <button type="button" class="btn primary" tabindex={-1}>Allow</button>
-          <button type="button" class="btn" tabindex={-1}>Deny</button>
-          <input class="input" tabindex={-1} placeholder="Or type another answer" />
+          <button type="button" class="btn primary" tabindex={-1}>{tx('service.appearance.allow')}</button>
+          <button type="button" class="btn" tabindex={-1}>{tx('service.appearance.deny')}</button>
+          <input class="input" tabindex={-1} placeholder={tx('service.appearance.or_type_another_answer')} />
         </div>
       </div>
     </Row>
@@ -1669,17 +1646,17 @@ function Appearance({ s }: ScreenProps) {
 function HarnessDefaults({ s }: ScreenProps) {
   const set = s.settings; const h = HARNESSES[set.defaultHarness] || { models: [], efforts: [] };
   return <div class="svc-rows">
-    <Row label="Harness" hint="The program a new agent runs in.">
-      <Seg label="Harness" value={set.defaultHarness} onChange={(v) => setS({ defaultHarness: v, defaultModel: live.on ? undefined : HARNESSES[v]!.models[HARNESSES[v]!.models.length > 2 ? 2 : 0], defaultEffort: 'Medium' })} options={Object.entries(HARNESSES).map(([id, x]) => ({ id, label: x.name }))} />
+    <Row label={tx('service.harness_defaults.harness')} hint={tx('service.harness_defaults.the_program_a_new_agent_runs')}>
+      <Seg label={tx('service.harness_defaults.harness')} value={set.defaultHarness} onChange={(v) => setS({ defaultHarness: v, defaultModel: live.on ? undefined : HARNESSES[v]!.models[HARNESSES[v]!.models.length > 2 ? 2 : 0], defaultEffort: 'Medium' })} options={Object.entries(HARNESSES).map(([id, x]) => ({ id, label: x.name }))} />
     </Row>
-    <Row label="Model" id="df-model" hint={live.on ? 'Defaults for new project leads.' : 'Leads start one step above this model.'}>
+    <Row label={tx('service.harness_defaults.model')} id="df-model" hint={live.on ? tx('service.harness_defaults.defaults_for_new_project_leads') : tx('service.harness_defaults.leads_start_one_step_above_this')}>
       <select id="df-model" class="select" style="width:200px" value={set.defaultModel} onChange={(e) => setS({ defaultModel: e.currentTarget.value })}>
         {live.on && !set.defaultModel && <option value="" />}
         {h.models.map((m: string) => <option value={m}>{m}</option>)}
       </select>
     </Row>
-    <Row label="Effort">
-      <Seg label="Effort" value={set.defaultEffort} onChange={(v) => setS({ defaultEffort: v })} options={h.efforts.map((e: string) => ({ id: e, label: e }))} />
+    <Row label={tx('service.harness_defaults.effort')}>
+      <Seg label={tx('service.harness_defaults.effort')} value={set.defaultEffort} onChange={(v) => setS({ defaultEffort: v })} options={h.efforts.map((e: string) => ({ id: e, label: e }))} />
     </Row>
   </div>;
 }
@@ -1687,21 +1664,21 @@ function Defaults({ s }: ScreenProps) {
   const set = s.settings;
   const workspaceEditing = useRef(false), [workspaceDraft, setWorkspaceDraft] = useState('');
   return <div class="svc-rows">
-    <Row label="Where is your workspace?" id="df-workspace" hint="LGTM Studio's Git commands work in every repository under this folder.">
+    <Row label={tx('service.defaults.where_is_your_workspace')} id="df-workspace" hint={tx('service.defaults.lgtm_studio_s_git_commands_work')}>
       <input id="df-workspace" class="input mono" value={workspaceEditing.current ? workspaceDraft : set.workspaceFolder}
         onFocus={() => { workspaceEditing.current = true; setWorkspaceDraft(set.workspaceFolder || ''); }}
         onInput={(e) => setWorkspaceDraft(e.currentTarget.value)}
         onBlur={() => { workspaceEditing.current = false; setWorkspaceDraft(''); }}
         onChange={(e) => { workspaceEditing.current = false; setWorkspaceDraft(''); setS({ workspaceFolder: e.currentTarget.value.trim() }); }} />
     </Row>
-    <Row label="Permission" hint="What a new agent may do without asking. A project can set its own." top>
+    <Row label={tx('service.defaults.permission')} hint={tx('service.defaults.what_a_new_agent_may_do')} top>
       <PermissionPicker name="df-perm" value={set.defaultPermission} onChange={(v) => setS({ defaultPermission: v })} />
     </Row>
-    <Row label="Need-to-know messages" hint="New teams keep direct messages private to the agents in them. You always see everything.">
-      <Switch on={set.needToKnow} label="Need-to-know messages" onChange={(v) => setS({ needToKnow: v })} />
+    <Row label={tx('service.defaults.need_to_know_messages')} hint={tx('service.defaults.new_teams_keep_direct_messages_private')}>
+      <Switch on={set.needToKnow} label={tx('service.defaults.need_to_know_messages')} onChange={(v) => setS({ needToKnow: v })} />
     </Row>
-    <Row label="Remove agent credits when merging" hint="Strips the co-author lines agents add to their commits.">
-      <Switch on={set.removeCredits} label="Remove agent credits when merging" onChange={(v) => setS({ removeCredits: v })} />
+    <Row label={tx('service.defaults.remove_agent_credits_when_merging')} hint={tx('service.defaults.strips_the_co_author_lines_agents')}>
+      <Switch on={set.removeCredits} label={tx('service.defaults.remove_agent_credits_when_merging')} onChange={(v) => setS({ removeCredits: v })} />
     </Row>
   </div>;
 }
@@ -1714,49 +1691,49 @@ function Remote({ s }: ScreenProps) {
   const setF = (patch: Partial<Settings>) => setEdits((draft) => pending({ ...draft, ...patch }));
   useEffect(() => setEdits((draft) => pending(draft)), [set.webEnabled, set.port, set.checkIn, set.proxyMode, set.publicAddress]);
   const dirty = (Object.keys(f) as (keyof typeof f)[]).some((k) => f[k] !== set[k]);
-  const bad = f.proxyMode && !/^https:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? 'The public address must start with https://. Plain HTTP is refused.' : 'Give the address your proxy serves.') : null;
-  const badPort = !(f.port >= (live.on ? 1 : 1024) && f.port <= 65535) ? 'Use a port from 1024 to 65535.' : null;
-  const save = () => { if (bad || badPort || !dirty) return; if (live.on) return setS({ ...f, publicAddress: f.publicAddress.trim() }); const portChanged = f.port !== set.port; setS({ ...f, publicAddress: f.publicAddress.trim() }); act.toast(portChanged ? 'Saved. The new port applies at the next start.' : 'Saved. Web connections were closed and reopened.'); };
+  const bad = f.proxyMode && !/^https:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? tx('service.remote.the_public_address_must_start_with') : tx('service.remote.give_the_address_your_proxy_serves')) : null;
+  const badPort = !(f.port >= (live.on ? 1 : 1024) && f.port <= 65535) ? tx('service.remote.use_a_port_from_1024_to') : null;
+  const save = () => { if (bad || badPort || !dirty) return; if (live.on) return setS({ ...f, publicAddress: f.publicAddress.trim() }); const portChanged = f.port !== set.port; setS({ ...f, publicAddress: f.publicAddress.trim() }); act.toast(portChanged ? tx('service.remote.saved_the_new_port_applies_at') : tx('service.remote.saved_web_connections_were_closed_and')); };
   const master = s.machines.find((m) => m.role === 'master');
   const fwd = live.on ? '' : `ssh -L ${f.port}:127.0.0.1:${f.port} ${master?.name.toLowerCase()}`;
   return <form onSubmit={(e) => { e.preventDefault(); save(); }}>
     <div class="svc-rows">
-      <Row label="Project terminal" hint="Turning it on lets signed-in owner pages run shells as you on the service machine.">
-        <Switch on={set.terminalEnabled === true} label="Project terminal" onChange={(value) => setS({ terminalEnabled: value })} />
+      <Row label={tx('service.remote.project_terminal')} hint={tx('service.remote.turning_it_on_lets_signed_in')}>
+        <Switch on={set.terminalEnabled === true} label={tx('service.remote.project_terminal')} onChange={(value) => setS({ terminalEnabled: value })} />
       </Row>
-      <Row label="Web page" hint="Turn it off to use LGTM Studio from the terminal only.">
-        <Switch on={f.webEnabled} label="Web page" onChange={(v) => setF({ webEnabled: v })} />
+      <Row label={tx('service.remote.web_page')} hint={tx('service.remote.turn_it_off_to_use_lgtm')}>
+        <Switch on={f.webEnabled} label={tx('service.remote.web_page')} onChange={(v) => setF({ webEnabled: v })} />
       </Row>
-      <Row label="Listens on" hint="This computer only. The service never listens on the network.">
+      <Row label={tx('service.remote.listens_on')} hint={tx('service.remote.this_computer_only_the_service_never')}>
         <span class="row" style="gap:6px">
           <span class="svc-fixed mono">http://127.0.0.1:</span>
-          <input class="input num-field mono" type="number" aria-label="Port" value={f.port} onInput={(e) => setF({ port: +e.currentTarget.value })} />
+          <input class="input num-field mono" type="number" aria-label={tx('service.remote.port')} value={f.port} onInput={(e) => setF({ port: +e.currentTarget.value })} />
         </span>
         {badPort && <span class="svc-err">{badPort}</span>}
       </Row>
-      <Row label="Check-in" id="ra-check" hint="How often the page asks the service whether it is alive.">
+      <Row label={tx('service.remote.check_in')} id="ra-check" hint={tx('service.remote.how_often_the_page_asks_the')}>
         <span class="row" style="gap:6px">
           <input id="ra-check" class="input num-field" type="number" min="5" max="120" value={f.checkIn} onInput={(e) => setF({ checkIn: +e.currentTarget.value })} />
-          <span class="muted">seconds</span>
+          <span class="muted">{tx('service.remote.seconds')}</span>
         </span>
       </Row>
-      <Row label="Behind your HTTPS proxy" hint="Turn on when a proxy such as Caddy serves this page over HTTPS.">
-        <Switch on={f.proxyMode} label="Behind your HTTPS proxy" onChange={(v) => setF({ proxyMode: v })} />
+      <Row label={tx('service.remote.behind_your_https_proxy')} hint={tx('service.remote.turn_on_when_a_proxy_such')}>
+        <Switch on={f.proxyMode} label={tx('service.remote.behind_your_https_proxy')} onChange={(v) => setF({ proxyMode: v })} />
       </Row>
-      {f.proxyMode && <Row label="Public address" id="ra-addr" hint="Phone alerts link to a thread through this address.">
+      {f.proxyMode && <Row label={tx('service.remote.public_address')} id="ra-addr" hint={tx('service.remote.phone_alerts_link_to_a_thread')}>
         <input id="ra-addr" class="input mono" value={f.publicAddress} onInput={(e) => setF({ publicAddress: e.currentTarget.value })} placeholder="https://lgtm.home.example" spellcheck={'false' as unknown as boolean} autocapitalize="off" />
         {bad && f.publicAddress.trim() && <span class="svc-err">{bad}</span>}
       </Row>}
-      {!f.proxyMode && <Row label="From another device" hint="Until a proxy is set up, forward the port over Secure Shell (SSH)." top>
+      {!f.proxyMode && <Row label={tx('service.remote.from_another_device')} hint={tx('service.remote.until_a_proxy_is_set_up')} top>
         <Command text={fwd} />
-        <span class="svc-hint">Then open <span class="mono">http://127.0.0.1:{f.port}</span> on that device.</span>
+        <span class="svc-hint">{tx('service.remote.then_open_code_on_that_device', { code: <span class="mono">http://127.0.0.1:{f.port}</span> })}</span>
       </Row>}
     </div>
     <div class="svc-save">
-      <button type="submit" class="btn primary" disabled={!dirty || !!bad || !!badPort}>Save</button>
-      {dirty && <button type="button" class="btn ghost" onClick={() => setEdits({})}>Discard</button>}
+      <button type="submit" class="btn primary" disabled={!dirty || !!bad || !!badPort}>{tx('service.remote.save')}</button>
+      {dirty && <button type="button" class="btn ghost" onClick={() => setEdits({})}>{tx('service.remote.discard')}</button>}
       <span class="muted" style="font-size:var(--text-sm)">
-        {!dirty ? 'No unsaved changes.' : bad || badPort ? 'Fix the marked field to save.' : 'Saving closes open web connections. They reconnect on their own.'}
+        {!dirty ? tx('service.remote.no_unsaved_changes') : bad || badPort ? tx('service.remote.fix_the_marked_field_to_save') : tx('service.remote.saving_closes_open_web_connections_they')}
       </span>
     </div>
   </form>;
@@ -1764,42 +1741,42 @@ function Remote({ s }: ScreenProps) {
 function StallWatch({ s }: ScreenProps) {
   const set = s.settings; const off = live.on ? set.stallWatch === false : !set.stallWatch;
   return <div class="svc-rows">
-    <Row label="Stall watch" hint="The part of the service that keeps every agent moving without spending its turns. It never decides what the work is.">
-      <Switch on={set.stallWatch} label="Stall watch" onChange={(v) => setS({ stallWatch: v })} />
+    <Row label={tx('service.stall_watch.stall_watch')} hint={tx('service.stall_watch.the_part_of_the_service_that')}>
+      <Switch on={set.stallWatch} label={tx('service.stall_watch.stall_watch')} onChange={(v) => setS({ stallWatch: v })} />
     </Row>
     <div class={cx('svc-group', off && 'svc-off')}>
-      <h3>Stall detection</h3>
-      <Row label="Assigned, not started" id="sd-a">
+      <h3>{tx('service.stall_watch.stall_detection')}</h3>
+      <Row label={tx('service.stall_watch.assigned_not_started')} id="sd-a">
         <Num id="sd-a" value={set.stallAssigned} min={1} max={120} unit="minutes" onChange={(v) => setS({ stallAssigned: v })} />
       </Row>
-      <Row label="Worker, no output" hint={live.on ? 'The service stall time. Role files can override it.' : null} id="sd-w">
+      <Row label={tx('service.stall_watch.worker_no_output')} hint={live.on ? tx('service.stall_watch.the_service_stall_time_role_files') : null} id="sd-w">
         <Num id="sd-w" value={set.stallWorker} min={live.on ? 5 : 1} max={live.on ? 240 : 120} unit="minutes" onChange={(v) => setS({ stallWorker: v })} />
       </Row>
-      <Row label="Lead, no output" id="sd-l">
+      <Row label={tx('service.stall_watch.lead_no_output')} id="sd-l">
         <Num id="sd-l" value={set.stallLead} min={1} max={240} unit="minutes" onChange={(v) => setS({ stallLead: v })} />
       </Row>
-      <Row label="Wake it once first" hint="A stuck agent gets one wake. Ten minutes later its lead is told. A stuck lead goes to the project lead, and a stuck project lead comes to you.">
-        <Switch on={set.autoNudge} label="Wake it once first" onChange={(v) => setS({ autoNudge: v })} />
+      <Row label={tx('service.stall_watch.wake_it_once_first')} hint={tx('service.stall_watch.a_stuck_agent_gets_one_wake')}>
+        <Switch on={set.autoNudge} label={tx('service.stall_watch.wake_it_once_first')} onChange={(v) => setS({ autoNudge: v })} />
       </Row>
-      <Row label="Replace the worker" id="sd-r" hint="After this many stalls in a row on the same work.">
+      <Row label={tx('service.stall_watch.replace_the_worker')} id="sd-r" hint={tx('service.stall_watch.after_this_many_stalls_in_a')}>
         <Num id="sd-r" value={set.replaceAfter} min={1} max={9} unit="stalls" onChange={(v) => setS({ replaceAfter: v })} />
       </Row>
-      <h3>Failure handling</h3>
-      <Row label="Wait after a usage limit" id="sd-c">
+      <h3>{tx('service.stall_watch.failure_handling')}</h3>
+      <Row label={tx('service.stall_watch.wait_after_a_usage_limit')} id="sd-c">
         <Num id="sd-c" value={set.capacityBackoff} min={1} max={live.on ? 60 : 120} unit="minutes" onChange={(v) => setS({ capacityBackoff: v })} />
       </Row>
-      <Row label="Try again" id="sd-cr" hint="Then the agent stops and the failure comes to you.">
+      <Row label={tx('service.stall_watch.try_again')} id="sd-cr" hint={tx('service.stall_watch.then_the_agent_stops_and_the')}>
         <Num id="sd-cr" value={set.capacityRetries} min={0} max={live.on ? 12 : 99} unit="times" onChange={(v) => setS({ capacityRetries: v })} />
       </Row>
-      <Row label="Restart after a crash" id="sd-x">
+      <Row label={tx('service.stall_watch.restart_after_a_crash')} id="sd-x">
         <Num id="sd-x" value={set.crashRetries} min={0} max={live.on ? 1 : 9} unit="times" onChange={(v) => setS({ crashRetries: v })} />
       </Row>
-      <Row label="Close an idle team" id="sd-i" hint="A team with no work for this long is stopped. Its branch stays.">
+      <Row label={tx('service.stall_watch.close_an_idle_team')} id="sd-i" hint={tx('service.stall_watch.a_team_with_no_work_for')}>
         <Num id="sd-i" value={set.teamIdle} min={live.on ? 15 : 5} max={1440} unit="minutes" onChange={(v) => setS({ teamIdle: v })} />
       </Row>
-      <h3>Approvals</h3>
-      <Row label="Standing permission rules" hint={'"Always allow" stores a rule. Later requests that match it are allowed without asking.'}>
-        <Switch on={set.standingRules} label="Standing permission rules" onChange={(v) => setS({ standingRules: v })} />
+      <h3>{tx('service.stall_watch.approvals')}</h3>
+      <Row label={tx('service.stall_watch.standing_permission_rules')} hint={tx('service.stall_watch.always_allow_stores_a_rule_later')}>
+        <Switch on={set.standingRules} label={tx('service.stall_watch.standing_permission_rules')} onChange={(v) => setS({ standingRules: v })} />
       </Row>
     </div>
   </div>;
@@ -1807,14 +1784,14 @@ function StallWatch({ s }: ScreenProps) {
 function WorkflowSettings({ s }: ScreenProps) {
   const set = s.settings; const [checked, setChecked] = useState<string | number | null>(null);
   return <div class="svc-rows">
-    <Row label="Workflow" hint="LGTM Studio ships one workflow. Override it for every repository, or for one.">
-      <span class="row"><b style="font-weight:var(--weight-medium)">Build loop</b><span class="badge outline">Default</span></span>
+    <Row label={tx('service.workflow_settings.workflow')} hint={tx('service.workflow_settings.lgtm_studio_ships_one_workflow_override')}>
+      <span class="row"><b style="font-weight:var(--weight-medium)">{tx('service.workflow_settings.build_loop')}</b><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
     </Row>
-    <Row label="Your overrides" id="wf-path" hint="Files here replace the default workflow for every repository." top>
+    <Row label={tx('service.workflow_settings.your_overrides')} id="wf-path" hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
       <span class="row">
         <input id="wf-path" class="input mono grow" value={set.workflowPath} onInput={(e) => setS({ workflowPath: e.currentTarget.value })} spellcheck={'false' as unknown as boolean} />
         <button type="button" class="btn" onClick={() => { if (live.on) return refuse(); setChecked('loading'); setTimeout(() => setChecked(Date.now()), 600); }}>
-          {checked === 'loading' ? 'Checking…' : 'Check again'}
+          {checked === 'loading' ? tx('service.workflow_settings.checking') : tx('service.workflow_settings.check_again')}
         </button>
       </span>
       {live.on ? <pre class="code">{set.roleFile ? JSON.stringify(set.roleFile, null, 2) : ''}</pre> : <>
@@ -1822,40 +1799,40 @@ function WorkflowSettings({ s }: ScreenProps) {
           <li>
             <Icon name="circle" size={14} class="faint" />
             <span class="mono">{set.workflowPath}/workflow.md</span>
-            <span class="muted">Not found. The default is used.</span>
+            <span class="muted">{tx('service.workflow_settings.not_found_the_default_is_used')}</span>
           </li>
           <li>
             <Icon name="circle-check" size={14} class="success-text" />
             <span class="mono">{set.workflowPath}/roles/reviewer.md</span>
-            <span class="muted">Replaces the Reviewer's instructions.</span>
+            <span class="muted">{tx('service.workflow_settings.replaces_the_reviewer_s_instructions')}</span>
           </li>
         </ul>
-        {checked && checked !== 'loading' && <span class="svc-hint">Checked at {clock(checked as number)}. Nothing changed.</span>}
+        {checked && checked !== 'loading' && <span class="svc-hint">{tx('service.workflow_settings.checked_at_clock_nothing_changed', { clock: clock(checked as number) })}</span>}
       </>}
     </Row>
-    <Row label="One repository" hint="A .lgtm folder in a repository wins over your overrides." top>
+    <Row label={tx('service.workflow_settings.one_repository')} hint={tx('service.workflow_settings.a_lgtm_folder_in_a_repository')} top>
       <ul class="svc-lines">
         {s.repos.map((r) => <li key={r.id}>
         <Icon name="folder-git-2" size={14} class="faint" />
         <a class="link mono" href={href('/r/' + r.id)}>{r.name}</a>
-        <span class="muted">{live.on ? '' : r.id === 'billing-api' ? '.lgtm/workflow.md turns agent review off' : 'No .lgtm folder'}</span>
+        <span class="muted">{live.on ? '' : r.id === 'billing-api' ? tx('service.workflow_settings.lgtm_workflow_md_turns_agent_review') : tx('service.workflow_settings.no_lgtm_folder')}</span>
       </li>)}
       </ul>
     </Row>
-    <Row label="Write tests first" hint="New projects start with tests on. A project lead can turn them off when you say so.">
-      <Switch on={set.testsDefault} label="Write tests first" onChange={(v) => setS({ testsDefault: v })} />
+    <Row label={tx('service.workflow_settings.write_tests_first')} hint={tx('service.workflow_settings.new_projects_start_with_tests_on')}>
+      <Switch on={set.testsDefault} label={tx('service.workflow_settings.write_tests_first')} onChange={(v) => setS({ testsDefault: v })} />
     </Row>
-    <Row label="Agent review" hint="Reviewers score each change in rounds.">
-      <Switch on={set.reviewDefault} label="Agent review" onChange={(v) => setS({ reviewDefault: v })} />
+    <Row label={tx('service.workflow_settings.agent_review')} hint={tx('service.workflow_settings.reviewers_score_each_change_in_rounds')}>
+      <Switch on={set.reviewDefault} label={tx('service.workflow_settings.agent_review')} onChange={(v) => setS({ reviewDefault: v })} />
     </Row>
-    <Row label="Review rounds" id="wf-r" hint="A minor finding scores 1 point, a major 3, and a blocker 9.">
+    <Row label={tx('service.workflow_settings.review_rounds')} id="wf-r" hint={tx('service.workflow_settings.a_minor_finding_scores_1_point')}>
       <Num id="wf-r" value={set.maxRounds} min={1} max={12} unit="at most" onChange={(v) => setS({ maxRounds: v })} />
     </Row>
   </div>;
 }
 // The server reaches GitHub through a GitHub App. The owner decided on 2026-11-24 that agents push
 // and open pull requests as the app's bot unless the owner chooses "me", here or for one project.
-const GITHUB_AS: [id: string, label: string][] = [['bot', 'The bot'], ['me', 'Me']];
+const GITHUB_AS: [id: string, label: string][] = [['bot', tx('service.github_as.the_bot')], ['me', 'Me']];
 // Connections lists what the server is connected to, after the Connections pages of Linear and
 // Lindy: one row for each account, with what uses it and a way to remove it.
 function Connections({ s }: ScreenProps) {
@@ -1863,31 +1840,31 @@ function Connections({ s }: ScreenProps) {
   const more = Object.keys(GITHUB).some((a) => !accounts.includes(a));
   const tracked = (a: string) => s.repos.filter((r) => r.remote?.startsWith(`github.com/${a}/`));
   const remove = (a: string) => { const n = tracked(a).length;
-    act.confirm({ title: `Remove ${a}?`, body: n ? `${plural(n, 'repository', 'repositories')} of ${a} ${n === 1 ? 'stays' : 'stay'} on the server. Agents can no longer push to ${n === 1 ? 'it' : 'them'}.` : `The server can no longer read the repositories of ${a}.`, action: 'Remove', danger: true,
+    act.confirm({ title: tx('service.connections.remove_a', { a }), body: n ? tx('service.connections.count_repositories_of_a_stay_on', { count: n, a }) : tx('service.connections.the_server_can_no_longer_read', { a }), action: 'Remove', danger: true,
       onConfirm: () => update((st) => { st.ui.github = (st.ui.github || []).filter((x) => x !== a); }) }); };
   return <div class="svc-rows">
     <div class="cn-block">
       <div class="cn-head">
-        <h3>GitHub</h3>
-        {(more || !accounts.length) && <button type="button" class="btn sm" onClick={() => connectGitHub()}><Icon name="plus" size={13} />{accounts.length ? 'Connect another account' : 'Connect GitHub'}</button>}
+        <h3>{tx('service.connections.github')}</h3>
+        {(more || !accounts.length) && <button type="button" class="btn sm" onClick={() => connectGitHub()}><Icon name="plus" size={13} />{accounts.length ? tx('service.connections.connect_another_account') : tx('service.connections.connect_github')}</button>}
       </div>
       <table class="table cn-table">
-        <thead><tr><th>Account</th><th>Access</th><th class="num">Repositories here</th><th /></tr></thead>
+        <thead><tr><th>{tx('service.connections.account')}</th><th>{tx('service.connections.access')}</th><th class="num">{tx('service.connections.repositories_here')}</th><th /></tr></thead>
         <tbody>
-          {accounts.length === 0 && <tr><td colspan={4} class="muted" data-empty>Not connected</td></tr>}
+          {accounts.length === 0 && <tr><td colspan={4} class="muted" data-empty>{tx('service.connections.not_connected')}</td></tr>}
           {accounts.map((a) => { const g = GITHUB[a]!; const n = tracked(a).length;
             return <tr key={a}>
               <td><span class="mono">{a}</span> <span class="muted">{g.kind}</span></td>
-              <td>{g.all ? 'All repositories' : plural(g.repos.length, 'repository', 'repositories')}</td>
+              <td>{g.all ? tx('service.connections.all_repositories') : tx('service.connections.count_repositories', { count: g.repos.length })}</td>
               <td class="num">{n || '—'}</td>
-              <td class="cn-act"><button type="button" class="btn sm ghost" aria-label={`Remove ${a}`} onClick={() => remove(a)}>Remove</button></td>
+              <td class="cn-act"><button type="button" class="btn sm ghost" aria-label={tx('service.connections.remove_a_2', { a })} onClick={() => remove(a)}>{tx('service.connections.remove')}</button></td>
             </tr>; })}
         </tbody>
       </table>
     </div>
-    <Row label="Bot"><span class="mono">{accounts.length ? 'lgtm-studio-mayaokafor[bot]' : '—'}</span></Row>
-    <Row label="Pushes and pull requests appear as">
-      <div class="seg" role="group" aria-label="Pushes and pull requests appear as">
+    <Row label={tx('service.connections.bot')}><span class="mono">{accounts.length ? 'lgtm-studio-mayaokafor[bot]' : '—'}</span></Row>
+    <Row label={tx('service.connections.pushes_and_pull_requests_appear_as')}>
+      <div class="seg" role="group" aria-label={tx('service.connections.pushes_and_pull_requests_appear_as')}>
         {GITHUB_AS.map(([id, label]) => <button type="button" key={id} aria-pressed={as === id} onClick={() => setS({ githubAs: id })}>{label}</button>)}
       </div>
     </Row>
@@ -1898,7 +1875,7 @@ function GitMessages({ s }: ScreenProps) {
   const usable = new Set(s.subscriptions.filter(usableSubscription).map((x) => x.harness));
   const signed = new Set(s.subscriptions.filter((x) => x.signedIn).map((x) => x.harness));
   return <div class="svc-rows">
-    <Row label="Model" id="gm-model" hint="Writes commit messages from the staged diff, and pull request titles and descriptions from the commits.">
+    <Row label={tx('service.git_messages.model')} id="gm-model" hint={tx('service.git_messages.writes_commit_messages_from_the_staged')}>
       <select id="gm-model" class="select" style="width:240px" value={m} onChange={(e) => setS({ gitModel: e.currentTarget.value })}>
         {live.on && <option value="" />}
         {Object.entries(HARNESSES).map(([id, x]) => <optgroup label={x.name + (signed.has(id) ? '' : usable.has(id) ? ' (Not reported)' : ' (signed out)')}>
@@ -1906,18 +1883,18 @@ function GitMessages({ s }: ScreenProps) {
         </optgroup>)}
       </select>
     </Row>
-    <Row label="Runs on"><span>{HARNESSES[h]?.name || ''}</span></Row>
-    <Row label="Commit message">
+    <Row label={tx('service.git_messages.runs_on')}><span>{HARNESSES[h]?.name || ''}</span></Row>
+    <Row label={tx('service.git_messages.commit_message')}>
       <span class="row" style="gap:6px">
-        <span class="badge outline">Conventional commit</span>
-        <span class="badge outline">One line</span>
-        <span class="badge outline">No attribution</span>
+        <span class="badge outline">{tx('service.git_messages.conventional_commit')}</span>
+        <span class="badge outline">{tx('service.git_messages.one_line')}</span>
+        <span class="badge outline">{tx('service.git_messages.no_attribution')}</span>
       </span>
     </Row>
-    <Row label="Pull request title" id="gm-limit">
-      <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">characters at most</span></span>
+    <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
+      <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
     </Row>
-    <Row label="Example" top>
+    <Row label={tx('service.git_messages.example')} top>
       <pre class="code svc-example">
         {live.on ? '' : act.commitMessage(['packages/web/src/shell/Sidebar.tsx', 'packages/web/src/shell/NavRail.tsx'])}
       </pre>
@@ -1927,33 +1904,33 @@ function GitMessages({ s }: ScreenProps) {
 function About({ s }: ScreenProps) {
   const set = s.settings; const [chk, setChk] = useState<string | null>(null); const master = s.machines.find((m) => m.role === 'master');
   return <div class="svc-rows">
-    <Row label="Version">
+    <Row label={tx('service.about.version')}>
       <span class="row">
-        <b style="font-weight:var(--weight-medium)">LGTM Studio {set.version}</b>
+        <b style="font-weight:var(--weight-medium)">{tx('service.about.lgtm_studio_version', { version: set.version })}</b>
         <span class="tag">{set.commit}</span>
         <button type="button" class="btn sm" onClick={() => { if (act.refused()) return; setChk('loading'); setTimeout(() => setChk('done'), 900); }}>
-          {chk === 'loading' ? 'Checking…' : 'Check for an update'}
+          {chk === 'loading' ? tx('service.about.checking') : tx('service.about.check_for_an_update')}
         </button>
-        {chk === 'done' && <span class="row success-text" style="gap:4px;font-size:var(--text-sm)"><Icon name="check" size={13} />Up to date</span>}
+        {chk === 'done' && <span class="row success-text" style="gap:4px;font-size:var(--text-sm)"><Icon name="check" size={13} />{tx('service.about.up_to_date')}</span>}
       </span>
     </Row>
-    <Row label="Service">
+    <Row label={tx('service.about.service')}>
       <span class="row" style="gap:6px">
         <i class={cx('dot', s.conn.status === 'live' ? 'working' : 'waiting')} />
-        {s.conn.status === 'live' ? (live.on ? 'Running' : `Running on ${master!.name}`) : 'Not answering'}
-        <span class="muted">· Node.js 26</span>
+        {s.conn.status === 'live' ? (live.on ? tx('service.about.running') : tx('service.about.running_on_name', { name: master!.name })) : tx('service.about.not_answering')}
+        <span class="muted">{tx('service.about.node_js_26')}</span>
       </span>
     </Row>
-    <Row label="Data folder"><span class="mono">{set.dataFolder}</span></Row>
-    <Row label="Machines">
-      <a class="link" href={href('/machines')}>{s.machines.filter((m) => m.status === 'online').length} of {s.machines.length} online</a>
+    <Row label={tx('service.about.data_folder')}><span class="mono">{set.dataFolder}</span></Row>
+    <Row label={tx('service.about.machines')}>
+      <a class="link" href={href('/machines')}>{tx('service.about.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}</a>
     </Row>
-    <Row label="Licence"><span>{live.on ? '' : 'Apache License 2.0'}</span></Row>
-    <Row label="Restart the service" hint="Agents keep their place. Web connections close and reconnect.">
-      <button type="button" class="btn" onClick={() => act.confirm({ title: 'Restart the service?', body: 'Agents stop at the end of their turn and resume after the restart. This page reconnects on its own.', action: 'Restart', danger: false,
-        onConfirm: () => { if (act.refused()) return; act.setConnection('reconnecting'); act.sampleLater(() => { act.setConnection('live'); act.toast('The service restarted'); }, 2400); } })}>
+    <Row label={tx('service.about.licence')}><span>{live.on ? '' : tx('service.about.apache_license_2_0')}</span></Row>
+    <Row label={tx('service.about.restart_the_service')} hint={tx('service.about.agents_keep_their_place_web_connections')}>
+      <button type="button" class="btn" onClick={() => act.confirm({ title: tx('service.about.restart_the_service_2'), body: tx('service.about.agents_stop_at_the_end_of'), action: 'Restart', danger: false,
+        onConfirm: () => { if (act.refused()) return; act.setConnection('reconnecting'); act.sampleLater(() => { act.setConnection('live'); act.toast(tx('service.about.the_service_restarted')); }, 2400); } })}>
         <Icon name="rotate-ccw" size={13} />
-        Restart
+        {tx('service.about.restart')}
       </button>
     </Row>
   </div>;
@@ -1976,11 +1953,11 @@ export function SettingsShell({ s, current, children }: { s: State; current: str
   const failed = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
   return <div class="view-body">
     <div class="svc-settings">
-      <nav class="svc-nav" aria-label="Settings">
+      <nav class="svc-nav" aria-label={tx('service.settings_shell.settings')}>
         {SETTINGS_PAGES.map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
-          {id === 'machines' && <span class="muted svc-nav-n">{s.machines.filter((m) => m.status === 'online').length} of {s.machines.length} online</span>}
+          {id === 'machines' && <span class="muted svc-nav-n">{tx('service.settings_shell.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}</span>}
           {id === 'notifications' && failed > 0 && <span class="count error">{failed}</span>}
         </a>)}
         <span class="svc-nav-sep" />
@@ -2010,7 +1987,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   </SettingsShell>;
   return <div class="view-body">
     <div class="svc-settings">
-      <nav class="svc-nav" aria-label="Settings sections">
+      <nav class="svc-nav" aria-label={tx('service.service_settings.settings_sections')}>
         {sections.map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/settings?section=' + id)} aria-current={cur[0] === id ? 'page' : null!}>
       <Icon name={icon} size={15} />
       <span>{label}</span>
@@ -2018,14 +1995,14 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
         <span class="svc-nav-sep" />
         <a class="nav-item" href={href('/notifications')}>
           <Icon name="smartphone" size={15} />
-          <span>Notifications</span>
+          <span>{tx('service.service_settings.notifications')}</span>
           <Icon name="arrow-up-right" size={12} class="faint" />
         </a>
       </nav>
       <div class="svc-pane" data-main>
         <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
         <fieldset aria-busy={live.on && (liveGit.busy('settings') || liveGit.busy('read-service'))} style="border:0;padding:0;margin:0;min-width:0">
-          {live.on && liveGit.busy('settings') && <span role="status">Saving…</span>}
+          {live.on && liveGit.busy('settings') && <span role="status">{tx('service.service_settings.saving')}</span>}
           {(!live.on || s.ui.serviceReady || cur[0] === 'appearance') && <Body key={cur[0]} s={s} />}
         </fieldset>
       </div>
@@ -2065,22 +2042,22 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
   const subs = s.subscriptions.filter((x) => x.machine === p.machine || x.id === lead.subscription);
   const running_ = ags.filter(running).length;
   // The name saves when the field loses the cursor, or on Enter. An empty or unchanged name is put back.
-  const rename = () => { const value = name.trim(); if (!value || value === p.name) { setName(p.name); return; } if (live.on) return board.renameProject(p.id, value); if (!value || s.projects.some((x) => x.id !== p.id && x.repo === p.repo && x.name.toLowerCase() === value.toLowerCase())) return act.toast('Choose a unique project name.', 'error'); update(() => { p.name = value; }); act.toast('Project renamed'); };
+  const rename = () => { const value = name.trim(); if (!value || value === p.name) { setName(p.name); return; } if (live.on) return board.renameProject(p.id, value); if (!value || s.projects.some((x) => x.id !== p.id && x.repo === p.repo && x.name.toLowerCase() === value.toLowerCase())) return act.toast(tx('service.project_settings.choose_a_unique_project_name'), 'error'); update(() => { p.name = value; }); act.toast(tx('service.project_settings.project_renamed')); };
   const changePermission = (permission: string, setting: string) => {
     if (live.on) return boardLive.changePermission(p.id, permission, setting);
     update(() => { p.permissions = { ...p.permissions, [permission]: { setting, granted: false } }; });
-    act.toast('Lead permission saved');
+    act.toast(tx('service.project_settings.lead_permission_saved'));
   };
   const changeApproval = (approval: string, approved: boolean) => {
     if (live.on) return boardLive.changeApproval(p.id, approval, approved);
     const permission = approval === 'build' ? 'starting-work' : 'planning';
     update(() => { p.permissions = { ...p.permissions, [permission]: { ...p.permissions?.[permission], granted: approved } }; });
-    act.toast(approved ? 'Permission granted' : 'Permission withdrawn');
+    act.toast(approved ? tx('service.project_settings.permission_granted') : tx('service.project_settings.permission_withdrawn'));
   };
-  const deleteTeam = (team: Team) => act.confirm({ title: `Delete ${teamName(team)}?`, waitForReply: live.on, action: 'Delete team', danger: true,
-    body: 'Stop its agents and delete or move its tasks first. Its board channel becomes read-only history. Its branch and worktree folder are kept.',
-    onConfirm: () => { if (live.on) return boardLive.deleteTeam(p.id, team.id); if (agentsOfTeam(s, team.id).some(running)) return act.toast('Stop the team’s agents before deleting the team.', 'error'); if (s.tasks.some((x) => x.team === team.id)) return act.toast('Delete or move the team’s tasks before deleting the team.', 'error'); update((st) => { st.teams = st.teams.filter((x) => x.id !== team.id); for (const c of st.channels.filter((x) => x.team === team.id)) c.archived = true; }); act.toast('Team deleted'); return true; } });
-  const archive = () => act.confirm({ title: `Archive ${p.name}?`, waitForReply: live.on, pendingLabel: 'Archiving…', body: 'The project leaves the sidebar and its agents stop. Its branch, worktrees and threads are kept, and you can restore it.', action: 'Archive project', danger: false,
+  const deleteTeam = (team: Team) => act.confirm({ title: tx('service.project_settings.delete_team_name', { team_name: teamName(team) }), waitForReply: live.on, action: tx('service.project_settings.delete_team'), danger: true,
+    body: tx('service.project_settings.stop_its_agents_and_delete_or'),
+    onConfirm: () => { if (live.on) return boardLive.deleteTeam(p.id, team.id); if (agentsOfTeam(s, team.id).some(running)) return act.toast(tx('service.project_settings.stop_the_team_s_agents_before'), 'error'); if (s.tasks.some((x) => x.team === team.id)) return act.toast(tx('service.project_settings.delete_or_move_the_team_s'), 'error'); update((st) => { st.teams = st.teams.filter((x) => x.id !== team.id); for (const c of st.channels.filter((x) => x.team === team.id)) c.archived = true; }); act.toast(tx('service.project_settings.team_deleted')); return true; } });
+  const archive = () => act.confirm({ title: tx('service.project_settings.archive_name', { name: p.name }), waitForReply: live.on, pendingLabel: tx('service.project_settings.archiving'), body: tx('service.project_settings.the_project_leaves_the_sidebar_and'), action: tx('service.project_settings.archive_project'), danger: false,
     lost: [running_ ? `${plural(running_, 'running agent')} will stop` : null, openRequests(s, { project: p.id }).length ? `${plural(openRequests(s, { project: p.id }).length, 'open request')} will be hidden` : null].filter(Boolean) as string[],
     onConfirm: async () => {
       const scope = server.captureSession();
@@ -2089,8 +2066,8 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
       if (!live.on || reply) go('/r/' + r.id);
       return reply;
     } });
-  const del = () => act.confirm({ title: `Delete ${p.name}?`, waitForReply: live.on, pendingLabel: 'Deleting…', danger: true,
-    body: 'The project, its stopped agents, threads, private channels, sprints and tasks disappear from all views. Its open review, questions and requests go too. Its agents’ shared-channel posts go. Other authors’ posts and replies remain stored in the channel. Posts with references to this project no longer appear in channel reads. Those references no longer open. Its exclusive worktree registrations and their children go. Close terminals in those worktrees first. Removal stops at the repository checkout and worktrees named by other projects or teams. Unrelated registrations stay. Design registrations stay recorded. Their files cannot be opened through the engine if their worktree registration goes. Stored events stay in the log. The worktree folders and every branch stay on disk. This cannot be undone.', action: 'Delete project',
+  const del = () => act.confirm({ title: tx('service.project_settings.delete_name', { name: p.name }), waitForReply: live.on, pendingLabel: tx('service.project_settings.deleting'), danger: true,
+    body: tx('service.project_settings.the_project_its_stopped_agents_threads'), action: tx('service.project_settings.delete_project'),
     onConfirm: async () => { if (live.on) return; if (!p.archived) return false;
       const id = p.id;
       update((st) => { const ch = new Set(st.channels.filter((c) => c.project === id).map((c) => c.id));
@@ -2098,7 +2075,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         const lists = st as unknown as Record<string, { project: Id }[]>;
         for (const k of ['agents', 'teams', 'sprints', 'tasks', 'requests', 'channels']) lists[k] = lists[k]!.filter((x) => x.project !== id);
         st.posts = st.posts.filter((x) => !ch.has(x.channel)); st.notifications = st.notifications.filter((n) => n.project !== id); });
-      go('/r/' + r.id); act.toast(`Deleted ${p.name}`); return true; } });
+      go('/r/' + r.id); act.toast(tx('service.project_settings.deleted_name', { name: p.name })); return true; } });
   const signed = new Set(s.subscriptions.filter((x) => usableSubscription(x) && x.enabled).map((x) => x.harness));
   const asg: ProjectAssignment = p.assignment || { state: 'proposed', rows: proposeAssignment(s), changed: [] };
   const saveAsg = (next: ProjectAssignment) => { if (live.on) { refuse(); return; } update(() => { p.assignment = next; }); markSaved(); };
@@ -2108,155 +2085,155 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
     saveAsg({ ...asg, rows: { ...asg.rows, [k]: row }, changed: [...new Set([...(asg.changed || []), k])] }); };
   const [allModel, setAllModel] = useState(() => live.on ? '' : asg.rows.Plan!.model);
   const applyAll = () => { if (live.on) { refuse(); return; } const h = harnessOfModel(allModel)!; const rows: ProjectAssignment['rows'] = {}; for (const k of WORK_KINDS) rows[k] = { harness: h, model: allModel, effort: hasEffort(h, allModel) ? asg.rows[k]!.effort || 'Medium' : null };
-    saveAsg({ ...asg, rows, changed: [...WORK_KINDS] }); act.toast(`Every row uses ${allModel}`); };
-  const approve = () => { saveAsg({ ...asg, state: 'approved' }); act.toast('Assignment approved. The project lead was told.'); };
+    saveAsg({ ...asg, rows, changed: [...WORK_KINDS] }); act.toast(tx('service.project_settings.every_row_uses_all_model', { all_model: allModel })); };
+  const approve = () => { saveAsg({ ...asg, state: 'approved' }); act.toast(tx('service.project_settings.assignment_approved_the_project_lead_was')); };
   const applyPerm = (v: string) => { update((st) => { for (const a of st.agents) if (a.project === p.id) a.permission = v; }); markSaved(); };
   // Full access lets every agent run commands unasked, so it is confirmed. Every other mode is set at once.
   const setPerm = (v: string) => { if (live.on) { refuse(); return; } if (v !== 'Full access') { applyPerm(v); return; }
-    act.confirm({ title: `Give full access to ${plural(ags.length, 'agent')}?`, body: PERMISSION_HINT[v]!, action: 'Give full access', danger: true, onConfirm: () => { applyPerm(v); } }); };
+    act.confirm({ title: tx('service.project_settings.give_full_access_to_count_agents', { count: ags.length }), body: PERMISSION_HINT[v]!, action: tx('service.project_settings.give_full_access'), danger: true, onConfirm: () => { applyPerm(v); } }); };
   const setTeam = (t: Team, patch: { harness?: string; model?: string; needToKnow?: boolean }) => { if (live.on) { refuse(); return; } update((st) => { for (const a of agentsOfTeam(st, t.id)) { if (patch.harness && patch.harness !== a.harness) { const hs = HARNESSES[patch.harness]!; const sub = st.subscriptions.find((x) => x.harness === patch.harness && usableSubscription(x) && x.machine === p.machine) || st.subscriptions.find((x) => x.harness === patch.harness && usableSubscription(x)); a.harness = patch.harness; a.subscription = sub ? sub.id : a.subscription; a.model = hs.models[0]!; a.effort = 'Medium'; } if (patch.model) a.model = patch.model; } if ('needToKnow' in patch) byId(st.teams, t.id)!.needToKnow = patch.needToKnow; }); markSaved(); };
   const leadRow = <tr key="lead">
-    <td><b style="font-weight:var(--weight-medium)">Lead</b></td>
+    <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
     <td>
-      <select id="ps-sub" class="select" aria-label="Lead subscription" value={lead.subscription!} onChange={(e) => { if (live.on) { refuse(); return; } const x = subOf(s, e.currentTarget.value)!; update(() => { lead.subscription = x.id; if (lead.harness !== x.harness) { lead.harness = x.harness; lead.model = HARNESSES[x.harness]!.models[0]!; lead.effort = hasEffort(x.harness, lead.model) ? lead.effort || 'High' : null; } }); markSaved(); }}>
+      <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={lead.subscription!} onChange={(e) => { if (live.on) { refuse(); return; } const x = subOf(s, e.currentTarget.value)!; update(() => { lead.subscription = x.id; if (lead.harness !== x.harness) { lead.harness = x.harness; lead.model = HARNESSES[x.harness]!.models[0]!; lead.effort = hasEffort(x.harness, lead.model) ? lead.effort || 'High' : null; } }); markSaved(); }}>
         {subs.map((x) => <option value={x.id} disabled={!usableSubscription(x)}>
           {subLabel(s, x.id)}
-          {x.signInKnown === false ? ' (Not reported)' : !x.signedIn ? ' (signed out)' : x.usage ? ` · ${x.usage.pct}% used` : ''}
+          {x.signInKnown === false ? tx('service.project_settings.not_reported') : !x.signedIn ? tx('service.project_settings.signed_out') : x.usage ? tx('service.project_settings.pct_used', { pct: x.usage.pct }) : ''}
         </option>)}
       </select>
     </td>
     <td>
-      <select class="select" aria-label="Lead model" disabled={configBusy} value={lead.model} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { model: v }); update(() => { lead.model = v; lead.effort = hasEffort(lead.harness, v) ? lead.effort || 'High' : null; }); markSaved(); }}>
+      <select class="select" aria-label={tx('service.project_settings.lead_model')} disabled={configBusy} value={lead.model} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { model: v }); update(() => { lead.model = v; lead.effort = hasEffort(lead.harness, v) ? lead.effort || 'High' : null; }); markSaved(); }}>
         {(live.on ? choices?.models || [] : HARNESSES[lead.harness]!.models.map((id) => ({ id, label: id }))).map((mo: { id: string; label: string }) => <option value={mo.id}>{mo.label}</option>)}
       </select>
     </td>
     <td>
       {(live.on ? choices?.efforts.length > 0 : hasEffort(lead.harness, lead.model))
-        ? <select class="select" aria-label="Lead effort" disabled={configBusy} value={lead.effort || 'High'} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { effort: v }); update(() => { lead.effort = v; }); markSaved(); }}>
+        ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} disabled={configBusy} value={lead.effort || 'High'} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { effort: v }); update(() => { lead.effort = v; }); markSaved(); }}>
           {(live.on ? choices?.efforts || [] : HARNESSES[lead.harness]!.efforts.map((id) => ({ id, label: id }))).map((x: { id: string; label: string }) => <option value={x.id}>{x.label}</option>)}
         </select>
-        : <span class="muted">None</span>}
+        : <span class="muted">{tx('service.project_settings.none')}</span>}
     </td>
   </tr>;
   const modes = <dl class="ps-modes">{PERMISSION_MODES.map((mode) => <div key={mode}><dt>{mode}</dt><dd>{PERMISSION_HINT[mode]}</dd></div>)}</dl>;
   return <div class="page svc-project" aria-busy={projectBusy || configBusy}>
     {p.archived && <div class="callout" style="align-items:center;margin-bottom:var(--space-3);max-width:860px">
       <Icon name="archive" size={15} />
-      <span class="grow">This project is archived. Its agents are stopped.</span>
+      <span class="grow">{tx('service.project_settings.this_project_is_archived_its_agents')}</span>
       <button type="button" class="btn sm" aria-busy={projectBusy} disabled={projectBusy} onClick={() => act.archiveProject(p.id, false)}>
         <Icon name="archive-restore" size={13} />
-        Restore
+        {tx('service.project_settings.restore')}
       </button>
     </div>}
-    {general && <Section title="Project">
+    {general && <Section title={tx('service.project_settings.project')}>
       <div class="svc-rows">
-        <Row label="Name" id="ps-name" hint="The branch and the worktree folder keep their names.">
+        <Row label={tx('service.project_settings.name')} id="ps-name" hint={tx('service.project_settings.the_branch_and_the_worktree_folder')}>
           <input id="ps-name" class="input" maxlength={128} value={name} disabled={projectBusy} onInput={(e) => setName(e.currentTarget.value)} onBlur={rename}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape' && name !== p.name) { e.stopPropagation(); setName(p.name); } }} />
         </Row>
-        <Row label="Goal" id="ps-goal" hint="The project lead reads this at the start of every turn." top>
+        <Row label={tx('service.project_settings.goal')} id="ps-goal" hint={tx('service.project_settings.the_project_lead_reads_this_at')} top>
           <textarea id="ps-goal" class="textarea" rows={3} value={goal} onInput={(e) => setGoal(e.currentTarget.value)} />
           {goal.trim() !== p.goal && <span class="row" style="margin-top:6px">
-            <button type="button" class="btn sm primary" disabled={!goal.trim() || projectBusy} aria-busy={projectBusy} onClick={() => { if (live.on) return board.saveGoal(p.id, goal.trim()); set({ goal: goal.trim() }); act.toast('Goal saved. The project lead was told.'); }}>
-              Save goal
+            <button type="button" class="btn sm primary" disabled={!goal.trim() || projectBusy} aria-busy={projectBusy} onClick={() => { if (live.on) return board.saveGoal(p.id, goal.trim()); set({ goal: goal.trim() }); act.toast(tx('service.project_settings.goal_saved_the_project_lead_was')); }}>
+              {tx('service.project_settings.save_goal')}
             </button>
-            <button type="button" class="btn sm ghost" onClick={() => setGoal(p.goal)}>Discard</button>
+            <button type="button" class="btn sm ghost" onClick={() => setGoal(p.goal)}>{tx('service.project_settings.discard')}</button>
           </span>}
         </Row>
       </div>
     </Section>}
-    {general && <Section title="Code">
+    {general && <Section title={tx('service.project_settings.code')}>
       {/* What cannot be changed here is one line of facts, not four rows. */}
       <dl class="ps-facts">
-        <div><dt>Repository</dt><dd><a class="link mono" href={href('/r/' + r.id)}>{r.name}</a></dd></div>
-        <div><dt>Branch</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
-        <div><dt>Folder</dt><dd class="mono truncate-start" title={p.folder}>{ltr(p.folder)}</dd></div>
-        <div><dt>Identifiers</dt><dd class="mono">{repoPrefix(s, r)}-{p.prefix}</dd></div>
+        <div><dt>{tx('service.project_settings.repository')}</dt><dd><a class="link mono" href={href('/r/' + r.id)}>{r.name}</a></dd></div>
+        <div><dt>{tx('service.project_settings.branch')}</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
+        <div><dt>{tx('service.project_settings.folder')}</dt><dd class="mono truncate-start" title={p.folder}>{ltr(p.folder)}</dd></div>
+        <div><dt>{tx('service.project_settings.identifiers')}</dt><dd class="mono">{repoPrefix(s, r)}-{p.prefix}</dd></div>
       </dl>
       <div class="svc-rows">
-        <Row label="Merges into" id="ps-base" hint="Finished work merges into this branch, with your approval.">
+        <Row label={tx('service.project_settings.merges_into')} id="ps-base" hint={tx('service.project_settings.finished_work_merges_into_this_branch')}>
           <select id="ps-base" class="select mono" value={p.base || r.main} onChange={(e) => set({ base: e.currentTarget.value })}>
-            {branches.map((b) => <option value={b}>{b}{b === r.main ? ' (repository default)' : ''}</option>)}
+            {branches.map((b) => <option value={b}>{b}{b === r.main ? tx('service.project_settings.repository_default') : ''}</option>)}
           </select>
         </Row>
-        {!live.on && <Row label="On GitHub, appear as" id="ps-github" hint="Who pushes and opens pull requests for this project.">
+        {!live.on && <Row label={tx('service.project_settings.on_github_appear_as')} id="ps-github" hint={tx('service.project_settings.who_pushes_and_opens_pull_requests')}>
           <select id="ps-github" class="select" value={(p.githubAs as string) || ''} onChange={(e) => set({ githubAs: e.currentTarget.value || undefined })}>
-            <option value="">Service setting ({(s.settings.githubAs as string) === 'me' ? 'me' : 'the bot'})</option>
+            <option value="">{((s.settings.githubAs as string) === 'me') ? tx('service.project_settings.service_setting_me') : tx('service.project_settings.service_setting_the_bot')}</option>
             {GITHUB_AS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </Row>}
-        <Row label="Runs on" id="ps-machine" hint="New agents start here. Running agents stay where they are.">
+        <Row label={tx('service.project_settings.runs_on')} id="ps-machine" hint={tx('service.project_settings.new_agents_start_here_running_agents')}>
           <select id="ps-machine" class="select" value={p.machine} onChange={(e) => { const v = e.currentTarget.value; set({ machine: v, folder: `${r.folders[v]}/.worktrees/${p.branch.split('/').pop()}` }); }}>
             {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online' || !r.folders[x.id]}>
               {x.name}
-              {x.status !== 'online' ? ' (offline)' : !r.folders[x.id] ? ` (${r.name} is not on it)` : ''}
+              {x.status !== 'online' ? tx('service.project_settings.offline') : !r.folders[x.id] ? tx('service.project_settings.name_is_not_on_it', { name: r.name }) : ''}
             </option>)}
           </select>
-          {m.status !== 'online' && <span class="svc-err">{m.name} is offline.</span>}
+          {m.status !== 'online' && <span class="svc-err">{tx('service.project_settings.name_is_offline', { name: m.name })}</span>}
         </Row>
       </div>
     </Section>}
-    {agentsPage && <Section title="Models" sub={live.on ? null : asg.state === 'approved' ? 'Approved by you' : <span class="warn-text">Proposed by the project lead</span>} action={asg.state !== 'approved' && <button type="button" class="btn sm primary" onClick={approve}><Icon name="check" size={13} />Approve assignment</button>}>
+    {agentsPage && <Section title={tx('service.project_settings.models')} sub={live.on ? null : asg.state === 'approved' ? tx('service.project_settings.approved_by_you') : <span class="warn-text">{tx('service.project_settings.proposed_by_the_project_lead')}</span>} action={asg.state !== 'approved' && <button type="button" class="btn sm primary" onClick={approve}><Icon name="check" size={13} />{tx('service.project_settings.approve_assignment')}</button>}>
       <div class="table-wrap svc-assign">
         <table class="table">
-          <thead><tr><th>Work</th><th>Harness</th><th>Model</th><th>Effort</th></tr></thead>
+          <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
           <tbody>
             {leadRow}
             {(live.on ? [] : WORK_KINDS).map((k) => { const row = asg.rows[k]!; const h = HARNESSES[row.harness]!;
           return <tr key={k} class={cx(asg.changed?.includes(k) && 'changed')}>
             <td><b style="font-weight:var(--weight-medium)">{k}</b></td>
             <td>
-              <select class="select" aria-label={k + ' harness'} value={row.harness} onChange={(e) => setRow(k, { harness: e.currentTarget.value })}>
-                {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : ' (signed out)'}</option>)}
+              <select class="select" aria-label={tx('service.project_settings.k_harness', { k })} value={row.harness} onChange={(e) => setRow(k, { harness: e.currentTarget.value })}>
+                {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : tx('service.project_settings.signed_out')}</option>)}
               </select>
             </td>
             <td>
-              <select class="select" aria-label={k + ' model'} value={row.model} onChange={(e) => setRow(k, { model: e.currentTarget.value })}>
+              <select class="select" aria-label={tx('service.project_settings.k_model', { k })} value={row.model} onChange={(e) => setRow(k, { model: e.currentTarget.value })}>
                 {h.models.map((mo) => <option value={mo}>{mo}</option>)}
               </select>
             </td>
             <td>
               {hasEffort(row.harness, row.model)
-              ? <select class="select" aria-label={k + ' effort'} value={row.effort || 'Medium'} onChange={(e) => setRow(k, { effort: e.currentTarget.value })}>
+              ? <select class="select" aria-label={tx('service.project_settings.k_effort', { k })} value={row.effort || 'Medium'} onChange={(e) => setRow(k, { effort: e.currentTarget.value })}>
                 {h.efforts.map((x) => <option value={x}>{x}</option>)}
               </select>
-              : <span class="muted">None</span>}
+              : <span class="muted">{tx('service.project_settings.none')}</span>}
             </td>
           </tr>; })}
           </tbody>
         </table>
       </div>
       {!live.on && <div class="svc-assign-all row">
-        <select id="ps-all" class="select" aria-label="A model for every kind of work" value={allModel} onChange={(e) => setAllModel(e.currentTarget.value)}>
+        <select id="ps-all" class="select" aria-label={tx('service.project_settings.a_model_for_every_kind_of')} value={allModel} onChange={(e) => setAllModel(e.currentTarget.value)}>
           {Object.entries(HARNESSES).filter(([id]) => signed.has(id)).map(([id, x]) => <optgroup label={x.name}>{x.models.map((mo) => <option value={mo}>{mo}</option>)}</optgroup>)}
         </select>
-        <button type="button" class="btn sm" onClick={applyAll}>Use for Plan, Build, Review and Test</button>
+        <button type="button" class="btn sm" onClick={applyAll}>{tx('service.project_settings.use_for_plan_build_review_and')}</button>
       </div>}
     </Section>}
-    {agentsPage && <Section title="Permissions">
+    {agentsPage && <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
-        <Row label="Agents may" id="ps-perm" hint={modes}>
+        <Row label={tx('service.project_settings.agents_may')} id="ps-perm" hint={modes}>
           <select id="ps-perm" class="select" value={perm || ''} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = perm || ''; setPerm(v); }}>
-            {!perm && <option value="" disabled>Differs between agents</option>}
+            {!perm && <option value="" disabled>{tx('service.project_settings.differs_between_agents')}</option>}
             {PERMISSION_MODES.map((mode) => <option value={mode}>{mode}</option>)}
           </select>
         </Row>
         {[
-          ['planning', 'Project planning', 'Lead may plan', 'The lead can create sprints, teams and tasks.'],
-          ['starting-work', 'Starting work', 'Lead may start work', 'The lead can start workers and move tasks out of the queue.']
+          ['planning', tx('service.project_settings.project_planning'), tx('service.project_settings.lead_may_plan'), tx('service.project_settings.the_lead_can_create_sprints_teams')],
+          ['starting-work', tx('service.project_settings.starting_work'), tx('service.project_settings.lead_may_start_work'), tx('service.project_settings.the_lead_can_start_workers_and')]
         ].map(([permission, name_, label, help]) => {
           const value = p.permissions?.[permission!] || { setting: 'allowed', granted: false };
           return <Row key={permission} label={label!} id={'ps-permission-' + permission} hint={help}>
             <span class="row ps-grant">
-              <select id={'ps-permission-' + permission} class="select" aria-label={name_ + ' permission'} value={value.setting} disabled={projectBusy} onChange={(e) => changePermission(permission!, e.currentTarget.value)}>
-                <option value="allowed">Allowed</option>
-                <option value="denied">Not allowed</option>
-                <option value="ask">Always ask for permission</option>
+              <select id={'ps-permission-' + permission} class="select" aria-label={tx('service.project_settings.name_permission', { name: name_ })} value={value.setting} disabled={projectBusy} onChange={(e) => changePermission(permission!, e.currentTarget.value)}>
+                <option value="allowed">{tx('service.project_settings.allowed')}</option>
+                <option value="denied">{tx('service.project_settings.not_allowed')}</option>
+                <option value="ask">{tx('service.project_settings.always_ask_for_permission')}</option>
               </select>
               {value.setting === 'ask' && <>
-                <span role="status" class="muted" aria-label={name_ + ' grant'}>{value.granted ? 'Granted' : 'Not granted'}</span>
-                {value.granted && <button type="button" class="btn sm" aria-label={'Withdraw ' + name_} disabled={projectBusy} onClick={() => changeApproval(permission === 'planning' ? 'end-result' : 'build', false)}>
-                  Withdraw
+                <span role="status" class="muted" aria-label={tx('service.project_settings.name_grant', { name: name_ })}>{value.granted ? tx('service.project_settings.granted') : tx('service.project_settings.not_granted')}</span>
+                {value.granted && <button type="button" class="btn sm" aria-label={tx('service.project_settings.withdraw_name', { name: name_ })} disabled={projectBusy} onClick={() => changeApproval(permission === 'planning' ? 'end-result' : 'build', false)}>
+                  {tx('service.project_settings.withdraw')}
                 </button>}
               </>}
             </span>
@@ -2264,21 +2241,21 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         })}
       </div>
     </Section>}
-    {agentsPage && <Section title="Teams" sub={teams.length ? null : 'None'}>
+    {agentsPage && <Section title={tx('service.project_settings.teams')} sub={teams.length ? null : tx('service.project_settings.none')}>
       {teams.length > 0 && <div class="table-wrap svc-teams">
         <table class="table">
           <thead><tr>
-            <th>Team</th><th>Branch</th>
-            <th><span class="setting-label">Need-to-know<SettingHelp label="Need-to-know">The team's agents see only the tasks and the posts that are theirs.</SettingHelp></span></th>
-            <th class="c-act" aria-label="Delete" />
+            <th>{tx('service.project_settings.team')}</th><th>{tx('service.project_settings.branch')}</th>
+            <th><span class="setting-label">{tx('service.project_settings.need_to_know')}<SettingHelp label={tx('service.project_settings.need_to_know')}>{tx('service.project_settings.the_team_s_agents_see_only')}</SettingHelp></span></th>
+            <th class="c-act" aria-label={tx('service.project_settings.delete')} />
           </tr></thead>
           <tbody>
             {teams.map((t) => <tr key={t.id}>
             <td><a class="link" href={href(`/p/${p.id}/team/${t.id}`)}>{teamName(t)}</a></td>
             <td class="mono muted truncate-start" title={t.branch}>{ltr(t.branch)}</td>
-            <td><Switch on={t.needToKnow} label={'Need-to-know for ' + teamName(t)} onChange={(v) => setTeam(t, { needToKnow: v })} /></td>
+            <td><Switch on={t.needToKnow} label={tx('service.project_settings.need_to_know_for_team_name', { team_name: teamName(t) })} onChange={(v) => setTeam(t, { needToKnow: v })} /></td>
             <td class="c-act">
-              <button type="button" class="icon-btn sm" aria-label={'Delete team ' + teamName(t)} data-tip="Delete team" data-tip-side="left" disabled={projectBusy} onClick={() => deleteTeam(t)}>
+              <button type="button" class="icon-btn sm" aria-label={tx('service.project_settings.delete_team_name_2', { team_name: teamName(t) })} data-tip={tx('service.project_settings.delete_team')} data-tip-side="left" disabled={projectBusy} onClick={() => deleteTeam(t)}>
                 <Icon name="trash-2" size={14} />
               </button>
             </td>
@@ -2287,24 +2264,24 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         </table>
       </div>}
     </Section>}
-    {general && <Section title="Archive and delete">
+    {general && <Section title={tx('service.project_settings.archive_and_delete')}>
       <div class="svc-rows svc-danger">
         {p.archived
-          ? <Row label="Restore this project" hint="It returns to the sidebar. Its agents stay stopped until you resume them.">
+          ? <Row label={tx('service.project_settings.restore_this_project')} hint={tx('service.project_settings.it_returns_to_the_sidebar_its')}>
             <button type="button" class="btn" aria-busy={projectBusy} disabled={projectBusy} onClick={() => act.archiveProject(p.id, false)}>
               <Icon name="archive-restore" size={13} />
-              Restore
+              {tx('service.project_settings.restore')}
             </button>
           </Row>
-          : <Row label="Archive this project" hint="Stops its agents and hides it. Nothing is deleted.">
-            <button type="button" class="btn" disabled={projectBusy} onClick={archive}><Icon name="archive" size={13} />Archive</button>
+          : <Row label={tx('service.project_settings.archive_this_project')} hint={tx('service.project_settings.stops_its_agents_and_hides_it')}>
+            <button type="button" class="btn" disabled={projectBusy} onClick={archive}><Icon name="archive" size={13} />{tx('service.project_settings.archive')}</button>
           </Row>}
         {/* Delete is always in sight. It is off until the project is archived, and its tip says so. */}
-        <Row label="Delete this project" hint="Hides the project and its history. Stored events, worktree folders and branches are kept.">
-          <span data-tip={p.archived ? undefined : 'Archive the project first'} data-tip-side="left">
+        <Row label={tx('service.project_settings.delete_this_project')} hint={tx('service.project_settings.hides_the_project_and_its_history')}>
+          <span data-tip={p.archived ? undefined : tx('service.project_settings.archive_the_project_first')} data-tip-side="left">
             <button type="button" class="btn danger" disabled={projectBusy || !p.archived} onClick={del}>
               <Icon name="trash-2" size={13} />
-              Delete project
+              {tx('service.project_settings.delete_project')}
             </button>
           </span>
         </Row>

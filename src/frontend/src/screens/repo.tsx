@@ -19,9 +19,10 @@ import { RepoSetup } from './service';
 import { RepoBoard } from './project';
 import { RepoScreens, mocksOf } from './mocks';
 import type { Id, Route, State } from '../types';
+import { t } from '../texts';
 
-const PAGES: [string, string][] = [['screens', 'Screens'], ['file', 'Design file'], ['browser', 'Browser'], ['architecture', 'Architecture']];
-const TITLES: Record<string, string> = { center: 'Command center', board: 'Board', design: 'Design', files: 'Files', git: 'Git' };
+const PAGES: [string, string][] = [['screens', 'Screens'], ['file', t('repo.pages.design_file')], ['browser', 'Browser'], ['architecture', 'Architecture']];
+const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git') };
 const REPO_TABS: TabItem[] = [
   { id: 'center', label: 'Command center', icon: 'layout-dashboard', short: true },
   { id: 'board', label: 'Board' },
@@ -64,16 +65,16 @@ export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Ro
   const child = route.parts[2] || 'center';
   const terminal = s.server.repositoryMode && child === 'terminal';
   const tab = terminal || REPO_TABS.some(({ id }) => id === child) ? child : 'center';
-  const title = terminal ? 'Terminal' : TITLES[tab];
+  const title = terminal ? t('repo.repo_view.terminal') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = `${title} · ${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [title, r?.name]);
   const row = useRef<HTMLElement>(null);
-  if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>This repository is not known</strong><span><a class="link" href={href('/home')}>Go to Home</a></span></div></div></div>;
+  if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
   // The Design view of a repository: its design file, its running product, and the map of its code.
   // An older address named a part of the design file straight after "design".
   // Screens is the first page. It lists every drawn screen of the main checkout, where a project
   // lists only the screens it draws or changes.
   const p3 = route.parts[3]; const page = p3 === 'screen' || !p3 ? 'screens' : PAGES.some(([id]) => id === p3) ? p3 : 'file';
-  const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label="Design views" ref={row}>
+  const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
     {PAGES.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
   </nav>;
   const tabLinks = <Tabs tabs={REPO_TABS} current={tab} base={`/r/${r.id}/`} />;
@@ -81,12 +82,12 @@ export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Ro
   if (s.server.repositoryMode) {
     if (!r.folderRecords?.length) return <div class="view-body"><NotConnected what="This page" /></div>;
     if (!isWatchedRepositoryPage(route.parts, child)) return <div class="view-body"><div class="page">
-      <Empty title="This page does not exist"><a class="link" href={href('/home')}>Go to Home</a></Empty>
+      <Empty title={t('repo.repo_view.this_page_does_not_exist')}><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></Empty>
     </div></div>;
 
     const unavailable = <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
     return <div class="workspace"><div class="view">
-      <div class="tabrow" role="tablist" aria-label="Repository views">
+      <div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
         {tabLinks}
         {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
       </div>
@@ -118,12 +119,12 @@ export function RepoView({ s, repoId, route }: { s: State; repoId: Id; route: Ro
   if (term) body = <div class="with-term"><div class={cx('wt-view', (tab === 'design' || tab === 'files' || tab === 'git' || tab === 'board') && 'fill')}>{body}</div><TerminalPanel s={s} place={place} /></div>;
   const fill = term || tab === 'design' || tab === 'files' || tab === 'git' || tab === 'board';
   const hasList = tab === 'git' || tab === 'files';
-  const tabrow = <div class="tabrow" role="tablist" aria-label="Repository views">
+  const tabrow = <div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
     {agent && <TalkToggle s={s} home={false} locked={false} who="Repository agent" short="Agent" />}
     {tabLinks}
     <div class="tab-end not-phone">
       {tab === 'center' && <RepoWidgets s={s} />}
-      {hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? 'Hide the list' : 'Show the list'} title={s.prefs.listOpen ? 'Hide the list' : 'Show the list'} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}><Icon name="panel-right" size={15} /></button>}
+      {hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} title={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}><Icon name="panel-right" size={15} /></button>}
     </div>
   </div>;
   // A repository that has no agent yet shows its views alone.

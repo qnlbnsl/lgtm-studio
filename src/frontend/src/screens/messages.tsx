@@ -17,26 +17,27 @@ import * as board from '../live/board';
 import { Avatar, OwnerAvatar, Rich, Menu, Empty, StateWord, ListResizer } from '../ui';
 import type { ComponentChildren, VNode } from 'preact';
 import type { Agent, Channel, Id, Post as BoardPost, Project, Request, Route, State } from '../types';
+import { t as tx } from '../texts';
 
 // ---- vocabulary -------------------------------------------------------------------
 const POST_KINDS: Record<string, { label: string; icon: string }> = {
-  question: { label: 'Question', icon: 'circle-help' },
-  blocked: { label: 'Blocked', icon: 'circle-alert' },
-  handoff: { label: 'Handoff', icon: 'forward' },
-  done: { label: 'Done', icon: 'circle-check' },
-  decision: { label: 'Decision', icon: 'milestone' },
-  note: { label: 'Note', icon: 'message-square' },
+  question: { label: tx('messages.post_kinds.question'), icon: 'circle-help' },
+  blocked: { label: tx('messages.post_kinds.blocked'), icon: 'circle-alert' },
+  handoff: { label: tx('messages.post_kinds.handoff'), icon: 'forward' },
+  done: { label: tx('messages.post_kinds.done'), icon: 'circle-check' },
+  decision: { label: tx('messages.post_kinds.decision'), icon: 'milestone' },
+  note: { label: tx('messages.post_kinds.note'), icon: 'message-square' },
 };
 const KIND_ORDER = ['question', 'blocked', 'handoff', 'done', 'decision', 'note'];
 const WORK_STATES: Record<string, string> = { ready: 'Ready', reviewing: 'Reviewing', off: 'Off', assigned: 'Assigned', working: 'Working', waiting: 'Waiting', done: 'Done' };
 const STALL_AFTER = 10 * MIN;
 const CANNED: Record<string, string> = {
-  question: 'Short answer: yes. I put the detail on the task and I am carrying on.',
-  blocked: 'Understood. I am clearing that now, and I will post here when it is unblocked.',
-  handoff: 'Taken. I start on it after the item I have open.',
-  decision: 'Noted. I am planning to that decision from here.',
-  done: 'Thanks. I pick up from there.',
-  note: 'Noted.',
+  question: tx('messages.canned.short_answer_yes_i_put_the'),
+  blocked: tx('messages.canned.understood_i_am_clearing_that_now'),
+  handoff: tx('messages.canned.taken_i_start_on_it_after'),
+  decision: tx('messages.canned.noted_i_am_planning_to_that'),
+  done: tx('messages.canned.thanks_i_pick_up_from_there'),
+  note: tx('messages.canned.noted'),
 };
 
 // ---- seed ---------------------------------------------------------------------------
@@ -110,11 +111,11 @@ function channelShort(s: State, ch: Channel): string | null {
 }
 function channelAbout(s: State, ch: Channel): string {
   if (live.on && ch.kind === 'plain') return ch.name!;
-  if (ch.kind === 'leads') return 'The project lead and every team lead';
+  if (ch.kind === 'leads') return tx('messages.channel_about.the_project_lead_and_every_team');
   if (ch.kind === 'team') return teamName(teamOf(s, ch.team));
   const t = teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined; const same = ch.members.every((m) => (agentOf(s, m) || { team: undefined }).team === (t && t.id));
-  if (same && t && t.needToKnow) return 'Need to know: readable by these two, by you and by the evaluators';
-  return same && t ? `Direct message inside ${teamName(t)}` : 'Direct message between two leads';
+  if (same && t && t.needToKnow) return tx('messages.channel_about.need_to_know_readable_by_these');
+  return same && t ? tx('messages.channel_about.direct_message_inside_team_name', { team_name: teamName(t) }) : tx('messages.channel_about.direct_message_between_two_leads');
 }
 const isPrivate = (s: State, ch: Channel): boolean => { const t = ch.kind === 'dm' && (teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined); return !!(t && t.needToKnow && ch.members.every((m) => agentOf(s, m).team === t.id)); };
 const unreadOf = (s: State, ch: Channel): number => live.on ? s.boardUnread?.[ch.id] || 0 : s.posts.filter((p) => p.channel === ch.id && p.from !== 'owner' && p.ts > (s.boardRead[ch.id] || 0)).length;
@@ -141,7 +142,7 @@ function sendPost({ channel, kind, action, to, text, replyTo }: NewPost): Promis
   // The owner's posts always wake the people they are addressed to.
   const responder = (to[0] || (root && root.from !== 'owner' ? root.from : ch!.members[0]))!;
   const a = agentOf(s0, responder);
-  if (!a || a.state === 'stopped' || a.state === 'failed') { act.toast(`${a ? a.name : 'That agent'} is not running, so the post waits for it.`); return; }
+  if (!a || a.state === 'stopped' || a.state === 'failed') { act.toast(a ? tx('messages.send_post.name_is_not_running_so_the', { name: a.name }) : tx('messages.send_post.that_agent_is_not_running_so')); return; }
   act.sampleLater(() => update((s) => {
     s.posts.push({ id: uid('p'), channel, from: responder, kind: kind === 'question' || kind === 'blocked' ? 'note' : kind === 'handoff' ? 'done' : 'note', action: 'fyi', text: CANNED[kind]!, ts: Date.now(), to: [], replyTo: replyTo || id, closed: false });
   }), 1700);
@@ -159,7 +160,7 @@ function nudge(agentId: Id): unknown {
   if (a.state === 'stopped' || a.state === 'failed') return;
   act.sampleLater(() => update((s) => {
     const ag = agentOf(s, agentId); ag.lastOutputAt = Date.now();
-    if (wasStalled) { ag.stalled = false; ag.activity = 'Running pnpm typecheck again'; }
+    if (wasStalled) { ag.stalled = false; ag.activity = tx('messages.nudge.running_pnpm_typecheck_again'); }
     if (ch) s.posts.push({ id: uid('p'), channel: ch.id, from: agentId, kind: 'note', action: 'fyi', ts: Date.now(), to: [], replyTo: id, closed: false,
       text: wasStalled ? 'The typecheck hung on a stale language server. I restarted it, and output is flowing again.' : ag.activity ? `${ag.activity}. Nothing is in my way.` : 'Nothing is assigned to me right now.' });
   }), 1500);
@@ -173,14 +174,14 @@ function KindTag({ kind }: { kind: string }) {
 function Face({ s, id, size }: { s: State; id: Id; size?: string }) { return id === 'owner' ? <OwnerAvatar s={s} size={size} /> : <Avatar agent={who(s, id)} s={s} size={size} />; }
 function ReplyWord({ s, p, now }: { s: State; p: BoardPost; now: number }) {
   const st = replyState(s, p, now);
-  if (!st) return <span class="delivery fyi" data-tip="For reading. It wakes nobody." data-tip-side="top">FYI</span>;
+  if (!st) return <span class="delivery fyi" data-tip={tx('messages.reply_word.for_reading_it_wakes_nobody')} data-tip-side="top">{tx('messages.reply_word.fyi')}</span>;
   if (st.answered) return <span class="delivery answered">
     <Icon name="check" size={12} />
-    {live.on ? (({ withdrawn: 'Withdrawn', unanswerable: 'Unanswerable', answered: 'Answered' } as Record<string, string>)[p.outcome!] || 'Closed') : 'Answered'}
+    {live.on ? (({ withdrawn: tx('messages.reply_word.withdrawn'), unanswerable: tx('messages.reply_word.unanswerable'), answered: tx('messages.reply_word.answered') } as Record<string, string>)[p.outcome!] || tx('messages.reply_word.closed')) : tx('messages.reply_word.answered')}
   </span>;
   return <span class={cx('delivery waiting', st.stalled && 'stalled')}>
     <Icon name={st.stalled ? 'triangle-alert' : 'reply'} size={12} />
-    {st.stalled ? 'No reply for ' : 'Needs reply · '}
+    {st.stalled ? tx('messages.reply_word.no_reply_for') : tx('messages.reply_word.needs_reply')}
     {p.ts == null ? '' : ago(p.ts, now)}
   </span>;
 }
@@ -197,9 +198,9 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
     <div class="post-main">
       {!grouped && <header class="post-meta">
         {a ? <a class="who" href={href(routeForAgent(s, a))}>{a.name}</a> : <span class="who">{whoName(s, p.from, false)}</span>}
-        {a && wide && <span class="team">{t ? teamName(t) : 'Project'}</span>}
+        {a && wide && <span class="team">{t ? teamName(t) : tx('messages.post.project')}</span>}
         <time title={p.ts == null ? '' : new Date(p.ts).toLocaleString()}>{p.ts == null ? '' : clock(p.ts)}</time>
-        {showChannel && <a class="in-ch" href={href(`/p/${pid}/message-board/${ch.id}`)}>{ch.kind === 'dm' ? 'Direct message' : '#' + ch.name}</a>}
+        {showChannel && <a class="in-ch" href={href(`/p/${pid}/message-board/${ch.id}`)}>{ch.kind === 'dm' ? tx('messages.post.direct_message') : '#' + ch.name}</a>}
         <ReplyWord s={s} p={p} now={now} />
       </header>}
       {plain ? null : <div class="post-tags">
@@ -210,34 +211,34 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
       <div class="post-text"><Rich text={linkify(s, pid, p.text)} pid={pid} /></div>
       {(p.blocks || req) && p.kind !== 'done' && <div class={cx('post-block', reqOpen && 'needs-you')}>
         <Icon name={reqOpen ? 'bell-ring' : 'lock'} size={13} />
-        {p.blocks && <span>Blocks <Rich text={linkify(s, pid, p.blocks)} pid={pid} /></span>}
+        {p.blocks && <span>{tx('messages.post.blocks')}<Rich text={linkify(s, pid, p.blocks)} pid={pid} /></span>}
         {req && <a class="link" href={href(routeForRequest(s, req))}>
-          {reqOpen ? `${KIND_LABEL[req.kind]} waits for you: ${req.title}` : `${KIND_LABEL[req.kind]} ${String(req.answer || 'answered').toLowerCase()}: ${req.title}`}
+          {reqOpen ? tx('messages.post.kind_label_waits_for_you_title', { kind_label: KIND_LABEL[req.kind], title: req.title }) : `${KIND_LABEL[req.kind]} ${String(req.answer || 'answered').toLowerCase()}: ${req.title}`}
         </a>}
-        {!req && st && !st.answered && <span class="muted">Unclaimed</span>}
+        {!req && st && !st.answered && <span class="muted">{tx('messages.post.unclaimed')}</span>}
       </div>}
       {p.kind === 'done' && reqOpen && <div class="post-block needs-you">
         <Icon name="bell-ring" size={13} />
-        <a class="link" href={href(routeForRequest(s, req!))}>{KIND_LABEL[req!.kind]} waits for you: {req!.title}</a>
+        <a class="link" href={href(routeForRequest(s, req!))}>{tx('messages.post.kind_label_waits_for_you', { kind_label: KIND_LABEL[req!.kind] })}{req!.title}</a>
       </div>}
       {replies.length > 0 && <button type="button" class="post-replies" onClick={() => onThread!(p)}>
         <span class="avatar-stack">
           {[...new Set(replies.map((r) => r.from))].slice(0, 3).map((id) => <Face key={id} s={s} id={id} size="sm" />)}
         </span>
-        <b>{plural(replies.length, 'reply', 'replies')}</b>
+        <b>{tx('messages.post.count_replies', { count: replies.length })}</b>
         <span class="snip truncate">{whoName(s, last!.from, wide)}: {last!.text}</span>
         <span class="when">{ago(last!.ts, now)}</span>
         <Icon name="chevron-right" size={13} />
       </button>}
     </div>
     {!inThread && <div class="post-acts">
-      <button type="button" class="icon-btn sm" aria-label="Reply in thread" data-tip="Reply in thread" data-tip-side="top" onClick={() => onThread!(p)}>
+      <button type="button" class="icon-btn sm" aria-label={tx('messages.post.reply_in_thread')} data-tip={tx('messages.post.reply_in_thread')} data-tip-side="top" onClick={() => onThread!(p)}>
         <Icon name="reply" size={14} />
       </button>
-      {st && <button type="button" class="icon-btn sm" aria-label={st.answered ? 'Reopen' : 'Mark as answered'} data-tip={st.answered ? 'Reopen' : 'Mark as answered'} data-tip-side="top" onClick={() => setClosed(p.id, !p.closed)} aria-busy={live.on && board.busy('close-post:' + p.id)} disabled={(live.on && board.busy('close-post:' + p.id)) || (st.answered && !p.closed)}>
+      {st && <button type="button" class="icon-btn sm" aria-label={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip-side="top" onClick={() => setClosed(p.id, !p.closed)} aria-busy={live.on && board.busy('close-post:' + p.id)} disabled={(live.on && board.busy('close-post:' + p.id)) || (st.answered && !p.closed)}>
         <Icon name={p.closed ? 'rotate-ccw' : 'check'} size={14} />
       </button>}
-      {a && <a class="icon-btn sm" aria-label={'Open chat with ' + a.name} data-tip="Open chat" data-tip-side="left" href={href(routeForAgent(s, a))}>
+      {a && <a class="icon-btn sm" aria-label={tx('messages.post.open_chat_with_name', { name: a.name })} data-tip={tx('messages.post.open_chat')} data-tip-side="left" href={href(routeForAgent(s, a))}>
         <Icon name="message-square" size={14} />
       </a>}
     </div>}
@@ -256,25 +257,25 @@ function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; 
   const set = (v: string) => { setText(v); act.setDraft(key, v); };
   const send = async () => { if (archived || !text.trim() || (live.on && board.busy('post:' + (replyTo || ch.id)))) return; const reply = await sendPost({ channel: ch.id, kind, action, to, text, replyTo }); if (!live.on || reply) set(''); };
   const members = ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m);
-  const toLabel = to.length ? to.map((id) => whoName(s, id, ch.kind !== 'team')).join(', ') : ch.kind === 'dm' ? 'Both' : 'Everyone here';
+  const toLabel = to.length ? to.map((id) => whoName(s, id, ch.kind !== 'team')).join(', ') : ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here');
   const sending = live.on && board.busy('post:' + (replyTo || ch.id));
   const off = s.conn.status !== 'live' || sending || archived;
   return <div class="composer board-composer">
-    <label class="sr" for={'pc-' + key}>Post to {channelLabel(s, ch)}. Enter sends, Shift and Enter adds a line.</label>
-    <textarea ref={ta} id={'pc-' + key} rows={1} placeholder={archived ? 'Archived channel. Its history is kept.' : placeholder || (ch.kind === 'dm' ? 'Post into this direct message…' : `Post to #${ch.name}…`)} value={text} disabled={off} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} />
+    <label class="sr" for={'pc-' + key}>{tx('messages.post_composer.post_to_channel_label_enter_sends', { channel_label: channelLabel(s, ch) })}</label>
+    <textarea ref={ta} id={'pc-' + key} rows={1} placeholder={archived ? tx('messages.post_composer.archived_channel_its_history_is_kept') : placeholder || (ch.kind === 'dm' ? tx('messages.post_composer.post_into_this_direct_message') : tx('messages.post_composer.post_to_name', { name: String(ch.name) }))} value={text} disabled={off} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} />
     <div class="tools-row">
-      <Menu class="pick" side="top" label="Kind of post" trigger={<>
+      <Menu class="pick" side="top" label={tx('messages.post_composer.kind_of_post')} trigger={<>
         <Icon name={POST_KINDS[kind]!.icon} size={13} />
         <span>{live.on ? '' : POST_KINDS[kind]!.label}</span>
         <Icon name="chevron-down" size={12} />
-      </>} items={[{ heading: 'Kind of post' }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => { if (live.on) { refuse(); return; } setKind(k); if (!replyTo) setAction(k === 'question' || k === 'blocked' || k === 'handoff' ? 'needs-reply' : 'fyi'); } }))]} />
-      <Menu class="pick" side="top" label="Recipients" trigger={<><Icon name="at-sign" size={13} /><span>{toLabel}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Addressed to' }, { label: ch.kind === 'dm' ? 'Both' : 'Everyone here', checked: !to.length, onSelect: () => setTo([]) }, { sep: true },
+      </>} items={[{ heading: tx('messages.post_composer.kind_of_post') }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => { if (live.on) { refuse(); return; } setKind(k); if (!replyTo) setAction(k === 'question' || k === 'blocked' || k === 'handoff' ? 'needs-reply' : 'fyi'); } }))]} />
+      <Menu class="pick" side="top" label={tx('messages.post_composer.recipients')} trigger={<><Icon name="at-sign" size={13} /><span>{toLabel}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('messages.post_composer.addressed_to') }, { label: ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here'), checked: !to.length, onSelect: () => setTo([]) }, { sep: true },
           ...members.map((m) => ({ label: agentLabel(s, m, { withTeam: ch.kind !== 'team' }), sub: agentStatus(s, m).word, checked: to.includes(m.id), onSelect: () => setTo(to.includes(m.id) ? to.filter((x) => x !== m.id) : [...to, m.id]) }))]} />
-      <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={() => setAction(action === 'fyi' ? 'needs-reply' : 'fyi')} data-tip={action === 'fyi' ? 'For reading only' : 'Stays open until someone answers'} data-tip-side="top">
+      <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={() => setAction(action === 'fyi' ? 'needs-reply' : 'fyi')} data-tip={action === 'fyi' ? tx('messages.post_composer.for_reading_only') : tx('messages.post_composer.stays_open_until_someone_answers')} data-tip-side="top">
         <Icon name={action === 'fyi' ? 'eye' : 'reply'} size={13} />
-        <span>{action === 'fyi' ? 'FYI' : 'Needs reply'}</span>
+        <span>{action === 'fyi' ? 'FYI' : tx('messages.post_composer.needs_reply')}</span>
       </button>
-      <button type="button" class="send" aria-label="Post" aria-busy={sending} disabled={!text.trim() || off} onClick={send}>
+      <button type="button" class="send" aria-label={tx('messages.post_composer.post')} aria-busy={sending} disabled={!text.trim() || off} onClick={send}>
         <Icon name={sending ? 'loader-circle' : 'arrow-up'} size={15} />
       </button>
     </div>
@@ -292,9 +293,9 @@ function ChannelList({ s, project, channels, current, now }: { s: State; project
         {c.members.slice(0, 2).map((m, i) => <>{i > 0 && <i class="dm-dash" />}<Avatar key={m} agent={agentOf(s, m)} size="sm" status={false} /></>)}
       </span> : <Icon name={c.kind === 'leads' ? 'megaphone' : 'hash'} size={14} class="ch-icon" />}
       <span class="label truncate">{channelShort(s, c)}</span>
-      {c.archived && <span class="badge">Archived</span>}
+      {c.archived && <span class="badge">{tx('messages.channel_list.archived')}</span>}
       {isPrivate(s, c) && <Icon name="lock" size={11} class="faint" />}
-      {wait.length > 0 && <span class={cx('ch-wait', stalled && 'stalled')} title={plural(wait.length, 'post') + ' waiting for a reply'}>
+      {wait.length > 0 && <span class={cx('ch-wait', stalled && 'stalled')} title={tx('messages.channel_list.count_posts_waiting_for_a_reply', { count: wait.length })}>
         <Icon name="reply" size={12} />
         {wait.length}
       </span>}
@@ -302,47 +303,47 @@ function ChannelList({ s, project, channels, current, now }: { s: State; project
     </a>;
   };
   const chans = channels.filter((c) => c.kind !== 'dm'); const dms = channels.filter((c) => c.kind === 'dm');
-  return <nav class="mb-list" aria-label="Channels">
+  return <nav class="mb-list" aria-label={tx('messages.channel_list.channels')}>
     <a class="ch-row all" aria-current={current === 'waiting' ? 'page' : undefined} href={href(base + 'waiting')}>
       <Icon name="inbox" size={14} class="ch-icon" />
-      <span class="label truncate">Waiting for a reply</span>
+      <span class="label truncate">{tx('messages.channel_list.waiting_for_a_reply')}</span>
       {waitingAll > 0 && <span class="count warn">{waitingAll}</span>}
     </a>
-    <h3>Channels</h3>
+    <h3>{tx('messages.channel_list.channels')}</h3>
     {chans.map(row)}
-    {dms.length > 0 && <><h3>Direct messages</h3>{dms.map(row)}</>}
+    {dms.length > 0 && <><h3>{tx('messages.channel_list.direct_messages')}</h3>{dms.map(row)}</>}
   </nav>;
 }
 
 function ThreadPane({ s, root, ch, pid, now, onClose }: { s: State; root: BoardPost; ch: Channel; pid: Id; now: number; onClose: () => void }) {
   const replies = repliesOf(s, root); const st = replyState(s, root, now); const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [replies.length, root.id]);
-  return <aside class="mb-thread" aria-label="Thread">
+  return <aside class="mb-thread" aria-label={tx('messages.thread_pane.thread')}>
     <header class="mb-head">
-      <button type="button" class="icon-btn sm back-btn" aria-label="Back to the channel" onClick={onClose}>
+      <button type="button" class="icon-btn sm back-btn" aria-label={tx('messages.thread_pane.back_to_the_channel')} onClick={onClose}>
         <Icon name="arrow-left" size={15} />
       </button>
-      <h2>Thread</h2>
-      <span class="muted truncate">{ch.kind === 'dm' ? 'Direct message' : '#' + ch.name}</span>
+      <h2>{tx('messages.thread_pane.thread')}</h2>
+      <span class="muted truncate">{ch.kind === 'dm' ? tx('messages.thread_pane.direct_message') : '#' + ch.name}</span>
       <span class="grow" />
       {st && <button type="button" class="btn sm" onClick={() => setClosed(root.id, !root.closed)} aria-busy={live.on && board.busy('close-post:' + root.id)} disabled={(live.on && board.busy('close-post:' + root.id)) || (st.answered && !root.closed)}>
         <Icon name={root.closed ? 'rotate-ccw' : 'check'} size={13} />
-        {root.closed ? 'Reopen' : st.answered ? 'Answered' : 'Mark answered'}
+        {root.closed ? tx('messages.thread_pane.reopen') : st.answered ? tx('messages.thread_pane.answered') : tx('messages.thread_pane.mark_answered')}
       </button>}
-      <button type="button" class="icon-btn sm close-btn" aria-label="Close thread" onClick={onClose}><Icon name="x" size={15} /></button>
+      <button type="button" class="icon-btn sm close-btn" aria-label={tx('messages.thread_pane.close_thread')} onClick={onClose}><Icon name="x" size={15} /></button>
     </header>
     <div class="mb-scroll">
       <Post s={s} p={root} ch={ch} pid={pid} now={now} inThread={true} />
-      <div class="thread-sep"><span>{replies.length ? plural(replies.length, 'reply', 'replies') : 'No replies'}</span></div>
+      <div class="thread-sep"><span>{replies.length ? tx('messages.thread_pane.count_replies', { count: replies.length }) : tx('messages.thread_pane.no_replies')}</span></div>
       {replies.map((r) => <Post key={r.id} s={s} p={r} ch={ch} pid={pid} now={now} inThread={true} />)}
       {st && !st.answered && <p class={cx('thread-wait', st.stalled && 'stalled')}>
         <Icon name={st.stalled ? 'triangle-alert' : 'clock'} size={13} />
-        {root.to.length ? `Waiting ${ago(root.ts, now)} for ${root.to.map((id) => whoName(s, id, ch.kind !== 'team')).join(' and ')}.` : `Waiting ${ago(root.ts, now)} for a reply.`}
-        {st.stalled && ' The stall watch has woken them once.'}
+        {root.to.length ? tx('messages.thread_pane.waiting_ago_for_and', { ago: ago(root.ts, now), and: root.to.map((id) => whoName(s, id, ch.kind !== 'team')).join(' and ') }) : tx('messages.thread_pane.waiting_ago_for_a_reply', { ago: ago(root.ts, now) })}
+        {st.stalled && tx('messages.thread_pane.the_stall_watch_has_woken_them')}
       </p>}
       <div ref={end} />
     </div>
-    <div class="mb-compose"><PostComposer s={s} ch={ch} replyTo={root.id} placeholder="Reply in this thread…" /></div>
+    <div class="mb-compose"><PostComposer s={s} ch={ch} replyTo={root.id} placeholder={tx('messages.thread_pane.reply_in_this_thread')} /></div>
   </aside>;
 }
 
@@ -364,8 +365,8 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
 
   if (!channels.length) {
     return <div class="page">
-      <Empty title="No channels" icon="messages-square">
-        <a class="link" href={href(`/p/${pid}/conversation`)}>Message the project lead</a>
+      <Empty title={tx('messages.messages_tab.no_channels')} icon="messages-square">
+        <a class="link" href={href(`/p/${pid}/conversation`)}>{tx('messages.messages_tab.message_the_project_lead')}</a>
       </Empty>
     </div>;
   }
@@ -404,14 +405,14 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
     <div class={cx('mb', root && 'has-thread')}>
       <ListResizer s={s} fallback={232} />
       <ChannelList s={s} project={project} channels={channels} current={curId} now={now} />
-      <section class="mb-stream" aria-label={virtual ? 'Waiting for a reply' : ch ? channelLabel(s, ch) : 'Channel'}>
+      <section class="mb-stream" aria-label={virtual ? tx('messages.messages_tab.waiting_for_a_reply') : ch ? channelLabel(s, ch) : tx('messages.messages_tab.channel')}>
         <header class="mb-head">
-          <Menu class="pick ch-pick" label="Choose a channel" trigger={<Icon name="chevrons-up-down" size={13} />} items={[{ label: 'Waiting for a reply', icon: 'inbox', checked: virtual, onSelect: () => go(`/p/${pid}/message-board/waiting`) }, { heading: 'Channels' },
+          <Menu class="pick ch-pick" label={tx('messages.messages_tab.choose_a_channel')} trigger={<Icon name="chevrons-up-down" size={13} />} items={[{ label: tx('messages.messages_tab.waiting_for_a_reply'), icon: 'inbox', checked: virtual, onSelect: () => go(`/p/${pid}/message-board/waiting`) }, { heading: tx('messages.messages_tab.channels') },
             ...channels.filter((c) => c.kind !== 'dm').map((c) => ({ label: '#' + c.name, checked: c.id === curId, sub: unreadOf(s, c) || null, onSelect: () => go(`/p/${pid}/message-board/${c.id}`) })),
-            { heading: 'Direct messages' }, ...channels.filter((c) => c.kind === 'dm').map((c) => ({ label: channelLabel(s, c), checked: c.id === curId, sub: unreadOf(s, c) || null, onSelect: () => go(`/p/${pid}/message-board/${c.id}`) }))]} />
+            { heading: tx('messages.messages_tab.direct_messages') }, ...channels.filter((c) => c.kind === 'dm').map((c) => ({ label: channelLabel(s, c), checked: c.id === curId, sub: unreadOf(s, c) || null, onSelect: () => go(`/p/${pid}/message-board/${c.id}`) }))]} />
           {virtual ? <>
-          <h2><Icon name="inbox" size={15} />Waiting for a reply</h2>
-          <span class="about truncate">Every open post across this project's channels</span>
+          <h2><Icon name="inbox" size={15} />{tx('messages.messages_tab.waiting_for_a_reply')}</h2>
+          <span class="about truncate">{tx('messages.messages_tab.every_open_post_across_this_project')}</span>
         </>
           : ch ? <>
             <h2>
@@ -421,41 +422,41 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
             <span class="about truncate">
               {ch.kind === 'team' ? <a href={href(`/p/${pid}/team/${team!.id}`)}>{teamName(team)}</a> : channelAbout(s, ch)}
             </span>
-            {team && team.needToKnow && <span class="badge outline" data-tip="Workers post only to their lead or a paired worker">
+            {team && team.needToKnow && <span class="badge outline" data-tip={tx('messages.messages_tab.workers_post_only_to_their_lead')}>
               <Icon name="lock" size={11} />
-              Need to know
+              {tx('messages.messages_tab.need_to_know')}
             </span>}
           </>
-          : <h2>Channel not found</h2>}
+          : <h2>{tx('messages.messages_tab.channel_not_found')}</h2>}
           <span class="grow" />
-          {ch && <Menu class="members" align="end" label="Members" trigger={<>
+          {ch && <Menu class="members" align="end" label={tx('messages.messages_tab.members')} trigger={<>
           <span class="avatar-stack">
             {memberIds.slice(0, 4).map((id) => live.on ? <Face key={id} id={id} s={s} size="sm" /> : <Avatar key={id} agent={agentOf(s, id)} s={s} size="sm" status={false} />)}
           </span>
           <span>{memberIds.length}</span>
-        </>} items={[{ heading: 'In this channel' }, ...memberIds.map((id) => { const m = agentOf(s, id); return { label: whoName(s, id, ch.kind !== 'team'), sub: m ? agentStatus(s, m).word : null, disabled: !m, onSelect: () => m && go(routeForAgent(s, m)) }; }), { sep: true }, { label: 'Owner: read and post', disabled: true }]} />}
+        </>} items={[{ heading: tx('messages.messages_tab.in_this_channel') }, ...memberIds.map((id) => { const m = agentOf(s, id); return { label: whoName(s, id, ch.kind !== 'team'), sub: m ? agentStatus(s, m).word : null, disabled: !m, onSelect: () => m && go(routeForAgent(s, m)) }; }), { sep: true }, { label: tx('messages.messages_tab.owner_read_and_post'), disabled: true }]} />}
         </header>
         {(ch || virtual) && <div class="mb-filters">
         <div class="search">
           <Icon name="search" size={14} />
-          <input class="input" type="search" placeholder="Search" aria-label="Search posts" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+          <input class="input" type="search" placeholder={tx('messages.messages_tab.search')} aria-label={tx('messages.messages_tab.search_posts')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
         </div>
-        <Menu class={cx('btn sm', kind && 'on')} label="Filter by kind" trigger={<><Icon name="filter" size={13} /><span>{kind ? POST_KINDS[kind]!.label : 'Kind'}</span></>} items={[{ label: 'All kinds', checked: !kind, onSelect: () => setKind(null) }, { sep: true }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: kind === k, onSelect: () => setKind(k) }))]} />
-        <Menu class={cx('btn sm', from && 'on')} label="Filter by agent" trigger={<><Icon name="user" size={13} /><span class="truncate">{from ? whoName(s, from, true) : 'From'}</span></>} items={[{ label: 'Anyone', checked: !from, onSelect: () => setFrom(null) }, { sep: true }, ...authors.map((id) => ({ label: whoName(s, id, true), checked: from === id, onSelect: () => setFrom(id) }))]} />
+        <Menu class={cx('btn sm', kind && 'on')} label={tx('messages.messages_tab.filter_by_kind')} trigger={<><Icon name="filter" size={13} /><span>{kind ? POST_KINDS[kind]!.label : tx('messages.messages_tab.kind')}</span></>} items={[{ label: tx('messages.messages_tab.all_kinds'), checked: !kind, onSelect: () => setKind(null) }, { sep: true }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: kind === k, onSelect: () => setKind(k) }))]} />
+        <Menu class={cx('btn sm', from && 'on')} label={tx('messages.messages_tab.filter_by_agent')} trigger={<><Icon name="user" size={13} /><span class="truncate">{from ? whoName(s, from, true) : tx('messages.messages_tab.from')}</span></>} items={[{ label: tx('messages.messages_tab.anyone'), checked: !from, onSelect: () => setFrom(null) }, { sep: true }, ...authors.map((id) => ({ label: whoName(s, id, true), checked: from === id, onSelect: () => setFrom(id) }))]} />
         {!virtual && <button type="button" class="btn sm" aria-pressed={onlyOpen} onClick={() => setOnlyOpen(!onlyOpen)}>
           <Icon name="reply" size={13} />
-          <span>Needs reply</span>
+          <span>{tx('messages.messages_tab.needs_reply')}</span>
           {waiting > 0 && <span class="count warn">{waiting}</span>}
         </button>}
       </div>}
         <div class="mb-scroll" ref={scroller} data-main>
-          {!ch && !virtual ? <Empty title="This channel does not exist" icon="hash" />
+          {!ch && !virtual ? <Empty title={tx('messages.messages_tab.this_channel_does_not_exist')} icon="hash" />
           : posts.length ? rows
-          : filtered ? <Empty title="No posts match" icon="search">
-            <button type="button" class="link" onClick={clear}>Clear the filters</button>
+          : filtered ? <Empty title={tx('messages.messages_tab.no_posts_match')} icon="search">
+            <button type="button" class="link" onClick={clear}>{tx('messages.messages_tab.clear_the_filters')}</button>
           </Empty>
-          : virtual ? <Empty title="No open posts" icon="circle-check" />
-          : <Empty title="No posts" icon="message-square" />}
+          : virtual ? <Empty title={tx('messages.messages_tab.no_open_posts')} icon="circle-check" />
+          : <Empty title={tx('messages.messages_tab.no_posts')} icon="message-square" />}
         </div>
         {ch && <div class="mb-compose"><PostComposer s={s} ch={ch} /></div>}
       </section>
@@ -497,12 +498,12 @@ const fmtTokens = (m: number): string => (m >= 1 ? m.toFixed(1) + 'M' : Math.rou
 function agentMenu(s: State, a: Agent) {
   const h = HARNESSES[a.harness]!; const off = a.state === 'stopped' || a.state === 'failed';
   return [
-    { label: 'Open chat', icon: 'message-square', onSelect: () => go(routeForAgent(s, a)) },
-    { label: 'Nudge', disabled: chatLive.busy('agent:' + a.id), icon: 'bell-ring', hint: 'Posts a status check that wakes it', onSelect: () => nudge(a.id) },
-    off ? { label: 'Resume', disabled: chatLive.busy('agent:' + a.id), icon: 'play', onSelect: () => { act.resumeAgent(a.id); if (!live.on) act.toast(`Resumed ${a.name}`); } } : { label: 'Stop', disabled: chatLive.busy('agent:' + a.id), icon: 'square', danger: true, onSelect: () => act.stopAgent(a.id) },
-    { sep: true }, { heading: 'Permission' },
+    { label: tx('messages.agent_menu.open_chat'), icon: 'message-square', onSelect: () => go(routeForAgent(s, a)) },
+    { label: tx('messages.agent_menu.nudge'), disabled: chatLive.busy('agent:' + a.id), icon: 'bell-ring', hint: 'Posts a status check that wakes it', onSelect: () => nudge(a.id) },
+    off ? { label: tx('messages.agent_menu.resume'), disabled: chatLive.busy('agent:' + a.id), icon: 'play', onSelect: () => { act.resumeAgent(a.id); if (!live.on) act.toast(`Resumed ${a.name}`); } } : { label: tx('messages.agent_menu.stop'), disabled: chatLive.busy('agent:' + a.id), icon: 'square', danger: true, onSelect: () => act.stopAgent(a.id) },
+    { sep: true }, { heading: tx('messages.agent_menu.permission') },
     ...PERMISSION_MODES.map((m) => ({ label: m, checked: m === a.permission, onSelect: () => { act.setAgentConfig(a.id, { permission: m }); if (!live.on) act.toast(`${a.name}: ${m.toLowerCase()}`); } })),
-    { sep: true }, { heading: `Model, from the next turn` },
+    { sep: true }, { heading: tx('messages.agent_menu.model_from_the_next_turn') },
     // A live model is a choice with an id; a sample model is its name.
     ...((live.on ? a.models || [] : h.models) as any[]).map((m) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => { act.setAgentConfig(a.id, { model: m.id || m }); if (!live.on) act.toast(`${a.name} uses ${m} from its next turn`); } })),
   ];
@@ -510,20 +511,20 @@ function agentMenu(s: State, a: Agent) {
 function RowActions({ s, a }: { s: State; a: Agent }) {
   const off = a.state === 'stopped' || a.state === 'failed';
   return <span class="ag-acts" onClick={(e) => e.stopPropagation()}>
-    <a class="icon-btn sm" href={href(routeForAgent(s, a))} aria-label={'Open chat with ' + a.name} data-tip="Open chat" data-tip-side="top">
+    <a class="icon-btn sm" href={href(routeForAgent(s, a))} aria-label={tx('messages.row_actions.open_chat_with_name', { name: a.name })} data-tip={tx('messages.row_actions.open_chat')} data-tip-side="top">
       <Icon name="message-square" size={14} />
     </a>
-    {off ? <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={'Resume ' + a.name} data-tip="Resume" data-tip-side="top" onClick={() => { act.resumeAgent(a.id); if (!live.on) act.toast(`Resumed ${a.name}`); }}>
+    {off ? <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={tx('messages.row_actions.resume_name', { name: a.name })} data-tip={tx('messages.row_actions.resume')} data-tip-side="top" onClick={() => { act.resumeAgent(a.id); if (!live.on) act.toast(tx('messages.row_actions.resumed_name', { name: a.name })); }}>
       <Icon name="play" size={14} />
     </button>
-      : <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={'Stop ' + a.name} data-tip="Stop" data-tip-side="top" onClick={() => act.stopAgent(a.id)}>
+      : <button type="button" disabled={chatLive.busy('agent:' + a.id)} class="icon-btn sm" aria-label={tx('messages.row_actions.stop_name', { name: a.name })} data-tip={tx('messages.row_actions.stop')} data-tip-side="top" onClick={() => act.stopAgent(a.id)}>
         <Icon name="square" size={12} />
       </button>}
-    <Menu class="icon-btn sm" align="end" label={'More for ' + a.name} items={() => agentMenu(s, a)} trigger={<Icon name="ellipsis" size={15} />} />
+    <Menu class="icon-btn sm" align="end" label={tx('messages.row_actions.more_for_name', { name: a.name })} items={() => agentMenu(s, a)} trigger={<Icon name="ellipsis" size={15} />} />
   </span>;
 }
 function Context({ a }: { a: Agent }) {
-  return <span class={cx('meter ctx', a.context >= 70 && 'high')} title="Share of the context window in use">
+  return <span class={cx('meter ctx', a.context >= 70 && 'high')} title={tx('messages.context.share_of_the_context_window_in')}>
     <span class="progress"><i class={a.context >= 70 ? 'warn' : ''} style={`width:${a.context}%`} /></span>
     <span class="num">{live.on && a.context == null ? '—' : a.context + '%'}</span>
   </span>;
@@ -539,14 +540,14 @@ function LaneRow({ s, a, sit, now }: { s: State; a: Agent; sit: Situation; now: 
     <Avatar agent={a} s={s} />
     <div class="ag-who">
       <a class="name" href={href(routeForAgent(s, a))} onClick={(e) => e.stopPropagation()}>{a.name}</a>
-      <span class="team truncate">{t ? teamName(t) : 'Project'}</span>
+      <span class="team truncate">{t ? teamName(t) : tx('messages.lane_row.project')}</span>
     </div>
     <span class={cx('ws', ws)}>{WORK_STATES[ws]}</span>
     <div class="ag-now">
       <span class="line1">
         <TaskLink s={s} a={a} />
         {task && <span class="truncate task-title">{task.title}</span>}
-        {!task && <span class="faint">No task</span>}
+        {!task && <span class="faint">{tx('messages.lane_row.no_task')}</span>}
       </span>
       <span class={cx('line2 truncate', sit.tone === 'warn' && 'warn-text', sit.tone === 'error' && 'error-text')}>
         {sit.stalled && <Icon name="triangle-alert" size={12} />}
@@ -554,12 +555,12 @@ function LaneRow({ s, a, sit, now }: { s: State; a: Agent; sit: Situation; now: 
         {sit.stalled && a.activity ? ` · ${a.activity}` : ''}
       </span>
     </div>
-    <span class="ag-last num" title="Last output">
+    <span class="ag-last num" title={tx('messages.lane_row.last_output')}>
       {live.on && !a.lastOutputAt ? '—' : ago(a.lastOutputAt!, now)}
-      {live.on && !a.lastOutputAt || ago(a.lastOutputAt!, now) === 'now' ? '' : ' ago'}
+      {live.on && !a.lastOutputAt || ago(a.lastOutputAt!, now) === 'now' ? '' : tx('messages.lane_row.ago')}
     </span>
     <Context a={a} />
-    <span class="ag-use num"><b>{live.on ? '—' : a.turns}</b> turns<br /><b>{live.on ? '—' : fmtTokens(a.tokens)}</b> tokens</span>
+    <span class="ag-use num">{tx('messages.lane_row.b_turns', { b: <b>{live.on ? '—' : a.turns}</b> })}<br />{tx('messages.lane_row.b_tokens', { b: <b>{live.on ? '—' : fmtTokens(a.tokens)}</b> })}</span>
     <span class="ag-run">
       <span class="truncate">{HARNESSES[a.harness]!.name} · {a.model}</span>
       <span class="truncate faint">{machineOf(s, byId(s.projects, a.project)!.machine).name} · {a.effort}</span>
@@ -586,18 +587,18 @@ function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: 
     <table class="table">
       <thead>
         <tr>
-          <Th k="role">Role</Th>
-          <Th k="team">Team</Th>
-          <Th k="state">Work state</Th>
-          <th>Task</th>
-          <th>Activity</th>
-          <Th k="last" num={true}>Last output</Th>
-          <Th k="context" num={true}>Context</Th>
-          <Th k="turns" num={true}>Turns</Th>
-          <Th k="tokens" num={true}>Tokens</Th>
-          <th>Harness and model</th>
-          <th>Machine</th>
-          <th>Permission</th>
+          <Th k="role">{tx('messages.agent_table.role')}</Th>
+          <Th k="team">{tx('messages.agent_table.team')}</Th>
+          <Th k="state">{tx('messages.agent_table.work_state')}</Th>
+          <th>{tx('messages.agent_table.task')}</th>
+          <th>{tx('messages.agent_table.activity')}</th>
+          <Th k="last" num={true}>{tx('messages.agent_table.last_output')}</Th>
+          <Th k="context" num={true}>{tx('messages.agent_table.context')}</Th>
+          <Th k="turns" num={true}>{tx('messages.agent_table.turns')}</Th>
+          <Th k="tokens" num={true}>{tx('messages.agent_table.tokens')}</Th>
+          <th>{tx('messages.agent_table.harness_and_model')}</th>
+          <th>{tx('messages.agent_table.machine')}</th>
+          <th>{tx('messages.agent_table.permission')}</th>
           <th />
         </tr>
       </thead>
@@ -610,7 +611,7 @@ function AgentTable({ s, agents, now, sits }: { s: State; agents: Agent[]; now: 
             <b style="font-weight:var(--weight-medium)">{a.name}</b>
           </span>
         </td>
-        <td class="muted">{t ? teamName(t) : 'Project'}</td>
+        <td class="muted">{t ? teamName(t) : tx('messages.agent_table.project')}</td>
         <td><span class={cx('ws', ws)}>{WORK_STATES[ws]}</span></td>
         <td>{<TaskLink s={s} a={a} />}{!a.task && <span class="faint">—</span>}</td>
         <td class={cx('truncate', sit.tone === 'warn' ? 'warn-text' : sit.tone === 'error' ? 'error-text' : 'muted')} style="max-width:300px">
@@ -644,43 +645,43 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   const tokens = all.reduce((n, a) => n + a.tokens, 0); const turns = all.reduce((n, a) => n + a.turns, 0);
   const subs = [...new Set(all.map((a) => a.subscription))];
   return <div class="page agents-page">
-    <dl class="ag-totals" aria-label="Totals">
-      <div><dt>Working</dt><dd><b>{working}</b><span>of {all.length} agents</span></dd></div>
-      <div class={needs ? 'warn' : ''}><dt>Waiting for input</dt><dd><b>{needs}</b><span>{needs === 1 ? 'agent' : 'agents'}</span></dd></div>
+    <dl class="ag-totals" aria-label={tx('messages.agents_tab.totals')}>
+      <div><dt>{tx('messages.agents_tab.working')}</dt><dd><b>{working}</b><span>{tx('messages.agents_tab.of_all_agents', { all: all.length })}</span></dd></div>
+      <div class={needs ? 'warn' : ''}><dt>{tx('messages.agents_tab.waiting_for_input')}</dt><dd><b>{needs}</b><span>{needs === 1 ? tx('messages.agents_tab.agent') : tx('messages.agents_tab.agents')}</span></dd></div>
       <div class={stuck ? 'warn' : ''}>
-        <dt>May be stuck</dt>
-        <dd><b>{stuck}</b><span>{live.on ? '' : stuck ? 'no output for 10 min' : 'all printing'}</span></dd>
+        <dt>{tx('messages.agents_tab.may_be_stuck')}</dt>
+        <dd><b>{stuck}</b><span>{live.on ? '' : stuck ? tx('messages.agents_tab.no_output_for_10_min') : tx('messages.agents_tab.all_printing')}</span></dd>
       </div>
       <div>
-        <dt>Tokens used</dt>
-        <dd><b>{live.on ? '—' : fmtTokens(tokens)}</b><span>{live.on ? '' : turns.toLocaleString('en-GB') + ' turns'}</span></dd>
+        <dt>{tx('messages.agents_tab.tokens_used')}</dt>
+        <dd><b>{live.on ? '—' : fmtTokens(tokens)}</b><span>{live.on ? '' : tx('messages.agents_tab.gb_turns', { gb: turns.toLocaleString('en-GB') })}</span></dd>
       </div>
       <div class="subs">
-        <dt>Subscriptions in use</dt>
+        <dt>{tx('messages.agents_tab.subscriptions_in_use')}</dt>
         <dd>
-          {subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= 85 && 'high')} href={href('/subscriptions')} title="Weekly usage">
+          {subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= 85 && 'high')} href={href('/subscriptions')} title={tx('messages.agents_tab.weekly_usage')}>
         {subLabel(s, id)}
         {' '}
         <b class="num">
-          {x.usage ? x.usage.pct + '%' : x.signInKnown === false ? 'Not reported' : live.on ? (x.signedIn ? '' : 'signed out') : 'signed out'}
+          {x.usage ? x.usage.pct + '%' : x.signInKnown === false ? tx('messages.agents_tab.not_reported') : live.on ? (x.signedIn ? '' : tx('messages.agents_tab.signed_out')) : tx('messages.agents_tab.signed_out')}
         </b>
       </a>; })}
         </dd>
       </div>
     </dl>
     <div class="ag-bar">
-      <div class="seg" role="group" aria-label="Layout">
-        <button type="button" aria-pressed={view === 'lanes'} onClick={() => pick('lanes')}><Icon name="rows-2" size={13} />Lanes</button>
-        <button type="button" aria-pressed={view === 'table'} onClick={() => pick('table')}><Icon name="table-2" size={13} />Table</button>
+      <div class="seg" role="group" aria-label={tx('messages.agents_tab.layout')}>
+        <button type="button" aria-pressed={view === 'lanes'} onClick={() => pick('lanes')}><Icon name="rows-2" size={13} />{tx('messages.agents_tab.lanes')}</button>
+        <button type="button" aria-pressed={view === 'table'} onClick={() => pick('table')}><Icon name="table-2" size={13} />{tx('messages.agents_tab.table')}</button>
       </div>
-      <Menu class={cx('btn sm', team && 'on')} label="Filter by team" trigger={<>
+      <Menu class={cx('btn sm', team && 'on')} label={tx('messages.agents_tab.filter_by_team')} trigger={<>
         <Icon name="users" size={13} />
-        <span>{team === 'none' ? 'Project lead' : team ? teamName(teamOf(s, team)) : 'All teams'}</span>
+        <span>{team === 'none' ? tx('messages.agents_tab.project_lead') : team ? teamName(teamOf(s, team)) : tx('messages.agents_tab.all_teams')}</span>
         <Icon name="chevron-down" size={12} />
-      </>} items={[{ label: 'All teams', checked: !team, onSelect: () => setTeam(null) }, { sep: true }, { label: 'Project lead', checked: team === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: team === t.id, onSelect: () => setTeam(t.id) }))]} />
+      </>} items={[{ label: tx('messages.agents_tab.all_teams'), checked: !team, onSelect: () => setTeam(null) }, { sep: true }, { label: tx('messages.agents_tab.project_lead'), checked: team === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: team === t.id, onSelect: () => setTeam(t.id) }))]} />
       <span class="grow" />
     </div>
-    {!agents.length ? <Empty title={team ? 'No agents in this team' : 'No agents'} icon="users" />
+    {!agents.length ? <Empty title={team ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />
       : view === 'table' ? <AgentTable s={s} agents={agents} now={now} sits={sits} />
       : <div class="lanes" data-main>
         {LANES.map((l) => { const list = inLane(l.id);

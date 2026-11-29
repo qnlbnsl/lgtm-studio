@@ -11,6 +11,7 @@ import { Menu, Avatar } from '../ui';
 import tokensCss from '@mock/css/tokens.css?url';
 import type { ComponentChildren } from 'preact';
 import type { Id, Ms, Route, State } from '../types';
+import { t as tx } from '../texts';
 
 /** A component the engine recorded in a repository's design file. Live mode only. */
 export interface DesignComponentRecord { id: string; name: string; reference: string; variants: ComponentChildren; available: boolean; preview?: boolean }
@@ -58,11 +59,11 @@ export function Canvas({ c, children, label, empty }: CanvasProps) {
   </div>;
 }
 export function ZoomControls({ c }: { c: CanvasState }) {
-  return <div class="dz-zoom" role="group" aria-label="Zoom">
-    <button type="button" class="icon-btn sm" aria-label="Zoom out" onClick={() => c.step(-1)}><Icon name="minus" size={14} /></button>
+  return <div class="dz-zoom" role="group" aria-label={tx('design.zoom_controls.zoom')}>
+    <button type="button" class="icon-btn sm" aria-label={tx('design.zoom_controls.zoom_out')} onClick={() => c.step(-1)}><Icon name="minus" size={14} /></button>
     <span class="num" aria-live="polite">{Math.round(c.zoom * 100)}%</span>
-    <button type="button" class="icon-btn sm" aria-label="Zoom in" onClick={() => c.step(1)}><Icon name="plus" size={14} /></button>
-    <button type="button" class="btn sm ghost" onClick={c.fit}>Fit</button>
+    <button type="button" class="icon-btn sm" aria-label={tx('design.zoom_controls.zoom_in')} onClick={() => c.step(1)}><Icon name="plus" size={14} /></button>
+    <button type="button" class="btn sm ghost" onClick={c.fit}>{tx('design.zoom_controls.fit')}</button>
   </div>;
 }
 
@@ -73,18 +74,18 @@ export function ZoomControls({ c }: { c: CanvasState }) {
 interface FlowFrame { screen: string; state: string | null; addr: string | null }
 const F = (screen: string, state: string | null, addr: string | null): FlowFrame => ({ screen, state, addr });
 const FLOWS: [string, FlowFrame[]][] = [
-  ['Sign in and setup', [F('Login', null, '/login'), F('Login', 'Rejected', '/login?session=rejected'), F('Login', 'Session expired', '/login?session=expired'), F('Login', 'Service unavailable', '/login?session=unavailable'), F('Login', 'Insecure connection', '/login?insecure=1'),
-    F('First run', 'Harnesses', '/setup'), F('First run', 'Repository', null), F('First run', 'First project', null)]],
-  ['Home', [F('Home', null, '/home'), F('Home', 'Questions', '/home/questions'), F('All projects', null, '/projects'), F('Bell menu', null, null), F('Switcher', null, null)]],
+  [tx('design.flows.sign_in_and_setup'), [F('Login', null, '/login'), F('Login', 'Rejected', '/login?session=rejected'), F('Login', tx('design.flows.session_expired'), '/login?session=expired'), F('Login', tx('design.flows.service_unavailable'), '/login?session=unavailable'), F('Login', tx('design.flows.insecure_connection'), '/login?insecure=1'),
+    F(tx('design.flows.first_run'), 'Harnesses', '/setup'), F(tx('design.flows.first_run'), 'Repository', null), F(tx('design.flows.first_run'), tx('design.flows.first_project'), null)]],
+  ['Home', [F('Home', null, '/home'), F('Home', 'Questions', '/home/questions'), F(tx('design.flows.all_projects'), null, '/projects'), F(tx('design.flows.bell_menu'), null, null), F('Switcher', null, null)]],
   ['Project', [F('Board', null, '/p/console/board'), F('Board', 'Table', '/p/console/board/table'), F('Board', 'Roadmap', '/p/console/board/roadmap'), F('Board', 'Empty', '/p/phone/board'),
-    F('Sprint', null, '/p/console/sprint/sp1'), F('Task', null, '/p/console/task/t15'), F('Team', null, '/p/console/team/console-shell'), F('New project', null, null), F('Project settings', null, '/p/console/settings')]],
-  ['Workflow', [F('Phases', null, '/p/console/status'), F('Phases', 'No agents', '/p/phone/status'), F('Review rounds', null, '/p/console/status/review'), F('Actions', null, '/p/console/actions'), F('Actions', 'Empty', '/p/phone/actions'),
-    F('End result', null, '/p/console/end-result'), F('Workflow settings', null, '/p/console/settings/workflow')]],
+    F('Sprint', null, '/p/console/sprint/sp1'), F('Task', null, '/p/console/task/t15'), F('Team', null, '/p/console/team/console-shell'), F(tx('design.flows.new_project'), null, null), F(tx('design.flows.project_settings'), null, '/p/console/settings')]],
+  ['Workflow', [F('Phases', null, '/p/console/status'), F('Phases', tx('design.flows.no_agents'), '/p/phone/status'), F(tx('design.flows.review_rounds'), null, '/p/console/status/review'), F('Actions', null, '/p/console/actions'), F('Actions', 'Empty', '/p/phone/actions'),
+    F(tx('design.flows.end_result'), null, '/p/console/end-result'), F(tx('design.flows.workflow_settings'), null, '/p/console/settings/workflow')]],
   ['Design', [F('Screens', null, '/p/phone/design'), F('Screen', null, '/p/phone/design/screen/requests'), F('Changes', null, '/p/phone/design/changes'), F('Data', null, '/p/phone/design/data'), F('Components', null, '/p/phone/design/components')]],
-  ['Conversations', [F('Chat', null, '/p/console/conversation'), F('Chat', 'Another agent', '/p/console/conversation/shell-lead'), F('Messages', null, '/p/console/message-board'), F('Messages', 'Waiting for a reply', '/p/console/message-board/waiting'), F('Agents', null, '/p/console/agents')]],
-  ['Code', [F('Terminal', null, '/p/console/terminal'), F('Git', 'Changes', '/p/console/git'), F('Git', 'History', null), F('Git', 'Conflicts', null), F('Merge review', null, null)]],
-  ['Repository', [F('Repository', null, '/r/lgtm'), F('Repository design', null, '/r/lgtm/design/palette/colour')]],
-  ['Service', [F('Machines', null, '/machines'), F('Pair machine', null, null), F('Add repository', null, null), F('Subscriptions', null, '/subscriptions'), F('Add subscription', null, null), F('Notifications', null, '/notifications'), F('Service settings', null, '/settings')]],
+  ['Conversations', [F('Chat', null, '/p/console/conversation'), F('Chat', tx('design.flows.another_agent'), '/p/console/conversation/shell-lead'), F('Messages', null, '/p/console/message-board'), F('Messages', tx('design.flows.waiting_for_a_reply'), '/p/console/message-board/waiting'), F('Agents', null, '/p/console/agents')]],
+  ['Code', [F('Terminal', null, '/p/console/terminal'), F('Git', 'Changes', '/p/console/git'), F('Git', 'History', null), F('Git', 'Conflicts', null), F(tx('design.flows.merge_review'), null, null)]],
+  ['Repository', [F('Repository', null, '/r/lgtm'), F(tx('design.flows.repository_design'), null, '/r/lgtm/design/palette/colour')]],
+  ['Service', [F('Machines', null, '/machines'), F(tx('design.flows.pair_machine'), null, null), F(tx('design.flows.add_repository'), null, null), F('Subscriptions', null, '/subscriptions'), F(tx('design.flows.add_subscription'), null, null), F('Notifications', null, '/notifications'), F(tx('design.flows.service_settings'), null, '/settings')]],
 ];
 // Components by group. "file" marks the components that are in design/lgtm.fig today,
 // with their variants as rows by columns.
@@ -93,22 +94,22 @@ interface VariantGrid { rows: string[]; cols: string[]; prop: [string, string] }
 interface DesignComponent { name: string; demo: string; file?: VariantGrid | null; group?: string }
 const C = (name: string, demo: string, file?: VariantGrid): DesignComponent => ({ name, demo, file });
 const GROUPS: [string, DesignComponent[]][] = [
-  ['Actions', [C('Button', 'button', { rows: ['Primary', 'Secondary'], cols: ['Default', 'Hover', 'Disabled'], prop: ['Kind', 'State'] }), C('Icon button', 'iconbtn'), C('Inline link', 'link', { rows: [''], cols: ['Default', 'Hover'], prop: ['', 'State'] })]],
-  ['Inputs', [C('Text input', 'input'), C('Text area', 'textarea'), C('Select', 'select'), C('Switch', 'switch'), C('Checkbox', 'checkbox'), C('Segmented control', 'seg', { rows: [''], cols: ['First'], prop: ['', 'Selected'] }), C('Search field', 'search')]],
-  ['Navigation', [C('Sidebar row', 'navrow'), C('Tree row', 'treerow'), C('Tabs', 'tabs'), C('Breadcrumbs', 'crumbs'), C('Top bar', 'topbar')]],
+  ['Actions', [C('Button', 'button', { rows: ['Primary', 'Secondary'], cols: ['Default', 'Hover', 'Disabled'], prop: ['Kind', 'State'] }), C(tx('design.groups.icon_button'), 'iconbtn'), C(tx('design.groups.inline_link'), 'link', { rows: [''], cols: ['Default', 'Hover'], prop: ['', 'State'] })]],
+  ['Inputs', [C(tx('design.groups.text_input'), 'input'), C(tx('design.groups.text_area'), 'textarea'), C('Select', 'select'), C('Switch', 'switch'), C('Checkbox', 'checkbox'), C(tx('design.groups.segmented_control'), 'seg', { rows: [''], cols: ['First'], prop: ['', 'Selected'] }), C(tx('design.groups.search_field'), 'search')]],
+  ['Navigation', [C(tx('design.groups.sidebar_row'), 'navrow'), C(tx('design.groups.tree_row'), 'treerow'), C('Tabs', 'tabs'), C('Breadcrumbs', 'crumbs'), C(tx('design.groups.top_bar'), 'topbar')]],
   ['Overlays', [C('Menu', 'menu'), C('Dialog', 'dialog'), C('Toast', 'toast'), C('Tooltip', 'tooltip')]],
-  ['Status', [C('Status dot', 'dot', { rows: [''], cols: ['Working', 'Waiting', 'Idle', 'Failed', 'Stopped'], prop: ['', 'Status'] }), C('Task state', 'taskstate', { rows: [''], cols: ['Up next', 'In progress', 'In review', 'Done', 'Blocked'], prop: ['', 'State'] }),
-    C('Connection status', 'conn', { rows: [''], cols: ['Live', 'Waiting', 'Offline'], prop: ['', 'Status'] }), C('Attention number', 'count', { rows: [''], cols: [''], prop: ['', ''] }),
-    C('Badge', 'badge'), C('Tag', 'tag'), C('Meter', 'meter'), C('Progress', 'progress'), C('Callout', 'callout'), C('Empty state', 'empty')]],
-  ['Data', [C('Table', 'table'), C('List row', 'listrow'), C('Description list', 'dl'), C('Keyboard key', 'kbd')]],
-  ['Agents', [C('Avatar', 'avatar'), C('Agent row', 'agentrow', { rows: [''], cols: ['Waiting', 'Running', 'Idle'], prop: ['', 'Status'] }), C('Agent line', 'agentline'), C('Message', 'message'), C('Composer', 'composer'), C('Request block', 'request'), C('Tool line', 'toolline')]],
-  ['Code', [C('Diff', 'diff'), C('Terminal line', 'term')]],
+  ['Status', [C(tx('design.groups.status_dot'), 'dot', { rows: [''], cols: ['Working', 'Waiting', 'Idle', 'Failed', 'Stopped'], prop: ['', 'Status'] }), C(tx('design.groups.task_state'), 'taskstate', { rows: [''], cols: ['Up next', 'In progress', 'In review', 'Done', 'Blocked'], prop: ['', 'State'] }),
+    C(tx('design.groups.connection_status'), 'conn', { rows: [''], cols: ['Live', 'Waiting', 'Offline'], prop: ['', 'Status'] }), C(tx('design.groups.attention_number'), 'count', { rows: [''], cols: [''], prop: ['', ''] }),
+    C('Badge', 'badge'), C('Tag', 'tag'), C('Meter', 'meter'), C('Progress', 'progress'), C('Callout', 'callout'), C(tx('design.groups.empty_state'), 'empty')]],
+  ['Data', [C('Table', 'table'), C(tx('design.groups.list_row'), 'listrow'), C(tx('design.groups.description_list'), 'dl'), C(tx('design.groups.keyboard_key'), 'kbd')]],
+  ['Agents', [C('Avatar', 'avatar'), C(tx('design.groups.agent_row'), 'agentrow', { rows: [''], cols: ['Waiting', 'Running', 'Idle'], prop: ['', 'Status'] }), C(tx('design.groups.agent_line'), 'agentline'), C('Message', 'message'), C('Composer', 'composer'), C(tx('design.groups.request_block'), 'request'), C(tx('design.groups.tool_line'), 'toolline')]],
+  ['Code', [C('Diff', 'diff'), C(tx('design.groups.terminal_line'), 'term')]],
 ];
 // The colours that design/lgtm.fig holds today, and the two whose values still agree.
 const FILE_COLORS = new Set(['bg', 'surface', 'raised', 'sidebar', 'text', 'muted', 'primary', 'primary-contrast', 'accent', 'success', 'warn', 'error', 'focus', 'line', 'selected']);
 const AGREE = new Set(['surface', 'primary-contrast']);
 const COLOUR_GROUPS: [string, RegExp][] = [['Surfaces', /^(sidebar|bg|surface|raised|sunken|line|line-strong|scrim)$/], ['Text', /^(text|muted|faint)$/], ['Action', /^(primary|focus|selected|accent)/], ['States', /^(success|warn|error|info)/], ['Diff', /^(add|del)-/], ['Terminal', /^term-/]];
-const PALETTE = ['Colour', 'Type', 'Space and density', 'Shape', 'Motion', 'Icons'];
+const PALETTE = [tx('design.palette.colour'), tx('design.palette.type'), tx('design.palette.space_and_density'), tx('design.palette.shape'), tx('design.palette.motion'), tx('design.palette.icons')];
 const slug = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // Field and Dusk values, read from the token file the page itself uses.
@@ -132,16 +133,16 @@ function useTokens(): TokenModes | null {
 function Variant({ kind, v }: { kind: string; v: { r: string; c: string } }) {
   switch (kind) {
     case 'button': return v.r === 'Primary' ? <button type="button" tabindex={-1} class="btn primary" disabled={v.c === 'Disabled'} style={v.c === 'Hover' ? 'background:var(--color-primary-hover)' : ''}>
-      Allow
+      {tx('design.variant.allow')}
     </button>
       : <button type="button" tabindex={-1} class="btn" disabled={v.c === 'Disabled'} style={v.c === 'Hover' ? 'background:var(--color-raised);border-color:var(--color-line-strong)' : ''}>
-        Deny
+        {tx('design.variant.deny')}
       </button>;
-    case 'link': return <span class="link" style={v.c === 'Hover' ? 'text-decoration:underline' : ''}>Open thread</span>;
+    case 'link': return <span class="link" style={v.c === 'Hover' ? 'text-decoration:underline' : ''}>{tx('design.variant.open_thread')}</span>;
     case 'seg': return <span class="seg">
-      <button type="button" tabindex={-1} aria-pressed="true">All</button>
-      <button type="button" tabindex={-1} aria-pressed="false">Open</button>
-      <button type="button" tabindex={-1} aria-pressed="false">Fixed</button>
+      <button type="button" tabindex={-1} aria-pressed="true">{tx('design.variant.all')}</button>
+      <button type="button" tabindex={-1} aria-pressed="false">{tx('design.variant.open')}</button>
+      <button type="button" tabindex={-1} aria-pressed="false">{tx('design.variant.fixed')}</button>
     </span>;
     case 'dot': return <span class="row" style="gap:6px">
       <i class={cx('dot', ({ Working: 'working', Waiting: 'waiting', Idle: 'idle', Failed: 'failed', Stopped: 'stopped' } as Record<string, string>)[v.c])} />
@@ -158,9 +159,9 @@ function Variant({ kind, v }: { kind: string; v: { r: string; c: string } }) {
         <Icon name="hammer" size={12} />
         <i class={cx('dot', v.c === 'Waiting' ? 'waiting' : v.c === 'Running' ? 'working' : 'idle')} />
       </span>
-      <span class="grow">Builder 1</span>
+      <span class="grow">{tx('design.variant.builder_1')}</span>
       <span class={cx(v.c === 'Waiting' ? 'warn-text' : 'muted')}>
-        {v.c === 'Waiting' ? 'Approval' : v.c === 'Running' ? 'Editing Sidebar.tsx' : 'Idle'}
+        {v.c === 'Waiting' ? tx('design.variant.approval') : v.c === 'Running' ? tx('design.variant.editing_sidebar_tsx') : tx('design.variant.idle')}
       </span>
     </span>;
     default: return null;
@@ -295,7 +296,7 @@ function Demo({ kind }: { kind: string }) {
 function ComponentBlock({ c }: { c: DesignComponent }) {
   const f = c.file;
   return <section class={cx('dz-comp', !f && 'code')}>
-    <header><b>{c.name}</b>{f ? <span class="dz-flag in">In the file</span> : <span class="dz-flag">Only in code</span>}</header>
+    <header><b>{c.name}</b>{f ? <span class="dz-flag in">{tx('design.component_block.in_the_file')}</span> : <span class="dz-flag">{tx('design.component_block.only_in_code')}</span>}</header>
     {f ? <div class="dz-variants" style={{ gridTemplateColumns: `${f.rows.some(Boolean) ? 'auto ' : ''}repeat(${f.cols.length}, auto)` }}>
       {f.rows.some(Boolean) && <span />}
       {f.cols.map((col) => <span key={col} class="axis">{f.prop[1] && col ? `${f.prop[1]}=${col}` : ''}</span>)}
@@ -322,7 +323,7 @@ function FlowSheet({ frames, c, page }: { frames: FlowFrame[]; c: CanvasState; p
         <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
         {f.addr && !FRAMED ? <iframe src={'./#' + f.addr} title={name} loading="lazy" tabindex={-1} aria-hidden="true" inert />
           : <span class="dz-ph">
-            {frames.length ? (f.addr ? name : `Opens from ${row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen}`) : `Create the page ${page}`}
+            {frames.length ? (f.addr ? name : tx('design.flow_sheet.opens_from_screen', { screen: row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen })) : tx('design.flow_sheet.create_the_page', { page })}
           </span>}
       </button>; }))}
   </div>;
@@ -331,7 +332,7 @@ function ComponentSheet({ items, overview, group }: { items: DesignComponent[]; 
   const list = overview ? GROUPS.flatMap(([g, cs]) => cs.map((x) => ({ ...x, file: null, group: g }))) : items;
   if (!list.length) return <div class="dz-sheet">
     <h2>{group}</h2>
-    <div class="dz-comp dashed"><span class="dz-ph">Create the page Components / {group}</span></div>
+    <div class="dz-comp dashed"><span class="dz-ph">{tx('design.component_sheet.create_the_page_components_group', { group })}</span></div>
   </div>;
   return <div class="dz-sheet">
     {overview ? GROUPS.map(([g, cs]) => <div key={g} class="dz-ovgroup">
@@ -346,16 +347,16 @@ function ComponentSheet({ items, overview, group }: { items: DesignComponent[]; 
     : <div class="dz-comps">{list.map((x) => <ComponentBlock key={x.name} c={x} />)}</div>}
   </div>;
 }
-function Only() { return <span class="dz-flag">Only in code</span>; }
+function Only() { return <span class="dz-flag">{tx('design.only.only_in_code')}</span>; }
 function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null; hasFile: boolean }) {
-  if (!t) return <div class="dz-sheet"><p class="muted">Reading the tokens…</p></div>;
+  if (!t) return <div class="dz-sheet"><p class="muted">{tx('design.palette_sheet.reading_the_tokens')}</p></div>;
   const f: Record<string, string> = hasFile ? t.field : {}; const d: Record<string, string> = hasFile ? t.dusk : {}; const reg: Record<string, string> = hasFile ? t.regular : {};
   const keys = (re: RegExp) => Object.keys(f).filter((k) => re.test(k));
   if (item === 'Colour') {
     const colours = keys(/^color-/).map((k) => k.slice(6));
     return <div class="dz-sheet wide">
       <table class="table dz-tokens">
-        <thead><tr><th /><th>Token</th><th>Field</th><th>Dusk</th><th>CSS variable</th><th>Design file</th></tr></thead>
+        <thead><tr><th /><th>{tx('design.palette_sheet.token')}</th><th>{tx('design.palette_sheet.field')}</th><th>{tx('design.palette_sheet.dusk')}</th><th>{tx('design.palette_sheet.css_variable')}</th><th>{tx('design.palette_sheet.design_file')}</th></tr></thead>
         {COLOUR_GROUPS.map(([g, re]) => { const rows = colours.filter((n) => re.test(n)); return rows.length > 0 && <tbody key={g}>
         <tr class="grp"><td colspan={6}>{g}</td></tr>
         {rows.map((n) => <tr key={n}>
@@ -367,14 +368,14 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
           </td>
           <td class="mono">color/{g}/{n}</td>
           <td class="mono muted">{f['color-' + n]}</td>
-          <td class="mono muted">{d['color-' + n] || 'Same as Field'}</td>
+          <td class="mono muted">{d['color-' + n] || tx('design.palette_sheet.same_as_field')}</td>
           <td class="mono muted">--color-{n}</td>
           <td>
-            {!FILE_COLORS.has(n) ? <Only /> : AGREE.has(n) ? <span class="dz-flag in">Matches</span> : <span class="dz-flag warn">Retuned in code</span>}
+            {!FILE_COLORS.has(n) ? <Only /> : AGREE.has(n) ? <span class="dz-flag in">{tx('design.palette_sheet.matches')}</span> : <span class="dz-flag warn">{tx('design.palette_sheet.retuned_in_code')}</span>}
           </td>
         </tr>)}
       </tbody>; })}
-        {!colours.length && <tbody><tr><td colspan={6} class="muted" data-empty>No colour variables</td></tr></tbody>}
+        {!colours.length && <tbody><tr><td colspan={6} class="muted" data-empty>{tx('design.palette_sheet.no_colour_variables')}</td></tr></tbody>}
       </table>
     </div>;
   }
@@ -382,41 +383,41 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
     const sizes = ['xs', 'sm', 'md', 'lg', 'xl', 'input'].filter((k) => f['text-' + k]);
     return <div class="dz-sheet wide">
       <table class="table dz-tokens">
-        <thead><tr><th>Token</th><th>Value</th><th>Sample</th><th>Design file</th></tr></thead>
+        <thead><tr><th>{tx('design.palette_sheet.token')}</th><th>{tx('design.palette_sheet.value')}</th><th>{tx('design.palette_sheet.sample')}</th><th>{tx('design.palette_sheet.design_file')}</th></tr></thead>
         <tbody>
           {sizes.map((k) => <tr key={k}>
         <td class="mono">text/{k}</td>
         <td class="mono muted">{f['text-' + k]}</td>
         <td style={{ fontSize: `var(--text-${k})`, fontWeight: k === 'xl' || k === 'lg' ? 'var(--weight-strong)' : null }}>
-          Where should an agent's thread open?
+          {tx('design.palette_sheet.where_should_an_agent_s_thread')}
         </td>
         <td><Only /></td>
       </tr>)}
           {['body', 'medium', 'strong'].filter((k) => f['weight-' + k]).map((k) => <tr key={k}>
         <td class="mono">weight/{k}</td>
         <td class="mono muted">{f['weight-' + k]}</td>
-        <td style={{ fontWeight: `var(--weight-${k})` }}>Project lead</td>
+        <td style={{ fontWeight: `var(--weight-${k})` }}>{tx('design.palette_sheet.project_lead')}</td>
         <td><Only /></td>
       </tr>)}
           {['body', 'tight'].filter((k) => f['leading-' + k]).map((k) => <tr key={k}>
         <td class="mono">leading/{k}</td>
         <td class="mono muted">{f['leading-' + k]}</td>
-        <td class="muted">Line height for {k === 'body' ? 'reading' : 'headings'}</td>
+        <td class="muted">{(k === 'body') ? tx('design.palette_sheet.line_height_for_reading') : tx('design.palette_sheet.line_height_for_headings')}</td>
         <td><Only /></td>
       </tr>)}
           {f.measure && <tr>
         <td class="mono">measure</td>
         <td class="mono muted">{f.measure}</td>
-        <td class="muted">The longest reading line</td>
+        <td class="muted">{tx('design.palette_sheet.the_longest_reading_line')}</td>
         <td><Only /></td>
       </tr>}
           {['display', 'body', 'mono'].filter((k) => f['font-' + k]).map((k) => <tr key={k}>
         <td class="mono">font/{k}</td>
         <td class="mono muted truncate" style="max-width:260px">{f['font-' + k]!.split(',')[0]}</td>
-        <td style={{ fontFamily: `var(--font-${k})` }}>feat/agent-console · 4be2d65</td>
+        <td style={{ fontFamily: `var(--font-${k})` }}>{tx('design.palette_sheet.feat_agent_console_4be2d65')}</td>
         <td><Only /></td>
       </tr>)}
-          {!sizes.length && <tr><td colspan={4} class="muted" data-empty>No type variables</td></tr>}
+          {!sizes.length && <tr><td colspan={4} class="muted" data-empty>{tx('design.palette_sheet.no_type_variables')}</td></tr>}
         </tbody>
       </table>
     </div>;
@@ -426,13 +427,13 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
     return <div class="dz-sheet wide">
       <div class="dz-ruler">
         {sp.map((k) => <div key={k}><span class="mono">{k}</span><i style={{ width: f[k] }} /><span class="mono muted">{f[k]}</span></div>)}
-        {!sp.length && <p class="muted" data-empty>No space variables</p>}
+        {!sp.length && <p class="muted" data-empty>{tx('design.palette_sheet.no_space_variables')}</p>}
       </div>
       <table class="table dz-tokens">
-        <thead><tr><th>Token</th><th>Compact</th><th>Regular</th><th>Design file</th></tr></thead>
+        <thead><tr><th>{tx('design.palette_sheet.token')}</th><th>{tx('design.palette_sheet.compact')}</th><th>{tx('design.palette_sheet.regular')}</th><th>{tx('design.palette_sheet.design_file')}</th></tr></thead>
         <tbody>
           {dens.map((k) => <tr key={k}><td class="mono">{k}</td><td class="mono">{f[k]}</td><td class="mono">{reg[k] || f[k]}</td><td><Only /></td></tr>)}
-          {!dens.length && <tr><td colspan={4} class="muted" data-empty>No density variables</td></tr>}
+          {!dens.length && <tr><td colspan={4} class="muted" data-empty>{tx('design.palette_sheet.no_density_variables')}</td></tr>}
         </tbody>
       </table>
     </div>;
@@ -449,9 +450,9 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
         {sh.map((k) => <div key={k} class="dz-tile">
         <i style={{ boxShadow: `var(--${k})`, border: 0 }} />
         <span class="mono">{k}</span>
-        <span class="muted">Shadow</span>
+        <span class="muted">{tx('design.palette_sheet.shadow')}</span>
       </div>)}
-        {!r.length && !sh.length && <div class="dz-tile dashed"><i /><span class="muted">No shape variables</span></div>}
+        {!r.length && !sh.length && <div class="dz-tile dashed"><i /><span class="muted">{tx('design.palette_sheet.no_shape_variables')}</span></div>}
       </div>
       {r.length > 0 && <p class="dz-note"><Only /></p>}
     </div>;
@@ -460,7 +461,7 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
     const m = ['motion-fast', 'motion-slow', 'ease'].filter((k) => f[k]);
     return <div class="dz-sheet wide">
       <table class="table dz-tokens">
-        <thead><tr><th>Token</th><th>Value</th><th>Preview</th><th>Design file</th></tr></thead>
+        <thead><tr><th>{tx('design.palette_sheet.token')}</th><th>{tx('design.palette_sheet.value')}</th><th>{tx('design.palette_sheet.preview')}</th><th>{tx('design.palette_sheet.design_file')}</th></tr></thead>
         <tbody>
           {m.map((k) => <tr key={k}>
         <td class="mono">{k}</td>
@@ -468,7 +469,7 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
         <td><span class="dz-move" style={{ '--dur': k === 'ease' ? 'var(--motion-slow)' : `var(--${k})` }}><i /></span></td>
         <td><Only /></td>
       </tr>)}
-          {!m.length && <tr><td colspan={4} class="muted" data-empty>No motion variables</td></tr>}
+          {!m.length && <tr><td colspan={4} class="muted" data-empty>{tx('design.palette_sheet.no_motion_variables')}</td></tr>}
         </tbody>
       </table>
     </div>;
@@ -477,7 +478,7 @@ function PaletteSheet({ item, t, hasFile }: { item: string; t: TokenModes | null
   return <div class="dz-sheet wide">
     <div class="dz-icons">
       {names.map((n) => <div key={n}><Icon name={n} size={20} /><span class="mono">{n}</span></div>)}
-      {!names.length && <div class="dashed"><span class="muted">Create the page Palette / Icons</span></div>}
+      {!names.length && <div class="dashed"><span class="muted">{tx('design.palette_sheet.create_the_page_palette_icons')}</span></div>}
     </div>
   </div>;
 }
@@ -510,39 +511,37 @@ export function RepoDesign({ s, repoId, route, within }: { s: State; repoId: Id;
   // Inside a project a pick is a choice, so it takes the place of the last one in the browser's history.
   const to = (c: string, i: string) => (within ? swap(`${within.base}/${slug(c)}/${slug(i)}`) : go(`/r/${r!.id}/design/${slug(c)}/${slug(i)}`));
   const ps = r ? s.projects.filter((p) => p.repo === r.id && !p.archived) : [];
-  if (!r) return <div class="view-body"><div class="page"><p class="muted">This repository is not known.</p></div></div>;
+  if (!r) return <div class="view-body"><div class="page"><p class="muted">{tx('design.repo_design.this_repository_is_not_known')}</p></div></div>;
   const create = () => { if (live.on) { refuse(); return; } update(() => { s.design[r.id] = { file: `design/${r.name}.fig`, size: '12 kilobytes', pages: 1, frames: 0, changedAt: Date.now(), changedBy: null, commit: null }; r.design = true; }); act.toast(`Created design/${r.name}.fig`); };
   const by = d && agentOf(s, d.changedBy);
-  const page = cat === 'Palette' ? (item === 'Icons' ? 'Palette / Icons' : `Variables · ${item}`) : cat === 'Screens' && item === 'No flows' ? 'Screens / Onboarding' : `${cat} / ${item}`;
+  const page = cat === 'Palette' ? (item === 'Icons' ? 'Palette / Icons' : tx('design.repo_design.variables_item', { item })) : cat === 'Screens' && item === 'No flows' ? 'Screens / Onboarding' : `${cat} / ${item}`;
   const flow = cat === 'Screens' ? (FLOWS.find(([n]) => n === item)?.[1] || []) : null;
   return <div class="view dz" aria-busy={live.on && mocks.busy('read-design:' + repoId)}>
     <div class={cx('dz-bar', within ? 'dz-in' : 'tabrow')} role={within ? undefined : 'tablist'}>
       {!within && <>
-        <a class="tab" role="tab" aria-selected="false" href={href('/r/' + r.id)}>Projects<span class="count">{ps.length}</span></a>
-        <a class="tab" role="tab" aria-selected="true" href={href(`/r/${r.id}/design`)}>Design</a>
+        <a class="tab" role="tab" aria-selected="false" href={href('/r/' + r.id)}>{tx('design.repo_design.projects_ps', { ps: <span class="count">{ps.length}</span> })}</a>
+        <a class="tab" role="tab" aria-selected="true" href={href(`/r/${r.id}/design`)}>{tx('design.repo_design.design')}</a>
         <span class="dz-sep" />
       </>}
-      <PickMenu label="Category" value={cat} items={CATS.map((c) => ({ name: c, n: null }))} onPick={(c) => to(c, itemsOf(c, hasFile, t, d)[0]!.name)} />
+      <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((c) => ({ name: c, n: null }))} onPick={(c) => to(c, itemsOf(c, hasFile, t, d)[0]!.name)} />
       <Icon name="chevron-right" size={13} class="faint" />
       <PickMenu label={cat} value={item} items={items} unit={UNIT[cat]} onPick={(i) => to(cat, i)} />
       <span class="grow" />
       {d && <span class="dz-file muted not-phone" title={d.file}>
-        <span class="mono">{d.file}</span>
-        {' · '}
-        {ago(d.changedAt, now) === 'now' ? 'just now' : ago(d.changedAt, now) + ' ago'}
+        {(ago(d.changedAt, now) === 'now') ? tx('design.repo_design.file_just_now', { file: <span class="mono">{d.file}</span> }) : tx('design.repo_design.file_ago', { file: <span class="mono">{d.file}</span>, ago: ago(d.changedAt, now) })}
         {by ? ` · ${by.name}` : live.on && d.changedBy ? ` · ${d.changedBy === 'owner' ? 'Owner' : d.changedBy}` : ''}
       </span>}
-      {live.on && <button type="button" class="icon-btn sm" aria-label="Refresh design" disabled={mocks.busy('read-design:' + repoId)} onClick={() => mocks.loadDesign(repoId)}>
+      {live.on && <button type="button" class="icon-btn sm" aria-label={tx('design.repo_design.refresh_design')} disabled={mocks.busy('read-design:' + repoId)} onClick={() => mocks.loadDesign(repoId)}>
         <Icon name="refresh-cw" size={13} />
       </button>}
       <DesignCanvasControls key={cat + item} />
-      {d ? <button type="button" class="btn sm primary" disabled={live.on && (!d.available || mocks.busy('read-design:' + r.id))} onClick={() => live.on ? mocks.openDisplay({ _tag: 'editor', repoId: r.id, projectId: d.projectId, revisionId: d.revisionId }, 'Repository design editor') : act.toast(`Opening ${page} in OpenPencil`)}>
+      {d ? <button type="button" class="btn sm primary" disabled={live.on && (!d.available || mocks.busy('read-design:' + r.id))} onClick={() => live.on ? mocks.openDisplay({ _tag: 'editor', repoId: r.id, projectId: d.projectId, revisionId: d.revisionId }, tx('design.repo_design.repository_design_editor')) : act.toast(tx('design.repo_design.opening_page_in_openpencil', { page }))}>
         <Icon name="pencil-ruler" size={13} />
-        <span class="not-phone">Open in OpenPencil</span>
+        <span class="not-phone">{tx('design.repo_design.open_in_openpencil')}</span>
       </button>
         : <button type="button" class="btn sm primary" disabled={live.on && mocks.busy('read-design:' + r.id)} onClick={create}>
           <Icon name="plus" size={13} />
-          Create design file
+          {tx('design.repo_design.create_design_file')}
         </button>}
     </div>
     <DesignCanvas key={cat + item + (t ? 't' : '')} cat={cat} item={item} page={page} flow={flow} t={t} hasFile={hasFile} design={d} repoId={repoId} />
@@ -573,32 +572,32 @@ function DesignCanvas({ cat, item, page, flow, t, hasFile, design, repoId }: Des
 // Registered design records have no flow grid, token modes or component groups.
 // Keep the canvas and tables, with only the evidence the service returned.
 function RecordedDesign({ cat, design, repoId }: { cat: string; design: RepoDesignRecord | undefined; repoId: Id }) {
-  if (cat === 'Screens') return <p class="muted" data-empty>No flows</p>;
+  if (cat === 'Screens') return <p class="muted" data-empty>{tx('design.recorded_design.no_flows')}</p>;
   if (cat === 'Components') return <div class="table-wrap">
     <table class="table">
-      <thead><tr><th>Component</th><th>Reference</th><th>Variants</th><th>Current evidence</th><th>Preview</th></tr></thead>
+      <thead><tr><th>{tx('design.recorded_design.component')}</th><th>{tx('design.recorded_design.reference')}</th><th>{tx('design.recorded_design.variants')}</th><th>{tx('design.recorded_design.current_evidence')}</th><th>{tx('design.recorded_design.preview')}</th></tr></thead>
       <tbody>
         {(design?.components || []).map((c) => <tr key={c.id}>
       <td>{c.name}</td>
       <td class="mono">{c.reference}</td>
       <td>{c.variants}</td>
-      <td>{c.available ? 'Matches recorded fingerprint' : 'Unavailable or changed'}</td>
+      <td>{c.available ? tx('design.recorded_design.matches_recorded_fingerprint') : tx('design.recorded_design.unavailable_or_changed')}</td>
       <td>
         {c.preview && <button type="button" class="btn sm" disabled={!design!.available || !c.available} onClick={() => mocks.openDisplay({ _tag: 'component', repoId, revisionId: design!.revisionId, componentId: c.id }, c.name + ' preview')}>
-        View component
+        {tx('design.recorded_design.view_component')}
       </button>}
       </td>
     </tr>)}
-        {!design?.components!.length && <tr><td colspan={5} class="muted" data-empty>No components</td></tr>}
+        {!design?.components!.length && <tr><td colspan={5} class="muted" data-empty>{tx('design.recorded_design.no_components')}</td></tr>}
       </tbody>
     </table>
   </div>;
   return <div class="table-wrap">
     <table class="table">
-      <thead><tr><th>Token</th><th>Value</th></tr></thead>
+      <thead><tr><th>{tx('design.recorded_design.token')}</th><th>{tx('design.recorded_design.value')}</th></tr></thead>
       <tbody>
         {(design?.tokens || []).map((t) => <tr key={t.name}><td class="mono">{t.name}</td><td class="mono">{t.value}</td></tr>)}
-        {!design?.tokens!.length && <tr><td colspan={2} class="muted" data-empty>No tokens</td></tr>}
+        {!design?.tokens!.length && <tr><td colspan={2} class="muted" data-empty>{tx('design.recorded_design.no_tokens')}</td></tr>}
       </tbody>
     </table>
   </div>;

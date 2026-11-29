@@ -8,6 +8,7 @@ import * as act from '../actions';
 import { Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
 import { defineOf } from '../define';
 import type { Id, Project, Request, Route, State } from '../types';
+import { t } from '../texts';
 
 // The questions and the approvals of one project that are the owner's to answer, or were. One a
 // lead holds for its team is not among them. Approvals are here for now, by the owner's word of
@@ -52,14 +53,14 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '));
   };
   const when = done && r.answeredAt != null ? (dayLabel(r.answeredAt, now) === 'Today' ? clock(r.answeredAt) : dayLabel(r.answeredAt, now)) : null;
-  const mine = <span class="qd-mine"><Icon name="check" size={13} />Answer</span>;
+  const mine = <span class="qd-mine"><Icon name="check" size={13} />{t('questions.question_doc.answer')}</span>;
   const kind = multi ? 'checkbox' : 'radio';
   const row = (c: Choice) => { const struck = c.rec && declined && !done; const isMine = picked?.id === c.id;
     return <li key={c.id} class={cx(struck && 'declined', done && !isMine && 'off')}>
       <label class="qd-opt">
         <input type={kind} name={'qd-' + r.id} checked={done ? isMine : pick.includes(c.id)} disabled={done || struck} onChange={() => toggle(c.id)} />
         <span class="qd-opt-t">
-          <b><span class="qd-label">{c.label}</span>{c.rec && !struck && <span class="qd-rec"><Icon name="sparkles" size={12} />Recommended</span>}{struck && <span class="qc-tag">Declined</span>}</b>
+          <b><span class="qd-label">{c.label}</span>{c.rec && !struck && <span class="qd-rec"><Icon name="sparkles" size={12} />{t('questions.question_doc.recommended')}</span>}{struck && <span class="qc-tag">{t('questions.question_doc.declined')}</span>}</b>
           {c.note && <p><Cited text={c.note} /></p>}
         </span>
       </label>
@@ -68,44 +69,44 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const background = r.what || (r.body && r.body !== title ? r.body : undefined);
   const st = r.statement ? defineOf(s, r.project)?.statements.find((x) => x.n === r.statement)?.lead || s.workflow?.[r.project]?.result.statements[r.statement - 1]?.text : null;
   const asker = <span>{agentLabel(s, a, { withTeam: true })}</span>;
-  const discuss = <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />Discuss</button>;
+  const discuss = <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</button>;
   const blocks = r.blocks && (r.task ? <a class="link mono" href={href(taskPathById(r.project, r.task))}>{r.blocks}</a> : <span class="mono">{r.blocks}</span>);
   const about = st && <a class="link" href={href(`/p/${r.project}/end-result`)}>{r.statement}. {st}</a>;
   const state: [string, ComponentChildren, string?] = off ? ['Status', 'Cancelled'] : done ? ['Answered', when || 'Yes', 'num']
     : ['Waiting', ago(r.createdAt, now), cx('num', now - r.createdAt >= HOUR && 'long')];
   // One line of facts under the title. The owner chose it over a list of labelled rows on 2026-11-23.
-  const facts = <p class="qd-meta">{asker}{blocks && <span><i>Blocks</i>{blocks}</span>}{isA && r.tool && <span><i>Tool</i>{r.tool}</span>}<span class={state[2]}><i>{state[0]}</i>{state[1]}</span>{about && <span class="qd-about"><i>Statement</i>{about}</span>}</p>;
+  const facts = <p class="qd-meta">{asker}{blocks && <span><i>{t('questions.question_doc.blocks')}</i>{blocks}</span>}{isA && r.tool && <span><i>{t('questions.question_doc.tool')}</i>{r.tool}</span>}<span class={state[2]}><i>{state[0]}</i>{state[1]}</span>{about && <span class="qd-about"><i>{t('questions.question_doc.statement')}</i>{about}</span>}</p>;
   // A section is a ruled part of the report.
   const sec = (name: string, body: ComponentChildren) => <section class="qd-sec" key={name}><h3>{name}</h3>{body}</section>;
   const command = isA && sec('Command', <div class="qd-body qd-cmd">
-    {r.command ? <CodeBox text={r.command} label="command" /> : <p>Hidden by the harness. You cannot see this tool's input.</p>}
-    <h4>Folder</h4>
-    <CodeBox text={r.folder} label="folder" />
+    {r.command ? <CodeBox text={r.command} label={t('questions.question_doc.command')} /> : <p>{t('questions.question_doc.hidden_by_the_harness_you_cannot')}</p>}
+    <h4>{t('questions.question_doc.folder')}</h4>
+    <CodeBox text={r.folder} label={t('questions.question_doc.folder_2')} />
   </div>);
-  const reasons = [background !== undefined && sec('Background', <Points list={r.what || r.body} />), why && sec('Impact', <Points list={why} />)];
+  const reasons = [background !== undefined && sec(t('questions.question_doc.background'), <Points list={r.what || r.body} />), why && sec(t('questions.question_doc.impact'), <Points list={why} />)];
   // An approval is allowed or denied once. The arrow beside each button makes the answer a standing one.
   const allowLabel = opts.find((o) => o.id === 'allow')?.label;
   const split = (label: string, icon: string, o: string, always: string, alwaysId: string) => <span class="split">
     <button type="button" class="btn" onClick={() => act.answerRequest(r.id, o)}><Icon name={icon} size={14} />{label}</button>
-    <Menu class="btn split-more" label={'More ways to ' + o} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => act.answerRequest(r.id, alwaysId) }]} />
+    <Menu class="btn split-more" label={t('questions.question_doc.more_ways_to_o', { o })} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => act.answerRequest(r.id, alwaysId) }]} />
   </span>;
   const answers = isA
-    ? sec('Decision', done ? <p class="qd-body qd-decided">{off ? 'Cancelled' : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
+    ? sec('Decision', done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
       {split(allowLabel && allowLabel !== 'Allow' ? allowLabel : 'Allow', 'check', 'allow', 'Always allow', 'always')}
       {split('Deny', 'x', 'deny', 'Always deny', 'never')}
     </div>)
     : (choices.length > 0 || typed || !done) && sec('Answers', <div class="qd-body">
-      <ul class="qd-choices" role={multi ? 'group' : 'radiogroup'} aria-label="Answers">
+      <ul class="qd-choices" role={multi ? 'group' : 'radiogroup'} aria-label={t('questions.question_doc.answers')}>
         {typed && <li><span class="qd-opt"><Icon name="check" size={14} class="qd-tick" /><span class="qd-opt-t"><b>{typed}</b></span></span>{mine}</li>}
         {choices.map(row)}
         {!done && <li class="own"><span class="qd-opt">
-          <input type={kind} name={'qd-' + r.id} aria-label="Your own answer" checked={ownOn} onChange={() => { toggle(OWN); own.current?.focus(); }} />
-          <input ref={own} class="input" placeholder="Your own answer" aria-label="Your own answer, in your words" value={text}
+          <input type={kind} name={'qd-' + r.id} aria-label={t('questions.question_doc.your_own_answer')} checked={ownOn} onChange={() => { toggle(OWN); own.current?.focus(); }} />
+          <input ref={own} class="input" placeholder={t('questions.question_doc.your_own_answer')} aria-label={t('questions.question_doc.your_own_answer_in_your_words')} value={text}
             onInput={(e) => { setText(e.currentTarget.value); if (!ownOn) setPick(multi ? [...pick, OWN] : [OWN]); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }} />
         </span></li>}
       </ul>
-      {!done && <button type="button" class="btn qd-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />Send answer</button>}
+      {!done && <button type="button" class="btn qd-send" disabled={!ready} onClick={send}><Icon name="send" size={13} />{t('questions.question_doc.send_answer')}</button>}
     </div>);
   const refs = (r.refs?.length ?? 0) > 0 && sec('References', <ol class="qd-refs qd-body">{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><a class="link mono" href={href(`/p/${r.project}/files?f=${encodeURIComponent(f)}`)}>{f}</a></li>)}</ol>);
   return <article class={cx('qd', done && 'done')} id={'req-' + r.id} aria-labelledby={'qd-' + r.id}>
@@ -125,7 +126,7 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
   const all = [...waiting, ...answered]; const asked = route.parts[3];
   // With no question in the address, the one that has waited longest shows. A phone shows the list first.
   const cur = all.find((r) => r.id === asked) || (phone ? null : all[0] || null);
-  if (!all.length) return <div class="qv none"><Empty title="No questions" /></div>;
+  if (!all.length) return <div class="qv none"><Empty title={t('questions.questions_tab.no_questions')} /></div>;
   const row = (r: Request) => { const a = agentOf(s, r.agent); const done = r.status !== 'open';
     return <li key={r.id}>
       <a class={cx('qv-row', r.status === 'cancelled' && 'off')} aria-current={cur?.id === r.id ? 'page' : undefined} href={href(questionRoute(r))}>
@@ -133,8 +134,8 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
         <span class="qv-m">
           <Avatar agent={a} s={s} size="sm" status={false} />
           {done ? <span class="qv-said" title={r.status !== 'cancelled' && (r.answer?.length ?? 0) > 60 ? r.answer : ''}>
-          {r.status === 'cancelled' ? 'Cancelled' : r.answer}
-        </span> : <span class="truncate">{r.kind === 'approval' && 'Approval · '}{agentLabel(s, a, { withTeam: true })}</span>}
+          {r.status === 'cancelled' ? t('questions.questions_tab.cancelled') : r.answer}
+        </span> : <span class="truncate">{r.kind === 'approval' && t('questions.questions_tab.approval')}{agentLabel(s, a, { withTeam: true })}</span>}
           <time class={cx('num', !done && now - r.createdAt >= HOUR && 'long')}>
             {ago(done ? r.answeredAt ?? r.createdAt : r.createdAt, now)}
           </time>
@@ -146,11 +147,11 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
   return <div class={cx('qv', phone && (cur ? 'one' : 'all'))}>
     {!phone && <ListResizer s={s} fallback={280} />}
     {cur && <div class="qv-main" data-space-waive="empty-pane">
-      {phone && <a class="btn sm ghost qv-back" href={href(`/p/${project.id}/questions`)}><Icon name="arrow-left" size={13} />Questions</a>}
+      {phone && <a class="btn sm ghost qv-back" href={href(`/p/${project.id}/questions`)}><Icon name="arrow-left" size={13} />{t('questions.questions_tab.questions')}</a>}
       {!phone && <Back path={`/p/${project.id}/questions`} class="qv-back" />}
       <QuestionDoc key={cur.id} s={s} r={cur} declined={declined} />
     </div>}
-    {(!phone || !cur) && <nav class="qv-list" aria-label="Questions and approvals of this project" data-main data-space-waive="empty-pane">
+    {(!phone || !cur) && <nav class="qv-list" aria-label={t('questions.questions_tab.questions_and_approvals_of_this_project')} data-main data-space-waive="empty-pane">
       {group('Waiting', waiting)}
       {group('Answered', answered)}
     </nav>}

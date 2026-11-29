@@ -9,6 +9,7 @@ import * as engine from '../engine';
 import * as act from '../actions';
 import type { LiveMaps } from '../engine';
 import type { Id, Project, State } from '../types';
+import { t } from '../texts';
 
 /** The parts of an xterm.js terminal this tab uses. The live connection lends the class. */
 interface XTerm {
@@ -37,7 +38,7 @@ function end(session: Shell, reason: string): void {
 export function observe(patch: ShellPatch): void {
   if (patch.chatEvent?.event?._tag === 'client.WebSettingsChanged') { enabled = patch.chatEvent.event.settings!.terminalEnabled === true; notify(); }
   if (patch.conn && patch.conn.status !== 'live' || patch.session && patch.session.status !== 'in') {
-    for (const project of projects.values()) for (const session of project.sessions) end(session, 'The connection ended. Reconnecting checks for this shell.');
+    for (const project of projects.values()) for (const session of project.sessions) end(session, t('live.terminal.observe.the_connection_ended_reconnecting_checks_for'));
   }
   if (patch.session && ['out', 'expired', 'rejected', 'logout-unconfirmed'].includes(patch.session.status)) {
     for (const project of projects.values()) for (const session of project.sessions) session.terminal.dispose();
@@ -50,14 +51,14 @@ export function outputEnded(item: Shell, reason: string): void {
   else end(item, reason);
 }
 export function outputClosed(item: Shell): void {
-  if (!item.readingElsewhere) end(item, 'The connection ended. Reconnecting checks for this shell.');
+  if (!item.readingElsewhere) end(item, t('live.terminal.output_closed.the_connection_ended_reconnecting_checks_for'));
 }
 export function reconcileTerminals(state: ProjectShells, rows: { sessionId: string }[]): void {
   const live = new Set(rows.map(row => row.sessionId));
   for (const item of state.sessions) {
     if (live.has(item.id)) continue;
-    if (isConnectionLoss(item.ended)) { item.ended = 'This shell has ended. Open a new session.'; notify(); }
-    else if (item.readingElsewhere) end(item, 'This shell has ended. Open a new session.');
+    if (isConnectionLoss(item.ended)) { item.ended = t('live.terminal.reconcile_terminals.this_shell_has_ended_open_a'); notify(); }
+    else if (item.readingElsewhere) end(item, t('live.terminal.reconcile_terminals.this_shell_has_ended_open_a'));
   }
 }
 async function load(): Promise<void> {
@@ -92,7 +93,7 @@ function TerminalView({ session, active, sizeChanged }: { session: Shell; active
     if (active) term.focus();
     return () => observer.disconnect();
   }, [session.id, active, fontSize]);
-  return <div ref={host} class="term-host" hidden={!active} aria-label={'Shell in ' + session.label} />;
+  return <div ref={host} class="term-host" hidden={!active} aria-label={t('live.terminal.terminal_view.shell_in_label', { label: session.label })} />;
 }
 const keys: [label: string, text: string | null][] = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null], ['←', '\x1b[D'], ['↓', '\x1b[B'], ['↑', '\x1b[A'], ['→', '\x1b[C'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~'], [':', ':']];
 export function LiveTerminalTab({ s, project }: { s: State; project: Project }) {
@@ -140,7 +141,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
   };
   const open = async (worktree: ShellWorktree) => {
     const status = mapping!.terminalState(enabled, s.conn.status, worktree.machine);
-    if (status !== 'ready') { setNotice(status === 'remote' ? 'Project terminals are available only on the local machine.' : status === 'off' ? 'The project terminal is turned off.' : 'The machine is offline. Reconnect within five minutes to restore open shells.'); return; }
+    if (status !== 'ready') { setNotice(status === 'remote' ? t('live.terminal.live_terminal_tab.project_terminals_are_available_only_on') : status === 'off' ? t('live.terminal.live_terminal_tab.the_project_terminal_is_turned_off') : t('live.terminal.live_terminal_tab.the_machine_is_offline_reconnect_within')); return; }
     setOpening(true); setNotice('');
     try {
       const reply = await engine.request('client.terminal.open', { projectId: project.id, worktreeId: worktree.id, cols: 80, rows: 24 });
@@ -187,18 +188,18 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
   if (enabled === false) return <div class="term">
     <div class="term-none">
       <Icon name="square-terminal" size={22} class="faint" />
-      <strong>The project terminal is turned off.</strong>
-      <a class="btn" href={href('/settings?section=remote')}>Open Service settings</a>
+      <strong>{t('live.terminal.live_terminal_tab.the_project_terminal_is_turned_off')}</strong>
+      <a class="btn" href={href('/settings?section=remote')}>{t('live.terminal.live_terminal_tab.open_service_settings')}</a>
     </div>
   </div>;
   if (!session) return <div class="term">
     <div class="term-none">
       <Icon name="square-terminal" size={22} class="faint" />
       <strong>
-        {enabled === undefined ? 'Reading terminal settings…' : s.conn.status !== 'live' ? 'The machine is offline.' : project.machine !== 'local' ? 'Project terminals are available only on the local machine.' : 'No sessions are open'}
+        {enabled === undefined ? t('live.terminal.live_terminal_tab.reading_terminal_settings') : s.conn.status !== 'live' ? t('live.terminal.live_terminal_tab.the_machine_is_offline') : project.machine !== 'local' ? t('live.terminal.live_terminal_tab.project_terminals_are_available_only_on') : t('live.terminal.live_terminal_tab.no_sessions_are_open')}
       </strong>
       <span class="muted">
-        A session is a shell in one worktree on one machine. Reloading this page restores the shell and recent output. Disconnected shells stay available for five minutes.
+        {t('live.terminal.live_terminal_tab.a_session_is_a_shell_in')}
       </span>
       {notice && <span role="status">{notice}</span>}
       {enabled && newSession('btn primary')}
@@ -208,13 +209,13 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
   const ended = session.ended || s.conn.status !== 'live';
   return <div class="term">
     <div class="term-tabs">
-      <div class="term-tablist" role="tablist" aria-label="Terminal sessions">
+      <div class="term-tablist" role="tablist" aria-label={t('live.terminal.live_terminal_tab.terminal_sessions')}>
         {state.sessions.map(item => <div key={item.id} class={cx('term-tab', item === session && 'on')}>
         <button type="button" role="tab" aria-selected={item === session} class="term-tab-main" title={item.worktree.folder} onClick={() => { state.active = item.id; redraw(); }} onDblClick={() => rename(item)}>
           <i class={cx('dot', item.ended ? 'waiting' : 'working')} />
           <span class="truncate">{item.label}</span>
         </button>
-        <button type="button" class="icon-btn sm term-tab-x" aria-label={'Close ' + item.label} onClick={() => close(item)}>
+        <button type="button" class="icon-btn sm term-tab-x" aria-label={t('live.terminal.live_terminal_tab.close_label', { label: item.label })} onClick={() => close(item)}>
           <Icon name="x" size={12} />
         </button>
       </div>)}
@@ -222,50 +223,50 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       {newSession()}
       <span class="grow" />
       <div class="term-tools">
-        <div class="term-font not-phone" role="group" aria-label="Text size">
-          <button type="button" class="icon-btn" aria-label="Smaller text" disabled={fontSize <= 11} onClick={() => font(fontSize - 1)}>
+        <div class="term-font not-phone" role="group" aria-label={t('live.terminal.live_terminal_tab.text_size')}>
+          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.smaller_text')} disabled={fontSize <= 11} onClick={() => font(fontSize - 1)}>
             <Icon name="minus" size={14} />
           </button>
           <span class="num">{fontSize}</span>
-          <button type="button" class="icon-btn" aria-label="Larger text" disabled={fontSize >= 18} onClick={() => font(fontSize + 1)}>
+          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.larger_text')} disabled={fontSize >= 18} onClick={() => font(fontSize + 1)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
-        <Menu class="icon-btn" label="Session actions" align="end" width={230} trigger={<Icon name="ellipsis" size={16} />} items={[
-      { label: 'Rename session', icon: 'pencil', onSelect: () => rename(session) },
-      { label: 'Copy all output', icon: 'copy', onSelect: () => navigator.clipboard.writeText(textOf(session.terminal)).catch(() => setNotice('Copying is blocked in this browser')) },
-      { label: 'Clear scrollback', icon: 'rotate-ccw', disabled: session.terminal.buffer.active.type === 'alternate', onSelect: () => session.terminal.clear() },
-      { label: 'Watch agent session', icon: 'eye', disabled: true, why: 'Engine work needed' },
-      { label: 'Take over agent session', disabled: true, why: 'Engine work needed' },
-      { label: 'Larger text', icon: 'plus', disabled: fontSize >= 18, onSelect: () => font(fontSize + 1) },
-      { label: 'Smaller text', icon: 'minus', disabled: fontSize <= 11, onSelect: () => font(fontSize - 1) },
-      { sep: true }, { label: 'Close session', icon: 'x', danger: true, onSelect: () => close(session) }
+        <Menu class="icon-btn" label={t('live.terminal.live_terminal_tab.session_actions')} align="end" width={230} trigger={<Icon name="ellipsis" size={16} />} items={[
+      { label: t('live.terminal.live_terminal_tab.rename_session'), icon: 'pencil', onSelect: () => rename(session) },
+      { label: t('live.terminal.live_terminal_tab.copy_all_output'), icon: 'copy', onSelect: () => navigator.clipboard.writeText(textOf(session.terminal)).catch(() => setNotice('Copying is blocked in this browser')) },
+      { label: t('live.terminal.live_terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: session.terminal.buffer.active.type === 'alternate', onSelect: () => session.terminal.clear() },
+      { label: t('live.terminal.live_terminal_tab.watch_agent_session'), icon: 'eye', disabled: true, why: 'Engine work needed' },
+      { label: t('live.terminal.live_terminal_tab.take_over_agent_session'), disabled: true, why: t('live.terminal.live_terminal_tab.engine_work_needed') },
+      { label: t('live.terminal.live_terminal_tab.larger_text'), icon: 'plus', disabled: fontSize >= 18, onSelect: () => font(fontSize + 1) },
+      { label: t('live.terminal.live_terminal_tab.smaller_text'), icon: 'minus', disabled: fontSize <= 11, onSelect: () => font(fontSize - 1) },
+      { sep: true }, { label: t('live.terminal.live_terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => close(session) }
     ]} />
       </div>
     </div>
     {ended && <div class="term-bar warn">
       <Icon name="wifi-off" size={14} />
       <span class="grow">
-        {session.ended || 'The machine is offline.'}
-        {canReattach && ' Disconnected shells stay available for five minutes. Reload to reattach.'}
+        {session.ended || t('live.terminal.live_terminal_tab.the_machine_is_offline')}
+        {canReattach && t('live.terminal.live_terminal_tab.disconnected_shells_stay_available_for_five')}
       </span>
-      <button type="button" class="btn sm" disabled title={canReattach ? 'Reload to reattach within five minutes.' : 'A closed shell cannot be restarted.'}>
-        Reconnect
+      <button type="button" class="btn sm" disabled title={canReattach ? t('live.terminal.live_terminal_tab.reload_to_reattach_within_five_minutes') : t('live.terminal.live_terminal_tab.a_closed_shell_cannot_be_restarted')}>
+        {t('live.terminal.live_terminal_tab.reconnect')}
       </button>
     </div>}
     {!ended && session.readingElsewhere && <div class="term-bar warn">
       <Icon name="monitor" size={14} />
-      <span class="grow">This terminal is open in another browser or tab. Reload to take back its output. Typing still works.</span>
+      <span class="grow">{t('live.terminal.live_terminal_tab.this_terminal_is_open_in_another')}</span>
     </div>}
     {notice && <div class="term-bar error" role="status">{notice}</div>}
     {state.sessions.map(item => <TerminalView key={item.id} session={item} active={item === session} sizeChanged={redraw} />)}
-    <div class="term-keys only-phone-keys" role="group" aria-label="Extra keys">
+    <div class="term-keys only-phone-keys" role="group" aria-label={t('live.terminal.live_terminal_tab.extra_keys')}>
       {keys.map(([label, key]) => <button type="button" aria-label={label} disabled={!!ended} aria-pressed={key === null ? !!session.ctrl : undefined} onPointerDown={e => e.preventDefault()} onClick={() => { if (key === null) { session.ctrl = !session.ctrl; redraw(); } else { write(key); session.terminal.focus(); } }}>
       {label}
     </button>)}
     </div>
     <div class="term-status">
-      <span class="term-state"><i class={cx('dot', ended ? 'waiting' : 'working')} />{ended ? 'Ended' : 'Ready'}</span>
+      <span class="term-state"><i class={cx('dot', ended ? 'waiting' : 'working')} />{ended ? t('live.terminal.live_terminal_tab.ended') : t('live.terminal.live_terminal_tab.ready')}</span>
       <span class="term-cwd mono grow" title={session.worktree.folder}>{session.worktree.folder}</span>
       <span class="mono not-phone"><Icon name="git-branch" size={12} /> {session.worktree.branch}</span>
       <span class="mono num">{session.dim.cols}×{session.dim.rows}</span>

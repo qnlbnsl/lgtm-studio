@@ -5,6 +5,7 @@ import * as act from '../actions';
 import { HARNESSES } from '../data';
 import type { Id, Notification, Settings, State, Subscription, Harness, Project } from '../types';
 import type { Worktree, GitFile, GitCommit, ConflictFile, ConflictChoice, GitReview, GitTabName } from '../screens/git';
+import { t } from '../texts';
 
 // ---- the shapes this module reads -------------------------------------------------
 // The automatic read policy's records, as packages/studio/src/gitRefresh.ts defines them.
@@ -327,8 +328,8 @@ export const notifyKind = (kind: string, push: boolean) => run('notifications', 
 });
 export const sendTest = (name = 'ntfy') => run('notifications', async () => {
   const r = await request('client.alerts.test', { name });
-  if (!r.accepted) throw new Error(r.reason === 'token missing' ? 'Set a password or access token first.' : r.reason === 'service missing' ? 'Configure this carrier first.' : 'The carrier delivery failed. Check your settings and try again.');
-  act.toast(name === 'email' ? 'Your mail server accepted the test email.' : 'The ntfy server accepted the test notification.');
+  if (!r.accepted) throw new Error(r.reason === 'token missing' ? t('live.git.send_test.set_a_password_or_access_token') : r.reason === 'service missing' ? t('live.git.send_test.configure_this_carrier_first') : t('live.git.send_test.the_carrier_delivery_failed_check_your'));
+  act.toast(name === 'email' ? t('live.git.send_test.your_mail_server_accepted_the_test') : t('live.git.send_test.the_ntfy_server_accepted_the_test'));
 });
 export const saveEmail = (form: { host: string; port: string | number; security: string; username: string; from: string; to: string; secret?: string; enabled?: boolean; tokenSet?: boolean }) => run('notifications', async () => {
   const { secret, enabled, tokenSet, ...fields } = form;
@@ -515,9 +516,9 @@ async function readGitRecord(w: Worktree, project: Id, r: GitRecord, c: GitContr
   } catch (e) { failure = e as Error; }
   finally {
     if (valid()) {
-      retireGitRead(r, abort, { error: failure ? failure.message || 'The worktree could not be refreshed.' : null, summarySucceeded });
+      retireGitRead(r, abort, { error: failure ? failure.message || t('live.git.read_git_record.the_worktree_could_not_be_refreshed') : null, summarySucceeded });
       writeWt(w.id, { stale: !!failure });
-      if (!forced && failure && failure.name !== 'AbortError' && (r.lastToast === null || Date.now() - r.lastToast >= 60000)) { r.lastToast = Date.now(); act.toast('This worktree could not be refreshed.', 'error'); }
+      if (!forced && failure && failure.name !== 'AbortError' && (r.lastToast === null || Date.now() - r.lastToast >= 60000)) { r.lastToast = Date.now(); act.toast(t('live.git.read_git_record.this_worktree_could_not_be_refreshed'), 'error'); }
     } else retireGitRead(r, abort);
   }
   return valid() ? failure : undefined;
@@ -548,7 +549,7 @@ async function loadGitDetail(id: Id, selectedCommit?: string, automatic = false,
   const valid = () => !abort.signal.aborted && r.epoch === epoch && wt(id) && S().session.status === 'in' && (!c || gitController === c && c.enabled && c.records.get(id) === r);
   const ask = async (tag: string, payload: Payload) => { if (!valid()) return; const value = read(await send(tag, payload, { signal: abort.signal }) as { result?: unknown }); return valid() ? value : undefined; };
   const ui = S().gitUi[id] || {}, tab = ui.tab || (w.merge ? 'conflicts' : 'changes');
-  const failed = (error: unknown) => { if ((error as Error | undefined)?.name !== 'AbortError' && valid() && (r.lastToast === null || Date.now() - r.lastToast >= 60000)) { r.lastToast = Date.now(); act.toast((error as Error | undefined)?.message || 'The service did not complete the request.', 'error'); } };
+  const failed = (error: unknown) => { if ((error as Error | undefined)?.name !== 'AbortError' && valid() && (r.lastToast === null || Date.now() - r.lastToast >= 60000)) { r.lastToast = Date.now(); act.toast((error as Error | undefined)?.message || t('live.git.load_git_detail.the_service_did_not_complete_the'), 'error'); } };
   let progressive = false;
   const publishBodies = async <F>(files: F[], load: (f: F) => Promise<void>) => {
     if (!files.length) return;
@@ -628,7 +629,7 @@ export function stage(id: Id, ids: Id[], staged: boolean, all = false) { return 
 export function discard(w: Worktree, files: GitFile[]) { return run('git-plan', async () => {
   local(w);
   const plan = read(await request('project.discard.plan', { ...scope(w), paths: [...new Set(files.map((f) => f.path))] }));
-  act.confirm({ title: 'Discard changes?', body: 'The planned changes will be discarded. This cannot be undone.', lost: plan.paths, action: 'Discard', onConfirm: () => run('git', async () => {
+  act.confirm({ title: t('live.git.discard.discard_changes'), body: t('live.git.discard.the_planned_changes_will_be_discarded'), lost: plan.paths, action: 'Discard', onConfirm: () => run('git', async () => {
     await request('project.discard', { ...scope(w), plan, confirmed: true }); await loadGit(screen?.project);
   }) });
 }); }
@@ -659,7 +660,7 @@ export function integrate(id: Id) { return run('git', async () => {
   if (w.kind !== 'team') { refuse(); return; }
   const generation = sessionGeneration;
   await confirmGit(() => request('project.integrate', { ...scope(w), destinationId: target.id, expectedHead: w.head }), () => loadGit(screen?.project, affectedGit(w, target), true));
-  if (generation === sessionGeneration && S().session.status === 'in') act.toast('Integrated into ' + target.branch);
+  if (generation === sessionGeneration && S().session.status === 'in') act.toast(t('live.git.integrate.integrated_into_branch', { branch: target.branch }));
 }); }
 export function openReview(w: Worktree, project: Project) { return run('git', async () => {
   local(w); const target = destination(w); local(target);
@@ -676,7 +677,7 @@ export function answerReview(id: Id, option: string, reason?: string, approval?:
       decision: shown.decision }));
     writeWt(w.id, { review: mapping!.mapMainReview(review, undefined, r.agent) });
     if (review.outcome === 'merged') { act.closeDialog(); if (review.localSync) act.toast(review.localSync); }
-    await confirmGit(async () => { if (review.outcome !== 'merged') throw new Error(review.reason || 'The merge was refused.'); }, () => loadGit(r.project, affectedGit(w, wt(r.destinationId) || destination(w)), true));
+    await confirmGit(async () => { if (review.outcome !== 'merged') throw new Error(review.reason || t('live.git.answer_review.the_merge_was_refused')); }, () => loadGit(r.project, affectedGit(w, wt(r.destinationId) || destination(w)), true));
   });
 }
 export function choose(id: Id, fid: Id, kid: string, choice: ConflictChoice | null) { return run('git', async () => {
@@ -693,11 +694,11 @@ export function resolve(id: Id, fid: Id, value: boolean) {
     await request('project.conflict.resolve', { ...scope(w), selection: f!.selection });
     update((s) => { s.gitUi[id] = { ...s.gitUi[id], tab: 'changes' }; });
     await loadGit(screen?.project);
-    act.toast('File resolved. Stage it before continuing the merge.');
+    act.toast(t('live.git.resolve.file_resolved_stage_it_before_continuing'));
   });
 }
 export function continueMerge(id: Id) {
   const message = S().gitUi[id]?.message?.trim();
-  if (!message) { act.toast('Write the merge commit message in Changes, then stage the resolved files.', 'error'); return; }
+  if (!message) { act.toast(t('live.git.continue_merge.write_the_merge_commit_message_in'), 'error'); return; }
   return commit(id, message);
 }

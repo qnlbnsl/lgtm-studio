@@ -8,6 +8,7 @@ import { confirm } from '../actions';
 import { captureSession } from '../server/sync';
 import { validateWorkflow as sampleError, workflowRoles as roles } from '../workflow-contracts';
 import type { Repo, State } from '../types';
+import { t } from '../texts';
 
 // The shape of a workflow file, as packages/contracts/src/workflows.ts defines it.
 export interface WorkflowStep { from: string; to: string; when: string; role: string }
@@ -38,8 +39,8 @@ const label = (role: string) => role.split('-').map((s) => s[0]!.toUpperCase() +
 async function sample(tag: string, p: WorkflowParams): Promise<WorkflowReply | undefined> {
   const workspace = store.state;
   const scope = captureSession();
-  const defaultDefinition: WorkflowDefinition = await fetch(new URL('../../../../design/mock/workflows/build-loop.json', import.meta.url)).then((r) => { if (!r.ok) throw Error('The default workflow is unavailable.'); return r.json(); });
-  if (store.state !== workspace || live.on || (scope && !scope.isCurrent())) throw Error('The workflow is unavailable.');
+  const defaultDefinition: WorkflowDefinition = await fetch(new URL('../../../../design/mock/workflows/build-loop.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(t('workflows.sample.the_default_workflow_is_unavailable')); return r.json(); });
+  if (store.state !== workspace || live.on || (scope && !scope.isCurrent())) throw Error(t('workflows.sample.the_workflow_is_unavailable'));
   const data: Record<string, WorkflowDefinition> = JSON.parse(localStorage.getItem(key) || '{}');
   const kept: Record<string, Kept> = JSON.parse(localStorage.getItem(historyKey) || '{}');
   const keyOf = (scope: string, id: string) => (scope === 'user' ? 'user' : p.repoId) + ':' + id;
@@ -48,34 +49,34 @@ async function sample(tag: string, p: WorkflowParams): Promise<WorkflowReply | u
   const records = [{ ...summary('default', 'build-loop', defaultDefinition), definition: defaultDefinition }, ...Object.entries(data).filter(([k]) => k.startsWith((p.repoId || 'user') + ':') || k.startsWith('user:')).map(([k, d]) => ({ ...summary(k.startsWith('user:') ? 'user' : 'repository', k.split(':')[1]!, d), definition: d }))];
   const current = records.find((r) => r.scope === p.scope && r.id === p.id);
   const save = () => {
-    if (workspace.server.repositoryMode) throw Error('The workflow is unavailable.');
+    if (workspace.server.repositoryMode) throw Error(t('workflows.sample.the_workflow_is_unavailable'));
     localStorage.setItem(key, JSON.stringify(data));
     localStorage.setItem(historyKey, JSON.stringify(kept));
   };
   if (tag === 'list') return { items: records.map(({ definition, ...r }) => r) };
   if (tag === 'validate') { const error = sampleError(p.definition); return { valid: !error, error }; }
-  if (!current) throw Error('The workflow is unavailable.');
+  if (!current) throw Error(t('workflows.sample.the_workflow_is_unavailable'));
   if (tag === 'read') return { workflow: copy(current) };
   if (tag === 'clone') {
     const newId = p.name!.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'workflow-' + crypto.randomUUID();
     const k = (p.target === 'user' ? 'user' : p.repoId) + ':' + newId;
-    if (data[k]) throw Error('That workflow already exists.');
+    if (data[k]) throw Error(t('workflows.sample.that_workflow_already_exists'));
     const definition = { ...copy(current.definition), name: p.name! };
     const error = sampleError(definition); if (error) throw Error(error);
     data[k] = definition; save(); return { workflow: { ...summary(p.target!, newId, definition), definition } };
   }
-  if (p.scope === 'default') throw Error('The default workflow is read-only.');
+  if (p.scope === 'default') throw Error(t('workflows.sample.the_default_workflow_is_read_only'));
   const k = (p.scope === 'user' ? 'user' : p.repoId) + ':' + p.id;
   const mine = keptOf(k);
   if (tag === 'versions') return { versions: mine.history.map(({ version, savedAt }) => ({ version, savedAt })).reverse() };
   if (tag === 'readVersion') {
-    const old = mine.history.find((h) => h.version === p.version); if (!old) throw Error('That version is no longer kept.');
+    const old = mine.history.find((h) => h.version === p.version); if (!old) throw Error(t('workflows.sample.that_version_is_no_longer_kept'));
     return { workflow: { ...summary(p.scope!, p.id!, current.definition), definition: copy(old.definition) } };
   }
   if (tag === 'save') {
     const error = sampleError(p.definition); if (error) throw Error(error);
     // A save names the version it edited. A newer version on disk means someone else saved first.
-    if (p.version != null && p.version !== mine.version) throw Error('The workflow changed since you opened it. Open it again, and make your change to the newer version.');
+    if (p.version != null && p.version !== mine.version) throw Error(t('workflows.sample.the_workflow_changed_since_you_opened'));
     kept[k] = { version: mine.version + 1, history: [...mine.history, { version: mine.version, savedAt: Date.now(), definition: copy(current.definition) }].slice(-KEPT) };
     data[k] = copy(p.definition!); save(); return { workflow: { ...summary(p.scope!, p.id!, p.definition!), definition: p.definition! } };
   }
@@ -87,21 +88,20 @@ const request = (tag: string, p: WorkflowParams): Promise<WorkflowReply> => (liv
 interface CloneDialogProps { repositories: Repo[]; repoId: string; onClone: (name: string, target: string) => void; close: () => void; pending: boolean; error: string }
 function CloneDialog({ repositories, repoId, onClone, close, pending, error }: CloneDialogProps) {
   const [name, setName] = useState(''); const [target, setTarget] = useState('user');
-  return <Dialog title="Clone workflow" onClose={() => !pending && close()} onSubmit={() => onClone(name, target)} foot={<>
-      <button type="button" class="btn" disabled={pending} onClick={close}>Cancel</button>
-      <button class="btn primary" type="submit" disabled={pending || !name.trim()}>Create copy</button>
+  return <Dialog title={t('workflows.clone_dialog.clone_workflow')} onClose={() => !pending && close()} onSubmit={() => onClone(name, target)} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{t('workflows.clone_dialog.cancel')}</button>
+      <button class="btn primary" type="submit" disabled={pending || !name.trim()}>{t('workflows.clone_dialog.create_copy')}</button>
     </>}>
     <div class="field">
-      <label for="wfl-clone-name">Workflow name</label>
+      <label for="wfl-clone-name">{t('workflows.clone_dialog.workflow_name')}</label>
       <input id="wfl-clone-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} disabled={pending} autofocus />
     </div>
     <div class="field">
-      <label for="wfl-target">Save in</label>
+      <label for="wfl-target">{t('workflows.clone_dialog.save_in')}</label>
       <select id="wfl-target" class="input" value={target} disabled={pending} onChange={(e) => setTarget(e.currentTarget.value)}>
-        <option value="user">Your workflows</option>
+        <option value="user">{t('workflows.clone_dialog.your_workflows')}</option>
         <option value="repository" disabled={!repoId}>
-          This repository
-          {repoId ? ': ' + repositories.find((r) => r.id === repoId)?.name : ' (choose a repository first)'}
+          {repoId ? t('workflows.clone_dialog.this_repository_name', { name: String(repositories.find((r) => r.id === repoId)?.name) }) : t('workflows.clone_dialog.this_repository_choose_a_repository_first')}
         </option>
       </select>
     </div>
@@ -110,11 +110,11 @@ function CloneDialog({ repositories, repoId, onClone, close, pending, error }: C
 }
 function OrderButtons({ name, index, count, move }: { name: string; index: number; count: number; move: (delta: number) => void }) {
   return <>
-    <button type="button" class="btn sm" aria-label={'Move ' + name + ' earlier'} disabled={index === 0} onClick={() => move(-1)}>
-      ← Earlier
+    <button type="button" class="btn sm" aria-label={t('workflows.order_buttons.move_name_earlier', { name })} disabled={index === 0} onClick={() => move(-1)}>
+      {t('workflows.order_buttons.earlier')}
     </button>
-    <button type="button" class="btn sm" aria-label={'Move ' + name + ' later'} disabled={index === count - 1} onClick={() => move(1)}>
-      Later →
+    <button type="button" class="btn sm" aria-label={t('workflows.order_buttons.move_name_later', { name })} disabled={index === count - 1} onClick={() => move(1)}>
+      {t('workflows.order_buttons.later')}
     </button>
   </>;
 }
@@ -146,7 +146,7 @@ export function Workflows({ s }: { s: State }) {
     setPending(true); setError('');
     try { accept((await request('read', { ...location, scope: item!.scope, id: item!.id })).workflow!); } catch (e) { setError(errorText(e)); } finally { setPending(false); }
   };
-  const leave = (action: () => unknown) => dirty ? confirm({ title: 'Discard changes?', body: 'Your unsaved workflow changes will be lost.', action: 'Discard changes', onConfirm: action }) : action();
+  const leave = (action: () => unknown) => dirty ? confirm({ title: t('workflows.workflows.discard_changes'), body: t('workflows.workflows.your_unsaved_workflow_changes_will_be'), action: t('workflows.workflows.discard_changes_2'), onConfirm: action }) : action();
   useEffect(() => {
     if (!connected || loadedLocation.current === repoId) return;
     let active = true; setPending(true); setRecord(null); setDraft(null); setError('');
@@ -174,7 +174,7 @@ export function Workflows({ s }: { s: State }) {
   const save = async () => {
     if (pending || checking || invalid || !dirty || record!.readOnly) return;
     setPending(true); setError('');
-    try { const r = await request('save', { ...location, scope: record!.scope, id: record!.id, definition: draft!, ...(record!.version != null ? { version: record!.version } : {}) }); accept(r.workflow!); await loadList(); setStatus(r.workflow!.version != null ? `Saved as version ${r.workflow!.version}` : 'Saved'); }
+    try { const r = await request('save', { ...location, scope: record!.scope, id: record!.id, definition: draft!, ...(record!.version != null ? { version: record!.version } : {}) }); accept(r.workflow!); await loadList(); setStatus(r.workflow!.version != null ? t('workflows.workflows.saved_as_version', { version: r.workflow!.version }) : 'Saved'); }
     catch (e) { setError(errorText(e)); } finally { setPending(false); }
   };
   const clone = async (name: string, target: string) => {
@@ -182,57 +182,57 @@ export function Workflows({ s }: { s: State }) {
     try { const r = await request('clone', { ...location, scope: record!.scope, id: record!.id, target, name }); accept(r.workflow!); await loadList(); setCloning(false); }
     catch (e) { setCloneError(errorText(e)); } finally { setPending(false); }
   };
-  const remove = () => confirm({ title: 'Delete workflow?', body: 'Delete this workflow file permanently.', action: 'Delete workflow', danger: true, waitForReply: true,
+  const remove = () => confirm({ title: t('workflows.workflows.delete_workflow'), body: t('workflows.workflows.delete_this_workflow_file_permanently'), action: t('workflows.workflows.delete_workflow_2'), danger: true, waitForReply: true,
     onConfirm: async () => { setPending(true); try { await request('delete', { ...location, scope: record!.scope, id: record!.id }); const list = await loadList(); await open(list[0]); return true; } catch (e) { setError(errorText(e)); return false; } finally { setPending(false); } } });
   return <div class="wfl" data-main>
-    <div class="page-head"><h1>Workflows</h1></div>
+    <div class="page-head"><h1>{t('workflows.workflows.workflows')}</h1></div>
     <div class="wfl-toolbar">
-      <label for="wfl-repository">Repository</label>
+      <label for="wfl-repository">{t('workflows.workflows.repository')}</label>
       <select id="wfl-repository" class="input" disabled={pending} value={repoId} onChange={(e) => { const value = e.currentTarget.value; e.currentTarget.value = repoId; leave(() => setRepoId(value)); }}>
-        <option value="">Your workflows</option>
+        <option value="">{t('workflows.workflows.your_workflows')}</option>
         {(s.repos || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select>
     </div>
     {error && <p role="alert">{error}</p>}
     {folders.map((folder) => <p role="status">
-      {folder.scope === 'user' ? 'Your workflows' : 'Repository workflows'}
+      {folder.scope === 'user' ? t('workflows.workflows.your_workflows') : t('workflows.workflows.repository_workflows')}
       {': '}
-      {folder.error || (folder.truncated ? 'Only the first ' + folder.limit + ' folder entries were checked. Move older entries out of this workflow folder to see more.' : '')}
+      {folder.error || (folder.truncated ? t('workflows.workflows.only_the_first_limit_folder_entries', { limit: String(folder.limit) }) : '')}
     </p>)}
     <div class="wfl-layout" aria-busy={pending}>
-      <ul class="wfl-list" aria-label="Workflows">
+      <ul class="wfl-list" aria-label={t('workflows.workflows.workflows')}>
         {items.map((item) => <li key={item.scope + item.id}>
         <button type="button" disabled={pending} aria-current={record?.id === item.id && record?.scope === item.scope ? 'true' : undefined} onClick={() => leave(() => open(item))}>
           {item.name}
         </button>
-        <small>{item.readOnly ? 'Default, read-only' : item.scope === 'repository' ? 'Repository workflow' : 'Your workflow'}</small>
+        <small>{item.readOnly ? t('workflows.workflows.default_read_only') : item.scope === 'repository' ? t('workflows.workflows.repository_workflow') : t('workflows.workflows.your_workflow')}</small>
         {item.error && <p>{item.error}</p>}
       </li>)}
       </ul>
       <div class="wfl-content">
-        {record?.error && record.canDelete && <button type="button" class="btn danger" disabled={pending} onClick={remove}>Delete</button>}
+        {record?.error && record.canDelete && <button type="button" class="btn danger" disabled={pending} onClick={remove}>{t('workflows.workflows.delete')}</button>}
         {draft && record && <>
         <div class="wfl-toolbar">
           <h2>{draft.name}</h2>
           {record.version != null && (versions.length > 0
-            ? <Menu class="btn sm" align="start" width={240} disabled={pending} trigger={<><Icon name="history" size={14} />Version {record.version}<Icon name="chevron-down" size={13} /></>}
-              items={versions.map((v) => ({ label: `Version ${v.version}`, hint: Date.now() - v.savedAt < 60000 ? 'Just now' : ago(v.savedAt, Date.now()) + ' ago', checked: restored === v.version, onSelect: () => leave(() => restore(v.version)) }))} />
-            : <span class="muted">Version {record.version}</span>)}
+            ? <Menu class="btn sm" align="start" width={240} disabled={pending} trigger={<><Icon name="history" size={14} />{t('workflows.workflows.version', { version: record.version })}<Icon name="chevron-down" size={13} /></>}
+              items={versions.map((v) => ({ label: t('workflows.workflows.version', { version: v.version }), hint: Date.now() - v.savedAt < 60000 ? t('workflows.workflows.just_now') : t('workflows.workflows.ago', { ago: ago(v.savedAt, Date.now()) }), checked: restored === v.version, onSelect: () => leave(() => restore(v.version)) }))} />
+            : <span class="muted">{t('workflows.workflows.version', { version: record.version })}</span>)}
           <span class="grow" />
           <button class="btn" type="button" disabled={pending} onClick={() => leave(() => { setCloneError(''); setCloning(true); })}>
-            Clone
+            {t('workflows.workflows.clone')}
           </button>
           {!record.readOnly && <>
-            <button type="button" class="btn primary" disabled={pending || checking || !!invalid || !dirty} onClick={save}>{record.version != null ? `Save as version ${record.version + 1}` : 'Save'}</button>
-            <button type="button" class="btn" disabled={pending || !dirty} onClick={() => { accept(record); }}>Discard changes</button>
-            <button type="button" class="btn danger" disabled={pending} onClick={remove}>Delete</button>
+            <button type="button" class="btn primary" disabled={pending || checking || !!invalid || !dirty} onClick={save}>{record.version != null ? t('workflows.workflows.save_as_version', { version: record.version + 1 }) : t('workflows.workflows.save')}</button>
+            <button type="button" class="btn" disabled={pending || !dirty} onClick={() => { accept(record); }}>{t('workflows.workflows.discard_changes_2')}</button>
+            <button type="button" class="btn danger" disabled={pending} onClick={remove}>{t('workflows.workflows.delete')}</button>
           </>}
         </div>
         <p class="wfl-state" role="status">
-          {record.readOnly ? 'Default, read-only' : invalid || (checking ? 'Validating…' : status || (dirty ? (restored != null ? `Version ${restored} is in the editor, not saved` : 'Unsaved changes') : 'No unsaved changes'))}
+          {record.readOnly ? t('workflows.workflows.default_read_only') : invalid || (checking ? t('workflows.workflows.validating') : status || (dirty ? (restored != null ? t('workflows.workflows.version_restored_is_in_the_editor', { restored }) : t('workflows.workflows.unsaved_changes')) : t('workflows.workflows.no_unsaved_changes')))}
         </p>
-        <p class="muted">→ forward · ↶ back</p>
-        <div class="wfl-picture" tabindex={0} role="region" aria-label="Workflow phases">
+        <p class="muted">{t('workflows.workflows.forward_back')}</p>
+        <div class="wfl-picture" tabindex={0} role="region" aria-label={t('workflows.workflows.workflow_phases')}>
           {draft.phases.map((p, pi) => <section class="wfl-phase" key={p.id}>
             <h3><button type="button" onClick={() => setSelected(p.id)}>{pi + 1}. <span>{p.name}</span> →</button></h3>
             <ol>
@@ -240,10 +240,10 @@ export function Workflows({ s }: { s: State }) {
               <button id={'wfl-' + b.id} class="wfl-block" type="button" aria-pressed={selected === b.id} onClick={() => setSelected(b.id)}>
                 <b>{b.name}</b>
                 <small>{label(b.role)}</small>
-                {b.steps.length > 0 && <small>{b.steps.length} inner moves</small>}
+                {b.steps.length > 0 && <small>{t('workflows.workflows.steps_inner_moves', { steps: b.steps.length })}</small>}
               </button>
               {draft.moves.filter((m) => m.from === b.id).map((m, mi) => <div class="wfl-edge" key={mi}>
-                <span aria-label={order.get(m.to)! <= order.get(m.from)! ? 'Go back' : 'Go forward'}>
+                <span aria-label={order.get(m.to)! <= order.get(m.from)! ? t('workflows.workflows.go_back') : t('workflows.workflows.go_forward')}>
                   {order.get(m.to)! <= order.get(m.from)! ? '↶' : '→'}
                 </span>
                 {' '}
@@ -257,45 +257,45 @@ export function Workflows({ s }: { s: State }) {
           </section>)}
         </div>
         <fieldset class="wfl-editor" ref={editor} disabled={pending}>
-          <legend>{record.readOnly ? 'Block details' : 'Visual editor'}</legend>
+          <legend>{record.readOnly ? t('workflows.workflows.block_details') : t('workflows.workflows.visual_editor')}</legend>
           {!record.readOnly && <>
             <div class="field">
-              <label for="wfl-name">Workflow name</label>
+              <label for="wfl-name">{t('workflows.workflows.workflow_name')}</label>
               <input id="wfl-name" class="input" value={draft.name} onInput={(e) => edit((d) => { d.name = e.currentTarget.value; })} />
             </div>
             <div class="wfl-toolbar">
               <button type="button" class="btn" onClick={() => { const p: WorkflowPhase = { id: id(), name: 'New phase', blocks: [{ id: id(), name: 'New block', role: 'builder', steps: [] }] }; edit((d) => d.phases.push(p)); setSelected(p.blocks[0]!.id); }}>
-                Add phase
+                {t('workflows.workflows.add_phase')}
               </button>
             </div>
           </>}
           {phase && <section class="wfl-section">
-            <h3>Phase: {phase.name}</h3>
+            <h3>{t('workflows.workflows.phase')}{phase.name}</h3>
             {!record.readOnly && <>
             <div class="field">
-              <label for="wfl-phase-name">Phase name</label>
+              <label for="wfl-phase-name">{t('workflows.workflows.phase_name')}</label>
               <input id="wfl-phase-name" class="input" value={phase.name} onInput={(e) => edit((d) => { d.phases.find((p) => p.id === phase!.id)!.name = e.currentTarget.value; })} />
             </div>
             <div class="wfl-toolbar">
               <OrderButtons name="phase" index={draft.phases.indexOf(phase)} count={draft.phases.length} move={(delta) => edit((d) => reorder(d.phases, draft.phases.indexOf(phase), delta))} />
               <button type="button" class="btn" onClick={() => { const ids = new Set(phase.blocks.map((b) => b.id)); edit((d) => { d.phases = d.phases.filter((p) => p.id !== phase.id); d.moves = d.moves.filter((m) => !ids.has(m.from) && !ids.has(m.to)); }); setSelected(null); }}>
-                Remove phase
+                {t('workflows.workflows.remove_phase')}
               </button>
               <button type="button" class="btn" onClick={() => { const b: WorkflowBlock = { id: id(), name: 'New block', role: 'builder', steps: [] }; edit((d) => d.phases.find((p) => p.id === phase!.id)!.blocks.push(b)); setSelected(b.id); }}>
-                Add block
+                {t('workflows.workflows.add_block')}
               </button>
             </div>
           </>}
           </section>}
           {block && <section class="wfl-section">
-            <h3>Block: {block.name}</h3>
+            <h3>{t('workflows.workflows.block')}{block.name}</h3>
             {!record.readOnly && <>
             <div class="field">
-              <label for="wfl-block-name">Block name</label>
+              <label for="wfl-block-name">{t('workflows.workflows.block_name')}</label>
               <input id="wfl-block-name" class="input" value={block.name} onInput={(e) => edit((d) => { d.phases.find((p) => p.id === phase!.id)!.blocks.find((b) => b.id === block.id)!.name = e.currentTarget.value; })} />
             </div>
             <div class="field">
-              <label for="wfl-role">Role</label>
+              <label for="wfl-role">{t('workflows.workflows.role')}</label>
               <select id="wfl-role" class="input" value={block.role} onChange={(e) => edit((d) => { d.phases.find((p) => p.id === phase!.id)!.blocks.find((b) => b.id === block.id)!.role = e.currentTarget.value; })}>
                 {roles.map((r) => <option key={r} value={r}>{label(r)}</option>)}
               </select>
@@ -303,56 +303,56 @@ export function Workflows({ s }: { s: State }) {
             <div class="wfl-toolbar">
               <OrderButtons name="block" index={phase!.blocks.indexOf(block)} count={phase!.blocks.length} move={(delta) => edit((d) => reorder(d.phases.find((p) => p.id === phase!.id)!.blocks, phase!.blocks.indexOf(block), delta))} />
               <button type="button" class="btn" onClick={() => { edit((d) => { d.phases.find((p) => p.id === phase!.id)!.blocks = d.phases.find((p) => p.id === phase!.id)!.blocks.filter((b) => b.id !== block.id); d.moves = d.moves.filter((m) => m.from !== block.id && m.to !== block.id); }); setSelected(phase!.id); }}>
-                Remove block
+                {t('workflows.workflows.remove_block')}
               </button>
             </div>
           </>}
-            <h3>Moves from this block</h3>
+            <h3>{t('workflows.workflows.moves_from_this_block')}</h3>
             <ul>
               {draft.moves.filter((m) => m.from === block.id).map((m) => <li class="wfl-toolbar">
               <span>{order.get(m.to)! <= order.get(m.from)! ? '↶' : '→'} {moveName(m.to)}: {m.when}</span>
-              {!record.readOnly && <button type="button" class="btn sm" aria-label={'Remove move to ' + moveName(m.to)} onClick={() => edit((d) => { d.moves.splice(d.moves.findIndex((x) => x.from === m.from && x.to === m.to && x.when === m.when), 1); })}>
-              Remove move
+              {!record.readOnly && <button type="button" class="btn sm" aria-label={t('workflows.workflows.remove_move_to_move_name', { move_name: moveName(m.to) })} onClick={() => edit((d) => { d.moves.splice(d.moves.findIndex((x) => x.from === m.from && x.to === m.to && x.when === m.when), 1); })}>
+              {t('workflows.workflows.remove_move')}
             </button>}
             </li>)}
             </ul>
             {block.steps.length > 0 && <details>
-              <summary>Inner moves in {block.name}</summary>
+              <summary>{t('workflows.workflows.inner_moves_in_name', { name: block.name })}</summary>
               <ol>{block.steps.map((st) => <li>{st.from} → {st.to}: {st.when} · {label(st.role)}</li>)}</ol>
             </details>}
           </section>}
           {!record.readOnly && <section class="wfl-section">
-            <h3>Add a move</h3>
+            <h3>{t('workflows.workflows.add_a_move')}</h3>
             <div class="wfl-toolbar">
               <label>
-                {'From '}
-                <select class="input" aria-label="Move from" value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
-                  <option value="">Choose a block</option>
+                {t('workflows.workflows.from')}
+                <select class="input" aria-label={t('workflows.workflows.move_from')} value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
+                  <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {allBlocks.map((b) => <option key={b.id} value={b.id}>{b.phase}: {b.name}</option>)}
                 </select>
               </label>
               <span>→</span>
               <label>
-                {'To '}
-                <select class="input" aria-label="Move to" value={to} onChange={(e) => setTo(e.currentTarget.value)}>
-                  <option value="">Choose a block</option>
+                {t('workflows.workflows.to')}
+                <select class="input" aria-label={t('workflows.workflows.move_to')} value={to} onChange={(e) => setTo(e.currentTarget.value)}>
+                  <option value="">{t('workflows.workflows.choose_a_block')}</option>
                   {allBlocks.map((b) => <option key={b.id} value={b.id}>{b.phase}: {b.name}</option>)}
                 </select>
               </label>
             </div>
             <div class="field">
-              <label for="wfl-when">Move when</label>
+              <label for="wfl-when">{t('workflows.workflows.move_when')}</label>
               <input id="wfl-when" class="input" value={when} onInput={(e) => setWhen(e.currentTarget.value)} />
             </div>
             <button type="button" class="btn" disabled={!allBlocks.some((b) => b.id === from) || !allBlocks.some((b) => b.id === to) || !when.trim()} onClick={() => { edit((d) => d.moves.push({ from, to, when })); setWhen(''); }}>
-              Add move
+              {t('workflows.workflows.add_move')}
             </button>
           </section>}
           <section class="wfl-section">
-            <h3>Settings</h3>
+            <h3>{t('workflows.workflows.settings')}</h3>
             {Object.entries(draft.settings).map(([k, v]) => <div class="field" key={k}>
             <label for={'wfl-setting-' + k}>
-              {({ tests: 'Run tests', agentReview: 'Agent review', fullReviewRounds: 'Full review rounds', approvalAfterRound: 'Ask for approval after round', maxReviewRounds: 'Maximum review rounds (empty means no limit)', stuckPoints: 'Stuck statement points', stuckShare: 'Stuck statement share (%)', stuckRounds: 'Stuck statement rounds', autoMergeFix: 'Merge fixes users cannot see' } as Record<string, string>)[k]}
+              {({ tests: t('workflows.workflows.tests'), agentReview: t('workflows.workflows.agent_review'), fullReviewRounds: t('workflows.workflows.full_review_rounds'), approvalAfterRound: t('workflows.workflows.approval_after_round'), maxReviewRounds: t('workflows.workflows.max_review_rounds'), stuckPoints: t('workflows.workflows.stuck_points'), stuckShare: t('workflows.workflows.stuck_share'), stuckRounds: t('workflows.workflows.stuck_rounds'), autoMergeFix: t('workflows.workflows.auto_merge_fix') } as Record<string, string>)[k]}
             </label>
             {typeof v === 'boolean' ? <input id={'wfl-setting-' + k} type="checkbox" checked={v} disabled={record.readOnly} onChange={(e) => edit((d) => { d.settings[k] = e.currentTarget.checked; })} /> : <input id={'wfl-setting-' + k} class="input" type="number" value={v ?? ''} disabled={record.readOnly} onInput={(e) => edit((d) => { d.settings[k] = k === 'maxReviewRounds' && e.currentTarget.value === '' ? null : Number(e.currentTarget.value); })} />}
           </div>)}

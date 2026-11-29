@@ -8,6 +8,7 @@ import {
   syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput, searchKeymap, highlightSelectionMatches,
   tags as t, javascript, markdown, css, json, yaml,
 } from '@mock/vendor/codemirror/codemirror.bundle.js';
+import { t as tx } from './texts';
 
 const colours = HighlightStyle.define([
   { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self], color: 'var(--color-info)' },
@@ -87,7 +88,7 @@ export function CodeEditor({ doc, path, readOnly = false, wrap = false, onChange
           keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { calls.current.onSave?.(); return true; } },
             ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           p.lock.of(lockOf(readOnly)), p.wrap.of(wrap ? EditorView.lineWrapping : []),
-          EditorView.contentAttributes.of({ 'aria-label': 'Contents of ' + path }),
+          EditorView.contentAttributes.of({ 'aria-label': tx('editor.code_editor.contents_of_path', { path }) }),
           EditorView.updateListener.of((u: ViewUpdate) => { if (u.docChanged) calls.current.onChange?.(u.state.doc.toString()); }),
         ],
       }),

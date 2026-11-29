@@ -4,6 +4,7 @@ import { options, type VNode } from 'preact';
 import { useState, useEffect, useLayoutEffect, useReducer } from 'preact/hooks';
 import { ICONS } from './icons';
 import type { Route, State } from './types';
+import { t } from './texts';
 
 // ---- false data attributes ------------------------------------------------
 // The mock's Preact 10 build removed a data- attribute whose value is false. Preact 11 writes
@@ -191,9 +192,9 @@ export function clock(ts: number): string {
 export function dayLabel(ts: number, now = Date.now()): string {
   const a = new Date(ts), b = new Date(now);
   const same = a.toDateString() === b.toDateString();
-  if (same) return 'Today';
+  if (same) return t('lib.day_label.today');
   const y = new Date(now - DAY);
-  if (a.toDateString() === y.toDateString()) return 'Yesterday';
+  if (a.toDateString() === y.toDateString()) return t('lib.day_label.yesterday');
   return a.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 export function useNow(every = 30_000) {

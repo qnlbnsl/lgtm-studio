@@ -12,6 +12,7 @@ import { listFiles, fileText, svgUrl, TEXT_LIMIT } from '../files-data';
 import { CodeEditor } from '../editor';
 import type { Id, State, Project, Route, DialogState } from '../types';
 import type { Worktree, GitFile, Hunk, GitLine } from './git';
+import { t } from '../texts';
 
 /** A file in the worktree's folder tree, as the sample lists it. */
 interface ListedFile { path: string; size: number; binary: boolean; image: boolean }
@@ -27,7 +28,7 @@ function worktreeFor(s: State, project: Project): { w: Worktree | undefined; mis
   return { w: w || all.find((x) => x.kind === 'base'), missing: !w ? want : null };
 }
 const extOf = (p: string) => (p.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
-const STATUS: Record<string, [string, string]> = { A: ['add', 'Added'], M: ['mod', 'Changed'], R: ['mod', 'Renamed'] };
+const STATUS: Record<string, [string, string]> = { A: ['add', t('files.status.a_added')], M: ['mod', t('files.status.m_changed')], R: ['mod', t('files.status.r_renamed')] };
 // A leading left-to-right mark keeps "~/" at the start of a path cut from the left.
 const ltr = (t: string | undefined) => '\u200e' + (t || '');
 const ICON: Record<string, string> = { md: 'file-text', css: 'palette', svg: 'image', png: 'image', zip: 'archive', fig: 'palette', ts: 'file-code', tsx: 'file-code' };
@@ -106,7 +107,7 @@ function saveFile(wid: Id, path: string) {
     if (a && a.state === 'working') note = `. ${a.name} is told which file you changed`;
   });
   drafts.delete(draftKey(wid, path));
-  act.toast(`Saved ${path.split('/').pop()}${note}`);
+  act.toast(t('files.save_file.saved_pop_note', { pop: String(path.split('/').pop()), note }));
 }
 
 function commitFile(wid: Id, path: string, message: string) {
@@ -119,7 +120,7 @@ function commitFile(wid: Id, path: string, message: string) {
     w.ahead += 1;
     if (s.fileSaves?.[wid]?.[path] != null) { s.fileBase = s.fileBase || {}; s.fileBase[wid] = s.fileBase[wid] || {}; s.fileBase[wid][path] = s.fileSaves[wid][path]; delete s.fileSaves[wid][path]; }
   });
-  act.toast(`Committed ${path.split('/').pop()}`);
+  act.toast(t('files.commit_file.committed_pop', { pop: String(path.split('/').pop()) }));
 }
 
 // The commit dialog for one file. Its message can be written by the cheap model, as in Git.
@@ -129,26 +130,22 @@ function CommitFile({ s, d }: { s: State; d: DialogState }) {
   const ok = msg.trim().length > 0 && !writing;
   const generate = () => { if (act.refused()) return; setWriting(true); setTimeout(() => { setWriting(false); setMsg(act.commitMessage([d.path])); }, 900); };
   const submit = () => { if (!ok) return; act.closeDialog(); commitFile(d.wid, d.path, msg.trim()); };
-  return <Dialog title={'Commit ' + name} size="narrow" onClose={act.closeDialog} onSubmit={submit} foot={<>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={!ok}><Icon name="check" size={14} />Commit</button>
+  return <Dialog title={t('files.commit_file.commit_name', { name: String(name) })} size="narrow" onClose={act.closeDialog} onSubmit={submit} foot={<>
+      <button type="button" class="btn" onClick={act.closeDialog}>{t('files.commit_file.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={!ok}><Icon name="check" size={14} />{t('files.commit_file.commit')}</button>
     </>}>
     <div class="field">
       <div class="row">
-        <label for="fx-commit-msg" class="grow">Commit message</label>
-        <button type="button" class="btn sm ghost" disabled={writing} data-tip={`Writes the message with ${s.settings.gitModel || 'Haiku 5.5'}`} onClick={generate}>
+        <label for="fx-commit-msg" class="grow">{t('files.commit_file.commit_message')}</label>
+        <button type="button" class="btn sm ghost" disabled={writing} data-tip={s.settings.gitModel ? t('files.commit_file.writes_the_message_with_git_model', { git_model: s.settings.gitModel }) : t('files.commit_file.writes_the_message_with_haiku_5')} onClick={generate}>
           <Icon name={writing ? 'loader-circle' : 'sparkles'} size={13} class={writing ? 'spin' : ''} />
-          Generate
+          {t('files.commit_file.generate')}
         </button>
       </div>
-      <textarea id="fx-commit-msg" class="textarea" rows={3} autofocus value={msg} disabled={writing} placeholder={writing ? 'Writing the message…' : ''} onInput={(e) => setMsg((e.target as HTMLTextAreaElement).value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
+      <textarea id="fx-commit-msg" class="textarea" rows={3} autofocus value={msg} disabled={writing} placeholder={writing ? t('files.commit_file.writing_the_message') : ''} onInput={(e) => setMsg((e.target as HTMLTextAreaElement).value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
     </div>
     <p class="muted fx-commit-note">
-      {'Only '}
-      <span class="mono">{d.path}</span>
-      {' is committed, to '}
-      <span class="mono">{w?.branch}</span>
-      , as you. For anything bigger, ask the project lead.
+      {t('files.commit_file.only_path_is_committed_to_branch', { path: <span class="mono">{d.path}</span>, branch: <span class="mono">{w?.branch}</span> })}
     </p>
   </Dialog>;
 }
@@ -167,7 +164,7 @@ function Tree({ node, depth, open, toggle, sel, pick, changes, dirty }: TreeProp
       <Icon name="chevron-right" size={13} class="fx-chev" />
       <Icon name="folder" size={14} class="faint" />
       <span class="truncate">{d.name}</span>
-      {changedIn(d, changes) && <i class="fx-dot" title="Has changes" />}
+      {changedIn(d, changes) && <i class="fx-dot" title={t('files.tree.has_changes')} />}
     </button>
     {isOpen && <ul role="group">
         <Tree node={d} depth={depth + 1} open={open} toggle={toggle} sel={sel} pick={pick} changes={changes} dirty={dirty} />
@@ -178,7 +175,7 @@ function Tree({ node, depth, open, toggle, sel, pick, changes, dirty }: TreeProp
         <span class="fx-chev" />
         <Icon name={ICON[extOf(name)] || 'file'} size={14} class="faint" />
         <span class="truncate">{name}</span>
-        {dirty.has(f.path) && <i class="fx-unsaved" title="Not saved" />}
+        {dirty.has(f.path) && <i class="fx-unsaved" title={t('files.tree.not_saved')} />}
         {c && STATUS[c] && <span class={cx('fx-st', STATUS[c][0])} title={STATUS[c][1]}>{c}</span>}
       </button>
     </li>; })}
@@ -224,12 +221,12 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
   const worker = w?.owner && agentOf(s, w.owner);
   const busy = worker && worker.state === 'working' && isDirty;
 
-  const side = <aside class="fx-side" aria-label="Files">
+  const side = <aside class="fx-side" aria-label={t('files.files_tab.files')}>
     <div class="fx-where">
       {/* The worktree is chosen here and in the Git view. The two share the choice. */}
-      <Menu class="fx-pick" width={340} header={<div class="menu-label">Worktrees of {project.name}</div>} trigger={<>
+      <Menu class="fx-pick" width={340} header={<div class="menu-label">{t('files.files_tab.worktrees_of_name', { name: project.name })}</div>} trigger={<>
           <Icon name="git-branch" size={13} class="faint" />
-          <span class="mono truncate-start" title={w?.branch}>{ltr(w?.branch || 'No worktree')}</span>
+          <span class="mono truncate-start" title={w?.branch}>{ltr(w?.branch || t('files.files_tab.no_worktree'))}</span>
           <Icon name="chevrons-up-down" size={12} class="faint" />
         </>} items={(s.worktrees || []).filter((x) => x.repo === project.repo && (!x.project || x.project === project.id)).map((x) => ({
           label: <span class="mono">{x.branch}</span>, sub: [machineOf(s, x.machine)?.name, x.branch === project.branch && 'assigned'].filter(Boolean).join(' · '), checked: x.id === w?.id,
@@ -237,15 +234,15 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
         }))} />
       <div class="fx-mach">
         <i class={cx('dot', offline ? 'failed' : 'working')} />
-        <span>{m ? m.name : 'No machine'}</span>
+        <span>{m ? m.name : t('files.files_tab.no_machine')}</span>
         <span class="mono truncate-start faint" title={w?.folder}>{ltr(w?.folder)}</span>
       </div>
     </div>
     <div class="fx-find search">
       <Icon name="search" size={13} />
-      <input class="input" placeholder="Go to file" aria-label="Go to file" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+      <input class="input" placeholder={t('files.files_tab.go_to_file')} aria-label={t('files.files_tab.go_to_file')} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
     </div>
-    {missing && <p class="fx-note"><span class="mono">{missing}</span> has no worktree yet. This is <span class="mono">{w?.branch}</span>.</p>}
+    {missing && <p class="fx-note">{t('files.files_tab.missing_has_no_worktree_yet_this', { missing: <span class="mono">{missing}</span>, branch: <span class="mono">{w?.branch}</span> })}</p>}
     <div class="fx-tree" data-main>
       {found ? <ul class="fx-found">
         {found.map((f) => <li key={f.path}>
@@ -254,9 +251,9 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
           <span class="truncate-start mono" title={f.path}>{ltr(f.path)}</span>
         </button>
       </li>)}
-        {found.length === 0 && <li class="fx-none" data-empty>No file matches</li>}
+        {found.length === 0 && <li class="fx-none" data-empty>{t('files.files_tab.no_file_matches')}</li>}
       </ul>
-        : <ul role="tree" aria-label={'Files in ' + (w?.branch || '')}>
+        : <ul role="tree" aria-label={t('files.files_tab.files_in_branch', { branch: w?.branch || '' })}>
           <Tree node={tree} depth={0} open={open} toggle={toggle} sel={sel} pick={pick} changes={changes} dirty={dirty} />
         </ul>}
     </div>
@@ -265,7 +262,7 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
   const crumbs = sel ? sel.split('/') : [];
   const c = sel && changes.get(sel);
   const head = <div class="fx-head">
-    {phone && <a class="icon-btn" href={href(`${placePath(project)}/files`)} aria-label="Back to the files"><Icon name="arrow-left" size={16} /></a>}
+    {phone && <a class="icon-btn" href={href(`${placePath(project)}/files`)} aria-label={t('files.files_tab.back_to_the_files')}><Icon name="arrow-left" size={16} /></a>}
     {!phone && <Back path={route.path} />}
     <div class="fx-crumbs mono" title={sel!}>
       {crumbs.length > 1 && <><span class="fx-dir muted">{ltr(crumbs.slice(0, -1).join(' / '))}</span><span class="faint">/</span></>}
@@ -273,53 +270,52 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
     </div>
     {c && STATUS[c] && <span class={cx('fx-st', STATUS[c][0])}>{STATUS[c][1]}</span>}
     <span class="fx-gap" />
-    {file && <span class="fx-size muted">{lines ? plural(lines, 'line') + ' · ' : ''}{fileSize(file.size)}</span>}
-    {textFile && readOnly && !offline && <span class="fx-ro muted" title="Agents never edit the base branch directly"><Icon name="lock" size={12} />Read-only</span>}
-    {c && <a class="btn sm" href={href(`${placePath(project)}/git`)} aria-label="Open in Git" title="Open in Git">
+    {file && <span class="fx-size muted">{lines ? t('files.files_tab.count_lines', { count: lines }) : ''}{fileSize(file.size)}</span>}
+    {textFile && readOnly && !offline && <span class="fx-ro muted" title={t('files.files_tab.agents_never_edit_the_base_branch')}><Icon name="lock" size={12} />{t('files.files_tab.read_only')}</span>}
+    {c && <a class="btn sm" href={href(`${placePath(project)}/git`)} aria-label={t('files.files_tab.open_in_git')} title={t('files.files_tab.open_in_git')}>
       <Icon name="git-branch" size={13} />
-      <span class="fx-lbl">Open in Git</span>
+      <span class="fx-lbl">{t('files.files_tab.open_in_git')}</span>
     </a>}
-    {textFile && !readOnly && <button type="button" class={cx('btn sm', isDirty && 'primary')} disabled={!isDirty} onClick={save} data-tip={isMac ? "⌘S" : "Ctrl+S"}>
-      Save
+    {textFile && !readOnly && <button type="button" class={cx('btn sm', isDirty && 'primary')} disabled={!isDirty} onClick={save} data-tip={isMac ? t('files.files_tab.s') : t('files.files_tab.ctrl_s')}>
+      {t('files.files_tab.save')}
     </button>}
-    {textFile && !readOnly && c && !isDirty && <button type="button" class="btn sm primary" aria-label="Commit" onClick={() => act.openDialog({ type: 'commit-file', wid, path: sel })}>
+    {textFile && !readOnly && c && !isDirty && <button type="button" class="btn sm primary" aria-label={t('files.files_tab.commit')} onClick={() => act.openDialog({ type: 'commit-file', wid, path: sel })}>
       <Icon name="git-commit-horizontal" size={13} />
-      <span class="fx-lbl">Commit</span>
+      <span class="fx-lbl">{t('files.files_tab.commit')}</span>
     </button>}
-    <Menu class="icon-btn" align="end" label="More" trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines > 0 ? [{ label: 'Wrap long lines', checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: 'Copy path', icon: 'copy', onSelect: () => { navigator.clipboard?.writeText(sel!).catch(() => {}); act.toast('Path copied'); } },
-        { label: 'Download', disabled: offline, onSelect: () => { if (act.refused()) return; act.toast(`Downloading ${crumbs[crumbs.length - 1]} from ${m!.name}`); } }]} />
+    <Menu class="icon-btn" align="end" label={t('files.files_tab.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines > 0 ? [{ label: t('files.files_tab.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { navigator.clipboard?.writeText(sel!).catch(() => {}); act.toast('Path copied'); } },
+        { label: t('files.files_tab.download'), disabled: offline, onSelect: () => { if (act.refused()) return; act.toast(t('files.files_tab.downloading_crumbs_from_name', { crumbs: crumbs[crumbs.length - 1], name: m!.name })); } }]} />
   </div>;
 
   let body;
   if (offline) body = <div class="fx-state" data-empty>
     <Icon name="monitor" size={20} class="faint" />
-    <strong>{m ? m.name : 'The machine'} is offline</strong>
+    <strong>{m ? t('files.files_tab.name_is_offline', { name: m.name }) : t('files.files_tab.the_machine_is_offline')}</strong>
   </div>;
-  else if (!sel) body = <div class="fx-state" data-empty><Icon name="file" size={20} class="faint" /><strong>No file open</strong></div>;
+  else if (!sel) body = <div class="fx-state" data-empty><Icon name="file" size={20} class="faint" /><strong>{t('files.files_tab.no_file_open')}</strong></div>;
   else if (!file) body = <div class="fx-state" data-empty>
     <Icon name="file" size={20} class="faint" />
-    <strong>This file is not in {w.branch}</strong>
+    <strong>{t('files.files_tab.this_file_is_not_in_branch', { branch: w.branch })}</strong>
     <span class="mono">{sel}</span>
   </div>;
-  else if (loading) body = <div class="fx-state"><Icon name="loader-circle" size={18} class="spin faint" /><span>Reading from {m.name}…</span></div>;
+  else if (loading) body = <div class="fx-state"><Icon name="loader-circle" size={18} class="spin faint" /><span>{t('files.files_tab.reading_from_name', { name: m.name })}</span></div>;
   else if (file.image && extOf(file.path) === 'svg') body = <div class="fx-pic"><img src={svgUrl(file.path)} alt={file.path} /></div>;
   else if (file.binary || file.size > TEXT_LIMIT) body = <div class="fx-state">
     <Icon name={file.binary ? 'archive' : 'file-text'} size={20} class="faint" />
-    <strong>{file.binary ? 'Binary file' : 'Too large to show'} · {fileSize(file.size)}</strong>
-    <button type="button" class="btn" onClick={() => { if (act.refused()) return; act.toast(`Downloading ${crumbs[crumbs.length - 1]} from ${m.name}`); }}>
-      Download
+    <strong>{file.binary ? t('files.files_tab.binary_file_size', { file_size: fileSize(file.size) }) : t('files.files_tab.too_large_to_show_file_size', { file_size: fileSize(file.size) })}</strong>
+    <button type="button" class="btn" onClick={() => { if (act.refused()) return; act.toast(t('files.files_tab.downloading_crumbs_from_name', { crumbs: crumbs[crumbs.length - 1], name: m.name })); }}>
+      {t('files.files_tab.download')}
     </button>
   </div>;
   else body = <>
     {busy && <p class="fx-busy">
     <Icon name="info" size={13} />
-    {worker.name}
-    {' is working in this worktree. When you save, it is told which file you changed.'}
+    {t('files.files_tab.name_is_working_in_this_worktree', { name: worker.name })}
   </p>}
     <CodeEditor key={wid + ':' + file.path} doc={shown} path={file.path} wrap={wrap} readOnly={readOnly} onChange={edit} onSave={save} />
   </>;
 
-  const main = <section class="fx-main" aria-label="Open file">{sel && head}{body}</section>;
+  const main = <section class="fx-main" aria-label={t('files.files_tab.open_file')}>{sel && head}{body}</section>;
   if (phone) return <div class="fx phone">{sel ? main : side}</div>;
   return <div class="fx">{side}{main}<ListResizer s={s} fallback={300} /></div>;
 }

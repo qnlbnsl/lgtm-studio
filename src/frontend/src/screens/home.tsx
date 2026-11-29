@@ -12,6 +12,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import { RequestBlock, Avatar, Menu, Empty, StateWord } from '../ui';
 import type { Id, Project, Request, Route, State } from '../types';
+import { t as tx } from '../texts';
 
 const KINDS = ['question', 'approval', 'merge', 'failed'];
 // The old Questions and Approvals tabs are now the Type filter on this page.
@@ -38,16 +39,16 @@ function PhoneOffer({ s }: { s: State }) {
   if (s.phoneOffer !== 'open' || !live.on && s.settings.ntfyServer) return null;
   return <div class="phone-offer" role="note" aria-busy={busy('phone-offer')}>
     <Icon name="smartphone" size={14} />
-    <span>Notifications are off</span>
-    <a class="btn sm" href={href('/notifications')}>Set up</a>
-    <button type="button" class="btn sm ghost" disabled={busy('phone-offer')} onClick={act.declinePhoneOffer}>Dismiss</button>
+    <span>{tx('home.phone_offer.notifications_are_off')}</span>
+    <a class="btn sm" href={href('/notifications')}>{tx('home.phone_offer.set_up')}</a>
+    <button type="button" class="btn sm ghost" disabled={busy('phone-offer')} onClick={act.declinePhoneOffer}>{tx('home.phone_offer.dismiss')}</button>
   </div>;
 }
 
 interface FilterItem { id: Id; label: string; n: number }
 function FilterMenu({ label, value, items, onPick }: { label: string; value: Id | null; items: FilterItem[]; onPick: (id: Id | null) => void }) {
   const cur = items.find((x) => x.id === value);
-  return <Menu class={cx('btn filter-btn', value && 'set')} label={label} width={240} trigger={<><span class="muted">{label}</span><b>{cur ? cur.label : 'All'}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: 'All', sub: String(items.reduce((n, x) => n + x.n, 0)), checked: !value, onSelect: () => onPick(null) },
+  return <Menu class={cx('btn filter-btn', value && 'set')} label={label} width={240} trigger={<><span class="muted">{label}</span><b>{cur ? cur.label : tx('home.filter_menu.all')}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: tx('home.filter_menu.all'), sub: String(items.reduce((n, x) => n + x.n, 0)), checked: !value, onSelect: () => onPick(null) },
       { sep: true }, ...items.map((x) => ({ label: x.label, sub: String(x.n), checked: value === x.id, onSelect: () => onPick(x.id) }))]} />;
 }
 
@@ -120,7 +121,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
 
   return <div class="view home">
     <div class="home-head">
-      <h1>Needs attention</h1>
+      <h1>{tx('home.home.needs_attention')}</h1>
       <span class={cx('count', all.length && 'warn')}>{all.length}</span>
       <span class="grow" />
       <PhoneOffer s={s} />
@@ -128,26 +129,25 @@ export function Home({ s, route }: { s: State; route: Route }) {
     <div class="toolbar home-filters">
       <div class="search">
         <Icon name="search" size={14} />
-        <input class="input" placeholder="Search" aria-label="Search requests" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+        <input class="input" placeholder={tx('home.home.search')} aria-label={tx('home.home.search_requests')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
-      <div class="seg" role="group" aria-label="Type">
+      <div class="seg" role="group" aria-label={tx('home.home.type')}>
         <button type="button" aria-pressed={!kind} onClick={() => setKind(null)}>
-          All
-          <span class="seg-n">{kindItems.reduce((n, x) => n + x.n, 0)}</span>
+          {tx('home.home.all_n', { n: <span class="seg-n">{kindItems.reduce((n, x) => n + x.n, 0)}</span> })}
         </button>
         {kindItems.map((x) => <button type="button" key={x.id} aria-pressed={kind === x.id} onClick={() => setKind(kind === x.id ? null : x.id)}>
           {x.label}
           <span class="seg-n">{x.n}</span>
         </button>)}
       </div>
-      <FilterMenu label="Repository" value={f.repo} items={repoItems} onPick={(v) => setF({ repo: v, project: v && f.project && projectOf(s, f.project).repo !== v ? null : f.project })} />
-      <FilterMenu label="Project" value={f.project} items={projItems} onPick={(v) => setF({ ...f, project: v })} />
+      <FilterMenu label={tx('home.home.repository')} value={f.repo} items={repoItems} onPick={(v) => setF({ repo: v, project: v && f.project && projectOf(s, f.project).repo !== v ? null : f.project })} />
+      <FilterMenu label={tx('home.home.project')} value={f.project} items={projItems} onPick={(v) => setF({ ...f, project: v })} />
       <label class="check show-answered">
         <input type="checkbox" checked={answered} onChange={(e) => setAnswered(e.currentTarget.checked)} />
-        Show answered
+        {tx('home.home.show_answered')}
       </label>
       {anyFilter && <button type="button" class="btn ghost sm" onClick={() => { setF({ repo: null, project: null }); setQ(''); setKind(null); }}>
-        Clear
+        {tx('home.home.clear')}
       </button>}
     </div>
     <div class="view-body">
@@ -176,16 +176,16 @@ export function Home({ s, route }: { s: State; route: Route }) {
           {rows.length === 0 && <tr class="rq-none">
             <td colspan={COLS.length} data-empty>
               {anyFilter ? <>
-            {'No open request matches. '}
+            {tx('home.home.no_open_request_matches')}
             <button type="button" class="link" onClick={() => { setF({ repo: null, project: null }); setQ(''); setKind(null); }}>
-              Clear the filters
+              {tx('home.home.clear_the_filters')}
             </button>
-          </> : 'No open requests'}
+          </> : tx('home.home.no_open_requests')}
             </td>
           </tr>}
           {done.length > 0 && <tr class="rq-group">
             <td colspan={COLS.length}>
-              {done.some((r) => r.status === 'cancelled') ? 'Closed' : 'Answered'}
+              {done.some((r) => r.status === 'cancelled') ? tx('home.home.closed') : tx('home.home.answered')}
               <span class="count">{done.length}</span>
             </td>
           </tr>}
@@ -199,7 +199,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
 // ---- All projects ------------------------------------------------------------------
 export function StageDots({ stage }: { stage: string }) {
   const i = STAGES.indexOf(stage);
-  return <span class="stage-dots" title={'Stage: ' + stage}>
+  return <span class="stage-dots" title={tx('home.stage_dots.stage', { stage })}>
     {STAGES.map((x, n) => <i key={x} class={cx(n < i && 'done', n === i && 'now')} />)}
     <span>{stage}</span>
   </span>;
@@ -208,14 +208,14 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
   return <table class="table">
     <thead>
       <tr>
-        <th>Project</th>
-        {showRepo && <th>Repository</th>}
-        <th>Stage</th>
-        <th>Status</th>
-        <th>Project lead</th>
-        <th class="num">Agents</th>
-        <th>Machine</th>
-        <th>Branch</th>
+        <th>{tx('home.project_table.project')}</th>
+        {showRepo && <th>{tx('home.project_table.repository')}</th>}
+        <th>{tx('home.project_table.stage')}</th>
+        <th>{tx('home.project_table.status')}</th>
+        <th>{tx('home.project_table.project_lead')}</th>
+        <th class="num">{tx('home.project_table.agents')}</th>
+        <th>{tx('home.project_table.machine')}</th>
+        <th>{tx('home.project_table.branch')}</th>
         <th />
       </tr>
     </thead>
@@ -232,17 +232,17 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
         <td>{p.archived ? <span class="muted">—</span> : <StageDots stage={p.stage} />}</td>
         <td><StateWord status={st} /></td>
         <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : (lead.activity || agentStatus(s, lead).word)}</td>
-        <td class="num muted">{p.archived ? '—' : `${working} of ${ags.length}`}</td>
+        <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
         <td class="muted">{machineOf(s, p.machine)?.name}</td>
         <td class="mono muted">{p.branch}</td>
         <td style="text-align:right">
           {p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>
-          Restore
+          {tx('home.project_table.restore')}
         </button>}
         </td>
       </tr>;
     })}
-      {projects.length === 0 && <tr><td colspan={9} class="muted" data-empty>No project matches.</td></tr>}
+      {projects.length === 0 && <tr><td colspan={9} class="muted" data-empty>{tx('home.project_table.no_project_matches')}</td></tr>}
     </tbody>
   </table>;
 }
@@ -254,21 +254,21 @@ export function AllProjects({ s }: { s: State }) {
     && (status === 'all' || (status === 'needs' && projectStatus(s, p).tone === 'warn') || (status === 'archived' && p.archived)));
   return <div class="view">
     <div class="home-head">
-      <h1>All projects</h1>
+      <h1>{tx('home.all_projects.all_projects')}</h1>
       <span class="count">{counts.all}</span>
       <span class="grow" />
       <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project' })}>
         <Icon name="plus" size={14} />
-        New project
+        {tx('home.all_projects.new_project')}
       </button>
     </div>
     <div class="toolbar">
       <div class="search">
         <Icon name="search" size={14} />
-        <input class="input" placeholder="Search" aria-label="Search projects" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+        <input class="input" placeholder={tx('home.all_projects.search')} aria-label={tx('home.all_projects.search_projects')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
-      <div class="seg" role="group" aria-label="Status">
-        {[['all', 'All'], ['needs', 'Open requests'], ['archived', 'Archived']].map(([k, l]) => <button type="button" key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>
+      <div class="seg" role="group" aria-label={tx('home.all_projects.status')}>
+        {[['all', 'All'], ['needs', tx('home.all_projects.open_requests')], ['archived', 'Archived']].map(([k, l]) => <button type="button" key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>
           {l}
           <span class="seg-n">{counts[k]}</span>
         </button>)}

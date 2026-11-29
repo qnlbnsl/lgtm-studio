@@ -1,7 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { t } from '../texts';
 
-const refused = 'The server refused the request.';
-const noAnswer = 'The server did not answer.';
+const refused = t('server.agent_copy.refused');
+const noAnswer = t('server.agent_copy.no_answer');
 // The server stores this settlement and replays it under the same key, so a retry needs a new key.
 const notTaken = 'The machine did not take the folder command.';
 

@@ -15,6 +15,7 @@ import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent }
 import type { LaneNeed } from '../data';
 import { taskPath, nextLabel } from '../data';
 import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent } from '../types';
+import { t as tx } from '../texts';
 
 // ---- status line ----------------------------------------------------------------
 // The project's stage and phase as one quiet line that links to Workflow.
@@ -24,9 +25,9 @@ export function StatusLine({ s, project }: { s: State; project: Project }) {
     <Icon name="arrow-right" size={12} class="faint" />
   </a>;
   const phase = PHASES.find((p) => p.id === project.phase)!;
-  return <a class="status-link" href={href(`/p/${project.id}/status`)} title="Open Workflow">
+  return <a class="status-link" href={href(`/p/${project.id}/status`)} title={tx('project.status_line.open_workflow')}>
     <span>{phase.name}</span>
-    <span class="muted">· Phase {phase.n} of 8</span>
+    <span class="muted">{tx('project.status_line.phase_n_of_8', { n: phase.n })}</span>
     <Icon name="arrow-right" size={12} class="faint" />
   </a>;
 }
@@ -37,7 +38,7 @@ export function StatusLine({ s, project }: { s: State; project: Project }) {
 const PRIO_ICON: Record<string, string> = { Urgent: 'zap', High: 'arrow-up', Medium: 'minus', Low: 'arrow-down' };
 function Priority({ p, label = false }: { p: string; label?: boolean }) {
   if (live.on) return null;
-  return <span class={cx('prio', 'p-' + p.toLowerCase())} title={'Priority: ' + p}>
+  return <span class={cx('prio', 'p-' + p.toLowerCase())} title={tx('project.priority.priority_p', { p })}>
     <Icon name={PRIO_ICON[p]!} size={12} />
     {label && <span>{p}</span>}
   </span>;
@@ -58,11 +59,11 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
     <h3>{sp.name}</h3>
     {reqs.length > 0 && <div class={cx('need', failed && 'error')}>
       <Icon name={failed ? 'circle-alert' : 'bell'} size={13} />
-      {reqs.length === 1 ? ({ question: 'Awaiting answer', approval: 'Awaiting approval', merge: 'Awaiting merge', failed: 'Failed start' } as Record<string, string>)[reqs[0]!.kind] : `${reqs.length} open requests`}
+      {reqs.length === 1 ? ({ question: tx('project.sprint_card.question'), approval: tx('project.sprint_card.approval'), merge: tx('project.sprint_card.merge'), failed: tx('project.sprint_card.failed') } as Record<string, string>)[reqs[0]!.kind] : tx('project.sprint_card.reqs_open_requests', { reqs: reqs.length })}
     </div>}
     <div class="card-foot">
       <span class="stage-word">{sp.phase}</span>
-      {t ? <span class="muted truncate">{t.area || teamName(t)}</span> : <span class="faint">No team</span>}
+      {t ? <span class="muted truncate">{t.area || teamName(t)}</span> : <span class="faint">{tx('project.sprint_card.no_team')}</span>}
       <span class="grow" />
       {pr.total > 0 && <span class="faint num">{pr.done}/{pr.total}</span>}
     </div>
@@ -88,8 +89,7 @@ function useCardTip(): CardTip {
       const left = Math.max(r.left, box.left + 8), right = Math.min(r.right, box.right - 8); if (right - left < 120) return;
       setTip({ sp, left, width: right - left, ...(below ? { top: r.bottom + 6 } : { bottom: innerHeight - r.top + 6 }) }); }, now ? 0 : 350); };
   const el = tip ? <div class="card-tldr" role="tooltip" style={{ left: tip.left + 'px', width: tip.width + 'px', top: tip.top != null ? tip.top + 'px' : 'auto', bottom: tip.bottom != null ? tip.bottom + 'px' : 'auto' }}>
-    <b>TL;DR:</b>
-    {' '}
+    {tx('project.use_card_tip.tl_dr', { b: (children) => <b>{children}</b> })}
     {tip.sp.goal}
   </div> : null;
   return { show, hide, el };
@@ -97,7 +97,7 @@ function useCardTip(): CardTip {
 // A card drags to any lane. A lane whose needs the card has not met takes no card and says what
 // it still needs. A forced move is made from the sprint's own page.
 function BoardView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: boolean }) {
-  const [col, setCol] = useState('In progress'); const tip = useCardTip();
+  const [col, setCol] = useState(tx('project.board_view.in_progress')); const tip = useCardTip();
   const lanes = useRef<HTMLDivElement>(null); const [edge, setEdge] = useState({ l: false, r: false });
   const [drag, setDrag] = useState<Id | null>(null); const [over, setOver] = useState<{ c: string; before: Id | null } | null>(null);
   // The edges fade where lanes are cut off by the scroll.
@@ -125,7 +125,7 @@ function BoardView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
   const dndOf = (sp: Sprint): CardDrag | false => canDrag && ({ can: true, cls: cx(drag === sp.id && 'dragging', over?.before === sp.id && 'drop-before'),
     start: (e: DragEvent) => { e.dataTransfer!.setData('text/plain', sp.label); e.dataTransfer!.effectAllowed = 'move'; tip.hide(); setDrag(sp.id); }, end: () => { setDrag(null); setOver(null); } });
   return <>
-    <div class="col-jump only-phone-flex" role="tablist" aria-label="Board lanes">
+    <div class="col-jump only-phone-flex" role="tablist" aria-label={tx('project.board_view.board_lanes')}>
       {COLUMNS.map((c) => <button type="button" key={c} class="tab" aria-selected={col === c} onClick={() => { setCol(c); document.getElementById('lane-' + c.replace(' ', '-'))?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }); }}>
       {c}
       <span class="count">{items.filter((x) => x.column === c).length}</span>
@@ -136,7 +136,7 @@ function BoardView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
         {COLUMNS.map((c) => { const list = sorted(c); const need = lacks(c);
         return <section class={cx('board-lane', need.length > 0 && 'locked', over?.c === c && !over.before && 'drop-end')} key={c} id={'lane-' + c.replace(' ', '-')} aria-label={c} onDragOver={onOver(c)} onDrop={onDrop(c)}>
           <header><h2>{c}</h2><span class="count">{list.length}</span></header>
-          {need.length > 0 && <p class="lane-why"><Icon name="lock" size={12} /><span>Needs {need.map((n) => n.short).join(', ')}</span></p>}
+          {need.length > 0 && <p class="lane-why"><Icon name="lock" size={12} /><span>{tx('project.board_view.needs_join', { join: need.map((n) => n.short).join(', ') })}</span></p>}
           <div class="cards">{list.map((sp) => <SprintCard key={sp.id} s={s} sp={sp} hover={drag ? null : tip} dnd={dndOf(sp)} inRepo={inRepo} />)}</div>
         </section>; })}
       </div>
@@ -189,9 +189,9 @@ function TableView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
         <td class="muted">{t ? teamName(t) : '—'}</td>
         <td>{x.phase}</td>
         <td><span class={cx('status-word', 'st-' + x.column.replace(' ', '-').toLowerCase())}>{x.column}</span></td>
-        <td class="num muted">{pr.total ? `${pr.done} of ${pr.total}` : '—'}</td>
+        <td class="num muted">{pr.total ? tx('project.table_view.done_of_total', { done: pr.done, total: pr.total }) : '—'}</td>
       </tr>; })}
-        {rows.length === 0 && <tr><td colspan={TCOLS.length} class="muted" data-empty>No sprints</td></tr>}
+        {rows.length === 0 && <tr><td colspan={TCOLS.length} class="muted" data-empty>{tx('project.table_view.no_sprints')}</td></tr>}
       </tbody>
     </table>
   </div>;
@@ -208,7 +208,7 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
   const from = Math.floor(span[0]), to = Math.ceil(span[1]); const days = Array.from({ length: to - from }, (_, i) => from + i);
   const x = (d: number) => (d - from) * DAYPX;
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
-  const label = (d: number) => { const t = new Date(day0.getTime() + d * DAY); return d === 0 ? 'Today' : t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' }); };
+  const label = (d: number) => { const t = new Date(day0.getTime() + d * DAY); return d === 0 ? tx('project.roadmap_view.today') : t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' }); };
   const groups: { e: RoadmapGroup | null; list: Sprint[] }[] = [...epics.map((e) => ({ e, list: items.filter((sp) => keyOf(sp) === e.id) })), { e: null, list: items.filter((sp) => !keyOf(sp)) }].filter((g) => g.e || g.list.length);
   const todayX = x((now - day0.getTime()) / DAY);
   // Two dedicated columns: the names stay put on the left, and only the time line scrolls sideways under its own header.
@@ -222,7 +222,7 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
   const name = (r: RoadmapRow) => r.k === 'goal' ? <div class="rm-cell rm-goal" key="goal"><Icon name="target" size={13} class="faint" /><span class="truncate">{project?.goal}</span></div>
     : r.k === 'epic' ? <div class="rm-cell epic" key={r.id}>
       <Icon name="layers" size={13} class="faint" />
-      {r.e?.to ? <a class="truncate" href={href(r.e.to)}><b>{r.e.name}</b></a> : <b class="truncate">{r.e ? r.e.name : 'No epic'}</b>}
+      {r.e?.to ? <a class="truncate" href={href(r.e.to)}><b>{r.e.name}</b></a> : <b class="truncate">{r.e ? r.e.name : tx('project.roadmap_view.no_epic')}</b>}
       <span class="count">{r.n}</span>
     </div>
     : <div class="rm-cell" key={r.id}><span class="tag">{r.sp!.label}</span><a class="truncate" href={sprintHref(r.sp!)}>{r.sp!.name}</a></div>;
@@ -235,9 +235,9 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
   return <div class="roadmap" data-main>
     <div class="rm-grid" style={{ '--rm-w': (to - from) * DAYPX + 'px', '--day': DAYPX + 'px' }}>
       <div class="rm-names">
-        <div class="rm-cell rm-head">{repo ? 'Project and sprint' : 'Epic and sprint'}</div>
+        <div class="rm-cell rm-head">{repo ? tx('project.roadmap_view.project_and_sprint') : tx('project.roadmap_view.epic_and_sprint')}</div>
         {rows.map(name)}
-        {groups.length === 0 && <div class="rm-cell muted" data-empty>{repo ? 'No projects' : 'No epics'}</div>}
+        {groups.length === 0 && <div class="rm-cell muted" data-empty>{repo ? tx('project.roadmap_view.no_projects') : tx('project.roadmap_view.no_epics')}</div>}
       </div>
       <div class="rm-time">
         <div class="rm-cell rm-head rm-axis">
@@ -263,7 +263,7 @@ export function RepoBoard({ s, repo, route }: { s: State; repo: Repo; route: Rou
   const views = [['board', 'Board', 'kanban'], ['table', 'Table', 'table-2'], ['roadmap', 'Roadmap', 'calendar']];
   return <div class="board-page">
     <div class="board-bar">
-      <nav class="view-tabs" aria-label="Board views">
+      <nav class="view-tabs" aria-label={tx('project.repo_board.board_views')}>
         {views.map(([id, label, icon]) => <a key={id} class="view-tab" aria-current={view === id ? 'page' : undefined} href={href(`/r/${repo.id}/board${id === 'board' ? '' : '/' + id}`)}>
         <Icon name={icon!} size={14} />
         {label}
@@ -271,11 +271,11 @@ export function RepoBoard({ s, repo, route }: { s: State; repo: Repo; route: Rou
       </nav>
       <div class="search">
         <Icon name="search" size={14} />
-        <input class="input" placeholder="Filter" aria-label="Filter sprints" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+        <input class="input" placeholder={tx('project.repo_board.filter')} aria-label={tx('project.repo_board.filter_sprints')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
-      <Menu class={cx('btn filter-btn', only && 'set')} label="Project" width={240} trigger={<><span class="muted">Project</span><b>{only ? only.name : 'All'}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: 'All', sub: String(all.length), checked: !only, onSelect: () => setPid(null) }, { sep: true }, ...ps.map((p) => ({ label: p.name, sub: String(all.filter((x) => x.project === p.id).length), checked: only?.id === p.id, onSelect: () => setPid(p.id) }))]} />
+      <Menu class={cx('btn filter-btn', only && 'set')} label={tx('project.repo_board.project')} width={240} trigger={<><span class="muted">{tx('project.repo_board.project')}</span><b>{only ? only.name : tx('project.repo_board.all')}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: tx('project.repo_board.all'), sub: String(all.length), checked: !only, onSelect: () => setPid(null) }, { sep: true }, ...ps.map((p) => ({ label: p.name, sub: String(all.filter((x) => x.project === p.id).length), checked: only?.id === p.id, onSelect: () => setPid(p.id) }))]} />
       <span class="grow" />
-      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? 'Leave focus' : 'Focus on the board'} data-tip={focus ? 'Leave focus · Esc' : 'Focus'} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
+      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? tx('project.repo_board.leave_focus') : tx('project.repo_board.focus_on_the_board')} data-tip={focus ? tx('project.repo_board.leave_focus_esc') : tx('project.repo_board.focus')} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
         <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
       </button>
     </div>
@@ -290,16 +290,16 @@ export function Board({ s, project, route }: { s: State; project: Project; route
   const epics = epicsOf(s, project.id);
   useKey((e) => { if (e.key === 'Escape' && store.state.ui.focus && !store.state.dialog) update((st) => { st.ui.focus = false; }); }, []);
   if (project.archived) return <div class="page">
-    <Empty title="This project is archived" icon="archive">
+    <Empty title={tx('project.board.this_project_is_archived')} icon="archive">
       <button type="button" class="btn sm" disabled={live.on && board.busy('project:' + project.id)} aria-busy={live.on && board.busy('project:' + project.id)} onClick={() => act.archiveProject(project.id, false)}>
-        Restore
+        {tx('project.board.restore')}
       </button>
     </Empty>
   </div>;
   const views = [['board', 'Board', 'kanban'], ['table', 'Table', 'table-2'], ['roadmap', 'Roadmap', 'calendar']];
   return <div class="board-page">
     <div class="board-bar">
-      <nav class="view-tabs" aria-label="Board views">
+      <nav class="view-tabs" aria-label={tx('project.board.board_views')}>
         {views.map(([id, label, icon]) => <a key={id} class="view-tab" aria-current={view === id ? 'page' : undefined} href={href(`/p/${project.id}/board${id === 'board' ? '' : '/' + id}`)}>
         <Icon name={icon!} size={14} />
         {label}
@@ -307,12 +307,12 @@ export function Board({ s, project, route }: { s: State; project: Project; route
       </nav>
       <div class="search">
         <Icon name="search" size={14} />
-        <input class="input" placeholder="Filter" aria-label="Filter sprints" value={f.q} onInput={(e) => f.setQ(e.currentTarget.value)} />
+        <input class="input" placeholder={tx('project.board.filter')} aria-label={tx('project.board.filter_sprints')} value={f.q} onInput={(e) => f.setQ(e.currentTarget.value)} />
       </div>
-      <Menu class={cx('btn filter-btn', f.epic && 'set')} label="Epic" width={240} trigger={<><span class="muted">Epic</span><b>{f.epic ? byId(s.epics, f.epic)!.name : 'All'}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: 'All', sub: String(f.all.length), checked: !f.epic, onSelect: () => f.setEpic(null) }, { sep: true }, ...epics.map((e) => ({ label: e.name, sub: String(f.all.filter((x) => x.epic === e.id).length), checked: f.epic === e.id, onSelect: () => f.setEpic(e.id) }))]} />
+      <Menu class={cx('btn filter-btn', f.epic && 'set')} label={tx('project.board.epic')} width={240} trigger={<><span class="muted">{tx('project.board.epic')}</span><b>{f.epic ? byId(s.epics, f.epic)!.name : tx('project.board.all')}</b><Icon name="chevron-down" size={12} /></>} items={[{ label: tx('project.board.all'), sub: String(f.all.length), checked: !f.epic, onSelect: () => f.setEpic(null) }, { sep: true }, ...epics.map((e) => ({ label: e.name, sub: String(f.all.filter((x) => x.epic === e.id).length), checked: f.epic === e.id, onSelect: () => f.setEpic(e.id) }))]} />
       <span class="grow" />
       <StatusLine s={s} project={project} />
-      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? 'Leave focus' : 'Focus on the board'} data-tip={focus ? 'Leave focus · Esc' : 'Focus'} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
+      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? tx('project.board.leave_focus') : tx('project.board.focus_on_the_board')} data-tip={focus ? tx('project.board.leave_focus_esc') : tx('project.board.focus')} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
         <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
       </button>
     </div>
@@ -323,17 +323,17 @@ export function Board({ s, project, route }: { s: State; project: Project; route
 }
 
 // ---- tables ---------------------------------------------------------------------
-const BLOCKED_BY: Record<string, string> = { approval: 'Blocked by an approval', question: 'Blocked by a question', failed: 'Blocked by a failed start' };
+const BLOCKED_BY: Record<string, string> = { approval: tx('project.blocked_by.approval'), question: tx('project.blocked_by.question'), failed: tx('project.blocked_by.failed') };
 function TaskState({ t }: { t: Task }) {
   const tone = ({ done: 'success', blocked: 'warn', active: 'info', review: 'info', queue: '' } as Record<string, string>)[t.state];
-  const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || 'Blocked' : TASK_STATES[t.state];
+  const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || tx('project.task_state.blocked') : TASK_STATES[t.state];
   return <span class={cx('badge', tone)}>{word}</span>;
 }
 export function TaskTable({ s, tasks, showSprint = false }: { s: State; tasks: Task[]; showSprint?: boolean }) {
-  if (!tasks.length) return <Empty title="No tasks" />;
+  if (!tasks.length) return <Empty title={tx('project.task_table.no_tasks')} />;
   return <table class="table">
     <thead>
-      <tr><th>Task</th><th>Title</th><th>State</th><th>Owner</th>{showSprint && <th>Sprint</th>}<th class="num">Points</th></tr>
+      <tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th>{showSprint && <th>{tx('project.task_table.sprint')}</th>}<th class="num">{tx('project.task_table.points')}</th></tr>
     </thead>
     <tbody>
       {tasks.map((t) => { const o = t.owner ? agentOf(s, t.owner) : undefined; const sp = byId(s.sprints, t.sprint);
@@ -344,7 +344,7 @@ export function TaskTable({ s, tasks, showSprint = false }: { s: State; tasks: T
         <td class="truncate" style="max-width:420px">{t.title}</td>
         <td><TaskState t={t} /></td>
         <td>
-          {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span>{o.name}</span></span> : <span class="faint">Unassigned</span>}
+          {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
         </td>
         {showSprint && <td class="muted">{sp?.label}</td>}
         <td class="num muted">{t.points}</td>
@@ -360,21 +360,21 @@ export function TaskTable({ s, tasks, showSprint = false }: { s: State; tasks: T
 // The plan is an HTML page, drawn in a frame. A narrow page has no room for a rail, so the
 // rail's parts sit under the title there.
 function TaskWord({ t }: { t: Task }) {
-  const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || 'Blocked' : TASK_STATES[t.state];
+  const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || tx('project.task_word.blocked') : TASK_STATES[t.state];
   return <span class={cx('tk-state', t.state === 'blocked' && 'warn-text', t.state === 'done' && 'muted')}>
     {t.state === 'done' && <Icon name="check" size={12} />}
     {word}
   </span>;
 }
-const STATEMENT_WORD: Record<string, string> = { holds: 'Holds', building: 'Being built', review: 'In review', stuck: 'Stuck', open: 'Not started' };
+const STATEMENT_WORD: Record<string, string> = { holds: tx('project.statement_word.holds'), building: tx('project.statement_word.building'), review: tx('project.statement_word.review'), stuck: tx('project.statement_word.stuck'), open: tx('project.statement_word.open') };
 export function SprintPage({ s, project, sprintId, tab, task }: { s: State; project: Project; sprintId: Id; tab?: string; task?: string }) {
   const sp = byId(s.sprints, sprintId); const [adding, setAdding] = useState(false); const [title, setTitle] = useState('');
   // The open tab is in the address, so a link can open the plan. A switch replaces the entry, so Back returns to the board.
   const setTab = (id: string) => swap(`/p/${project.id}/sprint/${sprintId}/${id}`);
   const frame = useRef<HTMLIFrameElement>(null); const pending = useRef<string | null>(null);
   if (!sp) return <div class="page">
-    <Empty title="This sprint does not exist">
-      <a class="link" href={href(`/p/${project.id}/board`)}>Back to the board</a>
+    <Empty title={tx('project.sprint_page.this_sprint_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.sprint_page.back_to_the_board')}</a>
     </Empty>
   </div>;
   const tasks = tasksOfSprint(s, sp.id); const reqs = requestsOfSprint(s, sp.id); const t = sp.team ? teamOf(s, sp.team) : undefined; const pr = sprintProgress(s, sp);
@@ -384,7 +384,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
     if (live.on) { const reply = await board.addTask(project, sp, title); if (reply) { setTitle(''); setAdding(false); } return; }
     update((st) => {
       st.tasks.push({ id: uid('t'), project: project.id, label: nextLabel(st, project), title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', points: 2, files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
-    act.toast('Task added. The project lead was told.'); setTitle(''); setAdding(false); };
+    act.toast(tx('project.sprint_page.task_added_the_project_lead_was')); setTitle(''); setAdding(false); };
   // The tabs. Requests is there only while a request waits, and it opens first. Otherwise Tasks opens, or Plan when there is a plan and no task.
   const tabs = ([reqs.length > 0 && ['requests', 'Requests', reqs.length], ['tasks', 'Tasks', null], ['plan', 'Plan', null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);
   const first = reqs.length ? 'requests' : tasks.length || !sp.plan ? 'tasks' : 'plan';
@@ -412,32 +412,32 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   const stops = (lane: string) => (t && t.stage !== LANE_STAGE[lane] && agentsOfTeam(s, t.id).some((a) => a.state === 'working') ? t : null);
   const moveTo = (lane: string) => { const miss = lacks(lane); const team = stops(lane); const go = () => act.moveSprint(sp.id, lane, { forced: true });
     if (!miss.length && !team) { act.moveSprint(sp.id, lane); return; }
-    if (team) act.confirm({ title: `Move ${sp.label} to ${lane}?`, body: `${sp.phase} is in progress. ${teamName(team)} gets a stop signal.`, lost: miss.map((n) => n.miss), action: 'Safe shutdown', danger: false, onConfirm: go, second: { action: 'Terminate', onConfirm: go } });
-    else act.confirm({ title: `Move ${sp.label} to ${lane}?`, lost: miss.map((n) => n.miss), action: 'Move anyway', onConfirm: go }); };
+    if (team) act.confirm({ title: tx('project.sprint_page.move_label_to_lane', { label: sp.label, lane }), body: tx('project.sprint_page.phase_is_in_progress_team_name', { phase: sp.phase, team_name: teamName(team) }), lost: miss.map((n) => n.miss), action: tx('project.sprint_page.safe_shutdown'), danger: false, onConfirm: go, second: { action: 'Terminate', onConfirm: go } });
+    else act.confirm({ title: tx('project.sprint_page.move_label_to_lane', { label: sp.label, lane }), lost: miss.map((n) => n.miss), action: tx('project.sprint_page.move_anyway'), onConfirm: go }); };
   const next = !live.on && nextLane(sp); const needs = next ? moveNeeds(s, sp, next) : []; const ready = needs.every((n) => n.met);
   // One place moves a sprint: the button at the top of the rail. It names the lane the sprint is in, and its menu
   // lists every lane. A lane with unmet needs lists them, and choosing it asks first. The agents move a sprint
   // as the workflow says, so a move by hand is the exception and no button leads to it.
   const laneItems = () => COLUMNS.map((c) => { const miss = c === sp.column ? [] : lacks(c);
-    return miss.length ? { label: c, why: `Needs ${miss.map((n) => n.short).join(', ')}`, onSelect: () => moveTo(c) } : { label: c, checked: c === sp.column, onSelect: () => moveTo(c) }; });
+    return miss.length ? { label: c, why: tx('project.sprint_page.needs_join', { join: miss.map((n) => n.short).join(', ') }), onSelect: () => moveTo(c) } : { label: c, checked: c === sp.column, onSelect: () => moveTo(c) }; });
   const teamLink = () => (t ? <a class="link" href={href(`/p/${project.id}/team/${t.id}`)}>{teamName(t)}</a> : null);
   const depLinks = () => deps.map((d, n) => <>{n > 0 && ', '}<a class="link" href={href(`/p/${project.id}/sprint/${d.id}`)}>{d.label}</a></>);
-  const none = <span class="muted">None</span>;
-  const facts: [string, ComponentChildren][] = [...(live.on ? [['Status', sp.column] as [string, ComponentChildren]] : []), ['Phase', sp.phase], ['Priority', sp.priority || none], ['Epic', epic ? epic.name : none], ['Team', teamLink() || none], ['Depends on', deps.length ? depLinks() : none]];
+  const none = <span class="muted">{tx('project.sprint_page.none')}</span>;
+  const facts: [string, ComponentChildren][] = [...(live.on ? [['Status', sp.column] as [string, ComponentChildren]] : []), ['Phase', sp.phase], ['Priority', sp.priority || none], ['Epic', epic ? epic.name : none], ['Team', teamLink() || none], [tx('project.sprint_page.depends_on'), deps.length ? depLinks() : none]];
   const nextFor = () => <span class="tk-gate-for">
-    <span class="muted">Before {next}</span>
-    <span class="muted num">{needs.filter((n) => n.met).length} of {needs.length}</span>
+    <span class="muted">{tx('project.sprint_page.before_next', { next })}</span>
+    <span class="muted num">{tx('project.sprint_page.met_of_needs', { met: needs.filter((n) => n.met).length, needs: needs.length })}</span>
   </span>;
-  const needList = () => needs.length > 0 && <ul class="tk-needs" aria-label={`Requirements for ${next}`}>
+  const needList = () => needs.length > 0 && <ul class="tk-needs" aria-label={tx('project.sprint_page.requirements_for_next', { next: String(next) })}>
     {needs.map((n, i) => <li key={i} class={cx(n.met && 'met')}>
-    <Icon name={n.met ? 'circle-check' : 'clock'} size={14} title={n.met ? 'Met' : 'Not met'} />
-    <span title={n.sprint ? `${n.sprint.name}, now in ${n.sprint.column}` : ''}>
+    <Icon name={n.met ? 'circle-check' : 'clock'} size={14} title={n.met ? tx('project.sprint_page.met') : tx('project.sprint_page.not_met')} />
+    <span title={n.sprint ? tx('project.sprint_page.name_now_in_column', { name: n.sprint.name, column: n.sprint.column }) : ''}>
       {n.sprint && <><span class="mono">{n.sprint.label}</span> </>}
       {n.met ? n.text : n.lack}
     </span>
   </li>)}
   </ul>;
-  const statusButton = () => <Menu class="btn tk-status" width={260} label={`Status: ${sp.column}. Move to another lane`} trigger={<><span>{sp.column}</span><Icon name="chevron-down" size={14} /></>} items={laneItems} />;
+  const statusButton = () => <Menu class="btn tk-status" width={260} label={tx('project.sprint_page.status_column_move_to_another_lane', { column: sp.column })} trigger={<><span>{sp.column}</span><Icon name="chevron-down" size={14} /></>} items={laneItems} />;
   // The statements of the end result that this sprint delivers, by their numbers.
   const result = s.workflow?.[project.id]?.result.statements || [];
   const delivers = (sp.statements || []).map((n) => ({ n, text: result[n - 1]?.text || '', state: result[n - 1]?.state || 'open' })).filter((x) => x.text);
@@ -446,40 +446,40 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
       <header class="tk-head">
         <div class="tk-titlerow">
           {/* Back returns to the view the owner came from. With none, the arrow opens the board. */}
-          <Back path={`/p/${project.id}/sprint`} or={<a class="icon-btn" href={href(`/p/${project.id}/board`)} aria-label="Back to the board" data-tip="Board">
+          <Back path={`/p/${project.id}/sprint`} or={<a class="icon-btn" href={href(`/p/${project.id}/board`)} aria-label={tx('project.sprint_page.back_to_the_board')} data-tip={tx('project.sprint_page.board')}>
             <Icon name="arrow-left" size={16} />
           </a>} />
           <span class="tag">{sp.label}</span>
           <h1 class="tk-name">{sp.name}</h1>
-          {sp.fix && <span class="badge info">Fix sprint</span>}
+          {sp.fix && <span class="badge info">{tx('project.sprint_page.fix_sprint')}</span>}
         </div>
         <div class="tk-narrow tk-statusline">
           {live.on && <span class="tk-now">{sp.column}</span>}
           <span>{sp.phase}</span>
-          {sp.priority && <span>{sp.priority} priority</span>}
+          {sp.priority && <span>{tx('project.sprint_page.priority', { priority: sp.priority })}</span>}
           {epic && <span>{epic.name}</span>}
           {teamLink()}
-          {deps.length > 0 && <span>After {depLinks()}</span>}
+          {deps.length > 0 && <span>{tx('project.sprint_page.after_dep_links', { dep_links: depLinks() })}</span>}
         </div>
         <p class="tk-narrow tk-goal">{sp.goal}</p>
         {!live.on && <div class="tk-narrow tk-gate">{statusButton()}{needs.length > 0 && <div class="tk-gate-what">{nextFor()}{needList()}</div>}</div>}
       </header>
       <div class="tabrow tk-tabrow">
-        <div class="tk-tabs" role="tablist" aria-label="Parts of the sprint" onKeyDown={tabKey}>
+        <div class="tk-tabs" role="tablist" aria-label={tx('project.sprint_page.parts_of_the_sprint')} onKeyDown={tabKey}>
           {tabs.map(([id, label, n]) => <button key={id} type="button" role="tab" class="tab" aria-selected={cur === id} tabindex={cur === id ? 0 : -1} onClick={() => setTab(id)}>
           {label}
           {n != null && <span class={cx('count', id === 'requests' && 'warn')}>{n}</span>}
         </button>)}
         </div>
         <span class="grow" />
-        {cur === 'tasks' && pr.total > 0 && <span class="muted num tk-tabmeta">{pr.done} of {pr.total} done</span>}
+        {cur === 'tasks' && pr.total > 0 && <span class="muted num tk-tabmeta">{tx('project.sprint_page.done_of_total_done', { done: pr.done, total: pr.total })}</span>}
         {cur === 'tasks' && !open && !done && <button type="button" class="btn" aria-expanded={adding} onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={13} />
-          Add task
+          {tx('project.sprint_page.add_task')}
         </button>}
         {cur === 'plan' && sp.plan && <>
           <span class="mono muted truncate tk-tabmeta">{sp.plan.file}</span>
-          <span class="badge" title={'Written by ' + sp.plan.by}>{sp.plan.state}</span>
+          <span class="badge" title={tx('project.sprint_page.written_by', { by: sp.plan.by })}>{sp.plan.state}</span>
         </>}
       </div>
       <div class={cx('tk-pane', cur === 'plan' && sp.plan && 'framed')} data-space-waive="empty-pane" role="tabpanel" aria-label={tabs.find(([id]) => id === cur)![1]}>
@@ -491,24 +491,24 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
         {open && <div class="tk-pad"><TaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} /></div>}
         {cur === 'tasks' && !open && <div class="tk-pad tasks">
           {adding && <form class="row tk-add" onSubmit={add}>
-            <input class="input" autofocus placeholder="What should be done?" value={title} onInput={(e) => setTitle(e.currentTarget.value)} aria-label="Task title" />
-            <button type="submit" class="btn" disabled={!title.trim() || adds} aria-busy={adds}>{adds ? 'Adding…' : 'Add'}</button>
-            <button type="button" class="btn ghost" onClick={() => setAdding(false)}>Cancel</button>
+            <input class="input" autofocus placeholder={tx('project.sprint_page.what_should_be_done')} value={title} onInput={(e) => setTitle(e.currentTarget.value)} aria-label={tx('project.sprint_page.task_title')} />
+            <button type="submit" class="btn" disabled={!title.trim() || adds} aria-busy={adds}>{adds ? tx('project.sprint_page.adding') : tx('project.sprint_page.add')}</button>
+            <button type="button" class="btn ghost" onClick={() => setAdding(false)}>{tx('project.sprint_page.cancel')}</button>
           </form>}
           <div class="tk-tablewrap" data-main>
             <table class="table tk-tasks">
               <thead>
                 <tr>
-                  <th class="tk-c-label">Task</th>
-                  <th>Title</th>
-                  <th class="tk-c-status">Status</th>
-                  <th class="tk-c-owner">Owner</th>
-                  <th class="num tk-wide tk-c-points">Points</th>
-                  <th class="tk-c-sec" aria-label="Part of the plan" />
+                  <th class="tk-c-label">{tx('project.sprint_page.task')}</th>
+                  <th>{tx('project.sprint_page.title')}</th>
+                  <th class="tk-c-status">{tx('project.sprint_page.status')}</th>
+                  <th class="tk-c-owner">{tx('project.sprint_page.owner')}</th>
+                  <th class="num tk-wide tk-c-points">{tx('project.sprint_page.points')}</th>
+                  <th class="tk-c-sec" aria-label={tx('project.sprint_page.part_of_the_plan')} />
                 </tr>
               </thead>
               <tbody>
-                {tasks.length === 0 && <tr class="tk-empty"><td colspan={6} class="muted" data-empty>No tasks</td></tr>}
+                {tasks.length === 0 && <tr class="tk-empty"><td colspan={6} class="muted" data-empty>{tx('project.sprint_page.no_tasks')}</td></tr>}
                 {tasks.map((k) => { const o = k.owner ? agentOf(s, k.owner) : undefined; return <tr key={k.id} class="click" onClick={() => go(taskPath(k))}>
               <td class="mono tk-t-label">
                 <a class="link" href={href(taskPath(k))} onClick={(e) => e.stopPropagation()}>{k.label}</a>
@@ -520,13 +520,13 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
                 <Avatar agent={o} s={s} size="sm" />
                 <span class="tk-wide tk-oname">{o.name}</span>
               </span> : <span class="faint">
-                <span class="tk-wide tk-oname">Unassigned</span>
-                <span class="tk-tight" aria-label="Unassigned">–</span>
+                <span class="tk-wide tk-oname">{tx('project.sprint_page.unassigned')}</span>
+                <span class="tk-tight" aria-label={tx('project.sprint_page.unassigned')}>–</span>
               </span>}
               </td>
               <td class="num muted tk-wide">{k.points}</td>
               <td class="tk-t-sec">
-                {k.section && <button type="button" class="icon-btn" aria-label={`Show ${k.label} in the plan: ${k.sectionName}`} title={`In the plan: ${k.sectionName}`} onClick={(e) => { e.stopPropagation(); toSection(k); }}>
+                {k.section && <button type="button" class="icon-btn" aria-label={tx('project.sprint_page.show_label_in_the_plan_section', { label: k.label, section_name: String(k.sectionName) })} title={tx('project.sprint_page.in_the_plan_section_name', { section_name: String(k.sectionName) })} onClick={(e) => { e.stopPropagation(); toSection(k); }}>
                 <Icon name="file-text" size={14} />
               </button>}
               </td>
@@ -535,36 +535,36 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
             </table>
           </div>
         </div>}
-        {cur === 'plan' && (sp.plan ? <iframe ref={frame} class="tk-frame" src={sp.plan.src} title={'Plan for ' + sp.label} onLoad={onPlan} /> : <div class="tk-pad"><p class="tk-none muted" data-empty>No plan</p></div>)}
+        {cur === 'plan' && (sp.plan ? <iframe ref={frame} class="tk-frame" src={sp.plan.src} title={tx('project.sprint_page.plan_for_label', { label: sp.label })} onLoad={onPlan} /> : <div class="tk-pad"><p class="tk-none muted" data-empty>{tx('project.sprint_page.no_plan')}</p></div>)}
       </div>
     </div>
-    {open ? <nav class="tk-side tk-list" aria-label="Tasks of this sprint">
+    {open ? <nav class="tk-side tk-list" aria-label={tx('project.sprint_page.tasks_of_this_sprint')}>
       <ul>
         {tasks.map((k) => <li key={k.id}>
           <a class="qv-row" aria-current={k.id === open.id ? 'page' : undefined} href={href(taskPath(k))}>
             <span class="qv-t">{k.title}</span>
-            <span class="qv-m"><span class="mono">{k.label}</span><span class={cx('truncate', k.state === 'blocked' && 'warn-text')}>{k.state === 'blocked' ? BLOCKED_BY[k.blockedBy!] || 'Blocked' : TASK_STATES[k.state]}</span></span>
+            <span class="qv-m"><span class="mono">{k.label}</span><span class={cx('truncate', k.state === 'blocked' && 'warn-text')}>{k.state === 'blocked' ? BLOCKED_BY[k.blockedBy!] || tx('project.sprint_page.blocked') : TASK_STATES[k.state]}</span></span>
           </a>
         </li>)}
       </ul>
-    </nav> : <aside class="tk-side" data-space-waive="empty-pane" aria-label="About this sprint">
+    </nav> : <aside class="tk-side" data-space-waive="empty-pane" aria-label={tx('project.sprint_page.about_this_sprint')}>
       {!live.on && <div class="tk-next">{statusButton()}{needs.length > 0 && nextFor()}{needList()}</div>}
-      <div class="tk-about"><span class="muted">Goal</span><p>{sp.goal}</p></div>
+      <div class="tk-about"><span class="muted">{tx('project.sprint_page.goal')}</span><p>{sp.goal}</p></div>
       {delivers.length > 0 && <div class="tk-about">
-        <span class="muted">Statements</span>
-        <ul class="tk-states" aria-label="Statements of the end result that this sprint delivers">
+        <span class="muted">{tx('project.sprint_page.statements')}</span>
+        <ul class="tk-states" aria-label={tx('project.sprint_page.statements_of_the_end_result_that')}>
           {delivers.map((x) => <li key={x.n}>
             <a href={href(`/p/${project.id}/end-result`)}>
               <span class="num faint">{x.n}</span>
-              <span>{x.text} <small class={x.state === 'holds' ? 'success-text' : x.state === 'review' ? 'info' : 'muted'}>{STATEMENT_WORD[x.state] || 'Not started'}</small></span>
+              <span>{x.text} <small class={x.state === 'holds' ? 'success-text' : x.state === 'review' ? 'info' : 'muted'}>{STATEMENT_WORD[x.state] || tx('project.sprint_page.not_started')}</small></span>
             </a>
           </li>)}
         </ul>
       </div>}
       <dl class="tk-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {sp.evidence && <div class="tk-about">
-        <span class="muted">Evidence</span>
-        <ul class="tk-proof" aria-label="Evidence">
+        <span class="muted">{tx('project.sprint_page.evidence')}</span>
+        <ul class="tk-proof" aria-label={tx('project.sprint_page.evidence')}>
           {Object.values(sp.evidence).map((e) => <li><Icon name="circle-check" size={14} class="success-text" /><span>{e}</span></li>)}
         </ul>
       </div>}
@@ -586,57 +586,56 @@ function TaskDoc({ s, project, t, onClose }: { s: State; project: Project; t: Ta
       <h2 class="tkd-title" id={'tkd-' + t.id}>{t.title}</h2>
       {o && <a class="btn" href={href(routeForAgent(s, o))}>
         <Icon name="message-square" size={14} />
-        {'Message '}
-        {o.name}
+        {tx('project.task_doc.message_name', { name: o.name })}
       </a>}
-      <button type="button" class="icon-btn" aria-label="Close the task" data-tip="All tasks" onClick={onClose}><Icon name="x" size={15} /></button>
+      <button type="button" class="icon-btn" aria-label={tx('project.task_doc.close_the_task')} data-tip={tx('project.task_doc.all_tasks')} onClick={onClose}><Icon name="x" size={15} /></button>
     </header>
     <p class="status-line">
       <TaskState t={t} />
-      <span>{t.points == null ? '' : t.points + ' points'}</span>
+      <span>{t.points == null ? '' : tx('project.task_doc.points', { points: t.points })}</span>
     </p>
     {reqs.length > 0 && <div class="stack">
       {reqs.map((r) => <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
     </div>}
     <dl class="dl facts">
-      <dt>Owner</dt>
-      <dd>{o ? <AgentLine s={s} agent={o} /> : <span class="muted">Unassigned</span>}</dd>
-      <dt>Team</dt>
+      <dt>{tx('project.task_doc.owner')}</dt>
+      <dd>{o ? <AgentLine s={s} agent={o} /> : <span class="muted">{tx('project.task_doc.unassigned')}</span>}</dd>
+      <dt>{tx('project.task_doc.team')}</dt>
       <dd>
-        {team ? <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a> : <span class="muted">None</span>}
+        {team ? <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a> : <span class="muted">{tx('project.task_doc.none')}</span>}
       </dd>
-      <dt>Worktree</dt>
+      <dt>{tx('project.task_doc.worktree')}</dt>
       <dd class="mono truncate-start" title={live.on ? detail?.branch || '' : team ? team.branch : project.branch}>
         {live.on ? detail?.branch || '' : team ? team.branch : project.branch}
       </dd>
-      {o && o.activity && <><dt>Doing now</dt><dd>{o.activity}</dd></>}
+      {o && o.activity && <><dt>{tx('project.task_doc.doing_now')}</dt><dd>{o.activity}</dd></>}
     </dl>
     {live.on && detail?.folder && <p class="mono muted">{detail.folder}</p>}
-    {live.on && board.busy('read-task:' + taskId) && <p class="muted" role="status">Loading task details…</p>}
+    {live.on && board.busy('read-task:' + taskId) && <p class="muted" role="status">{tx('project.task_doc.loading_task_details')}</p>}
     <div class="section-head" style="margin-top:var(--gap-group)">
-      <h2>Changed files</h2>
+      <h2>{tx('project.task_doc.changed_files')}</h2>
       <span class="grow" />
-      {files.length > 0 && <a class="link" href={href(`/p/${project.id}/git`)}>Open in Git</a>}
+      {files.length > 0 && <a class="link" href={href(`/p/${project.id}/git`)}>{tx('project.task_doc.open_in_git')}</a>}
     </div>
     {files.length ? <ul class="file-list">
       {files.map((f) => <li key={f}><Icon name="file-code" size={14} class="faint" /><span class="mono truncate-start">{f}</span></li>)}
-    </ul> : <p class="muted">No changed files</p>}
-    <div class="section-head" style="margin-top:var(--gap-group)"><h2>Work and handoff</h2></div>
+    </ul> : <p class="muted">{tx('project.task_doc.no_changed_files')}</p>}
+    <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('project.task_doc.work_and_handoff')}</h2></div>
     {history.length ? <ol class="timeline">
       {history.map((h, i) => { const w = h.who === 'owner' ? null : agentOf(s, h.who);
       return <li key={i}>
         <time>{dayLabel(h.ts, now) === 'Today' ? clock(h.ts) : dayLabel(h.ts, now) + ' ' + clock(h.ts)}</time>
-        <span><b>{w ? w.name : live.on ? '' : 'You'}</b> {h.text}</span>
+        <span><b>{w ? w.name : live.on ? '' : tx('project.task_doc.you')}</b> {h.text}</span>
       </li>; })}
     </ol>
-      : <p class="muted">No activity</p>}
+      : <p class="muted">{tx('project.task_doc.no_activity')}</p>}
   </article>;
 }
 /** The old address of a task. A task that exists moves to its sprint, so only a missing task is shown here. */
 export function TaskPage({ project }: { s: State; project: Project; taskId: Id }) {
   return <div class="page">
-    <Empty title="This task does not exist">
-      <a class="link" href={href(`/p/${project.id}/board`)}>Back to the board</a>
+    <Empty title={tx('project.task_page.this_task_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.task_page.back_to_the_board')}</a>
     </Empty>
   </div>;
 }
@@ -658,11 +657,11 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
     {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span>{team && <span class="muted">{teamName(team)}</span>}</h2>}
     <p class="agp-facts muted">
       <span>{HARNESSES[a.harness]?.name || a.harness} · {a.model}{a.effort ? ' · ' + a.effort : ''}</span>
-      <span class={cx('num', a.context >= 70 && 'warn-text')}>{a.context}% context</span>
-      <span class="num">{plural(a.turns, 'turn')}</span>
+      <span class={cx('num', a.context >= 70 && 'warn-text')}>{tx('project.agent_page.context', { context: a.context })}</span>
+      <span class="num">{tx('project.agent_page.count_turns', { count: a.turns })}</span>
       {team && <span class="mono">{team.branch}</span>}
     </p>
-    <div class="section-head"><h2>Working on</h2></div>
+    <div class="section-head"><h2>{tx('project.agent_page.working_on')}</h2></div>
     {task ? <a class="agp-now" href={href(taskPath(task))}>
       <span class="tag">{task.label}</span>
       <span class="what">
@@ -671,14 +670,14 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
       </span>
       {sprint && <span class="muted where">{sprint.label} {sprint.name}</span>}
       <Icon name="chevron-right" size={14} />
-    </a> : <p class="muted agp-none" data-empty>{a.activity || 'No task'}</p>}
+    </a> : <p class="muted agp-none" data-empty>{a.activity || tx('project.agent_page.no_task')}</p>}
     {!lead && <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />}
     {members.length > 0 && <>
       <div class="section-head">
-        <h2>Team</h2>
+        <h2>{tx('project.agent_page.team')}</h2>
         <span class="count">{members.length}</span>
         <span class="grow" />
-        {ch && <a class="btn sm" href={href(`/p/${project.id}/message-board/${ch.id}`)}><Icon name="hash" size={14} />Team channel</a>}
+        {ch && <a class="btn sm" href={href(`/p/${project.id}/message-board/${ch.id}`)}><Icon name="hash" size={14} />{tx('project.agent_page.team_channel')}</a>}
       </div>
       <ul class="agp-team">
         {members.map((m) => { const ms = agentStatus(s, m); return <li key={m.id}>
@@ -691,9 +690,9 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
         </li>; })}
       </ul>
     </>}
-    <div class="section-head"><h2>{lead ? 'Tasks of the team' : 'Tasks'}</h2><span class="count">{tasks.length}</span></div>
+    <div class="section-head"><h2>{lead ? tx('project.agent_page.tasks_of_the_team') : tx('project.agent_page.tasks')}</h2><span class="count">{tasks.length}</span></div>
     <div class="table-wrap">
-      {tasks.length ? <TaskTable s={s} tasks={tasks} /> : <p class="muted agp-none" data-empty>No tasks</p>}
+      {tasks.length ? <TaskTable s={s} tasks={tasks} /> : <p class="muted agp-none" data-empty>{tx('project.agent_page.no_tasks')}</p>}
     </div>
   </div>;
 }
@@ -703,8 +702,8 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
   const memberIds = agentsOfTeam(s, teamId).map((a) => a.id).join(',');
   useEffect(() => { if (live.on && memberIds) void board.loadAgents(memberIds.split(',')); }, [teamId, memberIds, s.boardRevision]);
   if (!t) return <div class="page">
-    <Empty title="This team does not exist">
-      <a class="link" href={href(`/p/${project.id}/board`)}>Back to the board</a>
+    <Empty title={tx('project.team_page.this_team_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.team_page.back_to_the_board')}</a>
     </Empty>
   </div>;
   const ags = agentsOfTeam(s, t.id); const tasks = tasksOfTeam(s, t.id); const ch = s.channels.find((c) => c.team === t.id);
@@ -714,14 +713,14 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
       <h1 class="page-title">{teamName(t)}</h1>
       <span class="sub mono">{t.branch}</span>
       <span class="grow" />
-      {ch && <a class="btn" href={href(`/p/${project.id}/message-board/${ch.id}`)}><Icon name="hash" size={14} />Team channel</a>}
-      <a class="btn" href={href(`/p/${project.id}/git`)}><Icon name="git-branch" size={14} />Git</a>
+      {ch && <a class="btn" href={href(`/p/${project.id}/message-board/${ch.id}`)}><Icon name="hash" size={14} />{tx('project.team_page.team_channel')}</a>}
+      <a class="btn" href={href(`/p/${project.id}/git`)}><Icon name="git-branch" size={14} />{tx('project.team_page.git')}</a>
     </div>
-    <div class="section-head"><h2>Agents</h2><span class="count">{ags.length}</span></div>
+    <div class="section-head"><h2>{tx('project.team_page.agents')}</h2><span class="count">{ags.length}</span></div>
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>Role</th><th>Status</th><th>Doing now</th><th>Task</th><th>Harness and model</th><th class="num">Context</th></tr>
+          <tr><th>{tx('project.team_page.role')}</th><th>{tx('project.team_page.status')}</th><th>{tx('project.team_page.doing_now')}</th><th>{tx('project.team_page.task')}</th><th>{tx('project.team_page.harness_and_model')}</th><th class="num">{tx('project.team_page.context')}</th></tr>
         </thead>
         <tbody>
           {ags.map((a) => { const st = agentStatus(s, a); const task = a.task ? s.tasks.find((x) => x.label === a.task && x.project === a.project) : undefined;
@@ -751,7 +750,7 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
         </tbody>
       </table>
     </div>
-    <div class="section-head" style="margin-top:var(--gap-group)"><h2>Tasks</h2><span class="count">{tasks.length}</span></div>
+    <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('project.team_page.tasks')}</h2><span class="count">{tasks.length}</span></div>
     <div class="table-wrap" data-main><TaskTable s={s} tasks={tasks} showSprint={true} /></div>
   </div>;
 }
@@ -760,47 +759,43 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
 export function RepoPage({ s, repoId }: { s: State; repoId: Id }) {
   const r = byId(s.repos, repoId);
   if (!r) return <div class="view-body">
-    <div class="page"><Empty title="This repository is not known"><a class="link" href={href('/machines')}>Machines</a></Empty></div>
+    <div class="page"><Empty title={tx('project.repo_page.this_repository_is_not_known')}><a class="link" href={href('/machines')}>{tx('project.repo_page.machines')}</a></Empty></div>
   </div>;
   const ps = s.projects.filter((p) => p.repo === r.id).sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
   return <div class="view">
     <div class="tabrow" role="tablist">
       <a class="tab" role="tab" aria-selected="true" href={href('/r/' + r.id)}>
-        Projects
-        <span class="count">{ps.filter((p) => !p.archived).length}</span>
+        {tx('project.repo_page.projects_archived', { archived: <span class="count">{ps.filter((p) => !p.archived).length}</span> })}
       </a>
-      <a class="tab" role="tab" aria-selected="false" href={href(`/r/${r.id}/design`)}>Design</a>
+      <a class="tab" role="tab" aria-selected="false" href={href(`/r/${r.id}/design`)}>{tx('project.repo_page.design')}</a>
       <div class="tab-end">
         <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={14} />
-          New project
+          {tx('project.repo_page.new_project')}
         </button>
       </div>
     </div>
     <div class="view-body">
       <div class="repo-facts">
         <dl class="dl">
-          <dt>Remote</dt>
-          <dd class="mono">{live.on ? r.remote : r.remote || <span class="muted" style="font-family:var(--font-body)">None</span>}</dd>
-          <dt>Base branch</dt>
+          <dt>{tx('project.repo_page.remote')}</dt>
+          <dd class="mono">{live.on ? r.remote : r.remote || <span class="muted" style="font-family:var(--font-body)">{tx('project.repo_page.none')}</span>}</dd>
+          <dt>{tx('project.repo_page.base_branch')}</dt>
           <dd class="mono">{r.main}</dd>
-          <dt>Folders</dt>
+          <dt>{tx('project.repo_page.folders')}</dt>
           <dd class="row" style="flex-wrap:wrap;gap:4px 14px">
             {Object.entries(r.folders).map(([m, f]) => <span key={m}>{machineOf(s, m).name} <span class="mono muted">{f}</span></span>)}
           </dd>
         </dl>
-        <section class="repo-desc" aria-label="Product description">
-          <h2>Product</h2>
+        <section class="repo-desc" aria-label={tx('project.repo_page.product_description')}>
+          <h2>{tx('project.repo_page.product')}</h2>
           {r.description ? <>
             <p>{r.description}</p>
             {r.describedAt && <small class="faint">
-            {'Updated '}
-            {ago(r.describedAt)}
-            {' ago by the project lead of '}
-            {(s.projects.find((p) => p.lead === r.describedBy) || { name: undefined }).name}
+            {tx('project.repo_page.updated_ago_by_the_project_lead', { ago: ago(r.describedAt), name: (s.projects.find((p) => p.lead === r.describedBy) || { name: undefined }).name })}
           </small>}
           </>
-            : live.on ? null : <p class="muted">Not written</p>}
+            : live.on ? null : <p class="muted">{tx('project.repo_page.not_written')}</p>}
         </section>
       </div>
       <div data-main><ProjectTable s={s} projects={ps} showRepo={false} /></div>

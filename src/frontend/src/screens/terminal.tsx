@@ -9,6 +9,7 @@ import { Menu, Avatar, Dialog, registerDialog } from '../ui';
 import { TerminalLaunch } from '../terminal-launch';
 import type { Id, Ms, Project, Route, State, Team } from '../types';
 import type { SeededSlices } from '../data';
+import { t } from '../texts';
 
 /** One piece of a line: its text, and the classes that colour it. */
 type Seg = [text: string, classes?: string];
@@ -130,39 +131,39 @@ function testSteps(sess: TermSession, { pace = 260, fail = false, total = 412 } 
   if (fail) {
     steps.push([pace * 3, [[' ✓ ', 'tc-g'], ['… 1,187 more files', 'tc-m']]], [200, ''],
       [40, [[' FAIL ', 'tc-inv tc-r'], [' packages/client/test/reconnect.test.ts > reconnect waits for the socket to close', 'tc-r']]],
-      [40, [['AssertionError: expected 1 to be 2', 'tc-r tc-b']]], [40, [['  - Expected  ', 'tc-g'], ['2', 'tc-g']]], [40, [['  + Received  ', 'tc-r'], ['1', 'tc-r']]],
+      [40, [[t('terminal.test_steps.assertionerror_expected_1_to_be_2'), 'tc-r tc-b']]], [40, [['  - Expected  ', 'tc-g'], ['2', 'tc-g']]], [40, [['  + Received  ', 'tc-r'], ['1', 'tc-r']]],
       [40, [[' ❯ packages/client/test/reconnect.test.ts:7:25', 'tc-bl']]], [200, ''],
-      [40, [[' Test Files  ', 'tc-m'], ['1 failed', 'tc-r tc-b'], [' | ', 'tc-m'], ['1,198 passed', 'tc-g tc-b'], [' (1,199)', 'tc-m']]],
-      [40, [['      Tests  ', 'tc-m'], ['1 failed', 'tc-r tc-b'], [' | ', 'tc-m'], ['7,803 passed', 'tc-g tc-b'], [' (7,804)', 'tc-m']]],
-      [40, [['   Start at  ', 'tc-m'], [stamp()]]], [40, [['   Duration  ', 'tc-m'], ['6 min 12 s']]], [40, ''],
-      [40, [[' ELIFECYCLE ', 'tc-inv tc-r'], [' Command failed with exit code 1.', 'tc-r']]]);
+      [40, [[t('terminal.test_steps.test_files'), 'tc-m'], ['1 failed', 'tc-r tc-b'], [' | ', 'tc-m'], ['1,198 passed', 'tc-g tc-b'], [' (1,199)', 'tc-m']]],
+      [40, [[t('terminal.test_steps.tests'), 'tc-m'], ['1 failed', 'tc-r tc-b'], [' | ', 'tc-m'], ['7,803 passed', 'tc-g tc-b'], [' (7,804)', 'tc-m']]],
+      [40, [[t('terminal.test_steps.start_at'), 'tc-m'], [stamp()]]], [40, [[t('terminal.test_steps.duration'), 'tc-m'], ['6 min 12 s']]], [40, ''],
+      [40, [[' ELIFECYCLE ', 'tc-inv tc-r'], [t('terminal.test_steps.command_failed_with_exit_code_1'), 'tc-r']]]);
   } else {
     steps.push([pace * 2, ''],
-      [40, [[' Test Files  ', 'tc-m'], [`${TEST_FILES.length} passed`, 'tc-g tc-b'], [` (${TEST_FILES.length})`, 'tc-m']]],
-      [40, [['      Tests  ', 'tc-m'], [`${total} passed`, 'tc-g tc-b'], [` (${total})`, 'tc-m']]],
-      [40, [['   Start at  ', 'tc-m'], [stamp()]]], [40, [['   Duration  ', 'tc-m'], ['6.21s']]], [40, '']);
+      [40, [[t('terminal.test_steps.test_files'), 'tc-m'], [`${TEST_FILES.length} passed`, 'tc-g tc-b'], [` (${TEST_FILES.length})`, 'tc-m']]],
+      [40, [[t('terminal.test_steps.tests'), 'tc-m'], [`${total} passed`, 'tc-g tc-b'], [` (${total})`, 'tc-m']]],
+      [40, [[t('terminal.test_steps.start_at'), 'tc-m'], [stamp()]]], [40, [[t('terminal.test_steps.duration'), 'tc-m'], ['6.21s']]], [40, '']);
   }
   return steps;
 }
 
 // ---- the shell ---------------------------------------------------------------------
 const HELP = [
-  ['ls [-l] [folder]', 'List a folder'], ['cd <folder>', 'Change folder'], ['pwd', 'Print the current folder'], ['cat <file>', 'Print a file'],
-  ['vim <file>', 'Edit a file'], ['git status', 'Show changed files'], ['git log --oneline', 'Show recent commits'], ['git branch', 'Show branches'],
-  ['pnpm test', 'Run the unit tests'], ['pnpm check', 'Run the full suite'], ['pnpm typecheck', 'Check the types'], ['history', 'Show earlier commands'],
-  ['clear', 'Clear the screen'], ['exit', 'Close this session'],
+  ['ls [-l] [folder]', t('terminal.help.list_a_folder')], ['cd <folder>', t('terminal.help.change_folder')], ['pwd', t('terminal.help.print_the_current_folder')], ['cat <file>', t('terminal.help.print_a_file')],
+  ['vim <file>', t('terminal.help.edit_a_file')], ['git status', t('terminal.help.show_changed_files')], ['git log --oneline', t('terminal.help.show_recent_commits')], ['git branch', t('terminal.help.show_branches')],
+  ['pnpm test', t('terminal.help.run_the_unit_tests')], ['pnpm check', t('terminal.help.run_the_full_suite')], ['pnpm typecheck', t('terminal.help.check_the_types')], ['history', t('terminal.help.show_earlier_commands')],
+  ['clear', t('terminal.help.clear_the_screen')], ['exit', t('terminal.help.close_this_session')],
 ];
 const LOG = [
-  ['4be2d65', 'LS-A01-15: count open requests once for the sidebar, the bell and Home'], ['a91c0f3', 'LS-A01-14: fold the sidebar into a 48 pixel rail'],
-  ['7d02e1b', 'LS-A01-24: wait for the socket to close before reconnecting'], ['55e1bbd', 'Merge LS-A01-1 Navigation foundation'],
-  ['5e12347', 'test(web): budget the serial navigation journey'], ['79cd51d', 'Recover committed first projects after reload'],
-  ['2c4f8aa', 'LS-A01-1: breadcrumbs follow the project tree'], ['0b7de92', 'LS-A01-1: routes for projects, teams and agents'],
+  ['4be2d65', t('terminal.log.ls_a01_15_count_open_requests')], ['a91c0f3', t('terminal.log.ls_a01_14_fold_the_sidebar')],
+  ['7d02e1b', t('terminal.log.ls_a01_24_wait_for_the')], ['55e1bbd', t('terminal.log.merge_ls_a01_1_navigation_foundation')],
+  ['5e12347', 'test(web): budget the serial navigation journey'], ['79cd51d', t('terminal.log.recover_committed_first_projects_after_reload')],
+  ['2c4f8aa', t('terminal.log.ls_a01_1_breadcrumbs_follow_the')], ['0b7de92', t('terminal.log.ls_a01_1_routes_for_projects')],
 ];
 function gitCmd(sess: TermSession, args: string[]): number {
   if (!inRepo(sess)) { out(sess, 'fatal: not a git repository (or any of the parent directories): .git'); return 128; }
   const sub = args[0];
   if (sub === 'status') {
-    out(sess, `On branch ${sess.branch}`, `Your branch is ahead of 'origin/${sess.branch}' by 2 commits.`, '  (use "git push" to publish your local commits)', '',
+    out(sess, t('terminal.git_cmd.on_branch', { branch: sess.branch }), t('terminal.git_cmd.your_branch_is_ahead_of_origin', { branch: sess.branch }), '  (use "git push" to publish your local commits)', '',
       'Changes not staged for commit:', '  (use "git add <file>..." to update what will be committed)',
       [['\tmodified:   packages/web/src/shell/Sidebar.tsx', 'tc-r']], [['\tmodified:   packages/web/src/shell/attention.ts', 'tc-r']], '',
       'Untracked files:', '  (use "git add <file>..." to include in what will be committed)', [['\tpackages/web/src/shell/Rail.tsx', 'tc-r']], '',
@@ -181,7 +182,7 @@ function gitCmd(sess: TermSession, args: string[]): number {
     return 0;
   }
   if (!sub) { out(sess, 'usage: git <command> [<args>]', '', 'Try: git status, git log --oneline, git branch, git diff --stat'); return 1; }
-  out(sess, `git: '${sub}' is not available in this session. Try git status, git log --oneline, git branch or git diff --stat.`);
+  out(sess, t('terminal.git_cmd.git_sub_is_not_available_in', { sub }));
   return 1;
 }
 function exec(sess: TermSession, raw: string, { onExit }: { onExit?: () => void } = {}): void {
@@ -199,7 +200,7 @@ function exec(sess: TermSession, raw: string, { onExit }: { onExit?: () => void 
   else if (cmd === 'date') out(sess, new Date().toString());
   else if (cmd === 'echo') out(sess, args.join(' ').replace(/^["']|["']$/g, ''));
   else if (cmd === 'history') sess.history.forEach((h, i) => out(sess, [[String(i + 1).padStart(5) + '  ', 'tc-m'], [h]]));
-  else if (cmd === 'help') { out(sess, 'Commands in this session:', ''); for (const [c, what] of HELP) out(sess, [['  ' + c.padEnd(20), 'tc-bl'], [what, 'tc-m']]); out(sess, '', [['Keys: Up and Down for history, Tab to complete, Ctrl+C to stop, Ctrl+L to clear.', 'tc-m']]); }
+  else if (cmd === 'help') { out(sess, t('terminal.exec.commands_in_this_session'), ''); for (const [c, what] of HELP) out(sess, [['  ' + c.padEnd(20), 'tc-bl'], [what, 'tc-m']]); out(sess, '', [['Keys: Up and Down for history, Tab to complete, Ctrl+C to stop, Ctrl+L to clear.', 'tc-m']]); }
   else if (cmd === 'cd') {
     const to = resolve(sess, rest[0] || sess.root);
     if (isDir(sess, to)) sess.cwd = to;
@@ -239,12 +240,12 @@ function exec(sess: TermSession, raw: string, { onExit }: { onExit?: () => void 
   else if (cmd === 'git') exit = gitCmd(sess, args);
   else if (cmd === 'pnpm' || cmd === 'npm') {
     const script = args[0] === 'run' ? args[1] : args[0];
-    if (!inRepo(sess)) { out(sess, [[' ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND ', 'tc-inv tc-r'], [' No package.json was found in "' + sess.cwd + '".', 'tc-r']]); exit = 1; }
+    if (!inRepo(sess)) { out(sess, [[' ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND ', 'tc-inv tc-r'], [t('terminal.exec.no_package_json_was_found_in', { cwd: sess.cwd }), 'tc-r']]); exit = 1; }
     else if (script === 'test') { stream(sess, 'pnpm test', testSteps(sess), 0); return; }
     else if (script === 'check') { stream(sess, 'pnpm check', testSteps(sess, { pace: 200, fail: true }), 1); return; }
     else if (script === 'typecheck') { stream(sess, 'pnpm typecheck', [[120, ''], [40, [[`> lgtm-studio@0.9.0 typecheck ${sess.root}`, 'tc-m']]], [40, [['> tsc --noEmit', 'tc-m']]], [1700, '']], 0); return; }
-    else if (script === 'install' || script === 'i') { stream(sess, 'pnpm install', [[300, 'Lockfile is up to date, resolution step is skipped'], [500, 'Already up to date'], [200, [['Done in 1.1s', 'tc-m']]]], 0); return; }
-    else { out(sess, [[' ERR_PNPM_NO_SCRIPT ', 'tc-inv tc-r'], [` Missing script: ${script || ''}`, 'tc-r']], '', 'Scripts in this package: test, typecheck, check'); exit = 1; }
+    else if (script === 'install' || script === 'i') { stream(sess, 'pnpm install', [[300, t('terminal.exec.lockfile_is_up_to_date_resolution')], [500, t('terminal.exec.already_up_to_date')], [200, [[t('terminal.exec.done_in_1_1s'), 'tc-m']]]], 0); return; }
+    else { out(sess, [[' ERR_PNPM_NO_SCRIPT ', 'tc-inv tc-r'], [t('terminal.exec.missing_script', { script: script || '' }), 'tc-r']], '', 'Scripts in this package: test, typecheck, check'); exit = 1; }
   }
   else if (cmd === 'exit') { onExit?.(); return; }
   else { out(sess, `zsh: command not found: ${cmd}`); exit = 127; }
@@ -283,9 +284,9 @@ function vimKey(sess: TermSession, k: Key): boolean {
       if (c === 'w') write();
       else if (c === 'wq' || c === 'x') { write(); quit(); }
       else if (c === 'q!') quit();
-      else if (c === 'q') { if (v.dirty) { v.msg = 'E37: No write since last change (add ! to override)'; v.err = true; return true; } quit(); }
+      else if (c === 'q') { if (v.dirty) { v.msg = t('terminal.vim_key.e37_no_write_since_last_change'); v.err = true; return true; } quit(); }
       else if (/^\d+$/.test(c)) { v.row = clamp(Number(c) - 1, 0, v.lines.length - 1); v.col = 0; }
-      else if (c) { v.msg = `E492: Not an editor command: ${c}`; v.err = true; return true; }
+      else if (c) { v.msg = t('terminal.vim_key.e492_not_an_editor_command_c', { c }); v.err = true; return true; }
     }
     else if (key.length === 1 && !k.ctrl) v.cmd += key;
     else return false;
@@ -437,25 +438,25 @@ export function termPlace(s: State, id: string | null | undefined): Project | nu
 function TerminalWhere({ s }: { s: State }) {
   const open = (id: string) => { update((st) => { st.ui.termPlace = id; }); act.setPref('termOpen', true); act.closeDialog(); };
   const repos = s.repos.filter((r) => Object.keys(r.folders).length);
-  return <Dialog title="Open a terminal in" onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>}>
-    <div class="tw" role="group" aria-label="Repositories">
-      <h3>Repositories</h3>
-      {repos.length === 0 && <p class="muted" data-empty>No repositories</p>}
+  return <Dialog title={t('terminal.terminal_where.open_a_terminal_in')} onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>{t('terminal.terminal_where.cancel')}</button>}>
+    <div class="tw" role="group" aria-label={t('terminal.terminal_where.repositories')}>
+      <h3>{t('terminal.terminal_where.repositories')}</h3>
+      {repos.length === 0 && <p class="muted" data-empty>{t('terminal.terminal_where.no_repositories')}</p>}
       {repos.map((r) => { const place = mainOf(s, r); const m = machineOf(s, place.machine); const off = m?.status !== 'online';
         return <button type="button" key={r.id} class="menu-item" disabled={off} onClick={() => open(place.id)}>
           <Icon name="folder-git-2" size={15} class="faint" />
           <span class="mono">{r.name}</span>
           <span class="muted truncate grow">{m?.name}{' · '}<span class="mono">{place.folder}</span></span>
-          {off && <span class="faint">Offline</span>}
+          {off && <span class="faint">{t('terminal.terminal_where.offline')}</span>}
         </button>; })}
     </div>
-    <div class="tw" role="group" aria-label="Machines">
-      <h3>Machines</h3>
+    <div class="tw" role="group" aria-label={t('terminal.terminal_where.machines')}>
+      <h3>{t('terminal.terminal_where.machines')}</h3>
       {s.machines.map((m) => <button type="button" key={m.id} class="menu-item" disabled={m.status !== 'online'} onClick={() => open(MACHINE + m.id)}>
         <Icon name="server" size={15} class="faint" />
         <span>{m.name}</span>
         <span class="muted mono truncate grow">{m.workspace}</span>
-        {m.status !== 'online' && <span class="faint">Offline</span>}
+        {m.status !== 'online' && <span class="faint">{t('terminal.terminal_where.offline')}</span>}
       </button>)}
     </div>
   </Dialog>;
@@ -463,8 +464,8 @@ function TerminalWhere({ s }: { s: State }) {
 registerDialog('terminal-where', TerminalWhere);
 /** The terminal panel under a view, with the button that closes it. */
 export function TerminalPanel({ s, place, onClose }: { s: State; place: Project; onClose?: () => void }) {
-  return <section class="wt-term" aria-label="Terminal">
-    <button type="button" class="icon-btn wt-close" aria-label="Close the terminal" title="Close the terminal" onClick={() => { act.setPref('termOpen', false); onClose?.(); }}><Icon name="x" size={14} /></button>
+  return <section class="wt-term" aria-label={t('terminal.terminal_panel.terminal')}>
+    <button type="button" class="icon-btn wt-close" aria-label={t('terminal.terminal_panel.close_the_terminal')} title={t('terminal.terminal_panel.close_the_terminal')} onClick={() => { act.setPref('termOpen', false); onClose?.(); }}><Icon name="x" size={14} /></button>
     <TerminalTab key={place.id} s={s} project={place} />
   </section>;
 }
@@ -538,9 +539,9 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
     const busy = x.status === 'open' && !x.watching && (x.running || x.vim?.dirty);
     if (!busy) return remove(x);
     act.confirm({
-      title: `Close ${sessionLabel(s, x)}?`, action: 'Close session',
-      body: x.running ? `${x.running.label} is still running in this session.` : `${x.vim!.name} has changes that are not written.`,
-      lost: [x.running ? `${x.running.label} stops before it finishes` : `Your edits to ${x.vim!.name}`], onConfirm: () => remove(x),
+      title: t('terminal.terminal_tab.close_session_label', { session_label: sessionLabel(s, x) }), action: t('terminal.terminal_tab.close_session'),
+      body: x.running ? t('terminal.terminal_tab.label_is_still_running_in_this', { label: x.running.label }) : t('terminal.terminal_tab.name_has_changes_that_are_not', { name: x.vim!.name }),
+      lost: [x.running ? `${x.running.label} stops before it finishes` : t('terminal.terminal_tab.your_edits_to_name', { name: x.vim!.name })], onConfirm: () => remove(x),
     });
   };
   const open = (w: Worktree) => update(() => { const n = makeSession(s, project, w); term.sessions.push(n); term.active = n.id; });
@@ -550,7 +551,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   });
   const reconnect = (x: TermSession) => {
     update(() => { x.status = 'reconnecting'; });
-    act.sampleLater(() => update(() => { x.status = 'open'; out(x, [[`Reconnected to ${machineOf(s, x.machine).name}. The session kept running while you were away.`, 'tc-m']]); }), 1100);
+    act.sampleLater(() => update(() => { x.status = 'open'; out(x, [[t('terminal.terminal_tab.reconnected_to_name_the_session_kept', { name: machineOf(s, x.machine).name }), 'tc-m']]); }), 1100);
   };
   const takeOver = (x: TermSession) => {
     const w = x.watching!;
@@ -558,14 +559,14 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
     const go = () => update(() => { if (x.running) { stopRunning(x); out(x, [['^C', 'tc-m']]); x.exit = 130; } x.watching = null; focus(); });
     if (w.done) return go();
     act.confirm({
-      title: 'Take over this session?', action: 'Take over',
-      body: `${a?.name || 'The agent'} is running ${w.cmd} here. Taking over interrupts it and gives the keyboard to you.`,
+      title: t('terminal.terminal_tab.take_over_this_session'), action: t('terminal.terminal_tab.take_over'),
+      body: a?.name ? t('terminal.terminal_tab.name_is_running_cmd_here_taking', { name: String(a?.name), cmd: w.cmd }) : t('terminal.terminal_tab.the_agent_is_running_cmd_here', { cmd: w.cmd }),
       lost: [`${w.cmd} stops before it finishes`, `${a?.name || 'The agent'} is told that you took the session`], onConfirm: go,
     });
   };
   const copyAll = (x: TermSession) => {
     const text = x.lines.map((l) => l.map(([t]) => t).join('')).join('\n');
-    (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => act.toast('Copied the session output'), () => act.toast('Copying is blocked in this browser', 'error'));
+    (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => act.toast(t('terminal.terminal_tab.copied_the_session_output')), () => act.toast(t('terminal.terminal_tab.copying_is_blocked_in_this_browser'), 'error'));
   };
 
   const focus = () => { if (!String(getSelection())) input.current?.focus({ preventScroll: true }); };
@@ -620,7 +621,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
     return <div class="term">
       <div class="term-none">
         <Icon name="square-terminal" size={22} class="faint" />
-        <strong>No open sessions</strong>
+        <strong>{t('terminal.terminal_tab.no_open_sessions')}</strong>
         {newSession('btn primary', false)}
       </div>
     </div>;
@@ -630,18 +631,18 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   const live = sess.status === 'open' && !sess.watching;
   const watcher = sess.watching && s.agents.find((a) => a.id === sess.watching!.agent);
   const dotOf = (x: TermSession) => (x.status === 'offline' ? 'failed' : x.status !== 'open' ? 'waiting' : x.running ? 'working pulse' : 'working');
-  const stateWord = sess.status === 'offline' ? 'Machine offline' : sess.status === 'dropped' ? 'Disconnected' : sess.status === 'reconnecting' ? 'Reconnecting'
-    : sess.watching ? 'Watching' : sess.vim ? `vim · ${sess.vim.mode === 'insert' ? 'insert' : 'normal'}` : sess.running ? `Running ${sess.running.label}` : 'Ready';
+  const stateWord = sess.status === 'offline' ? t('terminal.terminal_tab.machine_offline') : sess.status === 'dropped' ? t('terminal.terminal_tab.disconnected') : sess.status === 'reconnecting' ? t('terminal.terminal_tab.reconnecting')
+    : sess.watching ? t('terminal.terminal_tab.watching') : sess.vim ? `vim · ${sess.vim.mode === 'insert' ? 'insert' : 'normal'}` : sess.running ? t('terminal.terminal_tab.running_label', { label: sess.running.label }) : t('terminal.terminal_tab.ready');
 
   return <div class="term" style={{ '--term-fs': fs + 'px', '--term-lh': Math.round(fs * 1.45) + 'px' }}>
     <div class="term-tabs">
-      <div class="term-tablist" role="tablist" aria-label="Terminal sessions">
+      <div class="term-tablist" role="tablist" aria-label={t('terminal.terminal_tab.terminal_sessions')}>
         {term.sessions.map((x) => <div key={x.id} class={cx('term-tab', x.id === sess.id && 'on')}>
           <button type="button" role="tab" aria-selected={x.id === sess.id} class="term-tab-main" onClick={() => select(x.id)} onDblClick={() => rename(x)} title={x.root}>
             {x.watching ? <Icon name="eye" size={13} class="faint" /> : <i class={cx('dot', dotOf(x))} />}
             <span class="truncate">{sessionLabel(s, x)}</span>
           </button>
-          <button type="button" class="icon-btn sm term-tab-x" aria-label={'Close ' + sessionLabel(s, x)} onClick={() => close(x)}>
+          <button type="button" class="icon-btn sm term-tab-x" aria-label={t('terminal.terminal_tab.close_session_label_2', { session_label: sessionLabel(s, x) })} onClick={() => close(x)}>
             <Icon name="x" size={12} />
           </button>
         </div>)}
@@ -649,22 +650,22 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
       {newSession()}
       <span class="grow" />
       <div class="term-tools">
-        <div class="term-font not-phone" role="group" aria-label="Text size">
-          <button type="button" class="icon-btn" aria-label="Smaller text" data-tip="Smaller text" disabled={fs <= 11} onClick={() => setFont(fs - 1)}>
+        <div class="term-font not-phone" role="group" aria-label={t('terminal.terminal_tab.text_size')}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.smaller_text')} data-tip={t('terminal.terminal_tab.smaller_text')} disabled={fs <= 11} onClick={() => setFont(fs - 1)}>
             <Icon name="minus" size={14} />
           </button>
           <span class="num">{fs}</span>
-          <button type="button" class="icon-btn" aria-label="Larger text" data-tip="Larger text" disabled={fs >= 18} onClick={() => setFont(fs + 1)}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.larger_text')} data-tip={t('terminal.terminal_tab.larger_text')} disabled={fs >= 18} onClick={() => setFont(fs + 1)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
-        <Menu class="icon-btn" label="Session actions" align="end" width={230} trigger={<Icon name="ellipsis" size={16} />} items={[
-          { label: 'Rename session', icon: 'pencil', onSelect: () => rename(sess) },
-          { label: 'Copy all output', icon: 'copy', onSelect: () => copyAll(sess) },
-          { label: 'Clear scrollback', icon: 'rotate-ccw', disabled: !!sess.vim, onSelect: () => update(() => { sess.lines = []; }) },
-          ...(phone ? [{ sep: true }, { label: 'Larger text', icon: 'plus', disabled: fs >= 18, onSelect: () => setFont(fs + 1) }, { label: 'Smaller text', icon: 'minus', disabled: fs <= 11, onSelect: () => setFont(fs - 1) }] : []),
+        <Menu class="icon-btn" label={t('terminal.terminal_tab.session_actions')} align="end" width={230} trigger={<Icon name="ellipsis" size={16} />} items={[
+          { label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', onSelect: () => rename(sess) },
+          { label: t('terminal.terminal_tab.copy_all_output'), icon: 'copy', onSelect: () => copyAll(sess) },
+          { label: t('terminal.terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: !!sess.vim, onSelect: () => update(() => { sess.lines = []; }) },
+          ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: fs >= 18, onSelect: () => setFont(fs + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: fs <= 11, onSelect: () => setFont(fs - 1) }] : []),
           { sep: true },
-          { label: 'Close session', icon: 'x', danger: true, onSelect: () => close(sess) },
+          { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => close(sess) },
         ]} />
       </div>
     </div>
@@ -673,44 +674,34 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
       <span class="grow">
         {sess.watching.done
         ? <>
-          <b>{watcher?.name}</b>
-          {' finished '}
-          <span class="mono">{sess.watching.cmd}</span>
-          {' '}
-          {ago(sess.watching.finishedAt!, now) === 'now' ? 'just now' : ago(sess.watching.finishedAt!, now) + ' ago'}
-          . The session is still the agent's.
+          {(ago(sess.watching.finishedAt!, now) === 'now') ? t('terminal.terminal_tab.name_finished_cmd_just_now_the', { name: <b>{watcher?.name}</b>, cmd: <span class="mono">{sess.watching.cmd}</span> }) : t('terminal.terminal_tab.name_finished_cmd_ago_the_session', { name: <b>{watcher?.name}</b>, cmd: <span class="mono">{sess.watching.cmd}</span>, ago: ago(sess.watching.finishedAt!, now) })}
         </>
-        : <><b>{watcher?.name}</b> is running <span class="mono">{sess.watching.cmd}</span>. You are watching, and your keys are not sent.</>}
+        : <>{t('terminal.terminal_tab.name_is_running_cmd_you_are', { name: <b>{watcher?.name}</b>, cmd: <span class="mono">{sess.watching.cmd}</span> })}</>}
       </span>
-      <button type="button" class="btn sm" onClick={() => takeOver(sess)}>Take over</button>
+      <button type="button" class="btn sm" onClick={() => takeOver(sess)}>{t('terminal.terminal_tab.take_over')}</button>
     </div>}
     {sess.status === 'dropped' && <div class="term-bar warn">
       <Icon name="wifi-off" size={14} />
       <span class="grow">
-        <b>The connection to {m.name} dropped</b>
-        {' '}
-        {ago(sess.droppedAt!, now)}
-        {' ago. The shell is still running there, and the output below is what arrived before the drop.'}
+        {t('terminal.terminal_tab.the_connection_to_name_dropped_ago', { b: (children) => <b>{children}</b>, name: m.name, ago: ago(sess.droppedAt!, now) })}
       </span>
       <button type="button" class="btn sm" onClick={() => reconnect(sess)}>
         <Icon name="refresh-cw" size={13} />
-        <span>Reconnect</span>
+        <span>{t('terminal.terminal_tab.reconnect')}</span>
       </button>
     </div>}
-    {sess.status === 'reconnecting' && <div class="term-bar"><Icon name="loader-circle" size={14} class="term-spin" /><span class="grow">Reconnecting to {m.name}…</span></div>}
+    {sess.status === 'reconnecting' && <div class="term-bar"><Icon name="loader-circle" size={14} class="term-spin" /><span class="grow">{t('terminal.terminal_tab.reconnecting_to_name', { name: m.name })}</span></div>}
     {sess.status === 'offline' && <div class="term-bar error">
       <Icon name="server" size={14} />
       <span class="grow">
-        <b>{m.name} is offline.</b>
-        {' It was last seen '}
-        {ago(m.lastSeen, now)}
-        {' ago. This session opens again when the machine connects.'}
+        <b>{t('terminal.terminal_tab.name_is_offline', { name: m.name })}</b>
+        {t('terminal.terminal_tab.it_was_last_seen_ago_this', { ago: ago(m.lastSeen, now) })}
       </span>
-      <a class="btn sm" href={href('/machines')}>Open Machines</a>
+      <a class="btn sm" href={href('/machines')}>{t('terminal.terminal_tab.open_machines')}</a>
     </div>}
     <div ref={screen} class={cx('term-screen', sess.vim && 'alt', focused && live && 'focused', !live && !sess.watching && 'stale')} onClick={focus} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
-      <span ref={probe} class="term-probe" aria-hidden="true">MMMMMMMMMM</span>
-      <textarea ref={input} class="term-input" aria-label={'Terminal input for ' + sessionLabel(s, sess)} autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck={false} readonly={!live} onKeyDown={onKeyDown} onInput={onInput} onPaste={onPaste} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+      <span ref={probe} class="term-probe" aria-hidden="true">{t('terminal.terminal_tab.mmmmmmmmmm')}</span>
+      <textarea ref={input} class="term-input" aria-label={t('terminal.terminal_tab.terminal_input_for_session_label', { session_label: sessionLabel(s, sess) })} autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck={false} readonly={!live} onKeyDown={onKeyDown} onInput={onInput} onPaste={onPaste} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
       {sess.vim ? <VimScreen v={sess.vim} rows={dim.rows} focused={focused} /> : <div class="term-lines" role="log" aria-live="off">
         {sess.lines.map((l, i) => <Line key={i} segs={l} />)}
         {sess.status === 'open' && (sess.running
@@ -724,7 +715,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
           </div>)}
       </div>}
     </div>
-    <div class="term-keys only-phone-keys" role="group" aria-label="Extra keys">
+    <div class="term-keys only-phone-keys" role="group" aria-label={t('terminal.terminal_tab.extra_keys')}>
       {KEYS.map(([label, key, name]) => <button type="button" key={label} aria-label={name || label} aria-pressed={key === 'ctrl' ? ctrl : undefined} disabled={!live} onPointerDown={(e) => e.preventDefault()} onClick={() => tapKey(key)}>
         {label}
       </button>)}
@@ -736,7 +727,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
       </span>
       <span class="term-cwd mono grow" title={sess.cwd}>{sess.cwd}</span>
       <span class="mono not-phone"><Icon name="git-branch" size={12} /> {sess.branch}</span>
-      <span class="not-phone">{project.shell || 'zsh'}</span>
+      <span class="not-phone">{project.shell || t('terminal.terminal_tab.zsh')}</span>
       <span class="mono num">{dim.cols}×{dim.rows}</span>
     </div>
   </div>;

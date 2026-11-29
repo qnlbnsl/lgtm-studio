@@ -6,10 +6,11 @@ export const checkWorkflows = () => run('settings', async () => {
   const reply = await engine.request('client.workflows.list', {});
   const user = reply.folders?.find((f: { scope: string }) => f.scope === 'user');
   if (user?.error) throw new Error(user.error);
-  toast(`Checked the workflow folder. ${reply.items.filter((w: { scope: string }) => w.scope === 'user').length} workflow files found.`);
+  toast(t('live.service_settings.check_workflows.checked_the_workflow_folder_user_workflow', { user: String(reply.items.filter((w: { scope: string }) => w.scope === 'user').length) }));
 });
 
 import { store, engineWrite } from '../lib';
+import { t } from '../texts';
 export { busy } from './board';
 export const loadVersion = (check = false) => run('service-version', async () => {
   const state = store.state, connection = engine.connection();
@@ -23,7 +24,7 @@ export const restart = () => run('service-restart', async () => {
   const connection = engine.connection(), state = store.state;
   const reply = await engine.request('client.service.restart', { confirmed: true });
   if (!reply.restarting) throw new Error('The service did not confirm the restart.');
-  toast('The service is restarting. Running agents stop and terminals close. Your sign-in stays valid.');
+  toast(t('live.service_settings.restart.the_service_is_restarting_running_agents'));
   // A successful session probe keeps the existing sign-in. An expired or
   // revoked session still returns to the existing sign-in flow.
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -31,9 +32,9 @@ export const restart = () => run('service-restart', async () => {
     if (store.state !== state || engine.connection() !== connection) return;
     try {
       const response = await fetch('/api/session', { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(1500) });
-      if (response.status === 204) { connection.reconnect!(); toast('The service is responding. Your sign-in is still valid.'); return; }
-      if (response.status === 401) { connection.reconnect!(); toast('The service is back. Sign in again.'); return; }
+      if (response.status === 204) { connection.reconnect!(); toast(t('live.service_settings.restart.the_service_is_responding_your_sign')); return; }
+      if (response.status === 401) { connection.reconnect!(); toast(t('live.service_settings.restart.the_service_is_back_sign_in')); return; }
     } catch {}
   }
-  toast('The service has not returned yet. Retry the connection when it is available.', 'error');
+  toast(t('live.service_settings.restart.the_service_has_not_returned_yet'), 'error');
 });

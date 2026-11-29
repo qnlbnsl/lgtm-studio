@@ -45,6 +45,7 @@ import { emptyMocks } from './screens/mocks';
 import * as mocks from './live/mocks';
 import type { Agent, Project, Route, State } from './types';
 import type { Connection } from './engine';
+import { t as tx } from './texts';
 
 // ---- named places ---------------------------------------------------------------
 // A page that mounts the website can fill these places with its own components, without
@@ -85,30 +86,30 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
   const only = !repositoryMode && s.prefs.onlyNeedingYou;
   const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || answerableRequests(s, { project: p.id }).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
-    <strong>No open requests</strong>
+    <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
   return repos.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
     const rn = answerableRequests(s).filter((q) => projectOf(s, q.project).repo === r.id).length;
     const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
     return <div key={r.id}>
-      <TreeRow kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`)} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">Not set up</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={'New project in ' + r.name} data-tip="New project here" data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`)} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
-        {!live.on && r.agent && byId(s.agents, r.agent) && <TreeRow kind="agent" depth={1} to={'/r/' + r.id} current={false} icon={<Avatar agent={byId(s.agents, r.agent)!} s={s} size="sm" />} label="Repository agent" />}
-        {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">No projects</span></div>}
+        {!live.on && r.agent && byId(s.agents, r.agent) && <TreeRow kind="agent" depth={1} to={'/r/' + r.id} current={false} icon={<Avatar agent={byId(s.agents, r.agent)!} s={s} size="sm" />} label={tx('app.project_tree.repository_agent')} />}
+        {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">{tx('app.project_tree.no_projects')}</span></div>}
         {projects.map((p) => {
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
           const ps = projectStatus(s, p); const lead = leadOf(s, p); const ls = agentStatus(s, lead);
           const inProject = route.parts[0] === 'p' && route.parts[1] === p.id;
           const onLead = inProject && route.parts[2] === 'conversation' && (!route.parts[3] || route.parts[3] === lead.id);
           return <div key={p.id}>
-            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!)} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? 'Unpin' : 'Pin'} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!)} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label="Project lead" state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
               {teamsOf(s, p.id).map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
@@ -146,22 +147,22 @@ function toggleTerminal(s: State, route: Route, toggleUnavailable: () => void): 
   else act.openDialog({ type: 'terminal-where' });
 }
 function MockControls({ s }: { s: State }) {
-  return <Menu class="icon-btn" label="Mock controls" align="end" side="top" width={260} trigger={<Icon name="sliders-horizontal" size={15} />} items={[
-      { heading: 'Show a state' },
-      { label: 'Connection: live', checked: s.conn.status === 'live', onSelect: () => act.setConnection('live') },
-      { label: 'Connection: reconnecting', checked: s.conn.status === 'reconnecting', onSelect: () => act.setConnection('reconnecting') },
-      { label: 'Connection: offline', checked: s.conn.status === 'offline', onSelect: () => act.setConnection('offline') },
+  return <Menu class="icon-btn" label={tx('app.mock_controls.mock_controls')} align="end" side="top" width={260} trigger={<Icon name="sliders-horizontal" size={15} />} items={[
+      { heading: tx('app.mock_controls.show_a_state') },
+      { label: tx('app.mock_controls.connection_live'), checked: s.conn.status === 'live', onSelect: () => act.setConnection('live') },
+      { label: tx('app.mock_controls.connection_reconnecting'), checked: s.conn.status === 'reconnecting', onSelect: () => act.setConnection('reconnecting') },
+      { label: tx('app.mock_controls.connection_offline'), checked: s.conn.status === 'offline', onSelect: () => act.setConnection('offline') },
       { sep: true },
-      { label: 'Peek at the folded sidebar', checked: s.prefs.peek, onSelect: () => act.setPref('peek', !s.prefs.peek) },
+      { label: tx('app.mock_controls.peek_at_the_folded_sidebar'), checked: s.prefs.peek, onSelect: () => act.setPref('peek', !s.prefs.peek) },
       { sep: true },
-      { label: 'Login page', icon: 'log-in', onSelect: () => { act.setSession('out'); go('/login'); } },
-      { label: 'Login rejected', onSelect: () => { act.setSession('rejected'); go('/login'); } },
-      { label: 'Session expired', onSelect: () => { act.setSession('expired'); go('/login'); } },
-      { label: 'Service unavailable', onSelect: () => { act.setSession('unavailable'); go('/login'); } },
-      { label: 'Login over an insecure connection', onSelect: () => { act.setSession('out'); go('/login?insecure=1'); } },
-      { label: 'First run', icon: 'sparkles', onSelect: () => go('/setup') },
+      { label: tx('app.mock_controls.login_page'), icon: 'log-in', onSelect: () => { act.setSession('out'); go('/login'); } },
+      { label: tx('app.mock_controls.login_rejected'), onSelect: () => { act.setSession('rejected'); go('/login'); } },
+      { label: tx('app.mock_controls.session_expired'), onSelect: () => { act.setSession('expired'); go('/login'); } },
+      { label: tx('app.mock_controls.service_unavailable'), onSelect: () => { act.setSession('unavailable'); go('/login'); } },
+      { label: tx('app.mock_controls.login_over_an_insecure_connection'), onSelect: () => { act.setSession('out'); go('/login?insecure=1'); } },
+      { label: tx('app.mock_controls.first_run'), icon: 'sparkles', onSelect: () => go('/setup') },
       { sep: true },
-      { label: 'Reset the sample', icon: 'rotate-ccw', hint: 'Puts every request, message and setting back.', onSelect: act.resetMock },
+      { label: tx('app.mock_controls.reset_the_sample'), icon: 'rotate-ccw', hint: 'Puts every request, message and setting back.', onSelect: act.resetMock },
     ]} />;
 }
 // The pointer rests on the left edge for this long before the folded sidebar peeks, so a pass over the edge opens nothing.
@@ -180,7 +181,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   // The terminal sits with Home and the search, above the repositories.
   const terminalItem = !live.on && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
     <Icon name="square-terminal" size={15} />
-    <span class="truncate">Terminal</span>
+    <span class="truncate">{tx('app.sidebar.terminal')}</span>
     <kbd style="margin-left:auto">Ctrl `</kbd>
   </button>;
   const rail = (to: string, icon: string, label: string, pip?: boolean) => <a class="icon-btn" href={href(to)} aria-label={label} data-tip={label} data-tip-side="right" aria-current={is(to) ? 'page' : undefined}>
@@ -215,10 +216,10 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     return () => { document.documentElement.removeEventListener('mouseleave', out); removeEventListener('blur', gone); removeEventListener('keydown', key); };
   }, [folded]);
   const arrow = <span class="strip-icon"><Icon name={folded ? 'arrow-right-from-line' : 'arrow-left-to-line'} size={12} /></span>;
-  return <aside class="sidebar" aria-label="Navigation" onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
+  return <aside class="sidebar" aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
     <div class="side-head">
-      <a class="brand" href={href('/home')}><span class="brand-mark">LG</span><span>LGTM Studio</span></a>
-      <button type="button" class="icon-btn not-phone" aria-label={folded ? 'Open the sidebar' : 'Fold the sidebar'} data-tip={(folded ? 'Open' : 'Fold') + ' sidebar · ' + (isMac ? '⌘' : 'Ctrl ') + 'B'} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
+      <a class="brand" href={href('/home')}><span class="brand-mark">{tx('app.sidebar.lg')}</span><span>{tx('app.sidebar.lgtm_studio')}</span></a>
+      <button type="button" class="icon-btn not-phone" aria-label={folded ? tx('app.sidebar.open_the_sidebar') : tx('app.sidebar.fold_the_sidebar')} data-tip={(folded ? 'Open' : 'Fold') + ' sidebar · ' + (isMac ? '⌘' : 'Ctrl ') + 'B'} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
         <Icon name="panel-left" size={16} />
       </button>
     </div>
@@ -226,13 +227,13 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     <div class="side-rail">
       {rail('/home', 'house', n ? `Home · ${n} open ${n === 1 ? 'request' : 'requests'}` : 'Home', n > 0)}
       {rail('/projects', 'table-2', 'All projects')}
-      <button type="button" class="icon-btn" aria-label="Find project or agent" data-tip="Find project or agent" data-tip-side="right" onClick={() => act.openDialog({ type: 'switcher' })}>
+      <button type="button" class="icon-btn" aria-label={tx('app.sidebar.find_project_or_agent')} data-tip={tx('app.sidebar.find_project_or_agent')} data-tip-side="right" onClick={() => act.openDialog({ type: 'switcher' })}>
         <Icon name="search" size={16} />
       </button>
-      <button type="button" class="icon-btn" aria-label="New project" data-tip="New project" data-tip-side="right" onClick={() => act.openDialog({ type: 'new-project' })}>
+      <button type="button" class="icon-btn" aria-label={tx('app.sidebar.new_project')} data-tip={tx('app.sidebar.new_project')} data-tip-side="right" onClick={() => act.openDialog({ type: 'new-project' })}>
         <Icon name="plus" size={16} />
       </button>
-      {railProjects.length > 0 && <div class="rail-projects" role="group" aria-label="Pinned projects">
+      {railProjects.length > 0 && <div class="rail-projects" role="group" aria-label={tx('app.sidebar.pinned_projects')}>
         {railProjects.map((p) => { const pn = projectStatus(s, p).n; // the same count as the project's row in the open sidebar
         return <a key={p.id} class={cx('rail-proj', !pins.includes(p) && 'loose')} href={href(`/p/${p.id}/${homeTab(s, p)}`)} aria-current={here === p ? 'page' : undefined} aria-label={p.name + (pn ? ` · ${pn} open` : '')} data-tip={p.name + (pn ? ` · ${pn} open` : ` · ${p.stage}`)} data-tip-side="right">
           {(p.prefix || p.name.slice(0, 2)).toUpperCase()}
@@ -245,36 +246,36 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
       {!live.on && rail('/usage', 'gauge', 'Usage')}
       {live.on && rail('/notifications', 'smartphone', 'Notifications', failedNotes > 0)}
-      {live.on ? rail('/settings', 'settings', 'Service settings') : <a class="icon-btn" href={href('/settings')} aria-label="Settings" data-tip="Settings" data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>}
-      {!live.on && <button type="button" class="icon-btn" aria-label="Terminal" data-tip="Terminal" data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
+      {live.on ? rail('/settings', 'settings', 'Service settings') : <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>}
+      {!live.on && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
     </div>
     <div class="side-top">
       {nav('/home', 'house', 'Home', n > 0 && <span class="count warn">{n}</span>)}
       <button type="button" class="nav-item" onClick={() => act.openDialog({ type: 'switcher' })}>
         <Icon name="search" size={15} />
-        <span class="truncate">Find project or agent</span>
+        <span class="truncate">{tx('app.sidebar.find_project_or_agent')}</span>
         <Kbd k="K" />
       </button>
       {terminalItem}
     </div>
     <div class="side-scroll">
       <div class="side-label" style="margin-top:0">
-        <span>Repositories</span>
-        <a class="icon-btn sm" href={href('/projects')} aria-label="All projects" data-tip="All projects" data-tip-side="left" aria-current={is('/projects') ? 'page' : undefined}>
+        <span>{tx('app.sidebar.repositories')}</span>
+        <a class="icon-btn sm" href={href('/projects')} aria-label={tx('app.sidebar.all_projects')} data-tip={tx('app.sidebar.all_projects')} data-tip-side="left" aria-current={is('/projects') ? 'page' : undefined}>
           <Icon name="table-2" size={14} />
         </a>
-        <button type="button" class="icon-btn sm" aria-pressed={s.prefs.onlyNeedingYou} aria-label="Only projects needing you" data-tip="Only projects needing you" data-tip-side="left" onClick={() => update((st) => { st.prefs.onlyNeedingYou = !st.prefs.onlyNeedingYou; })}>
+        <button type="button" class="icon-btn sm" aria-pressed={s.prefs.onlyNeedingYou} aria-label={tx('app.sidebar.only_projects_needing_you')} data-tip={tx('app.sidebar.only_projects_needing_you')} data-tip-side="left" onClick={() => update((st) => { st.prefs.onlyNeedingYou = !st.prefs.onlyNeedingYou; })}>
           <Icon name="filter" size={13} />
         </button>
         {live.on
-          ? <button type="button" class="icon-btn sm" aria-label="New project" data-tip="New project" data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project' })}>
+          ? <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.new_project')} data-tip={tx('app.sidebar.new_project')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project' })}>
             <Icon name="plus" size={14} />
           </button>
-          : <button type="button" class="icon-btn sm" aria-label="Add a repository" data-tip="Add a repository" data-tip-side="left" onClick={() => act.openDialog({ type: s.server.repositoryMode ? 'add-repository' : 'track-repository' })}>
+          : <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.add_a_repository')} data-tip={tx('app.sidebar.add_a_repository')} data-tip-side="left" onClick={() => act.openDialog({ type: s.server.repositoryMode ? 'add-repository' : 'track-repository' })}>
             <Icon name="plus" size={14} />
           </button>}
       </div>
-      <nav aria-label="Repositories"><ProjectTree s={s} route={route} /></nav>
+      <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} /></nav>
     </div>
     <div class="side-foot">
       {live.on && nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
@@ -292,15 +293,15 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
         {/* One person uses this website, so it names no one. The foot says which server it talks to. */}
         <Icon name="server" size={15} class="faint" />
-        <span class="mono truncate grow side-server" title={`Connected to ${s.server.label || location.host}`}>{s.server.label || location.host}</span>
+        <span class="mono truncate grow side-server" title={tx('app.sidebar.connected_to_host', { host: s.server.label || location.host })}>{s.server.label || location.host}</span>
         {/* Settings holds the machines, the harnesses, the notifications and the workflows. */}
-        {!live.on && <a class="icon-btn" href={href('/settings')} aria-label="Settings" data-tip="Settings" data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
+        {!live.on && <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
           <Icon name="settings" size={15} />
           {failedNotes > 0 && <i class="pip" />}
         </a>}
         {/* The controls draw states of the sample. A real connection reports its own, so it has none. */}
         {!live.on && !s.server.repositoryMode && <MockControls s={s} />}
-        <button type="button" class="icon-btn" aria-label="Log out" data-tip="Log out" data-tip-side="left" onClick={act.signOut}>
+        <button type="button" class="icon-btn" aria-label={tx('app.sidebar.log_out')} data-tip={tx('app.sidebar.log_out')} data-tip-side="left" onClick={act.signOut}>
           <Icon name="log-out" size={15} />
         </button>
       </div>
@@ -308,11 +309,11 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     {folded
       ? <>
         {!peek && s.prefs.peek && <div class="peek-hot not-phone" onPointerEnter={() => later(() => setPeek(true), PEEK_DWELL)} onPointerLeave={() => clearTimeout(wait.current)} />}
-        <button type="button" class="resizer right edge not-phone" aria-label="Open the sidebar" onPointerMove={onEdge} onPointerDown={dragOpen} onClick={() => act.setPref('sidebarFolded', false)}>
+        <button type="button" class="resizer right edge not-phone" aria-label={tx('app.sidebar.open_the_sidebar')} onPointerMove={onEdge} onPointerDown={dragOpen} onClick={() => act.setPref('sidebarFolded', false)}>
           {arrow}
         </button>
       </>
-      : <Resizer side="right" class="edge not-phone" label="Fold or resize the sidebar" value={s.prefs.sidebarWidth} min={220} max={420} reset={264} onChange={(v) => act.setPref('sidebarWidth', v)} onTap={() => act.setPref('sidebarFolded', true)} onUnder={(w) => { act.setPref('sidebarWidth', w); act.setPref('sidebarFolded', true); }} onPointerMove={onEdge}>
+      : <Resizer side="right" class="edge not-phone" label={tx('app.sidebar.fold_or_resize_the_sidebar')} value={s.prefs.sidebarWidth} min={220} max={420} reset={264} onChange={(v) => act.setPref('sidebarWidth', v)} onTap={() => act.setPref('sidebarFolded', true)} onUnder={(w) => { act.setPref('sidebarWidth', w); act.setPref('sidebarFolded', true); }} onPointerMove={onEdge}>
         {arrow}
       </Resizer>}
   </aside>;
@@ -339,7 +340,7 @@ function Bell({ s }: { s: State }) {
     };
   }));
   const count = open.length + failed.length;
-  const openLabel = open.length ? plural(open.length, 'open request') : 'No open requests';
+  const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
   const label = failed.length ? `${plural(failed.length, 'failed request')}, ${openLabel}` : openLabel;
   return <Menu class="icon-btn bell" label={label} align="end" width={360}
     trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', failed.length ? 'error' : 'warn')}>{count}</span>}</>}
@@ -356,17 +357,17 @@ function Live({ s }: { s: State }) {
   const word = connectionWord(c);
   const host = s.machines.find((m) => m.here);
   const serviceOn = s.server.repositoryMode ? host?.name : (host || s.machines[0])?.name || 'this computer';
-  const connected = serviceOn ? `Connected to the service on ${serviceOn}.` : 'Connected to the service.';
-  const lastHeard = c.lastHeard ? `Last heard from the service ${ago(c.lastHeard, now)} ago.` : 'The service has not answered yet.';
-  return <Menu class={cx('live', c.status)} align="end" width={280} label={'Connection: ' + word} trigger={<>
+  const connected = serviceOn ? tx('app.live.connected_to_the_service_on_service', { service_on: serviceOn }) : tx('app.live.connected_to_the_service');
+  const lastHeard = c.lastHeard ? tx('app.live.last_heard_from_the_service_ago', { ago: ago(c.lastHeard, now) }) : tx('app.live.the_service_has_not_answered_yet');
+  return <Menu class={cx('live', c.status)} align="end" width={280} label={tx('app.live.connection_word', { word })} trigger={<>
       <i class={cx('dot', c.status === 'live' ? 'working' : c.status === 'reconnecting' ? 'waiting' : 'failed')} />
       <span class="not-phone">{word}</span>
     </>} header={<div style="padding:8px 8px 6px;line-height:1.5">
       <b>{word}</b>
       <div class="muted" style="font-size:var(--text-sm)">
-        {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? ' You can read, and changes wait until it is back.' : ''))}
+        {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? tx('app.live.you_can_read_and_changes_wait') : ''))}
       </div>
-    </div>} items={c.status === 'live' ? [{ label: 'Service settings', icon: 'settings', onSelect: () => go('/settings') }] : s.server.repositoryMode ? [] : [{ label: 'Reconnect now', icon: 'refresh-cw', onSelect: () => { act.setConnection('live'); if (!live.on) act.toast('Connected'); } }]} />;
+    </div>} items={c.status === 'live' ? [{ label: tx('app.live.service_settings'), icon: 'settings', onSelect: () => go('/settings') }] : s.server.repositoryMode ? [] : [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { act.setConnection('live'); if (!live.on) act.toast('Connected'); } }]} />;
 }
 function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project: Project | null; onMenu: () => void }) {
   const crumbs: { to: string; label: ComponentChildren; cls?: string }[] = [];
@@ -378,12 +379,12 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
     if (route.parts[2] === 'sprint') { const sp = byId(s.sprints, route.parts[3]); const k = route.parts[5] ? byId(s.tasks, route.parts[5]) : undefined;
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
-  } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || 'Repository', cls: 'repo' }); }
+  } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
   else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: 'Settings' });
-    crumbs.push({ to: route.path, label: ({ home: 'Home', projects: 'All projects', machines: 'Machines', subscriptions: 'Harnesses', harnesses: 'Harnesses', usage: 'Usage', notifications: 'Notifications', settings: live.on ? 'Service settings' : 'Service', workflows: 'Workflows' } as Record<string, string>)[route.parts[0]!] || 'Home' }); }
+    crumbs.push({ to: route.path, label: ({ home: 'Home', projects: tx('app.top_bar.all_projects'), machines: 'Machines', subscriptions: 'Harnesses', harnesses: 'Harnesses', usage: 'Usage', notifications: 'Notifications', settings: live.on ? tx('app.top_bar.service_settings') : 'Service', workflows: 'Workflows' } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
-    <button type="button" class="icon-btn only-phone" aria-label="Open navigation" onClick={onMenu}><Icon name="menu" size={18} /></button>
-    <nav class="crumbs" aria-label="Where you are">
+    <button type="button" class="icon-btn only-phone" aria-label={tx('app.top_bar.open_navigation')} onClick={onMenu}><Icon name="menu" size={18} /></button>
+    <nav class="crumbs" aria-label={tx('app.top_bar.where_you_are')}>
       {crumbs.map((c, i) => <>
         {i > 0 && <Icon name="chevron-right" size={12} class="sep" />}
         {i === crumbs.length - 1 ? <span class={cx('here', c.cls)} aria-current="page">{c.label}</span> : <a class={c.cls} href={href(c.to)}>{c.label}</a>}
@@ -405,10 +406,10 @@ function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePa
   const close = () => (matchMedia('(max-width: 1180px)').matches ? update((x) => { x.ui.panelDrawer = false; }) : act.setPref('panelOpen', false));
   // A div or an aside. Both take the same attributes here, so the type names one of them.
   const Root = (inline ? 'div' : 'aside') as 'div';
-  return <Root class={inline ? 'mc-other' : 'panel'} aria-label={agent.name + ' thread'} style={inline ? undefined : { '--panel-w': s.prefs.panelWidth + 'px' }}>
-    {!inline && <Resizer side="left" label="Resize the thread panel" value={s.prefs.panelWidth} min={340} max={640} reset={420} onChange={(v) => act.setPref('panelWidth', v)} />}
+  return <Root class={inline ? 'mc-other' : 'panel'} aria-label={tx('app.side_panel.name_thread', { name: agent.name })} style={inline ? undefined : { '--panel-w': s.prefs.panelWidth + 'px' }}>
+    {!inline && <Resizer side="left" label={tx('app.side_panel.resize_the_thread_panel')} value={s.prefs.panelWidth} min={340} max={640} reset={420} onChange={(v) => act.setPref('panelWidth', v)} />}
     <div class={cx('panel-head', !isLead && 'other')}>
-      {!isLead && <button type="button" class="icon-btn" aria-label="Back to the project lead" data-tip="Back to the project lead" data-tip-side="right" onClick={onBack}>
+      {!isLead && <button type="button" class="icon-btn" aria-label={tx('app.side_panel.back_to_the_project_lead')} data-tip={tx('app.side_panel.back_to_the_project_lead')} data-tip-side="right" onClick={onBack}>
         <Icon name="arrow-left" size={16} />
       </button>}
       <Avatar agent={agent} s={s} />
@@ -416,17 +417,17 @@ function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePa
       {t && <span class="muted truncate" style="font-size:var(--text-sm)">{teamName(t)}</span>}
       <span class="what truncate grow"><StateWord status={st} /></span>
       {inline
-        ? <Menu class="icon-btn" align="end" label="Agent actions" trigger={<Icon name="ellipsis" size={16} />} items={[
-          agent.state !== 'stopped' && agent.state !== 'failed' && { label: 'Stop agent', icon: 'circle-stop', onSelect: () => act.stopAgent(agent.id) },
-          agent.state === 'stopped' && { label: 'Resume', icon: 'play', onSelect: () => act.resumeAgent(agent.id) },
-          { label: 'Open its terminal', icon: 'square-terminal', onSelect: () => (live.on ? go(`/p/${project.id}/terminal`) : act.setPref('termOpen', true)) },
-          { label: 'Open its worktree in Git', icon: 'git-branch', onSelect: () => go(`/p/${project.id}/git`) },
+        ? <Menu class="icon-btn" align="end" label={tx('app.side_panel.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+          agent.state !== 'stopped' && agent.state !== 'failed' && { label: tx('app.side_panel.stop_agent'), icon: 'circle-stop', onSelect: () => act.stopAgent(agent.id) },
+          agent.state === 'stopped' && { label: tx('app.side_panel.resume'), icon: 'play', onSelect: () => act.resumeAgent(agent.id) },
+          { label: tx('app.side_panel.open_its_terminal'), icon: 'square-terminal', onSelect: () => (live.on ? go(`/p/${project.id}/terminal`) : act.setPref('termOpen', true)) },
+          { label: tx('app.side_panel.open_its_worktree_in_git'), icon: 'git-branch', onSelect: () => go(`/p/${project.id}/git`) },
         ].filter(Boolean)} />
         : <>
-          <a class="icon-btn" href={href(routeForAgent(s, agent) + (s.ui.panelReq && !isLead ? '?req=' + s.ui.panelReq : ''))} aria-label="Open this thread in the main view" data-tip="Open in the main view" data-tip-side="left">
+          <a class="icon-btn" href={href(routeForAgent(s, agent) + (s.ui.panelReq && !isLead ? '?req=' + s.ui.panelReq : ''))} aria-label={tx('app.side_panel.open_this_thread_in_the_main')} data-tip={tx('app.side_panel.open_in_the_main_view')} data-tip-side="left">
             <Icon name="maximize-2" size={14} />
           </a>
-          <button type="button" class="icon-btn only-phone" aria-label="Close" onClick={close}><Icon name="x" size={16} /></button>
+          <button type="button" class="icon-btn only-phone" aria-label={tx('app.side_panel.close')} onClick={close}><Icon name="x" size={16} /></button>
         </>}
     </div>
     <Thread key={agent.id} s={s} agentId={agent.id} focusReq={isLead ? null : focusReq || s.ui.panelReq} onOpenThread={act.openSidePanel} />
@@ -492,15 +493,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   }, [moved, project.id]);
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
-    if (real && !realPage) return 'Not found';
+    if (real && !realPage) return tx('app.project_view.not_found');
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || 'Sprint';
     if (tab === 'task') return byId(s.tasks, p3)?.label || 'Task';
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : 'Team'; }
-    if (tab === 'conversation') return (p3 && agentOf(s, p3)?.name) || 'Project lead';
+    if (tab === 'conversation') return (p3 && agentOf(s, p3)?.name) || tx('app.project_view.project_lead');
     if (tab === 'status') return p3 === 'review' ? 'Reviews' : 'Status';
-    if (tab === 'settings') return ({ agents: 'Agent settings', workflow: 'Workflow settings', previews: 'Preview settings' } as Record<string, string>)[p3 || ''] || 'Settings';
-    if (tab === 'design') return ({ architecture: 'Architecture', browser: 'Browser', file: 'Design file' } as Record<string, string>)[p3 || ''] || 'Design';
-    return ({ center: 'Command center', board: 'Board', 'end-result': 'End result', questions: 'Questions', actions: 'Actions', 'message-board': 'Message board', files: 'Files', git: 'Git' } as Record<string, string>)[tab] || 'Not found';
+    if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || 'Settings';
+    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || 'Design';
+    return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
   useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name]);
   // An address that is moving shows nothing for the one frame before it moves.
@@ -559,13 +560,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
-      <Empty title="This page does not exist">
-        <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
+      <Empty title={tx('app.project_view.this_page_does_not_exist')}>
+        <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
       </Empty>
     </div>;
   else if (lost) body = <div class="page">
-    <Empty title="This agent does not exist">
-      <a class="link" href={href(`/p/${project.id}/status`)}>Project agents</a>
+    <Empty title={tx('app.project_view.this_agent_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/status`)}>{tx('app.project_view.project_agents')}</a>
     </Empty>
   </div>;
   else if (viewed) body = <AgentPage s={s} project={project} agent={viewed} />;
@@ -597,10 +598,10 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // works on it, the rules of its workflow, and what the Browser page can run.
     const proposed = !live.on && project.assignment?.state !== 'approved';
     body = live.on ? <ProjectSettings s={s} project={project} /> : <div class="wf" data-main>
-      <nav class="wf-nav" aria-label="Settings pages">
+      <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
         {[['general', 'General', ''], ['agents', 'Agents', '/agents'], ['workflow', 'Workflow', '/workflow'], ['previews', 'Previews', '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
           {label}
-          {id === 'agents' && proposed && <i class="dot waiting" role="img" aria-label="The model assignment waits for your approval" data-tip="The model assignment waits for your approval" />}
+          {id === 'agents' && proposed && <i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} />}
         </a>)}
         <span class="grow" />
         <Saved s={s} />
@@ -610,8 +611,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     </div>; }
   else if (tab === 'board' || live.on) body = <Board s={s} project={project} route={route} />;
   else body = <div class="page">
-    <Empty title="This page does not exist">
-      <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>Open project</a>
+    <Empty title={tx('app.project_view.this_page_does_not_exist')}>
+      <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
     </Empty>
   </div>;
   const flush = real ? !!realPage && ['end-result', 'questions'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
@@ -631,13 +632,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     const hasList = !real && (['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0));
     return <div class="workspace">
       <div class="view">
-        <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<div class="tabrow" role="tablist" aria-label="Project views" onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+        <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
           <TalkToggle s={s} home={current === 'end-result' && homeTab(s, project) === 'end-result'} locked={!!otherAgent} who={otherAgent ? agentLabel(s, otherAgent, { withTeam: true }) : 'Project lead'} short={otherAgent ? otherAgent.name : 'Lead'} />
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
             {current === 'center' && <ProjectWidgets s={s} />}
-            <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? 'Hide the list' : 'Show the list'} title={s.prefs.listOpen ? 'Hide the list' : 'Show the list'} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
+            <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
               <Icon name="panel-right" size={15} />
             </button>} />
           </div>
@@ -649,12 +650,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   }
   return <div class="workspace">
     <div class="view">
-      {!focus && <div class="tabrow" role="tablist" aria-label="Project views">
+      {!focus && <div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')}>
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
         {docked && !side && <div class="tab-end">
-          <button type="button" class="btn sm" aria-pressed={!!showPanel} onClick={togglePanel} data-tip={showPanel ? 'Hide the project lead' : 'Show the project lead'} data-tip-side="left">
+          <button type="button" class="btn sm" aria-pressed={!!showPanel} onClick={togglePanel} data-tip={showPanel ? tx('app.project_view.hide_the_project_lead') : tx('app.project_view.show_the_project_lead')} data-tip-side="left">
             <Avatar agent={lead} s={s} size="sm" />
-            <span>Project lead</span>
+            <span>{tx('app.project_view.project_lead')}</span>
             <Icon name="panel-right" size={14} />
           </button>
         </div>}
@@ -727,19 +728,19 @@ function App() {
   let content: ComponentChildren;
   if (waiting) content = <div class="view-body">
     <div class="page" role="status" aria-busy={!s.conn.notice || !!s.conn.starting}>
-      <Empty title={!s.conn.starting && s.conn.notice || 'Loading…'} />
+      <Empty title={!s.conn.starting && s.conn.notice || tx('app.app.loading')} />
     </div>
   </div>;
   else if (top === 'setup' && s.server.repositoryMode) content = <div class="view-body"><NotConnected what="This page" /></div>;
   else if (top === 'p' && project) content = <ProjectView s={s} route={route} project={project} />;
   else if (top === 'p' && projectAwaitingJoin(route.parts[1]!)) content = <div class="view-body">
-    <div class="page" role="status" aria-busy="true"><Empty title="Loading…" /></div>
+    <div class="page" role="status" aria-busy="true"><Empty title={tx('app.app.loading')} /></div>
   </div>;
   else if (top === 'p') content = <div class="view-body">
     <div class="page">
       <div class="empty" data-empty>
-        <strong>This project does not exist</strong>
-        <span><a class="link" href={href('/home')}>Go to Home</a></span>
+        <strong>{tx('app.app.this_project_does_not_exist')}</strong>
+        <span><a class="link" href={href('/home')}>{tx('app.app.go_to_home')}</a></span>
       </div>
     </div>
   </div>;
@@ -758,7 +759,7 @@ function App() {
   else if (top === 'home' || top === 'usage') content = <Home s={s} route={route} />;
   else content = <div class="view-body">
     <div class="page">
-      <Empty title="This page does not exist"><a class="link" href={href('/home')}>Go to Home</a></Empty>
+      <Empty title={tx('app.app.this_page_does_not_exist')}><a class="link" href={href('/home')}>{tx('app.app.go_to_home')}</a></Empty>
     </div>
   </div>;
   // Outside a project and a repository, the terminal opens under the page, in the place the owner chose.
@@ -769,7 +770,7 @@ function App() {
   const focus = s.ui.focus && (top === 'p' && ((route.parts[2] || homeTab()) === 'board' || route.parts[2] === 'design' && route.parts[3] === 'architecture') || top === 'r' && route.parts[2] === 'board');
   return <div class={cx('app', s.prefs.sidebarFolded && 'folded', s.prefs.sidebarFolded && peek && 'peek', drawer && 'drawer-open', focus && 'focus')} style={{ '--sidebar-w': s.prefs.sidebarWidth + 'px' }}>
     <button type="button" class="btn skip" onClick={() => { const m = document.querySelector<HTMLElement>('.view-body'); m?.setAttribute('tabindex', '-1'); m?.focus(); }}>
-      Skip to content
+      {tx('app.app.skip_to_content')}
     </button>
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} terminalOpen={s.server.repositoryMode ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
@@ -793,7 +794,7 @@ function selectWorkspace(state: State): void {
 
 export function mount(el: Element, { connection, slots: fills, mode = 'mock' }: MountOptions = {}) {
   server.stop();
-  setDraftNotice(() => act.toast('This draft is too long to keep after a reload.', 'error'));
+  setDraftNotice(() => act.toast(tx('app.mount.this_draft_is_too_long_to'), 'error'));
   engine.setConnection(connection);
   slots = fills || {};
   act.stopSimulation();

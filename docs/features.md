@@ -2709,3 +2709,9 @@ A sentence that the server sends needs a code in the contract, so that the websi
 The first step is the English catalog alone, with every screen reading from it and no visible change.
 A language switch and a second language follow only when the owner asks for them.
 This is its own work item after sprint 5 closes, because it touches every screen file.
+
+The first step was done on 2026-11-29.
+The script `scripts/texts-extract.mjs` moved 3,067 texts from 44 files into `src/frontend/src/texts/en.json`, and the screens read them through `t()` in `src/frontend/src/texts/index.ts`.
+The type check passes, and the whole browser suite passes with no test changed.
+A second run of the script after later work moves the new texts and keeps every existing key.
+The strings that the script does not move by itself are issue 1813.

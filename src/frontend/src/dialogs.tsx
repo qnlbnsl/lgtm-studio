@@ -23,6 +23,7 @@ import { currentChoices, currentMachine, projectReady } from './server/agent-rec
 import * as server from './server/sync';
 import type { Agent, DialogState, Id, State } from './types';
 import type { GitFile, GitReview } from './screens/git';
+import { t as tx } from './texts';
 
 // The sample's merge request and the live review share these fields. Only the live review has the heads.
 type ReviewView = Omit<GitReview, 'head' | 'baseHead'> & { head?: string; baseHead?: string };
@@ -82,7 +83,7 @@ function Switcher({ s }: { s: State }) {
     const p = projectOf(s, a.project); if (!p || p.archived) continue; const st = agentStatus(s, a); const t = a.team && teamOf(s, a.team);
     all.push({ kind: 'Agent', label: a.name, sub: `${p.name}${t ? ' · ' + teamName(t) : ''}`, text: live.on ? text.agents[a.id] : `${a.role} ${t ? teamName(t) : ''} ${a.activity || ''} ${p.name} ${repoOf(s, p).name}`, boost: a.role === 'project-lead' ? 0.5 : 0, note: st.word, tone: st.tone, to: routeForAgent(s, a), agent: a });
   }
-  for (const [to, label, icon] of [['/home', 'Home', 'house'], ['/projects', 'All projects', 'table-2'], ['/machines', 'Machines', 'server'], ['/harnesses', 'Harnesses', 'key-round'], ['/notifications', 'Notifications', 'smartphone'], ['/settings', 'Service settings', 'settings']]) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
+  for (const [to, label, icon] of [['/home', 'Home', 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', 'Machines', 'server'], ['/harnesses', 'Harnesses', 'key-round'], ['/notifications', 'Notifications', 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']]) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
   const ql = q.trim();
   const found = ql
     ? all.map((x): [number, SearchItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
@@ -116,14 +117,14 @@ function Switcher({ s }: { s: State }) {
     else if (e.key === 'Escape') act.closeDialog();
   };
   return <div class="scrim" style="place-items:start center;padding-top:12vh" onPointerDown={(e) => { if (e.target === e.currentTarget) act.closeDialog(); }}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="Find project or agent" style="width:min(620px,100%)">
+    <div class="dialog" role="dialog" aria-modal="true" aria-label={tx('dialogs.switcher.find_project_or_agent')} style="width:min(620px,100%)">
       <div class="search" style="padding:10px 12px;border-bottom:1px solid var(--color-line)">
         <Icon name="search" size={16} class="faint" />
-        <input autofocus class="input lg" style="border:0;box-shadow:none;padding-left:34px;font-size:var(--text-lg)" placeholder="Search repositories, projects and agents" aria-label="Find project or agent" value={q} onInput={(e) => search(e.currentTarget.value)} onKeyDown={key} ref={(el) => { el && setTimeout(() => el.focus(), 0); }} />
+        <input autofocus class="input lg" style="border:0;box-shadow:none;padding-left:34px;font-size:var(--text-lg)" placeholder={tx('dialogs.switcher.search_repositories_projects_and_agents')} aria-label={tx('dialogs.switcher.find_project_or_agent')} value={q} onInput={(e) => search(e.currentTarget.value)} onKeyDown={key} ref={(el) => { el && setTimeout(() => el.focus(), 0); }} />
         <kbd>Esc</kbd>
       </div>
       <div ref={list} style="overflow:auto;padding:4px;max-height:min(52vh,460px)" role="listbox">
-        {shown.length === 0 && <div class="empty" data-empty><strong>Nothing matches "{q}"</strong></div>}
+        {shown.length === 0 && <div class="empty" data-empty><strong>{tx('dialogs.switcher.nothing_matches_q', { q })}</strong></div>}
         {shown.map((x, n) => <button type="button" key={x.kind + x.to} role="option" aria-selected={n === activeIndex} data-active={n === activeIndex} class="menu-item" style="min-height:34px" onMouseEnter={() => select(n)} onClick={() => pick(x)}>
           {x.agent ? <Avatar agent={x.agent} s={s} size="sm" /> : <Icon name={x.icon!} size={15} class="faint" />}
           <span class={cx(x.mono && 'mono')} style="font-weight:var(--weight-medium)">{x.label}</span>
@@ -138,8 +139,8 @@ function Switcher({ s }: { s: State }) {
         </button>)}
       </div>
       <div class="dialog-foot" style="justify-content:flex-start;color:var(--color-muted);font-size:var(--text-sm);padding-block:8px">
-        <span class="row"><kbd>↑</kbd><kbd>↓</kbd> move</span>
-        <span class="row"><kbd>Enter</kbd> open</span>
+        <span class="row">{tx('dialogs.switcher.code_2_move', { code: <kbd>↑</kbd>, code_2: <kbd>↓</kbd> })}</span>
+        <span class="row">{tx('dialogs.switcher.code_open', { code: <kbd>Enter</kbd> })}</span>
       </div>
     </div>
   </div>;
@@ -154,7 +155,7 @@ export function SubscriptionTable({ s, machine, value, onPick, name = 'lead-sub'
   const rows = s.subscriptions.filter((x) => x.enabled);
   return <div class="table-wrap">
     <table class="table sub-table">
-      <thead><tr><th /><th>Harness</th><th>Subscription</th><th>Machine</th><th>Models</th></tr></thead>
+      <thead><tr><th /><th>{tx('dialogs.subscription_table.harness')}</th><th>{tx('dialogs.subscription_table.subscription')}</th><th>{tx('dialogs.subscription_table.machine')}</th><th>{tx('dialogs.subscription_table.models')}</th></tr></thead>
       <tbody>
         {rows.map((x) => { const ok = usableSubscription(x) && (!machine || x.machine === machine); const h = HARNESSES[x.harness]!;
       return <tr key={x.id} class={cx(ok && 'click', !ok && 'off')} aria-selected={value === x.id} onClick={() => ok && onPick(x.id)}>
@@ -164,7 +165,7 @@ export function SubscriptionTable({ s, machine, value, onPick, name = 'lead-sub'
         <td>{h.name}</td>
         <td>
           {x.name}
-          {x.signInKnown === false ? <> <span class="faint">· Not reported</span></> : !x.signedIn ? <> <span class="faint">· signed out</span></> : x.usage ? <> <span class="faint num">· {x.usage.pct}% used</span></> : ''}
+          {x.signInKnown === false ? <> <span class="faint">{tx('dialogs.subscription_table.not_reported')}</span></> : !x.signedIn ? <> <span class="faint">{tx('dialogs.subscription_table.signed_out')}</span></> : x.usage ? <> <span class="faint num">{tx('dialogs.subscription_table.pct_used', { pct: x.usage.pct })}</span></> : ''}
         </td>
         <td class="muted">{machineOf(s, x.machine).name}</td>
         <td class="muted wrap">{h.models.join(', ')}</td>
@@ -450,8 +451,8 @@ function RealNewProject({ s, d }: DialogProps) {
   const described = !!choices?.some((choice) => choice.clientId === clientId && choice.harness === LEAD_HARNESS);
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
-  const why = feedback || (!m ? null : m.status !== 'online' ? `${m.name} is offline.`
-    : !description ? 'No signed-in subscription is available for the project lead.' : null);
+  const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
+    : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
   const harnessName = HARNESSES[LEAD_HARNESS]!.name;
   const models = description?.models ?? [];
   const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
@@ -462,62 +463,61 @@ function RealNewProject({ s, d }: DialogProps) {
     return option ? option.label || option.id : saved || id || empty;
   };
   const trigger = (label: string) => <><span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
-  return <Dialog title="New project" size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
+  return <Dialog title={tx('dialogs.real_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
       {why && <span class="why" style={{ overflowWrap: 'anywhere' }}>{why}</span>}
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.real_new_project.cancel')}</button>
       <button type="submit" class="btn primary" disabled={!canCreate} aria-busy={busy}>
-        {busy ? 'Creating…' : 'Create project'}
+        {busy ? tx('dialogs.real_new_project.creating') : tx('dialogs.real_new_project.create_project')}
       </button>
     </>}>
     <div class="field">
-      <label for="np-goal">Goal</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} placeholder="Make a mock for the LGTM Studio phone app" autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+      <label for="np-goal">{tx('dialogs.real_new_project.goal')}</label>
+      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} placeholder={tx('dialogs.real_new_project.make_a_mock_for_the_lgtm')} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
     </div>
     <div class="new-project-rows">
       <div class="field new-project-row">
-        <label for="np-machine">Run on</label>
+        <label for="np-machine">{tx('dialogs.real_new_project.run_on')}</label>
         <select id="np-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value })}>
           {!m && <option value="" />}
           {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
             {x.name}
-            {x.status !== 'online' ? ' (offline)' : x.here ? ' (this computer)' : ''}
+            {x.status !== 'online' ? tx('dialogs.real_new_project.offline') : x.here ? tx('dialogs.real_new_project.this_computer') : ''}
           </option>)}
         </select>
       </div>
       <div class="field new-project-row">
-        <label for="np-repo">Repository</label>
+        <label for="np-repo">{tx('dialogs.real_new_project.repository')}</label>
         <select id="np-repo" class="select" value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? ` (not on ${m.name})` : ''}</option>)}
-          <option value={NEW_REPOSITORY}>New repository…</option>
+          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? tx('dialogs.real_new_project.not_on_name', { name: m.name }) : ''}</option>)}
+          <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
         </select>
       </div>
     </div>
     {isNew && <div class="field new-project-row">
-      <label for="np-newrepo">New repository name</label>
-      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} placeholder="notes-site" />
+      <label for="np-newrepo">{tx('dialogs.real_new_project.new_repository_name')}</label>
+      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} placeholder={tx('dialogs.real_new_project.notes_site')} />
     </div>}
     {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <Icon name="triangle-alert" size={15} />
-      <span class="grow">{r.name} is not on {m.name}.</span>
+      <span class="grow">{tx('dialogs.real_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
       <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
         const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
         act.openDialog({ type: 'add-repository', machine: clientId, repo, back: { type: 'new-project', machine: clientId, draft } });
       }}>
-        {'Add to '}
-        {m.name}
+        {tx('dialogs.real_new_project.add_to_name', { name: m.name })}
       </button>
     </div>}
     <div class="field new-project-lead">
-      <span class="label">Project lead</span>
-      <div class="new-project-lead-row" role="group" aria-label="Project lead">
-        <Menu class="pick" label="Harness" disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
-        <Menu class="pick" label="Model" disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
-          { label: 'Harness default', checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
+      <span class="label">{tx('dialogs.real_new_project.project_lead')}</span>
+      <div class="new-project-lead-row" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
+        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label={tx('dialogs.real_new_project.subscription')} disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
+        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
+          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
         ]} />
-        <Menu class="pick" label="Effort" disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, 'Effort'))} items={[
-          { label: 'Harness default', checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
+        <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, 'Effort'))} items={[
+          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
           ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
         ]} />
       </div>
@@ -546,7 +546,7 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
   const m = byId(s.machines, machine); const r = byId(s.repos, repo);
   const isNew = repo === '__new';
   const hasRepo = isNew || !!r?.folders[machine];
-  const why = !m ? null : m.status !== 'online' ? `${m.name} is offline.` : !hasRepo ? null : !goal.trim() ? 'Write the goal.' : isNew && !newRepo.trim() ? 'Name the new repository.' : repositoryMode ? null : selection.why;
+  const why = !m ? null : m.status !== 'online' ? tx('dialogs.compatibility_new_project.name_is_offline', { name: m.name }) : !hasRepo ? null : !goal.trim() ? tx('dialogs.compatibility_new_project.write_the_goal') : isNew && !newRepo.trim() ? tx('dialogs.compatibility_new_project.name_the_new_repository') : repositoryMode ? null : selection.why;
   const blocked = m?.status !== 'online' || !!why || !hasRepo || creating;
   const create = () => {
     if (blocked) return;
@@ -557,53 +557,52 @@ function CompatibilityNewProject({ s, d }: DialogProps) {
     if (!live.on) act.closeDialog();
     act.createProject({ repo, goal: goal.trim(), machine, subscription: selection.lead?.account.accountId as Id, lead: selection.lead, newRepo: isNew ? newRepo.trim() : null });
   };
-  return <Dialog title="New project" size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
+  return <Dialog title={tx('dialogs.compatibility_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
       {why && <span class="why" style={repositoryMode ? { overflowWrap: 'anywhere' } : undefined}>{why}</span>}
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.compatibility_new_project.cancel')}</button>
       <button type="submit" class="btn primary" disabled={blocked} aria-busy={creating}>
-        {creating ? 'Creating…' : 'Create project'}
+        {creating ? tx('dialogs.compatibility_new_project.creating') : tx('dialogs.compatibility_new_project.create_project')}
       </button>
     </>}>
     <div class="field">
-      <label for="np-goal">Goal</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => { setGoal(e.currentTarget.value); setUnavailable(false); }} placeholder="Make a mock for the LGTM Studio phone app" autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+      <label for="np-goal">{tx('dialogs.compatibility_new_project.goal')}</label>
+      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => { setGoal(e.currentTarget.value); setUnavailable(false); }} placeholder={tx('dialogs.compatibility_new_project.make_a_mock_for_the_lgtm')} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
     </div>
     <div class="new-project-rows">
       <div class="field new-project-row">
-        <label for="np-machine">Run on</label>
+        <label for="np-machine">{tx('dialogs.compatibility_new_project.run_on')}</label>
         <select id="np-machine" class="select" value={machine} onChange={(e) => { setMachine(e.currentTarget.value); setUnavailable(false); }}>
           {repositoryMode && !machine && <option value="" />}
           {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online'}>
             {x.name}
-            {x.status !== 'online' ? ' (offline)' : x.here ? ' (this computer)' : ''}
+            {x.status !== 'online' ? tx('dialogs.compatibility_new_project.offline') : x.here ? tx('dialogs.compatibility_new_project.this_computer') : ''}
           </option>)}
         </select>
       </div>
       <div class="field new-project-row">
-        <label for="np-repo">Repository</label>
+        <label for="np-repo">{tx('dialogs.compatibility_new_project.repository')}</label>
         <select id="np-repo" class="select" value={repo} onChange={(e) => { setRepo(e.currentTarget.value); setUnavailable(false); }}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[machine] ? ` (not on ${m.name})` : ''}</option>)}
-          <option value="__new">New repository…</option>
+          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[machine] ? tx('dialogs.compatibility_new_project.not_on_name', { name: m.name }) : ''}</option>)}
+          <option value="__new">{tx('dialogs.compatibility_new_project.new_repository')}</option>
         </select>
       </div>
     </div>
     {isNew && <div class="field new-project-row">
-      <label for="np-newrepo">New repository name</label>
-      <input id="np-newrepo" class="input" value={newRepo} onInput={(e) => { setNewRepo(e.currentTarget.value); setUnavailable(false); }} placeholder="notes-site" />
+      <label for="np-newrepo">{tx('dialogs.compatibility_new_project.new_repository_name')}</label>
+      <input id="np-newrepo" class="input" value={newRepo} onInput={(e) => { setNewRepo(e.currentTarget.value); setUnavailable(false); }} placeholder={tx('dialogs.compatibility_new_project.notes_site')} />
     </div>}
     {!hasRepo && r && m && <div class="callout warn" style={repositoryMode ? { minWidth: 0, overflowWrap: 'anywhere' } : undefined}>
       <Icon name="triangle-alert" size={15} />
-      <span class="grow">{r.name} is not on {m.name}.</span>
+      <span class="grow">{tx('dialogs.compatibility_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
       <button type="button" class="btn sm" style={repositoryMode ? { maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' } : undefined} onClick={() => {
         const back = { type: 'new-project', machine, repo, goal, ...(repositoryMode ? { newRepo } : {}) };
         act.openDialog({ type: 'add-repository', machine, repo, back });
       }}>
-        {'Add to '}
-        {m.name}
+        {tx('dialogs.compatibility_new_project.add_to_name', { name: m.name })}
       </button>
     </div>}
     {selection.fields}
-    {unavailable && <div role="alert"><Empty title="Projects are not connected to this server yet." /></div>}
+    {unavailable && <div role="alert"><Empty title={tx('dialogs.compatibility_new_project.projects_are_not_connected_to_this')} /></div>}
   </Dialog>;
 }
 registerDialog('new-project', NewProject);
@@ -626,48 +625,45 @@ function MergeReview({ s, d }: DialogProps) {
   const approval = { head: r.head!, baseHead: r.baseHead!, decision: ok ? 'approve' : 'approve_without_evidence' };
   const merge = () => { if (live.on) return liveGit.answerReview(r.id, 'merge', undefined, approval); if (over || !title.trim()) return; act.closeDialog(); act.answerRequest(r.id, 'merge'); };
   return <Dialog title={r.title} size="wide" onClose={act.closeDialog} foot={<>
-      <span class="why">Only you can merge into {r.target}.</span>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+      <span class="why">{tx('dialogs.merge_review.only_you_can_merge_into_target', { target: r.target })}</span>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.merge_review.cancel')}</button>
       <button type="button" class={cx('btn', ok && 'primary')} disabled={live.on ? liveGit.busy('git') || r.status !== 'open' : over || !title.trim()} onClick={merge}>
-        {live.on && liveGit.busy('git') ? 'Merging…' : ok ? 'Approve and merge' : 'Approve without evidence'}
+        {live.on && liveGit.busy('git') ? tx('dialogs.merge_review.merging') : ok ? tx('dialogs.merge_review.approve_and_merge') : tx('dialogs.merge_review.approve_without_evidence')}
       </button>
     </>}>
     <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice"><b>User-visible change:</b> {r.notice}</p>}
+    {r.notice && <p class="mg-notice">{tx('dialogs.merge_review.user_visible_change', { b: (children) => <b>{children}</b> })}{r.notice}</p>}
     {r.delivery && <p class="mg-brief">
       {r.delivery.mode === 'github' ? <>
-      {'GitHub pull request '}
-      <a class="link" href={r.delivery.url} target="_blank" rel="noopener noreferrer">#{r.delivery.number}</a>
-      {' · '}
-      {r.delivery.state}
+      {tx('dialogs.merge_review.github_pull_request_a_state', { a: <a class="link" href={r.delivery.url} target="_blank" rel="noopener noreferrer">#{r.delivery.number}</a>, state: r.delivery.state })}
     </> : r.delivery.reason}
     </p>}
     {r.localSync && <p class="mg-brief">{r.localSync}</p>}
     <div class="pr-text">
       <div class="field">
         <div class="row">
-          <label for="pr-title" class="grow">Pull request title</label>
+          <label for="pr-title" class="grow">{tx('dialogs.merge_review.pull_request_title')}</label>
           <span class={cx('num pr-count', over && 'error-text')} aria-live="polite">{title.length} / {act.PR_TITLE_LIMIT}</span>
-          <button type="button" class="btn sm ghost" disabled={writing} data-tip={live.on ? null : `Writes the title and description with ${s.settings.gitModel || 'Haiku 5.5'}`} onClick={regen}>
+          <button type="button" class="btn sm ghost" disabled={writing} data-tip={live.on ? null : s.settings.gitModel ? tx('dialogs.merge_review.writes_the_title_and_description_with', { git_model: s.settings.gitModel }) : tx('dialogs.merge_review.writes_the_title_and_description_with_2')} onClick={regen}>
             <Icon name={writing ? 'loader-circle' : 'sparkles'} size={13} class={writing ? 'spin' : ''} />
-            Generate
+            {tx('dialogs.merge_review.generate')}
           </button>
         </div>
         <input id="pr-title" class={cx('input', over && 'invalid')} value={title} disabled={writing} onInput={(e) => live.on ? refuse() : setTitle((e.target as HTMLInputElement).value)} />
-        {over && <span class="error" role="alert">Keep the title to {act.PR_TITLE_LIMIT} characters.</span>}
+        {over && <span class="error" role="alert">{tx('dialogs.merge_review.keep_the_title_to_pr_title', { pr_title_limit: act.PR_TITLE_LIMIT })}</span>}
       </div>
       <div class="field">
-        <label for="pr-body">Description</label>
+        <label for="pr-body">{tx('dialogs.merge_review.description')}</label>
         <textarea id="pr-body" class="textarea mono" rows={7} value={body} disabled={writing} onInput={(e) => live.on ? refuse() : setBody((e.target as HTMLTextAreaElement).value)} />
       </div>
     </div>
     <MergeFacts s={s} r={r} />
-    {live.on && r.truncated && <p role="alert">The comparison is truncated.</p>}
+    {live.on && r.truncated && <p role="alert">{tx('dialogs.merge_review.the_comparison_is_truncated')}</p>}
     <div>
       <div class="section-head">
-        <h3>{ev.files} files changed</h3>
+        <h3>{tx('dialogs.merge_review.files_changed', { files: ev.files })}</h3>
         <span class="grow" />
-        <a class="link" href={`#/p/${r.project}/git`} onClick={act.closeDialog}>Open every diff in Git</a>
+        <a class="link" href={`#/p/${r.project}/git`} onClick={act.closeDialog}>{tx('dialogs.merge_review.open_every_diff_in_git')}</a>
       </div>
       <table class="table">
         <tbody>
@@ -676,7 +672,7 @@ function MergeReview({ s, d }: DialogProps) {
         <td class="num success-text">{add === '' ? '' : '+' + add}</td>
         <td class="num error-text">{del === '' ? '' : '−' + del}</td>
       </tr>)}
-          {ev.files > files.length && <tr><td class="muted">{files.length ? 'and ' : ''}{ev.files - files.length}{files.length ? ' more' : ' files'}</td><td /><td /></tr>}
+          {ev.files > files.length && <tr><td class="muted">{files.length ? tx('dialogs.merge_review.and') : ''}{ev.files - files.length}{files.length ? tx('dialogs.merge_review.more') : tx('dialogs.merge_review.files')}</td><td /><td /></tr>}
         </tbody>
       </table>
     </div>
@@ -692,22 +688,22 @@ function SignIn({ s, d }: DialogProps) {
   useEffect(() => { if (step === 1) { const t = setTimeout(() => setStep(2), 1800); return () => clearTimeout(t); } }, [step]);
   const done = () => {
     update((st) => { const x = subOf(st, sub.id)!; x.signInKnown = true; x.signedIn = true; x.usage = x.usage || { pct: 3, resetsAt: Date.now() + 6 * 864e5 }; });
-    act.closeDialog(); act.toast(`Signed in to ${h.name} · ${sub.name} on ${m.name}`);
+    act.closeDialog(); act.toast(tx('dialogs.sign_in.signed_in_to_name_2_on', { name: h.name, name_2: sub.name, name_3: m.name }));
     if (d.then) act.answerRequest(d.then, 'resume');
   };
-  return <Dialog title={`Sign in to ${h.name} · ${sub.name}`} onClose={act.closeDialog} foot={<>
-      <span class="why">The sign-in runs on {m.name}, in the harness's own program.</span>
-      <button type="button" class="btn" onClick={act.closeDialog}>Cancel</button>
+  return <Dialog title={tx('dialogs.sign_in.sign_in_to_name_2', { name: h.name, name_2: sub.name })} onClose={act.closeDialog} foot={<>
+      <span class="why">{tx('dialogs.sign_in.the_sign_in_runs_on_name', { name: m.name })}</span>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.sign_in.cancel')}</button>
       {step < 2 ? <button type="button" class="btn primary" disabled={step === 1} onClick={() => setStep(1)}>
-        {step === 1 ? 'Waiting for the browser…' : 'Open the sign-in link'}
-      </button> : <button type="button" class="btn primary" onClick={done}>Done</button>}
+        {step === 1 ? tx('dialogs.sign_in.waiting_for_the_browser') : tx('dialogs.sign_in.open_the_sign_in_link')}
+      </button> : <button type="button" class="btn primary" onClick={done}>{tx('dialogs.sign_in.done')}</button>}
     </>}>
     <pre class="code" style="background:var(--color-term-bg);color:var(--color-term-text);min-height:150px;white-space:pre-wrap">
       {`you@${m.name.toLowerCase()} ~ $ ${cmd}\n`}
-      {`Open this link in a browser to sign in:\n  https://auth.example/device?code=`}
-      <span style="color:var(--color-term-amber)">QTRX-7H2M</span>
-      {step >= 1 ? '\n\nWaiting for the browser…' : ''}
-      {step >= 2 ? <><span style="color:var(--color-term-green)">Signed in as owner@example.com.</span>{`you@${m.name.toLowerCase()} ~ $ `}</> : ''}
+      {tx('dialogs.sign_in.open_this_link_in_a_browser')}
+      <span style="color:var(--color-term-amber)">{tx('dialogs.sign_in.qtrx_7h2m')}</span>
+      {step >= 1 ? tx('dialogs.sign_in.waiting_for_the_browser_2') : ''}
+      {step >= 2 ? <>{tx('dialogs.sign_in.signed_in_as_owner_example_com', { span: (children) => <span style="color:var(--color-term-green)">{children}</span>, name: m.name.toLowerCase() })}</> : ''}
     </pre>
   </Dialog>;
 }

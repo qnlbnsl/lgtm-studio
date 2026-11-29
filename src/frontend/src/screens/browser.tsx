@@ -10,6 +10,7 @@ import { Menu } from '../ui';
 import { Section } from './service';
 import { placePath } from '../data';
 import type { Project, Route, State } from '../types';
+import { t } from '../texts';
 
 // The sizes are words, because the icon set has no tablet.
 const SIZES: { id: string; label: string; w: number; h: number }[] = [
@@ -17,7 +18,7 @@ const SIZES: { id: string; label: string; w: number; h: number }[] = [
   { id: 'tablet', label: 'Tablet', w: 820, h: 1180 },
   { id: 'full', label: 'Full', w: 0, h: 0 },
 ];
-const STATE_WORD: Record<server.PreviewView['state'], string> = { running: 'Running', starting: 'Starting', stopped: 'Stopped', failed: 'Failed' };
+const STATE_WORD: Record<server.PreviewView['state'], string> = { running: t('browser.state_word.running'), starting: t('browser.state_word.starting'), stopped: t('browser.state_word.stopped'), failed: t('browser.state_word.failed') };
 
 export function BrowserPage({ project, route }: { s: State; project: Project; route: Route }) {
   // The list is kept with its project's id, so a change of project never shows the last project's product.
@@ -61,7 +62,7 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
   if (!cur) return <div class="bw">
     <div class="bw-none" data-empty>
       <Icon name="monitor" size={20} class="faint" />
-      <strong>No previews</strong>
+      <strong>{t('browser.browser_page.no_previews')}</strong>
     </div>
   </div>;
   const pick = <>
@@ -74,38 +75,38 @@ export function BrowserPage({ project, route }: { s: State; project: Project; ro
         ? <Menu class="bw-pick" width={320} trigger={pick} items={list.map((p) => ({ label: p.name, sub: STATE_WORD[p.state], hint: p.command, checked: p.id === cur.id, onSelect: () => show(p.id, size.id) }))} />
         : <span class="bw-pick">{pick}</span>}
       <span class={cx('bw-state', cur.state)}><i class={cx('dot', cur.state === 'running' ? 'working' : cur.state === 'failed' ? 'failed' : 'idle')} />{STATE_WORD[cur.state]}</span>
-      <span class="mono muted truncate bw-where" title={`${cur.command} on ${cur.machine}, in ${cur.branch}`}>{cur.machine}:{cur.port}</span>
+      <span class="mono muted truncate bw-where" title={t('browser.browser_page.command_on_machine_in_branch', { command: cur.command, machine: cur.machine, branch: cur.branch })}>{cur.machine}:{cur.port}</span>
       {error && <span class="error-text truncate" role="alert">{error}</span>}
       <span class="grow" />
       {cur.state === 'running' && <>
-        <div class="seg bw-sizes" role="group" aria-label="Size">
+        <div class="seg bw-sizes" role="group" aria-label={t('browser.browser_page.size')}>
           {SIZES.map((x) => <button key={x.id} type="button" aria-pressed={size.id === x.id} data-tip={x.w ? `${x.w} × ${x.h}` : undefined} onClick={() => show(cur.id, x.id)}>{x.label}</button>)}
         </div>
         {/* The picker is not built: it needs the browser extension. The button only shows where it will be. */}
-        <button type="button" class="icon-btn" aria-label="Pick an element" aria-pressed={picking} data-tip="Pick an element" onClick={() => setPicking(!picking)}><Icon name="target" size={14} /></button>
-        <button type="button" class="icon-btn" aria-label="Reload" data-tip="Reload" onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
-        {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" data-tip="Open in a new tab" data-tip-side="left">
+        <button type="button" class="icon-btn" aria-label={t('browser.browser_page.pick_an_element')} aria-pressed={picking} data-tip={t('browser.browser_page.pick_an_element')} onClick={() => setPicking(!picking)}><Icon name="target" size={14} /></button>
+        <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
+        {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left">
           <Icon name="external-link" size={14} />
         </a>}
-        <button type="button" class="btn sm" onClick={stop}><Icon name="square" size={12} />Stop</button>
+        <button type="button" class="btn sm" onClick={stop}><Icon name="square" size={12} />{t('browser.browser_page.stop')}</button>
       </>}
     </div>
     {cur.state === 'running'
       ? <div class={cx('bw-stage', size.w ? 'sized' : 'full')} ref={stage}>
         {frame && <div class="bw-device" style={size.w ? { width: size.w * scale + 'px', height: size.h * scale + 'px' } : undefined}>
           {/* The product's page is code that agents wrote. It runs without this page's origin, so it cannot use the session. */}
-          <iframe key={frame.id} class="bw-frame" src={frame.url} title={`${cur.name} of ${project.name}`} sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer"
+          <iframe key={frame.id} class="bw-frame" src={frame.url} title={t('browser.browser_page.name_of_name_2', { name: cur.name, name_2: project.name })} sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer"
             style={size.w ? { width: size.w + 'px', height: size.h + 'px', transform: `scale(${scale})` } : undefined} />
         </div>}
       </div>
       : <div class="bw-none">
         {cur.state === 'starting' ? <>
-          <strong>Starting {cur.name}</strong>
+          <strong>{t('browser.browser_page.starting_name', { name: cur.name })}</strong>
           <span class="bw-busy" role="status"><Icon name="loader-circle" size={14} class="auth-spin" /><span class="mono">{cur.command}</span></span>
         </> : <>
-          <strong>{cur.state === 'failed' ? `${cur.name} failed to start` : `${cur.name} is not running`}</strong>
+          <strong>{cur.state === 'failed' ? t('browser.browser_page.name_failed_to_start', { name: cur.name }) : t('browser.browser_page.name_is_not_running', { name: cur.name })}</strong>
           {cur.error && <span class="error-text">{cur.error}</span>}
-          <button type="button" class="btn primary" onClick={start}><Icon name="play" size={13} />Run <span class="mono">{cur.command}</span></button>
+          <button type="button" class="btn primary" onClick={start}><Icon name="play" size={13} />{t('browser.browser_page.run_command', { command: <span class="mono">{cur.command}</span> })}</button>
         </>}
       </div>}
   </div>;
@@ -129,10 +130,10 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
   const save = (next: Draft = d) => {
     if (!next.name.trim() || !next.command.trim() || !/^\d+$/.test(next.port)) { if (p) setD(from()); return; }
     void server.savePreview({ ...(p ? { id: p.id } : {}), projectId: project.id, name: next.name.trim(), command: next.command.trim(), port: Number(next.port), machineId: next.machineId })
-      .then(() => { setRefused(null); if (!p) setD(blank); act.toast(p ? 'Preview saved' : `Added ${next.name.trim()}`); }, (e) => { const text = server.reason(e); setRefused({ field: fieldOf(text), text }); });
+      .then(() => { setRefused(null); if (!p) setD(blank); act.toast(p ? t('browser.preview_row.preview_saved') : t('browser.preview_row.added_name', { name: next.name.trim() })); }, (e) => { const text = server.reason(e); setRefused({ field: fieldOf(text), text }); });
   };
   // An existing preview saves a field when the cursor leaves it. A new one waits for its button.
-  const field = (k: 'name' | 'command' | 'port', label: string, cls: string, placeholder: string) => <input class={cx('input', cls, refused?.field === k && 'invalid')} aria-invalid={refused?.field === k || undefined} aria-label={p ? `${label} of ${p.name}` : `${label} of the new preview`} placeholder={p ? undefined : placeholder}
+  const field = (k: 'name' | 'command' | 'port', label: string, cls: string, placeholder: string) => <input class={cx('input', cls, refused?.field === k && 'invalid')} aria-invalid={refused?.field === k || undefined} aria-label={p ? t('browser.preview_row.label_of_name', { label, name: p.name }) : t('browser.preview_row.label_of_the_new_preview', { label })} placeholder={p ? undefined : placeholder}
     inputMode={k === 'port' ? 'numeric' : undefined} maxLength={k === 'port' ? 5 : 200} value={d[k]} onInput={(e) => { if (refused?.field === k) setRefused(null); setD({ ...d, [k]: k === 'port' ? e.currentTarget.value.replace(/\D/g, '') : e.currentTarget.value }); }}
     onBlur={() => { if (p && changed) save(); }} onKeyDown={(e) => { if (e.key === 'Enter') { if (p) e.currentTarget.blur(); else if (ready) save(); } else if (e.key === 'Escape' && p && changed) { e.stopPropagation(); setRefused(null); setD(from()); } }} />;
   const machines = s.machines.some((m) => m.id === d.machineId) || !p ? s.machines : [...s.machines, { id: p.machineId, name: p.machine, status: 'online' } as State['machines'][number]];
@@ -141,23 +142,23 @@ function PreviewRow({ s, project, p, onError }: { s: State; project: Project; p:
     <td>{field('command', 'Command', 'mono', 'Command, such as pnpm dev')}</td>
     <td>{field('port', 'Port', 'mono pv-port', 'Port')}</td>
     <td>
-      <select class="select" aria-label={p ? `Machine of ${p.name}` : 'Machine of the new preview'} value={d.machineId} onChange={(e) => { const next = { ...d, machineId: e.currentTarget.value }; setD(next); if (p) save(next); }}>
+      <select class="select" aria-label={p ? t('browser.preview_row.machine_of_name', { name: p.name }) : t('browser.preview_row.machine_of_the_new_preview')} value={d.machineId} onChange={(e) => { const next = { ...d, machineId: e.currentTarget.value }; setD(next); if (p) save(next); }}>
         {machines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
     </td>
     <td class="pv-state">
-      {p ? <a class={cx('bw-state', p.state)} href={href(`${placePath(project)}/design/browser?show=${p.id}`)} data-tip="Open in Browser"><i class={cx('dot', p.state === 'running' ? 'working' : p.state === 'failed' ? 'failed' : 'idle')} />{STATE_WORD[p.state]}</a>
-        : <button type="button" class="btn sm" disabled={!ready} onClick={() => save()}><Icon name="plus" size={13} />Add preview</button>}
+      {p ? <a class={cx('bw-state', p.state)} href={href(`${placePath(project)}/design/browser?show=${p.id}`)} data-tip={t('browser.preview_row.open_in_browser')}><i class={cx('dot', p.state === 'running' ? 'working' : p.state === 'failed' ? 'failed' : 'idle')} />{STATE_WORD[p.state]}</a>
+        : <button type="button" class="btn sm" disabled={!ready} onClick={() => save()}><Icon name="plus" size={13} />{t('browser.preview_row.add_preview')}</button>}
     </td>
     <td class="c-act">
-      {p && <button type="button" class="icon-btn sm" aria-label={`Remove ${p.name}`} data-tip="Remove preview" data-tip-side="left"
-        onClick={() => act.confirm({ title: `Remove ${p.name}?`, body: p.state === 'running' ? 'It stops first. The command and the port are forgotten.' : 'The command and the port are forgotten.', action: 'Remove preview', danger: true,
+      {p && <button type="button" class="icon-btn sm" aria-label={t('browser.preview_row.remove_name', { name: p.name })} data-tip={t('browser.preview_row.remove_preview')} data-tip-side="left"
+        onClick={() => act.confirm({ title: t('browser.preview_row.remove_name_2', { name: p.name }), body: p.state === 'running' ? t('browser.preview_row.it_stops_first_the_command_and') : t('browser.preview_row.the_command_and_the_port_are'), action: t('browser.preview_row.remove_preview'), danger: true,
           onConfirm: () => { void server.removePreview(p.id).catch((e) => onError(server.reason(e))); } })}>
         <Icon name="trash-2" size={14} />
       </button>}
     </td>
   </tr>
-    {refused && <tr class="pv-refused"><td colSpan={6} role="alert"><span><Icon name="circle-alert" size={13} />{refused.text}{refused.field === 'name' ? ' Give this one another name.' : ''}</span></td></tr>}
+    {refused && <tr class="pv-refused"><td colSpan={6} role="alert"><span><Icon name="circle-alert" size={13} />{refused.text}{refused.field === 'name' ? t('browser.preview_row.give_this_one_another_name') : ''}</span></td></tr>}
   </>;
 }
 export function PreviewSettings({ s, project }: { s: State; project: Project }) {
@@ -167,10 +168,10 @@ export function PreviewSettings({ s, project }: { s: State; project: Project }) 
   useEffect(() => { setError(''); return server.watchPreviews(project.id, (l) => { setHeld({ project: project.id, list: l }); setError(''); }, setError); }, [project.id]);
   const fail = (text: string) => act.toast(text, 'error');
   return <div class="page svc-project" aria-busy={!list && !error}>
-    <Section title="Previews" sub={list ? (list.length ? null : 'None') : error ? <span class="error-text">{error}</span> : null}>
+    <Section title={t('browser.preview_settings.previews')} sub={list ? (list.length ? null : t('browser.preview_settings.none')) : error ? <span class="error-text">{error}</span> : null}>
       {list && <div class="table-wrap pv-table">
         <table class="table">
-          <thead><tr><th>Name</th><th>Command</th><th>Port</th><th>Machine</th><th>State</th><th class="c-act" aria-label="Remove" /></tr></thead>
+          <thead><tr><th>{t('browser.preview_settings.name')}</th><th>{t('browser.preview_settings.command')}</th><th>{t('browser.preview_settings.port')}</th><th>{t('browser.preview_settings.machine')}</th><th>{t('browser.preview_settings.state')}</th><th class="c-act" aria-label={t('browser.preview_settings.remove')} /></tr></thead>
           <tbody>
             {list.map((p) => <PreviewRow key={p.id} s={s} project={project} p={p} onError={fail} />)}
             <PreviewRow key="new" s={s} project={project} p={null} onError={fail} />

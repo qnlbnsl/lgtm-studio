@@ -7,6 +7,7 @@ import { loadMocks, loadDesign } from './mocks';
 import { busy } from './board';
 import { toast, confirm } from '../actions';
 import type { Loose, Project } from '../types';
+import { t } from '../texts';
 
 /** A screen of a project's mocks, as the live website reads it. */
 export interface MockScreenRef { id: string; rev?: string; status?: string }
@@ -14,7 +15,7 @@ export function comment(project: Project, screen: MockScreenRef, text: string) {
   return run('mock-comment:' + screen.id, async () => {
     const reply = await engine.request('project.mocks.comment', { projectId: project.id, revisionId: screen.rev, screenId: screen.id, text });
     await loadMocks(project.id);
-    toast(reply.notified === false ? 'Comment saved. ' + reply.notificationReason : 'Comment saved', 'info');
+    toast(reply.notified === false ? t('live.mock_controls.comment.comment_saved_notification_reason', { notification_reason: String(reply.notificationReason) }) : t('live.mock_controls.comment.comment_saved'), 'info');
     return true;
   });
 }
@@ -37,8 +38,8 @@ export function markSeen(project: Project, mocks: Loose) {
 
 export function saveEditor(project: Project, mocks: Loose, file: File | undefined, confirmed = false): unknown {
   if (busy('mock-editor:' + project.id)) return;
-  if (!confirmed) return confirm({ title: 'Save changes from editor?', action: 'Save changes', danger: true,
-    body: 'The project returns to Design and its overall approval is withdrawn. Save this editor export?',
+  if (!confirmed) return confirm({ title: t('live.mock_controls.save_editor.save_changes_from_editor'), action: t('live.mock_controls.save_editor.save_changes'), danger: true,
+    body: t('live.mock_controls.save_editor.the_project_returns_to_design_and'),
     onConfirm: () => saveEditor(project, mocks, file, true) });
   return run('mock-editor:' + project.id, async () => {
     if (!file || file.size < 1 || file.size > 512 * 1024) throw new Error('Choose an editor export of at most 512 KiB.');
@@ -62,11 +63,11 @@ export function SaveEditor({ project, mocks }: { project: Project; mocks: Loose 
   const design = store.state.design?.[project.repo];
   const ready = design?.projectId === project.id && design.revisionId === mocks.designRevision && !!design.worktreeId;
   return <>
-    <input ref={input} type="file" accept=".fig,.pen" hidden aria-label="Editor export" onChange={async (event) => {
+    <input ref={input} type="file" accept=".fig,.pen" hidden aria-label={t('live.mock_controls.save_editor.editor_export')} onChange={async (event) => {
     const target = event.currentTarget; const file = target.files?.[0]; target.value = ''; if (file) await saveEditor(project, mocks, file);
   }} />
-    <button type="button" class="btn ghost" disabled={pending || !ready} title="Export in the editor, then choose that file." onClick={() => input.current?.click()}>
-      {pending ? 'Saving…' : 'Save changes from editor'}
+    <button type="button" class="btn ghost" disabled={pending || !ready} title={t('live.mock_controls.save_editor.export_in_the_editor_then_choose')} onClick={() => input.current?.click()}>
+      {pending ? t('live.mock_controls.save_editor.saving') : t('live.mock_controls.save_editor.save_changes_from_editor_2')}
     </button>
   </>;
 }

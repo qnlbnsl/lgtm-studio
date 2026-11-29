@@ -14,6 +14,7 @@ import {
   nextCode,
 } from './data';
 import type { Agent, Attachment, DialogState, Id, Prefs, Request, State, Team, ThreadItem } from './types';
+import { t as tx } from './texts';
 
 const S = () => store.state;
 
@@ -38,7 +39,7 @@ export function toast(error: unknown, tone = 'ok', fallback?: string): void {
 }
 // In live mode, an action that the engine does not take yet changes nothing and says so.
 // The notice is written directly, because every other change in a refused turn is dropped.
-export const NOT_CONNECTED = 'This is not connected to the service yet. Nothing was changed.';
+export const NOT_CONNECTED = tx('actions.not_connected');
 live.onRefuse = () => {
   const workspace = S();
   if (workspace.ui.saved) workspace.ui.saved = null;
@@ -90,22 +91,22 @@ export function openQuestion(r: Request, declined = false): void {
 // ---- threads -------------------------------------------------------------------
 const CANNED: Record<string, string[]> = {
   'repository-agent': [
-    'Noted. I put that on the plan. It has no project yet, so it shows with "New project" in the command center.',
-    'I checked the base branch. Its last full run passed, and no project is behind it by more than a day.',
-    'That belongs to a project that exists. I passed it to its lead, and the lead will answer you there.',
+    tx('actions.canned.repository_agent_noted_i_put_that_on_the'),
+    tx('actions.canned.repository_agent_i_checked_the_base_branch_its'),
+    tx('actions.canned.repository_agent_that_belongs_to_a_project_that'),
   ],
   'project-lead': [
-    'Understood. I will pass that to the team leads and tell you when the plan changes.',
-    'Noted. That changes one sprint. I will rewrite its goal and ask the team lead to re-plan it.',
-    'I checked with the leads. Nothing is blocked by this, so work carries on.',
+    tx('actions.canned.project_lead_understood_i_will_pass_that_to'),
+    tx('actions.canned.project_lead_noted_that_changes_one_sprint_i'),
+    tx('actions.canned.project_lead_i_checked_with_the_leads_nothing'),
   ],
   'team-lead': [
-    'Got it. I will re-assign the affected subitem and post the change to the team channel.',
-    'That fits the plan as written. No re-plan needed.',
+    tx('actions.canned.team_lead_got_it_i_will_re_assign'),
+    tx('actions.canned.team_lead_that_fits_the_plan_as_written'),
   ],
   default: [
-    'Understood. I will apply that and commit when the tests pass.',
-    'Done. The change is in my worktree and the tests still pass.',
+    tx('actions.canned.default_understood_i_will_apply_that_and'),
+    tx('actions.canned.default_done_the_change_is_in_my'),
   ],
 };
 function replyFor(a: Agent, text: string): string {
@@ -118,12 +119,12 @@ function replyFor(a: Agent, text: string): string {
   }
   if (a.role === 'repository-agent' && /goal|plan|project/.test(t)) {
     const s = S(); const r = s.repos.find((x) => x.agent === a.id); const open = (r?.plan || []).filter((g) => g.state === 'open');
-    return open.length ? `${open.length === 1 ? 'One goal has' : open.length + ' goals have'} no project: ${open.map((g) => g.title.toLowerCase()).join(', and ')}. Say which one to start, and I will make its project and brief its lead.` : 'Every goal on the plan has a project.';
+    return open.length ? tx('actions.reply_for.count_goals_have_no_project_and', { count: open.length, and: open.map((g) => g.title.toLowerCase()).join(', and ') }) : tx('actions.reply_for.every_goal_on_the_plan_has');
   }
   if (/screen|design|mock|page|look/.test(t) && a.role === 'project-lead') {
-    return 'Screens change, so the Design team will draw them first. Open the Design tab to watch them arrive, and ask me for changes while a screen is open.';
+    return tx('actions.reply_for.screens_change_so_the_design_team');
   }
-  if (/hotfix/.test(t) && a.role === 'project-lead') return 'I can start a hotfix team for that. It gets one builder and one test runner, and it merges after a passing full run.';
+  if (/hotfix/.test(t) && a.role === 'project-lead') return tx('actions.reply_for.i_can_start_a_hotfix_team');
   const list = CANNED[a.role] || CANNED.default!;
   return list[Math.floor(Math.random() * list.length)]!;
 }
@@ -142,13 +143,13 @@ export function sendMessage(agentId: Id, text: string, context: MessageContext[]
     threadOf(s, agentId).push({ id: uid('m'), type: 'user', ts: Date.now(), text, context, files });
     s.drafts['thread:' + agentId] = '';
     s.pending[agentId] = true;
-    if (a.state === 'idle') { a.state = 'working'; a.activity = 'Working on your message'; }
+    if (a.state === 'idle') { a.state = 'working'; a.activity = tx('actions.send_message.working_on_your_message'); }
   });
   const timer = sampleLater(() => {
     update((s) => {
       if (!s.pending[agentId]) return;
       delete s.pending[agentId];
-      const got = files.length ? `I have ${files.length === 1 ? files[0]!.name : files.length + ' files'}. ` : '';
+      const got = files.length ? tx('actions.send_message.i_have_count_files', { count: files.length, name: files[0]!.name }) : '';
       const reply: ThreadItem = { id: uid('m'), type: 'agent', ts: Date.now(), text: text ? got + replyFor(a, text) : got + 'What should I do with ' + (files.length === 1 ? 'it' : 'them') + '?' };
       engine.push('agent.message', { agentId, message: reply });
       threadOf(s, agentId).push(reply);
@@ -176,17 +177,17 @@ export function stopAgent(agentId: Id): unknown {
   const doStop = () => update((st) => {
     engine.call('stop', { agentId });
     const ag = agentOf(st, agentId);
-    ag.prevState = ag.state; ag.prevActivity = ag.activity; ag.state = 'stopped'; ag.activity = 'Stopped by you';
+    ag.prevState = ag.state; ag.prevActivity = ag.activity; ag.state = 'stopped'; ag.activity = tx('actions.stop_agent.stopped_by_you');
     for (const r of approvals) { r.status = 'answered'; r.answer = 'Cancelled'; r.answeredAt = Date.now(); }
     clearTimeout(st.pending[agentId]); delete st.pending[agentId];
     threadOf(st, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: `You stopped ${ag.name}.${approvals.length ? ' Its approvals were cancelled. Its questions stay open.' : ''}` });
   });
   if (a.state === 'working' || approvals.length) {
     confirm({
-      title: `Stop ${a.name}?`,
-      body: 'The agent stops where it is. Resume continues from its last turn.',
-      lost: [a.state === 'working' && a.activity ? `Running work: ${a.activity}` : null, approvals.length ? `${approvals.length} waiting approval${approvals.length === 1 ? '' : 's'} will be cancelled` : null].filter((x): x is string => !!x),
-      action: 'Stop agent', onConfirm: doStop,
+      title: tx('actions.stop_agent.stop_name', { name: a.name }),
+      body: tx('actions.stop_agent.the_agent_stops_where_it_is'),
+      lost: [a.state === 'working' && a.activity ? tx('actions.stop_agent.running_work_activity', { activity: a.activity }) : null, approvals.length ? `${approvals.length} waiting approval${approvals.length === 1 ? '' : 's'} will be cancelled` : null].filter((x): x is string => !!x),
+      action: tx('actions.stop_agent.stop_agent'), onConfirm: doStop,
     });
   } else doStop();
 }
@@ -196,7 +197,7 @@ export function resumeAgent(agentId: Id): unknown {
   update((s) => {
     const a = agentOf(s, agentId);
     a.state = a.prevState && a.prevState !== 'stopped' ? a.prevState : 'idle';
-    a.activity = a.state === 'working' ? (a.prevActivity || 'Picking up where it stopped') : '';
+    a.activity = a.state === 'working' ? (a.prevActivity || tx('actions.resume_agent.picking_up_where_it_stopped')) : '';
     a.failure = null;
     threadOf(s, agentId).push({ id: uid('m'), type: 'note', ts: Date.now(), text: `You resumed ${a.name}.` });
   });
@@ -210,8 +211,8 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
   const s = S(); const r = byId(s.requests, requestId); if (!r || r.status !== 'open') return;
   const a = agentOf(s, r.agent); const opt = (r.options || []).find((o) => o.id === optionId);
   let answer: string;
-  if (r.kind === 'approval') answer = optionId === 'deny' ? 'Denied' : optionId === 'never' ? 'Denied, always' : optionId === 'always' ? 'Allowed, always' : 'Allowed';
-  else if (r.kind === 'merge') answer = optionId === 'decline' ? 'Sent back' : 'Merged';
+  if (r.kind === 'approval') answer = optionId === 'deny' ? 'Denied' : optionId === 'never' ? tx('actions.answer_request.denied_always') : optionId === 'always' ? tx('actions.answer_request.allowed_always') : 'Allowed';
+  else if (r.kind === 'merge') answer = optionId === 'decline' ? tx('actions.answer_request.sent_back') : 'Merged';
   else if (r.kind === 'failed') answer = 'Resumed';
   else answer = text ? text : (opt ? opt.label : 'Answered');
   if (r.kind === 'approval') engine.call('answer', { kind: 'permission', id: requestId, optionId });
@@ -227,7 +228,7 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
     }
     if (a.state !== 'stopped') {
       a.state = 'working'; a.failure = null;
-      a.activity = r.kind === 'approval' ? (optionId === 'deny' ? 'Finding another way' : `Running ${r.command || r.title}`) : r.kind === 'merge' ? 'Writing the finished page' : 'Applying your answer';
+      a.activity = r.kind === 'approval' ? (optionId === 'deny' ? tx('actions.answer_request.finding_another_way') : tx('actions.answer_request.running_title', { title: r.command || r.title })) : r.kind === 'merge' ? tx('actions.answer_request.writing_the_finished_page') : tx('actions.answer_request.applying_your_answer');
     }
     if (optionId === 'always' || optionId === 'never') st.settings.standingRules = true;
     if (r.kind === 'merge' && optionId === 'decline' && text) { r.reason = text; threadOf(st, a.id).push({ id: uid('m'), type: 'user', ts: Date.now(), text: `Sent back "${r.title}": ${text}` }); }
@@ -236,21 +237,21 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
     const left = openRequests(st, { project: r.project }).length;
     if (lead && lead.id !== a.id) {
       threadOf(st, lead.id).push({ id: uid('m'), type: 'agent', ts: Date.now() + 1, text: `You ${r.kind === 'question' ? 'answered' : r.kind === 'failed' ? 'fixed' : answer.toLowerCase()} "${r.brief || r.title}". ${left ? `${left} request${left === 1 ? '' : 's'} still wait${left === 1 ? 's' : ''} for you.` : 'Nothing else waits for you on this project.'}` });
-      if (!left && lead.state === 'waiting') { lead.state = 'working'; lead.activity = 'Checking in with the team leads'; }
-      else if (left && /^Waiting on \d+ request/.test(lead.activity || '')) lead.activity = `Waiting on ${left} request${left === 1 ? '' : 's'}`;
+      if (!left && lead.state === 'waiting') { lead.state = 'working'; lead.activity = tx('actions.answer_request.checking_in_with_the_team_leads'); }
+      else if (left && /^Waiting on \d+ request/.test(lead.activity || '')) lead.activity = tx('actions.answer_request.waiting_on_left_requests', { count: left, left });
     }
   });
   // The side panel goes back to the project lead once the question it opened for is answered.
   if (s.ui?.panelReq === requestId) sampleLater(() => { if (S().ui.panelReq === requestId) closeSidePanel(); }, 1200);
-  toast(({ approval: `${answer}: ${r.title}`, question: 'Answer sent', merge: answer === 'Merged' ? `Merged ${r.source} into ${r.target}` : 'Sent back to the project lead', failed: 'Agent resumed' } as Record<string, string>)[r.kind]);
+  toast(({ approval: `${answer}: ${r.title}`, question: tx('actions.answer_request.answer_sent'), merge: answer === 'Merged' ? tx('actions.answer_request.merged_source_into_target', { source: String(r.source), target: String(r.target) }) : tx('actions.answer_request.sent_back_to_the_project_lead'), failed: tx('actions.answer_request.agent_resumed') } as Record<string, string>)[r.kind]);
   // The agent reacts a moment later.
   sampleLater(() => update((st) => {
     const ag = agentOf(st, r.agent); if (ag.state === 'stopped') return;
     const lines: Record<string, string> = {
-      approval: optionId === 'deny' ? 'Denied. I will look for a way that does not need that command.' : `Allowed. ${r.command ? 'The command ran and exited with 0.' : 'I have read it.'} Carrying on.`,
-      question: `Thanks. Going with: ${answer}.`,
-      merge: answer === 'Merged' ? `Merged into \`${r.target}\`. I am writing the finished page.` : 'Understood. I will ask what to change.',
-      failed: 'Signed in and started. Reading the task now.',
+      approval: optionId === 'deny' ? tx('actions.answer_request.denied_i_will_look_for_a') : r.command ? tx('actions.answer_request.allowed_the_command_ran_and_exited') : tx('actions.answer_request.allowed_i_have_read_it_carrying'),
+      question: tx('actions.answer_request.thanks_going_with_answer', { answer }),
+      merge: answer === 'Merged' ? tx('actions.answer_request.merged_into_target_i_am_writing', { target: String(r.target) }) : tx('actions.answer_request.understood_i_will_ask_what_to'),
+      failed: tx('actions.answer_request.signed_in_and_started_reading_the'),
     };
     const message: ThreadItem = { id: uid('m'), type: 'agent', ts: Date.now(), text: lines[r.kind] };
     engine.push('agent.message', { agentId: ag.id, message });
@@ -266,7 +267,7 @@ export function nameFromGoal(goal: string): string {
   const stop = /^(make|build|add|create|write|fix|let|give|turn|draw|design|ship|start|please|i|we|want|need|to|a|an|the|me|us|for|of|in|on|at|and|or|with|so|that|it|its|our|my|from|into)$/i;
   const w = goal.replace(/[.!?].*$/s, '').replace(/[,:;()"]/g, ' ').trim().split(/\s+/).filter((x) => x && !stop.test(x));
   const name = w.slice(0, 4).join(' ');
-  return name ? name[0]!.toUpperCase() + name.slice(1) : 'New project';
+  return name ? name[0]!.toUpperCase() + name.slice(1) : tx('actions.name_from_goal.new_project');
 }
 export interface NewProject { repo: Id; goal: string; machine: Id; subscription: Id; newRepo?: string | null | undefined; lead?: { model?: string; effort?: string } }
 export function createProject({ repo, goal, machine, subscription, newRepo, lead }: NewProject): unknown {
@@ -297,7 +298,7 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
     const name = nameFromGoal(goal); const sl = slug(name);
     Object.assign(p, { name, naming: false, branch: 'feat/' + sl, folder: `${r.folders[machine]}/.worktrees/${sl}` });
     delete st.pending[leadId];
-    lead.state = 'waiting'; lead.activity = 'Waiting for your answer';
+    lead.state = 'waiting'; lead.activity = tx('actions.create_project.waiting_for_your_answer');
     threadOf(st, leadId).push(
       { id: uid('m'), type: 'tools', ts: Date.now(), summary: 'Named the project', raw: 'project.name', status: 'completed', details: [{ label: 'Name', text: name }] },
       { id: uid('m'), type: 'tools', ts: Date.now(), summary: 'Created worktree', raw: 'project.worktree.create', status: 'completed', details: [{ label: 'Branch', text: 'feat/' + sl }, { label: 'Base', text: r.main }] },
@@ -312,11 +313,11 @@ export function archiveProject(pid: Id, archived = true): unknown {
     const p = projectOf(s, pid); p.archived = archived;
     if (archived) for (const a of s.agents) if (a.project === pid && a.state !== 'stopped') { a.prevState = a.state; a.state = 'stopped'; a.activity = 'Archived'; }
   });
-  toast(archived ? 'Project archived' : 'Project restored');
+  toast(archived ? tx('actions.archive_project.project_archived') : tx('actions.archive_project.project_restored'));
 }
 // Moving a sprint into a lane starts the team of that lane's stage, and the project lead is told.
 // A move whose needs are not met happens only when it is forced. The mock makes the team itself.
-const TEAM_CAST: Record<string, [string, string, string, string]> = { Plan: ['Planning lead', 'planner', 'Planner 1', 'Reading the goal'], Build: ['Build lead', 'builder', 'Builder 1', 'Reading the plan'], Review: ['Review lead', 'reviewer', 'Reviewer 1', 'Reading the diff'] };
+const TEAM_CAST: Record<string, [string, string, string, string]> = { Plan: [tx('actions.team_cast.plan_planning_lead'), 'planner', 'Planner 1', tx('actions.team_cast.plan_reading_the_goal')], Build: [tx('actions.team_cast.build_build_lead'), 'builder', 'Builder 1', tx('actions.team_cast.build_reading_the_plan')], Review: [tx('actions.team_cast.review_review_lead'), 'reviewer', 'Reviewer 1', tx('actions.team_cast.review_reading_the_diff')] };
 export function moveSprint(id: Id, lane: string, { forced = false } = {}): void {
   if (live.on) return;
   update((s) => {
@@ -326,14 +327,14 @@ export function moveSprint(id: Id, lane: string, { forced = false } = {}): void 
     sp.column = lane; sp.phase = LANE_PHASE[lane]; let said = '';
     // A team that was started for this sprint alone ends with its lane.
     const end = () => { if (old?.forSprint === sp.id) { s.agents = s.agents.filter((x) => x.team !== old.id); s.teams = s.teams.filter((t) => t.id !== old.id); } };
-    if (lane === 'Backlog') { if (old) said = ` ${teamName(old)} stopped.`; end(); sp.team = null; }
+    if (lane === 'Backlog') { if (old) said = tx('actions.move_sprint.team_name_stopped', { team_name: teamName(old) }); end(); sp.team = null; }
     else if (stage && (!old || old.stage !== stage)) {
       end();
       const tid = `${sp.id}-${stage.toLowerCase()}`; const [leadName, role, name, doing] = TEAM_CAST[stage]!;
       const team: Team = { id: tid, project: p.id, stage, area: sp.name, branch: `${p.branch}/${sp.label.toLowerCase()}`, needToKnow: false, forSprint: sp.id };
       const mk = (aid: Id, r: string, n: string): Agent => ({ id: aid, project: p.id, team: tid, role: r, name: n, harness: 'claude', subscription: 'sub-max', model: 'Sonnet 5.5', effort: 'Medium', permission: 'Edit files without asking', state: 'working', activity: doing, task: null, context: 3, turns: 1, tokens: 0.1, workState: 'working', startedAt: Date.now() });
       s.teams.push(team); s.agents.push(mk(tid + '-lead', 'team-lead', leadName), mk(tid + '-1', role, name));
-      sp.team = tid; said = ` ${teamName(team)} started.`;
+      sp.team = tid; said = tx('actions.move_sprint.team_name_started', { team_name: teamName(team) });
     }
     const lead = leadOf(s, p);
     if (lead) threadOf(s, lead.id).push({ id: uid('m'), type: 'note', ts: Date.now(), icon: 'kanban',
@@ -423,7 +424,7 @@ export async function signIn(password: string, onSignedIn?: () => void): Promise
 // Asks again whether the service answers, after the Login page said it does not.
 export async function retryService(): Promise<void> {
   if (live.on) return engine.connection().reconnect?.();
-  await server.connect(S().server.address, () => toast('The server is answering again'));
+  await server.connect(S().server.address, () => toast(tx('actions.retry_service.the_server_is_answering_again')));
 }
 export async function signOut(): Promise<void> {
   if (live.on) {

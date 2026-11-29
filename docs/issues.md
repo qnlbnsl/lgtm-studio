@@ -9069,3 +9069,18 @@ Found on 2026-11-29 when the older smoke checks were run again after sprint 5. C
 What must hold: C12 sets a limit that the longest package fits in, and passes on a quiet computer.
 Where: `check_c12` in `deploy/test/checks.sh`.
 Repaired on 2026-11-29 by a limit of sixty minutes in that command. The issue closes when C12 has passed on a quiet computer. In the run that found it, one timing case of the server's startup tests also failed while three workers used the computer, which is the known effect of load.
+
+## 1813. The text catalog leaves 654 strings for a person
+
+Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. The script moves a text only where its place proves that a person reads it. It reports the rest and leaves them in the screen files. Every text is unchanged on screen, so nothing is wrong today. A second language would leave these strings in English.
+
+What must hold, before a second language is started:
+- The single words and the words in groups of strings, about 550, are each moved by hand or named as code. The script's own lists `TEXT_KEYS` and `TEXT_ATTRS` take a property name that always holds a text.
+- The 39 messages of thrown errors that reach a screen carry a text key.
+- The 36 sentences that the server sends get a reason code in the contract, and the website picks the text by that code. The comparison of sentences in `src/frontend/src/server/agent-copy.ts` goes.
+- The 11 compared sentences and the visible labels among the compared values are compared by a code.
+- The 18 texts with two counts, two conditions or a plural of a variable word are written by hand.
+- The six declarations of sample content in `SAMPLE_DECLARATIONS` are confirmed to hold sample content only.
+- The 88 entries that begin or end with a space lose that space to the code.
+Where: `node scripts/texts-extract.mjs --dry-run --report <file>` writes the list with each file and line.
+It does not block the build. The script uses an interface of the TypeScript package that is marked unstable; after an upgrade of that package the script may stop, and it then changes nothing.

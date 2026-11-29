@@ -9,6 +9,7 @@ import { agentOf, projectOf, threadOf } from './data';
 import { sampleLater } from './actions';
 import * as engine from './engine';
 import type { Id, Ms, Project, State, ThreadItem, ToolLine } from './types';
+import { t } from './texts';
 
 // ---- the record --------------------------------------------------------------------
 /** One statement of the end result: its lead sentence, the rest, and what changed. */
@@ -38,13 +39,13 @@ export interface ActivityLine extends Omit<ToolLine, 'res'> { failed: boolean }
 const SEC = 1000;
 const PID = 'naming'; const LEAD = 'naming-lead';
 
-const GOAL = "We're trying to fix issue 940 here. Essentially, when we make a new project, the lead should be able to rename it to a more appropriate name. Right now, it just takes the first few words that fit and uses that.";
+const GOAL = t('define.goal');
 
 const st = (n: number, lead: string, rest: string, o: Partial<DefineStatement> = {}): DefineStatement => ({ n, lead, rest, state: 'same', was: null, question: null, ...o });
 const DRAFT_1 = [
-  'When a new project opens in Define, its lead checks whether the generated name describes the goal. If it reads like a fragment of the opening message, the lead proposes one short title.',
-  'After you agree to a title, the lead uses the existing rename command. The title changes in the project, and the goal, Git branch, and worktree folder keep their existing values. If you decline, the current title stays.',
-  'The creation form and temporary title generator are outside this fix.',
+  t('define.draft_1.when_a_new_project_opens_in'),
+  t('define.draft_1.after_you_agree_to_a_title'),
+  t('define.draft_1.the_creation_form_and_temporary_title'),
 ];
 
 // ---- the sample --------------------------------------------------------------------
@@ -92,17 +93,17 @@ export function seedDefine(state: State): void {
     [PID]: {
       draft: 2, changedAt: at(t0 - 190 * SEC), agreedAt: null, goal: GOAL,
       statements: [
-        st(1, 'Every project gets a short ID such as P-42, unique across this LGTM Studio installation and kept for the life of the project.', 'Existing projects gain IDs and keep their current labels. Existing links still work.', { state: 'changed', was: DRAFT_1[0], question: 'ids' }),
-        st(2, 'A new project shows its ID on its own until a label is set.', 'During Define, the lead proposes a short label based on the goal and applies it after you agree. You can also edit the label in Project settings. Labels can repeat because each project has its own ID.', { state: 'changed', was: DRAFT_1[1], question: 'label' }),
-        st(3, 'The opening message is kept as the goal in full.', 'Editing the label leaves the ID, links, Git branch, and worktree folder in place. A new project created without a label can use the ID for its checkout name.', { state: 'changed', was: DRAFT_1[2] }),
+        st(1, t('define.seed_define.every_project_gets_a_short_id'), t('define.seed_define.existing_projects_gain_ids_and_keep'), { state: 'changed', was: DRAFT_1[0], question: 'ids' }),
+        st(2, t('define.seed_define.a_new_project_shows_its_id'), t('define.seed_define.during_define_the_lead_proposes_a'), { state: 'changed', was: DRAFT_1[1], question: 'label' }),
+        st(3, t('define.seed_define.the_opening_message_is_kept_as'), t('define.seed_define.editing_the_label_leaves_the_id'), { state: 'changed', was: DRAFT_1[2] }),
       ],
-      leftOut: ['A name field on the creation form.', 'New names for the Git branches and worktree folders of existing projects.'],
-      screens: 'The sidebar, the project list, and the project header',
+      leftOut: [t('define.seed_define.left_out.a_name_field_on_the_creation'), t('define.seed_define.left_out.new_names_for_the_git_branches')],
+      screens: t('define.seed_define.the_sidebar_the_project_list_and'),
       next: [
-        { stage: 'Design', text: 'The sidebar, the project list, and the project header change. A Design team draws them first, and you approve the mocks.' },
-        { stage: 'Build', text: 'One sprint and one build team. This changes both stored project records and the website. Engine and browser checks cover new and existing projects.' },
+        { stage: 'Design', text: t('define.seed_define.the_sidebar_the_project_list_and_2') },
+        { stage: 'Build', text: t('define.seed_define.one_sprint_and_one_build_team') },
       ],
-      agents: 'Codex · Automatic review',
+      agents: t('define.seed_define.codex_automatic_review'),
       questions: [
         { id: 'ids', statement: 1, status: 'open', askedAt: at(t0 - 190 * SEC), title: 'How should project IDs be numbered?', text: 'The ID appears before the label everywhere a project is named.',
           options: [{ id: 'install', label: 'One counter for the whole installation', example: 'P-42', rec: true }, { id: 'repo', label: 'A prefix for each repository, then a number', example: 'LG-12' }] },
@@ -151,7 +152,7 @@ function rewrite(d: DefineRecord, n: number, lead: string, rest: string): void {
 }
 function leadSays(pid: Id, delay: number, fn: (d: DefineRecord, s: State) => string, { quiet = false, then = null as (() => void) | null } = {}): void {
   const lead = agentOf(S(), projectOf(S(), pid).lead);
-  update((s) => { s.pending[lead.id] = true; lead.state = 'working'; lead.activity = 'Updating the end result'; });
+  update((s) => { s.pending[lead.id] = true; lead.state = 'working'; lead.activity = t('define.lead_says.updating_the_end_result'); });
   sampleLater(() => {
     update((s) => {
       const d = defineOf(s, pid); if (!d) return;
@@ -165,7 +166,7 @@ function leadSays(pid: Id, delay: number, fn: (d: DefineRecord, s: State) => str
       const reply = { id: uid('m'), type: 'agent', ts: Date.now(), text: text + tail };
       thread.push(reply); engine.push('agent.message', { agentId: lead.id, message: reply });
       lead.turns += 1; lead.context = Math.min(96, lead.context + 1);
-      lead.state = open ? 'waiting' : 'idle'; lead.activity = open ? `Waiting for ${open === 1 ? 'your answer' : 'your answers'}` : '';
+      lead.state = open ? 'waiting' : 'idle'; lead.activity = open ? t('define.lead_says.waiting_for_your_answers', { count: open }) : '';
     });
     then?.();
   }, delay);
@@ -183,7 +184,7 @@ export function answerQuestion(pid: Id, qid: Id, optionId: string | null | undef
   leadSays(pid, 2200, (dd) => {
     // An answer in the owner's own words leads where the owner's real answer led.
     const effect = EFFECTS[`${qid}:${opt ? opt.id : OWN_WORDS[qid]}`];
-    return effect ? effect(dd) : `I rewrote statement ${q.statement} from your answer.`;
+    return effect ? effect(dd) : t('define.answer_question.i_rewrote_statement_from_your_answer', { statement: q.statement });
   });
 }
 // The message box on the Project view speaks about one statement when the owner chose one.
@@ -199,9 +200,9 @@ export function ownerSaid(agentId: Id, text: string): boolean {
   });
   leadSays(a.project, 2000, (dd) => {
     const x = dd.statements.find((y) => y.n === about)!; x.notes = [...(x.notes || []), text];
-    if (!dd.agreedAt) return `I put your note on statement ${about}. I will work it into the next draft.`;
+    if (!dd.agreedAt) return t('define.owner_said.i_put_your_note_on_statement', { about });
     x.asked = true; dd.changes = (dd.changes || 0) + 1;
-    return `I put your note on statement ${about}. It is a change inside the agreed end result, so the project stays where it is. I will tell you if it grows past that.`;
+    return t('define.owner_said.i_put_your_note_on_statement_2', { about });
   }, { quiet: true });
   return true;
 }
@@ -218,7 +219,7 @@ export function agree(pid: Id, startDesign?: (() => void) | null): void {
     threadOf(s, p.lead).push({ id: uid('m'), type: 'note', ts: Date.now(), icon: 'circle-check', tone: 'success', text: `You agreed to the end result · ${plural(d.statements.length, 'statement')}` });
   });
   leadSays(pid, 1600, () => (d.screens
-    ? `The end result is agreed, and the project is in Design. ${d.screens} change, so I started a Design team. The first screen arrives in the Mocks tab.\n\nFrom here I work inside these ${plural(d.statements.length, 'statement')}.`
-    : `The end result is agreed, and the project is in Plan.\n\nFrom here I work inside these ${plural(d.statements.length, 'statement')}.`),
+    ? t('define.agree.the_end_result_is_agreed_and', { count: d.statements.length, screens: d.screens })
+    : t('define.agree.the_end_result_is_agreed_and_2', { count: d.statements.length })),
   { then: d.screens ? startDesign ?? null : null });
 }

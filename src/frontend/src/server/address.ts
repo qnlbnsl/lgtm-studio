@@ -1,3 +1,4 @@
+import { t } from '../texts';
 // The address of the server this website talks to.
 //
 // The build may fix it with VITE_LGTM_SERVER. When that is not set, the website asks the owner
@@ -28,21 +29,21 @@ export class BadAddress extends Error {}
  */
 export function serverUrl(text: string, page: { protocol: string; hostname: string; host: string } = location): string {
   const typed = text.trim();
-  if (!typed) throw new BadAddress('Enter the server’s address.');
+  if (!typed) throw new BadAddress(t('server.address.server_url.enter_the_server_s_address'));
   if (typed === SAMPLE) return SAMPLE;
   // The website's own host passes the calls on to a server.
   if (typed === '/') return `${page.protocol}//${page.host}`;
   if (/^:\d{1,5}$/.test(typed)) return `${page.protocol}//${page.hostname}${typed}`;
   const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed);
   let url: URL;
-  try { url = new URL(hasScheme ? typed : 'https://' + typed); } catch { throw new BadAddress('That is not an address. Use a name or an IP address, with a port when it has one.'); }
-  if (hasScheme && url.protocol !== 'http:' && url.protocol !== 'https:') throw new BadAddress('The address must start with http or https.');
-  if (url.username || url.password) throw new BadAddress('The address must not hold a name or a password.');
+  try { url = new URL(hasScheme ? typed : 'https://' + typed); } catch { throw new BadAddress(t('server.address.server_url.that_is_not_an_address_use')); }
+  if (hasScheme && url.protocol !== 'http:' && url.protocol !== 'https:') throw new BadAddress(t('server.address.server_url.the_address_must_start_with_http'));
+  if (url.username || url.password) throw new BadAddress(t('server.address.server_url.the_address_must_not_hold_a'));
   if (!hasScheme && (LOOPBACK.test(url.hostname) || /:80$/.test(typed.split('/')[0]!))) url.protocol = 'http:';
   return url.origin + url.pathname.replace(/\/+$/, '');
 }
 /** The address as the page shows it: the host, and the port when it is not the usual one. */
 export function addressLabel(url: string): string {
-  if (url === SAMPLE) return 'Sample data';
+  if (url === SAMPLE) return t('server.address.address_label.sample_data');
   try { const u = new URL(url); return u.host + u.pathname.replace(/\/+$/, ''); } catch { return url; }
 }

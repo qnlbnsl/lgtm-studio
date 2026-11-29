@@ -6,6 +6,7 @@ import { Icon, ago, store, update, useKey, useNow } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
 import type { Project, State } from '../types';
+import { t } from '../texts';
 
 export function MapTab({ s, project }: { s: State; project: Project }) {
   // A map is a wide drawing, so the view can take the whole window, as the board can.
@@ -36,10 +37,10 @@ export function MapTab({ s, project }: { s: State; project: Project }) {
     return <div class="map">
       <div class="map-none" data-empty>
         <Icon name="network" size={22} class="faint" />
-        <strong>{map.building ? 'Drawing the architecture' : 'No architecture diagram'}</strong>
+        <strong>{map.building ? t('map.map_tab.drawing_the_architecture') : t('map.map_tab.no_architecture_diagram')}</strong>
         {map.building
-          ? <span class="map-busy" role="status"><Icon name="loader-circle" size={14} class="auth-spin" />An agent is reading the code</span>
-          : <button type="button" class="btn primary" onClick={build}>Draw the architecture</button>}
+          ? <span class="map-busy" role="status"><Icon name="loader-circle" size={14} class="auth-spin" />{t('map.map_tab.an_agent_is_reading_the_code')}</span>
+          : <button type="button" class="btn primary" onClick={build}>{t('map.map_tab.draw_the_architecture')}</button>}
       </div>
     </div>;
   }
@@ -48,19 +49,19 @@ export function MapTab({ s, project }: { s: State; project: Project }) {
   const built = map.facts?.generatedAt || map.modifiedAt;
   return <div class="map">
     <div class="map-bar">
-      <span class="map-facts">{'Built ' + (ago(built, now) === 'now' ? 'just now' : ago(built, now) + ' ago')}</span>
+      <span class="map-facts">{(ago(built, now) === 'now') ? t('map.map_tab.built_just_now') : t('map.map_tab.built_ago', { ago: ago(built, now) })}</span>
       {error && <span class="error-text truncate" role="alert">{error}</span>}
       <span class="grow" />
       <button type="button" class="btn sm" disabled={map.building} onClick={build}>
-        {map.building ? <><Icon name="loader-circle" size={14} class="auth-spin" />Updating</> : <><Icon name="refresh-cw" size={14} />Update</>}
+        {map.building ? <><Icon name="loader-circle" size={14} class="auth-spin" />{t('map.map_tab.updating')}</> : <><Icon name="refresh-cw" size={14} />{t('map.map_tab.update')}</>}
       </button>
-      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? 'Leave focus' : 'Focus on the diagram'} data-tip={focus ? 'Leave focus · Esc' : 'Focus'} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
+      <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('map.map_tab.leave_focus') : t('map.map_tab.focus_on_the_diagram')} data-tip={focus ? t('map.map_tab.leave_focus_esc') : t('map.map_tab.focus')} data-tip-side="left" onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
         <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
       </button>
-      {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label="Open the diagram in a new tab" data-tip="Open in a new tab" data-tip-side="left">
+      {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label={t('map.map_tab.open_the_diagram_in_a_new')} data-tip={t('map.map_tab.open_in_a_new_tab')} data-tip-side="left">
         <Icon name="external-link" size={15} />
       </a>}
     </div>
-    {frame && <iframe key={frame.id} class="map-frame" src={frame.url} title={'Architecture of ' + project.name} sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer" />}
+    {frame && <iframe key={frame.id} class="map-frame" src={frame.url} title={t('map.map_tab.architecture_of_name', { name: project.name })} sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer" />}
   </div>;
 }

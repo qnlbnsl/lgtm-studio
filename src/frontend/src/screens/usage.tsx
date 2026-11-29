@@ -5,6 +5,7 @@ import { HARNESSES, projectOf, repoOf, agentOf, routeForAgent, subLabel } from '
 import * as act from '../actions';
 import type { ComponentChildren } from 'preact';
 import type { Id, Ms, State, Subscription } from '../types';
+import { t } from '../texts';
 
 /** One row: what one agent used in one stage of one project, in millions of tokens. */
 export interface UsageRow {
@@ -23,7 +24,7 @@ type Level = 'project' | 'stage' | 'sub' | 'agent';
 
 // Sample prices in dollars for a million tokens, input and output blended. They are invented.
 const PRICE: Record<string, number> = { 'Fable 5.2': 42, 'Opus 5.5': 28, 'Sonnet 5.5': 6, 'Haiku 5.5': 1.6, 'GPT-6.1 Sol': 18, 'GPT-6 Luna': 3.5 };
-const PERIODS: [string, string][] = [['day', 'Today'], ['week', 'This week'], ['month', '30 days']];
+const PERIODS: [string, string][] = [['day', 'Today'], ['week', t('usage.periods.this_week')], ['month', '30 days']];
 const BY: [string, string][] = [['project', 'Project'], ['stage', 'Stage'], ['sub', 'Account']];
 const LEVELS: Record<string, Level[]> = { project: ['project', 'stage', 'agent'], stage: ['stage', 'project', 'agent'], sub: ['sub', 'project', 'agent'] };
 
@@ -75,7 +76,7 @@ export function seedUsage(state: State): void {
       R('docsrefresh', 'Define', null, 'Project lead', max, 'Opus 5.5', 0, 0.2, 'docsrefresh-lead'),
     ],
     // A limit that only one harness reports is listed here, beside the two every account has.
-    limits: { 'sub-max': [{ label: 'This week · Opus', pct: 58, resetsAt: T + 3 * DAY }] },
+    limits: { 'sub-max': [{ label: t('usage.seed_usage.this_week_opus'), pct: 58, resetsAt: T + 3 * DAY }] },
     review: { ranAt: T - 2 * HOUR, findings: [
       { id: 'f1', project: 'rules', stage: 'Plan', who: 'Planning team', model: 'Sonnet 5.5', tokens: 11.2, title: 'Plan review ran three rounds on one statement',
         cause: 'Statement 7 drew a major finding in every round. Each round reread the whole plan and the code it cites.', guardrail: 'Ask the owner when one statement draws a major finding in two rounds.', target: 'Build loop · Plan review', scope: 'all' },
@@ -96,24 +97,24 @@ const until = (ts: number, now: number): string => ago(2 * now - ts, now);
 function Share({ part, whole }: { part: number; whole: number }) {
   const pct = whole ? Math.round((part / whole) * 100) : 0;
   return <span class="usg-share">
-    <span class="progress" role="img" aria-label={pct + ' percent'}><i style={{ width: pct + '%' }} /></span>
+    <span class="progress" role="img" aria-label={t('usage.share.pct_percent', { pct })}><i style={{ width: pct + '%' }} /></span>
     <span class="num">{pct}%</span>
   </span>;
 }
 
 // ---- accounts and their limits -----------------------------------------------------------
 function Limits({ s, x, now }: { s: State; x: Subscription; now: number }) {
-  if (!x.signedIn) return <span class="faint">Signed out</span>;
-  const list = [x.window && { label: '5 hours', ...x.window }, x.usage && { label: 'This week', ...x.usage }, ...(s.usage.limits[x.id] || [])].filter((l): l is UsageLimit => !!l);
-  if (!list.length) return <span class="faint">Not reported</span>;
+  if (!x.signedIn) return <span class="faint">{t('usage.limits.signed_out')}</span>;
+  const list = [x.window && { label: t('usage.limits.5_hours'), ...x.window }, x.usage && { label: t('usage.limits.this_week'), ...x.usage }, ...(s.usage.limits[x.id] || [])].filter((l): l is UsageLimit => !!l);
+  if (!list.length) return <span class="faint">{t('usage.limits.not_reported')}</span>;
   return <div class="usg-limits">
     {list.map((l) => <div key={l.label} class="usg-limit">
     <span>{l.label}</span>
-    <span class="progress" role="img" aria-label={l.pct + ' percent used'}>
+    <span class="progress" role="img" aria-label={t('usage.limits.pct_percent_used', { pct: l.pct })}>
       <i class={l.pct >= 100 ? 'full' : l.pct >= 80 ? 'warn' : undefined} style={{ width: Math.min(100, l.pct) + '%' }} />
     </span>
     <span class={cx('num', l.pct >= 100 ? 'error-text' : l.pct >= 80 && 'warn-text')}>{l.pct}%</span>
-    <span class="faint">Resets in {until(l.resetsAt, now)}</span>
+    <span class="faint">{t('usage.limits.resets_in_until', { until: until(l.resetsAt, now) })}</span>
   </div>)}
   </div>;
 }
@@ -123,7 +124,7 @@ function Accounts({ s, rows, period, total }: TableProps) {
   const harnesses = Object.entries(HARNESSES).filter(([hid]) => s.subscriptions.some((x) => x.harness === hid));
   return <div class="table-wrap">
     <table class="table usg-acc">
-      <thead><tr><th>Account</th><th>Limits</th><th class="num">Tokens</th><th>Share</th><th class="num">API price</th></tr></thead>
+      <thead><tr><th>{t('usage.accounts.account')}</th><th>{t('usage.accounts.limits')}</th><th class="num">{t('usage.accounts.tokens')}</th><th>{t('usage.accounts.share')}</th><th class="num">{t('usage.accounts.api_price')}</th></tr></thead>
       <tbody>
         {harnesses.map(([hid, h]) => { const subs = s.subscriptions.filter((x) => x.harness === hid); const mine = rows.filter((r) => subs.some((x) => x.id === r.sub));
       return [<tr key={hid} class="usg-group">
@@ -178,14 +179,14 @@ function Tree({ s, rows, by, period, total }: TableProps & { by: string }) {
       <td>
         <span class="usg-node" style={{ paddingLeft: depth * 22 + 'px' }}>
           {n.children.length > 0
-        ? <button type="button" class={cx('svc-twist', open[n.id] && 'open')} aria-expanded={!!open[n.id]} aria-label={open[n.id] ? 'Close' : 'Open'} onClick={(e) => { e.stopPropagation(); toggle(n.id); }}>
+        ? <button type="button" class={cx('svc-twist', open[n.id] && 'open')} aria-expanded={!!open[n.id]} aria-label={open[n.id] ? t('usage.tree.close') : t('usage.tree.open')} onClick={(e) => { e.stopPropagation(); toggle(n.id); }}>
           <Icon name="chevron-right" size={13} />
         </button>
         : <span class="usg-leaf" />}
           <Name s={s} n={n} />
           {flag && <button type="button" class="usg-flag" onClick={(e) => { e.stopPropagation(); showFinding(about[0]!); }}>
           <Icon name="shield-alert" size={12} />
-          {about.length === 1 ? '1 finding' : about.length + ' findings'}
+          {about.length === 1 ? t('usage.tree.1_finding') : t('usage.tree.about_findings', { about: about.length })}
         </button>}
         </span>
       </td>
@@ -202,10 +203,10 @@ function Tree({ s, rows, by, period, total }: TableProps & { by: string }) {
       <thead>
         <tr>
           <th>{BY.find(([id]) => id === by)![1]}</th>
-          <th>Model</th>
-          <th class="num">Tokens</th>
-          <th>Share of parent</th>
-          <th class="num">API price</th>
+          <th>{t('usage.tree.model')}</th>
+          <th class="num">{t('usage.tree.tokens')}</th>
+          <th>{t('usage.tree.share_of_parent')}</th>
+          <th class="num">{t('usage.tree.api_price')}</th>
         </tr>
       </thead>
       <tbody>{out}</tbody>
@@ -222,17 +223,17 @@ const showFinding = (f: UsageFinding) => { setFind(f.id, true); scrollTo(findId(
 const showWhere = (f: UsageFinding) => { update((st) => { st.ui.usageBy = 'project'; st.ui.usagePeriod = 'week'; st.ui.usageOpen = { ['/' + f.project]: true, ['/' + f.project + '/' + f.stage]: true }; }); scrollTo('usg-where'); };
 
 function Finding({ s, f, open, whole }: { s: State; f: UsageFinding; open: boolean; whole: number }) {
-  const p = projectOf(s, f.project) as ReturnType<typeof projectOf> | undefined; const repo = p ? repoOf(s, p).name : 'This repository';
+  const p = projectOf(s, f.project) as ReturnType<typeof projectOf> | undefined; const repo = p ? repoOf(s, p).name : t('usage.finding.this_repository');
   const set = (state: string | null, note?: string) => { update(() => { f.state = state; }); if (note) act.toast(note); };
   return [<tr key={f.id} id={findId(f)} class={cx('click usg-find', open && 'open')} onClick={() => setFind(f.id, !open)}>
     <td class="wrap">
       <span class="usg-node">
-        <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={open ? 'Close' : 'Open'} onClick={(e) => { e.stopPropagation(); setFind(f.id, !open); }}>
+        <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={open ? t('usage.finding.close') : t('usage.finding.open')} onClick={(e) => { e.stopPropagation(); setFind(f.id, !open); }}>
           <Icon name="chevron-right" size={13} />
         </button>
         <span class="usg-find-what"><b>{f.title}</b><small class="muted">{[p?.name, f.stage, f.who].join(' · ')}</small></span>
         {f.state && <span class={cx('badge', f.state === 'added' ? 'success' : 'outline')}>
-          {f.state === 'added' ? 'Guardrail added' : 'Dismissed'}
+          {f.state === 'added' ? t('usage.finding.guardrail_added') : t('usage.finding.dismissed')}
         </span>}
       </span>
     </td>
@@ -244,30 +245,30 @@ function Finding({ s, f, open, whole }: { s: State; f: UsageFinding; open: boole
       <td colspan={4} class="wrap">
         <div class="usg-find-body">
           <div class="usg-cause">
-            <h3>Cause</h3>
+            <h3>{t('usage.finding.cause')}</h3>
             <p>{f.cause}</p>
-            <button type="button" class="btn sm" onClick={() => showWhere(f)}><Icon name="arrow-up" size={12} />Show breakdown</button>
+            <button type="button" class="btn sm" onClick={() => showWhere(f)}><Icon name="arrow-up" size={12} />{t('usage.finding.show_breakdown')}</button>
           </div>
           <div class={cx('usg-rail', f.state)}>
-            <h3>Guardrail</h3>
+            <h3>{t('usage.finding.guardrail')}</h3>
             <p>{f.guardrail}</p>
             <div class="usg-rail-for">
               <small class="muted">{f.target}</small>
               {f.state
-          ? <small class="muted">{f.scope === 'all' ? 'Every repository' : repo}</small>
+          ? <small class="muted">{f.scope === 'all' ? t('usage.finding.every_repository') : repo}</small>
           : <div class="seg">
-            {[['repo', repo], ['all', 'Every repository']].map(([id, label]) => <button type="button" key={id} aria-pressed={f.scope === id} onClick={() => update(() => { f.scope = id; })}>{label}</button>)}
+            {[['repo', repo], ['all', t('usage.finding.every_repository')]].map(([id, label]) => <button type="button" key={id} aria-pressed={f.scope === id} onClick={() => update(() => { f.scope = id; })}>{label}</button>)}
           </div>}
             </div>
             <div class="row">
               {f.state
-          ? <button type="button" class="btn sm" onClick={() => set(null)}>Reopen</button>
+          ? <button type="button" class="btn sm" onClick={() => set(null)}>{t('usage.finding.reopen')}</button>
           : <>
             <button type="button" class="btn sm primary" onClick={() => set('added', 'Guardrail added')}>
               <Icon name="shield-check" size={13} />
-              Add guardrail
+              {t('usage.finding.add_guardrail')}
             </button>
-            <button type="button" class="btn sm ghost" onClick={() => set('dismissed', 'Finding dismissed')}>Dismiss</button>
+            <button type="button" class="btn sm ghost" onClick={() => set('dismissed', 'Finding dismissed')}>{t('usage.finding.dismiss')}</button>
           </>}
             </div>
           </div>
@@ -281,16 +282,16 @@ function Findings({ s, whole }: { s: State; whole: number }) {
   const row = (f: UsageFinding, i: number) => <Finding key={f.id} s={s} f={f} whole={whole} open={opened[f.id] ?? (!f.state && i === 0)} />;
   return <div class="table-wrap">
     <table class="table usg-finds">
-      <thead><tr><th>Finding</th><th class="num">Tokens</th><th>Weekly share</th><th class="num">API price</th></tr></thead>
+      <thead><tr><th>{t('usage.findings.finding')}</th><th class="num">{t('usage.findings.tokens')}</th><th>{t('usage.findings.weekly_share')}</th><th class="num">{t('usage.findings.api_price')}</th></tr></thead>
       <tbody>
         {waiting.map(row)}
         {handled.length > 0 && <tr class="click usg-handled" onClick={() => update((st) => { st.ui.usageHandled = !showHandled; })}>
         <td colspan={4}>
           <span class="usg-node">
-            <button type="button" class={cx('svc-twist', showHandled && 'open')} aria-expanded={showHandled} aria-label={showHandled ? 'Close' : 'Open'} onClick={(e) => { e.stopPropagation(); update((st) => { st.ui.usageHandled = !showHandled; }); }}>
+            <button type="button" class={cx('svc-twist', showHandled && 'open')} aria-expanded={showHandled} aria-label={showHandled ? t('usage.findings.close') : t('usage.findings.open')} onClick={(e) => { e.stopPropagation(); update((st) => { st.ui.usageHandled = !showHandled; }); }}>
               <Icon name="chevron-right" size={13} />
             </button>
-            <span>Handled</span>
+            <span>{t('usage.findings.handled')}</span>
             <span class="faint num">{handled.length}</span>
           </span>
         </td>
@@ -313,15 +314,15 @@ export function Usage({ s }: { s: State }) {
   </div>;
   return <div class="view-body">
     <div class="page usg">
-      <div class="page-head"><h1 class="page-title">Usage</h1><span class="grow" />{seg(PERIODS, period, 'usagePeriod')}</div>
-      <p class="usg-total"><b>{fmtTok(total)}</b> tokens<span class="faint">·</span><b>{fmtUsd(dollars)}</b> at API prices</p>
-      <section><h2 class="usg-h">Accounts</h2><Accounts s={s} rows={rows} period={period} total={total} /></section>
+      <div class="page-head"><h1 class="page-title">{t('usage.usage.usage')}</h1><span class="grow" />{seg(PERIODS, period, 'usagePeriod')}</div>
+      <p class="usg-total">{t('usage.usage.fmt_tok_tokens_span_fmt_usd', { fmt_tok: <b>{fmtTok(total)}</b>, span: <span class="faint">·</span>, fmt_usd: <b>{fmtUsd(dollars)}</b> })}</p>
+      <section><h2 class="usg-h">{t('usage.usage.accounts')}</h2><Accounts s={s} rows={rows} period={period} total={total} /></section>
       <section id="usg-where">
-        <h2 class="usg-h">Breakdown<span class="grow" />{seg(BY, by, 'usageBy')}</h2>
+        <h2 class="usg-h">{t('usage.usage.breakdown_span_seg', { span: <span class="grow" />, seg: seg(BY, by, 'usageBy') })}</h2>
         <Tree s={s} rows={rows} by={by} period={period} total={total} />
       </section>
       <section>
-        <h2 class="usg-h">Findings<small class="faint">Usage review · {ago(s.usage.review.ranAt, now)} ago</small></h2>
+        <h2 class="usg-h">{t('usage.usage.findings_usage_review_ago', { small: (children) => <small class="faint">{children}</small>, ago: ago(s.usage.review.ranAt, now) })}</h2>
         <Findings s={s} whole={sum(s.usage.rows, (r) => r.t.week)} />
       </section>
     </div>

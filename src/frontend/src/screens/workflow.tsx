@@ -10,6 +10,7 @@ import { Avatar, Back, Empty, Menu } from '../ui';
 import { ProjectSettingRow, Section, Switch, markSaved } from './service';
 import type { ComponentChildren } from 'preact';
 import type { Agent, Id, Ms, Project, Route, State } from '../types';
+import { t as tx } from '../texts';
 
 // ---- the workflow slice: one record for each project ---------------------------------
 export type Severity = 'minor' | 'major' | 'blocker';
@@ -35,7 +36,7 @@ export interface ProjectWorkflow {
 interface TabProps { s: State; p: Project; w: ProjectWorkflow }
 
 const POINTS: Record<Severity, number> = { minor: 1, major: 3, blocker: 9 };
-const SEV_LABEL: Record<Severity, string> = { minor: 'Minor', major: 'Major', blocker: 'Blocker' };
+const SEV_LABEL: Record<Severity, string> = { minor: tx('workflow.sev_label.minor'), major: tx('workflow.sev_label.major'), blocker: tx('workflow.sev_label.blocker') };
 const fmt = (n: number) => n.toLocaleString('en-US');
 const when = (ts: number, now: number) => (dayLabel(ts, now) === 'Today' ? clock(ts) : dayLabel(ts, now) + ', ' + clock(ts));
 
@@ -247,40 +248,40 @@ export function seedWorkflow(state: State): void {
 interface MadeItem { icon: string; label: string; sub: string; to?: string }
 interface PhaseInfo { ran: string[]; yours: string; ends: string; made: (s: State, p: Project, w: ProjectWorkflow) => (MadeItem | false | undefined)[] }
 const INFO: Record<string, PhaseInfo> = {
-  define: { ran: ['Project lead'], yours: 'Say what to change. Read the end-result page and answer "Build this?".', ends: 'Ends when you agree to the end-result page.',
+  define: { ran: [tx('workflow.ran.project_lead')], yours: tx('workflow.info.say_what_to_change_read_the'), ends: tx('workflow.info.ends_when_you_agree_to_the'),
     made: (s, p, w) => [
       { icon: 'file-text', label: 'End-result page', sub: w.result.statements.length ? plural(w.result.statements.length, 'numbered statement') : 'Not written', to: `/p/${p.id}/end-result` },
       { icon: 'file-code', label: '.lgtm config file', sub: `Tests ${p.tests}, agent review ${p.agentReview}`, to: `/p/${p.id}/settings/workflow` },
       p.hasMocks && { icon: 'frame', label: 'Design', sub: 'Screens drawn by the Design team', to: `/p/${p.id}/design` }] },
-  design: { ran: ['Project lead', 'Test writer'], yours: 'Decide the sprints and the number of teams, only if the lead asks.', ends: 'Ends when every team has been started and sent its plan.',
+  design: { ran: [tx('workflow.ran.project_lead'), tx('workflow.ran.test_writer')], yours: tx('workflow.info.decide_the_sprints_and_the_number'), ends: tx('workflow.info.ends_when_every_team_has_been'),
     made: (s, p, w) => { const sp = sprintsOf(s, p.id), tm = teamsOf(s, p.id); return [
       { icon: 'test-tube-diagonal', label: 'Full-run report for the starting commit', sub: w.runs.length ? 'Kept with the runs in Actions' : 'No run', to: `/p/${p.id}/actions` },
       { icon: 'kanban', label: plural(sp.length, 'sprint'), sub: 'Sized in points and ordered by what depends on what', to: `/p/${p.id}/board` },
       { icon: 'users', label: plural(tm.length, 'team'), sub: tm.map(teamName).join(', ') || 'None', to: `/p/${p.id}/status` },
       { icon: 'route', label: 'User-flow tests', sub: 'Written before any code' }]; } },
-  plan: { ran: ['Planning lead', 'Planners', 'Reviewer'], yours: 'Answer a planning question. Settle a stuck statement. Approve rounds 5 and 6.', ends: 'Ends when each plan review is clean and the lead has compared the plans across teams.',
+  plan: { ran: [tx('workflow.ran.planning_lead'), tx('workflow.ran.planners'), tx('workflow.ran.reviewer')], yours: tx('workflow.info.answer_a_planning_question_settle_a'), ends: tx('workflow.info.ends_when_each_plan_review_is'),
     made: (s, p, w) => [
       { icon: 'clipboard-list', label: 'One plan for each team', sub: 'Every statement cites the code it changes' },
       { icon: 'gauge', label: 'Plan review rounds', sub: 'Findings scored in points', to: `/p/${p.id}/status/review` }] },
-  build: { ran: ['Build leads', 'Builders', 'Test writer', 'Test runner'], yours: 'Answer questions and approvals as they come.', ends: 'Ends when every sprint has merged into the project branch with a passing report.',
+  build: { ran: [tx('workflow.ran.build_leads'), tx('workflow.ran.builders'), tx('workflow.ran.test_writer'), tx('workflow.ran.test_runner')], yours: tx('workflow.info.answer_questions_and_approvals_as_they'), ends: tx('workflow.info.ends_when_every_sprint_has_merged'),
     made: (s, p, w) => [
       { icon: 'list-checks', label: 'Tests that failed first', sub: 'Each test fails on its assertion before code is written' },
       { icon: 'git-commit-horizontal', label: 'Commits on the team branches', sub: 'One writer for each set of files', to: `/p/${p.id}/git` },
       { icon: 'test-tube-diagonal', label: 'Check reports', sub: 'A merge needs a passing report for that exact commit', to: `/p/${p.id}/actions` }] },
-  verify: { ran: ['Test runner'], yours: 'Nothing, unless a user flow needs you.', ends: 'Ends when the smoke test, the full suite and the user flows pass.',
+  verify: { ran: [tx('workflow.ran.test_runner')], yours: tx('workflow.info.nothing_unless_a_user_flow_needs'), ends: tx('workflow.info.ends_when_the_smoke_test_the'),
     made: (s, p, w) => [
       { icon: 'play', label: 'Install and smoke test', sub: 'The product starts from a clean checkout' },
       { icon: 'test-tube-diagonal', label: 'Full-suite report', sub: 'On the merged project branch', to: `/p/${p.id}/actions` },
       { icon: 'image', label: 'User-flow screenshots', sub: 'Web, phone size and the Mac simulator' }] },
-  review: { ran: ['Review lead', 'Reviewer'], yours: 'Sort findings if asked. Settle a stuck statement.', ends: 'Ends when no blocker and no major is open.',
+  review: { ran: [tx('workflow.ran.review_lead'), tx('workflow.ran.reviewer')], yours: tx('workflow.info.sort_findings_if_asked_settle_a'), ends: tx('workflow.info.ends_when_no_blocker_and_no'),
     made: (s, p, w) => [
       { icon: 'scan-search', label: 'Review findings', sub: 'Each one tied to a statement of the end-result page', to: `/p/${p.id}/status/review` },
       { icon: 'shield-check', label: 'Verdict', sub: 'Shown as evidence on the merge' }] },
-  handover: { ran: ['Project lead'], yours: 'Try the product. Approve the merge for anything users would notice.', ends: 'Ends when the work is merged into the base branch.',
+  handover: { ran: [tx('workflow.ran.project_lead')], yours: tx('workflow.info.try_the_product_approve_the_merge'), ends: tx('workflow.info.ends_when_the_work_is_merged'),
     made: (s, p, w) => [
       { icon: 'git-pull-request', label: 'Pull request to the base branch', sub: w.result.pr ? `#${w.result.pr.number}` : 'Opened when the review is clean', to: `/p/${p.id}/status/result` },
       { icon: 'file-text', label: 'Finished page', sub: 'Deliverables and evidence', to: `/p/${p.id}/status/result` }] },
-  running: { ran: ['Test runner'], yours: 'Read the one-line summary.', ends: 'Runs every night while the code changes.',
+  running: { ran: [tx('workflow.ran.test_runner')], yours: tx('workflow.info.read_the_one_line_summary'), ends: tx('workflow.info.runs_every_night_while_the_code'),
     made: (s, p, w) => [
       { icon: 'history', label: 'Nightly report', sub: 'Failures are explained before you are told', to: `/p/${p.id}/actions` },
       { icon: 'book-open', label: 'Lessons', sub: 'Written into the skills the agents read' }] },
@@ -298,42 +299,38 @@ function StuckCard({ s, p, w }: TabProps) {
   const a = agentOf(s, r.agent); const open = r.status === 'open';
   const settle = (id: string) => { act.answerRequest(r.id, id); update(() => {
     k.decision = id; const stt = w.result.statements[k.statement - 1]; const rv = byId(w.reviews, k.review);
-    if (stt) { stt.state = id === 'drop' ? 'dropped' : 'open'; stt.note = id === 'drop' ? 'You dropped it after round 3.' : id === 'change' ? 'The Planning lead is rewriting it.' : 'You kept it as written.'; }
-    if (rv) { rv.state = 'running'; rv.next = 'Round 4 is running. Rounds 5 and 6 each need your approval.'; } }); };
-  return <section class={cx('req wf-stuck', !open && 'closed')} aria-label="Stuck statement">
+    if (stt) { stt.state = id === 'drop' ? 'dropped' : 'open'; stt.note = id === 'drop' ? tx('workflow.stuck_card.you_dropped_it_after_round_3') : id === 'change' ? tx('workflow.stuck_card.the_planning_lead_is_rewriting_it') : tx('workflow.stuck_card.you_kept_it_as_written'); }
+    if (rv) { rv.state = 'running'; rv.next = tx('workflow.stuck_card.round_4_is_running_rounds_5'); } }); };
+  return <section class={cx('req wf-stuck', !open && 'closed')} aria-label={tx('workflow.stuck_card.stuck_statement')}>
     <div class="req-head">
-      <span class={cx('kind', open ? 'question' : 'closed')}>Stuck statement</span>
-      <span class="tag">statement {k.statement}</span>
-      <span class="age">{open ? 'Waiting ' + ago(r.createdAt, now) : r.answer + ' · ' + clock(r.answeredAt!)}</span>
+      <span class={cx('kind', open ? 'question' : 'closed')}>{tx('workflow.stuck_card.stuck_statement')}</span>
+      <span class="tag">{tx('workflow.stuck_card.statement', { statement: k.statement })}</span>
+      <span class="age">{open ? tx('workflow.stuck_card.waiting_ago', { ago: ago(r.createdAt, now) }) : r.answer + ' · ' + clock(r.answeredAt!)}</span>
     </div>
     <blockquote class="wf-quote">{k.text}</blockquote>
     <ul class="wf-why">
       <li>
-        <b class="num">{k.points} of {k.of}</b>
-        {' points in round '}
-        {k.round}
-        {' '}
-        <span class="muted">({Math.round(k.points / k.of * 100)}%, the limit is {w.settings.stuckPoints} points and 30%)</span>
+        {tx('workflow.stuck_card.points_of_points_in_round_of', { b: (children) => <b class="num">{children}</b>, points: k.points, of: k.of, round: k.round, span: (children) => <span class="muted">{children}</span>, of_2: Math.round(k.points / k.of * 100), stuck_points: w.settings.stuckPoints })}
       </li>
-      <li>A major or a blocker in each of <b class="num">{k.rounds}</b> rounds</li>
+      <li>{tx('workflow.stuck_card.a_major_or_a_blocker_in', { rounds: <b class="num">{k.rounds}</b> })}</li>
     </ul>
-    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span><b>{a.name} recommends:</b> {r.recommendation}</span></p>}
+    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span>{tx('workflow.stuck_card.name_recommends', { b: (children) => <b>{children}</b>, name: a.name })}{r.recommendation}</span></p>}
     {open ? <div class="wf-choices">
       <button type="button" class="wf-choice primary" onClick={() => settle('change')}>
-        <b>Rewrite</b>
-        <span>The Planning lead rewrites the statement, and round 4 reviews it.</span>
+        <b>{tx('workflow.stuck_card.rewrite')}</b>
+        <span>{tx('workflow.stuck_card.the_planning_lead_rewrites_the_statement')}</span>
       </button>
       <button type="button" class="wf-choice" onClick={() => settle('keep')}>
-        <b>Keep</b>
-        <span>It stays as written. Reviewers stop scoring it.</span>
+        <b>{tx('workflow.stuck_card.keep')}</b>
+        <span>{tx('workflow.stuck_card.it_stays_as_written_reviewers_stop')}</span>
       </button>
       <button type="button" class="wf-choice" onClick={() => settle('drop')}>
-        <b>Drop</b>
-        <span>It leaves the end-result page and the plan.</span>
+        <b>{tx('workflow.stuck_card.drop')}</b>
+        <span>{tx('workflow.stuck_card.it_leaves_the_end_result_page')}</span>
       </button>
     </div> : <div class="answer">
       <Icon name="check" size={14} />
-      <span>You chose to {k.decision || 'answer'}{k.decision ? ' it' : ''}. Round 4 is running.</span>
+      <span>{k.decision ? tx('workflow.stuck_card.you_chose_to_decision_it_round', { decision: k.decision }) : tx('workflow.stuck_card.you_chose_to_answer_round_4')}</span>
     </div>}
     <div class="req-foot">
       <Avatar agent={a} s={s} size="sm" />
@@ -341,7 +338,7 @@ function StuckCard({ s, p, w }: TabProps) {
       <span class="grow" />
       <button type="button" class="btn sm ghost" onClick={() => act.openSidePanel(a.id, r.id)}>
         <Icon name="message-square" size={13} />
-        Open thread
+        {tx('workflow.stuck_card.open_thread')}
       </button>
     </div>
   </section>;
@@ -363,10 +360,10 @@ export function agentGroups(s: State, p: Project): AgentGroup[] {
 }
 function Agents({ s, p }: { s: State; p: Project }) {
   const groups = agentGroups(s, p);
-  return <section class="wf-agents" aria-label="Agents">
+  return <section class="wf-agents" aria-label={tx('workflow.agents.agents')}>
     {groups.map((g) => <div key={g.id} class={cx('wf-group', g.id)}>
       <div class="wf-group-head"><h3>{g.label}</h3>{g.id !== 'all' && <span class="count">{g.agents.length}</span>}</div>
-      {g.agents.length === 0 ? <p class="muted wf-none" data-empty>No agents running</p>
+      {g.agents.length === 0 ? <p class="muted wf-none" data-empty>{tx('workflow.agents.no_agents_running')}</p>
       : <ul class="wf-made">
         {g.agents.map((a) => <li key={a.id}>
         <a class={cx('wf-item', g.id === 'waiting' && 'warn')} href={href(routeForAgent(s, a))}>
@@ -386,23 +383,23 @@ function Checks({ p, w }: { p: Project; w: ProjectWorkflow }) {
   const now = useNow(); const rv = w.reviews[0]; const round = rv?.rounds[rv.rounds.length - 1];
   const run = lastFullRun(w);
   const failed = !!run && run.failed > 0 && !run.expected && !run.running;
-  return <section class="wf-agents" aria-label="Checks">
+  return <section class="wf-agents" aria-label={tx('workflow.checks.checks')}>
     <div class="wf-group">
-      <div class="wf-group-head"><h3>Checks</h3></div>
+      <div class="wf-group-head"><h3>{tx('workflow.checks.checks')}</h3></div>
       <ul class="wf-made">
         <li>
           <a class="wf-item" href={href(`/p/${p.id}/status/review`)}>
             <Icon name="scan-search" size={15} />
-            <span class="lbl">Review</span>
-            <span class="sub truncate">{rv ? `${rv.subject} · round ${rv.rounds.length} of ${w.settings.maxRounds}${round ? ' · ' + (roundPoints(round) ? plural(roundPoints(round), 'point') : 'clean') : ''}` : 'No review'}</span>
+            <span class="lbl">{tx('workflow.checks.review')}</span>
+            <span class="sub truncate">{rv ? `${rv.subject} · round ${rv.rounds.length} of ${w.settings.maxRounds}${round ? ' · ' + (roundPoints(round) ? plural(roundPoints(round), 'point') : 'clean') : ''}` : tx('workflow.checks.no_review')}</span>
             <Icon name="chevron-right" size={14} class="go" />
           </a>
         </li>
         <li>
           <a class={cx('wf-item', failed && 'error')} href={href(`/p/${p.id}/actions`)}>
             <Icon name="test-tube-diagonal" size={15} />
-            <span class="lbl">Actions</span>
-            <span class="sub truncate">{run ? `${run.kind} · ${run.why} · ${run.running ? 'running now' : run.failed ? plural(run.failed, 'failure') : run.passed.toLocaleString('en-US') + ' passed'} · ${ago(run.ts, now)} ago` : 'No run'}</span>
+            <span class="lbl">{tx('workflow.checks.actions')}</span>
+            <span class="sub truncate">{run ? `${run.kind} · ${run.why} · ${run.running ? 'running now' : run.failed ? plural(run.failed, 'failure') : run.passed.toLocaleString('en-US') + ' passed'} · ${ago(run.ts, now)} ago` : tx('workflow.checks.no_run')}</span>
             <Icon name="chevron-right" size={14} class="go" />
           </a>
         </li>
@@ -418,13 +415,13 @@ function Overview({ s, p, w }: TabProps) {
   const i = sel == null ? cur : sel; const ph = PHASES[i]!; const info = INFO[ph.id]!;
   const times = phaseTimes(s, p, cur); const tm = times[i]; const status = i < cur ? 'done' : i === cur ? 'now' : 'next';
   const reqs = answerableRequests(s, { project: p.id });
-  const ran = ph.id === 'define' && p.hasMocks ? [...info.ran, 'Design lead', 'Designer'] : info.ran;
+  const ran = ph.id === 'define' && p.hasMocks ? [...info.ran, tx('workflow.overview.design_lead'), 'Designer'] : info.ran;
   const made = info.made(s, p, w).filter((m): m is MadeItem => !!m);
   const sps = sprintsOf(s, p.id); const done = sps.filter((x) => x.column === 'Done').length; const doing = sps.filter((x) => x.column === 'In progress' || x.column === 'Review').length;
   const fixes = w.fixes.map((f): FixSprint => { const sp = f.sprint && byId(s.sprints, f.sprint); return sp ? { ...f, label: sp.label, name: sp.name, to: `/p/${p.id}/sprint/${sp.id}`, column: sp.column } : f; });
   const started = times[cur];
   return <div class="wf-body">
-    <ol class="wf-strip" aria-label="Phases of the build loop">
+    <ol class="wf-strip" aria-label={tx('workflow.overview.phases_of_the_build_loop')}>
       {PHASES.map((x, n) => { const stt = n < cur ? 'done' : n === cur ? 'now' : 'next';
         return <li key={x.id} class={stt}>
           <button type="button" aria-expanded={sel === n} aria-current={n === cur ? 'step' : undefined} aria-label={`Phase ${x.n}, ${x.name}: ${stt === 'done' ? 'done' : stt === 'now' ? 'now' : 'not started'}`} onClick={() => setSel(sel === n ? null : n)}>
@@ -434,34 +431,34 @@ function Overview({ s, p, w }: TabProps) {
         </li>; })}
     </ol>
     <p class="wf-status">
-      {p.archived ? <span class="badge">Archived</span> : null}
-      <span>Phase <b class="num">{cur + 1}</b> of 8{started ? ` · started ${ago(started.start, now)} ago` : ''}</span>
+      {p.archived ? <span class="badge">{tx('workflow.overview.archived')}</span> : null}
+      <span>{started ? tx('workflow.overview.phase_cur_of_8_started_ago', { cur: <b class="num">{cur + 1}</b>, ago: ago(started.start, now) }) : tx('workflow.overview.phase_cur_of_8', { cur: <b class="num">{cur + 1}</b> })}</span>
       <span>
-        {sps.length ? <><b class="num">{done}</b> of {plural(sps.length, 'sprint')} done · <b class="num">{doing}</b> active</> : 'No sprints'}
+        {sps.length ? <>{tx('workflow.overview.done_of_count_sprints_done_doing', { count: sps.length, done: <b class="num">{done}</b>, doing: <b class="num">{doing}</b> })}</> : tx('workflow.overview.no_sprints')}
       </span>
       {w.result.statements.length > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>
-        <b class="num">{w.result.statements.filter((x) => x.state === 'holds').length}</b> of {w.result.statements.length} statements hold
+        {tx('workflow.overview.holds_of_statements_hold', { holds: <b class="num">{w.result.statements.filter((x) => x.state === 'holds').length}</b>, statements: w.result.statements.length })}
       </a>}
     </p>
     {sel != null && <section class="wf-detail wf-open" aria-label={ph.name}>
         <header>
           <h2><span class="faint num">{ph.n}</span> {ph.name}</h2>
-          {status !== 'now' && <span class="muted">{status === 'done' ? 'Done' : 'Not started'}</span>}
+          {status !== 'now' && <span class="muted">{status === 'done' ? tx('workflow.overview.done') : tx('workflow.overview.not_started')}</span>}
           <span class="grow" />
           <span class="muted wf-time">
-            {status === 'done' ? (tm?.end != null ? `${when(tm.start, now)} · took ${ago(tm.start, tm.end)}` : '') : status === 'now' ? (tm ? `Started ${ago(tm.start, now)} ago` : '') : `After ${PHASES[i - 1]!.name}`}
+            {status === 'done' ? (tm?.end != null ? tx('workflow.overview.when_took_ago', { when: when(tm.start, now), ago: ago(tm.start, tm.end) }) : '') : status === 'now' ? (tm ? tx('workflow.overview.started_ago', { ago: ago(tm.start, now) }) : '') : tx('workflow.overview.after_name', { name: PHASES[i - 1]!.name })}
           </span>
         </header>
         <dl class="wf-parts">
-          <dt>Description</dt>
+          <dt>{tx('workflow.overview.description')}</dt>
           <dd>{ph.what}</dd>
-          <dt>Agents</dt>
+          <dt>{tx('workflow.overview.agents')}</dt>
           <dd class="row" style="flex-wrap:wrap;gap:4px">{ran.map((r) => <span class="badge outline" key={r}>{r}</span>)}</dd>
-          <dt>Owner input</dt>
+          <dt>{tx('workflow.overview.owner_input')}</dt>
           <dd>{info.yours}</dd>
-          <dt>Exit condition</dt>
+          <dt>{tx('workflow.overview.exit_condition')}</dt>
           <dd>{info.ends.replace(/^Ends when /, 'When ').replace(/^Runs /, 'It runs ')}</dd>
-          <dt>{status === 'next' ? 'Planned outputs' : 'Outputs'}</dt>
+          <dt>{status === 'next' ? tx('workflow.overview.planned_outputs') : tx('workflow.overview.outputs')}</dt>
           <dd>
             <ul class="wf-made">
               {made.map((m) => { const C = (m.to && status !== 'next' ? 'a' : 'div') as 'a';
@@ -480,20 +477,20 @@ function Overview({ s, p, w }: TabProps) {
     <StuckCard s={s} p={p} w={w} />
     <Agents s={s} p={p} />
     <Checks p={p} w={w} />
-    <div class="section-head wf-sec"><h2>Fix sprints</h2><span class="count">{fixes.length}</span></div>
+    <div class="section-head wf-sec"><h2>{tx('workflow.overview.fix_sprints')}</h2><span class="count">{fixes.length}</span></div>
     <div class="table-wrap">
       <table class="table wf-fixes">
-        <thead><tr><th>Sprint</th><th>Name</th><th>Reason</th><th>Merge</th><th>State</th></tr></thead>
+        <thead><tr><th>{tx('workflow.overview.sprint')}</th><th>{tx('workflow.overview.name')}</th><th>{tx('workflow.overview.reason')}</th><th>{tx('workflow.overview.merge')}</th><th>{tx('workflow.overview.state')}</th></tr></thead>
         <tbody>
-          {fixes.length === 0 ? <tr><td colspan={5} class="muted" data-empty>No fix sprints</td></tr>
+          {fixes.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('workflow.overview.no_fix_sprints')}</td></tr>
       : fixes.map((f) => <tr key={f.label} class={cx(f.to && 'click', !f.auto && 's-warn')} onClick={() => f.to && go(f.to)}>
         <td class="wrap"><span class="tag">{f.label}</span></td>
         <td class="wrap">{f.to ? <a class="wf-strong" href={href(f.to)}>{f.name}</a> : <span class="wf-strong">{f.name}</span>}</td>
         <td class="wrap muted">{f.why}</td>
         <td class="wrap">
-          {f.auto && w.settings.autoMergeFix ? <span class="muted">Automatic</span> : <span class="warn-text">Approval required</span>}
+          {f.auto && w.settings.autoMergeFix ? <span class="muted">{tx('workflow.overview.automatic')}</span> : <span class="warn-text">{tx('workflow.overview.approval_required')}</span>}
         </td>
-        <td class="wrap muted">{f.column === 'Done' ? 'Merged.' : f.state}</td>
+        <td class="wrap muted">{f.column === 'Done' ? tx('workflow.overview.merged') : f.state}</td>
       </tr>)}
         </tbody>
       </table>
@@ -509,14 +506,14 @@ function Review({ s, p, w }: TabProps) {
   // With no review yet, the page keeps its rounds and its findings table, empty.
   if (!w.reviews.length) return <div class="wf-body">
     <p class="wf-status">
-      <span>No review</span>
+      <span>{tx('workflow.review.no_review')}</span>
       <span class="grow" />
-      <span class="badge">{p.agentReview === 'off' ? 'Agent review off' : 'Not started'}</span>
+      <span class="badge">{p.agentReview === 'off' ? tx('workflow.review.agent_review_off') : tx('workflow.review.not_started')}</span>
     </p>
     <div class="wf-rounds">
-      {Array.from({ length: w.settings.maxRounds }, (_, k) => <div key={k} class="wf-round empty"><div class="bar" /><b>Round {k + 1}</b><span>{k + 1 >= 5 ? 'Approval required' : '—'}</span></div>)}
+      {Array.from({ length: w.settings.maxRounds }, (_, k) => <div key={k} class="wf-round empty"><div class="bar" /><b>{tx('workflow.review.round_k', { k: k + 1 })}</b><span>{k + 1 >= 5 ? tx('workflow.review.approval_required') : '—'}</span></div>)}
     </div>
-    <p class="muted wf-none" data-empty>No findings</p>
+    <p class="muted wf-none" data-empty>{tx('workflow.review.no_findings')}</p>
   </div>;
   const rv = byId(w.reviews, rid) || w.reviews[0]!; const max = w.settings.maxRounds;
   const n = Math.min(sel || rv.rounds.length, rv.rounds.length); const round = rv.rounds[n - 1]!;
@@ -524,7 +521,7 @@ function Review({ s, p, w }: TabProps) {
   const top = Math.max(1, ...rv.rounds.flatMap((r) => rv.reviewers.map((_, who) => r.findings.filter((f) => f.by === who).reduce((sum, f) => sum + POINTS[f.sev], 0)))); const team = byId(s.teams, rv.team);
   const list = round.findings.filter((f) => filter === 'all' || f.status === filter).sort((a, b) => POINTS[b.sev] - POINTS[a.sev] || a.statement - b.statement);
   const openN = round.findings.filter((f) => f.status === 'open').length;
-  const state = ({ stuck: ['warn', 'Stuck'], scoring: ['info', 'Being scored'], running: ['info', 'Round running'], clean: ['success', 'Clean'] } as Record<string, string[]>)[rv.state] || ['', rv.state];
+  const state = ({ stuck: ['warn', 'Stuck'], scoring: ['info', tx('workflow.review.state.scoring_being_scored')], running: ['info', tx('workflow.review.state.running_round_running')], clean: ['success', 'Clean'] } as Record<string, string[]>)[rv.state] || ['', rv.state];
   return <div class="wf-body">
     {w.reviews.length > 1 && <div class="seg" style="justify-self:start">
       {w.reviews.map((x) => <button type="button" key={x.id} aria-pressed={x.id === rv.id} onClick={() => { setRid(x.id); setSel(null); }}>{x.subject}</button>)}
@@ -533,24 +530,19 @@ function Review({ s, p, w }: TabProps) {
       <div class="grow">
         <h2>{rv.subject}</h2>
         <p class="muted">
-          {rv.kind}
-          {team ? <> by the <a class="link" href={href(`/p/${p.id}/team/${team.id}`)}>{teamName(team)}</a></> : ''}
-          {' · round '}
-          {rv.rounds.length}
-          {' of '}
-          {max}
+          {team ? tx('workflow.review.kind_by_the_team_name_round', { kind: rv.kind, team_name: <a class="link" href={href(`/p/${p.id}/team/${team.id}`)}>{teamName(team)}</a>, rounds: rv.rounds.length, max }) : tx('workflow.review.kind_round_rounds_of_max', { kind: rv.kind, rounds: rv.rounds.length, max })}
         </p>
       </div>
       <span class={cx('badge', state[0])}>{state[1]}</span>
     </header>
     <StuckCard s={s} p={p} w={w.stuck && w.stuck.review === rv.id ? w : { ...w, stuck: null }} />
-    <div class="wf-rounds" role="tablist" aria-label="Review rounds">
+    <div class="wf-rounds" role="tablist" aria-label={tx('workflow.review.review_rounds')}>
       {Array.from({ length: Math.max(max, rv.rounds.length) }, (_, k) => { const r = rv.rounds[k]; const pts = r ? roundPoints(r) : 0;
         if (!r) return <div key={k} class="wf-round empty">
           <div class="bar" />
-          <b>Round {k + 1}</b>
+          <b>{tx('workflow.review.round_k', { k: k + 1 })}</b>
           <span>
-            {k + 1 >= 5 ? 'Approval required' : k === rv.rounds.length ? (rv.state === 'clean' ? 'Not needed' : rv.state === 'running' ? 'Running' : 'Next') : 'Only if needed'}
+            {k + 1 >= 5 ? tx('workflow.review.approval_required') : k === rv.rounds.length ? (rv.state === 'clean' ? tx('workflow.review.not_needed') : rv.state === 'running' ? tx('workflow.review.running') : tx('workflow.review.next')) : tx('workflow.review.only_if_needed')}
           </span>
         </div>;
         const per = rv.reviewers.map((_, who) => r.findings.filter((f) => f.by === who).reduce((sum, f) => sum + POINTS[f.sev], 0));
@@ -561,36 +553,36 @@ function Review({ s, p, w }: TabProps) {
               <i class={'by' + who} style={{ height: v ? Math.max(3, v / top * 100) + '%' : '1px' }} />
             </span>)}
           </div>
-          <b>Round {k + 1}</b>
-          <span class="num">{pts === 0 ? 'Clean' : plural(pts, 'point')}</span>
+          <b>{tx('workflow.review.round_k', { k: k + 1 })}</b>
+          <span class="num">{pts === 0 ? tx('workflow.review.clean') : tx('workflow.review.count_points', { count: pts })}</span>
         </button>; })}
     </div>
     <p class="wf-legend">
       {rv.reviewers.map((name, who) => <span key={name}><i class={'sw by' + who} />{name}</span>)}
     </p>
     <div class="section-head wf-sec">
-      <h2>Round {n} findings</h2>
+      <h2>{tx('workflow.review.round_n_findings', { n })}</h2>
       <span class="count">{round.findings.length}</span>
-      <span class="muted wf-time">Scored {when(round.ts, now)}</span>
+      <span class="muted wf-time">{tx('workflow.review.scored_when', { when: when(round.ts, now) })}</span>
       <span class="grow" />
       {round.findings.length > 0 && <div class="seg">
         {[['all', 'All'], ['open', `Not fixed ${openN}`], ['fixed', `Fixed ${round.findings.length - openN}`]].map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
       </div>}
     </div>
-    {list.length === 0 ? <p class="muted wf-none" data-empty>{round.findings.length === 0 ? 'No findings. The review is clean.' : `No ${filter} findings`}</p>
+    {list.length === 0 ? <p class="muted wf-none" data-empty>{round.findings.length === 0 ? tx('workflow.review.no_findings_the_review_is_clean') : tx('workflow.review.no_filter_findings', { filter })}</p>
     : <ul class="wf-finds">
       {list.map((f) => <li key={f.id} class={cx(f.status === 'fixed' && 'fixed')}>
-        <span class={cx('wf-sev', f.sev)}><i />{SEV_LABEL[f.sev]}<span class="num">{POINTS[f.sev]} {POINTS[f.sev] === 1 ? 'pt' : 'pts'}</span></span>
+        <span class={cx('wf-sev', f.sev)}><i />{SEV_LABEL[f.sev]}<span class="num">{tx('workflow.review.points_pts', { count: POINTS[f.sev], points: POINTS[f.sev] })}</span></span>
         <div>
           <p>{f.text}</p>
           <small>
             <span class="mono">{f.id}</span>
-            <a class="link" href={href(`/p/${p.id}/end-result`)} title={w.result.statements[f.statement - 1]?.text}>Statement {f.statement}</a>
+            <a class="link" href={href(`/p/${p.id}/end-result`)} title={w.result.statements[f.statement - 1]?.text}>{tx('workflow.review.statement', { statement: f.statement })}</a>
             <span><i class={'sw by' + f.by} />{rv.reviewers[f.by]}</span>
-            {w.stuck && w.stuck.statement === f.statement && w.stuck.review === rv.id && !w.stuck.decision && <span class="warn-text">Stuck</span>}
+            {w.stuck && w.stuck.statement === f.statement && w.stuck.review === rv.id && !w.stuck.decision && <span class="warn-text">{tx('workflow.review.stuck')}</span>}
           </small>
         </div>
-        {f.status === 'fixed' ? <span class="wf-find-state success-text"><Icon name="check" size={13} />Fixed</span> : <span class="wf-find-state">Not fixed</span>}
+        {f.status === 'fixed' ? <span class="wf-find-state success-text"><Icon name="check" size={13} />{tx('workflow.review.fixed')}</span> : <span class="wf-find-state">{tx('workflow.review.not_fixed')}</span>}
       </li>)}
     </ul>}
   </div>;
@@ -604,7 +596,7 @@ const fileOf = (kind: string) => ACTIONS.find((x) => x.kind === kind) || ACTIONS
 export const lastFullRun = (w: ProjectWorkflow) => w.runs.filter((r) => r.kind !== 'Check' && r.kind !== 'Build' && !r.skippedRun).sort((a, b) => b.ts - a.ts)[0];
 const toneOf = (r: TestRun) => (r.running ? 'run' : r.skippedRun ? 'skip' : r.failed ? (r.expected ? 'exp' : 'fail') : 'pass');
 const TONE_ICON: Record<string, string> = { run: 'loader-circle', skip: 'minus', exp: 'circle-dot', fail: 'circle-x', pass: 'circle-check' };
-const TONE_WORD: Record<string, string> = { run: 'Running', skip: 'Skipped', exp: 'Failed as expected', fail: 'Failed', pass: 'Passed' };
+const TONE_WORD: Record<string, string> = { run: tx('workflow.tone_word.run'), skip: tx('workflow.tone_word.skip'), exp: tx('workflow.tone_word.exp'), fail: tx('workflow.tone_word.fail'), pass: tx('workflow.tone_word.pass') };
 const secs = (d: string) => { const m = /(?:(\d+) min)?\s*(?:(\d+) s)?/.exec(d || '')!; return (+(m[1] || 0)) * 60 + (+(m[2] || 0)); };
 const dur = (n: number) => (n >= 60 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${n} s`);
 // The jobs and steps of a run, made from its record so every run has the same shape.
@@ -614,11 +606,11 @@ function jobsOf(s: State, p: Project, r: TestRun): RunJob[] {
   const t = toneOf(r); const total = secs(r.dur); const cmd = r.kind === 'Check' ? ensure(s, p).settings.check : ensure(s, p).settings.fullRun;
   const st = (name: string, tone: string, n: number, log: string[]): RunStep => ({ name, tone, dur: dur(Math.max(1, Math.round(n))), log });
   const setup = (n: number) => [
-    st('Check out', 'pass', 2, [`Checking out ${r.commit} on ${r.branch}`, `HEAD is now at ${r.commit}`]),
+    st(tx('workflow.jobs_of.check_out'), 'pass', 2, [`Checking out ${r.commit} on ${r.branch}`, `HEAD is now at ${r.commit}`]),
     st('Install', 'pass', n, ['Lockfile is up to date', 'Packages are installed from the cache', 'Done']),
   ];
   if (r.skippedRun) return [{ name: 'Changes', tone: 'skip', steps: [st('Compare with the last run', 'skip', 1, [`No commit since ${r.commit}`, 'The run was skipped'])] }];
-  const failLog = r.failures.flatMap((f) => [`FAIL ${f.file}`, `  ✕ ${f.name}`, `    ${f.message}`, '']);
+  const failLog = r.failures.flatMap((f) => [tx('workflow.jobs_of.fail_file', { file: f.file }), `  ✕ ${f.name}`, `    ${f.message}`, '']);
   const testTone = t === 'run' ? 'run' : t;
   const testLog = [`> ${cmd}`, '', ...failLog,
     t === 'run' ? 'Running…' : `Tests: ${r.failed ? r.failed + ' failed, ' : ''}${r.passed} passed${r.skipped ? ', ' + r.skipped + ' skipped' : ''}, ${r.passed + r.failed + r.skipped} total`,
@@ -642,7 +634,7 @@ function RunDetail({ s, p, r, now }: { s: State; p: Project; r: TestRun | undefi
   const pick = (j: RunJob | undefined) => { if (!j) return -1; const k = j.steps.findIndex((x) => x.tone === 'fail' || x.tone === 'run'); return k >= 0 ? k : j.steps.findIndex((x) => /^(Run|Compare|Build)/.test(x.name)); };
   const [open, setOpen] = useState(() => pick(job));
   const by = r && r.by && agentOf(s, r.by);
-  return <section class="wf-rundetail" aria-label="Run">
+  return <section class="wf-rundetail" aria-label={tx('workflow.run_detail.run')}>
     <header class="wf-runhead">
       {r ? <>
       <StepIcon tone={toneOf(r)} size={16} />
@@ -650,36 +642,36 @@ function RunDetail({ s, p, r, now }: { s: State; p: Project; r: TestRun | undefi
       <span class="truncate">{r.why}</span>
       <span class="grow" />
       <span class="tag commit" title={r.branch}>{r.commit}</span>
-    </> : <span class="muted">No run selected</span>}
+    </> : <span class="muted">{tx('workflow.run_detail.no_run_selected')}</span>}
     </header>
     {r && <div class="wf-runmeta">
       <span class={cx('wf-res', toneOf(r))}>{TONE_WORD[toneOf(r)]}</span>
       {!r.running && !r.skippedRun && fileOf(r.kind).tests && <>
-        <span class="num">{fmt(r.passed)} passed</span>
-        {r.failed > 0 && <span class={cx('num', r.expected ? 'muted' : 'error-text')}>{fmt(r.failed)} failed</span>}
-        {r.skipped > 0 && <span class="num muted">{fmt(r.skipped)} skipped</span>}
+        <span class="num">{tx('workflow.run_detail.fmt_passed', { fmt: fmt(r.passed) })}</span>
+        {r.failed > 0 && <span class={cx('num', r.expected ? 'muted' : 'error-text')}>{tx('workflow.run_detail.fmt_failed', { fmt: fmt(r.failed) })}</span>}
+        {r.skipped > 0 && <span class="num muted">{tx('workflow.run_detail.fmt_skipped', { fmt: fmt(r.skipped) })}</span>}
       </>}
       <span class="muted"><span class="mono">{r.branch}</span></span>
       <span class="muted num">
-        {r.running ? 'Started' : r.dur + ' ·'}
+        {r.running ? tx('workflow.run_detail.started') : r.dur + ' ·'}
         {' '}
-        {ago(r.ts, now) === 'now' ? 'just now' : ago(r.ts, now) + ' ago'}
+        {ago(r.ts, now) === 'now' ? tx('workflow.run_detail.just_now') : tx('workflow.run_detail.ago', { ago: ago(r.ts, now) })}
       </span>
-      <span class="muted">{by ? by.name : 'LGTM Studio'}</span>
+      <span class="muted">{by ? by.name : tx('workflow.run_detail.lgtm_studio')}</span>
       <span class="muted mono">.github/workflows/{fileOf(r.kind).file}</span>
     </div>}
     <div class="wf-jobs">
-      <nav class="wf-joblist" aria-label="Jobs">
-        <h3>Jobs</h3>
-        {jobs.length === 0 && <p class="muted wf-none" data-empty>No jobs</p>}
+      <nav class="wf-joblist" aria-label={tx('workflow.run_detail.jobs')}>
+        <h3>{tx('workflow.run_detail.jobs')}</h3>
+        {jobs.length === 0 && <p class="muted wf-none" data-empty>{tx('workflow.run_detail.no_jobs')}</p>}
         {jobs.map((j, k) => <button type="button" key={j.name} aria-current={k === ji ? 'true' : undefined} onClick={() => { setJi(k); setOpen(pick(j)); }}>
           <StepIcon tone={j.tone} />
           <span class="truncate">{j.name}</span>
         </button>)}
       </nav>
       <div class="wf-steps">
-        <h3>{job ? job.name : 'Steps'}</h3>
-        {!job && <p class="muted wf-none" data-empty>No steps</p>}
+        <h3>{job ? job.name : tx('workflow.run_detail.steps')}</h3>
+        {!job && <p class="muted wf-none" data-empty>{tx('workflow.run_detail.no_steps')}</p>}
         {job && job.steps.map((x, k) => <div key={x.name} class={cx('wf-step-row', open === k && 'open')}>
           <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? -1 : k)}>
             <Icon name="chevron-right" size={13} class="twist" />
@@ -702,7 +694,7 @@ function startRun(w: ProjectWorkflow, p: Project, wf: ActionFile): Id | null {
   if (act.refused()) return null;
   const id = uid('run');
   const prev = w.runs.filter((r) => r.kind === wf.kind && !r.skippedRun && !r.running).sort((a, b) => b.ts - a.ts)[0];
-  update(() => { w.runs.push({ id, kind: wf.kind, why: 'Started by you', commit: (prev && prev.commit) || 'HEAD', branch: p.branch, ts: Date.now(), dur: '—', passed: 0, failed: 0, skipped: 0, failures: [], running: true, by: null }); });
+  update(() => { w.runs.push({ id, kind: wf.kind, why: tx('workflow.start_run.started_by_you'), commit: (prev && prev.commit) || 'HEAD', branch: p.branch, ts: Date.now(), dur: '—', passed: 0, failed: 0, skipped: 0, failures: [], running: true, by: null }); });
   act.sampleLater(() => update(() => { const r = byId(w.runs, id)!; r.running = false; r.passed = wf.tests ? (prev ? prev.passed + prev.failed : 1240) : 0; r.skipped = prev ? prev.skipped : 0; r.dur = prev ? prev.dur : '3 min 2 s'; r.ts = Date.now(); act.toast(`${wf.kind} passed`); }), 3200);
   return id;
 }
@@ -725,31 +717,25 @@ function Runs({ s, p, w, route }: TabProps & { route: Route }) {
       <Back path={route.path} />
       <div class="seg">
         {['all', ...ACTIONS.map((x) => x.kind)].map((k) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
-        {k === 'all' ? 'All' : k}
+        {k === 'all' ? tx('workflow.runs.all') : k}
         <span class="faint num">{k === 'all' ? w.runs.length : w.runs.filter((r) => r.kind === k).length}</span>
       </button>)}
       </div>
       <span class="grow" />
-      {p.tests === 'off' && <span class="muted wf-time">Tests are off</span>}
-      <Menu class="btn" label="Run an action" align="end" width={248} disabled={off} trigger={<><Icon name="play" size={13} />Run action<Icon name="chevron-down" size={13} /></>} items={ACTIONS.map((x) => ({ label: x.kind, hint: x.file, disabled: x.tests && p.tests === 'off', onSelect: () => start(x) }))} />
+      {p.tests === 'off' && <span class="muted wf-time">{tx('workflow.runs.tests_are_off')}</span>}
+      <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={off} trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>} items={ACTIONS.map((x) => ({ label: x.kind, hint: x.file, disabled: x.tests && p.tests === 'off', onSelect: () => start(x) }))} />
     </div>
     <div class="ac-wrap">
       <div class="wf-actions">
-        <ul class="wf-runlist" aria-label="Runs">
-          {runs.length === 0 && <li class="muted wf-none" data-empty>No runs</li>}
+        <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')}>
+          {runs.length === 0 && <li class="muted wf-none" data-empty>{tx('workflow.runs.no_runs')}</li>}
           {runs.map((r) => { const t = toneOf(r); return <li key={r.id}>
             <button type="button" aria-current={sel && sel.id === r.id ? 'true' : undefined} onClick={() => setRid(r.id)}>
               <StepIcon tone={t} />
               <span class="what">
                 <b title={r.why}>{r.why}</b>
                 <small class="muted">
-                  <span class={t === 'fail' ? 'error-text' : undefined}>{TONE_WORD[t]}</span>
-                  {' · '}
-                  <span>{r.kind}</span>
-                  {' · '}
-                  <span class="mono">{r.commit}</span>
-                  {' · '}
-                  {ago(r.ts, now) === 'now' ? 'just now' : ago(r.ts, now) + ' ago'}
+                  {(ago(r.ts, now) === 'now') ? tx('workflow.runs.tone_word_kind_commit_just_now', { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{TONE_WORD[t]}</span>, kind: <span>{r.kind}</span>, commit: <span class="mono">{r.commit}</span> }) : tx('workflow.runs.tone_word_kind_commit_ago', { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{TONE_WORD[t]}</span>, kind: <span>{r.kind}</span>, commit: <span class="mono">{r.commit}</span>, ago: ago(r.ts, now) })}
                 </small>
               </span>
             </button>
@@ -757,12 +743,12 @@ function Runs({ s, p, w, route }: TabProps & { route: Route }) {
         </ul>
         <RunDetail key={sel ? sel.id + (sel.running ? 'r' : '') : 'none'} s={s} p={p} r={sel} now={now} />
       </div>
-      <aside class="ac-rail" aria-label="Actions">
-        <h3>Actions</h3>
+      <aside class="ac-rail" aria-label={tx('workflow.runs.actions')}>
+        <h3>{tx('workflow.runs.actions')}</h3>
         {ACTIONS.map((a) => <div key={a.file} class="ac-def">
           {/* The name shows the runs of this action, and a second click shows every run again. */}
           <button type="button" class="ac-def-name" aria-pressed={kind === a.kind} data-tip={a.on} data-tip-side="left" onClick={() => setKind(kind === a.kind ? 'all' : a.kind)}>{a.kind}</button>
-          <a class="link mono ac-def-file" href={href(`/p/${p.id}/files?f=${encodeURIComponent(actionPath(a))}`)} aria-label={`Open ${actionPath(a)}`}>{a.file}</a>
+          <a class="link mono ac-def-file" href={href(`/p/${p.id}/files?f=${encodeURIComponent(actionPath(a))}`)} aria-label={tx('workflow.runs.open_action_path', { action_path: actionPath(a) })}>{a.file}</a>
         </div>)}
       </aside>
     </div>
@@ -770,7 +756,7 @@ function Runs({ s, p, w, route }: TabProps & { route: Route }) {
 }
 
 // ---- end-result page ---------------------------------------------------------------
-const ST_WORD: Record<string, [string, string]> = { holds: ['success', 'Holds'], building: ['info', 'Being built'], review: ['info', 'In review'], stuck: ['warn', 'Stuck'], dropped: ['', 'Dropped'], open: ['', 'Not started'] };
+const ST_WORD: Record<string, [string, string]> = { holds: ['success', tx('workflow.st_word.holds_holds')], building: ['info', tx('workflow.st_word.building_being_built')], review: ['info', tx('workflow.st_word.review_in_review')], stuck: ['warn', tx('workflow.st_word.stuck_stuck')], dropped: ['', tx('workflow.st_word.dropped_dropped')], open: ['', tx('workflow.st_word.open_not_started')] };
 function Result({ s, p, w }: TabProps) {
   const now = useNow(); const res = w.result; const sts = res.statements; const lead = leadOf(s, p);
   const live = sts.filter((x) => x.state !== 'dropped'); const holds = live.filter((x) => x.state === 'holds').length;
@@ -779,10 +765,10 @@ function Result({ s, p, w }: TabProps) {
   const sprints = sprintsOf(s, p.id); const lastFull = lastFullRun(w); const rv = w.reviews[0];
   return <div class="wf-body">
     <div class="wf-status">
-      {res.draft ? <span class="badge">Draft</span> : finished ? <span class={cx('badge', merged ? 'success' : 'info')}>{merged ? 'Merged' : 'Ready'}</span> : null}
-      <span><b class="num">{holds}</b> of {plural(live.length, 'statement')} hold</span>
+      {res.draft ? <span class="badge">{tx('workflow.result.draft')}</span> : finished ? <span class={cx('badge', merged ? 'success' : 'info')}>{merged ? tx('workflow.result.merged') : tx('workflow.result.ready')}</span> : null}
+      <span>{tx('workflow.result.holds_of_count_statements_hold', { count: live.length, holds: <b class="num">{holds}</b> })}</span>
       <span class="grow" />
-      <div class="progress wf-prog" title={`${holds} of ${live.length}`}>
+      <div class="progress wf-prog" title={tx('workflow.result.holds_of_live', { holds, live: live.length })}>
         {live.map((x, i) => <i key={i} class={cx(x.state === 'stuck' && 'warn', (x.state === 'building' || x.state === 'review') && 'active')} style={{ flex: 1, background: x.state === 'open' ? 'transparent' : undefined }} />)}
       </div>
     </div>
@@ -802,52 +788,47 @@ function Result({ s, p, w }: TabProps) {
           {merged ? `merged ${pr.mergedAt ? ago(pr.mergedAt, now) + ' ago' : 'by you'}` : 'waiting for you'}
         </p>
       </div>
-      {merged ? <span class="badge success">Merged</span> : req && req.status === 'open' ? <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'merge-review', requestId: req.id })}>
-        Review and merge
-      </button> : <span class="badge">{req ? req.answer : 'Open'}</span>}
+      {merged ? <span class="badge success">{tx('workflow.result.merged')}</span> : req && req.status === 'open' ? <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'merge-review', requestId: req.id })}>
+        {tx('workflow.result.review_and_merge')}
+      </button> : <span class="badge">{req ? req.answer : tx('workflow.result.open')}</span>}
     </section>}
     {finished && <div class="wf-two">
       <section>
-        <h3>Deliverables</h3>
+        <h3>{tx('workflow.result.deliverables')}</h3>
         <ul class="wf-built">
           {sprints.map((sp) => <li key={sp.id}><a class="link" href={href(`/p/${p.id}/sprint/${sp.id}`)}>{sp.label} {sp.name}</a><span>{sp.goal}</span></li>)}
           {sprints.length === 0 && <li><span>{p.goal}</span></li>}
         </ul>
       </section>
       <section>
-        <h3>Evidence</h3>
+        <h3>{tx('workflow.result.evidence')}</h3>
         <ul class="wf-ev">
           {lastFull && <li>
           <Icon name={lastFull.failed ? 'triangle-alert' : 'circle-check'} size={14} class={lastFull.failed ? 'warn-text' : 'success-text'} />
           <span>
-            {'Full run '}
-            {lastFull.failed ? 'failed' : 'passed'}
-            {' · '}
-            {fmt(lastFull.passed)}
-            {' tests · commit '}
-            <span class="mono">{lastFull.commit}</span>
+            {lastFull.failed ? tx('workflow.result.full_run_failed_fmt_tests_commit', { fmt: fmt(lastFull.passed), commit: <span class="mono">{lastFull.commit}</span> }) : tx('workflow.result.full_run_passed_fmt_tests_commit', { fmt: fmt(lastFull.passed), commit: <span class="mono">{lastFull.commit}</span> })}
           </span>
-          <a class="link" href={href(`/p/${p.id}/actions`)}>Runs</a>
+          <a class="link" href={href(`/p/${p.id}/actions`)}>{tx('workflow.result.runs')}</a>
         </li>}
           {rv && <li>
           <Icon name={rv.state === 'clean' ? 'circle-check' : 'triangle-alert'} size={14} class={rv.state === 'clean' ? 'success-text' : 'warn-text'} />
-          <span>Review {rv.state === 'clean' ? `clean after round ${rv.rounds.length}` : `open in round ${rv.rounds.length}`}</span>
-          <a class="link" href={href(`/p/${p.id}/status/review`)}>Rounds</a>
+          <span>{(rv.state === 'clean') ? tx('workflow.result.review_clean_after_round_rounds', { rounds: rv.rounds.length }) : tx('workflow.result.review_open_in_round_rounds', { rounds: rv.rounds.length })}</span>
+          <a class="link" href={href(`/p/${p.id}/status/review`)}>{tx('workflow.result.rounds')}</a>
         </li>}
-          <li><Icon name="circle-check" size={14} class="success-text" /><span>{holds} of {live.length} statements hold</span></li>
+          <li><Icon name="circle-check" size={14} class="success-text" /><span>{tx('workflow.result.holds_of_live_statements_hold', { holds, live: live.length })}</span></li>
         </ul>
-        <h3 style="margin-top:var(--space-4)">Open items</h3>
-        {res.open.length ? <ul class="wf-open">{res.open.map((o, i) => <li key={i}>{o}</li>)}</ul> : <p class="muted">None</p>}
+        <h3 style="margin-top:var(--space-4)">{tx('workflow.result.open_items')}</h3>
+        {res.open.length ? <ul class="wf-open">{res.open.map((o, i) => <li key={i}>{o}</li>)}</ul> : <p class="muted">{tx('workflow.result.none')}</p>}
       </section>
     </div>}
     <div class="section-head wf-sec">
-      <h2>End-result page</h2>
+      <h2>{tx('workflow.result.end_result_page')}</h2>
       <span class="count">{sts.length}</span>
       <span class="grow" />
-      <a class="btn sm ghost" href={href(routeForAgent(s, lead))}><Icon name="message-square" size={13} />Request change</a>
+      <a class="btn sm ghost" href={href(routeForAgent(s, lead))}><Icon name="message-square" size={13} />{tx('workflow.result.request_change')}</a>
     </div>
     <ol class="wf-statements">
-      {sts.length === 0 && <li class="open" data-empty><span class="n num" /><div class="t"><span>No statements</span></div><span /></li>}
+      {sts.length === 0 && <li class="open" data-empty><span class="n num" /><div class="t"><span>{tx('workflow.result.no_statements')}</span></div><span /></li>}
       {sts.map((x, i) => { const [tone, word] = ST_WORD[x.state] || ST_WORD.open!;
       return <li key={i} class={x.state}>
         <span class="n num">{i + 1}</span>
@@ -877,42 +858,42 @@ function Settings({ s, p, w }: TabProps) {
   </div>;
   return <div class="page svc-project">
     <dl class="ps-facts">
-      <div><dt>Workflow</dt><dd><a class="link" href={href('/workflows')}>Build loop</a></dd></div>
-      <div><dt>Saved to</dt><dd class="mono">.lgtm/config</dd></div>
-      <div><dt>On</dt><dd class="mono truncate-start" title={p.branch}>{'‎' + p.branch}</dd></div>
+      <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{tx('workflow.settings.build_loop')}</a></dd></div>
+      <div><dt>{tx('workflow.settings.saved_to')}</dt><dd class="mono">.lgtm/config</dd></div>
+      <div><dt>{tx('workflow.settings.on')}</dt><dd class="mono truncate-start" title={p.branch}>{'‎' + p.branch}</dd></div>
     </dl>
-    <Section title="Tests">
+    <Section title={tx('workflow.settings.tests')}>
       <div class="svc-rows">
-        <Row label="Write tests first" hint="Tests are written before the code, and they must fail first. A merge needs a passing report.">
-          <Switch on={p.tests === 'on'} onChange={(v) => proj('tests', v)} label="Write tests first" />
+        <Row label={tx('workflow.settings.write_tests_first')} hint={tx('workflow.settings.tests_are_written_before_the_code')}>
+          <Switch on={p.tests === 'on'} onChange={(v) => proj('tests', v)} label={tx('workflow.settings.write_tests_first')} />
         </Row>
-        <Row label="Full-run command" id="wf-fullRun" hint="Runs the whole suite on a starting commit, before a merge, and every night.">{command('fullRun', 'Full-run command')}</Row>
-        <Row label="Check command" id="wf-check" hint="Runs the tests of one task after its builder commits.">{command('check', 'Check command')}</Row>
-        <Row label="Nightly full run" hint="Runs when the code changed that day. You get a one-line summary.">
-          <Switch on={set.nightly} onChange={(v) => save('nightly', v)} label="Nightly full run" />
+        <Row label={tx('workflow.settings.full_run_command')} id="wf-fullRun" hint={tx('workflow.settings.runs_the_whole_suite_on_a')}>{command('fullRun', 'Full-run command')}</Row>
+        <Row label={tx('workflow.settings.check_command')} id="wf-check" hint={tx('workflow.settings.runs_the_tests_of_one_task')}>{command('check', 'Check command')}</Row>
+        <Row label={tx('workflow.settings.nightly_full_run')} hint={tx('workflow.settings.runs_when_the_code_changed_that')}>
+          <Switch on={set.nightly} onChange={(v) => save('nightly', v)} label={tx('workflow.settings.nightly_full_run')} />
         </Row>
       </div>
     </Section>
-    <Section title="Review">
+    <Section title={tx('workflow.settings.review')}>
       <div class="svc-rows">
-        <Row label="Agent review" hint="Reviewers score each plan and each change in rounds. A minor finding scores 1 point, a major 3 and a blocker 9. The Review phase runs even when this is off.">
-          <Switch on={p.agentReview === 'on'} onChange={(v) => proj('agentReview', v)} label="Agent review" />
+        <Row label={tx('workflow.settings.agent_review')} hint={tx('workflow.settings.reviewers_score_each_plan_and_each')}>
+          <Switch on={p.agentReview === 'on'} onChange={(v) => proj('agentReview', v)} label={tx('workflow.settings.agent_review')} />
         </Row>
-        <Row label="Most review rounds" hint="At the last round you cut, split or accept. Rounds 5 and 6 always ask you first.">
+        <Row label={tx('workflow.settings.most_review_rounds')} hint={tx('workflow.settings.at_the_last_round_you_cut')}>
           {stepper('maxRounds', 1, 6, 'One round fewer', 'One round more')}
         </Row>
-        <Row label="Stuck at" hint="A statement is stuck when it has this many points and 30% of a round, or a major or blocker in 3 rounds. You then keep, change or drop it.">
+        <Row label={tx('workflow.settings.stuck_at')} hint={tx('workflow.settings.a_statement_is_stuck_when_it')}>
           {stepper('stuckPoints', 9, 27, 'Fewer points', 'More points', 'points')}
         </Row>
       </div>
     </Section>
-    <Section title="Merging">
+    <Section title={tx('workflow.settings.merging')}>
       <div class="svc-rows">
-        <Row label="Fix sprints merge on their own" hint="Only a fix that users would not notice, and only after a passing full run. Anything users would notice comes to you, as does every merge into the base branch.">
-          <Switch on={set.autoMergeFix} onChange={(v) => save('autoMergeFix', v)} label="Fix sprints merge on their own" />
+        <Row label={tx('workflow.settings.fix_sprints_merge_on_their_own')} hint={tx('workflow.settings.only_a_fix_that_users_would')}>
+          <Switch on={set.autoMergeFix} onChange={(v) => save('autoMergeFix', v)} label={tx('workflow.settings.fix_sprints_merge_on_their_own')} />
         </Row>
-        <Row label="Remove agent credits" hint="A merge strips the co-author lines that agents add to their commits.">
-          <Switch on={p.removeCredits ?? s.settings.removeCredits} label="Remove agent credits" onChange={(v) => { update(() => { p.removeCredits = v; }); markSaved(); }} />
+        <Row label={tx('workflow.settings.remove_agent_credits')} hint={tx('workflow.settings.a_merge_strips_the_co_author')}>
+          <Switch on={p.removeCredits ?? s.settings.removeCredits} label={tx('workflow.settings.remove_agent_credits')} onChange={(v) => { update(() => { p.removeCredits = v; }); markSaved(); }} />
         </Row>
       </div>
     </Section>
@@ -941,11 +922,11 @@ export function StatusNav({ s, project, current }: { s: State; project: Project;
     ...(live.on || project.stage === 'Define' ? [] : [{ id: 'result', label: 'End result', to: `/p/${project.id}/end-result` }]),
   ];
   const here = current === 'messages' ? 'message-board' : current === 'result' ? 'end-result' : 'status';
-  return <nav class="wf-nav" aria-label="Status views">
+  return <nav class="wf-nav" aria-label={tx('workflow.status_nav.status_views')}>
     <Back path={`/p/${project.id}/${here}`} class="wf-back" />
     {views.map((v) => <a key={v.id} class="wf-tab" aria-current={current === v.id ? 'page' : undefined} href={href(v.to)}>
       {v.label}
-      {'mark' in v && v.mark && <span class="warn-text">Stuck</span>}
+      {'mark' in v && v.mark && <span class="warn-text">{tx('workflow.status_nav.stuck')}</span>}
     </a>)}
   </nav>;
 }

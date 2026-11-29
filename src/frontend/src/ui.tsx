@@ -16,6 +16,7 @@ import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
 import type { LeadThreadView } from './server/agent-thread';
 import type { SessionScope } from './server/sync';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
+import { t as tx } from './texts';
 
 // Shared help for settings. A tap pins the explanation until dismissal.
 export interface SettingHelpProps { label: string; children?: ComponentChildren }
@@ -34,12 +35,12 @@ export function SettingHelp({ label, children }: SettingHelpProps) {
     return () => { document.removeEventListener('pointerdown', outside); };
   }, [open]);
   return <span class="setting-help" ref={root} onKeyDown={escape} onFocusCapture={() => { setFocused(true); setDismissed(false); }} onBlurCapture={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) setFocused(false); }} onMouseEnter={() => { setHovered(true); setDismissed(false); }} onMouseLeave={() => setHovered(false)}>
-    <button ref={button} type="button" class="setting-help-button" aria-label={'About ' + label} aria-describedby={id} aria-expanded={open} onClick={() => { if (pinned) dismiss(); else { setPinned(true); setDismissed(false); } }}>
+    <button ref={button} type="button" class="setting-help-button" aria-label={tx('ui.setting_help.about_label', { label })} aria-describedby={id} aria-expanded={open} onClick={() => { if (pinned) dismiss(); else { setPinned(true); setDismissed(false); } }}>
       ?
     </button>
     <span class="setting-help-panel" hidden={!open}>
       <span id={id} role="tooltip" class="setting-help-text" hidden={!open}>{children}</span>
-      <button type="button" class="setting-help-close" aria-label={'Dismiss help for ' + label} onClick={() => { button.current?.focus(); dismiss(); }}>
+      <button type="button" class="setting-help-close" aria-label={tx('ui.setting_help.dismiss_help_for_label', { label })} onClick={() => { button.current?.focus(); dismiss(); }}>
         ×
       </button>
     </span>
@@ -58,7 +59,7 @@ export function Avatar({ agent, s, size, status = true }: AvatarProps) {
   </span>;
 }
 // The owner has no name on the website: one person uses it. The owner's mark is a plain figure.
-export function OwnerAvatar({ size }: { s?: State; size?: string }) { return <span class={cx('avatar owner', size)} role="img" aria-label="You"><Icon name="user" size={size === 'sm' ? 11 : 13} /></span>; }
+export function OwnerAvatar({ size }: { s?: State; size?: string }) { return <span class={cx('avatar owner', size)} role="img" aria-label={tx('ui.owner_avatar.you')}><Icon name="user" size={size === 'sm' ? 11 : 13} /></span>; }
 // "Builder 2 · Build team · Shell": the role first, then where it works.
 export interface AgentLineProps { s: State; agent: Agent; link?: boolean }
 export function AgentLine({ s, agent, link = true }: AgentLineProps) {
@@ -131,7 +132,7 @@ export function Rich({ text, pid, onCommand }: RichProps) {
           {pre}
           <button type="button" class="btn sm" onClick={() => onCommand(code.join('\n'))}>
             <Icon name="square-terminal" size={13} />
-            Paste in terminal
+            {tx('ui.rich.paste_in_terminal')}
           </button>
         </div> : pre);
       continue;
@@ -279,7 +280,7 @@ export function Dialog({ title, onClose, children, foot, size, onSubmit }: Dialo
     <Tag ref={ref} class={cx('dialog', size)} role="dialog" aria-modal="true" aria-label={title} onKeyDown={key} onSubmit={onSubmit && ((e) => { e.preventDefault(); onSubmit(e); })}>
       <div class="dialog-head">
         <h2>{title}</h2>
-        <button type="button" class="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        <button type="button" class="icon-btn" aria-label={tx('ui.dialog.close')} onClick={onClose}><Icon name="x" /></button>
       </div>
       <div class="dialog-body">{children}</div>
       {foot && <div class="dialog-foot">{foot}</div>}
@@ -301,10 +302,10 @@ function ConfirmDialog({ d, s }: { d: DialogState; s: State }) {
     try { if (await d.onConfirm?.()) act.closeDialog(); } finally { setPending(false); }
   };
   return <Dialog title={d.title} size="narrow" onClose={close} foot={<>
-      <button type="button" class="btn" disabled={pending} onClick={close}>Cancel</button>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.confirm_dialog.cancel')}</button>
       {d.second && <button type="button" class="btn danger" disabled={pending} onClick={() => { act.closeDialog(); d.second.onConfirm(); }}>{d.second.action}</button>}
       <button type="button" class={cx('btn', d.danger ? 'danger' : 'primary')} aria-busy={pending} disabled={pending} onClick={confirm}>
-        {pending ? d.pendingLabel || 'Working…' : d.action}
+        {pending ? d.pendingLabel || tx('ui.confirm_dialog.working') : d.action}
       </button>
     </>}>
     {body && <p style="line-height:1.55">{body}</p>}
@@ -315,7 +316,7 @@ function ConfirmDialog({ d, s }: { d: DialogState; s: State }) {
 }
 function RenameDialog({ d }: { d: DialogState }) {
   const [v, setV] = useState<string>(d.value); const taken = d.taken?.includes(v.trim()) && v.trim() !== d.value;
-  const bad = !v.trim() ? 'A name is needed.' : taken ? 'That name is already in use.' : null;
+  const bad = !v.trim() ? tx('ui.rename_dialog.a_name_is_needed') : taken ? tx('ui.rename_dialog.that_name_is_already_in_use') : null;
   const [pending, setPending] = useState(false);
   const close = () => { if (!pending) act.closeDialog(); };
   const rename = async () => {
@@ -324,12 +325,12 @@ function RenameDialog({ d }: { d: DialogState }) {
     setPending(true);
     try { if (await d.onRename(v.trim())) act.closeDialog(); } finally { setPending(false); }
   };
-  return <Dialog title={d.title || 'Rename'} size="narrow" onClose={close} onSubmit={rename} foot={<>
-      <button type="button" class="btn" disabled={pending} onClick={close}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={!!bad || pending} aria-busy={pending}>{pending ? 'Renaming…' : 'Rename'}</button>
+  return <Dialog title={d.title || tx('ui.rename_dialog.rename')} size="narrow" onClose={close} onSubmit={rename} foot={<>
+      <button type="button" class="btn" disabled={pending} onClick={close}>{tx('ui.rename_dialog.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={!!bad || pending} aria-busy={pending}>{pending ? tx('ui.rename_dialog.renaming') : tx('ui.rename_dialog.rename')}</button>
     </>}>
     <div class="field">
-      <label for="rename-field">Name</label>
+      <label for="rename-field">{tx('ui.rename_dialog.name')}</label>
       <input id="rename-field" class="input" disabled={pending} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} autofocus />
       {bad && v !== d.value && <span class="error">{bad}</span>}
     </div>
@@ -384,7 +385,7 @@ export function Resizer<R extends number | null>({ side, value, min, max, onChan
     else if (e.key === 'Home') onChange(reset);
     else if (e.key === 'Enter' && onTap) onTap();
   };
-  return <div {...rest} class={cx('resizer', side, cls, drag && 'dragging')} role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} tabindex={0} onPointerDown={start} onKeyDown={key} onDblClick={onTap ? undefined : () => onChange(reset)} title={!tip ? undefined : onTap ? '' : 'Drag to resize. Double-click to reset.'}>
+  return <div {...rest} class={cx('resizer', side, cls, drag && 'dragging')} role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} tabindex={0} onPointerDown={start} onKeyDown={key} onDblClick={onTap ? undefined : () => onChange(reset)} title={!tip ? undefined : onTap ? '' : tx('ui.resizer.drag_to_resize_double_click_to')}>
     {children}
   </div>;
 }
@@ -394,7 +395,7 @@ export function Resizer<R extends number | null>({ side, value, min, max, onChan
 // `--list-w`. `fallback` is the width before any drag.
 export function ListResizer({ s, fallback }: { s: State; fallback: number }) {
   if (liveMode.on) return null;
-  return <Resizer side="left" class="at-list" label="Resize the list" value={s.prefs.listWidth ?? fallback} min={200} max={520} reset={null} onChange={(v) => act.setPref('listWidth', v)} />;
+  return <Resizer side="left" class="at-list" label={tx('ui.list_resizer.resize_the_list')} value={s.prefs.listWidth ?? fallback} min={200} max={520} reset={null} onChange={(v) => act.setPref('listWidth', v)} />;
 }
 
 // ---- the request block ----------------------------------------------------------
@@ -420,7 +421,7 @@ export function CodeBox({ text, label, copyText = text, children, copyLabel }: C
   const copy = () => { navigator.clipboard?.writeText(copyText || ''); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   return <div class="qc-code">
     <pre class="code" tabindex={0}>{children ?? text}</pre>
-    <button type="button" class="qc-copy" aria-label={copyLabel ? (copied ? 'Copied ' : 'Copy ') + copyLabel : (copied ? 'Copied the ' : 'Copy the ') + label} title={copied ? 'Copied' : 'Copy'} onClick={copy}>
+    <button type="button" class="qc-copy" aria-label={copyLabel ? (copied ? 'Copied ' : 'Copy ') + copyLabel : (copied ? tx('ui.code_box.copied_the') : tx('ui.code_box.copy_the')) + label} title={copied ? tx('ui.code_box.copied') : tx('ui.code_box.copy')} onClick={copy}>
       <Icon name={copied ? 'check' : 'copy'} size={14} />
     </button>
   </div>;
@@ -430,15 +431,15 @@ export function CodeBox({ text, label, copyText = text, children, copyLabel }: C
 export interface RequestOutcome { label: string; text: string; icon: string; tone: string; typed?: boolean }
 export function requestOutcome(r: Request, rec: RequestOption | null | undefined, shown: string | null | undefined): RequestOutcome {
   const a = (r.answer || '').trim();
-  if (r.status === 'cancelled') return { label: 'Cancelled', text: a && a !== 'Cancelled' ? a : '', icon: 'x', tone: 'off' };
+  if (r.status === 'cancelled') return { label: tx('ui.request_outcome.cancelled'), text: a && a !== 'Cancelled' ? a : '', icon: 'x', tone: 'off' };
   if (r.kind !== 'question') {
-    const byKind = ({ allow_once: 'Allowed', allow_always: 'Allowed, always', reject_once: 'Denied', reject_always: 'Denied, always' } as Record<string, string>)[r.answerKind!];
-    const label = byKind || a || 'Answered'; const no = /^(denied|sent back)/i.test(label);
+    const byKind = ({ allow_once: tx('ui.request_outcome.by_kind.allow_once'), allow_always: tx('ui.request_outcome.by_kind.allow_always'), reject_once: tx('ui.request_outcome.by_kind.reject_once'), reject_always: tx('ui.request_outcome.by_kind.reject_always') } as Record<string, string>)[r.answerKind!];
+    const label = byKind || a || tx('ui.request_outcome.answered'); const no = /^(denied|sent back)/i.test(label);
     return { label, text: '', icon: no ? 'x' : 'check', tone: no ? 'no' : 'yes' };
   }
   // The accepted answer is named when the card does not already show the same words.
-  if (rec && a === rec.label) return { label: 'Accepted', text: a === (shown || '').trim() ? '' : a, icon: 'check', tone: 'yes' };
-  return { label: 'Answer', text: a, typed: true, icon: 'check', tone: 'yes' };
+  if (rec && a === rec.label) return { label: tx('ui.request_outcome.accepted'), text: a === (shown || '').trim() ? '' : a, icon: 'check', tone: 'yes' };
+  return { label: tx('ui.request_outcome.answer'), text: a, typed: true, icon: 'check', tone: 'yes' };
 }
 // Where the shell has a Questions view, a card has no report of its own. Its Details opens the
 // question or the approval in that view. Deny on a question opens it there too.
@@ -453,7 +454,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
   const [text, setText] = useState(''); const own = useRef<HTMLInputElement>(null);
   const live = r.status === 'open' && (!r.heldBy || liveMode.on && r.kind === 'approval' && r.canAnswer); const waited = now - r.createdAt;
   const approvalEffect = r.projectApprovalEffect;
-  const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? 'Approval recorded.' : 'Approval not recorded. Ask again if you still need it.');
+  const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? tx('ui.brief_card.approval_recorded') : tx('ui.brief_card.approval_not_recorded_ask_again_if'));
   const opts = r.options || [];
   const rec = isQ ? opts.find((o) => o.primary) || null : null;
   const heading = r.brief || r.title;
@@ -470,7 +471,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
   // only on an action the agent recommends.
   const split = (label: string, icon: string, always: string, o: string) => <span class="split">
     <button type="button" class="btn" aria-describedby={about} onClick={() => answer(o)}><Icon name={icon} size={14} />{label}</button>
-    <Menu class="btn split-more" label={'More ways to ' + label.toLowerCase()} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => answer(o === 'deny' ? 'never' : 'always') }]} />
+    <Menu class="btn split-more" label={tx('ui.brief_card.more_ways_to_label', { label: label.toLowerCase() })} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => answer(o === 'deny' ? 'never' : 'always') }]} />
   </span>;
   const deny = () => { if (toView) { act.openQuestion(r, true); return; } setDeclined(true); setOpen(true); requestAnimationFrame(() => own.current?.focus()); };
   // The live website answers with the options the harness sent. The one-time answer is the
@@ -483,73 +484,73 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
         <Icon name={icon} size={14} />
         {label}
       </button>
-      {standing.length > 0 && <Menu class="btn split-more" label={'More ways to ' + label.toLowerCase()} trigger={<Icon name="chevron-down" size={14} />} items={standing.map((o) => ({ label: always, why: o.label, disabled: busy, onSelect: () => answer(o.id) }))} width={320} />}
+      {standing.length > 0 && <Menu class="btn split-more" label={tx('ui.brief_card.more_ways_to_label', { label: label.toLowerCase() })} trigger={<Icon name="chevron-down" size={14} />} items={standing.map((o) => ({ label: always, why: o.label, disabled: busy, onSelect: () => answer(o.id) }))} width={320} />}
     </span>;
   };
   if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id}>
     <b>{brief}</b>
     <Rich text={r.body} pid={r.project} />
     {recShort && <p class="qc-rec"><Rich text={recShort} pid={r.project} /></p>}
-    <p class="muted">Waiting on {agentOf(s, r.heldBy).name}</p>
+    <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>
   </section>;
   // An answered card keeps everything it showed. The answer buttons leave, and one line says
   // what the answer was.
   const done = r.status !== 'open';
-  if (!live && !done) return <section class="req qc done" id={'req-' + r.id} tabindex={-1} aria-label={'Held: ' + brief}>
+  if (!live && !done) return <section class="req qc done" id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.brief_card.held_brief', { brief })}>
     <div class="qc-top"><b class="qc-q">{brief}</b></div>
   </section>;
   // Read only when the request is done.
   const outcome = (done ? requestOutcome(r, rec, null) : null)!;
   const thread = openThread && !toView && (typeof openThread === 'string'
-    ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label="Open thread" title="Open thread" aria-describedby={about}>
+    ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label={tx('ui.brief_card.open_thread')} title={tx('ui.brief_card.open_thread')} aria-describedby={about}>
       <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">Open thread</span>
+      <span class="qc-thread-word">{tx('ui.brief_card.open_thread')}</span>
     </a>
-    : <button type="button" class="btn ghost qc-thread" aria-label="Open thread" title="Open thread" aria-describedby={about} onClick={openThread}>
+    : <button type="button" class="btn ghost qc-thread" aria-label={tx('ui.brief_card.open_thread')} title={tx('ui.brief_card.open_thread')} aria-describedby={about} onClick={openThread}>
       <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">Open thread</span>
+      <span class="qc-thread-word">{tx('ui.brief_card.open_thread')}</span>
     </button>);
   const report = <div class="qc-report" id={id}>
     <p class="qc-meta">
-      {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>Asked by {agentLabel(s, a, { withTeam: true })}</span></>}
-      {r.blocks && <span>Blocks {r.blocks}</span>}
-      {!isQ && r.tool && <span>Tool {r.tool}</span>}
+      {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{tx('ui.brief_card.asked_by_agent_label', { agent_label: agentLabel(s, a, { withTeam: true }) })}</span></>}
+      {r.blocks && <span>{tx('ui.brief_card.blocks', { blocks: r.blocks })}</span>}
+      {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
-    {isQ && summary && r.body && <section class="qc-part q"><h5>Question</h5><Rich text={r.body} pid={r.project} /></section>}
+    {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich text={r.body} pid={r.project} /></section>}
     {!isQ && <section class="qc-part">
-        <h5>Command</h5>
-        {r.command ? <CodeBox text={r.command} label="command" /> : <p class="flat">Hidden by the harness. You cannot see this tool's input.</p>}
-        <h5 class="qc-sub">Folder</h5>
-        <CodeBox text={r.folder} label="folder" />
+        <h5>{tx('ui.brief_card.command')}</h5>
+        {r.command ? <CodeBox text={r.command} label={tx('ui.brief_card.command_2')} /> : <p class="flat">{tx('ui.brief_card.hidden_by_the_harness_you_cannot')}</p>}
+        <h5 class="qc-sub">{tx('ui.brief_card.folder')}</h5>
+        <CodeBox text={r.folder} label={tx('ui.brief_card.folder_2')} />
       </section>}
-    {r.what && <section class="qc-part"><h5>Background</h5><Paras list={r.what} /></section>}
-    {(r.whyText || r.why) && <section class="qc-part why"><h5>Impact</h5><Paras list={r.whyText || r.why} /></section>}
-    {r.recWhy && <section class="qc-part reco"><h5><Icon name="sparkles" size={13} />Rationale</h5><Paras list={r.recWhy} /></section>}
+    {r.what && <section class="qc-part"><h5>{tx('ui.brief_card.background')}</h5><Paras list={r.what} /></section>}
+    {(r.whyText || r.why) && <section class="qc-part why"><h5>{tx('ui.brief_card.impact')}</h5><Paras list={r.whyText || r.why} /></section>}
+    {r.recWhy && <section class="qc-part reco"><h5><Icon name="sparkles" size={13} />{tx('ui.brief_card.rationale')}</h5><Paras list={r.recWhy} /></section>}
     {(others.length > 0 || (isQ && !done)) && <section class="qc-part">
-        <h5>Other answers</h5>
+        <h5>{tx('ui.brief_card.other_answers')}</h5>
         <ul class="qc-opts">
           {others.map((o) => <li key={o.id}>
             <div><b>{o.label}</b>{o.note && <p>{o.note}</p>}</div>
             {!done && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
-              Choose
+              {tx('ui.brief_card.choose')}
             </button>}
           </li>)}
           {isQ && !done && <li class="own">
-            {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">This answer does not approve. Use Accept to grant approval.</p>}
+            {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.brief_card.this_answer_does_not_approve_use')}</p>}
             <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
-              <input ref={own} class="input" placeholder="Your own answer" aria-label="Your own answer" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-              <button type="submit" class="btn sm" disabled={!text.trim() || (liveMode.on && chatLive.requestBusy(r))}>Send</button>
+              <input ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+              <button type="submit" class="btn sm" disabled={!text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
             </form>
           </li>}
         </ul>
       </section>}
     {r.refs?.length! > 0 && <section class="qc-part refs">
-        <h5>References</h5>
+        <h5>{tx('ui.brief_card.references')}</h5>
         <ol>{r.refs!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><span class="mono">{f}</span></li>)}</ol>
       </section>}
   </div>;
   return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? 'Answered: ' : isQ ? 'Question: ' : 'Approval: ') + brief}>
-    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">Waiting on {agentOf(s, r.heldBy).name}</p>}
+    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>}
     {approvalEffect && <p class="qc-sum">{approvalEffect}</p>}
     <div class="qc-top">
       <b class="qc-q" id={about}>{brief}</b>
@@ -560,20 +561,20 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
     {recShort && <p class={cx('qc-rec', declined && 'declined')}>
       <Icon name="sparkles" size={14} class="qc-star" />
       <span>{recShort}</span>
-      {declined && <span class="qc-tag">Declined</span>}
+      {declined && <span class="qc-tag">{tx('ui.brief_card.declined')}</span>}
     </p>}
     {open && report}
-    {done && isQ && r.answeredAt != null && <p class="qc-meta"><span>Answered at <time>{clock(r.answeredAt)}</time></span></p>}
+    {done && isQ && r.answeredAt != null && <p class="qc-meta"><span>{tx('ui.brief_card.answered_at_clock', { clock: <time>{clock(r.answeredAt)}</time> })}</span></p>}
     {done && r.projectApproval && <p role="status">{approvalOutcome}</p>}
     <div class="req-actions qc-actions">
       {done && <>
         {(!isQ || rec) && <button type="button" disabled class={cx('btn', outcome.tone === 'yes' && !outcome.typed && 'chosen yes')}>
         <Icon name={isQ ? 'sparkles' : 'check'} size={14} />
-        {outcome.tone === 'yes' && !outcome.typed ? outcome.label : isQ ? 'Accept' : 'Allow'}
+        {outcome.tone === 'yes' && !outcome.typed ? outcome.label : isQ ? tx('ui.brief_card.accept') : tx('ui.brief_card.allow')}
       </button>}
         {(!isQ || rec) && <button type="button" disabled class={cx('btn', outcome.tone === 'no' && 'chosen no')}>
         <Icon name="x" size={14} />
-        {outcome.tone === 'no' ? outcome.label : 'Deny'}
+        {outcome.tone === 'no' ? outcome.label : tx('ui.brief_card.deny')}
       </button>}
         {(outcome.text || outcome.tone === 'off' || (isQ && !rec)) && <span class={cx('qc-outcome', outcome.tone)}>
         {(outcome.typed || outcome.tone === 'off' || !rec) && <b>{outcome.label}</b>}
@@ -588,15 +589,15 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
         .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
         {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" aria-describedby={about} onClick={() => act.answerRequest(r.id, rec.id)}>
         <Icon name="sparkles" size={14} class="qc-star" />
-        Accept
+        {tx('ui.brief_card.accept')}
       </button>}
-        {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />Deny</button>}
+        {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
         {!isQ && !liveMode.on && split('Allow', 'check', 'Always allow', 'allow')}
         {!isQ && !liveMode.on && split('Deny', 'x', 'Always deny', 'deny')}
       </>}
-      {toView && <a class="btn" href={href(questionRoute(r))} aria-describedby={about}>Details<Icon name="chevron-right" size={14} /></a>}
+      {toView && <a class="btn" href={href(questionRoute(r))} aria-describedby={about}>{tx('ui.brief_card.details')}<Icon name="chevron-right" size={14} /></a>}
       {!toView && <button type="button" class="btn" aria-expanded={open} aria-controls={id} aria-describedby={about} onClick={() => setOpen(!open)}>
-        {open ? 'Hide details' : 'Details'}
+        {open ? tx('ui.brief_card.hide_details') : tx('ui.brief_card.details')}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
       </button>}
       {thread}
@@ -616,51 +617,51 @@ export function MergeFacts({ s, r }: { s: State; r: Pick<Request, 'evidence' | '
   </div>;
   const cf = ev.conflicts;
   return <dl class="mg-facts">
-    {cell('Tests', ev.tests.ok ? 'ok' : 'warn', ev.tests.value || (ev.tests.ok ? 'Passed' : 'Not run'), ev.tests.sub)}
-    {cell('Review', ev.review.ok ? 'ok' : 'warn', ev.review.value || (ev.review.ok ? 'Clean' : 'Not finished'), rv ? rv.name : ev.review.sub)}
+    {cell('Tests', ev.tests.ok ? 'ok' : 'warn', ev.tests.value || (ev.tests.ok ? 'Passed' : tx('ui.merge_facts.not_run')), ev.tests.sub)}
+    {cell('Review', ev.review.ok ? 'ok' : 'warn', ev.review.value || (ev.review.ok ? 'Clean' : tx('ui.merge_facts.not_finished')), rv ? rv.name : ev.review.sub)}
     {cell('Changes', null, `${plural(ev.commits, 'commit')} · ${plural(ev.files, 'file')}`, ev.add != null && <><span class="success-text">+{ev.add}</span> <span class="error-text">−{ev.del}</span></>)}
-    {cell('Into ' + r.target, cf == null ? null : cf ? 'warn' : 'ok', cf == null ? 'Not checked' : cf ? plural(cf, 'conflict') : 'No conflicts', <span class="mono">{r.source}</span>)}
+    {cell(tx('ui.merge_facts.into_target', { target: String(r.target) }), cf == null ? null : cf ? 'warn' : 'ok', cf == null ? tx('ui.merge_facts.not_checked') : cf ? tx('ui.merge_facts.count_conflicts', { count: cf }) : tx('ui.merge_facts.no_conflicts'), <span class="mono">{r.source}</span>)}
   </dl>;
 }
 function MergeBrief({ s, r, openThread }: CardProps) {
   const [back, setBack] = useState(false); const [why, setWhy] = useState(''); const box = useRef<HTMLInputElement>(null);
   const live = r.status === 'open' && !r.heldBy;
   const thread = openThread && (typeof openThread === 'string'
-    ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label="Open thread" title="Open thread">
+    ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label={tx('ui.merge_brief.open_thread')} title={tx('ui.merge_brief.open_thread')}>
       <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">Open thread</span>
+      <span class="qc-thread-word">{tx('ui.merge_brief.open_thread')}</span>
     </a>
-    : <button type="button" class="btn ghost qc-thread" aria-label="Open thread" title="Open thread" onClick={openThread}>
+    : <button type="button" class="btn ghost qc-thread" aria-label={tx('ui.merge_brief.open_thread')} title={tx('ui.merge_brief.open_thread')} onClick={openThread}>
       <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">Open thread</span>
+      <span class="qc-thread-word">{tx('ui.merge_brief.open_thread')}</span>
     </button>);
   const send = (e: Event) => { e.preventDefault(); if (why.trim()) act.answerRequest(r.id, 'decline', why.trim()); };
-  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req mg', !live && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={'Merge: ' + r.title}>
+  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req mg', !live && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.merge_brief.merge_title', { title: r.title })}>
     <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice"><b>Users will notice:</b> {r.notice}</p>}
+    {r.notice && <p class="mg-notice">{tx('ui.merge_brief.users_will_notice', { b: (children) => <b>{children}</b> })}{r.notice}</p>}
     <MergeFacts s={s} r={r} />
     {live && !back && <div class="req-actions qc-actions">
       <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'merge-review', requestId: r.id })}>
         <Icon name="git-merge" size={14} />
-        Review and merge
+        {tx('ui.merge_brief.review_and_merge')}
       </button>
       <button type="button" class="btn" onClick={() => { setBack(true); requestAnimationFrame(() => box.current?.focus()); }}>
         <Icon name="undo-2" size={14} />
-        Send back
+        {tx('ui.merge_brief.send_back')}
       </button>
       {thread}
     </div>}
     {live && back && <form class="mg-back" onSubmit={send}>
-      <label for={'why-' + r.id}>Requested change</label>
+      <label for={'why-' + r.id}>{tx('ui.merge_brief.requested_change')}</label>
       <div class="row">
-        <input id={'why-' + r.id} ref={box} class="input" value={why} onInput={(e) => setWhy((e.target as HTMLInputElement).value)} placeholder="The redirects should keep the old anchors" />
-        <button type="submit" class="btn" disabled={!why.trim()}><Icon name="undo-2" size={14} />Send back</button>
-        <button type="button" class="btn ghost" onClick={() => { setBack(false); setWhy(''); }}>Cancel</button>
+        <input id={'why-' + r.id} ref={box} class="input" value={why} onInput={(e) => setWhy((e.target as HTMLInputElement).value)} placeholder={tx('ui.merge_brief.the_redirects_should_keep_the_old')} />
+        <button type="submit" class="btn" disabled={!why.trim()}><Icon name="undo-2" size={14} />{tx('ui.merge_brief.send_back')}</button>
+        <button type="button" class="btn ghost" onClick={() => { setBack(false); setWhy(''); }}>{tx('ui.merge_brief.cancel')}</button>
       </div>
     </form>}
     {!live && <div class="answer">
       <Icon name="check" size={14} />
-      <span>{r.answer} at {clock(r.answeredAt!)}{r.reason ? ': ' + r.reason : ''}</span>
+      <span>{r.reason ? tx('ui.merge_brief.answer_at_clock_reason', { answer: r.answer, clock: clock(r.answeredAt!), reason: r.reason }) : tx('ui.merge_brief.answer_at_clock', { answer: r.answer, clock: clock(r.answeredAt!) })}</span>
     </div>}
   </section>;
 }
@@ -676,16 +677,16 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
   const waited = now - r.createdAt;
   const fill = (yes: boolean | undefined) => cx('btn', yes && primary && 'primary');
   const thread = openThread && (typeof openThread === 'string'
-    ? <a class="btn ghost" href={href(openThread)}><Icon name="message-square" size={14} />Open thread</a>
-    : <button type="button" class="btn ghost" onClick={openThread}><Icon name="message-square" size={14} />Open thread</button>);
+    ? <a class="btn ghost" href={href(openThread)}><Icon name="message-square" size={14} />{tx('ui.request_block.open_thread')}</a>
+    : <button type="button" class="btn ghost" onClick={openThread}><Icon name="message-square" size={14} />{tx('ui.request_block.open_thread')}</button>);
   const approvalEffect = r.projectApprovalEffect;
-  const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? 'Approval recorded.' : 'Approval not recorded. Ask again if you still need it.');
+  const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? tx('ui.request_block.approval_recorded') : tx('ui.request_block.approval_not_recorded_ask_again_if'));
   const opts = r.options || [];
   const rec = r.kind === 'question' && (r.recommendation || liveMode.on) ? opts.find((o) => o.primary) : null;
   const sub = a.failure && subOf(s, a.failure.subscription);
   const fixed = r.kind === 'failed' && usableSubscription(sub);
   return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req', variant, r.kind === 'failed' && 'failed', !open && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={KIND_LABEL[r.kind] + ': ' + r.title}>
-    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">Waiting on {agentOf(s, r.heldBy).name}</p>}
+    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">{tx('ui.request_block.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>}
     {approvalEffect && <p class="qc-sum">{approvalEffect}</p>}
     {variant === 'card' && <>
       <div class="req-head">
@@ -697,12 +698,12 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
       </div>
       <h4>{r.title}</h4>
     </>}
-    {r.body && <div class="req-body">{variant === 'detail' && <span class="req-label">Description</span>}<p>{r.body}</p></div>}
-    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span><b>Recommended:</b> {r.recommendation}</span></p>}
+    {r.body && <div class="req-body">{variant === 'detail' && <span class="req-label">{tx('ui.request_block.description')}</span>}<p>{r.body}</p></div>}
+    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span>{tx('ui.request_block.recommended', { b: (children) => <b>{children}</b> })}{r.recommendation}</span></p>}
     {r.kind === 'approval' && <dl class="kv">
-      <dt>Command</dt>
-      <dd>{r.command || <span class="muted" style="font-family:var(--font-body)">Hidden by the harness</span>}</dd>
-      <dt>Folder</dt>
+      <dt>{tx('ui.request_block.command')}</dt>
+      <dd>{r.command || <span class="muted" style="font-family:var(--font-body)">{tx('ui.request_block.hidden_by_the_harness')}</span>}</dd>
+      <dt>{tx('ui.request_block.folder')}</dt>
       <dd>{r.folder}</dd>
     </dl>}
     {r.kind === 'merge' && <div class="evidence">
@@ -719,21 +720,21 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
         <span class="mono">{r.source}</span>
         <Icon name="arrow-right" size={12} class="muted" />
         <span class="mono">{r.target}</span>
-        <span class="muted">{r.evidence!.commits} commits · {r.evidence!.files} files</span>
+        <span class="muted">{tx('ui.request_block.commits_files', { commits: r.evidence!.commits, files: r.evidence!.files })}</span>
       </div>
     </div>}
     {open && r.kind === 'question' && <div class="req-actions">
       {rec && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class={fill(true)} onClick={() => act.answerRequest(r.id, rec.id)}>
         <Icon name="check" size={14} />
-        {r.projectApproval ? 'Accept' : 'Accept recommendation'}
+        {r.projectApproval ? tx('ui.request_block.accept') : tx('ui.request_block.accept_recommendation')}
       </button>}
       {opts.filter((o) => o !== rec).map((o) => <button disabled={liveMode.on && chatLive.requestBusy(r)} key={o.id} type="button" class="btn" onClick={() => act.answerRequest(r.id, o.id)}>
         {o.label}
       </button>)}
-      {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">This answer does not approve. Use Accept to grant approval.</p>}
+      {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.request_block.this_answer_does_not_approve_use')}</p>}
       <form aria-busy={liveMode.on && chatLive.requestBusy(r)} class="row grow" style="flex:1 1 200px" onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
-        <input class="input" placeholder="Another answer" aria-label="Another answer" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-        {text.trim() && <button disabled={liveMode.on && chatLive.requestBusy(r)} class="btn" type="submit">Send</button>}
+        <input class="input" placeholder={tx('ui.request_block.another_answer')} aria-label={tx('ui.request_block.another_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        {text.trim() && <button disabled={liveMode.on && chatLive.requestBusy(r)} class="btn" type="submit">{tx('ui.request_block.send')}</button>}
       </form>
       {thread}
     </div>}
@@ -745,10 +746,10 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
     </div>}
     {open && r.kind === 'merge' && <div class="req-actions">
       <button type="button" class={fill(true)} onClick={() => act.openDialog({ type: 'merge-review', requestId: r.id })}>
-        Review and merge
+        {tx('ui.request_block.review_and_merge')}
       </button>
       <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" onClick={() => act.answerRequest(r.id, 'decline')}>
-        Send back
+        {tx('ui.request_block.send_back')}
       </button>
       {thread}
     </div>}
@@ -756,16 +757,15 @@ export function RequestBlock({ s, request: r, variant = 'card', openThread = nul
       {liveMode.on || fixed
         ? <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class={fill(true)} onClick={() => act.answerRequest(r.id, 'resume')}>
           <Icon name="play" size={13} />
-          Resume
+          {tx('ui.request_block.resume')}
         </button>
         : <button type="button" class={fill(true)} onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: r.id })}>
-          {'Sign in on '}
-          {machineOf(s, a.failure?.machine || p.machine).name}
+          {tx('ui.request_block.sign_in_on_name', { name: machineOf(s, a.failure?.machine || p.machine).name })}
         </button>}
       {thread}
     </div>}
     {!open && r.projectApproval && <p role="status">{approvalOutcome}</p>}
-    {!open && variant === 'detail' && <div class="answer"><Icon name="check" size={14} /><span>{r.answer} at {clock(r.answeredAt!)}</span></div>}
+    {!open && variant === 'detail' && <div class="answer"><Icon name="check" size={14} /><span>{tx('ui.request_block.answer_at_clock', { answer: r.answer, clock: clock(r.answeredAt!) })}</span></div>}
   </section>;
 }
 
@@ -799,7 +799,7 @@ function ToolDetail({ detail }: { detail: ToolDetailRecord }) {
       </CodeBox>
     </div>
     {cut && <button type="button" class="btn sm ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? 'Show less' : 'Show more'}
+      {expanded ? tx('ui.tool_detail.show_less') : tx('ui.tool_detail.show_more')}
     </button>}
   </section>;
 }
@@ -816,7 +816,7 @@ function LargeItem({ item }: { item: ThreadItem }) {
   if (liveMode.on) return <div class="tools">
     <span>{item.title} ({item.size})</span>
     <button type="button" class="btn sm" disabled={chatLive.busy('large:' + item.sequence)} onClick={() => chatLive.loadLarge(item)}>
-      Load
+      {tx('ui.large_item.load')}
     </button>
   </div>;
   const sample = ['round 2 · statement 11 · keyboard order at 390px', '  finding F-21 minor: focus leaves the drawer on Tab', '  finding F-22 major: Escape does not return focus to the menu button', 'round 2 · statement 12 · visible focus ring', '  no findings', 'round 2 · statement 13 · bottom key row', '  finding F-23 minor: Ctrl stays latched after Escape', 'round 2 · statement 14 · drawer order', '  finding F-24 minor: service pages come before agents', 'score: 6 points (1 major, 3 minor)', 'stuck statements: none', 'next: round 3 only if a major stays open'];
@@ -824,15 +824,15 @@ function LargeItem({ item }: { item: ThreadItem }) {
     <div class="tool-line" style="border-top:0;min-height:var(--row)">
       <Icon name="file-text" size={14} class="muted" />
       <span class="grow"><b style="font-weight:var(--weight-medium)">{item.title}</b> <span class="muted">({item.size})</span></span>
-      {state === 'closed' && <button type="button" class="btn sm" onClick={() => { setState('loading'); setTimeout(() => setState('open'), 600); }}>Load</button>}
-      {state === 'loading' && <span class="muted">Loading…</span>}
+      {state === 'closed' && <button type="button" class="btn sm" onClick={() => { setState('loading'); setTimeout(() => setState('open'), 600); }}>{tx('ui.large_item.load')}</button>}
+      {state === 'loading' && <span class="muted">{tx('ui.large_item.loading')}</span>}
       {state === 'open' && <>
         <button type="button" class="btn sm ghost" onClick={() => { navigator.clipboard?.writeText(sample.join('\n')); act.toast('Copied'); }}>
           <Icon name="copy" size={13} />
-          Copy
+          {tx('ui.large_item.copy')}
         </button>
         <button type="button" class="btn sm ghost" onClick={() => act.openDialog({ type: 'large-item', title: item.title, lines: sample, total: item.lines })}>
-          Open in full
+          {tx('ui.large_item.open_in_full')}
         </button>
       </>}
     </div>
@@ -865,9 +865,9 @@ export function Thread({ s, agentId, center, focusReq, onOpenThread }: ThreadPro
   const opener = (r: Request) => (r.agent === agentId ? null : onOpenThread ? () => onOpenThread(r.agent, r.id) : threadRouteForRequest(s, r));
   let lastDay: string | null = null;
   return <div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
-    <div ref={box} class={cx('thread', center && 'center')} onScroll={onScroll} tabindex={0} aria-busy={liveMode.on && chatLive.busy('thread:' + agentId)} aria-label={'Thread with ' + a.name}>
+    <div ref={box} class={cx('thread', center && 'center')} onScroll={onScroll} tabindex={0} aria-busy={liveMode.on && chatLive.busy('thread:' + agentId)} aria-label={tx('ui.thread.thread_with_name', { name: a.name })}>
       {items.length === 0 && <div class="empty" data-empty>
-        <strong>{liveMode.on && chatLive.busy('thread:' + agentId) ? 'Loading thread…' : 'No messages'}</strong>
+        <strong>{liveMode.on && chatLive.busy('thread:' + agentId) ? tx('ui.thread.loading_thread') : tx('ui.thread.no_messages')}</strong>
       </div>}
       {items.map((it) => {
         const d = it.ts == null ? null : dayLabel(it.ts, now); const head = d !== lastDay ? <div class="day" key={'d' + it.id}>{d}</div> : null; lastDay = d;
@@ -912,13 +912,12 @@ export function Thread({ s, agentId, center, focusReq, onOpenThread }: ThreadPro
       {s.pending[agentId] && <div class="msg">
         <Avatar agent={a} s={s} status={false} />
         <div class="meta"><span class="who">{a.name}</span></div>
-        <div class="body"><span class="typing" aria-label="Writing a reply"><i /><i /><i /></span></div>
+        <div class="body"><span class="typing" aria-label={tx('ui.thread.writing_a_reply')}><i /><i /><i /></span></div>
       </div>}
     </div>
     {away && <button type="button" class="btn sm" style="position:absolute;right:16px;bottom:8px;box-shadow:var(--shadow-1)" onClick={() => { box.current!.scrollTop = box.current!.scrollHeight; }}>
       <Icon name="arrow-down" size={13} />
-      Latest
-      {below ? ` · ${plural(below, 'request')} below` : ''}
+      {below ? tx('ui.thread.latest_count_requests_below', { count: below }) : tx('ui.thread.latest')}
     </button>}
   </div>;
 }
@@ -934,9 +933,9 @@ export function ReadOnlyBar({ s, agent, center, onLead }: ReadOnlyBarProps) {
   return <div class={cx('composer-wrap', center && 'center')}>
     <div class="readonly-bar">
       <Icon name="eye" size={15} class="muted" />
-      <span class="grow truncate"><b>Read only</b><span class="muted"> · {agent.activity || st.word}</span></span>
-      {onLead ? <button type="button" class="btn sm" onClick={onLead}><Icon name="crown" size={13} />Project lead</button>
-      : <a class="btn sm" href={href(`/p/${p.id}/conversation`)}><Icon name="crown" size={13} />Project lead</a>}
+      <span class="grow truncate"><b>{tx('ui.read_only_bar.read_only')}</b><span class="muted"> · {agent.activity || st.word}</span></span>
+      {onLead ? <button type="button" class="btn sm" onClick={onLead}><Icon name="crown" size={13} />{tx('ui.read_only_bar.project_lead')}</button>
+      : <a class="btn sm" href={href(`/p/${p.id}/conversation`)}><Icon name="crown" size={13} />{tx('ui.read_only_bar.project_lead')}</a>}
     </div>
   </div>;
 }
@@ -966,11 +965,11 @@ function ContextPicker({ s, agent, onAdd, onClose }: { s: State; agent: Agent; o
   return <div class="menu" style="position:absolute;left:8px;bottom:calc(100% + 4px);width:min(380px,calc(100% - 16px))">
     <div class="search" style="padding:2px">
       <Icon name="search" size={14} />
-      <input class="input" autofocus placeholder="Search tasks and files" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+      <input class="input" autofocus placeholder={tx('ui.context_picker.search_tasks_and_files')} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
     </div>
-    {T.length > 0 && <><div class="menu-label">Tasks</div>{T.map(row)}</>}
-    {F.length > 0 && <><div class="menu-label">Files</div>{F.map(row)}</>}
-    {!T.length && !F.length && <div class="menu-label">Nothing matches "{q}".</div>}
+    {T.length > 0 && <><div class="menu-label">{tx('ui.context_picker.tasks')}</div>{T.map(row)}</>}
+    {F.length > 0 && <><div class="menu-label">{tx('ui.context_picker.files')}</div>{F.map(row)}</>}
+    {!T.length && !F.length && <div class="menu-label">{tx('ui.context_picker.nothing_matches_q', { q })}</div>}
   </div>;
 }
 // Files and images go with a message. They come from the paperclip button, a drop on the
@@ -997,14 +996,14 @@ const sentForm = (f: Attachment): Attachment => (f.small && !f.useOriginal ? { .
 export interface AttachmentsProps { files: Attachment[] | null | undefined; onRemove?: (id: Id) => void; onOriginal?: (id: Id) => void; sent?: boolean }
 export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsProps) {
   if (!files?.length) return null;
-  const x = (f: Attachment) => onRemove && <button type="button" class="att-x" aria-label={'Remove ' + f.name} onClick={() => onRemove(f.id!)}><Icon name="x" size={11} /></button>;
+  const x = (f: Attachment) => onRemove && <button type="button" class="att-x" aria-label={tx('ui.attachments.remove_name', { name: f.name })} onClick={() => onRemove(f.id!)}><Icon name="x" size={11} /></button>;
   if (sent) {
     const pics = files.filter((f) => f.image); const docs = files.filter((f) => !f.image);
     return <div class="att sent">
       {pics.length > 0 && <div class="att-pics">
         {pics.map((f) => <figure class="att-shot" key={f.id}>
         <a class="att-pic" href={f.url ?? undefined} target="_blank" rel="noopener" title={f.name}><img src={f.url!} alt={f.name} /></a>
-        <figcaption>{fileSize(f.size)}{f.from ? ', resized from ' + fileSize(f.from) : ''}</figcaption>
+        <figcaption>{fileSize(f.size)}{f.from ? tx('ui.attachments.resized_from_file_size', { file_size: fileSize(f.from) }) : ''}</figcaption>
       </figure>)}
       </div>}
       {docs.map((f) => <span class="att-file" key={f.id}>
@@ -1025,12 +1024,12 @@ export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsPr
       {x(f)}
     </span>;
     const v = sentForm(f);
-    const line = f.working ? 'Resizing…' : f.small ? (f.useOriginal ? `Original, ${fileSize(f.size)}` : `Resized from ${fileSize(f.size)} to ${fileSize(f.small.size)}`) : fileSize(f.size);
+    const line = f.working ? tx('ui.attachments.resizing') : f.small ? (f.useOriginal ? tx('ui.attachments.original_file_size', { file_size: fileSize(f.size) }) : tx('ui.attachments.resized_from_file_size_to_file', { file_size: fileSize(f.size), file_size_2: fileSize(f.small.size) })) : fileSize(f.size);
     return <span class="att-img" key={f.id}>
       <span class="att-thumb">{v.url && <img src={v.url} alt="" />}</span>
       <span class="att-txt"><span class="truncate">{v.name}</span><span class="muted">{line}</span></span>
       {f.small && <button type="button" class="link att-orig" onClick={() => onOriginal!(f.id!)}>
-        {f.useOriginal ? 'Send resized' : 'Send original'}
+        {f.useOriginal ? tx('ui.attachments.send_resized') : tx('ui.attachments.send_original')}
       </button>}
       {x(f)}
     </span>; })}
@@ -1060,7 +1059,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     for (const it of items.filter((x) => x.image)) {
       shrink(it.file).then((blob) => patch(it.id, { working: false, url: URL.createObjectURL(it.file),
         small: blob && { size: blob.size, url: URL.createObjectURL(blob), name: it.name.replace(/\.[^.]+$/, '') + '.jpg' } }))
-        .catch(() => patch(it.id, { working: false, image: false, note: HEIC.test(it.file.type + ' ' + it.name) ? 'Converted by the service' : 'Sent as a file' }));
+        .catch(() => patch(it.id, { working: false, image: false, note: HEIC.test(it.file.type + ' ' + it.name) ? tx('ui.composer.converted_by_the_service') : tx('ui.composer.sent_as_a_file') }));
     }
     ta.current?.focus();
   };
@@ -1081,7 +1080,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => ((x as ContextItem).k || x) === ((k as ContextItem).k || k)) ? c : [...c, k])); setPicking(false); act.setDraft(key, draft.replace(/@$/, '')); bump((n) => n + 1); ta.current?.focus(); };
   const h = HARNESSES[a.harness]!;
   const subs = s.subscriptions.filter((x) => x.harness === a.harness);
-  const busyLine = liveMode.on && a.configuration?.status === 'pending' ? 'Model and effort apply from the next turn' : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? 'Working on your message' : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
+  const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? a.configuration!.status + ': ' + (a.configuration!.reason || '') : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
   const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
@@ -1091,14 +1090,13 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     return <div class={cx('composer-wrap', center && 'center')}>
       <div class="composer-state">
         <Icon name="circle-alert" class="error-text" />
-        <div class="txt"><b>{a.name} failed to start.</b><small>{leadActions ? a.failure?.reason : `${a.failure?.reason}.`} {draft ? 'Your draft is kept.' : ''}</small></div>
-        {leadActions ? machineName && <button type="button" class="btn primary" onClick={unavailable}>Sign in on {machineName}</button>
+        <div class="txt"><b>{tx('ui.composer.name_failed_to_start', { name: a.name })}</b><small>{leadActions ? a.failure?.reason : `${a.failure?.reason}.`} {draft ? tx('ui.composer.your_draft_is_kept') : ''}</small></div>
+        {leadActions ? machineName && <button type="button" class="btn primary" onClick={unavailable}>{tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}</button>
         : <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
-          {'Sign in on '}
-          {machineOf(s, a.failure?.machine || (liveMode.on ? projectOf(s, a.project).machine : 'studio')).name}
+          {tx('ui.composer.sign_in_on_name', { name: machineOf(s, a.failure?.machine || (liveMode.on ? projectOf(s, a.project).machine : 'studio')).name })}
         </button>}
         <button type="button" class="btn" onClick={leadActions ? unavailable : () => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
-          Resume
+          {tx('ui.composer.resume')}
         </button>
       </div>
     </div>;
@@ -1108,13 +1106,13 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       <div class="composer-state">
         <Icon name="circle-stop" class="muted" />
         <div class="txt">
-          <b>{a.crashed && !leadActions ? a.name + ': ' + a.activity : a.name + ' is stopped.'}</b>
-          {leadActions ? <small>{a.failure?.reason} {draft ? 'Your draft is kept.' : ''}</small>
-            : <small>{draft ? 'Your draft is kept. ' : ''}Resume continues from its last turn.</small>}
+          <b>{a.crashed && !leadActions ? a.name + ': ' + a.activity : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
+          {leadActions ? <small>{draft ? tx('ui.composer.reason_your_draft_is_kept', { reason: a.failure?.reason }) : a.failure?.reason}</small>
+            : <small>{draft ? tx('ui.composer.your_draft_is_kept_2') : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>}
         </div>
         <button type="button" disabled={!leadActions && liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={leadActions ? unavailable : () => act.resumeAgent(a.id)}>
           <Icon name="play" size={13} />
-          Resume
+          {tx('ui.composer.resume')}
         </button>
       </div>
     </div>;
@@ -1124,55 +1122,55 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       {busyLine && <><i class={cx('dot', st.dot)} /><span class="truncate">{busyLine}</span></>}
       {canStop && <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn sm" onClick={() => act.stopAgent(a.id)}>
         <Icon name="square" size={11} />
-        Stop agent
+        {tx('ui.composer.stop_agent')}
       </button>}
     </div>}
     <div class={cx('composer', !leadActions && over && 'drop')} style="position:relative" {...dropOn}>
-      {!leadActions && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />Drop to attach</div>}
+      {!leadActions && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />{tx('ui.composer.drop_to_attach')}</div>}
       {!leadActions && picking && <ContextPicker s={s} agent={a} onAdd={addCtx} onClose={() => setPicking(false)} />}
       {!leadActions && ctx.length > 0 && <div class="ctx">
         {ctx.map((c) => <span class="chip" key={(c as ContextItem).k || c}>
         <span class="mono">{(c as ContextItem).label || c}</span>
-        <button type="button" aria-label={'Remove ' + ((c as ContextItem).label || c)} onClick={() => setCtx(ctx.filter((x) => x !== c))}>
+        <button type="button" aria-label={tx('ui.composer.remove_c', { c: String((c as ContextItem).label || c) })} onClick={() => setCtx(ctx.filter((x) => x !== c))}>
           <Icon name="x" size={11} />
         </button>
       </span>)}
       </div>}
       {!leadActions && <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />}
       {!leadActions && <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />}
-      <label class="sr" for={'composer-' + agentId}>{leadActions ? 'Message' : `Message ${a.name}. Enter sends, Shift and Enter adds a line.`}</label>
-      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? 'Message' : `Message the ${a.name.toLowerCase()}…`} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
+      <label class="sr" for={'composer-' + agentId}>{leadActions ? tx('ui.composer.message') : tx('ui.composer.message_name_enter_sends_shift_and', { name: a.name })}</label>
+      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? tx('ui.composer.message') : tx('ui.composer.message_the_name', { name: a.name.toLowerCase() })} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
       <div class="tools-row">
-        {!leadActions && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label="Add a task or a file" data-tip="Add a task or a file" data-tip-side="top">
+        {!leadActions && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={tx('ui.composer.add_a_task_or_a_file')} data-tip={tx('ui.composer.add_a_task_or_a_file')} data-tip-side="top">
           <Icon name="at-sign" size={14} />
-          <span class="not-narrow">Context</span>
+          <span class="not-narrow">{tx('ui.composer.context')}</span>
         </button>}
-        <button type="button" class="pick" aria-label="Attach files or images" data-tip="Attach files or images" data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions ? unavailable : () => fileIn.current?.click()}>
+        <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions ? unavailable : () => fileIn.current?.click()}>
           <Icon name="paperclip" size={14} />
         </button>
         {leadActions ? <>
-          {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label="Stop this reply" data-tip="Stop this reply" data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
+          {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
-          {(cancelTurn === undefined || canSubmitDraft) && <button type="button" class="send" aria-label="Send" disabled={!canSubmitDraft} onClick={send}>
+          {(cancelTurn === undefined || canSubmitDraft) && <button type="button" class="send" aria-label={tx('ui.composer.send')} disabled={!canSubmitDraft} onClick={send}>
             <Icon name="arrow-up" size={15} />
           </button>}
         </> : <>
-        <Menu class="pick" side="top" label="Subscription" trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Subscription' }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
-        <Menu class="pick" side="top" label="Model" trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Model, from the next turn' }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
-        <Menu class="pick" side="top" label="Effort" trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: 'Effort, from the next turn' }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
-        <span class={cx('ctxuse', a.context >= 80 && 'warn-text')} data-tip="Share of the context window in use" data-tip-side="top">
+        <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
+        <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
+        <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
+        <span class={cx('ctxuse', a.context >= 80 && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
           {a.context == null ? '—' : a.context + '%'}
         </span>
         {pending
-          ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label="Stop this reply" data-tip="Stop this reply" data-tip-side="left" onClick={() => act.stopReply(agentId)}>
+          ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
             <Icon name="square" size={12} />
           </button>
           : bare && a.state === 'working' && !ready
-            ? <button type="button" class="send stop" aria-label="Stop agent" data-tip="Stop agent" data-tip-side="left" onClick={() => act.stopAgent(a.id)}>
+            ? <button type="button" class="send stop" aria-label={tx('ui.composer.stop_agent')} data-tip={tx('ui.composer.stop_agent')} data-tip-side="left" onClick={() => act.stopAgent(a.id)}>
               <Icon name="square" size={12} />
             </button>
-            : <button type="button" class="send" aria-label="Send" disabled={!ready} onClick={send}>
+            : <button type="button" class="send" aria-label={tx('ui.composer.send')} disabled={!ready} onClick={send}>
               <Icon name="arrow-up" size={15} />
             </button>}
         </>}
@@ -1196,7 +1194,7 @@ export interface EmptyProps { title: ComponentChildren; children?: ComponentChil
 // ---- Back ---------------------------------------------------------------
 const VIEW_NAMES: Record<string, string> = { board: 'Board', sprint: 'Sprint', task: 'Task', questions: 'Questions', status: 'Status', 'end-result': 'End result', actions: 'Actions',
   design: 'Design', files: 'Files', git: 'Git', settings: 'Settings', conversation: 'Conversation', team: 'Team', 'message-board': 'Message board' };
-const PAGE_NAMES: Record<string, string> = { home: 'Home', machines: 'Machines', harnesses: 'Harnesses', usage: 'Usage', notifications: 'Notifications', workflows: 'Workflows', settings: 'Service settings', r: 'Repository' };
+const PAGE_NAMES: Record<string, string> = { home: tx('ui.page_names.home'), machines: tx('ui.page_names.machines'), harnesses: tx('ui.page_names.harnesses'), usage: tx('ui.page_names.usage'), notifications: tx('ui.page_names.notifications'), workflows: tx('ui.page_names.workflows'), settings: tx('ui.page_names.settings'), r: tx('ui.page_names.r') };
 /**
  * The Back button of a view's own header. It shows only when the owner followed a link from
  * another view to get here, and it names that view. It returns to the address they came from.
@@ -1211,9 +1209,9 @@ export function Back({ path, class: cls, or = null }: { path: string; class?: st
   // A move inside one view is not a way back out of it.
   if (a[0] === b[0] && a[1] === b[1] && view(a) === view(b)) return <>{or}</>;
   const name = a[0] !== 'p' ? PAGE_NAMES[a[0] || ''] : a[2] === 'sprint' && a[4] === 'tasks' && a[5] ? 'Task' : a[2] === 'questions' && a[3] ? 'Question' : VIEW_NAMES[a[2] || ''];
-  return <button type="button" class={cx('btn sm ghost back-btn', cls)} aria-label={name ? `Back to ${name}` : 'Back'} onClick={() => history.back()}>
+  return <button type="button" class={cx('btn sm ghost back-btn', cls)} aria-label={name ? tx('ui.back.back_to_name', { name }) : tx('ui.back.back')} onClick={() => history.back()}>
     <Icon name="arrow-left" size={14} />
-    <span>{name || 'Back'}</span>
+    <span>{name || tx('ui.back.back')}</span>
   </button>;
 }
 
@@ -1221,7 +1219,7 @@ export function Empty({ title, children, icon }: EmptyProps) {
   return <div class="empty" data-empty>{icon && <Icon name={icon} size={18} />}<strong>{title}</strong>{children != null && children !== false && <span>{children}</span>}</div>;
 }
 export function NotConnected({ what }: { what: string }) {
-  return <div class="page"><Empty title={`${what} is not connected yet`}>The service does not send this to the website yet.</Empty></div>;
+  return <div class="page"><Empty title={tx('ui.not_connected.what_is_not_connected_yet', { what })}>{tx('ui.not_connected.the_service_does_not_send_this')}</Empty></div>;
 }
 export function StateWord({ status }: { status: Status }) { return <span class={cx(status.tone === 'warn' && 'warn-text', status.tone === 'error' && 'error-text', !status.tone && 'muted')} style={status.tone ? 'font-weight:var(--weight-medium)' : ''}>
   {status.word}

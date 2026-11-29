@@ -1,36 +1,37 @@
 import { Code, ConnectError, type CallOptions, type Client } from '@connectrpc/connect';
 import type { AddRepositoryResponse, InspectFolderResponse, ProjectService } from '@lgtm/api/projects';
 import type { Machine } from '../types';
+import { t } from '../texts';
 
 /** Prefers the registered opener, then the first online machine. */
 export function defaultFolderMachine(machines: readonly Machine[], opener?: string): string {
   return machines.find((m) => m.id === opener)?.id ?? machines.find((m) => m.status === 'online')?.id ?? '';
 }
 
-export const folderMachineRemoved = 'The machine was removed.';
-export const folderRepositoryMissing = 'The repository was not found.';
-export const folderRejected = 'The server refused the request.';
-export const folderNetwork = 'The server did not answer.';
+export const folderMachineRemoved = t('server.folders.folder_machine_removed');
+export const folderRepositoryMissing = t('server.folders.folder_repository_missing');
+export const folderRejected = t('server.folders.folder_rejected');
+export const folderNetwork = t('server.folders.folder_network');
 const folderWait = 'The machine did not answer the folder request.';
 // The server can wait 25 seconds for the machine. Allow five more seconds for transport.
 const folderAttemptTimeout = 30_000;
 
 // The build contract pairs each public sentence with its Connect code.
 const folderRefusals: Partial<Record<Code, readonly string[]>> = {
-  [Code.Unavailable]: ['The machine is not connected.'],
+  [Code.Unavailable]: [t('server.folders.unavailable.the_machine_is_not_connected')],
   [Code.InvalidArgument]: [
-    'The machine, repository, or folder path is invalid.', 'The request key is invalid.', 'The request body is invalid.',
+    t('server.folders.invalid_argument.the_machine_repository_or_folder_path'), t('server.folders.invalid_argument.the_request_key_is_invalid'), t('server.folders.invalid_argument.the_request_body_is_invalid'),
   ],
   [Code.AlreadyExists]: [
-    'That request key was already used for a different request.', 'The folder is already saved for another repository.',
+    t('server.folders.already_exists.that_request_key_was_already_used'), t('server.folders.already_exists.the_folder_is_already_saved_for'),
   ],
-  [Code.NotFound]: ['The machine was not found.', folderRepositoryMissing, folderMachineRemoved],
+  [Code.NotFound]: [t('server.folders.folder_refusals.the_machine_was_not_found'), folderRepositoryMissing, folderMachineRemoved],
   [Code.FailedPrecondition]: [
-    'The path is not a folder.', 'The folder is not a Git repository.', 'The folder cannot be read.',
-    'The folder path cannot be used.', 'The folder does not belong to the selected repository.',
+    t('server.folders.failed_precondition.the_path_is_not_a_folder'), t('server.folders.failed_precondition.the_folder_is_not_a_git'), t('server.folders.failed_precondition.the_folder_cannot_be_read'),
+    t('server.folders.failed_precondition.the_folder_path_cannot_be_used'), t('server.folders.failed_precondition.the_folder_does_not_belong_to'),
   ],
   [Code.DeadlineExceeded]: [
-    folderWait, 'The machine did not take the folder command.', 'The outcome of the folder request is unknown.',
+    folderWait, t('server.folders.folder_refusals.the_machine_did_not_take_the'), t('server.folders.folder_refusals.the_outcome_of_the_folder_request'),
   ],
 };
 

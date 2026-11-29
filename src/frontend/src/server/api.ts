@@ -12,6 +12,7 @@ import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, type GetServerResponse } from '@lgtm/api/session';
 import { SAMPLE } from './address';
+import { t } from '../texts';
 
 /** The revision of the contract this website speaks. */
 export const CONTRACT = 1;
@@ -60,7 +61,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     agents: createClient(AgentService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
-  if (server.product !== 'lgtm-studio') throw new WrongServer('What answers there is not an LGTM Studio server.');
-  if (server.contract !== CONTRACT) throw new WrongServer(`The server speaks revision ${server.contract} of the contract, and this website speaks revision ${CONTRACT}.`);
+  if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
+  if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
   return { url, clients, server };
 }
