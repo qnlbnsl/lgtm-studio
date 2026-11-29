@@ -356,8 +356,8 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await expect(body.getByText(folder.resolvedPath, exact)).toBeVisible();
     await expect(body.getByText('No projects', exact)).toHaveCount(0);
     const projects = body.getByRole('region', { name: 'Projects', ...exact });
-    await expect(projects.getByText(unavailableBody, exact),
-      'The joined repository shows the unavailable body inside its Projects widget.').toBeVisible();
+    await expect(projects.locator('ul.cc-rows').getByRole('link', { name: project.name, ...exact }),
+      'The joined repository lists its project in the Projects widget.').toBeVisible();
     const newProject = body.getByRole('button', { name: 'New project', ...exact });
     await newProject.click();
     const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
@@ -445,7 +445,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     const signIn = main.getByRole('button', { name: 'Sign in', ...exact });
     await expect(signIn).toBeVisible();
     await expect(main.getByLabel('Password', exact)).toBeVisible();
-    if (await signIn.isEnabled()) await signIn.click();
+    await expect(signIn).toBeDisabled();
     await noInstruction(main, /sign in again|sign in to continue|sign in to the (?:server|service)|enter the password|the one password set on the service/i);
     await expect(region(page)).toHaveCount(0);
     await expect.poll(() => peer.thread.attempts.every(({ aborted }) => aborted)).toBe(true);
@@ -508,6 +508,76 @@ viewTest('Finding 2 shows the session expiry reason as a Login status', async ({
   await noInstruction(main, /sign in again/i);
   const expiry = main.getByRole('status').filter({ hasText: /^You were signed out because the session expired\.$/ });
   await expect(expiry, 'Login shows the session expiry reason as a status after a protected watch expires.').toBeVisible();
+});
+
+viewTest('Sign in is enabled only while the password field has text', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  peer.clients.attempts[0]!.send(Code.Unauthenticated);
+
+  const main = page.getByRole('main');
+  const password = main.getByLabel('Password', exact);
+  const signIn = main.getByRole('button', { name: 'Sign in', ...exact });
+  await expect(password).toHaveValue('');
+  await expect.soft(signIn).toBeDisabled();
+  await password.fill('browser fixture input');
+  await expect(signIn).toBeEnabled();
+  await password.clear();
+  await expect(signIn).toBeDisabled();
+});
+
+viewTest('the real repository Projects widget links only to its own End results', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const other = { ...repository, id: 'other-repository', name: 'Other repository',
+    folders: [{ ...folder, id: 'other-folder', resolvedPath: '/fixture/other' }] };
+  const empty = { ...repository, id: 'empty-repository', name: 'Empty repository',
+    folders: [{ ...folder, id: 'empty-folder', resolvedPath: '/fixture/empty' }] };
+  const another = { ...project, id: 'another-project', name: 'Another project', leadAgentId: 'another-lead',
+    goal: 'Read the second result for this repository.' };
+  const elsewhere = { ...project, id: 'other-project', name: 'Other project', leadAgentId: 'other-lead',
+    repositoryId: other.id, folderId: other.folders[0]!.id, goal: 'Read the result for the other repository.' };
+  const records = [project, another, elsewhere];
+  const agents = records.map((entry) => ({ ...idle(2n), id: entry.leadAgentId, projectId: entry.id }));
+
+  await page.goto(peer.bookmark);
+  await waitForCollections(peer);
+  peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [machine] } } });
+  peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [repository, other, empty] } } });
+  peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: records } } });
+  peer.agents.attempts[0]!.send({ change: { case: 'all', value: { agents } } });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.projects.length)).toBe(3);
+
+  const widget = page.locator('.view-body').getByRole('region', { name: 'Projects', ...exact });
+  const list = widget.locator('ul.cc-rows');
+  await navigate(page, repoRoot + '/center');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('link')).toHaveCount(2);
+  await expect(widget.locator('header').getByText('2', exact)).toBeVisible();
+  await expect(widget.getByText(unavailableBody, exact)).toHaveCount(0);
+  for (const entry of [project, another]) {
+    const link = list.getByRole('link', { name: entry.name, ...exact });
+    const path = '/p/' + entry.id + '/end-result';
+    await expect(link).toHaveAttribute('href', '#' + path);
+    await link.click();
+    await address(page, path);
+    await showView(page);
+    const result = page.getByRole('complementary', { name: 'End result', ...exact });
+    await expect(result.getByText(entry.goal, exact)).toBeVisible();
+    await navigate(page, repoRoot + '/center');
+  }
+
+  await navigate(page, '/r/' + other.id + '/center');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.getByRole('link')).toHaveCount(1);
+  await expect(list.getByRole('link', { name: elsewhere.name, ...exact }))
+    .toHaveAttribute('href', '#/p/' + elsewhere.id + '/end-result');
+  await expect(widget.locator('header').getByText('1', exact)).toBeVisible();
+
+  await navigate(page, '/r/' + empty.id + '/center');
+  await expect(widget.getByText('No projects', exact)).toBeVisible();
+  await expect(widget.getByRole('list')).toHaveCount(0);
 });
 
 async function openSample(page: Page, web: string) {

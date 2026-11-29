@@ -1508,6 +1508,52 @@ creationTest('real creation leaves blank inputs without instructional sentences'
   expect(rig.peer.makeProject.calls).toHaveLength(0);
 });
 
+async function expectClaudeCodeControls(page: Page) {
+  for (const label of ['Harness', 'Subscription']) {
+    const control = dialog(page).getByRole('button', { name: label, ...exact });
+    await expect.soft(control, label + ' displays Claude Code.').toHaveText('Claude Code');
+  }
+}
+
+async function expectBlankProjectFields(page: Page) {
+  await repo(page).selectOption({ label: 'New repository…' });
+  for (const field of [goal(page), name(page)]) {
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue('');
+    await expect.soft(field, 'The blank field displays no example.').not.toHaveAttribute('placeholder', /./s);
+  }
+}
+
+creationTest('real New project names Claude Code while harness choices reconnect', async ({ page, rig }) => {
+  await visit(page, rig);
+  await openProject(page, { text: '' });
+  rig.peer.harnesses.attempts[0]!.send(Code.Aborted);
+  await expect.poll(() => rig.peer.harnesses.attempts.length).toBe(2);
+  await render(page);
+  await expectClaudeCodeControls(page);
+});
+
+creationTest('real New project leaves Goal and repository name without examples', async ({ page, rig }) => {
+  await visit(page, rig);
+  await openProject(page, { text: '' });
+  await expectBlankProjectFields(page);
+});
+
+test('sample New project names Claude Code and leaves both blank fields without examples', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === web.origin ? route.continue() : route.abort());
+    await page.goto(web.origin + '/?sample=1#/home');
+    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+    await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
+    await openProject(page, { text: '' });
+    await expectClaudeCodeControls(page);
+    await expectBlankProjectFields(page);
+  } finally {
+    await web.stop();
+  }
+});
+
 creationTest('create joins the exact receipt when watches arrive first', async ({ page, rig }) => {
   await visit(page, rig, [existing, sameName]);
   const { peer } = rig;

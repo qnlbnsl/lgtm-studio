@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { Code } from '@connectrpc/connect';
+import { Code, ConnectError } from '@connectrpc/connect';
 import {
   AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus,
   type AgentSchema, type ThreadItemSchema,
@@ -460,7 +460,7 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     await threadSnapshot(peer, 0, 2n, [goal, note(2n, 1n, ThreadNoteKind.AGENT_FAILED, 2n)]);
     await expect(region(page).getByText(startRestored, exact), 'The failed composer gives the reason.').toBeVisible();
     await expect(region(page).getByText(lead.name + ' failed to start.', exact)).toBeVisible();
-    await expect(shows(page, 'Failed')).toBeVisible();
+    await expect(shows(page, 'Errored')).toBeVisible();
     await inOrder(page, [project.goal, turnFailed], 'The failure note sits on the goal that began the turn.');
     await controlsClosed(page);
     if ((page.viewportSize()?.width ?? 0) < 1100) await toggle(page).click();
@@ -480,7 +480,7 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     saveAgent(peer, { ...lead, state: AgentState.FAILED, threadRevision: 4n, failure: { beforeStart: false, reason: AgentFailureReason.PROCESS_NOT_REPORTED } });
     await expect(region(page).getByText(notReported, exact), 'The stopped composer gives the reason.').toBeVisible();
     await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
-    await expect(shows(page, 'Failed')).toBeVisible();
+    await expect(shows(page, 'Errored')).toBeVisible();
     await inOrder(page, [asked, partial, turnFailed], 'The failure note sits on the turn that it ended.');
 
     const late = 'Late words after the end.';
@@ -488,7 +488,7 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     threadChange(peer, 0, answer(6n, 3n, 'A late line after the failure.', 6n));
     await expect(region(page).getByText(late, { exact: false }), 'Late watched output is shown.').toBeVisible();
     await expect(region(page).getByText('A late line after the failure.', exact)).toBeVisible();
-    await expect(shows(page, 'Failed'), 'Late output does not revive the final lead.').toBeVisible();
+    await expect(shows(page, 'Errored'), 'Late output does not revive the final lead.').toBeVisible();
     await expect(status(page, 'Working')).toHaveCount(0);
     await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
     await controlsClosed(page);
@@ -596,4 +596,119 @@ transcriptTest('real thread text has no application actions', async ({ page, rig
   await region(page).getByText(command, { exact: false }).first().click();
   await frames(page);
   expect(new URL(page.url()).hash, 'A click on agent text does not navigate.').toBe('#' + endResult);
+});
+
+async function openLeadMenu(page: Page) {
+  await expect(shows(page, 'Idle')).toBeVisible();
+  await region(page).getByRole('button', { name: 'Agent actions', ...exact }).click();
+  const menu = region(page).getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+transcriptTest('the lead menu stays open during an agents watch reconnect', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const agent = idle(2n);
+  await openProject(page, peer, agent);
+  await threadSnapshot(peer, 0, 2n, [goal]);
+  const menu = await openLeadMenu(page);
+  const stop = menu.getByRole('menuitem', { name: 'Stop agent', ...exact });
+  await expect(stop).toBeEnabled();
+  const original = await menu.elementHandle();
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  await expect(menu, 'The menu remains open while the replacement snapshot is withheld.').toBeVisible();
+  await expect(stop, 'The last idle record still allows a stop.').toBeEnabled();
+
+  peer.agents.attempts[1]!.send({ change: { case: 'all', value: { agents: [agent] } } });
+  await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
+  await expect(menu).toBeVisible();
+  await expect(stop).toBeEnabled();
+  expect(await menu.evaluate((element, original) => element === original, original),
+    'The same open menu survives the replacement.').toBe(true);
+});
+
+transcriptTest('an undelivered lead stop during a reconnect shows the usual error', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadSnapshot(peer, 0, 2n, [goal]);
+  const menu = await openLeadMenu(page);
+  const stop = menu.getByRole('menuitem', { name: 'Stop agent', ...exact });
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect(stop, 'Stop agent can still be sent while the agents watch is down.').toBeEnabled();
+  await stop.click();
+  await expect.poll(() => peer.stop.calls.length).toBe(1);
+  const request = peer.stop.calls[0]!;
+  expect(request.body.agentId).toBe(lead.id);
+  expect(request.refuse(new ConnectError('The fixture did not deliver the stop.', Code.Unavailable))).toBe(true);
+  await expect(page.getByText('The server did not answer.', exact)).toBeVisible();
+});
+
+transcriptTest('a real lead formats lists, bold, inline code and a growing fence', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const command = 'echo transcript';
+  const text = '- A **bold result**\n- The `fixture.txt` file\n\n```sh\n' + command;
+  await openProject(page, peer, working(2n, 1n));
+  await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, text, 2n)]);
+
+  const prose = region(page).locator('.mc-msg:not(.mine) .mc-prose');
+  await expect(prose.getByRole('listitem')).toHaveText(['A bold result', 'The fixture.txt file']);
+  await expect(prose.locator('b, strong')).toHaveText('bold result');
+  await expect(prose.getByRole('listitem').locator('code')).toHaveText('fixture.txt');
+  const fence = prose.locator('pre > code');
+  await expect(fence, 'The unfinished fence is already code.').toHaveText(command);
+
+  threadChange(peer, 0, answer(2n, 1n, text + '\n```\n\nThe fence is complete.', 3n));
+  await expect(prose.getByText('The fence is complete.', exact)).toBeVisible();
+  await expect(fence).toHaveText(command);
+});
+
+transcriptTest('rich text in both real thread messages keeps references and shell text inert', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const taskRef = '[[task:x|label]]';
+  const agentRef = '[[agent:y|label]]';
+  const markdownLink = '[notes](https://example.invalid/notes)';
+  const address = 'https://example.invalid/report';
+  const tag = '<em>raw markup</em>';
+  const command = 'echo fixture';
+  const content = ['- ' + taskRef, '- ' + agentRef, '', markdownLink + ' ' + address + ' ' + tag,
+    '', '```sh', command, '```'].join('\n');
+  await openProject(page, peer, idle(3n));
+  await threadSnapshot(peer, 0, 3n, [user(1n, 1n, content, 2n), answer(2n, 1n, content, 3n)]);
+
+  for (const kind of ['.mine', ':not(.mine)']) {
+    const prose = region(page).locator('.mc-msg' + kind + ' .mc-prose');
+    await expect(prose.locator('pre > code')).toHaveText(command);
+    await expect(prose.locator('a, button, em'), 'The message creates no links, buttons or raw markup.').toHaveCount(0);
+    await expect(prose.getByRole('listitem'), 'Both formatted references keep their exact source text.').toHaveText([taskRef, agentRef]);
+    await expect(prose.getByText(markdownLink + ' ' + address + ' ' + tag, exact)).toBeVisible();
+  }
+});
+
+transcriptTest('the older messages notice is the first row only for a truncated thread', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const older = 'Earlier messages are outside this view.';
+  const newest = 'The visible reply in this window.';
+  const thread = region(page).locator('.mc-thread');
+
+  const complete = await rig.freshPeer();
+  await openProject(page, complete, idle(2n));
+  await threadSnapshot(complete, 0, 2n, [goal, answer(2n, 1n, newest, 2n)]);
+  await expect(thread.getByText(newest, exact)).toBeVisible();
+  await expect(thread.getByText(older, exact)).toHaveCount(0);
+
+  const truncated = await rig.freshPeer();
+  await openProject(page, truncated, idle(4n));
+  await threadSnapshot(truncated, 0, 4n, [answer(4n, 3n, newest, 4n)], true);
+  await expect(thread.getByText(newest, exact)).toBeVisible();
+  await expect(thread.getByText(older, exact)).toBeVisible();
+  await expect(thread.locator('.mc-col > *').first()).toHaveText(older);
 });

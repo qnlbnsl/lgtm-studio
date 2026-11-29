@@ -280,6 +280,26 @@ async function withGap(page: Page, peer: Peer, gap: Gap, records: { agent: Agent
 
 const gaps: readonly Gap[] = ['Agent', 'thread', 'machine', 'offline machine'];
 
+for (const stopping of [false, true]) {
+  actionTest('lead stop readiness retains the last record during an agents watch gap with stopping ' + stopping,
+    async ({ page, withPeer }) => {
+      await withPeer(async (peer) => {
+        const agent = { ...idle(10n), stopping };
+        const window = snapshot(10n, [goal, firstAnswer]);
+        await sendAgent(page, peer, agent, 800n, true);
+        await openThread(page, peer, window);
+        await bind(page);
+        await expect.poll(() => state(page)).toMatchObject({ showStop: true, canStop: !stopping });
+
+        await withGap(page, peer, 'Agent', { agent, thread: window }, async () => {
+          await expect.poll(() => view(page)).toMatchObject({ ready: false, revision: 10n });
+          expect(await state(page), 'Stop readiness comes from the last record while the current lead is missing.')
+            .toMatchObject({ showStop: true, canStop: !stopping });
+        });
+      });
+    });
+}
+
 actionTest('lead actions use independent readiness', async ({ page, withPeer }) => {
   await test.step('Send and Cancel use current Agent, thread and machine evidence', async () => {
     await withPeer(async (peer) => {
