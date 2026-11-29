@@ -49,6 +49,20 @@ type testClientPeer struct {
 	folderCommand  atomic.Pointer[linkv1.Command]
 	folderAnswered chan struct{}
 	described      chan *linkv1.HarnessDescribed
+	// mark is the durable replay mark of the machine. A real server advances it
+	// before it acknowledges an event and welcomes every later stream with it, so
+	// the subtests that share one state folder see the history the client holds.
+	mark atomic.Uint64
+}
+
+// advanceMark raises the durable replay mark to through and never lowers it.
+func (p *testClientPeer) advanceMark(through uint64) {
+	for {
+		current := p.mark.Load()
+		if through <= current || p.mark.CompareAndSwap(current, through) {
+			return
+		}
+	}
 }
 
 func (p *testClientPeer) Join(_ context.Context, request *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
@@ -101,8 +115,8 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 	}
 	command := p.folderCommand.Load()
 	welcome := &linkv1.Welcome{
-		State:      &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1},
-		ServerTime: timestamppb.Now(), LinkRevision: 3,
+		State:           &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1},
+		LastEventNumber: p.mark.Load(), ServerTime: timestamppb.Now(), LinkRevision: 3,
 	}
 	if command != nil {
 		welcome.State.Approval = linkv1.Approval_APPROVAL_APPROVED
@@ -142,7 +156,8 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 					default:
 					}
 				}
-				reply = &linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{EventAck: &linkv1.EventAck{Through: frame.GetEvent().GetNumber()}}}
+				p.advanceMark(frame.GetEvent().GetNumber())
+				reply = &linkv1.OpenResponse{Kind: &linkv1.OpenResponse_EventAck{EventAck: &linkv1.EventAck{Through: p.mark.Load()}}}
 			case frame.GetCommandResult().GetCommandId() == command.GetId():
 				select {
 				case p.folderAnswered <- struct{}{}:
