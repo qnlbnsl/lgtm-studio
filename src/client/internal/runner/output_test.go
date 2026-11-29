@@ -917,6 +917,7 @@ func TestSprint5LargeVisibleRecords(t *testing.T) {
 
 func TestSprint5ToolSlotPressure(t *testing.T) {
 	const omittedDiagnostic = "The agent returned an unknown tool status."
+	const fullTableDiagnostic = "The agent's tool table is full."
 	call := func(index int, kind, status string) string {
 		return outputUpdate(fmt.Sprintf(`{"sessionUpdate":%q,"toolCallId":"fixture-tool-%d","title":"Fixture tool %d","status":%q}`,
 			kind, index, index, status))
@@ -945,8 +946,8 @@ func TestSprint5ToolSlotPressure(t *testing.T) {
 				t.Error("an in-flight tool lost its slot or its completion update")
 			}
 			for _, diagnostic := range diagnostics {
-				if diagnostic != omittedDiagnostic {
-					t.Error("tool pressure did not use the fixed omission diagnostic")
+				if diagnostic != fullTableDiagnostic {
+					t.Error("tool pressure did not use the fixed diagnostic of a full tool table")
 				}
 			}
 		})
@@ -1186,4 +1187,137 @@ func TestSprint5ParkedParserWithoutSendableText(t *testing.T) {
 	if len(recorded.snapshot()) != 0 {
 		t.Error("the sender numbered a held credential suffix")
 	}
+}
+
+func TestSprint5LongVisibleTitles(t *testing.T) {
+	const before = "text before the visible frames 雪"
+	const titleStart = "Fixture \"quoted\" title\n界 "
+	const boundaryRune = "🧪"
+	prefix := titleStart + strings.Repeat("x", 509-len(titleStart))
+	wantTitle := prefix + "…"
+	for _, kind := range []string{"tool_call", "tool_call_update", "permission_request"} {
+		for _, titleSize := range []int{9_000, 40_000} {
+			for _, readerSize := range []int{4096, 8192} {
+				t.Run(fmt.Sprintf("%s/%d bytes/%d reader", kind, titleSize, readerSize), func(t *testing.T) {
+					// The next character crosses byte 512. The prefix and ellipsis fit exactly.
+					title := prefix + boundaryRune + strings.Repeat("y", titleSize-len(prefix)-len(boundaryRune))
+					record := `"toolCallId":"fixture-tool","status":"in_progress","title":` + outputJSON(title)
+					script := outputTextFrame(before)
+					visibleIndex := 1
+					switch kind {
+					case "permission_request":
+						script += `{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","options":[{"optionId":"reject","name":"Reject","kind":"reject_once"}],"toolCall":{` +
+							record + "}}}\n"
+					case "tool_call_update":
+						script += outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool","status":"pending","title":"Initial title"}`)
+						visibleIndex++
+						fallthrough
+					case "tool_call":
+						script += outputUpdate(`{"sessionUpdate":"` + kind + `",` + record + "}")
+					}
+
+					rows, diagnostics := runOutputReports(t, readerSize, script)
+					if len(rows) != visibleIndex+1 || len(diagnostics) != 0 {
+						t.Fatalf("the long-title stream numbered %d rows before the final text and produced %d diagnostics", len(rows), len(diagnostics))
+					}
+					for _, row := range rows {
+						requireOutputIdentity(t, row)
+					}
+					first := rows[0]
+					if first.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT ||
+						first.GetText().GetText() != before || first.GetText().GetPosition() != 0 {
+						t.Error("the first text did not arrive before the visible record")
+					}
+					visible := rows[visibleIndex]
+					if kind == "permission_request" {
+						note := visible.GetNote()
+						if visible.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE ||
+							note.GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
+							note.GetSubject() != wantTitle {
+							t.Error("the refusal note did not keep the exact bounded title")
+						}
+						return
+					}
+
+					tool := visible.GetTool()
+					if visible.GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS ||
+						tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS || tool.GetTitle() != wantTitle {
+						t.Error("the tool report did not keep its status and exact bounded title")
+					}
+					if kind == "tool_call_update" {
+						initial := rows[1]
+						if initial.GetTool().GetTitle() != "Initial title" || initial.GetTool().GetRevision() != 1 ||
+							visible.GetItemId() != initial.GetItemId() || tool.GetRevision() != 2 {
+							t.Error("the tool update did not keep the initial item and advance its revision")
+						}
+					} else if tool.GetRevision() != 1 {
+						t.Error("the tool call did not start at revision one")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSprint5FullToolTableDiagnostic(t *testing.T) {
+	const wantDiagnostic = "The agent's tool table is full."
+	var script strings.Builder
+	script.WriteString(outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-invalid-tool","status":"unknown-fixture-status"}`))
+	for index := range outputToolSlots + 1 {
+		script.WriteString(outputUpdate(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool-%d","title":"Fixture tool","status":"in_progress"}`, index)))
+	}
+	rows, diagnostics := runOutputReports(t, 4096, script.String())
+	if len(rows) != outputToolSlots {
+		t.Fatalf("the saturated tool table numbered %d live calls, want %d", len(rows), outputToolSlots)
+	}
+	if len(diagnostics) != 2 || diagnostics[0] == "" || diagnostics[0] == wantDiagnostic || diagnostics[1] != wantDiagnostic {
+		t.Error("the full tool table and unknown status must produce distinct fixed diagnostics")
+	}
+}
+
+func TestSprint5IdenticalScreenedOutputStopsGroup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		const text = "unchanged screened output"
+		const wantError = "The agent output could not be saved."
+		var recorded outputEventRecorder
+		var attempts, stops int
+		opts := outputFixtureOptions(&recorded)
+		opts.TryEmit = func(_ context.Context, event *linkv1.Event) (bool, error) {
+			attempts++
+			row := event.GetThreadOutput()
+			if row.GetText().GetText() != text || row.GetText().GetPosition() != 0 {
+				t.Error("the append candidate did not contain the expected text at position zero")
+			}
+			if attempts == 1 {
+				return false, ErrStaleOutputScreening
+			}
+			// An unguarded retry can succeed at the append gate, so only the sender can prevent it.
+			recorded.add(event)
+			return true, nil
+		}
+		opts.StopGroup = func(context.Context) error {
+			stops++
+			return nil
+		}
+		opts.End = func(_ context.Context, reason linkv1.AgentReportReason) error {
+			if stops != 1 {
+				t.Error("the end report must follow exactly one confirmed group stop")
+			}
+			recorded.add(outputEnded(reason))
+			return nil
+		}
+		input := bufio.NewReaderSize(strings.NewReader(outputTextFrame(text)), 4096)
+		if err := RunOutput(ctx, input, opts); err == nil || err.Error() != wantError {
+			t.Error("the unchanged candidate did not return the fixed output-send error")
+		}
+		if attempts != 1 || stops != 1 {
+			t.Errorf("got %d append attempts and %d group stops, want one of each", attempts, stops)
+		}
+		events := recorded.snapshot()
+		if len(events) != 1 || events[0].GetAgentEnded().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER {
+			t.Error("the unchanged candidate must yield only one agent end report with reason OTHER")
+		}
+	})
 }
