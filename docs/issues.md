@@ -9100,3 +9100,5 @@ Found on 2026-11-29 while the folder proof was planned (decision 40 of the runne
 What must hold: an end can name folder changed and adapter missing, the server accepts and stores both, and the website shows a sentence for each.
 Where: the comment on `AgentReportReason` in the contract, `validAgentEnded`, `src/server/internal/agents/reports.go`, and the texts of the lead's column.
 It does not block the build. It belongs to the next revision of the link, in sprint 6.
+
+Note of 2026-11-29 on issue 1813: two visible words still say "Failed" after the plan `web-one-thread`: the state word of a preview process (`browser.state_word.failed`) and the sample word "Failed start" in `agentStatus` of `src/frontend/src/data.ts`. The owner's rule on engineering terms asks for "errored". They change with the work by hand on the catalog.
