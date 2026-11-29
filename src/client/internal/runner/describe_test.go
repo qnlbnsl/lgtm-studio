@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -120,6 +121,54 @@ func TestSprint5Description(t *testing.T) {
 		f.requireProbe(t, "session/set_config_option", "session/set_config_option", "session/set_config_option")
 	})
 
+	t.Run("large_session_new_reply", func(t *testing.T) {
+		const retainedAlternatives = 123
+		choices, alternatives := largeDescriptionModels(200)
+		defaultModel := &linkv1.HarnessModel{Id: "local", Label: "Local", Efforts: []*linkv1.HarnessOption{
+			descriptionOption("medium", "Medium"), descriptionOption("low", "Low"),
+		}}
+		want := &linkv1.HarnessDescription{
+			AdapterVersion: "fixture", SignedIn: true, Cut: true,
+			Modes:               []*linkv1.HarnessOption{descriptionOption("auto", "Auto"), descriptionOption("plan", "Plan")},
+			DefaultModelEfforts: defaultModel.Efforts,
+			Models:              append([]*linkv1.HarnessModel{defaultModel}, alternatives[:retainedAlternatives]...),
+		}
+		next := proto.CloneOf(want)
+		next.Models = append(next.Models, alternatives[retainedAlternatives])
+		if proto.Size(want) > acpDescriptionLimit || proto.Size(next) <= acpDescriptionLimit {
+			t.Fatal("the expected model prefix did not stop at the description budget")
+		}
+
+		modelChoices := append([]acpFields{choices[0], acpChoice(defaultModel.Id, defaultModel.Label)}, choices[1:]...)
+		script := describeACPChoices("fixture", true,
+			acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"),
+				acpChoice("unknown", "Unknown"), acpChoice("plan", "Plan")),
+			acpSelect("model", "model", defaultModel.Id, modelChoices...),
+			acpSelect("effort", "thought_level", "medium", acpChoice("medium", "Medium"), acpChoice("low", "Low")))
+		frame := script[len(script)-1].Frame
+		frame["id"] = 2
+		encoded, err := json.Marshal(frame)
+		delete(frame, "id")
+		if err != nil || len(encoded)+1 != 56_387 {
+			t.Fatal("the session creation fixture did not produce the expected reply size")
+		}
+		var probes []string
+		for i, model := range alternatives {
+			// Keep each later reply small. It only needs to offer the selected model and the next one.
+			offered := choices[i:min(i+2, len(choices))]
+			script = script.config("model", model.Id, []acpFields{acpSelect("model", "model", model.Id, offered...)})
+			probes = append(probes, "session/set_config_option")
+		}
+		f := build.describe(t, script, nil, "fixture")
+		report, err := f.run()
+		requireDescriptionIdentity(t, report, err)
+		if report.GetDescription() == nil {
+			t.Fatalf("the large session reply produced failure %s instead of a usable description", report.GetFailure())
+		}
+		requireDescription(t, report, err, want)
+		f.requireProbe(t, probes...)
+	})
+
 	t.Run("usable_without_optional_lists", func(t *testing.T) {
 		modes := acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"))
 		f := build.describe(t, describeACPChoices("fixture", true, modes), nil, "fixture")
@@ -195,6 +244,18 @@ func describeCurrent(config acpFields, value string) acpFields {
 
 func descriptionOption(id, label string) *linkv1.HarnessOption {
 	return &linkv1.HarnessOption{Id: id, Label: label}
+}
+
+func largeDescriptionModels(count int) ([]acpFields, []*linkv1.HarnessModel) {
+	choices := make([]acpFields, 0, count)
+	models := make([]*linkv1.HarnessModel, 0, count)
+	label := strings.Repeat("L", 128)
+	for i := range count {
+		id := fmt.Sprintf("%04d%s", i, strings.Repeat("m", 124))
+		choices = append(choices, acpChoice(id, label))
+		models = append(models, &linkv1.HarnessModel{Id: id, Label: label})
+	}
+	return choices, models
 }
 
 func descriptionFixtureFilter() *OutputFilter {

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,64 @@ const (
 )
 
 const outputInvalidFrameDiagnostic = "The agent returned an invalid protocol frame."
+
+func TestSprint5ControlReplyBudget(t *testing.T) {
+	sessionResult := func(t *testing.T, count, lastLabelBytes int) []byte {
+		t.Helper()
+		choices, models := largeDescriptionModels(count)
+		choices[count-1] = acpChoice(models[count-1].Id, strings.Repeat("L", lastLabelBytes))
+		result, err := json.Marshal(acpFields{
+			"sessionId": acpFixtureSession,
+			"configOptions": []acpFields{
+				acpSelect("model", "model", models[0].Id, choices...),
+			},
+		})
+		if err != nil {
+			t.Fatal("could not encode the session result fixture")
+		}
+		return result
+	}
+	readSessionReply := func(ctx context.Context, result []byte) (acpControl, error) {
+		frame := fmt.Sprintf("{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":%s}\n", result)
+		return readACPControl(ctx, bufio.NewReader(strings.NewReader(frame)), "", &acpPending{id: 2})
+	}
+
+	t.Run("fitting_reply_credit", func(t *testing.T) {
+		// This result also fits the budget, and it exceeds a flat 56-kibibyte record cap.
+		result := sessionResult(t, 215, 107)
+		var sink outputCreditProbe
+		decoder := acpDecoder{ctx: t.Context(), reader: bufio.NewReader(bytes.NewReader(result)), sink: &sink}
+		var matched bool
+		err := acpReadValue(&decoder, 1, func(raw []byte) error {
+			matched = bytes.Equal(raw, result)
+			return nil
+		})
+		if sink.invalid || sink.high > outputBudget || sink.current != 0 {
+			t.Errorf("the reply decoder peaked at %d charged bytes and kept %d bytes", sink.high, sink.current)
+		}
+		if err != nil || !matched {
+			t.Fatal("the reply decoder did not return the complete fitting session result")
+		}
+		if sink.high < len(result) {
+			t.Fatal("the retained session result was missing from the decoder's charges")
+		}
+		control, err := readSessionReply(t.Context(), result)
+		if err != nil || !bytes.Equal(control.reply.result, result) {
+			t.Fatal("the control reader did not deliver the complete fitting session result")
+		}
+	})
+
+	t.Run("above_budget_refused", func(t *testing.T) {
+		result := sessionResult(t, 234, 107)
+		if len(result) != outputBudget+1 {
+			t.Fatal("the session result fixture was not one byte over the budget")
+		}
+		control, err := readSessionReply(t.Context(), result)
+		if err == nil || err.Error() != outputInvalidFrameDiagnostic || len(control.reply.result) != 0 {
+			t.Fatal("the oversized control reply was not refused with the fixed frame diagnostic")
+		}
+	})
+}
 
 func TestSprint5StopDrainsDecodedText(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
