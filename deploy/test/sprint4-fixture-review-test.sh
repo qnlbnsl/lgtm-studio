@@ -34,6 +34,15 @@ docker_shim() {
                 record_call compose-config
                 exec "$S4_FROZEN_DOCKER" compose "$@"
             fi
+            if [[ $# == 3 && $1 == config && $2 == --format && $3 == json ]]; then
+                record_call compose-config-json
+                exec "$S4_FROZEN_DOCKER" compose "$@"
+            fi
+            if [[ $# == 5 && $1 == --profile && $2 == setup &&
+                $3 == config && $4 == --format && $5 == json ]]; then
+                record_call compose-profile-setup-json
+                exec "$S4_FROZEN_DOCKER" compose "$@"
+            fi
             if [[ $# == 4 && $1 == --profile && ( $2 == setup || $2 == '*' ) &&
                 $3 == config && $4 == --quiet ]]; then
                 record_call "compose-profile-$2"
@@ -225,6 +234,18 @@ forwarded() {
         [[ $output == "$expected_output" && $(<"$S4_TEST_DIR/calls") == "$expected_call" ]]
 }
 
+# The resolved model holds the password, so the output is only parsed and never printed.
+# The model must name the selected project and hold the web service.
+forwarded_model() {
+    local expected_call=$1 output
+    shift
+    : >"$S4_TEST_DIR/calls" || return 1
+    output=$(driver "$@" 2>/dev/null) &&
+        [[ $(<"$S4_TEST_DIR/calls") == "$expected_call" ]] &&
+        jq -e --arg project "$COMPOSE_PROJECT_NAME" \
+            '.name == $project and (.services.web | type == "object")' <<<"$output" >/dev/null 2>&1
+}
+
 refused() {
     : >"$S4_TEST_DIR/calls" && rm -f -- "$S4_TEST_DIR/driver-entered" || return 1
     if quiet driver "$@"; then return 1; fi
@@ -261,6 +282,10 @@ s4_compose_acceptance() {
         forwarded "compose-profile-$profile" '' docker compose -f "$base" --profile "$profile" config --quiet ||
             { fail "The Compose guard must accept the selected base and profile $profile."; status=1; }
     done
+    forwarded_model compose-config-json docker compose config --format json ||
+        { fail "The Compose guard must forward the launcher's read of the resolved model."; status=1; }
+    forwarded_model compose-profile-setup-json docker compose -f "$base" --profile setup config --format json ||
+        { fail 'The Compose guard must forward the resolved model with the selected base and profile.'; status=1; }
     forwarded compose-up '' docker compose up -d server ||
         { fail 'The Compose guard must accept starting a service in the selected stack.'; status=1; }
     return "$status"
@@ -280,6 +305,23 @@ s4_compose_refusals() {
         { fail 'The Compose guard must refuse a profile outside setup and the wildcard.'; status=1; }
     refused docker compose down ||
         { fail 'The Compose guard must refuse the down verb.'; status=1; }
+    # The read of the resolved model is accepted only on standard output, in JSON, for the
+    # selected project and base.
+    refused docker compose config --format yaml ||
+        { fail 'The Compose guard must refuse the model in another format.'; status=1; }
+    local model_file=$S4_TEST_DIR/model.json
+    refused docker compose config --format json --output "$model_file" && [[ ! -e $model_file ]] ||
+        { fail 'The Compose guard must refuse writing the model to a file with --output.'; status=1; }
+    refused docker compose config --format json -o "$model_file" && [[ ! -e $model_file ]] ||
+        { fail 'The Compose guard must refuse writing the model to a file with -o.'; status=1; }
+    refused docker compose config --format json --no-interpolate ||
+        { fail 'The Compose guard must refuse an added config option.'; status=1; }
+    refused docker compose -p other-project config --format json ||
+        { fail 'The Compose guard must refuse the model of a project supplied with -p.'; status=1; }
+    refused docker compose -f "$other_base" config --format json ||
+        { fail 'The Compose guard must refuse the model of a base outside the selected tree.'; status=1; }
+    refused docker compose --profile other-profile config --format json ||
+        { fail 'The Compose guard must refuse the model of a profile outside setup and the wildcard.'; status=1; }
     return "$status"
 }
 

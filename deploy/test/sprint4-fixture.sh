@@ -583,7 +583,12 @@ s4_guard_compose() {
     command=${1:-}
     case $command in
         version) "$s4_docker" compose "$@" 2>/dev/null; return ;;
-        config) [[ $# == 2 && $2 == --quiet ]] || return 1 ;;
+        # The launcher validates the selected model and reads its resolved web ports as JSON
+        # on standard output. Every other config form stays refused.
+        config)
+            [[ ( $# == 2 && $2 == --quiet ) || ( $# == 3 && $2 == --format && $3 == json ) ]] ||
+                return 1
+            ;;
         up|build|run|rm|restart|stop|exec|ps|port|logs) ;;
         *) return 1 ;;
     esac
