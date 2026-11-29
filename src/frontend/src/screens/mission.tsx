@@ -2,7 +2,7 @@
 // result beside it. In Define the end result is a draft that the lead rewrites as the owner
 // answers. Each question holds one decision. An answered question stays where it was asked.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
-import { AgentFailureReason, AgentState, ThreadItemKind, type Agent as LeadRecord } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as LeadRecord, type ThreadItem as LeadItem } from '@lgtm/api/agents';
 import { Icon, cx, href, go, update, clock, dayLabel, ago, useNow, useMedia, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
@@ -386,25 +386,131 @@ function useLeadThread(scope: SessionScope, agentId: Id): LeadThreadView {
   return handle.read();
 }
 
-// Item 7 shows the text of the watched rows as plain text. The transcript renderer comes later.
+const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
+  [ThreadNoteKind.CANCELLED]: 'The reply was cancelled.',
+  [ThreadNoteKind.REFUSED]: 'The agent refused this message.',
+  [ThreadNoteKind.NO_USAGE_LEFT]: 'The agent has no usage left.',
+  [ThreadNoteKind.SIGNED_OUT]: 'Claude Code is signed out on this machine.',
+  [ThreadNoteKind.TURN_FAILED]: 'The reply failed.',
+  [ThreadNoteKind.PERMISSION_REFUSED]: "The agent's permission request was refused.",
+  [ThreadNoteKind.AGENT_STOPPED]: 'The agent stopped. Some output may be missing.',
+  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: 'This message did not reach the agent.',
+  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: 'The cancellation did not reach the agent.',
+  [ThreadNoteKind.OUTPUT_MISSING]: 'Some output of the agent is missing here.',
+  [ThreadNoteKind.CLIENT_RESTARTED]: 'The client restarted.',
+  [ThreadNoteKind.HISTORY_RESTORED]: "The machine's history was restored. This message may not have reached the agent.",
+  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: "The machine's history was restored before cancellation could be confirmed.",
+  [ThreadNoteKind.AGENT_FAILED]: 'The agent failed before this turn could finish.',
+};
+
+const leadToolStatus: Partial<Record<ToolStatus, string>> = {
+  [ToolStatus.PENDING]: 'Pending',
+  [ToolStatus.IN_PROGRESS]: 'In progress',
+  [ToolStatus.COMPLETED]: 'Completed',
+  [ToolStatus.FAILED]: 'Errored',
+};
+
+// The watch supplies item order. The two uncertain actions move next to their own
+// message or reply when it is present. A note without a visible target stays in order.
+function placeLeadNotes(items: readonly LeadItem[]): readonly LeadItem[] {
+  const messages = new Map<bigint, bigint>();
+  const replies = new Map<bigint, bigint>();
+  for (const item of items) {
+    if (item.kind === ThreadItemKind.USER) messages.set(item.turn, item.number);
+    if (item.kind === ThreadItemKind.AGENT || item.kind === ThreadItemKind.TOOLS) replies.set(item.turn, item.number);
+  }
+
+  const notesAfter = new Map<bigint, LeadItem[]>();
+  const rows: LeadItem[] = [];
+  for (const item of items) {
+    const note = item.content.case === 'note' ? item.content.value.kind : undefined;
+    const target = note === ThreadNoteKind.HISTORY_RESTORED ? messages.get(item.turn)
+      : note === ThreadNoteKind.CANCELLATION_UNCONFIRMED ? replies.get(item.turn) ?? messages.get(item.turn)
+        : undefined;
+    if (target === undefined) rows.push(item);
+    else {
+      const notes = notesAfter.get(target);
+      if (notes) notes.push(item);
+      else notesAfter.set(target, [item]);
+    }
+  }
+  return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
+}
+
+// Fences format code, including an unfinished block in a growing answer. All
+// other text is literal, including references and links.
+function LeadText({ text }: { text: string }) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const fence = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+  const blocks: ComponentChildren[] = [];
+  let proseStart = 0;
+  const addProse = (end: number) => {
+    const prose = lines.slice(proseStart, end).join('\n');
+    if (prose) blocks.push(<p key={proseStart}>{prose}</p>);
+  };
+  for (let index = 0; index < lines.length; index++) {
+    const marker = fence.exec(lines[index]!)?.[1];
+    if (!marker) continue;
+    addProse(index);
+    const start = index++;
+    for (; index < lines.length; index++) {
+      const closing = fence.exec(lines[index]!);
+      if (closing?.[1]?.startsWith(marker) && !closing[2]?.trim()) break;
+    }
+    blocks.push(<pre class="code" key={start}><code>{lines.slice(start + 1, index).join('\n')}</code></pre>);
+    proseStart = index + 1;
+  }
+  addProse(lines.length);
+  return <div class="mc-prose">{blocks}</div>;
+}
+
 function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
   const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true);
-  const rows = view.items.filter((item) => item.content.case === 'text' && (item.kind === ThreadItemKind.USER || item.kind === ThreadItemKind.AGENT));
+  const rows = useMemo(() => placeLeadNotes(view.items), [view.items]);
   useLayoutEffect(() => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [view.items]);
-  const onScroll = (e: { currentTarget: HTMLDivElement }) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight; });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const onScroll = (e: { currentTarget: HTMLDivElement }) => {
+    const el = e.currentTarget;
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+  };
   let lastSpeaker: ThreadItemKind | null = null;
-  return <div ref={box} class="mc-thread" onScroll={onScroll} tabindex={0} aria-label={`Conversation with the ${lead.name.toLowerCase()}`}>
+  return <div ref={box} class="mc-thread mc-lead-thread" onScroll={onScroll} tabindex={0} aria-label={`Conversation with the ${lead.name.toLowerCase()}`}>
     <div class="mc-col">
       {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? 'No messages' : 'Loading thread…'}</strong></div>}
       {rows.map((item) => {
-        const text = item.content.case === 'text' ? item.content.value : '';
-        const meta = item.kind === ThreadItemKind.AGENT && lastSpeaker !== item.kind; lastSpeaker = item.kind;
-        return item.kind === ThreadItemKind.USER
-          ? <div class="mc-msg mine" key={String(item.number)}><div class="mc-prose"><p style="white-space:pre-wrap">{text}</p></div></div>
-          : <div class="mc-msg" key={String(item.number)}>
-            {meta && <div class="mc-who"><Avatar agent={lead} size="sm" status={false} /><b>{lead.name}</b></div>}
-            <div class="mc-prose"><p style="white-space:pre-wrap">{text}</p></div>
+        const { content } = item;
+        const key = String(item.number);
+        if (content.case === 'tool') {
+          return <div class="mc-act mc-lead-tool" key={key}>
+            <Icon name="wrench" size={13} />
+            <span>{content.value.title}</span>
+            <span class="faint">{leadToolStatus[content.value.status]}</span>
           </div>;
+        }
+        if (content.case === 'note') {
+          const sentence = leadNoteText[content.value.kind];
+          return sentence ? <div class="mc-note" key={key}>
+            <Icon name="dot" size={13} />
+            <span>
+              <span>{sentence}</span>
+              {content.value.subject && <span class="mc-lead-subject">{content.value.subject}</span>}
+            </span>
+          </div> : null;
+        }
+        if (content.case !== 'text') return null;
+        const mine = item.kind === ThreadItemKind.USER;
+        const meta = !mine && lastSpeaker !== item.kind;
+        lastSpeaker = item.kind;
+        return <div class={cx('mc-msg', mine && 'mine')} key={key}>
+          {meta && <div class="mc-who"><Avatar agent={lead} size="sm" status={false} /><b>{lead.name}</b></div>}
+          <LeadText text={content.value} />
+        </div>;
       })}
     </div>
   </div>;
@@ -427,7 +533,7 @@ function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: Sess
         { label: 'Stop agent', icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
       ]} />}
     </div>
-    <LeadRows lead={shown} view={view} />
+    <LeadRows key={lead.id} lead={shown} view={view} />
     <div class="mc-box">
       <div class="mc-unit">
         <Composer s={composerState} agentId={lead.id} bare leadActions={actions} />

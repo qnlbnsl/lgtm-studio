@@ -98,6 +98,14 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-note.success { color: var(--color-success); font-weight: var(--weight-medium); }
 .mc-working { display: flex; align-items: center; gap: 8px; color: var(--color-muted); font-size: var(--text-sm); min-height: 24px; }
 
+.mc-lead-thread { scroll-behavior: auto; }
+.mc-lead-thread .mc-prose { grid-template-columns: minmax(0, 1fr); }
+.mc-lead-thread .mc-prose p, .mc-lead-thread .mc-prose pre.code, .mc-lead-subject { white-space: pre-wrap; }
+.mc-lead-thread .mc-note, .mc-lead-tool, .mc-lead-thread pre.code { overflow-wrap: anywhere; }
+.mc-lead-tool { display: flex; align-items: baseline; gap: 6px; min-height: 24px; }
+.mc-lead-tool > svg, .mc-lead-thread .mc-note > svg { flex: none; align-self: center; }
+.mc-lead-subject { display: block; }
+
 /* a question holds one decision */
 /* The waiting decisions, the reply target and the message box are one unit with one edge and no gaps. */
 .mc-unit { --r: calc(var(--radius-md) - 1px); border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
