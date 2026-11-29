@@ -325,6 +325,9 @@ run_launcher_case() (
                     cmp -s -- "$case_dir/substitute-objects" "$case_dir/substitute-objects.expected"
             fi
             ;;
+        receipt-modes|receipt-durable|receipt-shape)
+            check_receipt_variant
+            ;;
         receipt-*)
             [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && ! -e $case_dir/fixture ]] &&
                 ! grep -Fq -- "$planted_value" "$case_dir/log" || return 1
@@ -464,7 +467,8 @@ off_loopback_certificate_pin() {
         $certificate_observation == "$(<"$case_dir/certificate.json")" ]] || { offline_only; return; }
 }
 SH
-    prepare_driver_records "$commit" cutover
+    prepare_receipt_variant "$commit" "$outcome" || return 1
+    prepare_driver_records "$commit" cutover && finish_receipt_variant "$outcome"
 }
 
 receipt_matches() {
@@ -847,6 +851,303 @@ git-trust-superuser|superuser|1|The superuser refuses a root-owned entry that is
 CASES
 }
 
+# The test writer added the cases below for issues 1759, 1760 and 1761 and for
+# the revision 3 certificate predicate. They share the record shape with the
+# paired test in src/linktest.
+cutover_shape=$test_dir/../../src/linktest/testdata/s5-cutover-receipt.json
+
+# A receipt variant changes the folders, the interpreter or the record of the
+# accepted control. It runs inside run_launcher_case, so it sees its locals.
+prepare_receipt_variant() {
+    local commit=$1 outcome=$2 field
+    case $resource in
+        rerun)
+            # The receipt of an earlier passing run of the same commit is in place.
+            cp -a -- "$S5_EARLIER_RECEIPTS"/. "$LGTM_S5_RECEIPT_DIR"/ &&
+                [[ -f $LGTM_S5_RECEIPT_DIR/$commit/cutover.json ]] || return 1
+            ;;
+        fresh) export LGTM_S5_RECEIPT_DIR=$LGTM_S5_RECEIPT_DIR/base ;;
+        open-base) chmod 0755 -- "$LGTM_S5_RECEIPT_DIR" || return 1 ;;
+        open-commit) mkdir -m 0750 -- "$LGTM_S5_RECEIPT_DIR/$commit" || return 1 ;;
+        durable) install_durability_probe || return 1 ;;
+    esac
+    case $outcome in
+        missing-field)
+            jq -c 'del(.retained_cutoff)' "$case_dir/admission.json" >"$case_dir/bad-admission.json" &&
+                mv -- "$case_dir/bad-admission.json" "$case_dir/admission.json" || return 1
+            ;;
+        shape|shape-missing-*)
+            field=${outcome#shape-missing-}
+            [[ $outcome != shape ]] || field=''
+            jq -c --arg commit "$commit" --arg field "$field" '
+                .example | .candidate_commit = $commit
+                | if $field == "" then . else delpaths([$field | split(".")]) end
+            ' "$cutover_shape" >"$case_dir/admission.json" &&
+                jq -c '. + {certificate:{
+                    initial:{welcome_revision:3},
+                    rotated:{refusal:"certificate_key_mismatch",forwarded_requests:0},
+                    restored:{welcome_revision:3}
+                }}' "$case_dir/admission.json" >"$case_dir/expected-receipt.json" || return 1
+            ;;
+    esac
+}
+
+finish_receipt_variant() {
+    local outcome=$1 test prefix
+    case $outcome in
+        test-failed)
+            # The named test runs and fails after it printed a valid record.
+            jq -c 'if .Action == "pass" and (.Test == "TestSprintFiveCutoverAdmission" or has("Package"))
+                then .Action = "fail" else . end' "$case_dir/go-events" >"$case_dir/go-events.failed" &&
+                mv -- "$case_dir/go-events.failed" "$case_dir/go-events"
+            ;;
+        shape|shape-missing-*)
+            # The test name and the output prefix come from the shared shape.
+            test=$(jq -er '.test' "$cutover_shape") &&
+                prefix=$(jq -er '.output_prefix' "$cutover_shape") &&
+                printf '%s\n' "$test" >"$case_dir/expected-test" &&
+                jq -c --arg test "$test" --arg prefix "$prefix" --rawfile receipt "$case_dir/admission.json" '
+                    if has("Test") then .Test = $test + (.Test | ltrimstr("TestSprintFiveCutoverAdmission")) else . end
+                    | if .Action == "output" and (.Output | startswith("S5_CUTOVER_RECEIPT "))
+                        then .Output = $prefix + $receipt else . end
+                ' "$case_dir/go-events" >"$case_dir/go-events.shape" &&
+                mv -- "$case_dir/go-events.shape" "$case_dir/go-events"
+            ;;
+    esac
+}
+
+# The probe wraps the real interpreter for one case. It records whether the
+# file renamed to cutover.json was flushed to disk with its final size.
+install_durability_probe() {
+    local real
+    real=$(type -P python3) && [[ $real != "$case_dir/bin/"* ]] || return 1
+    cat >"$case_dir/durability-probe.py" <<'PY' || return 1
+import os
+import runpy
+import sys
+
+synced = set()
+log = os.environ["S5_DURABILITY_LOG"]
+
+
+def identity(info):
+    return info.st_dev, info.st_ino, info.st_size
+
+
+def wrap_sync(real):
+    def sync(fd):
+        real(fd)
+        synced.add(identity(os.fstat(fd)))
+    return sync
+
+
+def wrap_move(real):
+    def move(source, destination, *args, **kwargs):
+        if os.path.basename(os.fspath(destination)) == "cutover.json":
+            state = "synced" if identity(os.stat(source)) in synced else "unsynced"
+            with open(log, "a") as record:
+                record.write(state + "\n")
+        return real(source, destination, *args, **kwargs)
+    return move
+
+
+os.fsync, os.fdatasync = wrap_sync(os.fsync), wrap_sync(os.fdatasync)
+os.replace, os.rename = wrap_move(os.replace), wrap_move(os.rename)
+
+arguments = sys.argv[1:]
+while arguments and arguments[0].startswith("-") and arguments[0] not in ("-", "-c", "-m"):
+    arguments.pop(0)
+if not arguments or arguments[0] == "-":
+    sys.argv = ["-"] + arguments[1:]
+    exec(compile(sys.stdin.read(), "<stdin>", "exec"), {"__name__": "__main__"})
+elif arguments[0] == "-c":
+    sys.argv = ["-c"] + arguments[2:]
+    exec(compile(arguments[1], "<string>", "exec"), {"__name__": "__main__"})
+elif arguments[0] == "-m":
+    sys.argv = arguments[1:]
+    runpy.run_module(arguments[1], run_name="__main__", alter_sys=True)
+else:
+    sys.argv = arguments
+    runpy.run_path(arguments[0], run_name="__main__")
+PY
+    printf '%s\n' '#!/bin/bash' \
+        "exec $(printf '%q' "$real") $(printf '%q' "$case_dir/durability-probe.py") \"\$@\"" \
+        >"$case_dir/bin/python3" && chmod 0700 "$case_dir/bin/python3" || return 1
+    export S5_DURABILITY_LOG=$case_dir/durability
+}
+
+private_to_owner() {
+    python3 - "$1" "$2" <<'PY'
+import os
+import stat
+import sys
+
+info = os.lstat(sys.argv[1])
+kind = stat.S_ISDIR if sys.argv[2] == "dir" else stat.S_ISREG
+sys.exit(not (kind(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077))
+PY
+}
+
+# This runs at the end of run_launcher_case for the variants above.
+check_receipt_variant() {
+    local base=$LGTM_S5_RECEIPT_DIR
+    local file=$base/$candidate/cutover.json
+    [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && ! -e $case_dir/fixture ]] || return 1
+    case $variant in
+        receipt-modes)
+            if [[ -e $file || -L $file ]]; then
+                ((status == 0)) && receipt_matches "$candidate" &&
+                    private_to_owner "$base" dir && private_to_owner "$base/$candidate" dir &&
+                    private_to_owner "$file" file
+            else
+                # A launcher may refuse a folder that is open to others instead of closing it.
+                [[ $resource != fresh ]] && ((status != 0)) && [[ ! -e $case_dir/completion ]] &&
+                    [[ -z $(find "$base" ! -type d -print -quit) ]]
+            fi
+            ;;
+        receipt-durable)
+            ((status == 0)) && receipt_matches "$candidate" &&
+                [[ -f $case_dir/durability && $(<"$case_dir/durability") == synced ]]
+            ;;
+        receipt-shape)
+            ((status == 0)) && grep -Fxq receipt-before-cleanup "$case_dir/events" && receipt_matches "$candidate"
+            ;;
+    esac
+}
+
+# Issue 1759: a rerun that fails leaves nothing that reads as the earlier pass.
+run_rerun_receipt() {
+    local outcome=$1
+    run_launcher_case receipt-retained "rerun-first-$outcome" || return 1
+    S5_EARLIER_RECEIPTS=$WORK/receipt-retained-rerun-first-$outcome/receipts \
+        run_launcher_case "receipt-$outcome" rerun &&
+        grep -Fxq 'The private Sprint 5 driver did not finish.' "$WORK/receipt-$outcome-rerun/log"
+}
+
+# Issue 1759: a refused record names its failed condition and no field value.
+run_named_refusal() {
+    local condition=$1 variant=receipt-refused-$1 sentence log value
+    case $condition in
+        secret-field|missing-field) variant=receipt-$condition ;;
+    esac
+    log=$WORK/$variant-named/log
+    sentence=$(jq -er --arg condition "$condition" '.refusals[$condition]' "$cutover_shape") || return 1
+    run_launcher_case "$variant" named && grep -Fxq -- "$sentence" "$log" || return 1
+    for value in 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 \
+        'revision 2 of the link' certificate_revoked synthetic-receipt-value; do
+        ! grep -Fq -- "$value" "$log" || return 1
+    done
+}
+
+assert_receipt_runs() {
+    local condition
+    ASSERTIONS+=(receipt-rerun receipt-reason)
+    check receipt-rerun 'A refused rerun of a passed commit leaves no receipt that reads as a pass.' \
+        run_rerun_receipt refused-report-below-mark || :
+    check receipt-rerun 'A rerun of a passed commit whose cutover test fails leaves no receipt that reads as a pass.' \
+        run_rerun_receipt test-failed || :
+    for condition in commit revision refusal welcome-revision report-below-mark report-at-cutoff \
+        rotated-refusal rotated-joined forwarded-count forwarded-relay secret-field missing-field; do
+        check receipt-reason "A record with a wrong $condition names the failed condition without a field value." \
+            run_named_refusal "$condition" || :
+    done
+}
+
+assert_receipt_privacy() {
+    ASSERTIONS+=(receipt-modes receipt-durable)
+    check receipt-modes 'The receipt folders that the launcher creates are owned by the user and closed to others.' \
+        run_launcher_case receipt-modes fresh || :
+    check receipt-modes 'A base folder that others can read never ends up holding a receipt.' \
+        run_launcher_case receipt-modes open-base || :
+    check receipt-modes 'A commit folder that its group can read never ends up holding a receipt.' \
+        run_launcher_case receipt-modes open-commit || :
+    check receipt-durable 'The receipt file is flushed to disk with its full content before it is renamed into place.' \
+        run_launcher_case receipt-durable durable || :
+}
+
+shape_readers() {
+    grep -Fq '"testdata/s5-cutover-receipt.json"' "$test_dir/../../src/linktest/sprint_five_cutover_test.go" &&
+        jq -e '.test == "TestSprintFiveCutoverAdmission" and (.fields | type == "object")
+            and (.example | type == "object")' "$cutover_shape" >/dev/null
+}
+
+assert_receipt_shape() {
+    local path
+    ASSERTIONS+=(receipt-shape)
+    check receipt-shape 'The paired test and these assertions read the same shape file.' shape_readers || :
+    check receipt-shape 'The example record of the shared shape leaves a receipt bound to the candidate.' \
+        run_launcher_case receipt-shape || :
+    while IFS= read -r path; do
+        check receipt-shape "A record of the shared shape without $path leaves no receipt." \
+            run_launcher_case "receipt-shape-missing-$path" || :
+    done < <(jq -r '[.fields | paths | join(".")] | .[]' "$cutover_shape")
+}
+
+# The certificate predicate expects revision 3 in its matcher, its messages,
+# its offline fixture and its wait for Welcome.
+certificate_case() (
+    local certificate_observation certificate_reason='' stub_window
+    source "$test_dir/sprint4-certificate.sh" || exit 1
+    revision() {
+        jq -c --argjson revision "$1" \
+            'walk(if type == "object" and has("link_revision") then .link_revision = $revision else . end)'
+    }
+    case $1 in
+        three)
+            certificate_observation=$(certificate_offline_observation | revision 3) &&
+                off_loopback_certificate_pin
+            ;;
+        welcome-two)
+            certificate_observation=$(certificate_offline_observation | revision 3 |
+                jq -c '(.initial.relay[] | select(.frame == "welcome")).link_revision = 2') || exit 1
+            ! off_loopback_certificate_pin &&
+                [[ $certificate_reason == 'The initial matching leaf'*'revision 3'* &&
+                    $certificate_reason != *'revision 2'* ]]
+            ;;
+        all-two)
+            certificate_observation=$(certificate_offline_observation | revision 2) || exit 1
+            ! off_loopback_certificate_pin
+            ;;
+        offline-fixture)
+            certificate_offline_observation | jq -e '
+                [.. | objects | select(has("link_revision")) | .link_revision]
+                | length > 0 and all(. == 3)' >/dev/null
+            ;;
+        wait-welcome)
+            # A test-controlled clock: each wait moves past the 30-second limit.
+            sleep() { SECONDS=$((SECONDS + 31)); }
+            # The function under test declares its own local named window.
+            certificate_window() { printf '%s\n' "$stub_window"; }
+            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":3}]'
+            certificate_wait_welcome m || exit 1
+            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":2}]'
+            ! certificate_wait_welcome m
+            ;;
+        live-on-fixture)
+            declare -F certificate_live_on_fixture >/dev/null &&
+                declare -f certificate_live | grep -q 'certificate_live_on_fixture'
+            ;;
+        *) exit 2 ;;
+    esac
+)
+
+assert_certificate_revision() {
+    ASSERTIONS+=(certificate-revision)
+    check certificate-revision 'The offline certificate gate passes.' \
+        bash "$test_dir/sprint4-certificate.sh" --assertions || :
+    check certificate-revision 'An observation of revision 3 Open and Welcome frames passes the predicate.' \
+        certificate_case three || :
+    check certificate-revision 'A revision 2 Welcome on a revision 3 Open fails its phase with a revision 3 message.' \
+        certificate_case welcome-two || :
+    check certificate-revision 'An observation of revision 2 frames fails the predicate.' certificate_case all-two || :
+    check certificate-revision 'The offline certificate fixture forwards only revision 3 frames.' \
+        certificate_case offline-fixture || :
+    check certificate-revision 'The wait for Welcome accepts revision 3 and refuses revision 2.' \
+        certificate_case wait-welcome || :
+    check certificate-revision 'The standalone certificate run collects through certificate_live_on_fixture.' \
+        certificate_case live-on-fixture || :
+}
+
 case "$#" in
     0)
         ASSERTIONS=(valid-owner missing-owner foreign-resource wrong-candidate skipped-driver)
@@ -866,6 +1167,10 @@ case "$#" in
         assert_receipt_conditions
         assert_cleanup_record
         assert_git_trust
+        assert_receipt_runs
+        assert_receipt_privacy
+        assert_receipt_shape
+        assert_certificate_revision
         ;;
     1)
         case "$1" in
@@ -876,6 +1181,10 @@ case "$#" in
             --git-prerequisite) assert_git_prerequisite ;;
             --receipts) assert_cutover_receipts ;;
             --driver) assert_driver_results ;;
+            --receipt-runs) assert_receipt_runs ;;
+            --receipt-privacy) assert_receipt_privacy ;;
+            --receipt-shape) assert_receipt_shape ;;
+            --certificate-revision) assert_certificate_revision ;;
             --client-environment)
                 original_path=$PATH
                 for script in checks.sh checks-s4.sh; do

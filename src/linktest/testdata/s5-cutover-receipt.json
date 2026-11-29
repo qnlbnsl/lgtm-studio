@@ -1,0 +1,63 @@
+{
+  "about": "The shape of the cutover record. TestSprintFiveCutoverAdmission emits one record of this shape, and the assertions of deploy/test/checks-s5.sh read this file. A field type is commit (40 or 64 lowercase hexadecimal digits), count (an integer from 0 below 2 to the power 63) or text (a string that is not empty).",
+  "test": "TestSprintFiveCutoverAdmission",
+  "output_prefix": "S5_CUTOVER_RECEIPT ",
+  "fields": {
+    "candidate_commit": "commit",
+    "link_revision": "count",
+    "refusal": {
+      "code": "text",
+      "reason": "text",
+      "message": "text"
+    },
+    "welcome": {
+      "link_revision": "count",
+      "last_event_number": "count"
+    },
+    "retained_cutoff": "count",
+    "fresh_report_number": "count"
+  },
+  "fixed": {
+    "link_revision": 3,
+    "refusal": {
+      "code": "failed_precondition",
+      "reason": "link_revision_mismatch",
+      "message": "The server speaks revision 3 of the link."
+    },
+    "welcome": {
+      "link_revision": 3
+    }
+  },
+  "above": {
+    "fresh_report_number": ["welcome.last_event_number", "retained_cutoff"]
+  },
+  "example": {
+    "candidate_commit": "1111111111111111111111111111111111111111",
+    "link_revision": 3,
+    "refusal": {
+      "code": "failed_precondition",
+      "reason": "link_revision_mismatch",
+      "message": "The server speaks revision 3 of the link."
+    },
+    "welcome": {
+      "link_revision": 3,
+      "last_event_number": 0
+    },
+    "retained_cutoff": 3,
+    "fresh_report_number": 6
+  },
+  "refusals": {
+    "commit": "The cutover record names another candidate commit.",
+    "revision": "The cutover record names another link revision.",
+    "refusal": "The cutover record does not hold the expected signed refusal.",
+    "welcome-revision": "The cutover Welcome names another link revision.",
+    "report-below-mark": "The fresh report is not above the Welcome mark and the retained cutoff.",
+    "report-at-cutoff": "The fresh report is not above the Welcome mark and the retained cutoff.",
+    "rotated-refusal": "The rotated certificate was not refused as a key mismatch.",
+    "rotated-joined": "The rotated certificate was not refused as a key mismatch.",
+    "forwarded-count": "The rotated certificate phase forwarded an application call.",
+    "forwarded-relay": "The rotated certificate phase forwarded an application call.",
+    "secret-field": "The cutover record holds an unexpected field.",
+    "missing-field": "The cutover record lacks a required field."
+  }
+}
