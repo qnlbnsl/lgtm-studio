@@ -1,4 +1,5 @@
-import type { Agent, ThreadItem } from '@lgtm/api/agents';
+import { equals } from '@bufbuild/protobuf';
+import { AgentSchema, type Agent, type ThreadItem } from '@lgtm/api/agents';
 import { currentLead, type WatchDelivery } from './agent-records';
 import { followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
 
@@ -25,7 +26,7 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
   let snapshotAttempt: WatchFeed['attempt'];
   let windowAgentAttempt: object | undefined;
   let retiredAgentAttempt: object | undefined;
-  let agentEvidence: { attempt: object; revision: bigint } | undefined;
+  let agentEvidence: { attempt: object; agent: Agent } | undefined;
   let awaitingThreadReplacement = false;
 
   function present(eligibleAgent: Agent | undefined, ready: boolean): void {
@@ -45,20 +46,25 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
       present(undefined, false);
       return;
     }
-    // A lower Agent revision from a new attempt needs a replacement thread snapshot.
+    // A changed Agent below the retained window can come from a restored history.
     if (snapshotAttempt && agentEvidence && attempt !== agentEvidence.attempt &&
-        agent.threadRevision < agentEvidence.revision) {
+        (agent.threadRevision < agentEvidence.agent.threadRevision ||
+          (agent.threadRevision < view.revision && !equals(AgentSchema, agent, agentEvidence.agent)))) {
       awaitingThreadReplacement = true;
+      if (feed.attempt === snapshotAttempt) snapshotAttempt.restart();
     }
     if (awaitingThreadReplacement) {
       present(view.eligibleAgent, false);
       return;
     }
 
-    agentEvidence = { attempt, revision: agent.threadRevision };
-    if (snapshotAttempt) windowAgentAttempt ??= attempt;
-    if (feed.attempt?.initialized && agent.threadRevision <= view.revision) present(agent, true);
-    else present(view.eligibleAgent, false);
+    agentEvidence = { attempt, agent };
+    if (feed.attempt?.initialized && agent.threadRevision <= view.revision) {
+      windowAgentAttempt = attempt;
+      present(agent, true);
+    } else {
+      present(view.eligibleAgent, false);
+    }
   }
 
   const unobserve = observeWatchUpdates(scope, reconcileAgent);
@@ -83,19 +89,20 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
       if (rolledBack) {
         // The Agent attempt that backed the old window cannot back the restored one.
         const lead = currentLead(scope, agentId);
-        const canReuse = lead?.agent && lead.attempt !== windowAgentAttempt &&
+        const previousWindowAgentAttempt = windowAgentAttempt;
+        const canReuse = lead?.agent && lead.attempt !== previousWindowAgentAttempt &&
           lead.attempt !== retiredAgentAttempt && lead.agent.threadRevision <= threadRevision;
+        windowAgentAttempt = undefined;
         present(undefined, false);
         agentEvidence = undefined;
         if (!canReuse) {
-          retiredAgentAttempt = lead?.attempt ?? windowAgentAttempt;
+          retiredAgentAttempt = lead?.attempt ?? previousWindowAgentAttempt;
           refreshAgents(scope);
         }
       } else if (awaitingThreadReplacement) {
         agentEvidence = undefined;
       }
       awaitingThreadReplacement = false;
-      windowAgentAttempt = agentEvidence?.attempt;
     } else if (change.case === 'saved' && snapshotAttempt === feed.attempt) {
       const item = change.value;
       if (item.threadRevision < view.revision) return;
@@ -104,7 +111,6 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
       if (index === -1) items.push(item);
       else items.splice(index, items[index]?.number === item.number ? 1 : 0, item);
       view = { ...view, items, revision: item.threadRevision };
-      if (!awaitingThreadReplacement) windowAgentAttempt = agentEvidence?.attempt;
     }
   }, deliver, ({ change }) => change.case === 'removedId');
 

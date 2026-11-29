@@ -69,7 +69,7 @@ export interface SessionScope {
 let session: SessionScope | null = null;
 let controller: AbortController | null = null;
 
-interface WatchAttempt { openedAt: number; initialized: boolean }
+interface WatchAttempt { openedAt: number; initialized: boolean; restart(): void }
 export interface WatchFeed { attempt?: WatchAttempt; controller: AbortController }
 const watchObservers = new WeakMap<SessionScope, Set<() => void>>();
 let machineFeed: WatchFeed | null = null;
@@ -220,8 +220,15 @@ export async function followWatch<T extends { change: { case: string | undefined
   const signal = AbortSignal.any([scope.signal, feed.controller.signal]);
   const repositoryMode = store.state.server.repositoryMode;
   for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
-    const attempt = { openedAt: performance.now(), initialized: false };
     const restart = new AbortController();
+    const attempt: WatchAttempt = {
+      openedAt: performance.now(),
+      initialized: false,
+      restart() {
+        attempt.initialized = false;
+        restart.abort();
+      },
+    };
     const attemptSignal = AbortSignal.any([signal, restart.signal]);
     feed.attempt = attempt;
     const ownsAttempt = () => scope.isCurrent() && !signal.aborted && feed.attempt === attempt;
@@ -229,8 +236,7 @@ export async function followWatch<T extends { change: { case: string | undefined
     const accept = (frame: T): boolean => {
       if (!current()) return false;
       if (restartOn?.(frame)) {
-        attempt.initialized = false;
-        restart.abort();
+        attempt.restart();
         update((s) => finishWatchUpdate(s, scope));
         return false;
       }
