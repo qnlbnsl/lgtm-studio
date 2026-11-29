@@ -186,7 +186,12 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
 		run, err := h.runner.admit(msg, canStart)
-		if err != nil || run == nil {
+		if err != nil {
+			// An admission error is a local fault, such as evidence that could not be saved.
+			// The owner stops and the started receipt stays for the next run.
+			return err
+		}
+		if run == nil {
 			return h.finishCommand(ctx, attempt, outcomeFailed)
 		}
 		if cancel := msg.GetCancelTurn(); cancel != nil {
@@ -204,8 +209,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		}
 		h.describing = true
 		h.work[attempt.id] = work
-		budget := expiry.Sub(clock.upperBound())
-		go h.runDescription(ctx, attempt.id, request, budget, canStart)
+		go h.runDescription(ctx, attempt.id, request, clock, admission, expiry, h.required)
 	case runnerRepository:
 		switch {
 		case h.runner.initRepository == nil:
@@ -215,8 +219,12 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		}
 		h.creating = true
 		h.work[attempt.id] = work
-		budget := expiry.Sub(clock.upperBound()) + creationGraceAfter
-		go h.runCreation(ctx, attempt.id, msg.GetMakeRepository(), budget, canStart)
+		// An unavailable clock bounds staging by the grace alone. CanPublish refuses it.
+		budget := creationGraceAfter
+		if now := clock.upperBound(); !now.IsZero() {
+			budget += max(expiry.Sub(now), 0)
+		}
+		go h.runCreation(ctx, attempt.id, msg.GetMakeRepository(), budget, canStart, h.required)
 	default:
 		return ErrStoreDamaged
 	}
@@ -232,45 +240,58 @@ func (h *commandHandler) complete(ctx context.Context, completion runnerCompleti
 	}
 }
 
+// runAdmitted runs admitted work. An error says that required local evidence is not durable,
+// so it reaches the owner, which stops without a result. Only a nil error carries an outcome.
 func (h *commandHandler) runAdmitted(ctx context.Context, id string, run func(context.Context) (linkv1.CommandOutcome, error)) {
 	outcome, err := run(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		outcome = outcomeFailed
+	if ctx.Err() != nil {
+		return
 	}
 	switch outcome {
 	case outcomeDone, outcomeFailed, outcomeExpired, outcomeInterrupted:
 	default:
 		outcome = outcomeFailed
 	}
-	h.complete(ctx, runnerCompletion{id: id, outcome: outcome})
+	h.complete(ctx, runnerCompletion{id: id, outcome: outcome, err: err})
 }
 
-func (h *commandHandler) runDescription(ctx context.Context, id string, request *linkv1.DescribeHarness, budget time.Duration, canStart func() bool) {
-	describeCtx, cancel := context.WithTimeout(ctx, max(budget, 0))
-	described, err := h.runner.describe(describeCtx, id, request)
-	cancel()
-	completion := runnerCompletion{id: id, outcome: outcomeFailed}
-	switch {
-	case ctx.Err() != nil:
-		return
-	case err != nil || described == nil:
-		if !canStart() {
-			completion.outcome = outcomeExpired
+// startingAt samples the conservative clock once for a first effect. A zero sample means the
+// clock is unavailable, and it never authorizes work.
+func (c serverClock) startingAt(admission, expiry time.Time) (time.Time, bool) {
+	now := c.upperBound()
+	return now, !now.IsZero() && !now.Before(admission) && now.Before(expiry)
+}
+
+// runDescription checks the clock again in the worker immediately before the describer runs,
+// and bounds the describer by the time left before expiry from that same sample.
+func (h *commandHandler) runDescription(ctx context.Context, id string, request *linkv1.DescribeHarness, clock serverClock, admission, expiry time.Time, emit requiredEmitter) {
+	completion := runnerCompletion{id: id, outcome: outcomeExpired}
+	if now, ok := clock.startingAt(admission, expiry); ok {
+		describeCtx, cancel := context.WithTimeout(ctx, expiry.Sub(now))
+		described, err := h.runner.describe(describeCtx, id, request)
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil || described == nil:
+			if clock.canStart(admission, expiry) {
+				completion.outcome = outcomeFailed
+			}
+		default:
+			described = proto.CloneOf(described)
+			described.CommandId, described.Harness = id, request.GetHarness()
+			completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: described},
+			})
 		}
-	default:
-		described = proto.CloneOf(described)
-		described.CommandId, described.Harness = id, request.GetHarness()
-		completion.outcome, completion.err = h.appendRequired(ctx, &linkv1.Event{
-			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: described},
-		})
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	h.complete(ctx, completion)
 }
 
-func (h *commandHandler) runCreation(ctx context.Context, id string, request *linkv1.MakeRepository, budget time.Duration, canStart func() bool) {
+func (h *commandHandler) runCreation(ctx context.Context, id string, request *linkv1.MakeRepository, budget time.Duration, canStart func() bool, emit requiredEmitter) {
 	filter, checkpoint := h.filter, h.runner.checkpoint
 	point := func(name string) func(context.Context) error {
 		return func(ctx context.Context) error {
@@ -304,25 +325,59 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 		} else {
 			made.Result = &linkv1.RepositoryMade_Refusal{Refusal: refusal}
 		}
-		completion.outcome, completion.err = h.appendRequired(ctx, &linkv1.Event{
+		completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RepositoryMade{RepositoryMade: made},
 		})
+		if ctx.Err() != nil {
+			return
+		}
 	}
 	h.complete(ctx, completion)
 }
 
-// appendRequired numbers the report that a done result needs. A report that cannot fit or
-// cannot be represented fails the command. Other store errors stop the link.
-func (h *commandHandler) appendRequired(ctx context.Context, event *linkv1.Event) (linkv1.CommandOutcome, error) {
-	_, err := h.store.appendFilteredReport(ctx, h.filter, event)
+// requiredEmitter numbers a report that a done result needs. It returns only after the report
+// has a positive durable number or cannot be numbered.
+type requiredEmitter func(context.Context, *linkv1.Event) (uint64, error)
+
+// errRequiredReportOwner says that no process owner numbers required reports.
+var errRequiredReportOwner = errors.New("link: no owner numbers required reports")
+
+// appendRequired numbers a required report through the fenced emitter of the process owner. A
+// report that cannot fit in an event or cannot be represented fails the command. Other errors
+// stop the link.
+func appendRequired(ctx context.Context, emit requiredEmitter, event *linkv1.Event) (linkv1.CommandOutcome, error) {
+	if emit == nil {
+		return outcomeFailed, errRequiredReportOwner
+	}
+	number, err := emit(ctx, event)
 	switch {
-	case err == nil:
+	case err == nil && number != 0:
 		return outcomeDone, nil
-	case errors.Is(err, ErrOutboxFull), errors.Is(err, ErrEventTooLarge), errors.Is(err, errInvalidReport),
+	case err == nil:
+		return outcomeFailed, errRequiredReportOwner
+	case errors.Is(err, ErrEventTooLarge), errors.Is(err, errInvalidReport),
 		errors.Is(err, ErrCredentialScreening), errors.Is(err, errStaleOutputFilter), errors.Is(err, ErrInvalidCommand):
 		return outcomeFailed, nil
 	default:
 		return outcomeFailed, err
+	}
+}
+
+// appendRequiredEvent is the one fenced emitter of required action reports. It takes the space
+// broadcast before each nonblocking attempt, so a release of the Hello fence, an acknowledgement
+// or an adoption after a refusal still wakes it. It waits with no lock held.
+func (r *clientRun) appendRequiredEvent(ctx context.Context, event *linkv1.Event) (uint64, error) {
+	for {
+		space := r.store.spaceAvailable()
+		number, err := r.tryAppendEvent(ctx, event)
+		if err != nil || number != 0 {
+			return number, err
+		}
+		select {
+		case <-space:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
 	}
 }
 

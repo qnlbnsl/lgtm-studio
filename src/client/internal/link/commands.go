@@ -110,6 +110,9 @@ type commandHandler struct {
 	describing bool
 	creating   bool
 	runnerDone chan runnerCompletion
+	// required is the fenced emitter of the process owner for required action reports. The
+	// owner installs it before the first stream.
+	required requiredEmitter
 }
 
 func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, error), send func(context.Context, *session, *linkv1.CommandResult) error, elapsed func() (time.Duration, error), logger *slog.Logger) *commandHandler {

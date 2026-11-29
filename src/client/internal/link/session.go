@@ -207,6 +207,10 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		retire = sync.OnceFunc(retire)
 		defer retire()
 	}
+	if r.commands != nil && r.commands.required == nil {
+		// Every required action report numbers through the fenced emitter of this run.
+		r.commands.required = r.appendRequiredEvent
+	}
 	r.holdNumbering()
 	defer r.releaseNumbering()
 	bounds := r.store.historyBounds()
@@ -708,7 +712,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	var restartDeadline <-chan time.Time
 	requestClosed := false
 
-	busy, haveEvents, held := false, true, false
+	// held makes a paused retained row eligible for another try. warned records that its pause
+	// has the one fixed warning. It resets only when a row advances or the stream ends.
+	busy, haveEvents, held, warned := false, true, false, false
 	canSendEvent := func() bool {
 		retained := handedThrough+1 < l.run.announcement.firstEventNumber
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
@@ -851,8 +857,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				event, err := cursor.next(sendEvent)
 				if errors.Is(err, errReplayHeld) {
 					// Keep the number and bytes. Screening or an authoritative mark unblocks it.
-					if !held {
+					if !warned {
 						l.run.logger.Warn("link_event_held", "code", "credential_screening")
+						warned = true
 					}
 					held, haveEvents = true, false
 					continue
@@ -864,6 +871,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 					haveEvents = false
 					continue
 				}
+				warned = false
 			default:
 				continue
 			}
