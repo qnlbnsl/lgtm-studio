@@ -3,12 +3,16 @@ import type { CallOptions } from '@connectrpc/connect';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
 } from '@lgtm/api/projects';
+import type { LeadThreadView } from './agent-thread';
 import type { SessionScope } from './sync';
 
 const requestKeyHeader = 'Lgtm-Request-Key';
 
 // The server can wait 25 seconds for the machine. Allow five more seconds for transport, as the folder helper does.
 const repositoryAttemptTimeout = 30_000;
+// CreateProject is one write on the server and holds no wait for the machine. A silent transport ends here,
+// and the dialog keeps the key for a deliberate replay.
+const projectAttemptTimeout = 30_000;
 
 /** A conservative local window inside the server's retention of a request key. */
 export const actionReplayWindow = 23 * 60 * 60 * 1000;
@@ -74,5 +78,33 @@ export function createRepository(intent: RepositoryIntent, attempt: ActionAttemp
 
 /** Sends the frozen project request. An obsolete reply or failure returns undefined. */
 export function createProject(intent: ProjectIntent, attempt: ActionAttempt): Promise<CreateProjectResponse | undefined> {
-  return callAction(intent.key, attempt, (options) => attempt.scope.clients.projects.createProject(intent.body, options));
+  return callAction(intent.key, attempt, (options) => attempt.scope.clients.projects.createProject(intent.body, options),
+    { timeoutMs: projectAttemptTimeout });
+}
+
+/** The state and actions of one mounted project lead, for both its head menu and its composer. */
+export interface LeadActions {
+  draft: string;
+  setDraft(text: string): void;
+  canSend: boolean;
+  cancelTurn: bigint | undefined;
+  canCancel: boolean;
+  showStop: boolean;
+  canStop: boolean;
+  send(): void;
+  cancel(turn: bigint): void;
+  stop(): void;
+  canReplay(kind: 'send' | 'cancel' | 'stop'): boolean;
+  replay(kind: 'send' | 'cancel' | 'stop'): void;
+}
+
+// A stub of the test writer for item 6 of the plan `go-s5-web-agents`. The builder replaces its body.
+export function bindRealLeadActions(
+  scope: SessionScope, agentId: string, thread: () => LeadThreadView, isVisible: () => boolean,
+): () => LeadActions {
+  void scope; void agentId; void thread; void isVisible;
+  return () => ({
+    draft: '', setDraft() {}, canSend: false, cancelTurn: undefined, canCancel: false, showStop: false, canStop: false,
+    send() {}, cancel() {}, stop() {}, canReplay: () => false, replay() {},
+  });
 }

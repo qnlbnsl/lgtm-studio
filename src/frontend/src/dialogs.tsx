@@ -258,8 +258,10 @@ function RealNewProject({ s, d }: DialogProps) {
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
     const choice = freshChoice(f);
     if (!choice) return undefined;
+    // A repository that the first stage just confirmed needs no watch. A watched one needs the current snapshot.
+    const snapshot = f.repo === NEW_REPOSITORY ? undefined : server.currentRepositorySnapshot();
     const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
-      : byId(store.state.repos, f.repo)?.folders[f.clientId] ? f.repo : undefined;
+      : snapshot && byId(snapshot.repos, f.repo)?.folders[f.clientId] ? f.repo : undefined;
     if (!repositoryId) return undefined;
     return {
       clientId: f.clientId, repositoryId, goal: f.goal, harness: choice.harness,
@@ -371,8 +373,10 @@ function RealNewProject({ s, d }: DialogProps) {
   useLayoutEffect(() => () => {
     if (creation.current?.phase === 'sending') creation.current.controller.abort();
   }, []);
-  // A machine or repository that leaves the workspace leaves the form as well.
+  // A machine or repository that leaves the workspace leaves the form as well, unless a stage depends on it.
+  // A retained stage keeps its selection, so an explicit retry can replay it when the records return.
   useLayoutEffect(() => {
+    if (repository.current || project.current || creation.current) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, clientId)) patch.clientId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
@@ -386,15 +390,21 @@ function RealNewProject({ s, d }: DialogProps) {
   const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
   const offered = options.find((choice) => choice.harness === LEAD_HARNESS)?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
+  // The machine and harness pair is an entry once it is described, also when the description is not usable.
+  const described = !!choices?.some((choice) => choice.clientId === clientId && choice.harness === LEAD_HARNESS);
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
   const why = feedback || (!m ? null : m.status !== 'online' ? `${m.name} is offline.`
-    : choices && !description ? 'No signed-in subscription is available for the project lead.' : null);
+    : !description ? 'No signed-in subscription is available for the project lead.' : null);
   const harnessName = HARNESSES[LEAD_HARNESS]!.name;
   const models = description?.models ?? [];
   const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
     : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
   const pickLead = (next: LeadPick) => edit({ lead: next });
+  const shown = (list: readonly { id: string; label: string }[], id: string | undefined, saved: string | undefined, empty: string) => {
+    const option = id === undefined ? undefined : list.find((o) => o.id === id);
+    return option ? option.label || option.id : saved || id || empty;
+  };
   const trigger = (label: string) => <><span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
   return <Dialog title="New project" size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
       {why && <span class="why" style={{ overflowWrap: 'anywhere' }}>{why}</span>}
@@ -445,12 +455,12 @@ function RealNewProject({ s, d }: DialogProps) {
       <span class="label">Project lead</span>
       <div class="new-project-lead-row" role="group" aria-label="Project lead">
         <Menu class="pick" label="Harness" disabled={!description} trigger={trigger(description ? harnessName : 'Harness')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label="Model" disabled={!description} trigger={trigger(lead.modelLabel || lead.modelId || 'Model')} items={[
+        <Menu class="pick" label="Subscription" disabled={!description} trigger={trigger(description || described ? harnessName : 'Subscription')} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label="Model" disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
           { label: 'Harness default', checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
         ]} />
-        <Menu class="pick" label="Effort" disabled={!description || !efforts.length} trigger={trigger(lead.effortLabel || lead.effortId || 'Effort')} items={[
+        <Menu class="pick" label="Effort" disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, 'Effort'))} items={[
           { label: 'Harness default', checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
           ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
         ]} />

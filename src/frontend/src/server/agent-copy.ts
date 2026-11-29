@@ -2,6 +2,8 @@ import { Code, ConnectError } from '@connectrpc/connect';
 
 const refused = 'The server refused the request.';
 const noAnswer = 'The server did not answer.';
+// The server stores this settlement and replays it under the same key, so a retry needs a new key.
+const notTaken = 'The machine did not take the folder command.';
 
 // The contract pairs each public sentence of the agent actions with its Connect code.
 // Sign-in and watch-lag replies cause transitions elsewhere, so they have no sentence here.
@@ -49,5 +51,6 @@ export function agentActionFailure(error: unknown): string {
 /** True when the failure leaves the outcome open, so the same request may be sent again under its key. */
 export function agentActionUnresolved(error: unknown): boolean {
   const text = agentActionFailure(error);
-  return text === noAnswer || (error instanceof ConnectError && error.code === Code.DeadlineExceeded && text !== refused);
+  return text === noAnswer ||
+    (error instanceof ConnectError && error.code === Code.DeadlineExceeded && text !== refused && text !== notTaken);
 }

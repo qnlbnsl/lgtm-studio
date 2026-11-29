@@ -8745,3 +8745,11 @@ Found on 2026-11-28 after the build of machine removal in the project part (item
 What must hold: the two paired cases assert the new form after a removal: the itemized saves from before the removal are unchanged in number, one refresh reference follows the removal, and no itemized removal is published. Every other assertion of the two cases stays.
 Where: `src/linktest/sprint_four_settlement_test.go`; `src/linktest/sprint_four_waiting_test.go`; `src/linktest/sprint_four_projects_test.go`.
 It blocks the whole paired gate until it is amended.
+
+## 1775. One workspace test of the website can fail in the whole browser suite
+
+Found on 2026-11-28. `machine slots count unreleased leads` in `src/frontend/e2e/agent-workspace.spec.ts` failed once at desktop width in a run of the whole browser suite on a busy host. It passed ten times in a row when it ran alone, and in a run of its file beside the creation spec.
+
+What must hold: the case does not depend on timing that a busy host breaks.
+Where: `src/frontend/e2e/agent-workspace.spec.ts`.
+It does not block the build.

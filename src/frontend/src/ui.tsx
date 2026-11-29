@@ -12,6 +12,9 @@ import {
   threadOf, openRequests, byId, threadRouteForRequest, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById,
 } from './data';
 import * as act from './actions';
+import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
+import type { LeadThreadView } from './server/agent-thread';
+import type { SessionScope } from './server/sync';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
 
 // Shared help for settings. A tap pins the explanation until dismissal.
@@ -1205,3 +1208,9 @@ export function StateWord({ status }: { status: Status }) { return <span class={
   {status.word}
 </span>; }
 export { go };
+
+// ---- the real project lead ------------------------------------------------------
+// A stub of the test writer for item 6 of the plan `go-s5-web-agents`. The builder replaces its body.
+export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThreadView): LeadActions {
+  return bindRealLeadActions(scope, agentId, () => thread, () => true)();
+}
