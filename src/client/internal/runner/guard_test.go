@@ -68,6 +68,26 @@ func TestSprint5GuardJournal(t *testing.T) {
 		fixture.awaitGroupProof(t)
 	})
 
+	t.Run("sync stays ahead of acknowledgement and adapter entry", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		fixture.mark(t, "hold-sync")
+		fixture.startClient(t)
+		fixture.await(t, "before-sync", "the supervisor did not reach the guarded journal sync")
+
+		// Give a concurrent spawn time to reach both witnesses while the sync is held.
+		time.Sleep(300 * time.Millisecond)
+		if fixture.has("client-ack") {
+			t.Error("the client received acknowledgement while the guarded record sync was held")
+		}
+		if fixture.has("adapter-entered") {
+			t.Error("the adapter entered while the guarded record sync was held")
+		}
+		fixture.mark(t, "allow-sync")
+		fixture.awaitStartup(t)
+		fixture.mark(t, "stop")
+		fixture.awaitGroupProof(t)
+	})
+
 	for _, test := range []struct {
 		name  string
 		phase string
@@ -134,6 +154,34 @@ func TestSprint5GuardJournal(t *testing.T) {
 		}
 		if fixture.has("adapter-entered") || fixture.readRecord(t) != record {
 			t.Fatal("reusing the exact refused start must preserve its record and leave the adapter unstarted")
+		}
+	})
+
+	t.Run("recovery syncs the directory before accepting proof", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		record := fixture.record(t, "cleanup_pending")
+		record.GroupGone = true
+		fixture.writeRecord(t, record)
+		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
+		defer cancel()
+
+		var attempted bool
+		err := func() error {
+			restore := state.SetSyncFolderForTest(func(path string) error {
+				if path == fixture.path("runner") {
+					attempted = true
+					return errors.New("fixture withheld the exit proof directory sync")
+				}
+				return syncGuardFixtureDirectory(path)
+			})
+			defer restore()
+			return recoverGuard(ctx, fixture.journal(), nil)
+		}()
+		if !attempted || err == nil {
+			t.Error("recovery accepted proof without a successful journal directory sync")
+		}
+		if err := recoverGuard(ctx, fixture.journal(), nil); err != nil {
+			t.Fatal("recovery did not accept the same proof after the directory sync succeeded")
 		}
 	})
 }
@@ -228,27 +276,200 @@ func TestSprint5GuardNative(t *testing.T) {
 	t.Run("unrelated group at a reused identity", func(t *testing.T) {
 		fixture := newGuardFixture(t)
 		supervisor, pid := fixture.reusedIDs(t)
+		supervisorIdentity, supervisorErr := nativeGuardIdentity(supervisor)
+		guardIdentity, guardErr := nativeGuardIdentity(pid)
+		if supervisorErr != nil || guardErr != nil || supervisorIdentity.BootIdentity != guardIdentity.BootIdentity {
+			t.Fatal("read the current boot and reused process identities")
+		}
 		record := fixture.record(t, "guarded")
 		record.SupervisorPID, record.GuardPID, record.GroupID = supervisor, pid, pid
-		record.SupervisorStartTime, record.GuardStartTime = 1, 1
-		record.BootIdentity = "different-fixture-boot"
-		fixture.writeRecord(t, record)
-		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
-		defer cancel()
-		if err := recoverGuard(ctx, fixture.journal(), nil); err == nil {
-			t.Error("a live reused identifier was incorrectly accepted as absent")
-		}
-		record.GroupGone = true
-		fixture.writeRecord(t, record)
-		proofCtx, cancelProof := context.WithTimeout(context.Background(), guardFixtureLimit)
-		defer cancelProof()
-		if err := recoverGuard(proofCtx, fixture.journal(), nil); err != nil {
-			t.Error("durable proof of the original group's exit did not survive identity reuse")
-		}
+		record.SupervisorStartTime = supervisorIdentity.StartTime + 1
+		record.GuardStartTime = guardIdentity.StartTime + 1
+
+		t.Run("different boot persists proof", func(t *testing.T) {
+			// The ruling of 2026-11-28 says, "a record whose boot identity differs from the current boot proves that the old group is gone.
+			// Recovery then saves the proof as it does for a confirmed exit and succeeds, and it signals nothing."
+			record.BootIdentity = "different-" + guardIdentity.BootIdentity
+			fixture.writeRecord(t, record)
+			ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
+			defer cancel()
+			if err := recoverGuard(ctx, fixture.journal(), nil); err != nil {
+				t.Error("recovery did not accept a different boot as proof that the old group was gone")
+			}
+			proof := record
+			proof.GroupGone = true
+			if fixture.readRecord(t) != proof {
+				t.Error("recovery did not save the group exit proof for the previous boot")
+			}
+		})
+
+		t.Run("same boot with changed start fails closed", func(t *testing.T) {
+			record.BootIdentity = guardIdentity.BootIdentity
+			fixture.writeRecord(t, record)
+			ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
+			defer cancel()
+			if err := recoverGuard(ctx, fixture.journal(), nil); err == nil || fixture.readRecord(t) != record {
+				t.Error("recovery accepted or rewrote an unproved group on the current boot")
+			}
+
+			record.GroupGone = true
+			fixture.writeRecord(t, record)
+			if err := recoverGuard(ctx, fixture.journal(), nil); err != nil {
+				t.Error("durable proof of the original group's exit did not survive identity reuse")
+			}
+		})
+
 		fixture.mark(t, "check-unrelated")
 		fixture.await(t, "unrelated-responsive", "the unrelated group did not survive recovery")
 		if fixture.has("unrelated-signalled") || !fixture.live(pid) || !fixture.live(supervisor) {
 			t.Fatal("recovery signalled the unrelated group")
+		}
+	})
+
+	t.Run("supervisor survives a shutdown signal", func(t *testing.T) {
+		for _, test := range []struct {
+			name   string
+			signal unix.Signal
+		}{
+			{"interrupt", unix.SIGINT},
+			{"hangup", unix.SIGHUP},
+			{"termination", unix.SIGTERM},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				fixture := newGuardFixture(t)
+				fixture.mark(t, "hold-termination")
+				client := fixture.startClient(t)
+				fixture.awaitStartup(t)
+				record := fixture.guardedRecord(t)
+				adapter, child := fixture.requireGroup(t, record, client)
+				supervisor, err := nativeGuardProcess(record.SupervisorPID)
+				if err != nil || record.SupervisorPID <= 1 || supervisor.parent != client ||
+					supervisor.start != record.SupervisorStartTime || supervisor.group == record.GroupID ||
+					supervisor.exited || !fixture.live(record.SupervisorPID) {
+					t.Fatal("refuse to signal a process without the verified fixture supervisor identity")
+				}
+				if err := unix.Kill(record.SupervisorPID, test.signal); err != nil {
+					t.Fatal("send the shutdown signal to the fixture supervisor")
+				}
+				fixture.mark(t, "probe-group")
+				fixture.await(t, "probe-finished", "the client did not check for premature group exit")
+				if !fixture.live(record.SupervisorPID) || fixture.has("before-termination") ||
+					fixture.has("probe-claimed-absence") || fixture.readRecord(t).GroupGone {
+					t.Fatal("the supervisor did not survive the shutdown signal with the group still guarded")
+				}
+				fixture.requireGroup(t, record, client)
+				fixture.crash(t, client)
+				fixture.await(t, "before-termination", "the surviving supervisor did not observe client death")
+				fixture.mark(t, "allow-termination")
+				fixture.requireRecovery(t, adapter, child, record.GuardPID)
+			})
+		}
+	})
+
+	t.Run("final wait checks for live group members", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		fixture.mark(t, "observe-final-census")
+		client := fixture.startClient(t)
+		fixture.awaitStartup(t)
+		record := fixture.guardedRecord(t)
+		adapter, child := fixture.requireGroup(t, record, client)
+
+		fixture.mark(t, "stop")
+		fixture.awaitGroupProof(t)
+		if !fixture.has("final-census-rechecked") {
+			t.Error("the final wait accepted leader exit without retrying a census that found a live member")
+		}
+		fixture.requireGone(t, adapter, child, record.GuardPID, record.SupervisorPID)
+	})
+
+	t.Run("signal rejects a mismatched boot", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		_, pid := fixture.reusedIDs(t)
+		group, _, err := ownGuardGroup(pid)
+		// Signal zero checks acceptance without delivering a signal to the group.
+		if err != nil || group.signal(0) != nil {
+			t.Fatal("the verified fixture group did not pass the signal checks")
+		}
+		group.identity.BootIdentity = "different-" + group.identity.BootIdentity
+		if err := group.signal(0); err == nil {
+			t.Error("a different boot identity reached the group signal")
+		}
+	})
+
+	t.Run("signal requires a direct child", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		pid := fixture.start(t, "guard-fixture-unrelated")
+		fixture.await(t, "unrelated-ready", "the unrelated group did not register")
+		if !fixture.write("signal-parent-target", pid) {
+			t.Fatal("publish the fixture group for the sibling signal check")
+		}
+		fixture.start(t, "guard-fixture-supervisor-witness")
+		var accepted bool
+		fixture.await(t, "signal-parent-result", "the sibling did not check its authority over the fixture group")
+		if !fixture.read("signal-parent-result", &accepted) || accepted {
+			t.Error("a verified fixture group without direct parentage reached the group signal")
+		}
+	})
+
+	t.Run("proof requires the current lease", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		fixture.mark(t, "hold-termination")
+		client := fixture.startClient(t)
+		fixture.awaitStartup(t)
+		record := fixture.guardedRecord(t)
+		adapter, child := fixture.requireGroup(t, record, client)
+		fixture.crash(t, client)
+		fixture.await(t, "before-termination", "the supervisor did not reach the teardown barrier")
+
+		path := fixture.journal() + ".lease"
+		if err := os.Rename(path, path+".superseded"); err != nil {
+			t.Fatal("move the supervisor's held lease aside")
+		}
+		lease, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal("create the replacement lease")
+		}
+		defer lease.Close()
+		if err := unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+			t.Fatal("hold the replacement lease")
+		}
+		fixture.mark(t, "allow-termination")
+		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
+		defer cancel()
+		if !guardFixtureWait(ctx, fixture.noLiveMembers) {
+			t.Fatal("the supervisor did not finish tearing down the group after its lease changed")
+		}
+		fixture.requireGone(t, adapter, child, record.GuardPID, record.SupervisorPID)
+		if fixture.readRecord(t) != record {
+			t.Error("the supervisor changed the journal after losing the current lease")
+		}
+	})
+
+	t.Run("adapter replacement after hashing is refused", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		guardFixtureCopyExecutable(t, fixture.path("replacement-adapter"))
+		fixture.mark(t, "hold-adapter-start")
+		fixture.startClient(t)
+		fixture.await(t, "before-adapter-start", "the leader did not finish hashing the launch members")
+
+		if err := os.Rename(fixture.path("replacement-adapter"), fixture.path("adapter")); err != nil {
+			t.Fatal("replace the hashed adapter with a different inode")
+		}
+		fixture.mark(t, "allow-adapter-start")
+		ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
+		defer cancel()
+		if !guardFixtureWait(ctx, func() bool {
+			return fixture.has("client-rejected") || fixture.has("client-ack") || fixture.has("adapter-entered") || fixture.has("fixture-failed")
+		}) {
+			t.Fatal("the guard did not decide whether to start the replacement adapter")
+		}
+		if !fixture.has("client-rejected") || fixture.has("client-ack") || fixture.has("adapter-entered") {
+			t.Error("the guard did not refuse the adapter that replaced the hashed file")
+			if fixture.has("client-ack") || fixture.has("adapter-entered") {
+				fixture.awaitStartup(t)
+				fixture.mark(t, "stop")
+				fixture.awaitGroupProof(t)
+			}
 		}
 	})
 
@@ -754,10 +975,35 @@ func (f guardFixture) run(mode string) int {
 	case "guard-fixture-unrelated":
 		return f.runUnrelated(ctx)
 	case "guard-fixture-supervisor-witness":
+		if f.has("signal-parent-target") {
+			return f.checkSignalParent()
+		}
 		if !f.write("supervisor-witness-ready", pid) {
 			return 91
 		}
 		<-ctx.Done()
+	}
+	return 0
+}
+
+func (f guardFixture) checkSignalParent() int {
+	var pid int
+	if !f.read("signal-parent-target", &pid) || pid <= 1 || pid == os.Getpid() {
+		return 91
+	}
+	member, ok := f.member(pid)
+	process, processErr := nativeGuardProcess(pid)
+	identity, identityErr := nativeGuardIdentity(pid)
+	if !ok || member.PID != pid || member.Role != "guard-fixture-unrelated" ||
+		member.PPID != os.Getppid() || member.Group != pid || !f.live(pid) ||
+		processErr != nil || process.exited || process.parent != os.Getppid() ||
+		identityErr != nil || identity.GroupID != pid || identity.StartTime != process.start {
+		return 91
+	}
+	group := ownedGuardGroup{pid: pid, identity: identity}
+	// The target is a verified sibling. Signal zero delivers nothing even if the parent check is absent.
+	if !f.write("signal-parent-result", group.signal(0) == nil) {
+		return 91
 	}
 	return 0
 }
@@ -822,6 +1068,26 @@ func (f guardFixture) runGuard(ctx context.Context) int {
 				return errors.New("fixture termination barrier was interrupted")
 			}
 			return nil
+		}
+	}
+	if f.has("hold-adapter-start") {
+		beforeGuardAdapterStartForTest = func() {
+			if !f.write("before-adapter-start", true) || !guardFixtureWait(ctx, func() bool { return f.has("allow-adapter-start") }) {
+				f.write("fixture-failed", true)
+			}
+		}
+	}
+	if f.has("observe-final-census") {
+		seen := false
+		guardFinalCensusForTest = func(live bool, err error) (bool, error) {
+			if !seen {
+				seen = true
+				return true, nil
+			}
+			if !f.has("final-census-rechecked") && !f.write("final-census-rechecked", true) {
+				f.write("fixture-failed", true)
+			}
+			return live, err
 		}
 	}
 	return GuardMain()
@@ -897,6 +1163,10 @@ func (f guardFixture) runClient(ctx context.Context) int {
 	defer spec.Directory.Close()
 	process, err := startGuard(ctx, spec)
 	if err != nil && process == nil && f.has("relative-path") {
+		f.write("client-rejected", true)
+		return 0
+	}
+	if errors.Is(err, errGuardAdapter) && process == nil && f.has("hold-adapter-start") {
 		f.write("client-rejected", true)
 		return 0
 	}

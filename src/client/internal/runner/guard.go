@@ -426,6 +426,9 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
 	// A nil Stderr attaches the null device.
+	if beforeGuardAdapterStartForTest != nil {
+		beforeGuardAdapterStartForTest()
+	}
 	if !guardLaunchMembersMatch(members) || cmd.Start() != nil {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
@@ -631,6 +634,9 @@ func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
 		}
 		if exited {
 			live, err := guardGroupHasLiveMembers(group.pid)
+			if guardFinalCensusForTest != nil {
+				live, err = guardFinalCensusForTest(live, err)
+			}
 			if err == nil && !live {
 				return nil
 			}
@@ -639,3 +645,9 @@ func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
 	}
 	return errGuardUnproved
 }
+
+// This is a stub of the test writer for the barrier after hashing and before the last identity check.
+var beforeGuardAdapterStartForTest func()
+
+// This is a stub of the test writer for the supervisor's final live-member observation.
+var guardFinalCensusForTest func(bool, error) (bool, error)
