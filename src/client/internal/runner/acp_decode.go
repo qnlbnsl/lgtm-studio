@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,9 +42,15 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 
 	// The output sender only needs display fields. A protocol dispatcher
 	// can still receive permission options and other request parameters.
-	_, outputOnly := sink.(*outputSink)
+	output, outputOnly := sink.(*outputSink)
 	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID, outputOnly: outputOnly}
 	defer d.releaseRecord()
+	defer func() {
+		titleCredit := cap(d.titles.tool) + cap(d.titles.permission)
+		if titleCredit != 0 {
+			sink.Release(titleCredit)
+		}
+	}()
 	if _, err := d.space(); err != nil {
 		if err == io.EOF {
 			return io.EOF
@@ -65,6 +72,9 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 	}
 	if d.recordOverflow || !json.Valid(d.record) {
 		return errACPFrame
+	}
+	if outputOnly {
+		return output.recordWithTitles(d.record, d.titles)
 	}
 	return sink.Record(d.record)
 }
@@ -88,6 +98,7 @@ type acpDecoder struct {
 	outputOnly bool
 
 	record         []byte
+	titles         acpVisibleTitles
 	recordOverflow bool
 	skipRecording  bool
 	streaming      bool
@@ -323,12 +334,7 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		if err != nil {
 			return err
 		}
-		for i := range len("null") {
-			if err := d.recordByte("null"[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.recordNull()
 	}
 	switch kind {
 	case acpEnvelope:
@@ -370,6 +376,10 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		}
 	case acpUpdate:
 		switch key {
+		case "title":
+			if d.outputOnly {
+				return d.visibleTitle(&d.titles.tool, outputTitleLimit, outputTitleLimit, depth)
+			}
 		case "sessionUpdate":
 			if err := d.discriminator(&d.update, 128); err != nil {
 				return err
@@ -400,8 +410,67 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 				return d.streamText()
 			}
 		}
+	case acpPermissionTool:
+		if key == "title" {
+			// Ordinary permission subjects keep their own display cap.
+			// Titles larger than the record allowance use the compact tool form.
+			return d.visibleTitle(&d.titles.permission, outputSubjectLimit, outputRecordRoom, depth)
+		}
 	}
 	return d.value(depth)
+}
+
+type acpVisibleTitles struct {
+	tool       []byte
+	permission []byte
+}
+
+func (d *acpDecoder) visibleTitle(title *[]byte, limit, ellipsisAt, depth int) error {
+	next, err := d.peek()
+	if err != nil {
+		return err
+	}
+	if next != '"' {
+		if *title != nil {
+			d.sink.Release(cap(*title))
+			*title = nil
+		}
+		return d.value(depth)
+	}
+	if *title == nil {
+		if err := d.sink.Acquire(d.ctx, limit); err != nil {
+			return err
+		}
+		*title = make([]byte, 0, limit)
+	}
+	*title = (*title)[:0]
+	size := 0
+	d.skipRecording = true
+	err = d.stringValue(func(p []byte) error {
+		if remaining := limit - size; remaining > 0 {
+			*title = append(*title, p[:outputPrefix(p, remaining)]...)
+		}
+		size = min(size+len(p), ellipsisAt+1)
+		return nil
+	})
+	d.skipRecording = false
+	if err != nil {
+		return err
+	}
+	if size > ellipsisAt {
+		prefix := (*title)[:outputPrefix(*title, outputTitleLimit-len(outputEllipsis))]
+		*title = append(bytes.TrimRight(prefix, outputEllipsis), outputEllipsis...)
+	}
+	return d.recordNull()
+}
+
+func (d *acpDecoder) recordNull() error {
+	for i := range len("null") {
+		if err := d.recordByte("null"[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {

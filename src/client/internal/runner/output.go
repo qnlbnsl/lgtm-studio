@@ -27,10 +27,14 @@ const (
 	outputInterval        = 300 * time.Millisecond
 	outputRecordRoom      = 8 << 10
 	outputToolSlots       = 8
+	outputTitleLimit      = 512
+	outputSubjectLimit    = 1024
+	outputEllipsis        = "…"
 	omittedToolDiagnostic = "The agent returned an unknown tool status."
+	fullToolDiagnostic    = "The agent's tool table is full."
 	// This reserves the map, the retained titles and identifiers, and a
 	// replacement title while the previous title is still referenced.
-	outputToolStorage = outputToolSlots*(512+160) + 256 + 512
+	outputToolStorage = outputToolSlots*(outputTitleLimit+160) + 256 + outputTitleLimit
 )
 
 var (
@@ -128,10 +132,11 @@ const (
 )
 
 type outputRequest struct {
-	kind  outputRequestKind
-	size  int
-	bytes []byte
-	done  chan error
+	kind   outputRequestKind
+	size   int
+	bytes  []byte
+	titles acpVisibleTitles
+	done   chan error
 }
 
 type outputSink struct {
@@ -159,7 +164,11 @@ func (s *outputSink) prepareText(size int) error {
 }
 
 func (s *outputSink) Record(record json.RawMessage) error {
-	return s.request(outputRequest{kind: outputRecord, bytes: record})
+	return s.recordWithTitles(record, acpVisibleTitles{})
+}
+
+func (s *outputSink) recordWithTitles(record json.RawMessage, titles acpVisibleTitles) error {
+	return s.request(outputRequest{kind: outputRecord, bytes: record, titles: titles})
 }
 
 func (s *outputSink) request(request outputRequest) error {
@@ -358,6 +367,7 @@ func (s *outputSender) receive(request outputRequest) error {
 			if !utf8.Valid(request.bytes) {
 				request.size *= utf8.UTFMax - 1
 			}
+			request.size += max(len(request.titles.tool), len(request.titles.permission))
 		}
 		if request.size > maxPendingOutput-s.credit+cap(s.raw) {
 			request.done <- errACPFrame
@@ -394,7 +404,7 @@ func (s *outputSender) tryAccept(request outputRequest) bool {
 		if !s.reserveRecord(request.size) {
 			return false
 		}
-		s.visible = s.visibleRecord(request.bytes)
+		s.visible = s.visibleRecord(request.bytes, request.titles)
 		if s.visible != nil {
 			s.visible.title = strings.ReplaceAll(s.visible.title, "\x00", "\uFFFD")
 			s.visible.credit = len(s.visible.title)
@@ -682,7 +692,7 @@ type toolOutput struct {
 	terminal bool
 }
 
-func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
+func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitles) *visibleOutput {
 	var frame struct {
 		Method string `json:"method"`
 		Params struct {
@@ -700,7 +710,9 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 	switch frame.Method {
 	case "session/request_permission":
 		note := &visibleOutput{item: newOutputItem(), note: true}
-		if frame.Params.Tool.Title != nil {
+		if titles.permission != nil {
+			note.title = string(titles.permission)
+		} else if frame.Params.Tool.Title != nil {
 			note.title = *frame.Params.Tool.Title
 		}
 		return note
@@ -711,7 +723,7 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 		record := frame.Params.Update.toolRecord
 		status := outputToolStatus(record.Status)
 		if status == linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED {
-			s.reportOmittedTool()
+			s.reportToolDiagnostic(omittedToolDiagnostic)
 			return nil
 		}
 		if record.ID == "" || s.opts.Filter.SafeKey != nil && !s.opts.Filter.SafeKey(record.ID) {
@@ -726,7 +738,9 @@ func (s *outputSender) visibleRecord(raw json.RawMessage) *visibleOutput {
 			toolKey: key, status: status, item: item,
 			update: frame.Params.Update.Kind == "tool_call_update",
 		}
-		if record.Title != nil {
+		if titles.tool != nil {
+			visible.title, visible.hasTitle = string(titles.tool), true
+		} else if record.Title != nil {
 			visible.title, visible.hasTitle = *record.Title, true
 		}
 		return visible
@@ -738,7 +752,7 @@ func (s *outputSender) sendVisible() (bool, error) {
 	visible := s.visible
 	if visible.note {
 		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE)
-		subject := s.display(visible.title, 1024)
+		subject := s.display(visible.title, outputSubjectLimit)
 		note := &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED}
 		if subject != "" {
 			note.Subject = proto.String(subject)
@@ -752,11 +766,11 @@ func (s *outputSender) sendVisible() (bool, error) {
 		var evict [sha256.Size]byte
 		if !exists {
 			if visible.update {
-				return s.rejectVisible()
+				return s.rejectVisible(omittedToolDiagnostic)
 			}
 			if s.tools == nil {
 				if !s.reserve(outputToolStorage) {
-					return s.rejectVisible()
+					return s.rejectVisible(omittedToolDiagnostic)
 				}
 				s.tools = make(map[[sha256.Size]byte]toolOutput, outputToolSlots)
 			}
@@ -768,7 +782,7 @@ func (s *outputSender) sendVisible() (bool, error) {
 					}
 				}
 				if oldest == 0 {
-					return s.rejectVisible()
+					return s.rejectVisible(fullToolDiagnostic)
 				}
 			}
 		}
@@ -776,9 +790,9 @@ func (s *outputSender) sendVisible() (bool, error) {
 		if visible.hasTitle {
 			title = visible.title
 		}
-		title = s.display(title, 512+utf8.UTFMax)
-		if len(title) > 512 {
-			title = strings.TrimRight(title[:outputPrefix([]byte(title), 512-len("…"))], "…") + "…"
+		title = s.display(title, outputTitleLimit+utf8.UTFMax)
+		if len(title) > outputTitleLimit {
+			title = strings.TrimRight(title[:outputPrefix([]byte(title), outputTitleLimit-len(outputEllipsis))], outputEllipsis) + outputEllipsis
 		}
 		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
 		event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
@@ -801,15 +815,15 @@ func (s *outputSender) sendVisible() (bool, error) {
 	return true, nil
 }
 
-func (s *outputSender) rejectVisible() (bool, error) {
-	s.reportOmittedTool()
+func (s *outputSender) rejectVisible(diagnostic string) (bool, error) {
+	s.reportToolDiagnostic(diagnostic)
 	s.finishVisible()
 	return true, nil
 }
 
-func (s *outputSender) reportOmittedTool() {
+func (s *outputSender) reportToolDiagnostic(diagnostic string) {
 	if s.opts.Diagnostic != nil {
-		s.opts.Diagnostic(omittedToolDiagnostic)
+		s.opts.Diagnostic(diagnostic)
 	}
 }
 
