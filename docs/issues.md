@@ -8607,3 +8607,11 @@ Found on 2026-11-28 by the review of item 3 of the plan `go-s5-web-agents`. A mo
 What must hold: a case asks the resolver for the withdrawn model with the effort omitted and requires no result, at both widths.
 Where: `src/frontend/e2e/agent-choices.test.ts`; `src/frontend/src/project-lead.tsx`.
 It does not block the build.
+
+## 1758. No test defers a repository creation with another creation's command
+
+Found on 2026-11-28 by the review of item 6 of the plan `go-s5-server-projects`. A deferred settlement marks an operation only when the operation, the command and the machine all match. The built code checks all three. The frozen tests always supply the matching command, so they pass when the command comparison is removed; the wrong operation would then be marked and closed as unknown at the next inventory cutoff. Issue 1756 is the same gap in the ordinary settlement.
+
+What must hold: a case with two open creations on one machine supplies one operation with the other's command and requires both to stay open and unmarked through the cutoff; the matching command then marks only its own operation.
+Where: `src/server/internal/projects/repository_history_test.go`; `src/server/internal/projects/repository_settlement.go`.
+It does not block the build.
