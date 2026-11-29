@@ -176,7 +176,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND coalesce(start_id::text, '')
 	t.Run("RollbackAfterBind", func(t *testing.T) {
 		before := recordsFeedHead(t, f.observer)
 		aborted, abortedStart := recordsLead(t, machineID), recordsID(t)
-		abort := errors.New("The fixture interrupted the write after binding the start.")
+		abort := store.NewDomainError("The fixture interrupted the write after binding the start.")
 		err := f.write(t, machineID, func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
 			if err := service.CreateLead(ctx, tx, aborted, initialRecordsGoal); err != nil {
 				return err
@@ -352,7 +352,7 @@ func TestCountHeldLeads(t *testing.T) {
 	deferredRelease := func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 		return releaseRecordsProjectionDouble(ctx, tx, newlyFailed)
 	}
-	abort := errors.New("The fixture interrupted the release write.")
+	abort := store.NewDomainError("The fixture interrupted the release write.")
 	err := f.write(t, first, func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
 		if err := deferredRelease(ctx, tx, service); err != nil {
 			return err
