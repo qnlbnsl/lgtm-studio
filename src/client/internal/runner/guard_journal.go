@@ -167,8 +167,9 @@ func prepareGuardJournal(path string, dir *os.File) error {
 
 // Recovery reads proof under the lease and never takes over signaling authority.
 func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdentity, error)) error {
-	if probe == nil {
-		probe = nativeGuardIdentity
+	probeSupervisor := probe
+	if probeSupervisor == nil {
+		probeSupervisor = nativeGuardIdentity
 	}
 	lease, err := openGuardLease(path, false)
 	if err != nil {
@@ -180,7 +181,7 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 	for ctx.Err() == nil {
 		err = unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
-			return recoverGuardUnderLease(path, probe)
+			return recoverGuardUnderLease(path, lease, probe)
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) {
 			return errGuardJournal
@@ -188,12 +189,12 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 		// A record may be visible before its directory sync completes. Wait for
 		// the lease even if the record already contains proof.
 		if record, err := readGuardJournal(path); err == nil && record.hasProcessIdentity() {
-			supervisor, err := probe(record.SupervisorPID)
+			supervisor, err := probeSupervisor(record.SupervisorPID)
 			if err != nil || supervisor.StartTime != record.SupervisorStartTime || supervisor.BootIdentity != record.BootIdentity {
 				// The supervisor may have exited between observing the lock and
 				// probing its identity. Retry once under the lease.
 				if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
-					return recoverGuardUnderLease(path, probe)
+					return recoverGuardUnderLease(path, lease, probe)
 				}
 				return errGuardUnproved
 			}
@@ -206,7 +207,7 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 	return ctx.Err()
 }
 
-func recoverGuardUnderLease(path string, probe func(int) (guardIdentity, error)) error {
+func recoverGuardUnderLease(path string, lease *os.File, probe func(int) (guardIdentity, error)) error {
 	record, err := readGuardJournal(path)
 	if err != nil {
 		return errGuardJournal
@@ -214,16 +215,34 @@ func recoverGuardUnderLease(path string, probe func(int) (guardIdentity, error))
 	if record.pendingWithoutLaunch() {
 		return nil
 	}
+	hasIdentity := record.hasProcessIdentity()
 	switch record.Phase {
 	case guardGuarded, guardCleanupPending, guardRefused:
-		if record.GroupGone && (record.hasProcessIdentity() || (record.Phase != guardGuarded && record.noProcessIdentity())) {
+		if record.GroupGone && (hasIdentity || (record.Phase != guardGuarded && record.noProcessIdentity())) {
 			if state.SyncDir(filepath.Dir(path)) != nil {
 				return errGuardJournal
 			}
 			return nil
 		}
+		// Only native recovery can compare the record with the host's boot.
+		if hasIdentity && probe == nil {
+			boot, err := nativeGuardBoot()
+			if err != nil {
+				return errGuardJournal
+			}
+			if boot != record.BootIdentity {
+				if !validGuardLease(path, lease) {
+					return errGuardJournal
+				}
+				record.GroupGone = true
+				return writeGuardJournal(path, record)
+			}
+		}
 	}
-	if record.hasProcessIdentity() {
+	if hasIdentity {
+		if probe == nil {
+			probe = nativeGuardIdentity
+		}
 		identity, err := probe(record.GuardPID)
 		if err == nil && identity == (guardIdentity{record.GuardStartTime, record.BootIdentity, record.GroupID}) {
 			return errGuardUnproved

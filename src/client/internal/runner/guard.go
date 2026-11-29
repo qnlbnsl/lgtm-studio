@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -288,6 +289,12 @@ func guardPipeFD(fd, direction int, stat *unix.Stat_t) bool {
 }
 
 func superviseGuard(handoff guardHandoff, record guardJournal, control, status, dir, lease *os.File) int {
+	// A caught signal returns to its default disposition when the leader execs.
+	// The supervisor leaves cleanup to the control pipe and the guard's exit.
+	shutdownSignals := make(chan os.Signal, 1)
+	signal.Notify(shutdownSignals, unix.SIGINT, unix.SIGHUP, unix.SIGTERM)
+	defer signal.Stop(shutdownSignals)
+
 	helper, err := os.Executable()
 	if err != nil || !filepath.IsAbs(helper) {
 		return 1
