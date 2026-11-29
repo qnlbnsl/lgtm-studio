@@ -8721,3 +8721,19 @@ Found on 2026-11-28 during a whole-server run beside other test runs. `TestShutd
 What must hold: the test waits for the start of the fixture application on a signal or on a bound that holds on a busy host.
 Where: `src/server/internal/app/link_stream_test.go`.
 It does not block the build.
+
+## 1772. Five sentences for database outcomes exist in four copies, and three server sentences instruct the person
+
+Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. The mapping of a cancelled request, a deadline, a busy write, an unknown commit and an outage to a public sentence is written out in the project part, in the two watches of the agents part and now in the actions of the agents part. A change of one sentence would leave three screens with the old one. Two of these sentences end with an instruction to retry or to try again. The sentence that asks to sign in is used by the whole server and is an instruction too. Screen texts are statements, by the owner's decision of 2026-11-20.
+
+What must hold: one shared function gives these five outcomes their sentences for both parts; the two database sentences are statements; the sign-in sentence gets one decision of the owner for all its places.
+Where: `src/server/internal/agents/errors.go`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/thread_watch.go`; `src/server/internal/projects/errors.go`; `src/server/internal/api/session_check.go`.
+It does not block the build. The owner sees the proposed statements on the page of screen texts.
+
+## 1773. Two guards of the agent actions have no test of their own
+
+Found on 2026-11-28 by the same review. A second stop keeps the first attribution through an early return and through a condition of the write; the tests fail only when both are removed. A machine that is held but not approved is refused before its presence is read; every fixture machine is approved, so the tests pass without that clause. The request time of a stop intent written by inventory also comes from the clock of the server process, which is issue 1764.
+
+What must hold: one case with a held machine that is not approved requires the sentence that the machine is not connected and no command; and one case requires that a second stop whose intent already points to a command queues no command.
+Where: `src/server/internal/agents/actions_test.go`; `src/server/internal/agents/actions.go`; `src/server/internal/agents/stop_intents.go`.
+It does not block the build.
