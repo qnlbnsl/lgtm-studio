@@ -2,16 +2,158 @@ package agents
 
 import (
 	"context"
+	"math"
+	"time"
 
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// SettleCommand is a test writer stub.
-func (*Service) SettleCommand(context.Context, *store.Tx, link.Settlement) error { return nil }
+type settlementTarget struct {
+	agentID string
+	startID string
+	turn    int64
+	kind    link.CommandKind
+}
 
-// StreamAdmitted is a test writer stub.
-func (*Service) StreamAdmitted(context.Context, *store.Tx, link.Admission) error { return nil }
+// SettleCommand applies an outcome to the exact target of the stored command under the machine lock.
+func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	if settlement.Outcome == link.OutcomeRemoved {
+		return nil
+	}
 
-// applyDeferredSettlements is a test writer stub. The plan assigns its implementation to history.go.
-func (*Service) applyDeferredSettlements(context.Context, *store.Tx, string) error { return nil }
+	machineID, command := settlement.MachineID, settlement.Command
+	var target settlementTarget
+	var turn uint64
+	switch {
+	case command.GetStartAgent() != nil:
+		target = settlementTarget{agentID: command.GetStartAgent().GetAgentId(), startID: command.GetId(), kind: link.CommandStartAgent}
+	case command.GetPrompt() != nil:
+		prompt := command.GetPrompt()
+		target = settlementTarget{agentID: prompt.GetAgentId(), startID: prompt.GetStartId(), kind: link.CommandPrompt}
+		turn = prompt.GetTurn()
+	case command.GetCancelTurn() != nil:
+		cancel := command.GetCancelTurn()
+		target = settlementTarget{agentID: cancel.GetAgentId(), startID: cancel.GetStartId(), kind: link.CommandCancelTurn}
+		turn = cancel.GetTurn()
+	case command.GetStopAgent() != nil:
+		stop := command.GetStopAgent()
+		return s.retireStopCommand(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId())
+	default:
+		return nil
+	}
+	if target.kind != link.CommandStartAgent && (turn == 0 || turn > math.MaxInt64) {
+		return nil
+	}
+	target.turn = int64(turn)
+	if settlement.DeferForAgentStarts {
+		return saveDeferredSettlement(ctx, tx, machineID, command.GetId(), target, settlement.Outcome)
+	}
+	if settlement.Outcome == link.OutcomeHistoryRestored {
+		return nil
+	}
+	return s.applySettlement(ctx, tx, machineID, target, settlement.Outcome, false)
+}
+
+func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, outcome link.SettlementOutcome, cutoff bool) error {
+	lead, err := readLeadForReport(ctx, tx, machineID, target.agentID, target.startID)
+	if err != nil || lead == nil || lead.final() {
+		return err
+	}
+	if target.kind == link.CommandStartAgent {
+		if lead.state != "starting" || lead.runID != nil {
+			return nil
+		}
+		reason := unsettledStartReason(outcome)
+		if cutoff && (outcome == link.OutcomeDone || outcome == link.OutcomeHistoryRestored) {
+			reason = "history_restored"
+		}
+		if reason == "" {
+			return nil
+		}
+		return s.failSettledLead(ctx, tx, machineID, target, reason, lead.holdsFolder, cutoff)
+	}
+	if lead.activeTurn == nil || *lead.activeTurn != target.turn {
+		return nil
+	}
+	switch target.kind {
+	case link.CommandPrompt:
+		switch outcome {
+		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
+			return finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
+				webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)
+		case link.OutcomeTimedOut:
+			return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
+		case link.OutcomeHistoryRestored:
+			return appendSettlementNote(ctx, tx, target.agentID, target.turn,
+				webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED)
+		}
+	case link.CommandCancelTurn:
+		switch outcome {
+		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported, link.OutcomeTimedOut:
+			return appendSettlementNote(ctx, tx, target.agentID, target.turn,
+				webv1.ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED)
+		case link.OutcomeHistoryRestored:
+			return appendSettlementNote(ctx, tx, target.agentID, target.turn,
+				webv1.ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED)
+		}
+	}
+	return nil
+}
+
+func unsettledStartReason(outcome link.SettlementOutcome) string {
+	switch outcome {
+	case link.OutcomeDone, link.OutcomeFailed:
+		return "other"
+	case link.OutcomeExpired, link.OutcomeUnsupported:
+		return "start_not_delivered"
+	case link.OutcomeInterrupted:
+		return "start_interrupted"
+	case link.OutcomeTimedOut:
+		return "start_timed_out"
+	}
+	return ""
+}
+
+func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, reason string, held, cutoff bool) error {
+	if err := s.failHeldLead(ctx, tx, machineID, target.agentID, target.startID, reason,
+		target.kind == link.CommandStartAgent, held, max(1, target.turn)); err != nil || !held || cutoff || s.commands == nil {
+		return err
+	}
+	// At a repair cutoff the inventory callback queues stops after all effects are applied.
+	intent, err := readStopIntent(ctx, tx, machineID, target.agentID, target.startID)
+	if err != nil || intent == nil || intent.commandID != nil {
+		return err
+	}
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if err != nil || machine.Approval != machines.ApprovalApproved {
+		return err
+	}
+	presence, err := s.commands.Presence(ctx, tx, []string{machineID})
+	if err != nil || !presence[machineID].Held {
+		return err
+	}
+	return s.queueStopAttempt(ctx, tx, machineID, stopTarget{AgentID: target.agentID, StartID: target.startID})
+}
+
+func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64) error {
+	if err := finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
+		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED); err != nil || !held {
+		return err
+	}
+	return s.putStopIntent(ctx, tx, machineID, agentID, startID, false, nil, time.Now())
+}
+
+func appendSettlementNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind) error {
+	var recorded bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'note' AND note_kind = $3
+)`, agentID, turn, int32(note)).Scan(&recorded)
+	if err != nil || recorded {
+		return err
+	}
+	return appendLeadNote(ctx, tx, agentID, turn, note, link.UseFeedRefresh(ctx))
+}

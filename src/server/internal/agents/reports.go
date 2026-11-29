@@ -15,7 +15,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -192,46 +191,22 @@ ORDER BY id`, change.MachineID, change.RunID)
 		HoldsFolder bool
 	}
 	leads, err := pgx.CollectRows(rows, pgx.RowToStructByPos[restartedLead])
-	if err != nil || len(leads) == 0 {
+	if err != nil {
 		return err
-	}
-	canQueue := false
-	if s.commands != nil {
-		machine, err := s.registry.Get(ctx, tx, change.MachineID)
-		if err != nil {
-			return err
-		}
-		// Link has selected the current stream in this write, possibly before
-		// Welcome. The outbox fences delivery until that stream can receive it.
-		canQueue = machine.Approval == machines.ApprovalApproved
 	}
 	for _, lead := range leads {
 		if err := finishLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
 			webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED); err != nil {
 			return err
 		}
-		if err := s.requestRestartCleanup(ctx, tx, change.MachineID, lead.ID, lead.StartID, canQueue); err != nil {
-			return err
+		if lead.HoldsFolder {
+			if err := s.putStopIntent(ctx, tx, change.MachineID, lead.ID, lead.StartID, false, nil, time.Now()); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
-}
-
-func (s *Service) requestRestartCleanup(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, canQueue bool) error {
-	if err := s.putStopIntent(ctx, tx, machineID, agentID, startID, false, nil, time.Now()); err != nil || !canQueue {
-		return err
-	}
-	intent, err := readStopIntent(ctx, tx, machineID, agentID, startID)
-	if err != nil || intent.commandID != nil {
-		return err
-	}
-	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: agentID, StartId: startID}},
-	}, 2*time.Minute)
-	if err != nil {
-		return err
-	}
-	return s.installStopCommand(ctx, tx, machineID, agentID, startID, commandID)
+	// Link fences delivery until the promoted stream can receive the command.
+	return s.queueApprovedStops(ctx, tx, change.MachineID)
 }
 
 func finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
