@@ -9168,3 +9168,12 @@ Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run al
 
 What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 It blocks the gate, so it blocks the close of sprint 5.
+
+## 1824. A new agent failed to start at random with the reason other
+
+Found on 2026-11-30 by the repair of issue 1823. The client locked a start's guard lease without waiting. A `flock` lock belongs to the open file, so a process that the client forked at the same moment kept a copy of the lease and its lock until it ran its program. The start then met a busy lock for about a millisecond and failed with "guard journal is unavailable", reported as the reason other. It happened most when the client forked other processes at once: several agents starting, a harness description, a repository check.
+
+Repaired on 2026-11-30 in `src/client/internal/runner/`: `lockGuardLease` tries the lock again every millisecond while it is busy, bounded by the startup limit at a start and by two seconds at a journal save; a holder that stays keeps the lease. `TestGuardLeaseOutlivedByForkedCopy` fails without the repair.
+It closes when a review by the other vendor passes.
+
+Note of 2026-11-30 on issue 1823: the three tests pass ten runs in a row alone and in two runs of the pool. The test of restored requests waited too early; the two paired tests failed because of issue 1824. A fourth test, `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery`, failed once in the pool ("Timed out waiting for a look_at_folder command on the expected stream") and is not examined yet.

@@ -600,7 +600,10 @@ func (r *Runner) saveJournal(record guardJournal) error {
 		return errGuardJournal
 	}
 	defer lease.Close()
-	if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil || !validGuardLease(path, lease) {
+	// No live guard holds the lease at a save, so only a short-lived copy can make it wait.
+	ctx, cancel := context.WithTimeout(context.Background(), guardLeaseWait)
+	defer cancel()
+	if lockGuardLease(ctx, lease) != nil || !validGuardLease(path, lease) {
 		return errGuardJournal
 	}
 	return writeGuardJournal(path, record)

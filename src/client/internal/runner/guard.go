@@ -73,7 +73,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 		return nil, errGuardJournal
 	}
 	defer lease.Close()
-	if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if lockGuardLease(ctx, lease) != nil {
 		return nil, errGuardJournal
 	}
 	if err := prepareGuardJournal(spec.JournalPath, spec.Directory); err != nil {

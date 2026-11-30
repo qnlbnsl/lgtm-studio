@@ -21,6 +21,10 @@ const (
 	guardRefused        = "refused"
 	guardJournalLimit   = 64 << 10
 	guardPollInterval   = 20 * time.Millisecond
+	// guardLeaseRetry is the pause between two tries of a lease's lock that a short-lived copy holds.
+	guardLeaseRetry = time.Millisecond
+	// guardLeaseWait bounds how long a journal write waits for such a copy to let go of the lock.
+	guardLeaseWait = 2 * time.Second
 )
 
 var errGuardJournal = errors.New("runner: guard journal is unavailable")
@@ -93,6 +97,28 @@ func openGuardLease(path string, createDir bool) (*os.File, error) {
 		return nil, errGuardJournal
 	}
 	return openGuardPrivateFile(path+".lease", unix.O_RDWR|unix.O_CREAT)
+}
+
+// lockGuardLease takes the exclusive lock of a lease that no live guard is meant to hold.
+// A lock belongs to the open file, not to the process. A process that any goroutine forks
+// keeps a copy of every open file until it runs its program, so a lease that was locked and
+// closed a moment earlier can still be locked by that copy. Such a copy lets go within
+// moments, and the lock is tried again until ctx ends. A holder that stays keeps the lease.
+func lockGuardLease(ctx context.Context, lease *os.File) error {
+	for {
+		err := unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) {
+			return errGuardJournal
+		}
+		select {
+		case <-ctx.Done():
+			return errGuardJournal
+		case <-time.After(guardLeaseRetry):
+		}
+	}
 }
 
 func openGuardPrivateFile(path string, flags int) (*os.File, error) {
