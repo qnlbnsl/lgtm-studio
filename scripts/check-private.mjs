@@ -29,6 +29,8 @@ const placeholderUsers = new Set(["user", "owner", "maya", "someone", "agent", "
 const genericAddresses = new Set([
   "10.0.0.5", "10.2.3.4", "172.16.0.1",
   "192.168.1.1", "192.168.1.10", "192.168.1.24", "192.168.1.31", "192.168.1.52", "192.168.3.4",
+  // The bases of Docker's documented default address pools, which the test scripts read.
+  "172.17.0.0", "172.31.0.0", "192.168.0.0",
 ]);
 
 const homePath = /\/(?:home|Users)\/([A-Za-z0-9._-]+)\//g;
