@@ -15,10 +15,11 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-11-29
+## Counts on 2026-11-30
 
 Sprint 5 passed every automated check on 2026-11-29, and its lines are marked below.
-The check A22 of the owner, with a real lead on a real machine, is still to be done.
+The owner's check A22, a real lead on a real machine, passed on 2026-11-30.
+One sprint 5 part was not built and moved to sprint 6 on 2026-11-30: the lead in a real project's command center.
 
 | State | Lines |
 |---|---:|
@@ -26,9 +27,8 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
 | The sprint 4 and sprint 5 parts are real, the rest waits for a later sprint | 2 |
-| The sprint 5 part is real, the rest waits for a later sprint or a decision | 7 |
-| Sprint 5, not real yet | 2 |
-| Sprint 6 | 1 |
+| The sprint 5 part is real, the rest waits for a later sprint or a decision | 8 |
+| Sprint 6 | 2 |
 | Sprint 6, first part of the line | 2 |
 | Sprint 7 | 5 |
 | Sprint 7, first part of the line | 5 |
@@ -171,7 +171,7 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 - [ ] Talk to the repository agent beside the main checkout’s views.
       Where: Repository agent. When: after sprint 10, with the agent of a repository.
 - [ ] See projects, open requests, checkouts, and base-branch activity for a repository.
-      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet. The owner approved a plain list of project names as links on 2026-11-29. Since 2026-11-29, the Projects widget of a real repository lists that repository's projects, and each name opens the project's End result page.
+      Where: Repository → Command center. When: sprint 5 for the list of projects; the rest is not assigned yet. The owner approved a plain list of project names as links on 2026-11-29. The sprint 5 part is real since 2026-11-29: since then, the Projects widget of a real repository lists that repository's projects, and each name opens the project's End result page.
 - [ ] See the repository plan and start a project from an open goal.
       Where: Repository → Command center → Plan. When: after sprint 10, with the agent of a repository.
 - [ ] See repository trends for merged sprints, full runs, and usage by project.
@@ -194,7 +194,7 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 - [ ] Agree to the draft and continue to design or planning.
       Where: End result. When: after sprint 10, with tasks and the build loop.
 - [ ] See open requests and active agents with links to their work.
-      Where: Project → Command center. When: sprint 5 for the lead, sprint 7 for requests. The sprint 5 part is not built: this view shows the unavailable body for a real project, and the lead is reached through its column.
+      Where: Project → Command center. When: sprint 6 for the lead, sprint 7 for requests. The lead was planned for sprint 5 and was not built; it moved to sprint 6 on 2026-11-30. This view shows the unavailable body for a real project, and the lead is reached through its column.
 - [ ] See phase progress, active sprints, and completed-task throughput.
       Where: Project → Command center. When: after sprint 10, with tasks and the build loop.
 - [ ] See checks, usage, and recent commits.
@@ -209,7 +209,7 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 - [ ] Switch between the project lead and another team lead, or return from another agent’s conversation.
       Where: Project lead, Agent thread. When: after sprint 10, with teams.
 - [ ] See messages, attributed replies, collapsed activity and tool output, request cards, and work in progress.
-      Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output, sprint 7 for request cards. The sprint 5 part is real since 2026-11-29. Since 2026-11-29 a real lead also folds a run of tool calls into one line, and shows day headings, a clock on each message and the working mark.
+      Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output, sprint 7 for request cards. The sprint 5 part is real since 2026-11-29. Since 2026-11-29 a real lead also folds a run of tool calls into one line, and shows day headings, a clock on each message and the working mark. Since 2026-11-30, one component draws the lead's column and Chat, the fold counts errored calls, and every tool call in flight reaches the website, not only eight.
 - [ ] Open oversized tool output and jump to the latest conversation activity.
       Where: Agent thread. When: sprint 6. The button "Latest" is real on a real lead's column since 2026-11-29.
 - [x] Send a message and receive a reply.
