@@ -808,3 +808,180 @@ transcriptTest('the older messages notice is the first row only for a truncated 
   await expect(thread.getByText(older, exact)).toBeVisible();
   await expect(thread.locator('.mc-col > *').first()).toHaveText(older);
 });
+
+transcriptTest('thread finding 1 retains the stopping record received while the conversation is hidden', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadSnapshot(peer, 0, 2n, [goal]);
+  const menu = await openLeadMenu(page);
+  const stop = menu.getByRole('menuitem', { name: 'Stop agent', ...exact });
+  await expect(stop).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await toggle(page).click();
+  await expect(region(page)).toHaveCount(0);
+  const model = 'fixture-stopping-model';
+  saveAgent(peer, { ...idle(2n), stopping: true, modelId: model });
+  await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.agents.find((agent) => agent.id === id)?.model, lead.id),
+    { message: 'The browser has applied the newer agents record while the conversation is hidden.' }).toBe(model);
+
+  peer.agents.attempts[0]!.send(Code.Aborted);
+  await expect(page.getByRole('button', { name: 'Connection: Reconnecting', ...exact })).toBeVisible();
+  await expect.poll(() => peer.agents.attempts.length).toBe(2);
+  await toggle(page).click();
+  await region(page).getByRole('button', { name: 'Agent actions', ...exact }).click();
+  await expect(menu).toBeVisible();
+  await expect(stop, 'The stopping record keeps Stop agent disabled before the replacement snapshot.').toBeDisabled();
+});
+
+transcriptTest('thread finding 2 keeps the next bullet outside an unfinished list fence', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const command = 'printf transcript';
+  const unfinished = ['- Build', '  ```sh', '  ' + command].join('\n');
+  await openProject(page, peer, working(2n, 1n));
+  await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, unfinished, 2n)]);
+  const prose = region(page).locator('.mc-msg:not(.mine) .mc-prose');
+  const bullets = prose.getByRole('listitem');
+  const code = bullets.filter({ hasText: 'Build' }).locator('pre > code');
+  await expect(code).toHaveText(command);
+  await expect(bullets).toHaveCount(1);
+
+  threadChange(peer, 0, answer(2n, 1n, unfinished + '\n- Verify', 3n));
+  await expect.soft(bullets, 'Verify remains a sibling while the fence is unfinished.')
+    .toHaveText([/^Build\s*printf transcript$/, 'Verify'], { timeout: 2_000 });
+  await expect(code, 'The code stays in the Build bullet and excludes the next bullet.').toHaveText(command);
+});
+
+transcriptTest('thread unit 3 shows dates, message clocks, and the working mark on a real lead', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const times = await page.evaluate(() => [new Date(2020, 3, 6, 9, 12), new Date(2020, 3, 7, 10, 23),
+    new Date(2020, 3, 7, 10, 34)].map((date) => date.getTime()));
+  await openProject(page, peer, idle(0n));
+  const thread = region(page).locator('.mc-thread');
+  await expect(thread.getByText('Loading thread…', exact)).toBeVisible();
+  await threadSnapshot(peer, 0, 0n, []);
+  await expect(thread.getByText('No messages', exact)).toBeVisible();
+
+  const firstReply = 'The first reply arrived the next day.';
+  const nextReply = 'The lead added another message.';
+  const subject = 'fixture/config.txt';
+  const unknown = 'Unknown note subject';
+  saveAgent(peer, working(5n, 1n));
+  for (const item of [
+    { ...goal, beganAt: timestampFromMs(times[0]!) },
+    { ...answer(2n, 1n, firstReply, 2n), beganAt: timestampFromMs(times[1]!) },
+    { ...answer(3n, 1n, nextReply, 3n), beganAt: timestampFromMs(times[2]!) },
+    { ...note(4n, 1n, ThreadNoteKind.PERMISSION_REFUSED, 4n, subject), beganAt: timestampFromMs(times[2]!) },
+    { ...note(5n, 1n, ThreadNoteKind.UNSPECIFIED, 5n, unknown), beganAt: timestampFromMs(times[2]!) },
+  ]) threadChange(peer, 0, item);
+  await expect(thread.getByText(nextReply, exact)).toBeVisible();
+  await expect(shows(page, 'Working')).toBeVisible();
+  const knownNote = thread.locator('.mc-note');
+  await expect(knownNote).toHaveCount(1);
+  await expect(knownNote.getByText(permissionRefused, exact)).toBeVisible();
+  await expect(knownNote.locator('.mc-lead-subject')).toHaveText(subject);
+  await expect(knownNote.getByRole('link')).toHaveCount(0);
+  await expect(thread.getByText(unknown, exact)).toHaveCount(0);
+
+  const dates = thread.locator('.day');
+  const soon = { timeout: 2_000 };
+  await expect.soft(dates).toHaveText(['6 Apr', '7 Apr'], soon);
+  for (const [message, time] of [[project.goal, '09:12'], [firstReply, '10:23'], [nextReply, '10:34']] as const) {
+    const row = thread.locator('.mc-msg').filter({ has: page.getByText(message, exact) });
+    await expect.soft(row.getByText(time, exact)).toBeVisible(soon);
+  }
+  await expect.soft(thread.locator('.mc-working').getByText('Working', exact)).toBeVisible(soon);
+  if (await dates.count() === 2) {
+    await inOrder(page, ['6 Apr', project.goal, '7 Apr', firstReply, nextReply, permissionRefused],
+      'Each day heading precedes its own messages, using the items’ beginning timestamps.');
+  }
+});
+
+transcriptTest('thread unit 4 summarizes five real calls by item number and counts errored calls', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const titles = ['Read the brief', 'Read the plan', 'Search the tree', 'Check the settings', 'Read the report'];
+  const single = 'Read the appendix';
+  const divider = 'The run ended here.';
+  const after = 'The appendix is open.';
+  await openProject(page, peer, working(9n, 1n));
+  await threadSnapshot(peer, 0, 9n, [
+    goal,
+    ...titles.map((title, index) => tool(BigInt(index + 2), 1n, title, ToolStatus.COMPLETED, BigInt(index + 2))),
+    answer(7n, 1n, divider, 7n), tool(8n, 1n, single, ToolStatus.IN_PROGRESS, 8n), answer(9n, 1n, after, 9n),
+  ]);
+  const thread = region(page).locator('.mc-thread');
+  await expect(thread.getByText(after, exact)).toBeVisible();
+  await expect.poll(() => toolRow(page, single, [divider, after])).toContain('In progress');
+  expect(await toolRow(page, single, [divider, after])).not.toContain('tool calls');
+  await inOrder(page, [divider, single, after], 'The text rows keep the single call outside the earlier run.');
+
+  const summary = '5 tool calls · Read the report';
+  const header = thread.getByText(summary, exact);
+  await expect.soft(header, 'Five consecutive calls share the line that names item six.').toBeVisible();
+  if (await header.isVisible()) {
+    const run = thread.locator('.mc-act').filter({ has: page.getByText(summary, exact) });
+    const calls = run.locator(':scope > ol li');
+    await expect(calls.first()).toBeHidden();
+    await header.click();
+    await expect(calls).toHaveCount(5);
+    for (const [index, title] of titles.entries()) {
+      await expect(calls.nth(index).getByText(title, exact)).toBeVisible();
+      await expect(calls.nth(index).getByText('Completed', exact)).toBeVisible();
+    }
+    await header.click();
+  }
+
+  threadChange(peer, 0, tool(2n, 1n, titles[0]!, ToolStatus.FAILED, 10n));
+  await expect.soft(thread.getByText('5 tool calls · Read the report · 1 errored', exact),
+    'Updating the first call changes the count and leaves item six as the latest title.').toBeVisible();
+  threadChange(peer, 0, tool(3n, 1n, titles[1]!, ToolStatus.FAILED, 11n));
+  await expect(thread.getByText('5 tool calls · Read the report · 2 errored', exact)).toBeVisible();
+});
+
+transcriptTest('thread unit 4 starts a new fold closed and appends a literal title to the same open fold', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const first = 'Read notes';
+  const second = 'Search notes';
+  const third = 'Read <b>work log</b>';
+  await openProject(page, peer, working(2n, 1n));
+  await threadSnapshot(peer, 0, 2n, [goal, tool(2n, 1n, first, ToolStatus.IN_PROGRESS, 2n)]);
+  const thread = region(page).locator('.mc-thread');
+  const single = () => toolRow(page, first, [project.goal]);
+  await expect.poll(single).toContain('In progress');
+  expect(await thread.getByText(first, exact).evaluate((title) => Boolean(title.closest('summary, button')))).toBe(false);
+  threadChange(peer, 0, tool(2n, 1n, first, ToolStatus.COMPLETED, 3n));
+  await expect.poll(single).toContain('Completed');
+  threadChange(peer, 0, tool(2n, 1n, first, ToolStatus.FAILED, 4n));
+  await expect.poll(single).toContain('Errored');
+
+  threadChange(peer, 0, tool(3n, 1n, second, ToolStatus.COMPLETED, 5n));
+  const summary = '2 tool calls · Search notes · 1 errored';
+  const header = thread.getByText(summary, exact);
+  await expect(header, 'A singleton becomes a fold when its second call arrives.').toBeVisible();
+  const run = thread.locator('.mc-act').filter({ has: page.getByText(summary, exact) });
+  const calls = run.locator(':scope > ol li');
+  await expect(calls.first(), 'The new fold starts closed.').toBeHidden();
+  await header.click();
+  await expect(calls.first().getByText('Errored', exact)).toBeVisible();
+  const original = await run.elementHandle();
+
+  threadChange(peer, 0, tool(4n, 1n, third, ToolStatus.COMPLETED, 6n));
+  const updatedSummary = '3 tool calls · Read <b>work log</b> · 1 errored';
+  const updated = thread.getByText(updatedSummary, exact);
+  await expect(updated).toBeVisible();
+  await expect(updated.locator('b')).toHaveCount(0);
+  const sameRun = thread.locator('.mc-act').filter({ has: page.getByText(updatedSummary, exact) });
+  expect(await sameRun.evaluate((element, before) => element === before, original),
+    'The first call keeps the same fold element when a call arrives.').toBe(true);
+  const openCalls = sameRun.locator(':scope > ol li');
+  await expect(openCalls).toHaveCount(3);
+  await expect(openCalls.last().getByText(third, exact), 'The appended call is visible without reopening.').toBeVisible();
+  await expect(openCalls.last().getByText('Completed', exact)).toBeVisible();
+  await expect(openCalls.locator('summary, button'), 'Calls without detail have no caret of their own.').toHaveCount(0);
+});
