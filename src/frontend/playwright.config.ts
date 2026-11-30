@@ -6,7 +6,9 @@ export default defineConfig({
   globalSetup: './e2e/support/repository-server.ts',
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 2,
+  // Measured on 2026-11-29 on 40 processors: 2 workers took about 7 minutes, 12 took 2.0 minutes, and 24 took 1.9
+  // minutes with one wall-clock case failing under the load.
+  workers: 12,
   timeout: 45_000,
   use: {
     browserName: 'chromium',
