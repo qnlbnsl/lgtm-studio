@@ -3,7 +3,7 @@
 set -u -o pipefail
 export LC_ALL=C
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
 web_fixture_create || exit 1
 trap web_fixture_cleanup EXIT

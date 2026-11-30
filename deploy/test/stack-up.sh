@@ -3,7 +3,7 @@
 set -u -o pipefail
 export LC_ALL=C
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
 vault_launcher_pid=''
 vault_phases=(database seal vault ready)
@@ -287,8 +287,8 @@ up_starts_everything_in_order() {
     web_fixture_cleanup || return 1
     setup || return 1
     other_project=lgtm-s2w-$(web_fixture_random 4)
-    other_port=$((web_port == 39999 ? 39998 : web_port + 1))
-    other_https_port=$((web_https_port == 39999 ? 39998 : web_https_port + 1))
+    other_port=$(web_fixture_port "$web_port" "$web_https_port") &&
+        other_https_port=$(web_fixture_port "$web_port" "$web_https_port" "$other_port") || return 1
     file_only_project_and_port
 }
 
@@ -303,26 +303,62 @@ up_starts_no_server_before_the_vault() {
         has_no_container server && has_no_container web
 }
 
+# Record the real server wait arguments and record a stop only after Docker confirms it.
+observe_server_compose() {
+    local docker_path
+    docker_path=$(command -v docker) || return 1
+    export WEB_TEST_DOCKER=$docker_path WEB_TEST_SERVER_CALLS=$web_folder
+    mkdir -- "$web_folder/bin" || return 1
+    cat >"$web_folder/bin/docker" <<'EOF_DOCKER'
+#!/usr/bin/env bash
+if [[ ${1:-} == compose && ${*: -1} == server ]]; then
+    case " $* " in
+        *' up '*) printf '%s\n' "$*" >"$WEB_TEST_SERVER_CALLS/server-up" || exit 1 ;;
+        *' stop server ')
+            "$WEB_TEST_DOCKER" "$@" && : >"$WEB_TEST_SERVER_CALLS/server-stopped"
+            exit "$?"
+            ;;
+    esac
+fi
+exec "$WEB_TEST_DOCKER" "$@"
+EOF_DOCKER
+    chmod +x "$web_folder/bin/docker" || return 1
+    export PATH=$web_folder/bin:$PATH
+}
+
 up_waits_for_a_slow_server() {
-    setup &&
-        stand_in_server 'echo slow-stand-in; sleep 150; exec caddy respond --listen :8080 ok' &&
-        run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" &&
-        elapsed server 0 150 540 && healthy server &&
+    # Five seconds span two startup health probes at two-second intervals. Check the full
+    # launcher wait budget on the real Compose call without spending it in the fixture.
+    setup && observe_server_compose &&
+        stand_in_server 'echo slow-stand-in; sleep 5; exec caddy respond --listen :8080 ok' &&
+        run_up || return 1
+    if ((rc != 0)) || ! completed_phases "${full_phases[@]}"; then
+        printf '  The launcher did not finish after the slow server became healthy.\n' >&2
+        return 1
+    fi
+    if ! grep -Eq '(^| )--wait( |$)' "$web_folder/server-up" ||
+        ! grep -Eq '(^| )--wait-timeout(=| )540( |$)' "$web_folder/server-up"; then
+        printf '  The launcher did not give Compose 540 seconds to wait for the server.\n' >&2
+        return 1
+    fi
+    elapsed server 0 5 540 && healthy server &&
         dc logs --no-log-prefix server | grep 'slow-stand-in' >/dev/null
 }
 
 up_stops_on_a_failed_server() {
-    setup &&
+    setup && observe_server_compose &&
         stand_in_server 'echo failed-stand-in >&2; echo "LGTM_WEB_PASSWORD is missing or invalid." >&2; exit 1' &&
         run_up && ((rc == 1)) && failed_in_phase server database seal vault images &&
         elapsed server "$EPOCHREALTIME" 0 60 && grep -Fxq failed-stand-in "$output" &&
         grep -Fxq "$password_error" "$output" || return 1
-    local before after
-    before=$(inspect_service server '{{.Id}} {{.State.Status}} {{.RestartCount}}') || return 1
-    [[ $before == *' exited '* ]] || return 1
-    sleep 20
-    after=$(inspect_service server '{{.Id}} {{.State.Status}} {{.RestartCount}}') || return 1
-    [[ $before == "$after" ]] && has_no_container web
+    # A successful manual stop suppresses Docker's restart policy. Check the stop and the
+    # resulting state, since a crashed container can also appear exited between restarts.
+    if [[ ! -f $web_folder/server-stopped ]]; then
+        printf '  The launcher did not stop the failed server.\n' >&2
+        return 1
+    fi
+    [[ $(inspect_service server '{{.State.Status}} {{.State.Restarting}}') == 'exited false' ]] &&
+        has_no_container web
 }
 
 up_names_a_taken_port() {
@@ -451,8 +487,8 @@ up_uses_the_working_folder_settings_with_compose_file() {
     local deployment=$web_folder/deploy working=$web_folder/working
     local other_project other_port other_https_port other_password expected published https_published
     other_project=lgtm-s2w-$(web_fixture_random 4) || return 1
-    other_port=$((web_port == 39999 ? 39998 : web_port + 1))
-    other_https_port=$((web_https_port == 39999 ? 39998 : web_https_port + 1))
+    other_port=$(web_fixture_port "$web_port" "$web_https_port") &&
+        other_https_port=$(web_fixture_port "$web_port" "$web_https_port" "$other_port") || return 1
     other_password=$(web_fixture_random 16) || return 1
     [[ $other_project != "$web_project" && $other_password != "$web_password" ]] || return 1
     mkdir -- "$deployment" "$working" "$web_folder/bin" || return 1
@@ -742,18 +778,57 @@ assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_s
     up_names_a_taken_port up_refuses_equal_web_ports up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
     "${settings_assertions[@]}")
 
-if [[ $* == --stand-ins ]]; then
+parallel=no
+if [[ ${*: -1} == --parallel ]]; then
+    parallel=yes
+    set -- "${@:1:$#-1}"
+fi
+
+if [[ $# == 1 && $1 == --stand-ins ]]; then
     assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
         up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
         up_fails_when_the_root_cannot_be_copied up_starts_no_server_before_the_vault
         up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port up_refuses_equal_web_ports
         up_keeps_the_password_out_of_its_output "${settings_assertions[@]}")
 elif (($#)); then
-    printf 'Usage: %s [--stand-ins]\n' "$0" >&2
+    printf 'Usage: %s [--stand-ins] [--parallel]\n' "$0" >&2
     exit 2
 fi
 
-for assertion in "${assertions[@]}"; do
-    web_check "$assertion"
-done
-web_finish
+run_parallel() (
+    local logs start end index status jobs=4
+    local -a pids=()
+    logs=$(mktemp -d) || exit 1
+    trap 'for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || :; done; rm -rf -- "$logs"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if [[ -z ${LGTM_TEST_PORT_POOL:-} ]]; then
+        mkdir -- "$logs/ports" || exit 1
+        export LGTM_TEST_PORT_POOL=$logs/ports
+    fi
+
+    for ((start = 0; start < ${#assertions[@]}; start = end)); do
+        pids=()
+        for ((end = start; end < ${#assertions[@]} && end - start < jobs; end++)); do
+            "${assertions[end]}" >"$logs/$end" 2>&1 &
+            pids+=("$!")
+        done
+        for ((index = start; index < end; index++)); do
+            status=0
+            wait "${pids[index-start]}" || status=$?
+            cat -- "$logs/$index" || status=1
+            web_check_result "${assertions[index]}" "$status"
+        done
+        pids=()
+    done
+    web_finish
+)
+
+if [[ $parallel == yes ]]; then
+    run_parallel
+else
+    for assertion in "${assertions[@]}"; do
+        web_check "$assertion"
+    done
+    web_finish
+fi

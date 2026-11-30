@@ -3,9 +3,25 @@
 
 web_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 web_caddy=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+# shellcheck source=deploy/test/test-ports.sh
+source "$web_root/deploy/test/test-ports.sh" || return 1
 
 web_fixture_random() {
     od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
+}
+
+web_fixture_port() {
+    local attempt port low high
+    read -r low high < <(test_fixture_port_range) || return 1
+    for ((attempt = 0; attempt < 80; attempt++)); do
+        port=$((low + RANDOM % (high - low + 1)))
+        if [[ $port != "${1:-}" && $port != "${2:-}" && $port != "${3:-}" ]] &&
+            ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && test_claim_port "$port"; then
+            printf '%s\n' "$port"
+            return 0
+        fi
+    done
+    return 1
 }
 
 web_fixture_create() {
@@ -20,22 +36,8 @@ web_fixture_create() {
     export COMPOSE_FILE=$web_root/deploy/compose.yaml COMPOSE_PATH_SEPARATOR=:
     unset LGTM_WEB_PASSWORD LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT COMPOSE_PROFILES COMPOSE_DISABLE_ENV_FILE
 
-    # The stack publishes two loopback ports: the plain website and the website over HTTPS.
-    # Each fixture takes its own pair, so that parallel fixtures never meet on 8788.
-    local attempt port
-    web_port='' web_https_port=''
-    for ((attempt = 0; attempt < 80; attempt++)); do
-        port=$((20000 + RANDOM % 20000))
-        if [[ $port != "$web_port" ]] && ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-            if [[ -z $web_port ]]; then
-                web_port=$port
-            else
-                web_https_port=$port
-                break
-            fi
-        fi
-    done
-    [[ $attempt -lt 80 && -n $web_https_port ]] || return 1
+    # Each fixture takes two private loopback ports for the plain website and the website over HTTPS.
+    web_port=$(web_fixture_port) && web_https_port=$(web_fixture_port "$web_port") || return 1
     web_password=$(web_fixture_random 16) || return 1
     [[ $web_password =~ ^[0-9a-f]{32}$ ]] || return 1
     (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
@@ -108,8 +110,14 @@ web_fixture_owns_model() {
 }
 
 web_check() {
+    local name=$1 status=0
+    ("$name") || status=$?
+    web_check_result "$name" "$status"
+}
+
+web_check_result() {
     local name=$1
-    if ("$name"); then
+    if (($2 == 0)); then
         printf 'PASS [%s]\n' "$name"
         ((web_passed += 1))
     else

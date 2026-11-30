@@ -649,8 +649,9 @@ check_c12() {
     need go
     [[ -n ${LGTM_TEST_POSTGRES:-} ]] || fail "LGTM_TEST_POSTGRES is missing for the real PostgreSQL tests."
     export LGTM_TEST_POSTGRES
-    # The link package of the server alone runs longer than the default limit of ten minutes.
-    go test -count=1 -timeout 60m ./... >/dev/null 2>&1 || fail "go test ./... failed against the configured PostgreSQL."
+    # Every top-level test runs in its own process, many at a time, so no package runs into a time limit.
+    bash scripts/go-test-pool.sh -p "${GO_TEST_POOL_PROCESSES:-16}" ./... -- -test.timeout=30m >/dev/null 2>&1 ||
+        fail "go test ./... failed against the configured PostgreSQL."
     [[ -x $mutation_hook ]] || fail "The executable $mutation_hook is missing."
     "$mutation_hook" >/dev/null 2>&1 || fail "The mutation hook did not confirm that removing the lock fails the feed test."
     printf '%s\n' "The Go tests passed against PostgreSQL, and the feed test failed with the lock removed."

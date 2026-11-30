@@ -5,6 +5,8 @@
 set +x
 s4_library_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || return 1
 s4_library=$s4_library_dir/${BASH_SOURCE[0]##*/}
+# shellcheck source=deploy/test/test-ports.sh
+source "$s4_library_dir/test-ports.sh" || return 1
 
 s4_fail() {
     printf '%s\n' "$1" >&2
@@ -74,6 +76,19 @@ with socket.socket() as probe:
         sys.exit(1)
     print(probe.getsockname()[1])
 PY
+}
+
+s4_fixture_port() {
+    local port attempt low high
+    read -r low high < <(test_fixture_port_range) || return 1
+    for ((attempt = 0; attempt < 20; attempt++)); do
+        port=$((low + RANDOM % (high - low + 1)))
+        if [[ $port != "${1:-}" ]] && s4_socket "$port" >/dev/null && test_claim_port "$port"; then
+            printf '%s\n' "$port"
+            return 0
+        fi
+    done
+    return 1
 }
 
 s4_path_identity() {
@@ -340,7 +355,7 @@ s4_exit() {
 
 sprint4_fixture_open() {
     set +x
-    local source commit root temporary port https_port attempt
+    local source commit root temporary port https_port
     [[ $# == 2 && -n $1 && -n $2 && -z ${s4_dir:-} ]] ||
         { s4_fail 'The fixture requires a source and a candidate commit.'; return 1; }
     source=$(cd -- "$1" && pwd -P) &&
@@ -369,15 +384,7 @@ sprint4_fixture_open() {
 
     # The stack publishes the plain website and the website over HTTPS, each on its own private
     # port. Neither may be a default port of the installed stack.
-    port=$(s4_socket 0) && [[ $port != 8787 && $port != 8788 ]] ||
-        { s4_fail 'A private loopback port could not be selected.'; return 1; }
-    https_port=''
-    for attempt in 1 2 3 4 5; do
-        https_port=$(s4_socket 0) || break
-        [[ $https_port == "$port" || $https_port == 8787 || $https_port == 8788 ]] || break
-        https_port=''
-    done
-    [[ -n $https_port ]] ||
+    port=$(s4_fixture_port) && https_port=$(s4_fixture_port "$port") ||
         { s4_fail 'A private loopback port could not be selected.'; return 1; }
     s4_port=$port s4_https_port=$https_port
     if ! (
