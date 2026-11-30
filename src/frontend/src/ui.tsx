@@ -515,7 +515,7 @@ function BriefCard({ s, r, openThread, who }: CardProps) {
       {standing.length > 0 && <Menu class="btn split-more" label={tx('ui.brief_card.more_ways_to_label', { label: label.toLowerCase() })} trigger={<Icon name="chevron-down" size={14} />} items={standing.map((o) => ({ label: always, why: o.label, disabled: busy, onSelect: () => answer(o.id) }))} width={320} />}
     </span>;
   };
-  if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id}>
+  if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.brief_card.held_brief', { brief })}>
     <b>{brief}</b>
     <Rich mode="active" text={r.body} pid={r.project} />
     {recShort && <p class="qc-rec"><Rich mode="active" text={recShort} pid={r.project} /></p>}

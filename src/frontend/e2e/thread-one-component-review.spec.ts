@@ -203,6 +203,30 @@ reviewTest('review g2 finding 2 lands on a requested row that arrives after the 
   await expect(request).toBeVisible();
 });
 
+// ---- re-review finding 1: a held question in the address takes keyboard focus ---------------
+
+reviewTest('review g2r finding 1 focuses a held question that arrives after the Chat thread opens', async ({ page, embeddedSite }) => {
+  const requests: Request[] = [
+    { id: 'late-held-question', title: 'The held question that arrives late', kind: 'question', agent: sampleLead, project: 'console',
+      status: 'open', heldBy: samplePeer, createdAt: Date.now() },
+  ];
+  await openChat(page, embeddedSite, messages(), requests);
+  const thread = page.locator('.thread');
+  await expect(thread.getByText(messages(44, 1)[0]!.text!, exact)).toBeVisible();
+  await expect.poll(() => gap(thread), { message: 'Without its row, the thread follows its end.' }).toBeLessThanOrEqual(1);
+
+  await page.evaluate(({ row, later }) => {
+    window.appendThreadTestItem(row);
+    for (const item of later) window.appendThreadTestItem(item);
+  }, { row: { id: 'row-late-held-question', type: 'request', ts: Date.now(), requestId: requests[0]!.id } as ThreadItem, later: messages(45, 12) });
+  const request = thread.locator('#req-' + requests[0]!.id);
+  await expect(request.getByText('Waiting on Build lead', exact), 'The card is the one held by an agent.').toBeVisible();
+  await expect(request).toBeInViewport();
+  await expect.poll(() => gap(thread)).toBeGreaterThan(200);
+  await expect(request, 'The held card takes keyboard focus like every other request card.').toBeFocused();
+  await expect(thread.getByRole('region', { name: 'Held: The held question that arrives late', ...exact })).toBeFocused();
+});
+
 // ---- finding 4: the stock sample carries its verb into the first column ---------------------
 
 reviewTest('review g2 finding 4 shows the verb of a stock sample call in the first column', async ({ page, sampleSite }) => {
@@ -221,6 +245,49 @@ reviewTest('review g2 finding 4 shows the verb of a stock sample call in the fir
   await row.getByText('app.tsx', exact).click();
   await expect(input, 'The call keeps its details under its own caret.').toBeVisible();
   await expect(row.getByText('212 lines', exact)).toBeVisible();
+});
+
+// ---- re-review finding 2: the calls of a new sample project carry their verbs -----------------
+
+reviewTest('review g2r finding 2 shows the verbs of the calls of a newly created sample project', async ({ page, sampleSite }) => {
+  const goal = 'Draft a verb column guide';
+  await page.goto(sampleSite + '/?sample=1#/home');
+  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+  await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
+  await page.evaluate(() => { window.lgtm.act.stopSimulation(); location.hash = '/projects'; });
+  await page.locator('.main').getByRole('button', { name: 'New project', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+  await dialog.getByLabel('Goal', exact).fill(goal);
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result$/);
+  const button = page.locator('.tab-start');
+  if (await button.getAttribute('aria-pressed') === 'false') await button.click();
+
+  const thread = page.locator('.mc-thread');
+  await expect(thread.getByText(goal, exact)).toBeVisible();
+  const run = thread.locator('.mc-act').filter({ hasText: /2 tool calls/ });
+  await expect(run, 'The lead names the project and creates its worktree.').toHaveCount(1, { timeout: 10_000 });
+  await run.locator(':scope > summary').click();
+  const rows = run.locator(':scope > ol li');
+  await expect(rows).toHaveCount(2);
+  const named = rows.nth(0);
+  const created = rows.nth(1);
+  await expect(named.locator(':scope > b'), 'The first column holds the verb of the naming call.').toHaveText('Named');
+  await expect(named.getByText('the project', exact)).toBeVisible();
+  await expect(named.getByText('completed', exact)).toBeVisible();
+  await expect(created.locator(':scope > b'), 'The first column holds the verb of the worktree call.').toHaveText('Created');
+  await expect(created.getByText('worktree', exact)).toBeVisible();
+  await expect(created.getByText('completed', exact)).toBeVisible();
+
+  await created.getByText('worktree', exact).click();
+  await expect(created.getByText('Branch', exact), 'The call keeps its detail body.').toBeVisible();
+  await expect(created.getByText(/^feat\//)).toBeVisible();
+  const titles = await page.evaluate((goal) => {
+    const { state } = window.lgtm.store;
+    const lead = Object.values(state.threads).find((items) => items.some((item) => item.type === 'user' && item.text === goal))!;
+    return lead.filter((item) => item.type === 'tools').map((item) => item.summary);
+  }, goal);
+  expect(titles, 'The two calls keep their titles.').toEqual(['Named the project', 'Created worktree']);
 });
 
 // ---- finding 5: the sample column keeps its clocks in the speaker heads ----------------------
