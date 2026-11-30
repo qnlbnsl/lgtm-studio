@@ -96,12 +96,15 @@ func poolWaitNoOpenTransaction(t *testing.T, obs *pgx.Conn) {
 	}
 }
 
-// poolBlockedPIDs lists the backends that wait for the advisory lock of the key.
+// poolBlockedPIDs lists the backends that wait for the advisory lock of the key in the observer's database.
+// An advisory lock belongs to one database, and pg_locks lists every database of the server, so
+// a test in another process that waits for the same key in its own database is left out.
 func poolBlockedPIDs(t *testing.T, obs *pgx.Conn, key storetest.AdvisoryKey) []int32 {
 	t.Helper()
 	rows, err := obs.Query(context.Background(), `
 SELECT pid FROM pg_locks
 WHERE locktype = 'advisory' AND NOT granted
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
   AND classid::bigint = $1 AND objid::bigint = $2 AND objsubid = $3`,
 		int64(key.ClassID), int64(key.ObjectID), int16(key.SubID))
 	if err != nil {

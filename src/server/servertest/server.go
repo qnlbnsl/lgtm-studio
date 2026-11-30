@@ -191,7 +191,7 @@ func (s *Server) launch(t testing.TB) {
 	seams.Limits = s.limits
 	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, app.LinkSeams(seams))
 	if err != nil {
-		t.Fatal("The fixture application did not start.")
+		t.Fatalf("The fixture application did not start: %v", err)
 	}
 	s.app = server
 	s.SigningPublicKey = server.SigningPublicKey()

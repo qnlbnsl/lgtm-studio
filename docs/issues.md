@@ -9172,6 +9172,17 @@ Found on 2026-11-30 by the repair of issue 1828, in one run of `scripts/go-test-
 What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the wait in `TestMigrateConcurrentStarts` in `src/server/internal/store/migrate_test.go`, and `WaitForBlock` in `src/server/internal/store/storetest/gate.go`.
 
+Examined on 2026-11-30. The smoke check C12 without the race detector failed the same way in three runs of four, and only in this test.
+The cause is in the test helper `poolBlockedPIDs` in `src/server/internal/store/pool_test.go`. The product has no fault.
+A PostgreSQL advisory lock belongs to one database, and every test opens a database of its own. The helper read `pg_locks` without a filter on the database, and that view lists the locks of every database on the server.
+In the pool, other test processes start servers at the same time, and each start waits for the same migration key in its own database. The test took the first and only waiter it saw as its second call. When that waiter belonged to another database, the wait for the first call as its blocker could never hold, and the test failed after fifteen seconds.
+The evidence: a run of the test alone, with one session holding the migration key in the maintenance database and a second session waiting for it, failed every time with the message of C12. The named waiter was the waiter in the maintenance database.
+The key of the product is right, because a lock in one database never blocks a server of another database.
+
+Repaired on 2026-11-30 in the test helper only. `poolBlockedPIDs` lists only the waiters in the observer's database. The proof is unchanged: the second call must wait for the migration key, and the first call must be its blocker.
+With the repair, the same staged run with a foreign waiter passes. The two concurrency tests of migration pass ten runs in a row alone. With the migration lock removed from the product, the test still fails.
+The fixture `launch` in `src/server/servertest/server.go` now includes the start error in its failure message, so that a fixture that does not start names its cause.
+
 ## 1830. The case AttachBeforeReport of the repository tests failed once in the pool with the race detector
 
 Found on 2026-11-30 by the repair of issue 1828, in a second run of `scripts/go-test-pool.sh -p 8 -race ./src/linktest/ ./src/server/...`. State: open, not examined.
@@ -9179,3 +9190,18 @@ Found on 2026-11-30 by the repair of issue 1828, in a second run of `scripts/go-
 A possible cause, not verified: the startup sweep in `SweepCommands` skips a machine whose lock is busy and sweeps it again only at the next hourly tick. If the client that reconnects after the restart holds the machine's lock at that moment, the aged command stays unsettled for an hour.
 What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the wait in `src/linktest/sprint_five_repository_test.go` after the server restart, and `sweepCommandPages` in `src/server/internal/link/outbox_sweep.go`.
+
+## 1831. A test server sometimes loses its reserved port to another test process
+
+Found on 2026-11-30 by the examination of issue 1829, in one of three runs of the smoke check C12 without the race detector. State: open, not examined.
+Two tests failed in the same run with "The fixture application did not start: The server could not listen on LGTM_LISTEN_ADDR." They were `TestLinkReservedCommandResult` in `src/linktest/` and `TestServerCommandSweepLifecycle/startup_pass` in `src/server/internal/app/`. The fixture names the start error since the repair of issue 1829.
+A likely cause, not verified: `loopbackAddress` in `src/server/servertest/server.go` reserves a port, closes it, and the application binds it later. In a pool of sixteen processes, another process can take the port in between. This is likely also the cause of the single failure of R8 in C12 that the repair of issue 1828 could not trace.
+What must hold: a test server starts on a port that no other process can take between the choice and the bind, for example a listener that the fixture hands to the application.
+Where: `loopbackAddress` and `launch` in `src/server/servertest/server.go`, and the listen step of `src/server/internal/app/start.go`.
+
+## 1832. A watch test once received a removal where it expected a save
+
+Found on 2026-11-30 by the examination of issue 1829, in one of three runs of the smoke check C12 without the race detector. State: open, not examined.
+`TestWatchFiltersAndLoadsCurrentRecords` in `src/server/internal/watch/` failed after 0.27 seconds at `watch_test.go:446` with "a saved message has variants [removed], want exactly [saved]". That line expects the save of the record `mv` before it moves to another scope.
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the move across scopes in `TestWatchFiltersAndLoadsCurrentRecords` in `src/server/internal/watch/watch_test.go`.
