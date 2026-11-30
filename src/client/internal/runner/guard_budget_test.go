@@ -31,6 +31,10 @@ func TestGuardCleanupBudget(t *testing.T) {
 		guardKill = func(pid int, _ unix.Signal) error {
 			if !time.Now().Before(clearAt) {
 				once.Do(func() { _ = unix.Kill(pid, unix.SIGKILL) })
+				// macOS answers no such process once the group has no member.
+				if errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
+					return unix.ESRCH
+				}
 			}
 			return unix.EPERM
 		}

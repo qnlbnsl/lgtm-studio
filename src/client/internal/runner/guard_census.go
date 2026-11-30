@@ -12,7 +12,7 @@ type guardMember struct {
 var guardCensus = nativeGuardCensus
 
 // guardGroupHasLiveMembers reports whether one census finds a member that has
-// not exited. One census cannot prove that a group is gone; see guardGroupGone.
+// not exited. No census proves that a group is gone; see terminateBy.
 func guardGroupHasLiveMembers(group int) (bool, error) {
 	members, err := guardCensus(group)
 	if err != nil {
@@ -21,28 +21,21 @@ func guardGroupHasLiveMembers(group int) (bool, error) {
 	return guardCensusHasLiveMember(members), nil
 }
 
-// guardGroupGone reports whether the group has no live member and no member
-// that a census could have missed.
+// guardGroupGone decides whether a refused signal may count as delivered: two
+// censuses in a row, the second started after the first ended, list the same
+// members with the same start times, and all of them exited.
 //
-// A census is not one observation. Both kernels list the members first and
-// read each member's state afterwards. A child that is still being forked is
-// not listed: Linux attaches it to the process table, and Darwin leaves its
-// creating state, before the parent's fork call returns. So a census can list
-// a parent before its child is visible and read the parent's state after it
-// became a zombie, and miss a live child.
-//
-// A second census closes that gap when it starts after the first one ended and
-// lists the same members with the same start times, all of them exited. A
-// zombie has no thread left inside a fork call, so every child of a member
-// that the first census read as a zombie was visible before the second census
-// started listing. A member that joined or left between the two lists makes
-// them differ, and the answer is not yet gone; the caller observes again.
-func guardGroupGone(group int) (bool, error) {
-	first, err := guardCensus(group)
+// This is a decision, not a proof. Both kernels list the members first and
+// read each member's state afterwards. A member can fork a successor and be
+// reaped between the two steps, so a census can omit a live member, and two
+// censuses can omit one each and still agree. The proof that a group is gone
+// is the kernel's answer that it found no member at all; see terminateAfterReap.
+func guardGroupGone(census func(int) ([]guardMember, error), group int) (bool, error) {
+	first, err := census(group)
 	if err != nil || guardCensusHasLiveMember(first) {
 		return false, err
 	}
-	second, err := guardCensus(group)
+	second, err := census(group)
 	if err != nil || guardCensusHasLiveMember(second) || !sameGuardMembers(first, second) {
 		return false, err
 	}
