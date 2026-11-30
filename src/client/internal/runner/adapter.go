@@ -253,10 +253,15 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 	if err := syncAdapterPath(staging); err != nil {
 		return err
 	}
-	if err := os.Chmod(staging, 0o500); err != nil {
+	// macOS refuses to rename a directory that its owner cannot write, because
+	// the rename rewrites the directory's own parent entry. So the entry becomes
+	// read-only only after the rename. A start verifies every member by its
+	// digest, so it accepts the entry before the change of mode as well.
+	if err := os.Rename(staging, entry); err != nil {
 		return err
 	}
-	if err := os.Rename(staging, entry); err != nil {
+	if err := os.Chmod(entry, 0o500); err != nil {
+		_ = removeAdapterTree(entry)
 		return err
 	}
 	if err := syncAdapterPath(c.root); err != nil {

@@ -40,9 +40,7 @@ type Options struct {
 	LinkSeams LinkSeams
 	// ConfigurePostgres configures a fresh copy of the pool settings before each launch.
 	ConfigurePostgres func(*pgxpool.Config)
-	// Limits shortens the time limits of the services; a zero field means the production value.
-	// It is passed through to app.StartWithLinkSeams on start and after restart.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
+	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
 }
 
@@ -57,8 +55,7 @@ type LinkSeams struct {
 	BeforeEventCommit func(context.Context, string, uint64) error
 	// BeforeCommandSend runs after the command claim commits and before the send begins.
 	BeforeCommandSend func(context.Context, string, string) error
-	// Limits mirrors app.LinkSeams.Limits. The fixture sets it from Options.Limits at each launch.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
+	// Limits carries Options.Limits to the application on each launch.
 	Limits app.Limits
 }
 
@@ -73,6 +70,7 @@ type Server struct {
 	transport         *http.Transport
 	log               *slog.Logger
 	linkSeams         LinkSeams
+	limits            app.Limits
 	configurePostgres func(*pgxpool.Config)
 	app               *app.Server
 }
@@ -137,6 +135,7 @@ func Start(t testing.TB, options Options) *Server {
 		transport:         transport,
 		log:               slog.New(slog.NewJSONHandler(output, nil)),
 		linkSeams:         options.LinkSeams,
+		limits:            options.Limits,
 		configurePostgres: options.ConfigurePostgres,
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
@@ -188,7 +187,9 @@ func (s *Server) launch(t testing.TB) {
 		cfg.Postgres = cfg.Postgres.Copy()
 		s.configurePostgres(cfg.Postgres)
 	}
-	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, app.LinkSeams(s.linkSeams))
+	seams := s.linkSeams
+	seams.Limits = s.limits
+	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, app.LinkSeams(seams))
 	if err != nil {
 		t.Fatal("The fixture application did not start.")
 	}

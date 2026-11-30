@@ -492,8 +492,9 @@ func replaceAdapterFixtureEntry(t *testing.T, f *adapterPinFixture, launch adapt
 	if err != nil {
 		t.Fatal("could not inspect the verified cache entry")
 	}
-	// Keep the old identity alive so a new entry cannot reuse its inode.
-	if os.Rename(entry, entry+".held") != nil || os.Mkdir(entry, 0o700) != nil ||
+	// Keep the old identity alive so a new entry cannot reuse its inode. macOS
+	// refuses to rename a directory that its owner cannot write.
+	if os.Chmod(entry, 0o700) != nil || os.Rename(entry, entry+".held") != nil || os.Mkdir(entry, 0o700) != nil ||
 		os.WriteFile(launch.Program, f.adapter, 0o500) != nil ||
 		os.WriteFile(f.companionPath(launch), f.companion, 0o500) != nil || os.Chmod(entry, info.Mode().Perm()) != nil {
 		t.Fatal("could not replace the cache entry with the same verified bytes")

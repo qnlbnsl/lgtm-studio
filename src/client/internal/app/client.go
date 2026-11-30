@@ -37,11 +37,9 @@ type Options struct {
 	Runner *RunnerFixture
 	// GuardStartupLimit bounds the setup of an agent's guarded start, as runner.Options.GuardStartupLimit.
 	// Zero means the production value of 120 seconds.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
 	GuardStartupLimit time.Duration
-	// ReconnectDelays replaces the waits of the link between failed connection attempts, in order; the last one
-	// repeats. Nil means the production delays of 1, 2, 4, 8 and 15 seconds.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
+	// ReconnectDelays sets the intervals between connection attempts after failures. The last interval repeats.
+	// An empty slice uses the production intervals of 1, 2, 4, 8 and 15 seconds.
 	ReconnectDelays []time.Duration
 }
 
@@ -156,6 +154,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		OnFolderInspectionStart: opts.OnFolderInspectionStart,
 		AfterFolderReport:       opts.AfterFolderReport,
 		AfterHistoryAdoption:    opts.AfterHistoryAdoption,
+		ReconnectDelays:         opts.ReconnectDelays,
 	}
 	if err := configureRunner(&linkOptions, opts, paths.Dir); err != nil {
 		logger.Error("client_start_failed", "code", "runner_failed")
@@ -207,7 +206,8 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 			},
 			SafeKey: func(key string) bool { return !filter.ContainsSecret(key) },
 		},
-		Refresh: filter.Refresh,
+		Refresh:           filter.Refresh,
+		GuardStartupLimit: opts.GuardStartupLimit,
 	}
 	if fixture := opts.Runner; fixture != nil {
 		settings.HelperExecutable = fixture.HelperExecutable

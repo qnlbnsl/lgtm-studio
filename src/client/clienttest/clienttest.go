@@ -39,11 +39,9 @@ type Options struct {
 	Runner *RunnerFixture
 	// GuardStartupLimit bounds the setup of an agent's guarded start, as runner.Options.GuardStartupLimit.
 	// Zero means the production value of 120 seconds.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
 	GuardStartupLimit time.Duration
-	// ReconnectDelays replaces the waits of the link between failed connection attempts, in order; the last one
-	// repeats. Nil means the production delays of 1, 2, 4, 8 and 15 seconds.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
+	// ReconnectDelays sets the intervals between connection attempts after failures. The last interval repeats.
+	// An empty slice uses the production intervals of 1, 2, 4, 8 and 15 seconds.
 	ReconnectDelays []time.Duration
 }
 

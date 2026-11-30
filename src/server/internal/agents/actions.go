@@ -94,7 +94,7 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: body,
 		}},
-	}, turnCommandTTL); err != nil {
+	}, s.limits.Turn); err != nil {
 		return 0, err
 	}
 	return uint64(turn), recordLeadReference(tx, false, "agents", "", lead.agentID)
@@ -144,7 +144,7 @@ SELECT 1 FROM thread_items WHERE agent_id = $1 AND user_turn = $2
 		Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: turn,
 		}},
-	}, turnCommandTTL)
+	}, s.limits.Turn)
 	return err
 }
 

@@ -25,8 +25,10 @@ func isRevisionRefusal(err error) bool {
 }
 
 // supervise waits for an attempt to retire before starting another one.
-func supervise(ctx context.Context, attempt func(context.Context, func()) error) error {
-	delays := [...]time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second}
+func supervise(ctx context.Context, attempt func(context.Context, func()) error, delays ...time.Duration) error {
+	if len(delays) == 0 {
+		delays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second}
+	}
 	step := 0
 	for ctx.Err() == nil {
 		started := time.Now()

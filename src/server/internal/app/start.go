@@ -101,19 +101,17 @@ type LinkSeams struct {
 	BeforeEventAck             func(context.Context, string, uint64)
 	BeforeEventCommit          func(context.Context, string, uint64) error
 	BeforeCommandSend          func(context.Context, string, string) error
-	// Limits shortens the time limits of the services in tests.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
+	// Limits overrides the project and agent service time limits.
 	Limits Limits
 }
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
-// Stub of the test writer: the fields exist, and nothing reads them yet.
 type Limits struct {
 	// ProjectStart is the lifetime of the start command of a new project's lead (production five minutes).
 	ProjectStart time.Duration
 	// FolderWait bounds how long a folder procedure waits for the machine's answer (production 25 seconds).
 	FolderWait time.Duration
-	// AgentTurn is the lifetime of a turn or permission command of an agent (production two minutes).
+	// AgentTurn is the lifetime of an agent prompt or cancellation command (production two minutes).
 	AgentTurn time.Duration
 	// AgentStop is the lifetime of a stop command that the sweep sends (production two minutes).
 	AgentStop time.Duration
@@ -127,7 +125,7 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Server, e
 	return StartWithLinkSeams(ctx, cfg, log, LinkSeams{})
 }
 
-// StartWithLinkSeams starts the server with optional link callbacks for tests.
+// StartWithLinkSeams starts the server with optional link callbacks and service limits.
 func StartWithLinkSeams(ctx context.Context, cfg config.Config, log *slog.Logger, seams LinkSeams) (*Server, error) {
 	return startWithLinkSeams(ctx, cfg, log, phaseBudgets{
 		admission: admissionBudget, migration: migrationBudget,
@@ -270,8 +268,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	sessions := auth.NewSessions(s, password)
 	// Projects uses Link for commands, start readiness and the repository root.
 	// Agents uses Projects for the folder side of a lead, and Projects writes leads through Agents.
-	projectService := projects.NewService(s, sessions, registry, state, follower, st.life)
-	agentService := agents.NewService(s, sessions, registry, state, projectService, follower, st.life)
+	projectService := projects.NewService(s, sessions, registry, state, follower, st.life, projects.Limits{
+		ProjectStart: seams.Limits.ProjectStart,
+		FolderWait:   seams.Limits.FolderWait,
+	})
+	agentService := agents.NewService(s, sessions, registry, state, projectService, follower, st.life, agents.Limits{
+		Turn:  seams.Limits.AgentTurn,
+		Stop:  seams.Limits.AgentStop,
+		Sweep: seams.Limits.AgentSweep,
+	})
 	projectService.SetAgentLifecycle(agentService)
 
 	// The owners register in Agents-then-Projects order and are sealed before Link workers or traffic.
@@ -310,7 +315,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
 		PrivateStack: cfg.AllowPrivateStack,
 		Logger:       log,
-		// The link part takes the callbacks only; the limits of the stub of the test writer are not passed yet.
 		Seams: link.Seams{
 			AfterProof: seams.AfterProof, AfterAdmission: seams.AfterAdmission, BeforeEventAck: seams.BeforeEventAck,
 			BeforeEventCommit: seams.BeforeEventCommit, BeforeCommandSend: seams.BeforeCommandSend,

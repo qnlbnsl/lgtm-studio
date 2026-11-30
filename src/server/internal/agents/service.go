@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -22,6 +23,13 @@ type ProjectLifecycle interface {
 	ReleaseLeadFolder(context.Context, *store.Tx, string, *string) error
 }
 
+// Limits sets command lifetimes and the sweep interval. Zero fields use the production defaults.
+type Limits struct {
+	Turn  time.Duration
+	Stop  time.Duration
+	Sweep time.Duration
+}
+
 // Service owns lead, thread, and harness choice records.
 type Service struct {
 	store         *store.Store
@@ -31,12 +39,20 @@ type Service struct {
 	projects      ProjectLifecycle
 	follower      *store.Follower
 	watchShutdown context.Context
+	limits        Limits
 }
 
-// NewService creates the Agents service for one server.
-func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Registry, commands CommandLink, projects ProjectLifecycle, follower *store.Follower, shutdown context.Context) *Service {
+// NewService creates the Agents service for one server with an optional set of limits.
+func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Registry, commands CommandLink, projects ProjectLifecycle, follower *store.Follower, shutdown context.Context, limits ...Limits) *Service {
+	var configured Limits
+	if len(limits) != 0 {
+		configured = limits[0]
+	}
+	configured.Turn = cmp.Or(configured.Turn, turnCommandTTL)
+	configured.Stop = cmp.Or(configured.Stop, stopCommandTTL)
+	configured.Sweep = cmp.Or(configured.Sweep, agentSweepInterval)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
-		projects: projects, follower: follower, watchShutdown: shutdown,
+		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,
 	}
 }

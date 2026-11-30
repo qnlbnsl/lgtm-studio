@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -52,7 +53,6 @@ type Options struct {
 
 	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
 	// the first report. Zero means the production value of 120 seconds.
-	// Stub of the test writer: the field exists, and nothing reads it yet.
 	GuardStartupLimit time.Duration
 }
 
@@ -300,7 +300,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	defer close(l.startDone)
 
 	// Opening and inspecting a directory can pause. The admission is already visible.
-	setupCtx, endSetup := context.WithTimeout(ctx, guardStartupLimit)
+	setupCtx, endSetup := context.WithTimeout(ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
 	defer endSetup()
 	reason := r.prepareStart(setupCtx, l, request, canStart)
 	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED {
@@ -472,7 +472,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	r.mu.Unlock()
 	process, err := r.opts.StartGuard(spawnCtx, guardSpec{
 		Helper: r.opts.HelperExecutable, Launch: launch, Directory: l.checkout.Dir, Env: r.opts.Env,
-		JournalPath: r.journalPath(l.id),
+		JournalPath: r.journalPath(l.id), StartupLimit: r.opts.GuardStartupLimit,
 	})
 	cancelSpawn()
 	r.mu.Lock()

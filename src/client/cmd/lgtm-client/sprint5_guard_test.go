@@ -685,6 +685,11 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 	results := next.until("the waiter's replayed receipt", func(results map[string]*linkv1.CommandResult) bool {
 		return results[waiter.GetId()] != nil
 	})
+	// A result can arrive before the events through its watermark, so the count waits for them.
+	mark := results[waiter.GetId()].GetLastEventNumber()
+	next.until("the events through the waiter's watermark", func(map[string]*linkv1.CommandResult) bool {
+		return next.find(func(e *linkv1.Event) bool { return e.GetNumber() >= mark }) != nil
+	})
 	var starts int
 	for _, e := range next.seen {
 		if e.GetAgentStarted().GetStartId() == waiter.GetId() {

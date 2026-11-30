@@ -25,9 +25,9 @@ func (s *Service) Sweep(ctx context.Context, now time.Time) error {
 	return s.sweep(ctx, &now)
 }
 
-// RunSweep runs at startup and every thirty seconds until the worker is cancelled.
+// RunSweep runs at startup and then at the configured interval until the worker is cancelled.
 func (s *Service) RunSweep(ctx context.Context, report func(error)) {
-	ticks := time.NewTicker(agentSweepInterval)
+	ticks := time.NewTicker(s.limits.Sweep)
 	defer ticks.Stop()
 	for ctx.Err() == nil {
 		if err := s.sweep(ctx, nil); err != nil && ctx.Err() == nil && report != nil {
@@ -181,7 +181,7 @@ func (s *Service) queueStopAttempts(ctx context.Context, tx *store.Tx, machineID
 func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID string, stop stopTarget) error {
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID}},
-	}, stopCommandTTL)
+	}, s.limits.Stop)
 	if err != nil {
 		return err
 	}

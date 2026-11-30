@@ -212,7 +212,7 @@ SELECT state, reply, COALESCE(failure, '') FROM folder_operations WHERE id = $1`
 }
 
 func (s *Service) waitFolderOperation(ctx context.Context, id string) (folderResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, folderWaitLimit)
+	ctx, cancel := context.WithTimeout(ctx, s.limits.FolderWait)
 	defer cancel()
 	ticker := time.NewTicker(folderPollInterval)
 	defer ticker.Stop()

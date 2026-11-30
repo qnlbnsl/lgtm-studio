@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,11 +19,12 @@ import (
 )
 
 type guardSpec struct {
-	Helper      string
-	Launch      adapterLaunch
-	Directory   *os.File
-	Env         []string
-	JournalPath string
+	Helper       string
+	Launch       adapterLaunch
+	Directory    *os.File
+	Env          []string
+	JournalPath  string
+	StartupLimit time.Duration
 }
 
 type guardProcess struct {
@@ -49,7 +52,7 @@ const (
 )
 
 func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
-	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(spec.StartupLimit, guardStartupLimit))
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -90,6 +93,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	}()
 	handoff := guardHandoff{
 		ParentPID: os.Getpid(), JournalPath: spec.JournalPath, Launch: spec.Launch, Env: env,
+		StartupLimit: spec.StartupLimit,
 	}
 	cmd, err := startGuardHelper(ctx, helper, handoff, control.read, status.write, spec.Directory, lease, input.read, output.write)
 	if err != nil {
@@ -178,11 +182,12 @@ func closeGuardFiles(files ...*os.File) {
 }
 
 type guardHandoff struct {
-	Leader      bool
-	ParentPID   int
-	JournalPath string
-	Launch      adapterLaunch
-	Env         []string
+	Leader       bool
+	ParentPID    int
+	JournalPath  string
+	Launch       adapterLaunch
+	Env          []string
+	StartupLimit time.Duration `json:",omitempty"`
 }
 
 func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, control, status, dir, lease, input, output *os.File) (*exec.Cmd, error) {
@@ -296,7 +301,8 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	}
 	defer closeGuardFiles(gate.read, gate.write, report.read, report.write)
 	handoff.Leader, handoff.ParentPID = true, os.Getpid()
-	ctx, cancel := context.WithTimeout(context.Background(), guardStartupLimit)
+	startupLimit := cmp.Or(handoff.StartupLimit, guardStartupLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
 	cmd, err := startGuardHelper(ctx, helper, handoff, gate.read, report.write, dir, lease, os.Stdin, os.Stdout)
 	cancel()
 	if err != nil {
@@ -327,7 +333,7 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	}
 	closeGuardFiles(gate.write)
 	if beforeGuardTermination != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), guardStartupLimit)
+		ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
 		_ = beforeGuardTermination(ctx)
 		cancel()
 	}
@@ -615,11 +621,47 @@ func (group ownedGuardGroup) signal(signal unix.Signal) error {
 	if err != nil || boot != group.identity.BootIdentity {
 		return errGuardUnproved
 	}
-	if err := unix.Kill(-group.pid, signal); err != nil && !errors.Is(err, unix.ESRCH) {
-		return errGuardUnproved
+	// macOS answers EPERM, not ESRCH, when every member of the group has exited
+	// and waits to be reaped. The leader stays a zombie until the supervisor
+	// has proved the teardown, so on macOS the last SIGKILL always meets this
+	// answer. macOS gives the same answer while the last member is still
+	// exiting: the census still counts that member as live, but it can no
+	// longer receive a signal. The error alone proves nothing, because a real
+	// refusal by a live member gives the same answer. So the refusal counts as
+	// success only when the census finds no live member, and the supervisor
+	// signals again until then or until the kill limit passes. A group of
+	// zombies cannot gain a member, because no member is left that could fork.
+	// Linux delivers a signal to a group of zombies, so there an EPERM stays a
+	// failure.
+	deadline := time.Now().Add(guardKillLimit)
+	for {
+		err = guardKill(-group.pid, signal)
+		if err == nil || errors.Is(err, unix.ESRCH) {
+			return nil
+		}
+		if !guardZombieGroupRefusesSignal || !errors.Is(err, unix.EPERM) {
+			return errGuardUnproved
+		}
+		live, err := guardGroupHasLiveMembers(group.pid)
+		if err != nil {
+			return errGuardUnproved
+		}
+		if !live {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return errGuardUnproved
+		}
+		time.Sleep(guardPollInterval)
 	}
-	return nil
 }
+
+// These are seams for the tests of the signal decision. The tests replace them
+// to stub the kernel's answer and to give Linux the answer of macOS.
+var (
+	guardKill                     = unix.Kill
+	guardZombieGroupRefusesSignal = runtime.GOOS == "darwin"
+)
 
 func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
 	if group.signal(unix.SIGTERM) != nil {

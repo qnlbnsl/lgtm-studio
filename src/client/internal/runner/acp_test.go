@@ -1358,7 +1358,8 @@ func acpSameParams(got, want json.RawMessage) bool {
 }
 
 // acpEnvironmentProgram copies the system env program so that the guard can
-// pin it as an owner-controlled adapter that prints its own environment.
+// pin it as an owner-controlled adapter that prints its own environment. On
+// macOS it returns the system program itself.
 func acpEnvironmentProgram(t *testing.T, root string) (string, [32]byte) {
 	t.Helper()
 	found, err := exec.LookPath("env")
@@ -1372,6 +1373,12 @@ func acpEnvironmentProgram(t *testing.T, root string) (string, [32]byte) {
 	data, err := os.ReadFile(resolved)
 	if err != nil {
 		t.Fatal("could not read the env program for the environment probe")
+	}
+	if runtime.GOOS == "darwin" {
+		// macOS kills a copy of a system program at its first instruction, so
+		// the probe runs the program in place. The guard accepts it there,
+		// because it is owned by root and not writable by anyone else.
+		return resolved, sha256.Sum256(data)
 	}
 	if err := os.Mkdir(filepath.Join(root, "bin"), 0o700); err != nil {
 		t.Fatal("could not make the folder of the environment probe")

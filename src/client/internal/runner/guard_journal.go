@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,6 +24,10 @@ const (
 )
 
 var errGuardJournal = errors.New("runner: guard journal is unavailable")
+
+// errGuardFileReplaced is a journal error for a private file that lost its
+// last link after it was opened.
+var errGuardFileReplaced = fmt.Errorf("%w: the file was replaced after it was opened", errGuardJournal)
 var errGuardUnproved = errors.New("runner: process group exit is unconfirmed")
 
 type guardIdentity struct {
@@ -95,8 +100,15 @@ func openGuardPrivateFile(path string, flags int) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isGuardPrivateFile(fd) {
+	// One observation of the file decides both answers. A second one could
+	// meet a rename that the first one did not.
+	var stat unix.Stat_t
+	err = unix.Fstat(fd, &stat)
+	if err != nil || !guardPrivateFileStat(stat) {
 		_ = unix.Close(fd)
+		if err == nil && stat.Nlink == 0 {
+			return nil, errGuardFileReplaced
+		}
 		return nil, errGuardJournal
 	}
 	return os.NewFile(uintptr(fd), path), nil
@@ -104,8 +116,12 @@ func openGuardPrivateFile(path string, flags int) (*os.File, error) {
 
 func isGuardPrivateFile(fd int) bool {
 	var stat unix.Stat_t
-	return unix.Fstat(fd, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG &&
-		stat.Mode&0o777 == 0o600 && stat.Nlink == 1 && int(stat.Uid) == os.Geteuid()
+	return unix.Fstat(fd, &stat) == nil && guardPrivateFileStat(stat)
+}
+
+func guardPrivateFileStat(stat unix.Stat_t) bool {
+	return stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Mode&0o777 == 0o600 && stat.Nlink == 1 &&
+		int(stat.Uid) == os.Geteuid()
 }
 
 func validGuardLease(path string, lease *os.File) bool {
@@ -123,9 +139,21 @@ func validGuardLease(path string, lease *os.File) bool {
 	return errors.Is(err, unix.EWOULDBLOCK) && unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
 }
 
+// guardJournalOpenAttempts bounds how often a read opens the journal's name
+// again after a newer record replaced the file that it opened.
+const guardJournalOpenAttempts = 10
+
 func readGuardJournal(path string) (guardJournal, error) {
 	var record guardJournal
+	// Each record is published by a rename. A rename between the open and the
+	// check of the opened file leaves that file without a link, and the check
+	// refuses it. The name then holds the newer record, so the read opens the
+	// name again. The leader meets this when it reads the journal while the
+	// supervisor writes the guarded record, often on macOS.
 	file, err := openGuardPrivateFile(path, unix.O_RDONLY)
+	for attempt := 1; errors.Is(err, errGuardFileReplaced) && attempt < guardJournalOpenAttempts; attempt++ {
+		file, err = openGuardPrivateFile(path, unix.O_RDONLY)
+	}
 	if err != nil {
 		return record, err
 	}

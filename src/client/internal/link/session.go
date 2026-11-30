@@ -48,6 +48,8 @@ type RunOptions struct {
 	RunnerHelper string
 	// StoreOptions sizes the outbox that Run opens.
 	StoreOptions StoreOptions
+	// ReconnectDelays sets the retry intervals in order. An empty slice uses the production defaults.
+	ReconnectDelays []time.Duration
 }
 
 type RunOutcome uint8
@@ -145,7 +147,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 			return runnerFailure(logger, "client_start_failed")
 		}
 	}
-	linkErr := supervise(ctx, r.attempt)
+	linkErr := supervise(ctx, r.attempt, opts.ReconnectDelays...)
 	revisionStop := isRevisionRefusal(linkErr)
 	r.cancel()
 

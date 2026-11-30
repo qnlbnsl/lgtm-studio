@@ -262,7 +262,7 @@ WHERE id = $1 AND held_by_agent_id IS NULL`, folder.id, leadID)
 		Goal: msg.Goal, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 	}}}
-	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, projectStartTTL)
+	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		return nil, errProjectStartNotReady
 	}

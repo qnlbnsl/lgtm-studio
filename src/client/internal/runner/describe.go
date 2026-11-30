@@ -1,11 +1,13 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -15,12 +17,13 @@ import (
 const harnessDescriptionLimit = 32768
 
 type describer struct {
-	stateDir string
-	helper   string
-	env      []string
-	filter   OutputFilter
-	resolve  func(context.Context, bool) (adapterLaunch, error)
-	start    func(context.Context, guardSpec) (*guardProcess, error)
+	stateDir     string
+	helper       string
+	env          []string
+	filter       OutputFilter
+	resolve      func(context.Context, bool) (adapterLaunch, error)
+	start        func(context.Context, guardSpec) (*guardProcess, error)
+	startupLimit time.Duration
 }
 
 func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
@@ -54,7 +57,7 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, guardStartupLimit)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(d.startupLimit, guardStartupLimit))
 	defer cancel()
 	path, err := os.MkdirTemp(d.stateDir, "describe-")
 	if err != nil {
@@ -86,7 +89,7 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 	}
 	process, err := start(ctx, guardSpec{
 		Helper: d.helper, Launch: launch, Env: d.env, Directory: dir,
-		JournalPath: journal,
+		JournalPath: journal, StartupLimit: d.startupLimit,
 	})
 	if err != nil {
 		// A start that returned no handle can still have left a recovery record.

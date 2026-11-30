@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -17,6 +18,12 @@ type CommandLink interface {
 	Presence(context.Context, machines.Querier, []string) (map[string]machines.Presence, error)
 }
 
+// Limits sets the project service time limits. Zero fields use the production defaults.
+type Limits struct {
+	ProjectStart time.Duration
+	FolderWait   time.Duration
+}
+
 // Service handles calls about repositories and their folders.
 type Service struct {
 	lgtmv1connect.UnimplementedProjectServiceHandler
@@ -27,12 +34,19 @@ type Service struct {
 	agents        AgentLifecycle
 	follower      *store.Follower
 	watchShutdown context.Context
+	limits        Limits
 }
 
-// NewService creates a Projects service for one server.
-func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Registry, commands CommandLink, follower *store.Follower, shutdown context.Context) *Service {
+// NewService creates a Projects service for one server with an optional set of limits.
+func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Registry, commands CommandLink, follower *store.Follower, shutdown context.Context, limits ...Limits) *Service {
+	var configured Limits
+	if len(limits) != 0 {
+		configured = limits[0]
+	}
+	configured.ProjectStart = cmp.Or(configured.ProjectStart, projectStartTTL)
+	configured.FolderWait = cmp.Or(configured.FolderWait, folderWaitLimit)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
-		follower: follower, watchShutdown: shutdown,
+		follower: follower, watchShutdown: shutdown, limits: configured,
 	}
 }
