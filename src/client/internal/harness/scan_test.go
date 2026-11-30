@@ -175,8 +175,8 @@ echo '2.1.325 (Claude Code)'`)
 		}
 		vars[k] = strings.Trim(v, `'"`)
 	}
-	if vars["PATH"] != dir {
-		t.Errorf("PATH is %q, want %q", vars["PATH"], dir)
+	if want := strings.Join(append([]string{dir}, trustedSystemFolders()...), ":"); vars["PATH"] != want {
+		t.Errorf("PATH is %q, want %q", vars["PATH"], want)
 	}
 	if vars["HOME"] != home {
 		t.Errorf("HOME is %q, want %q", vars["HOME"], home)

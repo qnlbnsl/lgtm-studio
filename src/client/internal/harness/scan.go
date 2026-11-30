@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ const (
 	ProblemTimedOut  Problem = "timed out"
 	ProblemFailed    Problem = "failed to run"
 	ProblemNoVersion Problem = "no version in output"
+	ProblemUntrusted Problem = "untrusted folder"
 )
 
 // Found is the result of the scan for one harness. Only Harness and Version leave the machine.
@@ -56,9 +58,12 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 }
 
 // Scan looks for the four harnesses and returns one result for each, in the order of Definitions.
+// It runs a harness only from a trusted folder (see walkTrusted), and the harness then finds
+// its tools only in its own folder and in the trusted system folders, never in the search path
+// of the client. A harness found only in an untrusted folder is reported with ProblemUntrusted.
 func Scan(ctx context.Context, opts ScanOptions) []Found {
 	dirs := cleanSearchPath(opts.SearchPath)
-	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator)), "HOME=" + opts.Home, "LANG=C"}
+	probe := versionProbe{home: opts.Home, system: trustedSystemFolders(), policy: servicePolicy(runtime.GOOS, opts.Home, loadAccounts())}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
@@ -71,7 +76,7 @@ func Scan(ctx context.Context, opts ScanOptions) []Found {
 		scans.Go(func() {
 			budget, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			found[i] = scanHarness(budget, def, dirs, opts.Home, env)
+			found[i] = scanHarness(budget, def, dirs, probe)
 		})
 	}
 	scans.Wait()
@@ -94,7 +99,26 @@ func cleanSearchPath(paths []string) []string {
 	return dirs
 }
 
-func scanHarness(ctx context.Context, def Definition, dirs []string, home string, env []string) Found {
+// versionProbe holds what every version probe of one scan shares.
+type versionProbe struct {
+	home   string
+	system []string
+	policy trustPolicy
+}
+
+// env returns the environment of a probe of a harness in dir: its own folder first,
+// then the trusted system folders.
+func (p versionProbe) env(dir string) []string {
+	path := []string{dir}
+	for _, system := range p.system {
+		if system != dir {
+			path = append(path, system)
+		}
+	}
+	return []string{"PATH=" + strings.Join(path, string(os.PathListSeparator)), "HOME=" + p.home, "LANG=C"}
+}
+
+func scanHarness(ctx context.Context, def Definition, dirs []string, probe versionProbe) Found {
 	result := Found{Harness: def.Name, Problem: ProblemNotFound}
 	for _, program := range def.Programs {
 		for _, dir := range dirs {
@@ -105,7 +129,14 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, home string
 			if _, err := os.Lstat(path); err != nil {
 				continue
 			}
-			version, problem := readVersion(ctx, def, path, home, env)
+			if !walkTrusted(path, probe.policy) {
+				if result.Problem == ProblemNotFound {
+					result.Problem = ProblemUntrusted
+					result.Path = path
+				}
+				continue
+			}
+			version, problem := readVersion(ctx, def, path, probe.home, probe.env(dir))
 			if problem == ProblemNone {
 				return Found{Harness: def.Name, Installed: true, Version: version, Path: path}
 			}
