@@ -441,9 +441,11 @@ func TestWatchFiltersAndLoadsCurrentRecords(t *testing.T) {
 	requireRemoved(t, w1.next(t, "the removal of a"), pR, "a")
 
 	// A move across scopes removes for the old watcher and saves for the new one.
+	// The old watcher receives the save before the move, because it loads the current record and would
+	// otherwise send that save as a removal (issue 1832).
 	pS := x.save("mv", "p1", "vmv")
-	pMove := x.move("mv", "p1", "p2")
 	requireSaved(t, w1.next(t, "the save of mv"), pS, wRec{"mv", "p1", "vmv"})
+	pMove := x.move("mv", "p1", "p2")
 	requireRemoved(t, w1.next(t, "the departure of mv"), pMove-1, "mv")
 	requireSaved(t, w2.next(t, "the arrival of mv"), pMove, wRec{"mv", "p2", "vmv"})
 

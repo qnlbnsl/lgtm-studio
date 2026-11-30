@@ -9191,6 +9191,9 @@ A possible cause, not verified: the startup sweep in `SweepCommands` skips a mac
 What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the wait in `src/linktest/sprint_five_repository_test.go` after the server restart, and `sweepCommandPages` in `src/server/internal/link/outbox_sweep.go`.
 
+Observed on 2026-11-30 during the repair of issue 1831, not examined further. A first version of that repair opened the fixture's listener before the server started, so the kernel queued the connection of the restarted client during the startup. Both cases of `TestSprintFiveRepository/LateReport` then failed in every run of C12 with the message above, after about 40 seconds.
+This supports the possible cause above: a client that reaches the server as soon as it serves can keep the aged command from the startup sweep. The final repair of issue 1831 keeps the moment of the listen, and the cases pass again.
+
 ## 1831. A test server sometimes loses its reserved port to another test process
 
 Found on 2026-11-30 by the examination of issue 1829, in one of three runs of the smoke check C12 without the race detector. State: open, not examined.
@@ -9199,9 +9202,76 @@ A likely cause, not verified: `loopbackAddress` in `src/server/servertest/server
 What must hold: a test server starts on a port that no other process can take between the choice and the bind, for example a listener that the fixture hands to the application.
 Where: `loopbackAddress` and `launch` in `src/server/servertest/server.go`, and the listen step of `src/server/internal/app/start.go`.
 
+Examined on 2026-11-30. The cause is confirmed. The product has no fault.
+A probe in a scratch copy recorded the error of each refused listen and the sockets on the port at that moment, during three runs of C12 on unchanged HEAD.
+The listen failed in two of the three runs, each time with "bind: address already in use", in `TestSprintFiveClientRestart/StartNotSent` and in `TestSprintFiveHistoryEffects/DescriptionAndBell`.
+In the first case, another listener in the same test process held the port. That test runs six subtests side by side, and each subtest starts a server and an OpenBao fixture. In the second case, a listener of another `linktest` process held the port.
+`loopbackAddress` closed the reserved port, and the application bound it only after the database, the migration and the vault were ready. In that time, a request for any free port, in the same process or in another one, could get the same port.
+A restart had the same gap, because the stop closed the listener and the next start bound the port again.
+
+Repaired on 2026-11-30 in the fixture, with a seam of the application.
+`app.LinkSeams` has a new field `Listen`. When it is set, the server calls it in place of `net.Listen`, at the same step of the start. Like `Limits`, it is reachable only from code that builds the services.
+`servertest` holds its port for the fixture's whole life with a socket that is bound and never listens, in `src/server/servertest/port.go`. The kernel gives a bound port neither to a request for any free port nor to an outgoing connection.
+For each start, the application opens its listener on the held port through `Listen`. The hold and that listener set `SO_REUSEPORT`, so they share the port.
+The hold also sets `SO_REUSEADDR`. On Linux, this lets a plain listener bind the address while the fixture is stopped, which several tests of `src/server/internal/app/` do: they stop the fixture and start their own application at its address. On macOS, such a plain listener would be refused; the tests of the server do not run there today.
+A connection to a stopped or starting fixture is still refused, because the holding socket never listens and the listener opens at the step of production.
+A first version handed the application a listener that was already open. It made `TestSprintFiveRepository/LateReport` fail in every run, because the kernel queued the connection of the restarted client during the startup, so the client reached the server ahead of the startup sweep. The repair therefore keeps the moment of the listen. This observation is noted under issue 1830.
+A probe on Linux showed the hold through three rounds of start and stop: a connection is refused while no listener is open, a plain listener cannot bind while the fixture listens, and 10,000 requests for a free port and 10,000 outgoing connections never got the held port.
+`servertest.LinkSeams` lost its field `Limits`. No test set it, the fixture overwrote it on each start, and it existed only so that the fixture's seams converted to the application's type. The fixture now builds the application's seams field by field.
+`src/client/clienttest/` and `src/linktest/` reserve no port and close it; their servers use `httptest`, which keeps its listener. The same pattern outside the test support folders is issue 1833.
+C12 on HEAD `a4e0cfa6` plus the repair, in a scratch copy, ran eight times without the race detector and once with it. The listen failure did not occur. Six runs without the race detector found no failure. The other failures are issues 1835 and 1836. On unchanged HEAD, the listen failure occurred in two of six runs.
+
 ## 1832. A watch test once received a removal where it expected a save
 
 Found on 2026-11-30 by the examination of issue 1829, in one of three runs of the smoke check C12 without the race detector. State: open, not examined.
 `TestWatchFiltersAndLoadsCurrentRecords` in `src/server/internal/watch/` failed after 0.27 seconds at `watch_test.go:446` with "a saved message has variants [removed], want exactly [saved]". That line expects the save of the record `mv` before it moves to another scope.
 What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the move across scopes in `TestWatchFiltersAndLoadsCurrentRecords` in `src/server/internal/watch/watch_test.go`.
+
+Examined on 2026-11-30. The test is at fault. The product behaves as designed.
+A watch loads the current record when it sends a saved change. When the record is no longer in the watch's scope, it sends a removal instead. The same test checks this for the record `b`.
+The test saved `mv` and moved it to `p2` at once. When the watcher of `p1` loaded that save after the move had committed, it found no record in `p1` and sent a removal.
+The evidence: a staged run held the watcher of `p1` on an earlier send until the move committed, and it failed three times in three with the message of C12.
+Before the repair, the test failed once in fifty runs alone without the race detector, while C12 ran beside it, and passed twenty runs alone with the race detector. It failed once more in three runs of C12.
+
+Repaired on 2026-11-30 in the test only. The watcher of `p1` must now receive the save of `mv` before the move starts.
+The lines changed are in `watch_test.go` under the comment "A move across scopes": the wait for the save of `mv` moved above the call of `move`, and a two-line comment says why.
+The proof is unchanged. The move must still send a removal to the old watcher at the move's first position and a save to the new watcher at its second, and the end markers still prove that nothing else was sent.
+After the repair, the test passed fifty runs alone without the race detector and twenty with it. It passed in all nine runs of C12 for issue 1831, eight without the race detector and one with it.
+
+## 1833. Tests of the server still reserve a port and close it before use
+
+Found on 2026-11-30 by the repair of issue 1831. State: open, not examined.
+Several tests outside the test support folders reserve a loopback port, close it, and use it later. A test process beside them can take the port in between.
+`testAddress` in `src/server/internal/app/start_test.go` gives the listen address of every application that `appConfig` starts. The application binds it only after the database, the migration and the vault are ready. This is the failure of issue 1831, for the tests of `src/server/internal/app/` that do not use `servertest`.
+`loopbackAddress` in `src/server/cmd/lgtm-server/main_test.go` gives the listen address of the server command, which runs as a process of its own.
+Other tests reserve a port only to have one that refuses: `loopbackAddress` in `main_test.go` for a closed port and a closed PostgreSQL port, `testAddress` in `start_test.go` for a closed OpenBao address, and similar helpers in `src/server/cmd/lgtm-server/join_token_test.go`, `src/server/internal/vault/vault_test.go` and `src/server/internal/store/pool_test.go`. If another process listens on that port, the expected refusal does not come.
+What must hold: no test of the server uses a port that it closed before use, or a note beside the test shows that the window is harmless.
+Where: the files above. The hold of issue 1831 in `src/server/servertest/port.go`, with the `Listen` seam of `app.LinkSeams`, fits the listen addresses. A held port that never listens fits the cases that need a refusal.
+
+## 1834. The harness scan of the client service runs a planted Git through the harness it probes
+
+Found on 2026-11-30, while running check G6 of Sprint 4 by hand on systemd and launchd. State: open, not examined.
+What happens: case 4, `trusted_git_inspects_as_service_user`, puts a checkout-local `git` first on the service search path. `InspectFolder` uses the trusted Git on both systems, and the planted `git` does not run during the inspection. The planted `git` still runs as the service user, once after each client start and after each approval. The harness scan in `src/client/internal/harness/scan.go` runs each harness it finds on the service search path with `--version`, and it hands that harness the same search path. The installed Claude Code then ran `git rev-parse --show-toplevel` and resolved the planted `git` first. A scripted stand-in harness showed the same chain on Linux and on macOS: the client started the stand-in, and the stand-in started the planted `git`.
+The scan also runs a harness from any directory of the search path, including one that the user or a checkout can write, so a planted harness executable would run directly. This was read from the code, not observed.
+What should happen: no executable in a checkout, or on a path that a checkout controls, runs as the service user. Case 4 of G6 requires zero invocations of the planted `git`.
+Why it matters: a repository can place a `git` or a harness executable where the service finds it, and the client then runs it with the service user's rights. The trusted Git rule of the inspection does not cover the harness scan.
+Where: `readVersion` and `Scan` in `src/client/internal/harness/scan.go`, and the search path that `deploy/install-client.sh` writes into the service.
+
+## 1835. A case of retained evidence in the history tests failed twice in the pool, with two messages
+
+Found on 2026-11-30 by the repair of issue 1831, in runs of the smoke check C12 on HEAD `a4e0cfa6` plus that repair. State: open, not examined.
+`TestSprintFiveHistoryEffects/StartWithRetainedEvidence/Live` in `src/linktest/` failed once without the race detector after 5.9 seconds with "The authenticated thread did not keep the original answer exactly once." at `sprint_five_history_test.go:596`.
+`TestSprintFiveHistoryEffects/StartWithRetainedEvidence/ChangedRun` failed once with the race detector after 23.5 seconds with "The client did not durably acknowledge its original release." at `sprint_five_history_test.go:652`.
+The whole case `StartWithRetainedEvidence` passed five runs alone without the race detector. The repair of issue 1831 changes only how the test server holds its port, so a link to it is unlikely, but it was not ruled out.
+What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the two lines above in `src/linktest/sprint_five_history_test.go`.
+
+## 1836. The rotation case of the output filter times out waiting for the first agent text under load
+
+Found on 2026-11-30 by the repair of issue 1831. State: open, not examined.
+`TestSprintFiveOutputFilter/Rotation` in `src/linktest/` failed in two of eight runs of C12 on HEAD `a4e0cfa6` plus that repair, after about 50 seconds, with "Timed out waiting for the first agent text." at `sprint_five_output_test.go:2308`.
+It did not fail in six runs of C12 on unchanged HEAD. It passed ten runs alone with the repair. The same timeout happened once before, in a plain run before the work on test speed; that work found two test faults on this path and repaired them.
+The repair of issue 1831 does not touch the path to the first agent text, but a link to it was not ruled out.
+What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the wait for the first agent text in `testSprintFiveOutputRotation` in `src/linktest/sprint_five_output_test.go`.
