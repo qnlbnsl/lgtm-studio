@@ -9125,7 +9125,7 @@ In the website's repository mode the link "Machines" is also not in the sidebar;
 Found on 2026-11-29 during the check R14. The Machines page shows the machine's workspace as the folder `repositories` inside the client's state folder. The client takes that default when no repositories folder is set. A state folder holds the client's database, keys and adapter cache, so a person does not expect working checkouts there.
 
 The owner decided on 2026-11-29 that the default must change.
-What must hold: the default repositories folder is a folder a person chooses or recognises, outside the client's state folder.
+What must hold: the default repositories folder is `~/lgtm/repositories`, outside the client's state folder, and the installer accepts another folder. The orchestrator chose this default on 2026-11-29 after the owner asked to move on; the owner may change it.
 Where: the default in `src/client/internal/app/client.go`, the installer `deploy/install-client.sh`, and the section "Installing the client" of `deploy/README.md`.
 
 ## 1819. The first real lead failed with "The machine has no adapter for the agent" although the adapter is cached
