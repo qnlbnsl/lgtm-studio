@@ -82,6 +82,70 @@ func TestGuardProofFromKernel(t *testing.T) {
 	})
 }
 
+// TestGuardNoSignalAfterReap covers finding 1 of the third review of the
+// macOS guard. Once the supervisor has reaped the leader, the group's number
+// is no longer held, and the kernel may hand it to a new group. A signal that
+// can deliver must then not go to that number. The supervisor only asks the
+// kernel whether the group still exists, and leaves a group that remains
+// unproved.
+func TestGuardNoSignalAfterReap(t *testing.T) {
+	t.Run("a group that remains after the leader is reaped is probed and not signalled", func(t *testing.T) {
+		group, watch := startWatchedZombieGroup(t)
+		var mu sync.Mutex
+		var afterReap []unix.Signal
+		// The kernel refuses as macOS does for a group of zombies, before and
+		// after the reap: a member that no census saw keeps the group alive.
+		stubGuardKill(t, true, unix.EPERM)
+		guardKill = func(_ int, signal unix.Signal) error {
+			if _, err := nativeGuardProcess(group.pid); err != nil {
+				mu.Lock()
+				afterReap = append(afterReap, signal)
+				mu.Unlock()
+			}
+			return unix.EPERM
+		}
+		err := group.terminateBy(watch, time.Now().Add(600*time.Millisecond))
+		if !errors.Is(err, errGuardUnproved) {
+			t.Errorf("the teardown answered %v, want the unproved teardown", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(afterReap) == 0 {
+			t.Fatal("the teardown did not reap the leader and ask after the group, so the case proved nothing")
+		}
+		for _, signal := range afterReap {
+			if signal != 0 {
+				t.Fatalf("the supervisor sent signal %d to the group's number after it reaped the leader", signal)
+			}
+		}
+	})
+
+	// This case covers finding 5. A member that receives the kill can still be
+	// live when the call returns, so a delivered signal proves nothing. The
+	// case runs the real budget, about five seconds, because it checks the
+	// proof file that the supervisor writes for the client.
+	t.Run("a group that accepts every signal after the reap stays unproved and writes no proof", func(t *testing.T) {
+		group, watch := startWatchedZombieGroup(t)
+		stubGuardKill(t, true, unix.EPERM)
+		guardKill = func(int, unix.Signal) error {
+			if _, err := nativeGuardProcess(group.pid); err != nil {
+				return nil
+			}
+			return unix.EPERM
+		}
+		result := superviseGuardProof(t, group, watch, func() {})
+		if !errors.Is(result.err, errGuardUnproved) {
+			t.Errorf("the client received %v after %v, want the unproved teardown", result.err, result.terminated)
+		}
+		if result.proof {
+			t.Error("a proof was written for a group that still accepted signals")
+		}
+		if result.terminated > guardCleanupLimit+guardBudgetSlack {
+			t.Errorf("the supervisor answered after %v, beyond its budget of %v", result.terminated, guardCleanupLimit)
+		}
+	})
+}
+
 // startWatchedZombieGroup starts a child of the test as the leader of its own
 // group, watches its exit and then kills it, and leaves it unreaped. The watch
 // starts before the leader exits, as the supervisor's does: macOS refuses to

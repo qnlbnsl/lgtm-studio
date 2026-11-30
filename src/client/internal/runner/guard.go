@@ -680,9 +680,12 @@ func (group ownedGuardGroup) signalBy(signal unix.Signal, deadline time.Time) er
 // failure.
 func (group ownedGuardGroup) signalWith(kernel guardKernel, signal unix.Signal, retryUntil, bound time.Time) error {
 	for {
-		done, err := observeGuardBy(bound, func() (bool, error) {
+		done, err := observeGuardActing(bound, func(due func() bool) (bool, error) {
 			if !group.authentic() {
 				return false, errGuardUnproved
+			}
+			if !due() {
+				return false, errGuardDeadline
 			}
 			refused, err := kernel.deliver(group.pid, signal)
 			if err != nil || !refused {
@@ -732,35 +735,50 @@ func (kernel guardKernel) deliver(group int, signal unix.Signal) (bool, error) {
 	}
 }
 
-// observeGuardBy runs one observation of the kernel and waits for it until the
-// deadline. It starts no observation after the deadline and accepts no result
-// that arrives after it. A kernel call that waits for a process in transition
-// can take long; the supervisor then answers within its budget, and the
-// abandoned call ends with the supervisor's process.
+// observeGuardBy runs one observation of the kernel that does not act on a
+// process; see observeGuardActing.
 func observeGuardBy[T any](deadline time.Time, observe func() (T, error)) (T, error) {
+	return observeGuardActing(deadline, func(func() bool) (T, error) { return observe() })
+}
+
+// observeGuardActing runs one observation of the kernel and waits for it until
+// the absolute deadline. It starts no observation after the deadline and
+// accepts no result that arrives after it. A kernel call that waits for a
+// process in transition can take long; the supervisor then answers within its
+// budget, and the abandoned call ends with the supervisor's process.
+//
+// An abandoned observation must not act after the supervisor answered. So the
+// observation receives due, which reports whether the deadline has not passed
+// and the supervisor still waits. The observation asks it right before every
+// signal and every reap, and so after every census or watch that can block.
+func observeGuardActing[T any](deadline time.Time, observe func(due func() bool) (T, error)) (T, error) {
 	var zero T
-	wait := time.Until(deadline)
-	if wait <= 0 {
+	if !time.Now().Before(deadline) {
 		return zero, errGuardDeadline
 	}
+	waiting, stop := context.WithDeadline(context.Background(), deadline)
+	defer stop()
+	due := func() bool { return waiting.Err() == nil && time.Now().Before(deadline) }
 	type answer struct {
 		value T
 		err   error
 	}
 	answers := make(chan answer, 1)
 	go func() {
-		value, err := observe()
+		if !due() {
+			answers <- answer{zero, errGuardDeadline}
+			return
+		}
+		value, err := observe(due)
 		answers <- answer{value, err}
 	}()
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
 	select {
 	case got := <-answers:
 		if !time.Now().Before(deadline) {
 			return zero, errGuardDeadline
 		}
 		return got.value, got.err
-	case <-timer.C:
+	case <-waiting.Done():
 		return zero, errGuardDeadline
 	}
 }
@@ -838,9 +856,12 @@ func (group ownedGuardGroup) terminateBy(watch func() (bool, error), deadline ti
 	// Sweep the entire group again before every census. Only a census after a
 	// delivered kill counts.
 	for {
-		gone, err := observeGuardBy(deadline, func() (bool, error) {
+		gone, err := observeGuardActing(deadline, func(due func() bool) (bool, error) {
 			if !group.authentic() {
 				return false, errGuardUnproved
+			}
+			if !due() {
+				return false, errGuardDeadline
 			}
 			if _, err := kernel.deliver(group.pid, unix.SIGKILL); err != nil {
 				return false, err
@@ -877,33 +898,38 @@ func (group ownedGuardGroup) terminateBy(watch func() (bool, error), deadline ti
 // A group signal answers ESRCH only when the kernel finds no member at all,
 // zombies included: the lookup of a group refuses one whose member list is
 // empty. A forked child joins its parent's group while the parent is still a
-// member, and a member leaves its group only when it is reaped. A group that
-// had no member never gains one again: a process joins only a group that it
-// can look up, and a new group with the same number needs a process with that
-// number, which the kernel does not hand out while the group exists. 64-bit
-// macOS has only the standard kill, which answers EPERM, not ESRCH, for a
-// group that exists but has no member it could signal. So ESRCH proves that
-// the group is gone.
+// member, and a member leaves its group only when it is reaped. 64-bit macOS
+// has only the standard kill, which answers EPERM, not ESRCH, for a group that
+// exists but has no member it could signal. So ESRCH proves that the group is
+// gone. Signal 0 takes the same lookup and delivers nothing.
 //
 // The zombie leader is a member, so the supervisor must reap it before the
 // kernel can answer ESRCH. Until then it sweeps the held group with SIGKILL;
 // the held leader keeps the group, and so its number, in existence. A census
 // decides when to reap: once the leader exited and a census lists no live
-// member. Then the supervisor signals the group until the kernel answers
-// ESRCH. These signals also kill a member that every census missed. Orphaned
-// members are reparented and reaped by the system. Only a group that emptied,
-// and whose number went to a new group within one poll interval, could
-// receive a signal meant for this one; that needs the kernel to cycle through
-// all its process identifiers within that interval.
+// member.
+//
+// After the reap the number is no longer held. The group may empty, and the
+// kernel may then give the number to a new group at once, because it hands
+// out process identifiers from a cursor that can be close to this number.
+// Nothing authenticates a member of the group once its leader is gone. So the
+// supervisor sends no signal that can deliver after the reap. It only probes
+// the group with signal 0 until the kernel answers ESRCH. Any other answer
+// leaves the teardown unproved at the deadline: a member that every census
+// missed, a member that is a zombie whose parent has not reaped it, or a new
+// group with the same number.
 //
 // The proof is written after the leader was reaped. A supervisor that dies in
 // between leaves the record without proof, and recovery on the same boot
 // stays unproved without signalling anything.
 func (group ownedGuardGroup) terminateAfterReap(kernel guardKernel, watch func() (bool, error), deadline time.Time) error {
 	for {
-		reaped, err := observeGuardBy(deadline, func() (bool, error) {
+		reaped, err := observeGuardActing(deadline, func(due func() bool) (bool, error) {
 			if !group.authentic() {
 				return false, errGuardUnproved
+			}
+			if !due() {
+				return false, errGuardDeadline
 			}
 			if _, err := kernel.deliver(group.pid, unix.SIGKILL); err != nil {
 				return false, err
@@ -911,6 +937,9 @@ func (group ownedGuardGroup) terminateAfterReap(kernel guardKernel, watch func()
 			ended, err := group.exitedWithoutLiveMember(kernel, watch)
 			if err != nil || !ended {
 				return false, err
+			}
+			if !due() {
+				return false, errGuardDeadline
 			}
 			return reapGuardLeader(group.pid)
 		})
@@ -925,13 +954,13 @@ func (group ownedGuardGroup) terminateAfterReap(kernel guardKernel, watch func()
 		}
 	}
 	for {
-		empty, err := observeGuardBy(deadline, func() (bool, error) {
-			return kernel.groupEmpty(group.pid)
+		absent, err := observeGuardBy(deadline, func() (bool, error) {
+			return kernel.groupAbsent(group.pid)
 		})
 		if err != nil {
 			return errGuardUnproved
 		}
-		if empty {
+		if absent {
 			return nil
 		}
 		if !sleepGuardPoll(deadline) {
@@ -968,11 +997,13 @@ func reapGuardLeader(pid int) (bool, error) {
 	}
 }
 
-// groupEmpty sends SIGKILL to the group after its leader was reaped, and
-// reports whether the kernel answered that the group has no member. Any other
-// answer, a refusal included, means the group may still have a member.
-func (kernel guardKernel) groupEmpty(group int) (bool, error) {
-	err := kernel.kill(-group, unix.SIGKILL)
+// groupAbsent probes the group with signal 0 after its leader was reaped, and
+// reports whether the kernel answered that the group has no member. Signal 0
+// delivers nothing, so the probe cannot reach a new group that took the
+// number. Any other answer, a refusal or a success included, means that a
+// group with this number still has a member.
+func (kernel guardKernel) groupAbsent(group int) (bool, error) {
+	err := kernel.kill(-group, 0)
 	if err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.EPERM) {
 		return false, errGuardUnproved
 	}
@@ -988,5 +1019,5 @@ func (kernel guardKernel) groupEmpty(group int) (bool, error) {
 var beforeGuardAdapterStartForTest func()
 
 // This is a stub of the test writer for the supervisor's final live-member observation.
-// On macOS the final observation is the kernel's answer to the group signal after the leader was reaped.
+// On macOS the final observation is the kernel's answer to the probe of the group after the leader was reaped.
 var guardFinalCensusForTest func(bool, error) (bool, error)
