@@ -99,9 +99,13 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	var cut atomic.Bool
 	options := servertest.Options{}
 	options.Limits.FolderWait = pairedShortFolderWait
-	f := newProjectFixture(t, options, relayControls{beforeReply: func(_ context.Context, frame *linkv1.OpenResponse) bool {
+	var f *projectFixture
+	f = newProjectFixture(t, options, relayControls{beforeReply: func(_ context.Context, frame *linkv1.OpenResponse) bool {
 		cmd := frame.GetCommand()
 		if cmd.GetLookAtFolder() != nil && cut.CompareAndSwap(false, true) {
+			// Refuse new legs before the cut. A welcomed stream that ends reconnects without a delay, so a leg
+			// of the first client would otherwise wait in the relay's queue and stand in for the retry leg.
+			f.relay.blockNew.Store(true)
 			tripped <- commandDelivery{id: cmd.GetId(), operationID: cmd.GetLookAtFolder().GetOperationId(),
 				attempt: cmd.GetAttempt(), expiry: cmd.GetExpiresAt().AsTime()}
 			return false
@@ -121,7 +125,6 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	}
 	expiry := scalar[time.Time](t, f.db, `UPDATE link_commands SET expires_at = clock_timestamp() + interval '1 second'
 		WHERE id=$1 RETURNING expires_at`, op.command)
-	f.relay.blockNew.Store(true)
 	receive(t, leg.done, "the cut leg to close")
 	run.stop(t)
 	if slices.ContainsFunc(leg.observe().commands, func(cmd commandDelivery) bool { return cmd.id == op.command }) {
@@ -134,6 +137,9 @@ func testPairedUndeliveredFolder(t *testing.T) {
 			answered.Sub(started), answered.Sub(accepted), pairedShortFolderWait)
 	}
 	requireOpenProject(t, readProjectOperation(t, f.db, "undelivered"))
+	if len(f.relay.legs) != 0 {
+		t.Fatal("The first client opened another leg after the cut.")
+	}
 	f.relay.blockNew.Store(false)
 	run = startClient(t, f.opts)
 	retryLeg := receive(t, f.relay.legs, "the reconnected client after folder expiry")

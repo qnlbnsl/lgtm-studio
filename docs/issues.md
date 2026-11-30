@@ -9154,3 +9154,28 @@ This is a case of a hostile process. The owner decided that security issues do n
 What happens: the guard starts the agent in a new process group inside the session of the client. On macOS, a process of the same session can call `setpgid` to join that group while the group still has a member. The kernel takes its reference to the group before it inserts the process. If the last member is reaped in between, the supervisor's probe can be answered "no such process" while the group is empty, and the pending join then inserts a live process into the same group after the proof.
 What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
 Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.
+
+## 1828. The case R7 of folder settlement waited on a leg of the client it had stopped
+
+Found on 2026-11-30 while the smoke check C12 ran without the race detector. The case `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery` in `src/linktest/sprint_four_settlement_test.go` failed in three runs of three without the race detector, with "Timed out waiting for a look_at_folder command on the expected stream." It passed with the race detector. It is the fourth test named in the note on issue 1823.
+
+What happened: the product has no race here, and the test waited on the wrong leg. The test relay cuts the first client's leg when the first folder command reaches it. A client whose stream was welcomed reconnects without a delay when that stream ends. The test refused new legs only after two database statements, so without the race detector the first client opened a new leg before the refusal. That leg stayed in the relay's queue after the test stopped the first client. The test then took it as the leg of the restarted client and waited on a closed stream for the late folder command.
+The evidence: a diagnostic run counted one queued leg before the refusal and found the received retry leg already closed; with the race detector the queue was empty.
+
+Repaired on 2026-11-30 in the test only. The relay control refuses new legs in the same step that cuts the first leg, before the cut takes effect. The test now fails at once if the first client opened another leg, so the retry leg is proved to belong to the restarted client. Nothing that the case proves about the server changed. Without the race detector the case passes twenty runs in a row in about six seconds each, and with it five runs in a row. Without the new refusal, the case fails on the new check.
+It closes when a review by the other vendor passes.
+
+## 1829. A test of concurrent migrations failed once in the pool with the race detector
+
+Found on 2026-11-30 by the repair of issue 1828, in one run of `scripts/go-test-pool.sh -p 8 -race ./src/linktest/ ./src/server/...`. State: open, not examined.
+`TestMigrateConcurrentStarts` in `src/server/internal/store/` failed with "backend 3239 did not block on backend 3234 for advisory key {ClassID:196 ObjectID:127509986 SubID:1} within 15 seconds". The test had found the second call waiting on the startup lock, but for fifteen seconds the observer did not see the first call's backend as its blocker. It passed in five runs alone with the race detector, in about 1.4 seconds each.
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the wait in `TestMigrateConcurrentStarts` in `src/server/internal/store/migrate_test.go`, and `WaitForBlock` in `src/server/internal/store/storetest/gate.go`.
+
+## 1830. The case AttachBeforeReport of the repository tests failed once in the pool with the race detector
+
+Found on 2026-11-30 by the repair of issue 1828, in a second run of `scripts/go-test-pool.sh -p 8 -race ./src/linktest/ ./src/server/...`. State: open, not examined.
+`TestSprintFiveRepository/LateReport/AttachBeforeReport` in `src/linktest/` failed after 47 seconds with "Timed out waiting for the real sweep to settle the held creation." It passed in five runs alone with the race detector, in about 17 seconds each.
+A possible cause, not verified: the startup sweep in `SweepCommands` skips a machine whose lock is busy and sweeps it again only at the next hourly tick. If the client that reconnects after the restart holds the machine's lock at that moment, the aged command stays unsettled for an hour.
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the wait in `src/linktest/sprint_five_repository_test.go` after the server restart, and `sweepCommandPages` in `src/server/internal/link/outbox_sweep.go`.
