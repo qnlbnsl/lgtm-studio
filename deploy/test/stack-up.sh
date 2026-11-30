@@ -5,16 +5,42 @@ export LC_ALL=C
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
-vault_launcher_pid='' launch_job=''
+vault_launcher_pid='' launch_job='' launch_unset=()
 vault_phases=(database seal vault ready)
 full_phases=(database seal vault images server web ready)
 service_path=/lgtm.v1.SessionService
 settings_error='the settings cannot be read; check the quoting in deploy/.env'
 password_error='LGTM_WEB_PASSWORD is missing or invalid.'
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 dc() { docker compose "$@"; }
+
+# Hold the hangup, interrupt and terminate signals while a case creates something that its
+# cleanup must know about, such as its fixture or a background job. Each held signal only
+# records its exit status. The release restores the traps one signal at a time, so no signal
+# finds the default action in between, and then exits with the first held status, which runs
+# the case's cleanup.
+hold_signals() {
+    local signal saved
+    held_traps='' held_status=''
+    for signal in HUP INT TERM; do
+        saved=$(trap -p "$signal")
+        held_traps+="${saved:-trap - $signal}"$'\n'
+    done
+    trap 'held_status=${held_status:-129}' HUP
+    trap 'held_status=${held_status:-130}' INT
+    trap 'held_status=${held_status:-143}' TERM
+}
+
+release_signals() {
+    eval "$held_traps"
+    if [[ -n $held_status ]]; then
+        trap '' HUP INT TERM
+        exit "$held_status"
+    fi
+}
 
 settings() {
     printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\n' "$web_port" "$web_https_port" >"$COMPOSE_ENV_FILES" ||
@@ -25,10 +51,18 @@ settings() {
 }
 
 setup() {
-    web_fixture_create || return 1
-    export BUILDX_CONFIG=$web_folder/buildx
-    # A further signal must not cut the cleanup short.
+    local status=0
+    # The wait for a stack slot creates nothing, so a signal may end it at once.
+    test_claim_stack_slot || return 1
+    # The cleanup is in place before the fixture exists, and the fixture is recorded before a
+    # signal can end the case. A further signal must not cut the cleanup short.
+    web_folder='' web_project=''
+    hold_signals
     trap 'result=$?; trap "" HUP INT TERM; cleanup || result=1; exit "$result"' EXIT
+    web_fixture_create || status=1
+    release_signals
+    ((status == 0)) || return 1
+    export BUILDX_CONFIG=$web_folder/buildx
     launcher=$web_root/deploy/up.sh
     launch_dir=$web_root
     output=$web_folder/up.log
@@ -47,7 +81,8 @@ cleanup() {
     if [[ -n ${other_project:-} ]]; then
         web_fixture_remove_project "$other_project" || return 1
     fi
-    web_fixture_cleanup
+    # A signal can come before the fixture exists.
+    [[ -z ${web_folder:-} ]] || web_fixture_cleanup
 }
 
 # Capture both streams and record when the launcher prints each phase line.
@@ -56,13 +91,18 @@ cleanup() {
 # on to the launcher and to Compose in its own process group, and waits for the job. The job
 # ignores the signals itself: a signal to the whole process group must not end the reader while
 # the launcher still writes, or the launcher would die before its own cleanup. Timeout sets its
-# own handlers, and the launcher starts with the default ones.
+# own handlers, and the launcher starts with the default ones. The case holds signals until it
+# has recorded the job, so its cleanup always knows the job. The job leaves out the variables
+# named in launch_unset, so a case can change the launcher's environment without a subshell
+# of its own that the cleanup could not reach.
 launch() {
     local -a statuses
     rm -f -- "$web_folder/launch-pid" "$web_folder/launch-status" || return 1
+    hold_signals
     {
         trap '' HUP INT TERM
-        (cd -- "$launch_dir" && printf '%s\n' "$BASHPID" >"$web_folder/launch-pid" &&
+        (cd -- "$launch_dir" && unset -v "${launch_unset[@]}" &&
+            printf '%s\n' "$BASHPID" >"$web_folder/launch-pid" &&
             exec timeout 1000 "$launcher" "$@") 2>&1 |
             while IFS= read -r line || [[ -n $line ]]; do
                 printf '%s\n' "$line"
@@ -73,6 +113,7 @@ launch() {
         printf '%s\n' "${PIPESTATUS[*]}" >"$web_folder/launch-status"
     } &
     launch_job=$!
+    release_signals
     wait "$launch_job"
     launch_job=''
     read -ra statuses <"$web_folder/launch-status" || return 1
@@ -80,7 +121,16 @@ launch() {
     ((statuses[1] == 0))
 }
 
+# Report whether a process catches the terminate signal, from the mask of caught signals.
+catches_term() {
+    local mask
+    mask=$(awk '$1 == "SigCgt:" { print $2 }' "/proc/$1/status" 2>/dev/null) &&
+        [[ $mask =~ ^[0-9a-fA-F]+$ ]] && (((16#$mask >> 14) & 1))
+}
+
 # Signal the running launch through timeout and wait until the launcher has cleaned up.
+# The launch process ignores the signal until it has become timeout and timeout has set its
+# handlers, so a signal sent earlier would be lost.
 stop_launch() {
     local pid='' deadline=$((SECONDS + 5))
     [[ -n ${launch_job:-} ]] || return 0
@@ -90,6 +140,9 @@ stop_launch() {
     pid=$(cat -- "$web_folder/launch-pid" 2>/dev/null)
     # The process must still be the job's child, so that a reused number gets no signal.
     if [[ $pid =~ ^[1-9][0-9]*$ ]] && (($(ps -o ppid= -p "$pid" 2>/dev/null || echo 0) == launch_job)); then
+        while [[ -r /proc/$pid/status ]] && ! catches_term "$pid" && ((SECONDS < deadline)); do
+            sleep 0.05
+        done
         kill -TERM "$pid" 2>/dev/null || true
     fi
     wait "$launch_job" 2>/dev/null || true
@@ -278,33 +331,40 @@ https_lines() {
     ' "$output"
 }
 
+# Run a command in the file-only checkout without the fixture's Compose settings. The command
+# runs in a child, so the case keeps its settings for its cleanup.
+file_only_unset=(COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT
+    LGTM_WEB_PASSWORD)
+in_file_only_checkout() {
+    (cd -- "$web_folder/checkout" && unset -v "${file_only_unset[@]}" && exec "$@")
+}
+
 # Reproduce the operator's lookup from a checkout with competing root and deployment settings.
-file_only_project_and_port() (
-    local checkout=$web_folder/checkout
-    mkdir "$checkout" || exit 1
+# This runs in the case's own shell, not in a subshell: the launch stays the case's job, so a
+# signal to the case stops the launcher at once. The launch job drops the fixture's settings.
+file_only_project_and_port() {
+    local checkout=$web_folder/checkout model
+    mkdir "$checkout" || return 1
     (
         cd "$web_root" || exit 1
         git ls-files -z -- . ':(exclude).env' ':(exclude)deploy/.env' ':(exclude)deploy/.state/**' |
             tar -c --ignore-failed-read --no-recursion --null -T - |
             tar -xf - -C "$checkout"
-    ) || exit 1
+    ) || return 1
     cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,Caddyfile} \
-        "$checkout/deploy/" || exit 1
+        "$checkout/deploy/" || return 1
     # Generate a different project and ports for the decoy settings file.
     (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\n' \
             "$other_port" "$other_https_port" "$other_project" >"$checkout/.env" &&
         printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$web_port" "$web_https_port" "$web_project" "$web_password" >"$checkout/deploy/.env") || exit 1
-    unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME LGTM_WEB_PORT LGTM_WEB_HTTPS_PORT LGTM_WEB_PASSWORD
-    launcher=$checkout/deploy/up.sh launch_dir=$checkout
-    cd -- "$checkout" || exit 1
-    local model
-    model=$(docker compose -f deploy/compose.yaml config --format json) || exit 1
-    web_fixture_owns_model <<<"$model" || exit 1
+            "$web_port" "$web_https_port" "$web_project" "$web_password" >"$checkout/deploy/.env") || return 1
+    launcher=$checkout/deploy/up.sh launch_dir=$checkout launch_unset=("${file_only_unset[@]}")
+    model=$(in_file_only_checkout docker compose -f deploy/compose.yaml config --format json) || return 1
+    web_fixture_owns_model <<<"$model" || return 1
     run_up && ((rc == 0)) && website_line && https_lines "$web_https_port" &&
-        [[ $(docker compose -f deploy/compose.yaml port web 8080) == "127.0.0.1:$web_port" ]] &&
-        [[ $(docker compose -f deploy/compose.yaml port web 8443) == "127.0.0.1:$web_https_port" ]]
-)
+        [[ $(in_file_only_checkout docker compose -f deploy/compose.yaml port web 8080) == "127.0.0.1:$web_port" ]] &&
+        [[ $(in_file_only_checkout docker compose -f deploy/compose.yaml port web 8443) == "127.0.0.1:$web_https_port" ]]
+}
 
 up_starts_everything_in_order() {
     needs_real_server && setup && settings && safe_model || return 1
@@ -639,10 +699,13 @@ start_up_waiting_for_state_lock() {
     exec {lock_fd}<"$LGTM_STACK_STATE_DIR" || return 1
     flock --exclusive "$lock_fd" || return 1
 
-    # Close the fixture's lock descriptor in the launcher so it holds only its own lock.
+    # Close the fixture's lock descriptor in the launcher so it holds only its own lock. The
+    # cleanup learns the launcher before a signal can end the case.
+    hold_signals
     (cd -- "$launch_dir" && TMPDIR=$web_folder/launcher-tmp exec timeout --kill-after=5 180 "$launcher" --until vault) \
         {lock_fd}<&- >"$output" 2>&1 &
     vault_launcher_pid=$!
+    release_signals
     deadline=$((SECONDS + 30))
     # The timeout process owns the launcher's process group. The kernel reports a blocked flock.
     until ps -e -o pgid=,comm=,wchan= |
@@ -867,6 +930,16 @@ run_case() {
     "$1"
 }
 
+# A signal while the runner starts a case waits until the runner has recorded the case, so the
+# signal reaches every case that exists.
+runner_signal() {
+    if [[ -n $parallel_starting ]]; then
+        parallel_held=${parallel_held:-$1}
+    else
+        stop_cases "$1"
+    fi
+}
+
 # Pass a signal on to every running case as the terminate signal. The first signal also ends
 # the runner, whose EXIT trap waits until each case has removed its fixture. A later signal only
 # passes the terminate signal on again.
@@ -896,14 +969,14 @@ wait_cases() {
 # The runner runs in the script's own shell, not in a subshell, so that a signal sent only to
 # the script reaches it while it waits. A background case ignores the interrupt signal, so the
 # runner passes every signal on as the terminate signal.
-parallel_pids=() parallel_stopping='' parallel_logs=''
+parallel_pids=() parallel_stopping='' parallel_logs='' parallel_starting='' parallel_held=''
 run_parallel() {
     local start end index status jobs=4
     parallel_logs=$(mktemp -d) || exit 1
     trap 'wait_cases; rm -rf -- "$parallel_logs"' EXIT
-    trap 'stop_cases 129' HUP
-    trap 'stop_cases 130' INT
-    trap 'stop_cases 143' TERM
+    trap 'runner_signal 129' HUP
+    trap 'runner_signal 130' INT
+    trap 'runner_signal 143' TERM
     if [[ -z ${LGTM_TEST_PORT_POOL:-} ]]; then
         mkdir -- "$parallel_logs/ports" || exit 1
         export LGTM_TEST_PORT_POOL=$parallel_logs/ports
@@ -912,8 +985,11 @@ run_parallel() {
     for ((start = 0; start < ${#assertions[@]}; start = end)); do
         parallel_pids=()
         for ((end = start; end < ${#assertions[@]} && end - start < jobs; end++)); do
+            parallel_starting=yes
             run_case "${assertions[end]}" </dev/null >"$parallel_logs/$end" 2>&1 &
             parallel_pids+=("$!")
+            parallel_starting=''
+            if [[ -n $parallel_held ]]; then stop_cases "$parallel_held"; fi
         done
         for ((index = start; index < end; index++)); do
             status=0
