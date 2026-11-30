@@ -389,7 +389,7 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
     } else if (content.case === 'text') {
       row = item.kind === ThreadItemKind.USER
         ? { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts }
-        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts };
+        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
     }
     if (!row) continue;
     const day = ts === undefined ? null : dayLabel(ts, now);

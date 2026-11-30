@@ -362,16 +362,20 @@ export function seed(): Omit<State, SeededSlices> {
     post('p50', 'ch-apiref-review', 'apiref-rl', 'done', 'fyi', 'Round 2 clean. No blockers, no majors.', 2 * HOUR),
   ];
 
-  // Each sample action uses the same collapsed row and detail blocks as live calls.
-  for (const [agent, items] of Object.entries(threads)) threads[agent] = items.flatMap((item) => item.type !== 'tools' ? [item] : (item.lines as ToolLine[]).map((line, i) => ({
-    id: item.id + '-' + i, type: 'tools', ts: item.ts,
-    summary: ({ Read: 'Read', Search: 'Searched', Run: 'Ran', Edit: 'Edited', Assign: 'Assigned', Commit: 'Committed' }[line.verb] || line.verb) + ' ' + (['Read', 'Edit'].includes(line.verb) ? line.arg.split('/').pop() : line.arg),
-    raw: line.verb, status: 'completed', details: [{ label: line.verb === 'Run' ? 'Command' : 'Input', text: line.arg }, ...(line.res ? [{ label: 'Output', text: line.res }] : [])],
-  })));
+  // Each sample action uses the same collapsed row and detail blocks as live calls. Its verb and argument
+  // stay apart for the columns of the open list.
+  for (const [agent, items] of Object.entries(threads)) threads[agent] = items.flatMap((item) => item.type !== 'tools' ? [item] : (item.lines as ToolLine[]).map((line, i) => {
+    const verb = { Read: 'Read', Search: 'Searched', Run: 'Ran', Edit: 'Edited', Assign: 'Assigned', Commit: 'Committed' }[line.verb] || line.verb;
+    const arg = ['Read', 'Edit'].includes(line.verb) ? line.arg.split('/').pop()! : line.arg;
+    return {
+      id: item.id + '-' + i, type: 'tools', ts: item.ts, summary: verb + ' ' + arg, verb, arg,
+      raw: line.verb, status: 'completed', details: [{ label: line.verb === 'Run' ? 'Command' : 'Input', text: line.arg }, ...(line.res ? [{ label: 'Output', text: line.res }] : [])],
+    };
+  }));
   threads['console-lead']!.splice(4, 0,
-    { id: 'sample-edit', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Edited MEMORY.md', raw: 'Edit', status: 'completed', details: [{ label: 'notes/MEMORY.md', kind: 'diff', text: '@@ -1 +1 @@\n-Start every team.\n+Wait for the owner to approve teams.' }] },
-    { id: 'sample-write', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Wrote sprint.md', raw: 'Write', status: 'completed', details: [{ label: 'notes/sprint.md', kind: 'diff', text: '@@ -0,0 +1,2 @@\n+# Navigation\n+Build the sidebar first.' }] },
-    { id: 'sample-create', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Created sprint', raw: 'mcp__lgtm__project_sprint_create', status: 'completed', details: [{ label: 'Input', text: '{"label":"LS-A01-1","name":"Navigation foundation"}' }] },
+    { id: 'sample-edit', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Edited MEMORY.md', verb: 'Edited', arg: 'MEMORY.md', raw: 'Edit', status: 'completed', details: [{ label: 'notes/MEMORY.md', kind: 'diff', text: '@@ -1 +1 @@\n-Start every team.\n+Wait for the owner to approve teams.' }] },
+    { id: 'sample-write', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Wrote sprint.md', verb: 'Wrote', arg: 'sprint.md', raw: 'Write', status: 'completed', details: [{ label: 'notes/sprint.md', kind: 'diff', text: '@@ -0,0 +1,2 @@\n+# Navigation\n+Build the sidebar first.' }] },
+    { id: 'sample-create', type: 'tools', ts: at(4 * DAY - 6 * MIN), summary: 'Created sprint', verb: 'Created', arg: 'sprint', raw: 'mcp__lgtm__project_sprint_create', status: 'completed', details: [{ label: 'Input', text: '{"label":"LS-A01-1","name":"Navigation foundation"}' }] },
   );
 
   // Worst-case sample for layout checks. It loads only with `?data=worst` before the `#`.

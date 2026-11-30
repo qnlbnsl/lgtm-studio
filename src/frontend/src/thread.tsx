@@ -26,8 +26,13 @@ export type ThreadRow = { key: string } & (
     kind: 'agent'; speaker: string; agent: Agent | null | undefined; name: string; text: RichProps; ts?: Ms | undefined;
     /** The requests under the message, as the caller draws them. */
     requests?: ComponentChildren;
+    /** A real lead shows the clock under a message without a speaker head too; a sample column does not. */
+    everyClock?: boolean | undefined;
   }
-  | { kind: 'peer'; speaker: string; agent: Agent | null | undefined; name: string; label: string; text: RichProps; ts?: Ms | undefined }
+  | {
+    kind: 'peer'; speaker: string; agent: Agent | null | undefined; name: string; label: string; text: RichProps; ts?: Ms | undefined;
+    everyClock?: boolean | undefined;
+  }
   | {
     kind: 'tool'; order: number; title: string; status?: string | undefined; errored: boolean;
     raw?: string | undefined; details?: ToolDetail[] | undefined; verb?: string | undefined; arg?: string | undefined;
@@ -68,22 +73,30 @@ const toEnd = (box: HTMLElement, behavior: ScrollBehavior = 'instant') => box.sc
 
 export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real }: ThreadViewProps) {
   const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true); const [away, setAway] = useState(false);
+  // The row in the address that the thread has not reached yet. Rows can arrive after the thread opens.
+  const pending = useRef<string | null>(null);
   const measure = (el: HTMLElement) => {
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW;
     setAway(!atEnd.current);
   };
-  // A thread opens at its end, or at the row in the address.
+  // A thread opens at its end. The row in the address is reached once per opening or address change,
+  // when it is there or as soon as it arrives; until then the thread follows its end.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
-    const target = focusId ? el.querySelector<HTMLElement>('#' + CSS.escape(focusId)) : null;
-    if (target) {
-      target.scrollIntoView({ block: 'center', behavior: 'instant' });
-      target.focus({ preventScroll: true });
-    } else toEnd(el);
-    measure(el);
+    pending.current = focusId || null; atEnd.current = true;
+    toEnd(el); measure(el);
   }, [resetKey, focusId]);
   // It follows new rows while the reader is at the end, and stays where the reader is otherwise.
-  useLayoutEffect(() => { const el = box.current; if (el && atEnd.current) toEnd(el); });
+  useLayoutEffect(() => {
+    const el = box.current; if (!el) return;
+    const target = pending.current ? el.querySelector<HTMLElement>('#' + CSS.escape(pending.current)) : null;
+    if (target) {
+      pending.current = null;
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      target.focus({ preventScroll: true });
+      measure(el);
+    } else if (atEnd.current) toEnd(el);
+  });
   // A change of the box's height, such as the decisions above the message box, keeps the end in view.
   useEffect(() => {
     const el = box.current; if (!el) return undefined;
@@ -109,9 +122,12 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     return (shown: boolean): ComponentChildren => {
       const out: ComponentChildren[] = [];
       let speaker: string | null = null;
-      if (!shown) out.push(<div class="empty" data-empty key="empty"><strong>{empty}</strong></div>);
+      // The empty text of a thread with no shown row follows the line of older items.
+      let placed = shown;
+      const place = () => { if (!placed) out.push(<div class="empty" data-empty key="empty"><strong>{empty}</strong></div>); placed = true; };
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]!;
+        if (row.kind !== 'older') place();
         if (row.kind === 'tool') {
           const run = [row];
           while (rows[i + 1]?.kind === 'tool') run.push(rows[++i] as RowOf<'tool'>);
@@ -123,6 +139,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
         if (row.kind === 'agent' || row.kind === 'peer') { head = speaker !== row.speaker; speaker = row.speaker; }
         out.push(layout === 'column' ? columnRow(row, head) : pageRow(row));
       }
+      place();
       return out;
     };
   }
@@ -150,7 +167,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
       </div>}
       <div class="mc-prose"><Rich {...row.text} /></div>
       {row.kind === 'agent' && row.requests && <div class="mc-asks">{row.requests}</div>}
-      {!head && row.ts != null && <time>{clock(row.ts)}</time>}
+      {!head && row.everyClock && row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
     case 'activity': return activity(row, 'column');
     case 'note': return <div class={cx('mc-note', row.tone)} key={row.key}>
@@ -268,10 +285,11 @@ function columnSingle(call: RowOf<'tool'>): VNode {
 }
 
 // One call in the list of the page: a line with the title and the status, which opens when the call has a body.
+// The page draws the title only; the verb has its own column in the layout `column`.
 function pageCall(call: RowOf<'tool'>, icon = false): VNode {
   const line = <>
     {icon && <Icon name="wrench" size={13} />}
-    {call.verb ? <><span class="verb">{call.verb}</span><span class="arg">{call.arg}</span></> : <span class="grow truncate">{call.title}</span>}
+    <span class="grow truncate">{call.title}</span>
     <span class={cx('res', call.errored && 'del')}>{call.status}</span>
   </>;
   return hasBody(call)
@@ -291,7 +309,7 @@ function activity(item: RowOf<'activity'>, layout: Layout): VNode {
   const errored = item.lines.filter((l) => l.failed).length;
   const secs = errored ? tx('thread.activity.secs_s_errored', { secs: String(item.secs), errored }) : tx('thread.activity.secs_s', { secs: String(item.secs) });
   const calls: RowOf<'tool'>[] = item.lines.map((l, i) => ({
-    kind: 'tool', key: item.key + '-' + i, order: i, title: l.arg, verb: l.verb, arg: l.arg,
+    kind: 'tool', key: item.key + '-' + i, order: i, title: l.verb + ' ' + l.arg, verb: l.verb, arg: l.arg,
     status: l.failed ? tx('thread.activity.errored') : undefined, errored: !!l.failed,
   }));
   return layout === 'column'
@@ -368,7 +386,12 @@ function sampleRow(s: State, agent: Agent, pid: Id | undefined, it: ThreadItem, 
     };
   }
   if (it.type === 'tools') {
-    return { kind: 'tool', key, order, title: it.summary ?? '', status: it.status, errored: false, raw: it.raw, details: it.details };
+    // A source marks an errored call with the status `failed`; the screen names it with the engineering term.
+    const errored = it.status === 'failed';
+    return {
+      kind: 'tool', key, order, title: it.summary ?? '', status: errored ? tx('thread.sample_row.errored') : it.status, errored,
+      raw: it.raw, details: it.details, verb: it.verb, arg: it.arg,
+    };
   }
   if (it.type === 'activity') {
     return { kind: 'activity', key, text: it.text ?? '', secs: it.secs, lines: (it.lines ?? []) as (ToolLine & ThreadActivityLine)[] };

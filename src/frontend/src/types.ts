@@ -156,6 +156,8 @@ export interface ThreadItem {
   id: Id; type: 'user' | 'agent' | 'tools' | 'request' | 'large' | string; ts: Ms;
   text?: string; from?: Id; requests?: Id[]; requestId?: Id;
   summary?: string; raw?: string; status?: string; details?: ToolDetail[];
+  /** The verb and the argument of a sample tool call, for the first two columns of its line. */
+  verb?: string; arg?: string;
   title?: string; size?: string; sequence?: number; files?: Attachment[]; context?: unknown[]; icon?: string;
   /** The line count of a large item; in the sample, the lines of a tool call before it is split. */
   lines?: number | ToolLine[];

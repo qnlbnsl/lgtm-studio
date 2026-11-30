@@ -2668,6 +2668,7 @@
   "thread.sample_page_thread.loading_thread": "Loading thread…",
   "thread.sample_page_thread.no_messages": "No messages",
   "thread.sample_page_thread.thread_with_name": "Thread with {name}",
+  "thread.sample_row.errored": "errored",
   "thread.sample_rows.working": "Working",
   "thread.thread_view.latest": "Latest",
   "thread.thread_view.latest_count_requests_below": {

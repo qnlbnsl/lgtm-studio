@@ -114,6 +114,7 @@ export function Rich(props: RichProps) {
   // A fence is read before anything else, also under a list item. Under an item its body loses the
   // indentation of the opening marker and keeps its relative indentation. An unfinished fence runs to the end
   // of the text, or under an item to the first nonblank line that leaves the item, which the list reads again.
+  // A line that leaves the item is never this fence's closing marker, so a fence of an enclosing item stays its own.
   const readFence = (opening: RegExpExecArray, item?: number): VNode => {
     const nested = item !== undefined;
     const margin = nested ? /^\s*/.exec(lines[i]!)![0].length : 0; const code: string[] = []; i++;
@@ -122,11 +123,11 @@ export function Rich(props: RichProps) {
       return !!marker && marker[1]![0] === opening[1]![0] && marker[1]!.length >= opening[1]!.length && !marker[2]!.trim();
     };
     const leaves = (line: string) => nested && !!line.trim() && /^\s*/.exec(line)![0].length <= item;
-    while (i < lines.length && !closes(lines[i]!) && !leaves(lines[i]!)) {
+    while (i < lines.length && !leaves(lines[i]!) && !closes(lines[i]!)) {
       const line = lines[i++]!;
       code.push(line.slice(Math.min(margin, /^\s*/.exec(line)![0].length)));
     }
-    if (i < lines.length && closes(lines[i]!)) i++;
+    if (i < lines.length && !leaves(lines[i]!) && closes(lines[i]!)) i++;
     const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
     return onCommand && SHELLS.includes(opening[2]!.trim().toLowerCase())
       ? <div class="cmd">
@@ -144,17 +145,17 @@ export function Rich(props: RichProps) {
       const match = list(lines[i]!);
       if (!match || match[1]!.length !== indent || /^\d/.test(match[2]) !== ordered) break;
       i++; const parts: (string | VNode)[] = [match[3]!];
-      while (i < lines.length && lines[i]!.trim()) {
-        const opening = /^\s+/.test(lines[i]!) ? fence(lines[i]!) : null;
+      // A line belongs to the item only when it is indented beyond the item's bullet. Any other line,
+      // a fence marker too, returns to the enclosing list or to the text around the list.
+      while (i < lines.length && lines[i]!.trim() && /^\s*/.exec(lines[i]!)![0].length > indent) {
+        const opening = fence(lines[i]!);
         const next = list(lines[i]!);
         if (opening) parts.push(readFence(opening, indent));
-        else if (next) {
-          if (next[1]!.length <= indent) break;
-          parts.push(readList(next[1]!.length));
-        } else if (/^\s+/.test(lines[i]!)) {
+        else if (next) parts.push(readList(next[1]!.length));
+        else {
           const last = parts.length - 1; const line = lines[i++]!.trim();
           if (typeof parts[last] === 'string') parts[last] += '\n' + line; else parts.push(line);
-        } else break;
+        }
       }
       entries.push(<li>{parts.map((part) => typeof part === 'string' ? phrasing(part) : part)}</li>);
     }
