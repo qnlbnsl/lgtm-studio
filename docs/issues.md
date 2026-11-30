@@ -9186,6 +9186,23 @@ Where: the wait in `src/linktest/sprint_five_repository_test.go` after the serve
 Observed on 2026-11-30 during the repair of issue 1831, not examined further. A first version of that repair opened the fixture's listener before the server started, so the kernel queued the connection of the restarted client during the startup. Both cases of `TestSprintFiveRepository/LateReport` then failed in every run of C12 with the message above, after about 40 seconds.
 This supports the possible cause above: a client that reaches the server as soon as it serves can keep the aged command from the startup sweep. The final repair of issue 1831 keeps the moment of the listen, and the cases pass again.
 
+Examined on 2026-11-30. The possible cause above is confirmed. The test is at fault. The server follows the plan of the server commands.
+The server starts its link worker, and with it the startup pass of the command sweep, just before it opens its listener.
+The test's client reconnects within 1.5 seconds of the restart. Its admission, its Welcome and its first reports each lock the machine for a moment.
+The sweep takes each machine with `FOR NO KEY UPDATE NOWAIT`. The plan of the server commands says to skip a machine whose lock is refused until the next pass, which comes an hour later.
+When a write of the client held the lock at the moment of the startup pass, the aged command stayed open, and the wait timed out after 30 seconds. Under load, the startup pass runs later and meets the reconnecting client more often.
+Only the client's link can hold the lock at that moment. `ClearConnections` finishes before the link worker starts, and the agent sweep locks only a machine with a start older than eight minutes or an unsent stop.
+The evidence: a scratch copy delayed the startup pass by 1.5 seconds and held the machine's lock for 3 seconds in each admission. The case failed in two runs of two with the message above. A probe logged a refused lock for the fixture's machine in the startup pass of each run.
+
+Repaired on 2026-11-30 in the test only, in `testItemSevenLateReport` in `src/linktest/sprint_five_repository_test.go`. Both cases of `LateReport` use this function.
+The relay refuses the client's new streams from just before the restart until the startup pass has settled the aged command. The client then reconnects as before.
+The changed lines: `f.relay.blockNew.Store(true)` above `f.server.Restart(t)`, `f.relay.blockNew.Store(false)` below the wait for the sweep, and a two-line comment that says why.
+The proof is unchanged. The startup pass of the real server must still settle the aged command. The replay after the sweep, the late report and the replays after it run as before, while the client reconnects.
+With the same injected delays, both cases of `LateReport` passed two runs of two, and the probe logged no refused lock.
+Without the injection, both cases passed twenty runs alone without the race detector and five with it.
+C12 on HEAD `df484b91` plus the repairs of issues 1830 and 1836 ran three times in a scratch clone. Neither case failed. One run passed; the other two had one failure each, issues 1838 and 1839.
+A remark on the product, not a fault: after a restart, a machine whose client reconnects during the startup pass keeps its overdue commands open for one more hour. The plan accepts this.
+
 ## 1831. A test server sometimes loses its reserved port to another test process
 
 Found on 2026-11-30 by the examination of issue 1829, in one of three runs of the smoke check C12 without the race detector. State: open, not examined.
@@ -9259,6 +9276,46 @@ The whole case `StartWithRetainedEvidence` passed five runs alone without the ra
 What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the two lines above in `src/linktest/sprint_five_history_test.go`.
 
+Examined on 2026-11-30. Both messages come from the test. The product has no fault, and no answer was lost or duplicated.
+Eight test processes side by side, each running the whole group `TestSprintFiveHistoryEffects` four times, produced both messages without any injected delay, each in one of 32 runs of the group.
+
+The first message: the client held back the last character of the answer, by design.
+A diagnostic copy of `requireAnswer` printed the thread at the failure. The thread had one agent item with the text "The saved answer survives repair", without the final full stop.
+The client registers the raw bytes of its machine key as secrets to screen, among them the seed of the key, in `decodeCredential` in `src/client/internal/enroll/credential.go`.
+The screen of streamed text holds back a final piece of text that could begin a registered secret, in `screenPrefix` and `longestMatch` in `src/client/internal/link/filter.go`. The held piece leaves with the next output of the agent or at the end of the turn.
+The first byte of the seed is random. For about one key in 256, it is the byte of a full stop, so the screen holds the answer's final full stop.
+The case cuts the client while the first turn is still open, so the full stop was not numbered before the cut. The case took the first text report as the whole answer and expected the full answer in the thread.
+A probe in a scratch copy made the client's new key always begin with a full stop. `StartWithRetainedEvidence/Live` and `/TimedOut` then failed four times in four with the message of this issue. `/ChangedRun`, whose first turn ends, kept the whole answer.
+With the probe, `Live` kept the shorter text through its reconnect, because its turn stays open. `TimedOut` showed the whole answer once at its last check, after its process had ended, because the output of a turn is sent in full when the turn's reading ends.
+The design does not promise that a text leaves the client before the next output or the end of the turn, so the test was wrong.
+
+The second message: the test stopped the client before the client had handled the acknowledgement.
+The relay records an acknowledgement in its trace after it has passed it to the client. `waitForAck` therefore proves only that the acknowledgement was sent on.
+The case stopped the client at once. A client that is stopping drops a reply it has not handled yet, in `handle` in `src/client/internal/link/session.go`. The server replays and deduplicates such an event, so nothing is lost.
+A probe in a scratch copy delayed the client's handling of each acknowledgement by 300 milliseconds. `ChangedRun` then failed three times in three with the message of this issue.
+
+Repaired on 2026-11-30 in the test. The test files are frozen, so each changed line is named here.
+In `src/linktest/sprint_five_fixture_test.go`:
+- `sprintFiveRelayReport` has a new field `text`, and `recordSprintFiveRequest` fills it with the text of a `ThreadOutput` report.
+- The expected thread report of `testSprintFiveRelayHold` names its text "first", because the comparison covers the new field.
+
+In `src/linktest/sprint_five_history_test.go`:
+- `requireAnswer` now calls a new helper `requireAnswerText` with the scripted answer. The helper holds the old check, with the expected text as a parameter.
+- `testHistoryRetainedStart` takes the retained text from the first text report. It requires that this text is a non-empty beginning of the scripted answer, with a comment on the reason.
+- The check after the replay requires exactly that retained text, once.
+- The check after the reconnect requires the retained text in `Live` and the whole answer in `TimedOut`. In `TimedOut`, this also proves that a held rest arrives once when the process ends.
+- `testHistoryChangedRun` calls `waitForClientToProcessReplies` after the release report and before the stop, with a comment. An injected command that keeps the same standing proves that the client has handled every earlier reply.
+- The file imports `strings`.
+When the screen holds nothing, the retained text is the whole answer, and every check is the same as before the repair.
+
+Evidence after the repair, in a scratch clone of HEAD `df484b91` plus the repair:
+- With the key probe, the three retained cases passed four runs in four.
+- With the acknowledgement probe, `ChangedRun` passed three runs in three. Without the barrier, it failed two runs in two.
+- Twenty runs of the three retained cases and of `TestSprintFiveFixtureControl` passed without the race detector, and five runs passed with it.
+- Three runs of C12 had no failure of `TestSprintFiveHistoryEffects`. One run passed. Each of the other two had one failure elsewhere, which is recorded in issue 1840.
+
+A note on the product, not a fault: by the same rule, a streamed piece that ends in a character that begins a fixed encoding of the machine key is held on every machine. Examples are a final "0" or "0." (the start of the key's binary encoding), a final "-" (the start of its text form), and a final "M" or "L" (the start of two of its base64 forms). The held piece appears with the next output or at the end of the turn. This follows from the code and from a printout of the encodings. It was not observed on a screen.
+
 ## 1836. The rotation case of the output filter times out waiting for the first agent text under load
 
 Found on 2026-11-30 by the repair of issue 1831. State: open, not examined.
@@ -9267,3 +9324,60 @@ It did not fail in six runs of C12 on unchanged HEAD. It passed ten runs alone w
 The repair of issue 1831 does not touch the path to the first agent text, but a link to it was not ruled out.
 What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the wait for the first agent text in `testSprintFiveOutputRotation` in `src/linktest/sprint_five_output_test.go`.
+
+Examined on 2026-11-30. The cause is confirmed. The test is at fault. The product behaves as designed, and load plays no part.
+The output filter holds the end of a text while that end could be the start of a registered secret. It releases the end when the agent writes on or the turn ends. The design of running an agent asks for this.
+The client registers secrets whose first character is random. They are the connection token of each Welcome in base64url, and the machine key's seed and key, raw and in base64.
+In a run, one of them begins with the letter "l" by a chance of about 3.5 percent.
+The first text of the scenario ended in " first-tail", and the agent then waited for the test. The test waited for " first-tail". When a secret began with "l", the filter held the final "l", and the wait timed out after 45 seconds.
+The failure is a matter of chance in each run, so the repair of issue 1831 has no part in it.
+The evidence, from a scratch copy:
+- A probe logged the first characters of the connection token and the seed in 200 runs of the case, eight at a time. Seven runs failed. Each of the seven had a secret that began with "l", and no run with such a secret passed.
+- A server that made every connection token begin with "l" made the case fail in every run.
+- The same server made `TestSprintFiveTermination/RemoveWorkingMachine` fail at its wait for the answer before the cut. That answer, "working on the lifecycle goal", also ends in "l", and the agent keeps working.
+
+Repaired on 2026-11-30 in the tests only.
+- In `sprintFiveOutputRotationScenario` in `src/linktest/sprint_five_output_test.go`, the first text ends with an emoji after " first-tail". Three comment lines say why. The wait is unchanged.
+- In `src/linktest/sprint_five_lifecycle_test.go`, the constant `lifecycleAnswer` ends with the same emoji, with a two-line comment. Every use of the constant changes with it.
+- Base64, hexadecimal and the fixture's values never contain the emoji. Only a raw key could begin with its four bytes, by a chance of one in 2^32.
+- The proof is unchanged. The rotation case still waits for the whole first text, with the first sign-in value masked, before the rotation.
+With the server that makes every token begin with "l", both cases passed two runs of two after the repair.
+Without the injection, both cases passed twenty runs alone without the race detector and five with it.
+C12 on HEAD `df484b91` plus the repairs of issues 1830 and 1836 ran three times in a scratch clone. Neither case failed. One run passed; the other two had one failure each, issues 1838 and 1839.
+Two more tests have the same fault with other characters; they are issue 1837. The first message of issue 1835 has the same cause.
+A remark on the product, not a fault: in production, the last character of an agent's text can stay hidden while the agent works on, by the same chance.
+
+## 1837. Two more tests check a text end that the output filter can hold
+
+Found on 2026-11-30 by the examination of issue 1836. State: open, not repaired.
+The output filter holds the end of a text while that end could begin a registered secret, until the agent writes on or the turn ends. The connection token and the machine key are registered secrets, and their first character is random.
+These tests check a text end while the agent waits for the test. They fail at once when a secret begins with the last character of that text.
+- `TestSprintFiveConversation/GrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` expects the update "first" at line 298. A secret begins with "t" by a chance of about 3.5 percent in a run. The text comes from the scenario of `writeSprintFiveA1Scenario` in `src/linktest/sprint_five_fixture_test.go`.
+- `TestSprintFiveOutput/AppliedAckLost` in `src/linktest/sprint_five_output_test.go` expects the committed text "retained answer before the restart, " at line 1982. Only a raw machine key can begin with its final space, by a chance of one in 256.
+The evidence, from a scratch copy: a server that made every connection token begin with "t" made `GrowingAnswer` fail. A client that drew its machine key until the key began with a space made `AppliedAckLost` fail in two runs of two.
+A wider probe gave the filter one secret that begins with each printable character and ran all of `src/linktest/` once. Only these two tests, the two of issue 1836 and the cases `StartWithRetainedEvidence/Live` and `/TimedOut` failed. Those two cases are the first message of issue 1835, which found the same cause and repaired them.
+What must hold: no test checks a text end that a registered secret can begin while the agent waits. The repair of issue 1836 shows one way: the text ends with an emoji, which only a raw key could begin with, by a chance of one in 2^32. The repair of issue 1835 shows another: the test takes the text that the client sent.
+Where: the lines above, and the frozen scenario of `writeSprintFiveA1Scenario`.
+
+## 1838. The admission test of a lost commit reply failed once in the pool
+
+Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
+`TestAdmissionCommitReplyLost/delete_the_uncertain_candidate` in `src/server/internal/link/` failed after 0.55 seconds at `handshake_test.go:1200` with "The independent reader did not see the committed, unpublished connection."
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the check of the connection row after the wire barrier in `TestAdmissionCommitReplyLost` in `src/server/internal/link/handshake_test.go`.
+
+## 1839. The outer limits case of the frame budgets failed once in the pool
+
+Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
+`TestSprintFiveLinkFrameBudgets/OuterLimits` in `src/server/servertest/` failed after 2.78 seconds at `link_v3_test.go:915` with "The scripted machine could not send its frame." That line sends the frame that decodes above the limit, after a redial with compression.
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the send of the frame decoded above the limit in `TestSprintFiveLinkFrameBudgets` in `src/server/servertest/link_v3_test.go`.
+
+## 1840. The termination case of an ignored cancel while the buffer is full timed out in the pool
+
+Found on 2026-11-30 by the repair of issue 1835, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only two test files of the history cases. State: open, not examined.
+`TestSprintFiveTermination/CancelIgnoredWhileFull` in `src/linktest/` failed after 55.5 seconds at `sprint_five_lifecycle_test.go:2027` with "Timed out waiting for the scripted agent to reach prefix-written."
+That run took 154 seconds, against about 112 seconds for a run without failures, because another pool ran on the same machine at the time.
+In the same three runs, `TestProjectStartupRepositoryWatch/LargeRemoval` in `src/server/internal/app/` failed once after 0.66 seconds with "The assembled application did not start." That test starts its application through `appConfig`, whose listen address is a closed port, so issue 1833 is a likely cause. The test discards the start error, so the cause was not confirmed.
+What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the wait for the marker `prefix-written` in `src/linktest/sprint_five_lifecycle_test.go`.

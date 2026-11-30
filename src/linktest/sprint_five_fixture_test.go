@@ -352,6 +352,7 @@ type sprintFiveRelayReport struct {
 	runID, sessionID string
 	turn             uint64
 	itemID           string
+	text             string
 	turnOutcome      linkv1.TurnOutcome
 
 	stage  string
@@ -384,7 +385,7 @@ func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest, stage stri
 		output := payload.ThreadOutput
 		report.kind = "thread_output"
 		report.agentID, report.startID, report.runID = output.GetAgentId(), output.GetStartId(), output.GetRunId()
-		report.turn, report.itemID = output.GetTurn(), output.GetItemId()
+		report.turn, report.itemID, report.text = output.GetTurn(), output.GetItemId(), output.GetText().GetText()
 	case *linkv1.Event_TurnEnded:
 		ended := payload.TurnEnded
 		report.kind = "turn_ended"
@@ -610,7 +611,7 @@ func testSprintFiveRelayHold(t *testing.T, cancel, earlyOutput bool) {
 	}
 	reports := []sprintFiveRelayReport{
 		{kind: "agent_started", number: 8, agentID: agentID, startID: startID, runID: runID, sessionID: sessionID},
-		{kind: "thread_output", number: 9, agentID: agentID, startID: startID, runID: runID, turn: 1, itemID: itemID},
+		{kind: "thread_output", number: 9, agentID: agentID, startID: startID, runID: runID, turn: 1, itemID: itemID, text: "first"},
 		{kind: "turn_ended", number: 10, agentID: agentID, startID: startID, runID: runID, turn: 1, turnOutcome: finished},
 		{kind: "agent_starts", number: 11},
 	}

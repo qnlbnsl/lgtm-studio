@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -481,9 +482,15 @@ func (f *historyFixture) cancel(t *testing.T, lead historyLead, turn uint64, key
 
 func (f *historyFixture) requireAnswer(t *testing.T, lead historyLead) {
 	t.Helper()
+	f.requireAnswerText(t, lead, historyAnswer)
+}
+
+// requireAnswerText requires one agent item in the first turn with exactly the given text.
+func (f *historyFixture) requireAnswerText(t *testing.T, lead historyLead, want string) {
+	t.Helper()
 	items, ok := f.web.thread(t, lead.agent)
 	answer := sprintFiveAgentItems(items, 1)
-	if !ok || len(answer) != 1 || sprintFiveJoinedText(answer) != historyAnswer {
+	if !ok || len(answer) != 1 || sprintFiveJoinedText(answer) != want {
 		t.Fatal("The authenticated thread did not keep the original answer exactly once.")
 	}
 }
@@ -553,6 +560,13 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	if text.runID != start.runID || text.number <= start.number {
 		t.Fatal("The retained text did not follow its exact producer's start.")
 	}
+	// The client's screen holds back a final piece of text that could begin a registered secret, such as
+	// the raw seed of its machine key, until more output or the end of the turn (issue 1835). The retained
+	// answer is the text that the client numbered, and the held rest arrives when the process ends.
+	retained := text.text
+	if retained == "" || !strings.HasPrefix(historyAnswer, retained) {
+		t.Fatal("The retained text is not a beginning of the scripted answer.")
+	}
 	f.cut(t)
 	openRetained()
 	missing := text.number + historyOutageMargin
@@ -593,7 +607,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 		}
 		waitForAck(t, f.leg, replayed.number)
 	}
-	f.requireAnswer(t, lead)
+	f.requireAnswerText(t, lead, retained)
 	if timedOut {
 		if !scalar[bool](t, f.db, "SELECT run_id=$2 FROM agents WHERE id=$1", lead.agent, start.runID) {
 			t.Fatal("The late producer did not bind the historical run.")
@@ -623,7 +637,11 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	}
 	f.reconnect(t, func() {
 		f.requireOutcomeTime(t, command.id, "done", settled)
-		f.requireAnswer(t, lead)
+		if timedOut {
+			f.requireAnswer(t, lead)
+		} else {
+			f.requireAnswerText(t, lead, retained)
+		}
 		requireNoHistoryRedelivery(t, f.leg, command.id)
 		if timedOut {
 			f.leadState(t, lead, webv1.AgentState_AGENT_STATE_FAILED, 0, false)
@@ -645,6 +663,9 @@ func testHistoryChangedRun(t *testing.T) {
 	f.ready(t, f.nextLeg(t))
 	f.stopLead(t, start)
 	release := f.releaseReport(t, start, start.number)
+	// The relay records an acknowledgement once it has passed it on. The barrier proves that the client
+	// has handled it before the stop, which would otherwise drop an acknowledgement still in flight.
+	waitForClientToProcessReplies(t, f.leg)
 	f.run.stop(t)
 	f.cut(t)
 	_, _, floor := readClosedHistory(t, f.opts)
