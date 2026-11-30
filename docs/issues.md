@@ -9030,14 +9030,6 @@ Decision of the owner on 2026-11-29: no client asks a person for a sign-in. The 
 Note of 2026-11-29: a sign-in over a remote shell does reach the background service when the login keychain is unlocked first in that same shell, with `security unlock-keychain`. The prompt under the LaunchAgent passed after that. The guide may name this as the way for a Mac without a screen.
 What sprint 9 must prove for Claude Code: a long-lived token that Claude Code issues for a subscription, placed in the environment of the adapter and never written to the disk of the machine, starts a session under a LaunchAgent on a Mac whose own Claude Code is signed out.
 
-## 1812. The smoke check C12 cannot pass since the server's link tests run longer than ten minutes
-
-Found on 2026-11-29 when the older smoke checks were run again after sprint 5. C12 runs every Go test against the real database with the default limit of ten minutes for one package. The tests of the server's link package take about thirteen minutes on a quiet computer since sprint 5, so Go ends them with a timeout. The whole-tree gate sets its own limit of sixty minutes and passes.
-
-What must hold: C12 sets a limit that the longest package fits in, and passes on a quiet computer.
-Where: `check_c12` in `deploy/test/checks.sh`.
-Repaired on 2026-11-29 by a limit of sixty minutes in that command. The issue closes when C12 has passed on a quiet computer. In the run that found it, one timing case of the server's startup tests also failed while three workers used the computer, which is the known effect of load.
-
 ## 1813. The text catalog leaves 654 strings for a person
 
 Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. The script moves a text only where its place proves that a person reads it. It reports the rest and leaves them in the screen files. Every text is unchanged on screen, so nothing is wrong today. A second language would leave these strings in English.

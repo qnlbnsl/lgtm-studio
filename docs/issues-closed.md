@@ -17068,6 +17068,15 @@ Where: the certificate copy and `preflight` in `deploy/up.sh`; `deploy/test/stac
 It did not block the build. Item 10d of the plan carried the repair.
 
 Closed on 2026-11-29: the launcher refuses two equal web ports before its first phase, and a failed copy of the root certificate leaves no copy, also none from an earlier run. Tests guard the retry, the empty answer, the failure message and the example settings file. The three guides name both port settings, the package of `certutil`, the copy command for the certificate and the way to the port forward.
+## 1812. The smoke check C12 cannot pass since the server's link tests run longer than ten minutes
+
+Found on 2026-11-29 when the older smoke checks were run again after sprint 5. C12 runs every Go test against the real database with the default limit of ten minutes for one package. The tests of the server's link package take about thirteen minutes on a quiet computer since sprint 5, so Go ends them with a timeout. The whole-tree gate sets its own limit of sixty minutes and passes.
+
+What must hold: C12 sets a limit that the longest package fits in, and passes on a quiet computer.
+Where: `check_c12` in `deploy/test/checks.sh`.
+Repaired on 2026-11-29 by a limit of sixty minutes in that command. The issue closes when C12 has passed on a quiet computer. In the run that found it, one timing case of the server's startup tests also failed while three workers used the computer, which is the known effect of load.
+Closed on 2026-11-30: C12 runs every test in its own process side by side and finishes in about 100 seconds, far inside its limit, and it passed in six of nine runs on 2026-11-30 after the repairs of issues 1828, 1829, 1831 and 1832. The single failures of the other runs are tracked as issues 1830, 1835 and 1836.
+
 ## 1814. No test proves that a normal Describe installs the adapter into the cache
 
 Found on 2026-11-29 by the review of the adapter cache (finding post-runner-3b1 1, minor). The code is right: a normal harness scan installs the pinned adapter, and a normal start reads the cache without a fetch. The tests prove the installation only through a describer that the test builds by hand, and they prove only the start through the normal client. The reviewer removed the wiring of the normal scan in a scratch copy, and both tests still passed.
