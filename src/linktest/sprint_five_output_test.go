@@ -297,7 +297,10 @@ func sprintFiveOutputDisplayScenario(t *testing.T, marks, checkout, token, refre
 
 func sprintFiveOutputRotationScenario(t *testing.T, marks, checkout, token string) *sprintFiveScenario {
 	s := newSprintFiveScenario(t, marks, checkout, "paired rotation goal")
-	s.text(t, sprintFiveOutputVisibleHead()+"first-agent "+sprintFiveOutputFirstSignIn[0]+" first-tail")
+	// The filter holds a text end that can begin a registered secret until the agent writes on, and the
+	// connection token and the machine key begin with a random letter (issue 1836). Only a raw key can
+	// begin with the final emoji, by a chance of 2^-32, so " first-tail" crosses before the turn goes on.
+	s.text(t, sprintFiveOutputVisibleHead()+"first-agent "+sprintFiveOutputFirstSignIn[0]+" first-tail\U0001F600")
 	s.mark(t, "first-written")
 	s.wait(t, "release-rotated")
 	s.text(t, "rotated "+sprintFiveOutputSecondSignIn[0]+" "+sprintFiveOutputSecondSignIn[1]+" "+

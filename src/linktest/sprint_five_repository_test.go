@@ -1678,10 +1678,14 @@ func testItemSevenLateReport(t *testing.T, attachFirst bool) {
 
 	// Age the private command to the startup sweep of the real server.
 	execute(t, f.db, "UPDATE link_commands SET expires_at = clock_timestamp() - interval '25 hours' WHERE id=$1", made.id)
+	// The sweep skips a machine whose lock another write holds until its hourly pass. The relay
+	// keeps the client away until the startup pass settled the command, so no reconnection holds it.
+	f.relay.blockNew.Store(true)
 	f.server.Restart(t)
 	waitFor(t, 30*time.Second, "the real sweep to settle the held creation", func() bool {
 		return itemSevenCommandOutcome(t, f.db, made.id) == "timed_out"
 	})
+	f.relay.blockNew.Store(false)
 	_, err := f.createRepository(t.Context(), key, name)
 	requireItemSevenRefusal(t, err, connect.CodeDeadlineExceeded, itemSevenOutcomeLost, "The replay after the sweep")
 	if op := readProjectOperation(t, f.db, key); op.state != "unknown" {

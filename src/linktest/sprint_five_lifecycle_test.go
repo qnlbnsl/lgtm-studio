@@ -84,7 +84,9 @@ const (
 	lifecycleFullFrames     = 24
 	lifecycleFullFrameBytes = 4 << 10
 
-	lifecycleAnswer       = "working on the lifecycle goal"
+	// The answer ends in an emoji, which only a raw key can begin with, by a chance of 2^-32, so that
+	// the output filter does not hold its end while the agent keeps working (issue 1836).
+	lifecycleAnswer       = "working on the lifecycle goal\U0001F600"
 	lifecycleSessionError = "Fixture session setup failed."
 )
 
