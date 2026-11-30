@@ -9142,3 +9142,11 @@ It blocks the check A22.
 Found on 2026-11-29 during the check A22. The form "New project" shows the field Harness with "Claude Code" and then the field Subscription, also with "Claude Code". A person cannot tell the two fields apart or see which sign-in the lead will use.
 What must hold: the subscription field names the sign-in, such as its plan or account, and never repeats the harness name.
 Where: the subscription options of the real project form in `src/frontend/src/dialogs.tsx`, and the option names the client reports in `src/client/internal/runner/describe.go`.
+
+## 1821. The repository form does not show the checkout's current commit
+
+Found on 2026-11-29 during the check R14. The repository form shows the checkout's branch, its remote and whether its working tree is clean. It does not show the commit the checkout is on, so a person cannot confirm the form read the right checkout.
+
+The owner approved on 2026-11-29 adding the current commit to the form, as a change to the visible website.
+What must hold: the form shows the short identifier of the checkout's current commit beside the branch, for both entry points of the form.
+Where: the folder report of the link carries only the first commit of the history (`first_commit` in `src/contracts/proto/lgtm/link/v1/folders.proto`), so the current commit needs a new field in the link and in the website contract. It belongs to the next revision of the link, in sprint 6. The form is the repository form in `src/frontend/src/dialogs.tsx`.
