@@ -9158,3 +9158,13 @@ Note of 2026-11-29 on issue 1819: the failure did not come back. A client built 
 Found on 2026-11-29 during the check A22. After a stop, the lead's column ends with "The agent stopped. Some output may be missing." The note shows also when the lead was idle at the stop, so no turn was running and no output could be missing.
 What must hold: the note about missing output shows only when the stop interrupted a running turn. A stop of an idle lead shows only that the agent stopped.
 Where: the stop note of the thread in `src/frontend/src/screens/chat.tsx` and its texts in `src/frontend/src/texts/en.json`; the stop record the server keeps in `src/server/internal/agents/`.
+
+## 1823. Three Go tests fail at random
+
+Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run alone on a clean copy of the commit before the settable limits, and again after them.
+- `TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval` in `src/server/internal/link/` fails in two of three runs alone: "The feed after the barrier contained 1 references, want 0 saved references for the expected machines in order."
+- `TestSprintFiveHistoryEffects` in `src/linktest/` fails in about one of three runs: "Timed out waiting for the exact agent_started report at forwarded."
+- `TestSprintFiveTermination` in `src/linktest/` fails in about one of two runs after the settable limits: "Timed out waiting for the scripted agent to reach answered."
+
+What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+It blocks the gate, so it blocks the close of sprint 5.
