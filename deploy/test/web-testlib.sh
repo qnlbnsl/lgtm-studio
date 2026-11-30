@@ -25,6 +25,7 @@ web_fixture_port() {
 }
 
 web_fixture_create() {
+    test_claim_stack_slot || return 1
     web_tmp=$(cd -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
     web_folder=$(mktemp -d "${web_tmp%/}/tmp.XXXXXXXXXX") || return 1
     local suffix

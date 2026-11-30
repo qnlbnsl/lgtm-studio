@@ -32,7 +32,8 @@ s4_source_clean() {
 s4_checkouts() {
     local source=$1 object repo
     s4_git clone --quiet --shared --no-checkout -- "$source" "$s4_candidate" &&
-        s4_git -C "$s4_candidate" switch --quiet --detach "$s4_commit" || return 1
+        # Container users read the tracked files mounted from this checkout, whatever the caller's umask.
+        (umask 022 && s4_git -C "$s4_candidate" switch --quiet --detach "$s4_commit") || return 1
     for object in fcfa96c3 89506b7c f6cbea30; do
         s4_git -C "$s4_candidate" update-ref "refs/sprint4/$object" "$object" || return 1
     done
@@ -369,6 +370,7 @@ sprint4_fixture_open() {
         [[ $temporary != *:* && $temporary != *,* && $temporary != *$'\n'* ]] ||
         { s4_fail 'The fixture requires a Docker daemon and a usable temporary directory.'; return 1; }
 
+    test_claim_stack_slot || return 1
     s4_dir=$(mktemp -d "${temporary%/}/lgtm-s4.XXXXXXXX") || return 1
     s4_folder_id=$(s4_path_identity "$s4_dir") || { rmdir -- "$s4_dir"; return 1; }
     s4_claimed=no

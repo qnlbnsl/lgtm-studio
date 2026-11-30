@@ -5,7 +5,7 @@ export LC_ALL=C
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
-vault_launcher_pid=''
+vault_launcher_pid='' launch_job=''
 vault_phases=(database seal vault ready)
 full_phases=(database seal vault images server web ready)
 service_path=/lgtm.v1.SessionService
@@ -27,7 +27,8 @@ settings() {
 setup() {
     web_fixture_create || return 1
     export BUILDX_CONFIG=$web_folder/buildx
-    trap 'result=$?; cleanup || result=1; exit "$result"' EXIT
+    # A further signal must not cut the cleanup short.
+    trap 'result=$?; trap "" HUP INT TERM; cleanup || result=1; exit "$result"' EXIT
     launcher=$web_root/deploy/up.sh
     launch_dir=$web_root
     output=$web_folder/up.log
@@ -35,6 +36,7 @@ setup() {
 }
 
 cleanup() {
+    stop_launch
     if [[ -n ${vault_launcher_pid:-} ]]; then
         kill "$vault_launcher_pid" 2>/dev/null || true
         wait "$vault_launcher_pid" 2>/dev/null || true
@@ -49,18 +51,49 @@ cleanup() {
 }
 
 # Capture both streams and record when the launcher prints each phase line.
+# The launch runs as a background job, so that a signal to the case runs the case's trap at once
+# instead of after the launch. The case's cleanup then signals timeout, which passes the signal
+# on to the launcher and to Compose in its own process group, and waits for the job. The job
+# ignores the signals itself: a signal to the whole process group must not end the reader while
+# the launcher still writes, or the launcher would die before its own cleanup. Timeout sets its
+# own handlers, and the launcher starts with the default ones.
 launch() {
     local -a statuses
-    (cd -- "$launch_dir" && timeout 1000 "$launcher" "$@") 2>&1 |
-        while IFS= read -r line || [[ -n $line ]]; do
-            printf '%s\n' "$line"
-            if [[ $line == 'phase '* ]]; then
-                printf '%s %s\n' "$EPOCHREALTIME" "$line" >>"$times"
-            fi
-        done >"$output"
-    statuses=("${PIPESTATUS[@]}")
+    rm -f -- "$web_folder/launch-pid" "$web_folder/launch-status" || return 1
+    {
+        trap '' HUP INT TERM
+        (cd -- "$launch_dir" && printf '%s\n' "$BASHPID" >"$web_folder/launch-pid" &&
+            exec timeout 1000 "$launcher" "$@") 2>&1 |
+            while IFS= read -r line || [[ -n $line ]]; do
+                printf '%s\n' "$line"
+                if [[ $line == 'phase '* ]]; then
+                    printf '%s %s\n' "$EPOCHREALTIME" "$line" >>"$times"
+                fi
+            done >"$output"
+        printf '%s\n' "${PIPESTATUS[*]}" >"$web_folder/launch-status"
+    } &
+    launch_job=$!
+    wait "$launch_job"
+    launch_job=''
+    read -ra statuses <"$web_folder/launch-status" || return 1
     rc=${statuses[0]}
     ((statuses[1] == 0))
+}
+
+# Signal the running launch through timeout and wait until the launcher has cleaned up.
+stop_launch() {
+    local pid='' deadline=$((SECONDS + 5))
+    [[ -n ${launch_job:-} ]] || return 0
+    while [[ ! -s $web_folder/launch-pid ]] && kill -0 "$launch_job" 2>/dev/null && ((SECONDS < deadline)); do
+        sleep 0.05
+    done
+    pid=$(cat -- "$web_folder/launch-pid" 2>/dev/null)
+    # The process must still be the job's child, so that a reused number gets no signal.
+    if [[ $pid =~ ^[1-9][0-9]*$ ]] && (($(ps -o ppid= -p "$pid" 2>/dev/null || echo 0) == launch_job)); then
+        kill -TERM "$pid" 2>/dev/null || true
+    fi
+    wait "$launch_job" 2>/dev/null || true
+    launch_job=''
 }
 
 run_up() {
@@ -304,6 +337,7 @@ up_starts_no_server_before_the_vault() {
 }
 
 # Record the real server wait arguments and record a stop only after Docker confirms it.
+# Any Compose call that stops, kills or removes the server counts as a stop, with any options.
 observe_server_compose() {
     local docker_path
     docker_path=$(command -v docker) || return 1
@@ -311,14 +345,24 @@ observe_server_compose() {
     mkdir -- "$web_folder/bin" || return 1
     cat >"$web_folder/bin/docker" <<'EOF_DOCKER'
 #!/usr/bin/env bash
-if [[ ${1:-} == compose && ${*: -1} == server ]]; then
-    case " $* " in
-        *' up '*) printf '%s\n' "$*" >"$WEB_TEST_SERVER_CALLS/server-up" || exit 1 ;;
-        *' stop server ')
-            "$WEB_TEST_DOCKER" "$@" && : >"$WEB_TEST_SERVER_CALLS/server-stopped"
-            exit "$?"
-            ;;
-    esac
+if [[ ${1:-} == compose ]]; then
+    action='' names_server=no
+    for arg in "${@:2}"; do
+        if [[ -z $action ]]; then
+            case $arg in up|stop|kill|rm|down) action=$arg ;; esac
+        elif [[ $arg == server ]]; then
+            names_server=yes
+        fi
+    done
+    if [[ $names_server == yes ]]; then
+        case $action in
+            up) printf '%s\n' "$*" >"$WEB_TEST_SERVER_CALLS/server-up" || exit 1 ;;
+            stop|kill|rm|down)
+                "$WEB_TEST_DOCKER" "$@" && : >"$WEB_TEST_SERVER_CALLS/server-stopped"
+                exit "$?"
+                ;;
+        esac
+    fi
 fi
 exec "$WEB_TEST_DOCKER" "$@"
 EOF_DOCKER
@@ -357,8 +401,11 @@ up_stops_on_a_failed_server() {
         printf '  The launcher did not stop the failed server.\n' >&2
         return 1
     fi
-    [[ $(inspect_service server '{{.State.Status}} {{.State.Restarting}}') == 'exited false' ]] &&
-        has_no_container web
+    if [[ $(inspect_service server '{{.State.Status}} {{.State.Restarting}}') != 'exited false' ]]; then
+        printf '  The failed server is not kept as a stopped container.\n' >&2
+        return 1
+    fi
+    has_no_container web
 }
 
 up_names_a_taken_port() {
@@ -778,51 +825,107 @@ assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_s
     up_names_a_taken_port up_refuses_equal_web_ports up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
     "${settings_assertions[@]}")
 
-parallel=no
-if [[ ${*: -1} == --parallel ]]; then
-    parallel=yes
-    set -- "${@:1:$#-1}"
-fi
+usage() {
+    printf 'Usage: %s [--stand-ins] [--parallel] [--case NAME]...\n' "$0" >&2
+    exit 2
+}
 
-if [[ $# == 1 && $1 == --stand-ins ]]; then
+# Each --case names one of the selected cases, which then run alone, in the order given.
+parallel=no stand_ins=no
+selected=()
+while (($#)); do
+    case $1 in
+        --stand-ins) stand_ins=yes ;;
+        --parallel) parallel=yes ;;
+        --case) (($# > 1)) || usage; selected+=("$2"); shift ;;
+        *) usage ;;
+    esac
+    shift
+done
+
+if [[ $stand_ins == yes ]]; then
     assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
         up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
         up_fails_when_the_root_cannot_be_copied up_starts_no_server_before_the_vault
         up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port up_refuses_equal_web_ports
         up_keeps_the_password_out_of_its_output "${settings_assertions[@]}")
-elif (($#)); then
-    printf 'Usage: %s [--stand-ins] [--parallel]\n' "$0" >&2
-    exit 2
+fi
+if ((${#selected[@]})); then
+    for name in "${selected[@]}"; do
+        [[ " ${assertions[*]} " == *" $name "* ]] || usage
+    done
+    assertions=("${selected[@]}")
 fi
 
-run_parallel() (
-    local logs start end index status jobs=4
-    local -a pids=()
-    logs=$(mktemp -d) || exit 1
-    trap 'for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || :; done; rm -rf -- "$logs"' EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+# A parallel case ends on a signal through exit, so its EXIT trap removes its fixture. A signal
+# to the whole process group and the runner's own signal arrive together, so the first one
+# makes the case ignore the rest before the cleanup starts.
+run_case() {
+    trap 'trap "" HUP INT TERM; exit 129' HUP
+    trap 'trap "" HUP INT TERM; exit 130' INT
+    trap 'trap "" HUP INT TERM; exit 143' TERM
+    "$1"
+}
+
+# Pass a signal on to every running case as the terminate signal. The first signal also ends
+# the runner, whose EXIT trap waits until each case has removed its fixture. A later signal only
+# passes the terminate signal on again.
+stop_cases() {
+    local pid
+    for pid in "${parallel_pids[@]}"; do
+        if [[ -n $pid ]]; then kill -TERM "$pid" 2>/dev/null || :; fi
+    done
+    if [[ -z $parallel_stopping ]]; then
+        parallel_stopping=$1
+        exit "$1"
+    fi
+}
+
+# Wait for each case, also when a signal interrupts the wait. Bash keeps the status of a
+# collected case, so the loop ends when the case no longer exists.
+wait_cases() {
+    local pid
+    for pid in "${parallel_pids[@]}"; do
+        if [[ -n $pid ]]; then
+            while kill -0 "$pid" 2>/dev/null; do wait "$pid" 2>/dev/null; done
+        fi
+    done
+    parallel_pids=()
+}
+
+# The runner runs in the script's own shell, not in a subshell, so that a signal sent only to
+# the script reaches it while it waits. A background case ignores the interrupt signal, so the
+# runner passes every signal on as the terminate signal.
+parallel_pids=() parallel_stopping='' parallel_logs=''
+run_parallel() {
+    local start end index status jobs=4
+    parallel_logs=$(mktemp -d) || exit 1
+    trap 'wait_cases; rm -rf -- "$parallel_logs"' EXIT
+    trap 'stop_cases 129' HUP
+    trap 'stop_cases 130' INT
+    trap 'stop_cases 143' TERM
     if [[ -z ${LGTM_TEST_PORT_POOL:-} ]]; then
-        mkdir -- "$logs/ports" || exit 1
-        export LGTM_TEST_PORT_POOL=$logs/ports
+        mkdir -- "$parallel_logs/ports" || exit 1
+        export LGTM_TEST_PORT_POOL=$parallel_logs/ports
     fi
 
     for ((start = 0; start < ${#assertions[@]}; start = end)); do
-        pids=()
+        parallel_pids=()
         for ((end = start; end < ${#assertions[@]} && end - start < jobs; end++)); do
-            "${assertions[end]}" >"$logs/$end" 2>&1 &
-            pids+=("$!")
+            run_case "${assertions[end]}" </dev/null >"$parallel_logs/$end" 2>&1 &
+            parallel_pids+=("$!")
         done
         for ((index = start; index < end; index++)); do
             status=0
-            wait "${pids[index-start]}" || status=$?
-            cat -- "$logs/$index" || status=1
+            wait "${parallel_pids[index-start]}" || status=$?
+            # A collected case's process number may be reused, so it gets no more signals.
+            parallel_pids[index-start]=''
+            cat -- "$parallel_logs/$index" || status=1
             web_check_result "${assertions[index]}" "$status"
         done
-        pids=()
     done
     web_finish
-)
+}
 
 if [[ $parallel == yes ]]; then
     run_parallel
