@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -55,8 +54,6 @@ type LinkSeams struct {
 	BeforeEventCommit func(context.Context, string, uint64) error
 	// BeforeCommandSend runs after the command claim commits and before the send begins.
 	BeforeCommandSend func(context.Context, string, string) error
-	// Limits carries Options.Limits to the application on each launch.
-	Limits app.Limits
 }
 
 // Server is a running fixture. Its client speaks cleartext HTTP/2 and keeps its cookies across restarts.
@@ -73,6 +70,7 @@ type Server struct {
 	limits            app.Limits
 	configurePostgres func(*pgxpool.Config)
 	app               *app.Server
+	port              *portHold
 }
 
 // clientTimeout bounds one request from the fixture's website client. It is a bound for a stuck request, not a
@@ -93,7 +91,9 @@ func Start(t testing.TB, options Options) *Server {
 		t.Fatal("The fixture could not write its PostgreSQL password file.")
 	}
 	vaultAddr, credentialFile := vaulttest.Start(t, fixtureSeed(t))
-	listen := loopbackAddress(t)
+	// Registered before the stop below, so the port is released after the application stops.
+	port := holdLoopbackPort(t)
+	listen := port.addr
 
 	env := map[string]string{
 		"LGTM_WEB_PASSWORD":            options.Password,
@@ -137,6 +137,7 @@ func Start(t testing.TB, options Options) *Server {
 		linkSeams:         options.LinkSeams,
 		limits:            options.Limits,
 		configurePostgres: options.ConfigurePostgres,
+		port:              port,
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
 	t.Cleanup(func() { s.stop() })
@@ -187,9 +188,16 @@ func (s *Server) launch(t testing.TB) {
 		cfg.Postgres = cfg.Postgres.Copy()
 		s.configurePostgres(cfg.Postgres)
 	}
-	seams := s.linkSeams
-	seams.Limits = s.limits
-	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, app.LinkSeams(seams))
+	seams := app.LinkSeams{
+		AfterProof:        s.linkSeams.AfterProof,
+		AfterAdmission:    s.linkSeams.AfterAdmission,
+		BeforeEventAck:    s.linkSeams.BeforeEventAck,
+		BeforeEventCommit: s.linkSeams.BeforeEventCommit,
+		BeforeCommandSend: s.linkSeams.BeforeCommandSend,
+		Limits:            s.limits,
+		Listen:            s.port.listen,
+	}
+	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, seams)
 	if err != nil {
 		t.Fatalf("The fixture application did not start: %v", err)
 	}
@@ -213,16 +221,4 @@ func fixtureSeed(t testing.TB) [32]byte {
 		t.Fatal("The fixture could not generate a signing seed.")
 	}
 	return seed
-}
-
-// loopbackAddress reserves a free loopback port. The application binds it right after the reservation ends.
-func loopbackAddress(t testing.TB) string {
-	t.Helper()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("The fixture could not reserve a loopback port.")
-	}
-	addr := listener.Addr().String()
-	_ = listener.Close()
-	return addr
 }

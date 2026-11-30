@@ -103,6 +103,8 @@ type LinkSeams struct {
 	BeforeCommandSend          func(context.Context, string, string) error
 	// Limits overrides the project and agent service time limits.
 	Limits Limits
+	// Listen, when set, opens the listener in place of net.Listen, at the same step of the start.
+	Listen func(network, address string) (net.Listener, error)
 }
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
@@ -338,7 +340,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := st.probe(); err != nil {
 		return nil, []string{st.interrupted(nil, lineInstanceLost)}
 	}
-	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	listen := net.Listen
+	if seams.Listen != nil {
+		listen = seams.Listen
+	}
+	listener, err := listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		return nil, []string{lineListen}
 	}
