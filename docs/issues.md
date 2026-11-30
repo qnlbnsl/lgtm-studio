@@ -9109,3 +9109,13 @@ Found on 2026-11-29. Commit `1a18c9eb` wired the adapter cache into the normal c
 
 Repaired on 2026-11-29 in `src/client/clienttest/clienttest.go`: a client that the test support package starts without a fixture gets an archive opener that fails at once, with a test of its own. What must hold from here: no test fetches, and a change of the client is verified with the link tests before it is called built.
 It closes when the whole gate passes on the commit that carries the adapter pin.
+
+## 1817. A machine joined by the client installer waits for an approval that the website cannot give
+
+Found on 2026-11-29 while the private stack for the checks R14 and A22 was prepared. `deploy/install-client.sh` asks the server for a join token with `join-token --hosts-server` and joins the client with it. The server stores that machine as waiting. The website receives it as a joining machine, but the website approves a joining machine only inside the dialog "Add machine", and only when the machine used the token that this dialog made. The Machines page shows no waiting machine and offers no other approval. The deploy guide's step "approve the waiting machine on the Machines page" therefore cannot be done.
+
+The check went on through the dialog: the client was joined again with the dialog's code and confirmed there.
+
+What must hold: a machine that waits for approval shows on the Machines page with a way to approve it, whatever token it joined with, or the installer joins through a flow that the website can confirm.
+Where: the joining list in `src/frontend/src/server/sync.ts` and the Machines page in `src/frontend/src/screens/service.tsx`; `join_stack` in `deploy/install-client.sh`; the section "Installing the client" of `deploy/README.md`.
+In the website's repository mode the link "Machines" is also not in the sidebar; the page is under Settings.
