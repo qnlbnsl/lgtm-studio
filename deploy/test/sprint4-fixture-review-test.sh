@@ -23,7 +23,14 @@ docker_shim() {
     case "$kind $verb" in
         'context show') printf '%s\n' fixture-review ;;
         'context inspect') printf '%s\n' unix:///fixture-review.sock ;;
-        'info --format') printf '%s\n' fixture-review-daemon ;;
+        # The stack slot's claim reads the daemon's address pools and sizes its limit from them.
+        'info --format')
+            if [[ ${3:-} == *DefaultAddressPools* ]]; then
+                printf '%s\n' '172.17.0.0/16 24'
+            else
+                printf '%s\n' fixture-review-daemon
+            fi
+            ;;
         'compose '*)
             shift
             if [[ $# == 5 && $1 == --profile && $2 == '*' &&
@@ -64,7 +71,9 @@ docker_shim() {
             fi
             ;;
         'network ls')
-            if [[ $4 == --filter ]]; then
+            if [[ ${3:-} == -q && $# == 3 ]]; then
+                object_rows network '.[].Id'
+            elif [[ ${4:-} == --filter ]]; then
                 project=${5#label=com.docker.compose.project=}
                 object_rows network '.[] | select(.Labels["com.docker.compose.project"] == $project) | .Id' \
                     --arg project "$project"

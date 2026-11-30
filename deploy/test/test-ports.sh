@@ -22,26 +22,105 @@ test_claim_port() {
         mkdir -- "$pool/$port" 2>/dev/null
 }
 
+# Run one query of the Docker daemon and keep its output in test_query_result. The query runs as
+# a background job, so that a signal to the calling shell runs its trap at once, and it ends at
+# the deadline of the claim's queries, test_query_deadline. A caller must not run this function
+# in a command substitution, whose subshell would hold the trap until the query ends. A trap of the calling shell ends a running query with
+# test_cancel_daemon_query. The query stays in the shell's process group, so a signal to the
+# group reaches it too.
+test_daemon_query() {
+    local remaining=$((test_query_deadline - SECONDS)) status=0
+    test_query_result=''
+    ((remaining > 0)) || return 124
+    test_query_out=$(mktemp "${TMPDIR:-/tmp}/lgtm-docker-query.XXXXXXXX") || return 1
+    timeout --foreground --kill-after=2 "$remaining" docker "$@" >"$test_query_out" 2>/dev/null &
+    test_query_pid=$!
+    wait "$test_query_pid" || status=$?
+    # A trap that only records a signal interrupts the wait, and the query goes on.
+    while ((status > 128)) && kill -0 "$test_query_pid" 2>/dev/null; do
+        status=0
+        wait "$test_query_pid" || status=$?
+    done
+    test_query_pid=''
+    if ((status == 0)); then test_query_result=$(<"$test_query_out") || status=1; fi
+    rm -f -- "$test_query_out"
+    test_query_out=''
+    return "$status"
+}
+
+test_cancel_daemon_query() {
+    if [[ -n ${test_query_pid:-} ]]; then
+        kill -TERM "$test_query_pid" 2>/dev/null
+        wait "$test_query_pid" 2>/dev/null
+    fi
+    if [[ -n ${test_query_out:-} ]]; then rm -f -- "$test_query_out"; fi
+    test_query_pid='' test_query_out=''
+}
+
+# Name why a query of the daemon gave no answer.
+test_query_failure() {
+    if (($1 == 124 || $1 == 137)); then
+        printf 'did not answer within the %d seconds of the claim'"'"'s queries' "$test_query_wait"
+    else
+        printf 'ended with status %d' "$1"
+    fi
+}
+
 # Print the free subnets of the Docker daemon's local address pools that private test stacks
-# may use: the pools' size, less the blocks that other networks hold, less a reserve of
-# LGTM_TEST_STACK_SUBNET_RESERVE blocks, four by default, for other users. The networks of test
-# stacks do not count, because the stack slots already bound them. A daemon without its own pools
-# uses Docker's defaults: fifteen /16 blocks from 172.17.0.0 to 172.31.0.0, and sixteen /20
-# blocks of 192.168.0.0/16.
+# may use: the pools' size, less the blocks that networks hold, less a reserve of
+# LGTM_TEST_STACK_SUBNET_RESERVE blocks, four by default, for other users. The first argument is
+# the number of stack slots that other claims hold now. The networks of test stacks count as
+# free up to four blocks for each held slot, because those slots already bound them. Beyond
+# that, they belong to stacks that no slot accounts for, such as the leftovers of a killed run,
+# and they count as taken. A daemon without its own pools uses Docker's defaults: fifteen /16
+# blocks from 172.17.0.0 to 172.31.0.0, and sixteen /20 blocks of 192.168.0.0/16. When the
+# capacity cannot be read, the function names the cause and fails. It keeps the number in
+# test_free_subnets, for the reason given at test_daemon_query.
 test_stack_free_subnets() {
-    local reserve=${LGTM_TEST_STACK_SUBNET_RESERVE:-4} pools networks second
-    [[ $reserve =~ ^[0-9]+$ ]] || return 1
-    pools=$(docker info --format '{{range .DefaultAddressPools}}{{.Base}} {{.Size}}{{"\n"}}{{end}}' 2>/dev/null) ||
+    local held=$1 reserve=${LGTM_TEST_STACK_SUBNET_RESERVE:-4} pools ids networks second attempt status=0
+    [[ $reserve =~ ^[0-9]+$ ]] || {
+        printf 'LGTM_TEST_STACK_SUBNET_RESERVE is not a number of subnets.\n' >&2
         return 1
+    }
+    test_free_subnets=''
+    test_daemon_query info --format '{{range .DefaultAddressPools}}{{.Base}} {{.Size}}{{"\n"}}{{end}}' || {
+        status=$?
+        printf 'The Docker daemon %s when asked for its address pools.\n' "$(test_query_failure "$status")" >&2
+        return 1
+    }
+    pools=$test_query_result
     if [[ -z ${pools//[[:space:]]/} ]]; then
         pools=$(for ((second = 17; second <= 31; second++)); do printf '172.%d.0.0/16 16\n' "$second"; done
             printf '192.168.0.0/16 20\n')
     fi
-    networks=$(docker network ls -q 2>/dev/null) && [[ -n $networks ]] &&
-        networks=$(docker network inspect --format \
-            '{{or (index .Labels "com.docker.compose.project") "-"}}{{range .IPAM.Config}} {{.Subnet}}{{end}}' \
-            $networks 2>/dev/null) || return 1
-    { sed 's/^/pool /' <<<"$pools"; sed 's/^/net /' <<<"$networks"; } | awk -v reserve="$reserve" '
+    # A network can be removed between the list and its inspection, and the inspection then
+    # fails. A fresh snapshot is taken a few times before the capacity counts as unknown.
+    for ((attempt = 1; ; attempt++)); do
+        status=0
+        test_daemon_query network ls -q || status=$?
+        ids=$test_query_result
+        if ((status == 0)) && [[ -z ${ids//[[:space:]]/} ]]; then
+            networks=''
+            break
+        fi
+        if ((status == 0)); then
+            # The identifiers are separate words.
+            # shellcheck disable=SC2086
+            test_daemon_query network inspect --format \
+                '{{or (index .Labels "com.docker.compose.project") "-"}}{{range .IPAM.Config}} {{.Subnet}}{{end}}' \
+                $ids || status=$?
+            networks=$test_query_result
+            ((status == 0)) && break
+        fi
+        if ((status == 124 || status == 137 || attempt >= 5)); then
+            printf 'The networks of the Docker daemon could not be read in %d attempts: the last query %s.\n' \
+                "$attempt" "$(test_query_failure "$status")" >&2
+            return 1
+        fi
+        sleep 0.2
+    done
+    test_free_subnets=$({ sed 's/^/pool /' <<<"$pools"; [[ -z $networks ]] || sed 's/^/net /' <<<"$networks"; } |
+        awk -v reserve="$reserve" -v slots="$held" '
         function address(text, part) {
             split(text, part, ".")
             return ((part[1] * 256 + part[2]) * 256 + part[3]) * 256 + part[4]
@@ -51,15 +130,16 @@ test_stack_free_subnets() {
                 (project ~ /^lgtm-s4-[0-9a-f]+$/ && length(project) == 40)
         }
         $1 == "pool" {
-            if ($2 !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ || $3 !~ /^[0-9]+$/) { bad = 1; next }
+            if ($2 !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ || $3 !~ /^[0-9]+$/) { bad = $0; next }
             split($2, cidr, "/")
-            if ($3 < cidr[2] || $3 > 30) { bad = 1; next }
+            if ($3 < cidr[2] || $3 > 30) { bad = $0; next }
             pools++
             base[pools] = address(cidr[1]); bits[pools] = cidr[2]; size[pools] = $3
             total += 2 ^ ($3 - cidr[2])
             next
         }
-        $1 == "net" && !test_stack($2) {
+        $1 == "net" {
+            kind = test_stack($2) ? "test" : "other"
             for (field = 3; field <= NF; field++) {
                 if ($field !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/) continue
                 split($field, cidr, "/")
@@ -69,16 +149,47 @@ test_stack_free_subnets() {
                     if (int(start / 2 ^ (32 - common)) != int(base[pool] / 2 ^ (32 - common))) continue
                     first = int((length_ >= bits[pool] ? start : base[pool]) / 2 ^ (32 - size[pool]))
                     count = length_ >= size[pool] ? 1 : 2 ^ (size[pool] - (length_ > bits[pool] ? length_ : bits[pool]))
-                    for (block = 0; block < count; block++) held[pool " " first + block] = 1
+                    for (block = 0; block < count; block++) {
+                        key = pool " " first + block
+                        if (kind == "other" || !(key in held)) held[key] = kind
+                    }
                 }
             }
         }
         END {
-            if (bad || !pools) exit 1
-            for (key in held) taken++
-            print total - taken - reserve
+            if (bad != "") {
+                printf "The Docker daemon reported an address pool that this check cannot read: %s\n", substr(bad, 6) > "/dev/stderr"
+                exit 1
+            }
+            if (!pools) {
+                print "The Docker daemon reported no address pools." > "/dev/stderr"
+                exit 1
+            }
+            for (key in held) if (held[key] == "test") tests++; else others++
+            unaccounted = tests - 4 * slots
+            if (unaccounted < 0) unaccounted = 0
+            print total - others - unaccounted - reserve
         }
-    '
+    ')
+}
+
+# Count the slot files of a folder that another claim holds now. A free slot is locked for a
+# moment and released, so a claim at that moment finds it busy and tries the next one.
+test_held_stack_slots() {
+    local folder=$1 file fd status held=0
+    for file in "$folder"/*; do
+        [[ ${file##*/} =~ ^[0-9]+$ && -f $file ]] || continue
+        exec {fd}>>"$file" || return 1
+        status=0
+        flock --nonblock --conflict-exit-code 75 "$fd" || status=$?
+        exec {fd}>&-
+        case $status in
+            0) ;;
+            75) held=$((held + 1)) ;;
+            *) return 1 ;;
+        esac
+    done
+    printf '%d\n' "$held"
 }
 
 # Hold one stack slot for the life of the calling shell, or fail after a fixed number of seconds
@@ -86,23 +197,34 @@ test_stack_free_subnets() {
 # takes a subnet from the daemon's local address pools. The slots belong to the Docker daemon,
 # not to one gate run, so that gate runs side by side share them. They keep the daemon's test
 # stacks at LGTM_TEST_STACK_SLOTS at once, five by default, and at no more than the free
-# subnets allow, measured when the claim starts. The slot files lie in
-# LGTM_TEST_STACK_SLOT_DIR, by default a folder of this user under /tmp, which every gate run of
-# the user shares whatever its TMPDIR. A claim happens only in a gate run, which names its port
-# pool in LGTM_TEST_PORT_POOL. The lock belongs to an open descriptor, so it ends with the
-# shell and with its last child, even after a kill. A subshell inherits the descriptor, so a
-# later claim there keeps the slot. Only a busy slot makes the claim wait: any other error of
-# the lock ends the claim at once.
+# subnets allow, measured when the claim starts. A capacity that cannot be measured refuses the
+# claim. The queries of the daemon end after LGTM_TEST_STACK_QUERY_WAIT seconds in all, sixty by
+# default. The slot files lie in LGTM_TEST_STACK_SLOT_DIR, by default a folder of this user under
+# /tmp, which every gate run of the user shares whatever its TMPDIR. A claim happens only in a
+# gate run, which names its port pool in LGTM_TEST_PORT_POOL. The lock belongs to an open
+# descriptor, so it ends with the shell and with its last child, even after a kill. A subshell
+# inherits the descriptor, so a later claim there keeps the slot. Only a busy slot makes the
+# claim wait: any other error of the lock ends the claim at once.
 test_claim_stack_slot() {
     local pool=${LGTM_TEST_PORT_POOL:-} wanted=${LGTM_TEST_STACK_SLOTS:-5} wait=${LGTM_TEST_STACK_SLOT_WAIT:-1800}
-    local folder=${LGTM_TEST_STACK_SLOT_DIR:-/tmp/lgtm-test-stack-slots-$UID} daemon free slots slot fd status deadline
-    local busy=75
+    local folder=${LGTM_TEST_STACK_SLOT_DIR:-/tmp/lgtm-test-stack-slots-$UID} daemon free held slots slot fd status
+    local deadline busy=75 test_query_wait=${LGTM_TEST_STACK_QUERY_WAIT:-60} test_query_deadline
     [[ -n $pool ]] || return 0
     [[ -n ${test_stack_slot_fd:-} ]] && return 0
     [[ $pool == /* && -d $pool && -O $pool && ! -L $pool && $wanted =~ ^[1-9][0-9]*$ && $wait =~ ^[0-9]+$ &&
-        $folder == /* ]] || return 1
-    daemon=$(docker info --format '{{.ID}}' 2>/dev/null) && [[ -n $daemon ]] || {
-        printf 'The Docker daemon did not report its identity, so no stack slot can be claimed.\n' >&2
+        $test_query_wait =~ ^[1-9][0-9]*$ && $folder == /* ]] || return 1
+    # Both deadlines start before the first query of the daemon.
+    deadline=$((SECONDS + wait))
+    test_query_deadline=$((SECONDS + test_query_wait))
+    test_daemon_query info --format '{{.ID}}' || {
+        status=$?
+        printf 'The Docker daemon %s when asked for its identity, so no stack slot can be claimed.\n' \
+            "$(test_query_failure "$status")" >&2
+        return 1
+    }
+    daemon=$test_query_result
+    [[ -n $daemon ]] || {
+        printf 'The Docker daemon reported an empty identity, so no stack slot can be claimed.\n' >&2
         return 1
     }
     daemon=${daemon//[^A-Za-z0-9-]/_}
@@ -112,15 +234,20 @@ test_claim_stack_slot() {
         printf 'The folder of stack slots %s is not a folder of this user.\n' "$folder/$daemon" >&2
         return 1
     }
-    slots=$wanted
-    if free=$(test_stack_free_subnets) && [[ $free =~ ^-?[0-9]+$ ]]; then
-        if ((free < 4)); then
-            printf 'The Docker daemon has %d free subnets for test stacks, and a stack needs four.\n' "$free" >&2
-            return 1
-        fi
-        ((free / 4 < slots)) && slots=$((free / 4))
+    held=$(test_held_stack_slots "$folder/$daemon") || {
+        printf 'The stack slots in %s could not be counted.\n' "$folder/$daemon" >&2
+        return 1
+    }
+    test_stack_free_subnets "$held" && free=$test_free_subnets && [[ $free =~ ^-?[0-9]+$ ]] || {
+        printf 'The free subnets of the Docker daemon are unknown, so no stack slot can be claimed.\n' >&2
+        return 1
+    }
+    if ((free < 4)); then
+        printf 'The Docker daemon has %d free subnets for test stacks, and a stack needs four.\n' "$free" >&2
+        return 1
     fi
-    deadline=$((SECONDS + wait))
+    slots=$wanted
+    ((free / 4 < slots)) && slots=$((free / 4))
     while :; do
         for ((slot = 0; slot < slots; slot++)); do
             exec {fd}>>"$folder/$daemon/$slot" || return 1

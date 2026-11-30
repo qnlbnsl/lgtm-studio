@@ -95,14 +95,20 @@ cleanup() {
 # has recorded the job, so its cleanup always knows the job. The job leaves out the variables
 # named in launch_unset, so a case can change the launcher's environment without a subshell
 # of its own that the cleanup could not reach.
+#
+# The launch process and the cleanup race to create the file launch-gate, which only one of
+# them can create. If the launch process creates it, the launch starts, and the cleanup waits
+# until timeout catches the signal. If the cleanup creates it, the launch does not start. So
+# the cleanup always learns, without a fixed wait, whether its signal can reach the launcher.
 launch() {
     local -a statuses
-    rm -f -- "$web_folder/launch-pid" "$web_folder/launch-status" || return 1
+    rm -f -- "$web_folder/launch-pid" "$web_folder/launch-status" "$web_folder/launch-gate" || return 1
     hold_signals
     {
         trap '' HUP INT TERM
         (cd -- "$launch_dir" && unset -v "${launch_unset[@]}" &&
             printf '%s\n' "$BASHPID" >"$web_folder/launch-pid" &&
+            claim_launch_gate start &&
             exec timeout 1000 "$launcher" "$@") 2>&1 |
             while IFS= read -r line || [[ -n $line ]]; do
                 printf '%s\n' "$line"
@@ -121,6 +127,14 @@ launch() {
     ((statuses[1] == 0))
 }
 
+launch_child() { (($(ps -o ppid= -p "$1" 2>/dev/null || echo 0) == launch_job)); }
+
+# Create the launch gate with the given decision, and fail when it exists already.
+claim_launch_gate() (
+    set -o noclobber
+    printf '%s\n' "$1" >"$web_folder/launch-gate"
+) 2>/dev/null
+
 # Report whether a process catches the terminate signal, from the mask of caught signals.
 catches_term() {
     local mask
@@ -128,22 +142,27 @@ catches_term() {
         [[ $mask =~ ^[0-9a-fA-F]+$ ]] && (((16#$mask >> 14) & 1))
 }
 
-# Signal the running launch through timeout and wait until the launcher has cleaned up.
-# The launch process ignores the signal until it has become timeout and timeout has set its
-# handlers, so a signal sent earlier would be lost.
+# Stop the launch and wait until the launcher has cleaned up. If the cleanup wins the launch
+# gate, the launch does not start, and the job ends by itself. Otherwise the launch process
+# wrote its number before it took the gate. It ignores the signal until it has become timeout
+# and timeout has set its handlers, so the cleanup waits for that, or for the process to end,
+# before it sends the signal through timeout.
 stop_launch() {
-    local pid='' deadline=$((SECONDS + 5))
+    local pid
     [[ -n ${launch_job:-} ]] || return 0
-    while [[ ! -s $web_folder/launch-pid ]] && kill -0 "$launch_job" 2>/dev/null && ((SECONDS < deadline)); do
-        sleep 0.05
-    done
     pid=$(cat -- "$web_folder/launch-pid" 2>/dev/null)
-    # The process must still be the job's child, so that a reused number gets no signal.
-    if [[ $pid =~ ^[1-9][0-9]*$ ]] && (($(ps -o ppid= -p "$pid" 2>/dev/null || echo 0) == launch_job)); then
-        while [[ -r /proc/$pid/status ]] && ! catches_term "$pid" && ((SECONDS < deadline)); do
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || pid=''
+    if claim_launch_gate cancel; then
+        # The launch process can no longer start the launcher, so a stalled one may end at once.
+        if [[ -n $pid ]] && launch_child "$pid"; then kill -KILL "$pid" 2>/dev/null || true; fi
+    else
+        pid=$(cat -- "$web_folder/launch-pid" 2>/dev/null)
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || pid=''
+        # The process must still be the job's child, so that a reused number gets no signal.
+        while [[ -n $pid ]] && launch_child "$pid" && ! catches_term "$pid"; do
             sleep 0.05
         done
-        kill -TERM "$pid" 2>/dev/null || true
+        if [[ -n $pid ]] && launch_child "$pid"; then kill -TERM "$pid" 2>/dev/null || true; fi
     fi
     wait "$launch_job" 2>/dev/null || true
     launch_job=''
@@ -922,11 +941,12 @@ fi
 
 # A parallel case ends on a signal through exit, so its EXIT trap removes its fixture. A signal
 # to the whole process group and the runner's own signal arrive together, so the first one
-# makes the case ignore the rest before the cleanup starts.
+# makes the case ignore the rest before the cleanup starts. A signal during the claim of a stack
+# slot also ends the claim's running query of the Docker daemon.
 run_case() {
-    trap 'trap "" HUP INT TERM; exit 129' HUP
-    trap 'trap "" HUP INT TERM; exit 130' INT
-    trap 'trap "" HUP INT TERM; exit 143' TERM
+    trap 'trap "" HUP INT TERM; test_cancel_daemon_query; exit 129' HUP
+    trap 'trap "" HUP INT TERM; test_cancel_daemon_query; exit 130' INT
+    trap 'trap "" HUP INT TERM; test_cancel_daemon_query; exit 143' TERM
     "$1"
 }
 
