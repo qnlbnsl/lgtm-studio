@@ -18,6 +18,10 @@ const (
 	acpPermissionMethod = "session/request_permission"
 	acpSDKMessageMethod = "_claude/sdkMessage"
 	acpAuthRequired     = -32000
+	acpReaderSize       = 4096
+	acpReadRoom         = acpReaderSize + acpLookahead
+	acpTurnProofRoom    = 2 * acpReportedDirectoryLimit
+	acpPermissionRoom   = outputRecordRoom + acpLookahead
 )
 
 type acpStartError linkv1.AgentReportReason
@@ -72,10 +76,9 @@ type acpSession struct {
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
 
-	// creditReport receives the charged bytes of the agent's one count of control reads after
-	// each change: the read buffer, the lookahead, a growing record and every reply that is
-	// still being read. Stub of the test writer for issue 1802: nothing calls it yet.
-	creditReport func(int)
+	// The control count covers the reader, lookahead and replies still in use.
+	controlCredit acpControlCredit
+	creditReport  func(int)
 }
 
 type acpBuiltins struct {
@@ -93,6 +96,7 @@ func (s *acpSession) turnFailure() error {
 type acpPending struct {
 	id        uint64
 	reply     chan acpReply
+	answered  bool // The session reader has already delivered a reply.
 	turn      chan linkv1.TurnOutcome
 	output    *acpTurnOutput
 	cancelled bool
@@ -116,6 +120,16 @@ type acpReply struct {
 	code   int
 	result json.RawMessage
 	turn   acpTurnResult
+	credit acpFrameSink
+}
+
+func (r *acpReply) release() {
+	if r.credit != nil {
+		size := cap(r.result)
+		r.result = nil
+		r.credit.Release(size)
+		r.credit = nil
+	}
 }
 
 type acpRequest struct {
@@ -230,7 +244,15 @@ func (s *acpSession) checkDirectory() error {
 
 func (s *acpSession) call(ctx context.Context, method string, params, result any, check func() error) error {
 	pending := &acpPending{reply: make(chan acpReply, 1)}
-	defer s.clearPending(pending)
+	defer func() {
+		s.clearPending(pending)
+		// A cancellation can win after the reader has queued a reply.
+		select {
+		case reply := <-pending.reply:
+			reply.release()
+		default:
+		}
+	}()
 	err := s.withWriter(ctx, func() error {
 		if check != nil {
 			if err := check(); err != nil {
@@ -249,6 +271,7 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 	case <-ctx.Done():
 		return ctx.Err()
 	case reply := <-pending.reply:
+		defer reply.release()
 		if reply.code == acpAuthRequired {
 			return acpSignedOut
 		}
@@ -579,7 +602,13 @@ func (s *acpSession) read() {
 	defer cancel()
 	defer s.process.Output.Close()
 
-	reader := bufio.NewReader(s.process.Output)
+	s.controlCredit.report = s.creditReport
+	s.controlCredit.used = acpReadRoom
+	if s.creditReport != nil {
+		s.creditReport(acpReadRoom)
+	}
+	defer s.controlCredit.Release(acpReadRoom)
+	reader := bufio.NewReaderSize(s.process.Output, acpReaderSize)
 	var err error
 	for err == nil {
 		err = s.readFrame(ctx, reader)
@@ -605,11 +634,8 @@ func (s *acpSession) read() {
 				_ = pending.output.finish(err)
 			}
 			close(pending.turn)
-		} else {
-			select {
-			case pending.reply <- acpReply{}:
-			default:
-			}
+		} else if !pending.answered {
+			pending.reply <- acpReply{}
 		}
 	}
 }

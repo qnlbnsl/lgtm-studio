@@ -26,15 +26,17 @@ const (
 	outputWorkspace       = maxOutputPiece + 16
 	outputInterval        = 300 * time.Millisecond
 	outputRecordRoom      = 8 << 10
-	outputToolSlots       = 8
 	outputTitleLimit      = 512
 	outputSubjectLimit    = 1024
 	outputEllipsis        = "…"
 	omittedToolDiagnostic = "The agent returned an unknown tool status."
 	fullToolDiagnostic    = "The agent's tool table is full."
-	// This reserves the map, the retained titles and identifiers, and a
-	// replacement title while the previous title is still referenced.
-	outputToolStorage = outputToolSlots*(outputTitleLimit+160) + 256 + outputTitleLimit
+	// Each entry covers a screened title, the item identifier and the
+	// record keyed by the digest of the tool call identifier.
+	outputToolEntry         = outputTitleLimit + 160
+	outputFinishedToolBytes = 8 * outputToolEntry
+	// The initial reservation also covers replacement title scratch.
+	outputToolStorage = outputFinishedToolBytes + 256 + outputTitleLimit
 )
 
 var (
@@ -201,15 +203,16 @@ type outputSender struct {
 	cancelRead context.CancelFunc
 	stream     TextStream
 
-	credit   int
-	accepted uint64
-	raw      []byte
-	spill    string
-	rejected [sha256.Size]byte
-	item     string
-	position int
-	tools    map[[sha256.Size]byte]toolOutput
-	toolSeq  uint64
+	credit       int
+	accepted     uint64
+	raw          []byte
+	spill        string
+	rejected     [sha256.Size]byte
+	item         string
+	position     int
+	tools        map[[sha256.Size]byte]toolOutput
+	toolCapacity int
+	toolSeq      uint64
 
 	parked    *outputRequest
 	visible   *visibleOutput
@@ -763,12 +766,8 @@ func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitle
 			return nil
 		}
 		key := sha256.Sum256([]byte(record.ID))
-		item := s.tools[key].item
-		if item == "" {
-			item = newOutputItem()
-		}
 		visible := &visibleOutput{
-			toolKey: key, status: status, item: item,
+			toolKey: key, status: status,
 			update: frame.Params.Update.Kind == "tool_call_update",
 		}
 		if titles.tool != nil {
@@ -795,57 +794,117 @@ func (s *outputSender) sendVisible() (bool, error) {
 			return false, err
 		}
 	} else {
-		tool, exists := s.tools[visible.toolKey]
-		var evict [sha256.Size]byte
-		if !exists {
-			if visible.update {
-				return s.rejectVisible(omittedToolDiagnostic)
-			}
-			if s.tools == nil {
-				if !s.reserve(outputToolStorage) {
-					return s.rejectVisible(omittedToolDiagnostic)
-				}
-				s.tools = make(map[[sha256.Size]byte]toolOutput, outputToolSlots)
-			}
-			if len(s.tools) == outputToolSlots {
-				var oldest uint64
-				for key, entry := range s.tools {
-					if entry.terminal && (oldest == 0 || entry.last < oldest) {
-						evict, oldest = key, entry.last
-					}
-				}
-				if oldest == 0 {
-					return s.rejectVisible(fullToolDiagnostic)
-				}
-			}
-		}
-		title := tool.title
-		if visible.hasTitle {
-			title = visible.title
-		}
-		title = s.display(title, outputTitleLimit+utf8.UTFMax)
-		if len(title) > outputTitleLimit {
-			title = strings.TrimRight(title[:outputPrefix([]byte(title), outputTitleLimit-len(outputEllipsis))], outputEllipsis) + outputEllipsis
-		}
-		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
-		event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
-			Title: title, Status: visible.status, Revision: tool.revision + 1,
-		}}
-		if committed, err := s.emit(event); err != nil || !committed {
-			return false, err
-		}
-		if !exists && len(s.tools) == outputToolSlots {
-			delete(s.tools, evict)
-		}
-		s.toolSeq++
-		s.tools[visible.toolKey] = toolOutput{
-			item: visible.item, title: strings.Clone(title), revision: tool.revision + 1, last: s.toolSeq,
-			terminal: visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
-				visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED,
-		}
+		return s.sendTool(visible)
 	}
 	s.finishVisible()
 	return true, nil
+}
+
+func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
+	key := visible.toolKey
+	current, exists := s.tools[key]
+	terminal := visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
+		visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED
+	reserved := 0
+	var evicted bool
+	var oldest [sha256.Size]byte
+	if !exists {
+		if visible.update {
+			return s.rejectVisible(omittedToolDiagnostic)
+		}
+		var finishedBytes int
+		oldest, finishedBytes = s.finishedTools()
+		if terminal && finishedBytes >= outputFinishedToolBytes {
+			evicted = true
+		} else {
+			reserved = s.toolStartCharge()
+			// Leave room to classify more frames, including permission requests.
+			if reserved != 0 && (reserved+acpPermissionRoom > maxPendingOutput-s.credit || !s.reserve(reserved)) {
+				if finishedBytes == 0 {
+					return s.rejectVisible(fullToolDiagnostic)
+				}
+				reserved, evicted = 0, true
+			}
+		}
+		if visible.item == "" {
+			visible.item = newOutputItem()
+		}
+		current.item = visible.item
+	}
+	title := current.title
+	if visible.hasTitle {
+		title = visible.title
+	}
+	title = s.display(title, outputTitleLimit+utf8.UTFMax)
+	if len(title) > outputTitleLimit {
+		title = strings.TrimRight(title[:outputPrefix([]byte(title), outputTitleLimit-len(outputEllipsis))], outputEllipsis) + outputEllipsis
+	}
+	event := s.outputEvent(current.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
+	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
+		Title: title, Status: visible.status, Revision: current.revision + 1,
+	}}
+	if committed, err := s.emit(event); err != nil || !committed {
+		if reserved != 0 {
+			s.release(reserved)
+		}
+		return false, err
+	}
+	if s.tools == nil {
+		s.toolCapacity = outputFinishedToolBytes / outputToolEntry
+		s.tools = make(map[[sha256.Size]byte]toolOutput, s.toolCapacity)
+	}
+	if evicted {
+		delete(s.tools, oldest)
+	}
+	s.toolSeq++
+	s.tools[key] = toolOutput{
+		item: current.item, title: strings.Clone(title), revision: current.revision + 1,
+		last: s.toolSeq, terminal: terminal,
+	}
+	s.toolCapacity = max(s.toolCapacity, len(s.tools))
+	if exists && terminal && !current.terminal {
+		s.trimFinishedTools()
+	}
+	s.finishVisible()
+	return true, nil
+}
+
+func (s *outputSender) toolStartCharge() int {
+	switch {
+	case s.tools == nil:
+		return outputToolStorage
+	case len(s.tools)*outputToolEntry < outputFinishedToolBytes:
+		return 0
+	case len(s.tools) == s.toolCapacity:
+		return outputToolEntry
+	default:
+		return outputTitleLimit
+	}
+}
+
+func (s *outputSender) finishedTools() (oldest [sha256.Size]byte, bytes int) {
+	var last uint64
+	for key, entry := range s.tools {
+		if entry.terminal {
+			bytes += outputToolEntry
+			if last == 0 || entry.last < last {
+				oldest, last = key, entry.last
+			}
+		}
+	}
+	return oldest, bytes
+}
+
+func (s *outputSender) trimFinishedTools() {
+	oldest, bytes := s.finishedTools()
+	if bytes > outputFinishedToolBytes {
+		delete(s.tools, oldest)
+		if len(s.tools)*outputToolEntry >= outputFinishedToolBytes {
+			// The map can retain its allocated capacity. Release the title
+			// while keeping the entry's structural credit available for reuse.
+			s.release(outputTitleLimit)
+		}
+	}
 }
 
 func (s *outputSender) rejectVisible(diagnostic string) (bool, error) {

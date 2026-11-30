@@ -15,11 +15,10 @@ import (
 const (
 	acpMaxDepth  = 32
 	acpMaxRecord = 32 << 10
-	// A control record grows by doubling up to the jump, and then once to
-	// the largest record whose growth keeps the old and the new buffer
-	// together within the per-agent budget.
-	acpControlJump            = 4 << 10
-	acpControlRecord          = maxPendingOutput - acpControlJump
+	// A control value grows once from a small prefix. This leaves room
+	// for large replies while the old and new buffers overlap.
+	acpControlPrefix          = 128
+	acpControlRecord          = 60 << 10
 	acpTextChunk              = 256
 	acpLookahead              = 1024
 	acpTextToken              = utf8.UTFMax * len("\uFFFD")
@@ -46,7 +45,11 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 		return err
 	}
 	defer sink.Release(reserved)
+	return decodeACPFrame(ctx, reader, sessionID, sink)
+}
 
+// decodeACPFrame uses reader and lookahead credit already held by the caller.
+func decodeACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, sink acpFrameSink) error {
 	// The output sender only needs display fields. A protocol dispatcher
 	// can still receive permission options and other request parameters.
 	output, outputOnly := sink.(*outputSink)
@@ -99,7 +102,7 @@ const (
 
 type acpDecoder struct {
 	ctx        context.Context
-	reader     *bufio.Reader
+	reader     acpByteReader
 	sink       acpFrameSink
 	sessionID  string
 	outputOnly bool
@@ -108,6 +111,7 @@ type acpDecoder struct {
 	frameRecord bool
 
 	record         []byte
+	recordFixed    bool
 	titles         acpVisibleTitles
 	recordOverflow bool
 	skipRecording  bool
@@ -121,6 +125,12 @@ type acpDecoder struct {
 	content        string
 	hasID          bool
 	beforeRefill   func() error
+}
+
+type acpByteReader interface {
+	Buffered() int
+	Peek(int) ([]byte, error)
+	ReadByte() (byte, error)
 }
 
 func (d *acpDecoder) frameError(err error) error {
@@ -157,8 +167,9 @@ func (d *acpDecoder) recordByte(b byte) error {
 	}
 	if len(d.record) == cap(d.record) {
 		old := cap(d.record)
-		if !d.frameRecord && old == acpControlRecord {
-			return errACPFrame
+		if d.recordFixed {
+			d.recordOverflow = true
+			return nil
 		}
 		if d.frameRecord && old == acpMaxRecord {
 			if d.method != "session/update" || d.update != "" && d.update != "agent_message_chunk" {
@@ -172,8 +183,18 @@ func (d *acpDecoder) recordByte(b byte) error {
 		switch {
 		case d.frameRecord && old == 8192:
 			size = acpMaxRecord
-		case !d.frameRecord && old == acpControlJump:
+		case !d.frameRecord && old == 0:
+			size = acpControlPrefix
+		case !d.frameRecord && old == acpControlPrefix:
 			size = acpControlRecord
+			if credit, ok := d.sink.(*acpControlCredit); ok {
+				size = min(size, credit.available())
+			}
+			if size <= old {
+				return errACPFrame
+			}
+		case !d.frameRecord:
+			return errACPFrame
 		}
 		// The old buffer stays charged until its bytes are copied, so the
 		// charge of each step is the old and the new size together.

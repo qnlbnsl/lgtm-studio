@@ -5,102 +5,82 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"sync"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// acpPreview lets the dispatcher read the bounded frame header without
-// consuming any of the bytes that the streaming decoder will validate.
+// acpPreview borrows the reader's existing buffer without consuming it.
 type acpPreview struct {
 	reader *bufio.Reader
 	offset int
-	ended  bool
 }
 
-func (p *acpPreview) Read(dst []byte) (int, error) {
-	if p.ended {
-		return 0, io.EOF
-	}
-	if _, err := p.reader.Peek(p.offset + 1); err != nil {
+func (p *acpPreview) Buffered() int { return p.reader.Buffered() - p.offset }
+
+func (p *acpPreview) Peek(n int) ([]byte, error) {
+	raw, err := p.reader.Peek(p.offset + n)
+	return raw[p.offset:], err
+}
+
+func (p *acpPreview) ReadByte() (byte, error) {
+	raw, err := p.Peek(1)
+	if err != nil {
 		return 0, err
 	}
-	buffer, _ := p.reader.Peek(p.reader.Buffered())
-	chunk := buffer[p.offset:]
-	if newline := bytes.IndexByte(chunk, '\n'); newline >= 0 {
-		chunk = chunk[:newline+1]
-		p.ended = len(chunk) <= len(dst)
-	}
-	n := copy(dst, chunk)
-	p.offset += n
-	return n, nil
+	p.offset++
+	return raw[0], nil
 }
 
-func acpHeader(reader *bufio.Reader) (method, session string, err error) {
-	header := json.NewDecoder(&acpPreview{reader: reader})
-	token, err := header.Token()
-	if err != nil || token != json.Delim('{') {
+var errACPHeaderComplete = errors.New("The frame header is complete.")
+
+func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error) {
+	d := acpDecoder{ctx: ctx, reader: &acpPreview{reader: reader}, skipRecording: true}
+	if next, err := d.space(); err != nil || next != '{' {
 		if err == io.EOF {
 			return "", "", err
 		}
 		return "", "", errACPFrame
 	}
-	for header.More() {
-		key, err := header.Token()
-		if err != nil {
-			return "", "", errACPFrame
-		}
+	// The full frame parser validates the header and can read beyond the preview.
+	var method, session string
+	_ = acpReadFields(&d, 0, func(key string) (bool, error) {
 		switch key {
 		case "method":
-			if header.Decode(&method) != nil || method == "" {
-				return "", "", nil
+			value, err := d.boundedString(128, false)
+			if err != nil {
+				return true, err
 			}
+			method = value
 			if method != "session/update" {
-				return method, "", nil
+				return true, errACPHeaderComplete
 			}
+			return true, nil
 		case "params":
 			if method == "session/update" {
-				return method, acpUpdateSession(header), nil
+				_ = acpReadFields(&d, 1, func(key string) (bool, error) {
+					if key != "sessionId" {
+						return false, nil
+					}
+					if value, err := d.boundedString(256, false); err == nil {
+						session = value
+					}
+					return true, errACPHeaderComplete
+				})
 			}
-			return "", "", nil
+			return true, errACPHeaderComplete
 		case "result", "error":
-			return "", "", nil
-		default:
-			var skipped json.RawMessage
-			if header.Decode(&skipped) != nil {
-				return "", "", nil
-			}
+			return true, errACPHeaderComplete
 		}
-	}
-	return method, "", nil
-}
-
-func acpUpdateSession(header *json.Decoder) string {
-	if token, err := header.Token(); err != nil || token != json.Delim('{') {
-		return ""
-	}
-	for header.More() {
-		key, err := header.Token()
-		if err != nil {
-			break
-		}
-		if key == "sessionId" {
-			var session string
-			if header.Decode(&session) == nil {
-				return session
-			}
-			break
-		}
-		var skipped json.RawMessage
-		if header.Decode(&skipped) != nil {
-			break
-		}
-	}
-	return ""
+		return false, nil
+	})
+	return method, session, nil
 }
 
 func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error {
-	method, session, err := acpHeader(reader)
+	method, session, err := acpHeader(ctx, reader)
 	if err != nil {
 		return err
 	}
@@ -119,21 +99,26 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		if output == nil {
 			return skipACPLine(reader)
 		}
-		return readACPFrame(output.readCtx, reader, id, output.sink)
+		return decodeACPFrame(output.readCtx, reader, id, output.sink)
 	}
 	if method == acpPermissionMethod {
 		return s.readPermission(ctx, reader, pending)
 	}
 
-	// Control frames never use the output sender or its credit. Skip
-	// unused fields as they are read, even if they span many buffers.
-	control, err := readACPControl(ctx, reader, method, pending)
+	if pending.needsProof() && pending.output == nil {
+		if err := s.controlCredit.Acquire(ctx, acpTurnProofRoom); err != nil {
+			return err
+		}
+		defer s.controlCredit.Release(acpTurnProofRoom)
+	}
+	control, err := readACPControlWithCredit(ctx, reader, method, pending, s.controlSink(pending))
 	if err != nil {
 		return err
 	}
+	defer control.reply.release()
 	switch control.method {
 	case "":
-		return s.handleReply(ctx, pending, control)
+		return s.handleReply(ctx, pending, &control)
 	case "session/update":
 		// A frame can name its method after its parameters, beyond the preview.
 		if pending.needsProof() && (control.startReport.session == "" || control.startReport.session == id) {
@@ -193,13 +178,28 @@ type acpControl struct {
 }
 
 func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending) (acpControl, error) {
-	control := acpControl{method: method}
-	credit := acpControlCredit{}
+	reserved := reader.Size() + acpLookahead
 	if pending.needsProof() {
-		// Leave room for the reader, path scratch and copy, and the idle sender.
-		credit.used = reader.Size() + acpLookahead + 2*acpReportedDirectoryLimit + outputWorkspace
+		reserved += acpTurnProofRoom + outputWorkspace
 	}
-	d := acpDecoder{ctx: ctx, reader: reader, sink: &credit, skipRecording: true}
+	credit := &acpControlCredit{}
+	if err := credit.Acquire(ctx, reserved); err != nil {
+		return acpControl{}, err
+	}
+	defer credit.Release(reserved)
+	return readACPControlWithCredit(ctx, reader, method, pending, credit)
+}
+
+func (s *acpSession) controlSink(pending *acpPending) acpFrameSink {
+	if pending != nil && pending.output != nil {
+		return pending.output.sink
+	}
+	return &s.controlCredit
+}
+
+func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending, credit acpFrameSink) (acpControl, error) {
+	control := acpControl{method: method}
+	d := acpDecoder{ctx: ctx, reader: reader, sink: credit, skipRecording: true}
 	var version string
 	var seen uint8
 	err := acpReadFields(&d, 0, func(key string) (bool, error) {
@@ -220,10 +220,8 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 			return true, d.discriminator(&version, 3)
 		case "id":
 			control.hasID = true
-			err := acpReadValue(&d, 1, func(raw []byte) error {
-				if len(raw) <= 256 {
-					control.id = bytes.Clone(raw)
-				}
+			err := acpReadScalar(&d, 1, func(raw []byte) error {
+				control.id = bytes.Clone(raw)
 				return nil
 			})
 			return true, err
@@ -243,7 +241,7 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 				})
 			}
 		case "result", "error":
-			if control.method != "" || pending == nil ||
+			if control.method != "" || pending == nil || pending.answered ||
 				len(control.id) != 0 && !acpReplyID(control.id, pending.id) {
 				break
 			}
@@ -253,7 +251,7 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 					if key != "code" {
 						return false, nil
 					}
-					return true, acpReadValue(&d, 2, func(raw []byte) error {
+					return true, acpReadScalar(&d, 2, func(raw []byte) error {
 						var code int
 						if json.Unmarshal(raw, &code) == nil && code != 0 {
 							control.reply.code = code
@@ -266,21 +264,23 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 				return true, control.reply.turn.read(&d)
 			}
 			return true, acpReadValue(&d, 1, func(raw []byte) error {
-				// The reply takes the decoder's buffer instead of a second copy.
-				// The deferred release clears the decoder's reference to it.
-				control.reply.result = raw[:len(raw):len(raw)]
+				// Move the charged buffer to the reply. The last reader releases it.
+				control.reply.result, d.record = raw, nil
+				control.reply.credit = credit
 				return nil
 			})
 		}
 		return false, nil
 	})
-	if err != nil || version != "2.0" {
-		return acpControl{}, errACPFrame
+	if err == nil && version == "2.0" {
+		if next, err := d.space(); err == nil && next == '\n' {
+			if err := d.expect('\n'); err == nil {
+				return control, nil
+			}
+		}
 	}
-	if next, err := d.space(); err != nil || next != '\n' {
-		return acpControl{}, errACPFrame
-	}
-	return control, d.expect('\n')
+	control.reply.release()
+	return acpControl{}, errACPFrame
 }
 
 // acpReadFields reads a control object without retaining its unneeded values.
@@ -383,6 +383,19 @@ func acpReadValue(d *acpDecoder, depth int, visit func([]byte) error) error {
 	return visit(d.record)
 }
 
+// Small control fields use the reserved lookahead, even after a large result.
+func acpReadScalar(d *acpDecoder, depth int, visit func([]byte) error) error {
+	var scratch [256]byte
+	d.skipRecording, d.recordFixed, d.record = false, true, scratch[:0]
+	defer func() {
+		d.skipRecording, d.recordFixed, d.recordOverflow, d.record = true, false, false, nil
+	}()
+	if err := d.value(depth); err != nil || d.recordOverflow {
+		return err
+	}
+	return visit(d.record)
+}
+
 func acpReplyID(raw json.RawMessage, expected uint64) bool {
 	var id uint64
 	return len(raw) != 0 && json.Unmarshal(raw, &id) == nil && id == expected
@@ -392,14 +405,18 @@ func validACPRequestID(id json.RawMessage) bool {
 	return len(id) != 0 && (id[0] == '"' || id[0] == '-' || id[0] >= '0' && id[0] <= '9')
 }
 
-func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, control acpControl) error {
+func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, control *acpControl) error {
 	if pending == nil || !acpReplyID(control.id, pending.id) {
 		return nil
 	}
 	if pending.turn == nil {
-		select {
-		case pending.reply <- control.reply:
-		default:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.pending == pending && !pending.answered {
+			pending.answered = true
+			reply := control.reply
+			control.reply = acpReply{}
+			pending.reply <- reply
 		}
 		return nil
 	}
@@ -444,6 +461,9 @@ func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending,
 		s.failTurnProof(ctx, pending, acpAdapterMissing, true)
 	default:
 		pending.proved = true
+		if pending.output != nil {
+			pending.output.sink.Release(acpTurnProofRoom)
+		}
 		if pending.onProof != nil {
 			pending.onProof(nil)
 		}
@@ -508,7 +528,7 @@ func (r *acpTurnResult) readAIR(d *acpDecoder) func(string) (bool, error) {
 	return func(key string) (bool, error) {
 		switch key {
 		case "version":
-			return true, acpReadValue(d, 5, func(raw []byte) error {
+			return true, acpReadScalar(d, 5, func(raw []byte) error {
 				_ = json.Unmarshal(raw, &r.version)
 				return nil
 			})
@@ -564,17 +584,40 @@ func (e acpReply) outcome() linkv1.TurnOutcome {
 	}
 }
 
-type acpControlCredit struct{ used int }
+type acpControlCredit struct {
+	mu     sync.Mutex
+	used   int
+	report func(int)
+}
 
 func (c *acpControlCredit) Acquire(_ context.Context, size int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if size > maxPendingOutput-c.used {
 		return errACPFrame
 	}
-	c.used += size
+	c.change(size)
 	return nil
 }
 
-func (c *acpControlCredit) Release(size int) { c.used -= size }
+func (c *acpControlCredit) Release(size int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.change(-size)
+}
+
+func (c *acpControlCredit) available() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maxPendingOutput - c.used
+}
+
+func (c *acpControlCredit) change(size int) {
+	c.used += size
+	if c.report != nil {
+		c.report(c.used)
+	}
+}
 
 func (*acpControlCredit) Text([]byte) error { return errACPFrame }
 
@@ -711,13 +754,12 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 		output = pending.output
 	}
 	if output != nil {
-		const permissionRoom = outputRecordRoom + acpLookahead
-		if err := output.sink.Acquire(ctx, permissionRoom); err != nil {
+		if err := output.sink.Acquire(ctx, acpPermissionRoom); err != nil {
 			return err
 		}
-		defer output.sink.Release(permissionRoom)
+		defer output.sink.Release(acpPermissionRoom)
 	}
-	control, err := readACPControl(ctx, reader, acpPermissionMethod, pending)
+	control, err := readACPControlWithCredit(ctx, reader, acpPermissionMethod, pending, s.controlSink(pending))
 	if err != nil || !validACPRequestID(control.id) {
 		return err
 	}
@@ -793,7 +835,9 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest)},
 		finished: make(chan error, 1), done: make(chan struct{}),
 	}
-	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace}
+	// The turn ledger includes the session reader and bounds both control
+	// and output frames. The first control report can also hold a path.
+	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace + acpReadRoom + acpTurnProofRoom}
 	if opts.Filter.NewText != nil {
 		sender.stream = opts.Filter.NewText()
 	}

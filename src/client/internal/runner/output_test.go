@@ -976,42 +976,10 @@ func TestSprint5LargeVisibleRecords(t *testing.T) {
 
 func TestSprint5ToolSlotPressure(t *testing.T) {
 	const omittedDiagnostic = "The agent returned an unknown tool status."
-	const fullTableDiagnostic = "The agent's tool table is full."
 	call := func(index int, kind, status string) string {
 		return outputUpdate(fmt.Sprintf(`{"sessionUpdate":%q,"toolCallId":"fixture-tool-%d","title":"Fixture tool %d","status":%q}`,
 			kind, index, index, status))
 	}
-	for _, count := range []int{9, 12} {
-		t.Run(fmt.Sprintf("%d in flight", count), func(t *testing.T) {
-			var script strings.Builder
-			for index := range count {
-				script.WriteString(call(index, "tool_call", "in_progress"))
-			}
-			script.WriteString(call(0, "tool_call_update", "completed"))
-			rows, diagnostics := runOutputReports(t, 4096, script.String())
-			if len(rows) != 9 || len(diagnostics) != count-8 {
-				t.Fatalf("tool pressure numbered %d rows and produced %d diagnostics", len(rows), len(diagnostics))
-			}
-			for index, row := range rows[:8] {
-				tool := row.GetTool()
-				if tool.GetTitle() != fmt.Sprintf("Fixture tool %d", index) || tool.GetRevision() != 1 ||
-					tool.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS {
-					t.Errorf("numbered tool %d did not preserve its initial report", index)
-				}
-			}
-			last := rows[8]
-			if last.GetItemId() != rows[0].GetItemId() || last.GetTool().GetRevision() != 2 ||
-				last.GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
-				t.Error("an in-flight tool lost its slot or its completion update")
-			}
-			for _, diagnostic := range diagnostics {
-				if diagnostic != fullTableDiagnostic {
-					t.Error("tool pressure did not use the fixed diagnostic of a full tool table")
-				}
-			}
-		})
-	}
-
 	t.Run("late update after eviction", func(t *testing.T) {
 		var script strings.Builder
 		for index := range 10 {
@@ -1469,17 +1437,41 @@ func TestSprint5ObjectToolTitleIsIgnored(t *testing.T) {
 
 func TestSprint5FullToolTableDiagnostic(t *testing.T) {
 	const wantDiagnostic = "The agent's tool table is full."
+	const starts = 128
 	var script strings.Builder
 	script.WriteString(outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-invalid-tool","status":"unknown-fixture-status"}`))
-	for index := range outputToolSlots + 1 {
-		script.WriteString(outputUpdate(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool-%d","title":"Fixture tool","status":"in_progress"}`, index)))
+	for index := range starts {
+		script.WriteString(toolCallFrame(index, "tool_call", "in_progress", longToolTitle(index)))
 	}
-	rows, diagnostics := runOutputReports(t, 4096, script.String())
-	if len(rows) != outputToolSlots {
-		t.Fatalf("the saturated tool table numbered %d live calls, want %d", len(rows), outputToolSlots)
+	script.WriteString(toolCallFrame(0, "tool_call_update", "completed", ""))
+	script.WriteString(toolCallFrame(starts, "tool_call", "in_progress", longToolTitle(starts)))
+	countLive := func(readerSize int) int {
+		t.Helper()
+		rows, diagnostics := runOutputReports(t, readerSize, script.String())
+		accepted := len(rows) - 2 // The completion and the start admitted in its place follow the initial starts.
+		if accepted < 12 || accepted >= starts || len(diagnostics) != 1+starts-accepted {
+			t.Fatalf("the %d-byte reader produced %d rows and %d diagnostics", readerSize, len(rows), len(diagnostics))
+		}
+		if diagnostics[0] == "" || diagnostics[0] == wantDiagnostic {
+			t.Error("an unknown status must produce a distinct diagnostic")
+		}
+		for _, diagnostic := range diagnostics[1:] {
+			if diagnostic != wantDiagnostic {
+				t.Error("a start refused for lack of room must produce the fixed full-table diagnostic")
+			}
+		}
+		if completion := rows[accepted]; completion.GetItemId() != rows[0].GetItemId() ||
+			completion.GetTool().GetRevision() != 2 ||
+			completion.GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED {
+			t.Error("the first live call must still receive its completion at capacity")
+		}
+		if last := rows[accepted+1].GetTool(); last.GetTitle() != longToolTitle(starts) || last.GetRevision() != 1 {
+			t.Error("the next start must take the completed call's place")
+		}
+		return accepted
 	}
-	if len(diagnostics) != 2 || diagnostics[0] == "" || diagnostics[0] == wantDiagnostic || diagnostics[1] != wantDiagnostic {
-		t.Error("the full tool table and unknown status must produce distinct fixed diagnostics")
+	if smaller, larger := countLive(4096), countLive(12288); smaller <= larger {
+		t.Errorf("the smaller reader admitted %d calls and the larger reader admitted %d", smaller, larger)
 	}
 }
 
