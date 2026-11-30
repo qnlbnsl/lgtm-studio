@@ -72,18 +72,21 @@ func watchGuardExit(pid int) (func() (bool, error), func(), error) {
 	}, closeQueue, nil
 }
 
-func guardGroupHasLiveMembers(group int) (bool, error) {
-	members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
+func nativeGuardCensus(group int) ([]guardMember, error) {
+	processes, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	for _, member := range members {
-		if int(member.Eproc.Pgid) != group {
-			return false, errGuardUnproved
+	members := make([]guardMember, 0, len(processes))
+	for _, process := range processes {
+		if int(process.Eproc.Pgid) != group {
+			return nil, errGuardUnproved
 		}
-		if member.Proc.P_stat != darwinGuardZombie {
-			return true, nil
-		}
+		members = append(members, guardMember{
+			pid:    int(process.Proc.P_pid),
+			start:  uint64(process.Proc.P_starttime.Nano()),
+			exited: process.Proc.P_stat == darwinGuardZombie,
+		})
 	}
-	return false, nil
+	return members, nil
 }

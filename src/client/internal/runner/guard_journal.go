@@ -104,19 +104,31 @@ func openGuardLease(path string, createDir bool) (*os.File, error) {
 // keeps a copy of every open file until it runs its program, so a lease that was locked and
 // closed a moment earlier can still be locked by that copy. Such a copy lets go within
 // moments, and the lock is tried again until ctx ends. A holder that stays keeps the lease.
+// The context is checked before each try and after the lock is taken, so a lock is never
+// kept after ctx ended. A context that ends returns its own error, so a caller can tell a
+// time-out from a journal problem.
 func lockGuardLease(ctx context.Context, lease *os.File) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
+			if err := ctx.Err(); err != nil {
+				_ = unix.Flock(int(lease.Fd()), unix.LOCK_UN)
+				return err
+			}
 			return nil
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) {
 			return errGuardJournal
 		}
+		retry := time.NewTimer(guardLeaseRetry)
 		select {
 		case <-ctx.Done():
-			return errGuardJournal
-		case <-time.After(guardLeaseRetry):
+			retry.Stop()
+			return ctx.Err()
+		case <-retry.C:
 		}
 	}
 }

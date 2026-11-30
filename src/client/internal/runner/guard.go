@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -49,7 +50,18 @@ const (
 	guardStartupLimit = 120 * time.Second
 	guardTermGrace    = 250 * time.Millisecond
 	guardKillLimit    = 5 * time.Second
+
+	// guardCleanupLimit is the supervisor's one budget from the end of the
+	// session to the proof that the group is gone.
+	guardCleanupLimit = guardTermGrace + guardKillLimit
+	// guardProofReserve is the time left after that budget, within the
+	// client's wait, to write and sync the proof and to exit.
+	guardProofReserve = 2 * time.Second
 )
+
+// The client waits acpCleanupLimit for the proof. This constant does not
+// compile when the supervisor's budget and its reserve no longer fit inside.
+const _ = uint64(acpCleanupLimit - guardCleanupLimit - guardProofReserve)
 
 func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(spec.StartupLimit, guardStartupLimit))
@@ -73,8 +85,13 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 		return nil, errGuardJournal
 	}
 	defer lease.Close()
-	if lockGuardLease(ctx, lease) != nil {
-		return nil, errGuardJournal
+	// A startup that runs out of time keeps the time-out as its error, and
+	// prepares no journal after its deadline.
+	if err := lockGuardLease(ctx, lease); err != nil {
+		return nil, guardStartupError(ctx, errGuardJournal)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if err := prepareGuardJournal(spec.JournalPath, spec.Directory); err != nil {
 		return nil, err
@@ -610,15 +627,17 @@ func ownGuardGroup(pid int) (ownedGuardGroup, uint64, error) {
 }
 
 func (group ownedGuardGroup) signal(signal unix.Signal) error {
-	if group.pid <= 1 || group.identity.GroupID != group.pid {
-		return errGuardUnproved
-	}
-	process, err := nativeGuardProcess(group.pid)
-	if err != nil || process.parent != os.Getpid() || process.group != group.pid || process.start != group.identity.StartTime {
-		return errGuardUnproved
-	}
-	boot, err := nativeGuardBoot()
-	if err != nil || boot != group.identity.BootIdentity {
+	return group.signalBy(signal, time.Now().Add(guardKillLimit))
+}
+
+// errGuardSignalRefused is the answer for a group that still refused a signal
+// at the deadline while a census could not prove it gone.
+var errGuardSignalRefused = fmt.Errorf("%w: the group refused the signal", errGuardUnproved)
+
+// signalBy sends signal to the whole group. It returns nil once the kernel
+// delivered it, or once the group is proved gone.
+func (group ownedGuardGroup) signalBy(signal unix.Signal, deadline time.Time) error {
+	if !group.authentic() {
 		return errGuardUnproved
 	}
 	// macOS answers EPERM, not ESRCH, when every member of the group has exited
@@ -628,32 +647,67 @@ func (group ownedGuardGroup) signal(signal unix.Signal) error {
 	// exiting: the census still counts that member as live, but it can no
 	// longer receive a signal. The error alone proves nothing, because a real
 	// refusal by a live member gives the same answer. So the refusal counts as
-	// success only when the census finds no live member, and the supervisor
-	// signals again until then or until the kill limit passes. A group of
-	// zombies cannot gain a member, because no member is left that could fork.
-	// Linux delivers a signal to a group of zombies, so there an EPERM stays a
-	// failure.
-	deadline := time.Now().Add(guardKillLimit)
+	// success only when guardGroupGone proves that no member is live and that
+	// no member joined or left during the census, and the supervisor signals
+	// again until then or until the deadline. Linux delivers a signal to a
+	// group of zombies, so there an EPERM stays a failure.
 	for {
-		err = guardKill(-group.pid, signal)
-		if err == nil || errors.Is(err, unix.ESRCH) {
+		refused, err := group.deliver(signal)
+		if err != nil {
+			return err
+		}
+		if !refused {
 			return nil
 		}
-		if !guardZombieGroupRefusesSignal || !errors.Is(err, unix.EPERM) {
-			return errGuardUnproved
-		}
-		live, err := guardGroupHasLiveMembers(group.pid)
+		gone, err := guardGroupGone(group.pid)
 		if err != nil {
 			return errGuardUnproved
 		}
-		if !live {
+		if gone {
 			return nil
 		}
-		if !time.Now().Before(deadline) {
-			return errGuardUnproved
+		if !sleepGuardPoll(deadline) {
+			return errGuardSignalRefused
 		}
-		time.Sleep(guardPollInterval)
 	}
+}
+
+// authentic checks that the leader is still the supervisor's own child from this boot.
+func (group ownedGuardGroup) authentic() bool {
+	if group.pid <= 1 || group.identity.GroupID != group.pid {
+		return false
+	}
+	process, err := nativeGuardProcess(group.pid)
+	if err != nil || process.parent != os.Getpid() || process.group != group.pid || process.start != group.identity.StartTime {
+		return false
+	}
+	boot, err := nativeGuardBoot()
+	return err == nil && boot == group.identity.BootIdentity
+}
+
+// deliver sends one signal to the group. It reports a refusal of the kind that
+// macOS gives for members that exited, and fails on every other error.
+func (group ownedGuardGroup) deliver(signal unix.Signal) (bool, error) {
+	err := guardKill(-group.pid, signal)
+	switch {
+	case err == nil || errors.Is(err, unix.ESRCH):
+		return false, nil
+	case guardZombieGroupRefusesSignal && errors.Is(err, unix.EPERM):
+		return true, nil
+	default:
+		return false, errGuardUnproved
+	}
+}
+
+// sleepGuardPoll waits one poll interval, or less when the deadline is nearer.
+// It reports false when the deadline has passed.
+func sleepGuardPoll(deadline time.Time) bool {
+	left := time.Until(deadline)
+	if left <= 0 {
+		return false
+	}
+	time.Sleep(min(guardPollInterval, left))
+	return true
 }
 
 // These are seams for the tests of the signal decision. The tests replace them
@@ -663,33 +717,50 @@ var (
 	guardZombieGroupRefusesSignal = runtime.GOOS == "darwin"
 )
 
+// terminate ends the group and proves it gone within guardCleanupLimit. One
+// budget covers the polite signal, its grace, every kill sweep and the final
+// census, so the supervisor answers before the client stops waiting.
 func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
-	if group.signal(unix.SIGTERM) != nil {
+	return group.terminateBy(watch, time.Now().Add(guardCleanupLimit))
+}
+
+func (group ownedGuardGroup) terminateBy(watch func() (bool, error), deadline time.Time) error {
+	grace := time.Now().Add(guardTermGrace)
+	if deadline.Before(grace) {
+		grace = deadline
+	}
+	// The polite signal may meet a refusal for the whole grace. The kill sweeps
+	// that follow decide the outcome.
+	if err := group.signalBy(unix.SIGTERM, grace); err != nil && !errors.Is(err, errGuardSignalRefused) {
 		return errGuardUnproved
 	}
-	grace := time.Now().Add(guardTermGrace)
 	for time.Now().Before(grace) {
 		if exited, err := watch(); err == nil && exited {
-			if live, err := guardGroupHasLiveMembers(group.pid); err == nil && !live {
+			if gone, err := guardGroupGone(group.pid); err == nil && gone {
 				break
 			}
 		}
-		time.Sleep(guardPollInterval)
+		if !sleepGuardPoll(grace) {
+			break
+		}
 	}
 
-	// Sweep the entire group again before observing absence. A graceful exit
-	// may have raced a child fork while the process table was being read.
-	if group.signal(unix.SIGKILL) != nil {
-		return errGuardUnproved
-	}
-	deadline := time.Now().Add(guardKillLimit)
-	for time.Now().Before(deadline) {
+	// Sweep the entire group again before every observation of absence. A
+	// member may have forked while an earlier sweep or census ran.
+	for {
+		if !group.authentic() {
+			return errGuardUnproved
+		}
+		if _, err := group.deliver(unix.SIGKILL); err != nil {
+			return errGuardUnproved
+		}
 		exited, err := watch()
 		if err != nil {
 			return errGuardUnproved
 		}
 		if exited {
-			live, err := guardGroupHasLiveMembers(group.pid)
+			gone, err := guardGroupGone(group.pid)
+			live := !gone
 			if guardFinalCensusForTest != nil {
 				live, err = guardFinalCensusForTest(live, err)
 			}
@@ -697,9 +768,10 @@ func (group ownedGuardGroup) terminate(watch func() (bool, error)) error {
 				return nil
 			}
 		}
-		time.Sleep(guardPollInterval)
+		if !sleepGuardPoll(deadline) {
+			return errGuardUnproved
+		}
 	}
-	return errGuardUnproved
 }
 
 // This is a stub of the test writer for the barrier after hashing and before the last identity check.

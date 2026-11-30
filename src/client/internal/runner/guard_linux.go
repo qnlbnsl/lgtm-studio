@@ -56,11 +56,12 @@ func watchGuardExit(pid int) (func() (bool, error), func(), error) {
 	}, func() {}, nil
 }
 
-func guardGroupHasLiveMembers(group int) (bool, error) {
+func nativeGuardCensus(group int) ([]guardMember, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var members []guardMember
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
@@ -71,11 +72,11 @@ func guardGroupHasLiveMembers(group int) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if process.group == group && !process.exited {
-			return true, nil
+		if process.group == group {
+			members = append(members, guardMember{pid: pid, start: process.start, exited: process.exited})
 		}
 	}
-	return false, nil
+	return members, nil
 }

@@ -79,6 +79,9 @@ func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch
 		return adapterLaunch{}, errGuardAdapter
 	}
 	c.removeLeftovers()
+	if launch, err := c.repairPublication(entry); err == nil {
+		return launch, nil
+	}
 	if _, err := os.Lstat(entry); !errors.Is(err, os.ErrNotExist) && removeAdapterTree(entry) != nil {
 		return adapterLaunch{}, errGuardAdapter
 	}
@@ -88,9 +91,25 @@ func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch
 	return c.verifyEntry(entry)
 }
 
-// verifyEntry checks the private root, the exact members, their sizes, modes and digests.
+// repairPublication finishes a publication that stopped after its rename and
+// before its change of mode. Only a private directory of the owner qualifies,
+// and the entry counts only when every member verifies after the change.
+// The caller holds the cache lock.
+func (c *adapterCache) repairPublication(entry string) (adapterLaunch, error) {
+	if !privateAdapterDirectory(entry) || publishedAdapterDirectory(entry) {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	if os.Chmod(entry, 0o500) != nil || syncAdapterPath(entry) != nil || syncAdapterPath(c.root) != nil {
+		return adapterLaunch{}, errGuardAdapter
+	}
+	return c.verifyEntry(entry)
+}
+
+// verifyEntry checks the private root, the published entry's read-only mode,
+// the exact members, their sizes, modes and digests. An entry at its final
+// name that is still writable is an unfinished publication and is not ready.
 func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
-	if !privateAdapterDirectory(c.root) || !privateAdapterDirectory(entry) {
+	if !privateAdapterDirectory(c.root) || !publishedAdapterDirectory(entry) {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	names, err := readAdapterDirectory(entry)
@@ -131,6 +150,13 @@ func privateAdapterDirectory(path string) bool {
 	var stat unix.Stat_t
 	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
 		stat.Mode&0o077 == 0 && int(stat.Uid) == os.Geteuid()
+}
+
+// A published entry is a directory of the owner that only the owner can read and search.
+func publishedAdapterDirectory(path string) bool {
+	var stat unix.Stat_t
+	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		stat.Mode&0o7777 == 0o500 && int(stat.Uid) == os.Geteuid()
 }
 
 func readAdapterDirectory(path string) ([]string, error) {
@@ -255,8 +281,8 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 	}
 	// macOS refuses to rename a directory that its owner cannot write, because
 	// the rename rewrites the directory's own parent entry. So the entry becomes
-	// read-only only after the rename. A start verifies every member by its
-	// digest, so it accepts the entry before the change of mode as well.
+	// read-only only after the rename. Until then it is not ready: a start
+	// refuses it, and the next description finishes or replaces it.
 	if err := os.Rename(staging, entry); err != nil {
 		return err
 	}
@@ -264,7 +290,7 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 		_ = removeAdapterTree(entry)
 		return err
 	}
-	if err := syncAdapterPath(c.root); err != nil {
+	if err := errors.Join(syncAdapterPath(entry), syncAdapterPath(c.root)); err != nil {
 		_ = removeAdapterTree(entry)
 		return err
 	}
@@ -437,6 +463,7 @@ func adapterReleaseArchive(ctx context.Context, asset string) (io.ReadCloser, er
 }
 
 type adapterCacheHooksKey struct{}
+type adapterFixturePinKey struct{}
 
 type adapterCacheHooks struct {
 	openArchive func(context.Context, string) (io.ReadCloser, error)
@@ -457,17 +484,18 @@ type AdapterFixturePin struct {
 	AdapterSize, CompanionSize                    int64
 }
 
-// WithAdapterFixturePin makes a runner constructed with the returned context install and
-// resolve the pinned adapter of pin instead of the release pin of this host.
-// Stub of the test writer for issue 1814: it returns ctx unchanged, and newAdapterResolver
-// does not read it yet.
+// WithAdapterFixturePin supplies the pin for a local adapter fixture to the
+// cache of a runner constructed with the returned context.
 func WithAdapterFixturePin(ctx context.Context, pin AdapterFixturePin) context.Context {
-	return ctx
+	return context.WithValue(ctx, adapterFixturePinKey{}, pin)
 }
 
 // newAdapterResolver returns the resolution of the pinned adapter for this host from the cache at root.
 func newAdapterResolver(ctx context.Context, root string) func(context.Context, bool) (adapterLaunch, error) {
 	pin, _ := adapterPinForPlatform(hostAdapterPlatform())
+	if fixture, ok := ctx.Value(adapterFixturePinKey{}).(AdapterFixturePin); ok {
+		pin = adapterPin(fixture)
+	}
 	cache := &adapterCache{root: root, pin: pin, openArchive: adapterReleaseArchive}
 	hooks, _ := ctx.Value(adapterCacheHooksKey{}).(adapterCacheHooks)
 	if hooks.openArchive != nil {
