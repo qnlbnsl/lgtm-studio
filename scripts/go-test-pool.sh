@@ -32,8 +32,9 @@ mkdir -- "$work/bin" "$work/out"
 started=$SECONDS
 
 # One line for each package that has tests: a number, the folder, the import path.
-go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}} {{.ImportPath}}{{end}}' "${patterns[@]}" |
-    grep . | nl -w1 -s' ' > "$work/packages"
+go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}} {{.ImportPath}}{{end}}' "${patterns[@]}" > "$work/listed"
+# A module without tests passes, as go test passes it.
+grep . "$work/listed" | nl -w1 -s' ' > "$work/packages" || { echo 'ok	no package has tests'; exit 0; }
 
 # xargs puts the words of a line after the fixed words, so the flags travel in the environment. A flag holds no space.
 export GO_TEST_POOL_WORK=$work GO_TEST_POOL_RACE=${race[*]:-} GO_TEST_POOL_FLAGS=$*

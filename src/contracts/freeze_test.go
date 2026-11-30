@@ -121,6 +121,11 @@ func newFreezeCheck(t *testing.T) (
 	if err != nil {
 		t.Fatalf("cannot read scripts/check-go.sh: %v", err)
 	}
+	// The gate runs its tests through the pool script, so the scratch repository needs it too.
+	pool, err := os.ReadFile("../../scripts/go-test-pool.sh")
+	if err != nil {
+		t.Fatalf("cannot read scripts/go-test-pool.sh: %v", err)
+	}
 	rootMod, err := os.ReadFile("../../go.mod")
 	if err != nil {
 		t.Fatalf("cannot read go.mod: %v", err)
@@ -198,6 +203,7 @@ func newFreezeCheck(t *testing.T) (
 	// The gate also checks the scripted agent of the client, which the pattern ./... skips.
 	write("src/client/clienttest/testdata/scripted-agent/main.go", "package main\n\nfunc main() {}\n", 0o644)
 	write("scripts/check-go.sh", string(script), 0o755)
+	write("scripts/go-test-pool.sh", string(pool), 0o755)
 	git("add", "-A")
 	git("commit", "-q", "-m", "before the freeze")
 	return write, git, expect
