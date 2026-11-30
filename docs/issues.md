@@ -9152,3 +9152,9 @@ What must hold: the form shows the short identifier of the checkout's current co
 Where: the folder report of the link carries only the first commit of the history (`first_commit` in `src/contracts/proto/lgtm/link/v1/folders.proto`), so the current commit needs a new field in the link and in the website contract. It belongs to the next revision of the link, in sprint 6. The form is the repository form in `src/frontend/src/dialogs.tsx`.
 
 Note of 2026-11-29 on issue 1819: the failure did not come back. A client built from the same commit with logging of every refusal started the next three leads, and none was refused. The scout found that the earlier refusal came from the adapter's first report, not from the guard: the adapter started, and its report listed a server, plugin or skill outside the built-in lists. Which entry it was is not known. The issue stays open until the client logs the refused names and the cause is found.
+
+## 1822. A lead stopped while idle says that some output may be missing
+
+Found on 2026-11-29 during the check A22. After a stop, the lead's column ends with "The agent stopped. Some output may be missing." The note shows also when the lead was idle at the stop, so no turn was running and no output could be missing.
+What must hold: the note about missing output shows only when the stop interrupted a running turn. A stop of an idle lead shows only that the agent stopped.
+Where: the stop note of the thread in `src/frontend/src/screens/chat.tsx` and its texts in `src/frontend/src/texts/en.json`; the stop record the server keeps in `src/server/internal/agents/`.
