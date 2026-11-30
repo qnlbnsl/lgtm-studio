@@ -54,10 +54,31 @@ func (p historyWatchPeer) seed(t *testing.T, f *handshakeFixture, action *linkv1
 func (p historyWatchPeer) reset(t *testing.T, f *handshakeFixture, wire linkv1connect.LinkServiceClient, run string) *openClientStream {
 	t.Helper()
 	mark := eventMark(t, f.presenceFixture, p.id)
+	head := f.head(t)
 	peer := submitHistoryAdmission(t, f, wire, p.id, p.key, run, 1, 0, 0, nil)
 	requireAdmissionWelcome(t, peer, mark)
 	awaitAdmissionPublication(t, f, p.id)
+	awaitWelcomePresence(t, f, p.id, head)
 	return peer
+}
+
+// awaitWelcomePresence waits for the second saved reference that the server writes after Welcome
+// when a Machines watch read the admission before Welcome finished. The stream writes that reference
+// after the hub already holds the handle, so a feed barrier taken right after the admission could
+// otherwise count it as a change of the next request. Once the hub holds the handle, the decision is fixed.
+func awaitWelcomePresence(t *testing.T, f *handshakeFixture, machineID string, after int64) {
+	t.Helper()
+	f.hub.mu.Lock()
+	m := f.hub.machines[machineID]
+	pending := m != nil && m.current != nil && m.current.finished && m.current.watchedBeforeWelcome
+	f.hub.mu.Unlock()
+	if !pending {
+		return
+	}
+	storetest.Poll(t, "the saved reference that follows a watched Welcome", func() bool {
+		return storetest.Scalar[bool](t, f.obs, `SELECT count(DISTINCT xmin::text) >= 2 FROM feed
+			WHERE topic='machines' AND scope='' AND key=$1 AND change='saved' AND position>$2`, machineID, after)
+	})
 }
 
 func historyWatchRoutes(t *testing.T, f *handshakeFixture) removalFixture {
