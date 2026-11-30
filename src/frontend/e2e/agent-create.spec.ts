@@ -541,7 +541,10 @@ for (const clock of ['wall clock', 'elapsed clock'] as const) {
 
     const windowMs = 23 * 60 * 60 * 1000;
     if (clock === 'wall clock') {
-      await page.clock.setSystemTime(new Date(wall.getTime() + windowMs + 1000));
+      // The intent took its wall time at the click, seconds after the clock was installed under load, so the jump
+      // starts from the page's clock now, which is no earlier than the intent. The elapsed clock does not move.
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.setSystemTime(new Date(now + windowMs + 1000));
     } else {
       await page.clock.fastForward(windowMs + 1000);
       await page.clock.setSystemTime(wall);

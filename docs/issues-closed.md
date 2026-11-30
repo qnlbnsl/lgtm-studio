@@ -17282,3 +17282,48 @@ Two more tests have the same fault with other characters; they are issue 1837. T
 A remark on the product, not a fault: in production, the last character of an agent's text can stay hidden while the agent works on, by the same chance.
 Closed on 2026-11-30: a test fault, repaired with evidence by the examination recorded above; the product has no fault.
 
+## 1834. The harness scan of the client service runs a planted Git through the harness it probes
+
+Found on 2026-11-30, while running check G6 of Sprint 4 by hand on systemd and launchd. State: open, not examined.
+What happens: case 4, `trusted_git_inspects_as_service_user`, puts a checkout-local `git` first on the service search path. `InspectFolder` uses the trusted Git on both systems, and the planted `git` does not run during the inspection. The planted `git` still runs as the service user, once after each client start and after each approval. The harness scan in `src/client/internal/harness/scan.go` runs each harness it finds on the service search path with `--version`, and it hands that harness the same search path. The installed Claude Code then ran `git rev-parse --show-toplevel` and resolved the planted `git` first. A scripted stand-in harness showed the same chain on Linux and on macOS: the client started the stand-in, and the stand-in started the planted `git`.
+The scan also runs a harness from any directory of the search path, including one that the user or a checkout can write, so a planted harness executable would run directly. This was read from the code, not observed.
+What should happen: no executable in a checkout, or on a path that a checkout controls, runs as the service user. Case 4 of G6 requires zero invocations of the planted `git`.
+Why it matters: a repository can place a `git` or a harness executable where the service finds it, and the client then runs it with the service user's rights. The trusted Git rule of the inspection does not cover the harness scan.
+Where: `readVersion` and `Scan` in `src/client/internal/harness/scan.go`, and the search path that `deploy/install-client.sh` writes into the service.
+
+Examined and repaired on 2026-11-30, after the owner decided that day to repair it now. The issue stays open for review.
+The cause: `Scan` ran every harness executable that it found on the service search path, and it gave that harness the whole search path as `PATH`. Nothing checked who can write the folder of the executable. The trusted Git rule of the folder inspection, `installedFolderGit` in `src/client/internal/folders/checkout.go`, covers only the inspection's own Git.
+The repair, in `src/client/internal/harness/trust.go` and `scan.go`:
+- The scan runs a harness only when the path to it passes a trust check, `walkTrusted`. The check walks the path one component at a time from the root and follows symbolic links, so the folders of a link's target are checked too.
+- Every entry on the way, links included, must be owned by root or by the client's effective user. Every folder on the way must hold no entry named `.git`, so it is not inside a Git work tree, and must not be writable by its group or by others.
+- A folder that others may write is accepted only when its sticky bit is set, as on `/tmp`. Only the owner of an entry or root can then rename or remove that entry, and the entry itself must pass the owner check.
+- A harness that is found only in a folder that fails the check is reported as not installed, with the problem "untrusted folder" and its path. It is not run. The problem stays on the machine.
+- The version probe runs with `PATH` set to the harness's own folder, followed by those of `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` that root owns and that nobody else can write. The service's search path no longer reaches the harness.
+The tests are in `src/client/internal/harness/trust_test.go`. Each failed on its assertion before the repair: a planted `git` first on the search path, run by a stand-in harness; a planted harness in a checkout folder; a harness in a checkout, in a linked worktree, in a folder writable by its group or by others, under a parent writable by its group, and behind a link into a checkout; and a trusted harness, which is still found with its version and gets its own folder and the system folders as `PATH`.
+Case 4 of G6 was repeated by hand with a client built with the repair, a stand-in harness and the planted `git` of g6-hand, plus a planted `codex` in the same decoy folder. The services were a `systemd --user` unit on Linux and a user LaunchAgent on macOS. Each system ran three scans, after the approval, after a restart and on request, and one `InspectFolder`. The planted `git` and the planted `codex` ran zero times on both systems. The stand-in reported its version, and the inspection returned the branch `topic`.
+As first written, the rule refused some standard installations, as checked on 2026-11-30:
+- On macOS, the Homebrew prefix `/opt/homebrew` is itself a Git checkout, and `/opt/homebrew/bin` is writable by the group `admin`. A harness installed through Homebrew, such as Codex, was reported as untrusted.
+- Node installed through nvm lives under `~/.nvm`, which is a Git checkout of nvm itself, so a harness installed globally through that Node was refused.
+- On the Linux host, the version folders of the standalone Codex and of Cursor's agent are writable by the user's own private group, because they were made with the creation mask 002. Both were refused, although no other account belongs to that group.
+- The native installer of Claude Code (`~/.local/bin/claude` linking into `~/.local/share/claude/versions`) passed on both systems, and so did Cursor's agent on macOS.
+
+The rule was relaxed on 2026-11-30 by decision of the orchestrator, so that it does not make real installations unusable:
+- A folder or file writable by its group is accepted when that group is the primary group of the client's user, and no other account has it as its primary group or is a member of it. On Linux the client reads `/etc/passwd` and `/etc/group`; accounts that only a directory service knows are not seen. On macOS it reads the local directory through `dscl`. A book that cannot be read accepts no group.
+- On macOS, a folder or file writable by the group `admin` (number 80) is accepted below `/opt/homebrew` only.
+- A `.git` entry does not make a folder untrusted at or below `~/.nvm`, `/opt/homebrew`, `/usr/local/Homebrew` and the prefix of Homebrew on Linux, the folder `.linuxbrew` in the home of the account `linuxbrew`. A checkout above such a prefix, for example a home folder that is a checkout, is still refused. A folder planted inside a checkout below such a prefix is outside the rule.
+- After the change, the walk was checked again: on the Linux host the standalone Codex, Cursor's agent, and Claude Code and Node under nvm are trusted; on macOS Homebrew's `codex`, `node` and `npm` are trusted.
+- The repeated case 4 on this host, with the stand-in in a folder writable by the user's private group, again had zero runs of the planted `git` and `codex`.
+- The check reads mode bits only. It does not read access control lists.
+The runner gives a real agent the service's search path; that is issue 1841.
+Closed on 2026-11-30: repaired in `0e8469b6`. The Go tests passed 914 of 914 on that commit. Case 4 of G6 ran the planted programs zero times on both service managers. The Codex review graded it 5 of 10; its findings are issues 1844 and 1845.
+
+## 1842. The browser case of wall-clock retention jumped from the wrong moment
+
+Found on 2026-11-30 by the final gate of sprint 5, in one failure on the phone project at HEAD `9b4848ee`. State: repaired in the test, not a fault of the website.
+What happened: the case "new repository and project replay their own receipts only within retention by wall clock" in `src/frontend/e2e/agent-create.spec.ts` installs a fake clock at a fixed time, opens the dialog and clicks Create. It then set the wall clock to the installed time plus the replay window of 23 hours plus one second.
+The website takes the intent's wall time at the click, not at the install. The page load and the dialog took between 1.2 and 3.0 seconds of the fake clock in 40 measured runs, which is more than the one second of margin. The intent was therefore still inside its window, and the browser replayed the old key while the machine was offline.
+Run alone 30 times on each project with four workers, the unrepaired case failed 48 of 60 times, each time with "An expired intent cannot bypass fresh connectivity." In the whole suite with fewer workers it failed rarely.
+Repair: the case reads the page's wall clock after the lost reply and jumps from that moment, which is no earlier than the intent's wall time. The elapsed clock still does not move, so only the wall clock can expire the intent. The case of the elapsed clock had no such margin and is unchanged.
+Evidence: after the repair, the case passed 60 of 60 runs alone, and passed on both projects in two runs of the whole browser suite. With the website changed to ignore the wall clock, the repaired case failed on both projects, so it still proves the rule.
+Where: the `wall clock` branch of the retention cases in `src/frontend/e2e/agent-create.spec.ts`.
+Closed on 2026-11-30: a test fault, repaired in the test; the website has no fault.

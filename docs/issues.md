@@ -9157,40 +9157,6 @@ Other tests reserve a port only to have one that refuses: `loopbackAddress` in `
 What must hold: no test of the server uses a port that it closed before use, or a note beside the test shows that the window is harmless.
 Where: the files above. The hold of issue 1831 in `src/server/servertest/port.go`, with the `Listen` seam of `app.LinkSeams`, fits the listen addresses. A held port that never listens fits the cases that need a refusal.
 
-## 1834. The harness scan of the client service runs a planted Git through the harness it probes
-
-Found on 2026-11-30, while running check G6 of Sprint 4 by hand on systemd and launchd. State: open, not examined.
-What happens: case 4, `trusted_git_inspects_as_service_user`, puts a checkout-local `git` first on the service search path. `InspectFolder` uses the trusted Git on both systems, and the planted `git` does not run during the inspection. The planted `git` still runs as the service user, once after each client start and after each approval. The harness scan in `src/client/internal/harness/scan.go` runs each harness it finds on the service search path with `--version`, and it hands that harness the same search path. The installed Claude Code then ran `git rev-parse --show-toplevel` and resolved the planted `git` first. A scripted stand-in harness showed the same chain on Linux and on macOS: the client started the stand-in, and the stand-in started the planted `git`.
-The scan also runs a harness from any directory of the search path, including one that the user or a checkout can write, so a planted harness executable would run directly. This was read from the code, not observed.
-What should happen: no executable in a checkout, or on a path that a checkout controls, runs as the service user. Case 4 of G6 requires zero invocations of the planted `git`.
-Why it matters: a repository can place a `git` or a harness executable where the service finds it, and the client then runs it with the service user's rights. The trusted Git rule of the inspection does not cover the harness scan.
-Where: `readVersion` and `Scan` in `src/client/internal/harness/scan.go`, and the search path that `deploy/install-client.sh` writes into the service.
-
-Examined and repaired on 2026-11-30, after the owner decided that day to repair it now. The issue stays open for review.
-The cause: `Scan` ran every harness executable that it found on the service search path, and it gave that harness the whole search path as `PATH`. Nothing checked who can write the folder of the executable. The trusted Git rule of the folder inspection, `installedFolderGit` in `src/client/internal/folders/checkout.go`, covers only the inspection's own Git.
-The repair, in `src/client/internal/harness/trust.go` and `scan.go`:
-- The scan runs a harness only when the path to it passes a trust check, `walkTrusted`. The check walks the path one component at a time from the root and follows symbolic links, so the folders of a link's target are checked too.
-- Every entry on the way, links included, must be owned by root or by the client's effective user. Every folder on the way must hold no entry named `.git`, so it is not inside a Git work tree, and must not be writable by its group or by others.
-- A folder that others may write is accepted only when its sticky bit is set, as on `/tmp`. Only the owner of an entry or root can then rename or remove that entry, and the entry itself must pass the owner check.
-- A harness that is found only in a folder that fails the check is reported as not installed, with the problem "untrusted folder" and its path. It is not run. The problem stays on the machine.
-- The version probe runs with `PATH` set to the harness's own folder, followed by those of `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` that root owns and that nobody else can write. The service's search path no longer reaches the harness.
-The tests are in `src/client/internal/harness/trust_test.go`. Each failed on its assertion before the repair: a planted `git` first on the search path, run by a stand-in harness; a planted harness in a checkout folder; a harness in a checkout, in a linked worktree, in a folder writable by its group or by others, under a parent writable by its group, and behind a link into a checkout; and a trusted harness, which is still found with its version and gets its own folder and the system folders as `PATH`.
-Case 4 of G6 was repeated by hand with a client built with the repair, a stand-in harness and the planted `git` of g6-hand, plus a planted `codex` in the same decoy folder. The services were a `systemd --user` unit on Linux and a user LaunchAgent on macOS. Each system ran three scans, after the approval, after a restart and on request, and one `InspectFolder`. The planted `git` and the planted `codex` ran zero times on both systems. The stand-in reported its version, and the inspection returned the branch `topic`.
-As first written, the rule refused some standard installations, as checked on 2026-11-30:
-- On macOS, the Homebrew prefix `/opt/homebrew` is itself a Git checkout, and `/opt/homebrew/bin` is writable by the group `admin`. A harness installed through Homebrew, such as Codex, was reported as untrusted.
-- Node installed through nvm lives under `~/.nvm`, which is a Git checkout of nvm itself, so a harness installed globally through that Node was refused.
-- On the Linux host, the version folders of the standalone Codex and of Cursor's agent are writable by the user's own private group, because they were made with the creation mask 002. Both were refused, although no other account belongs to that group.
-- The native installer of Claude Code (`~/.local/bin/claude` linking into `~/.local/share/claude/versions`) passed on both systems, and so did Cursor's agent on macOS.
-
-The rule was relaxed on 2026-11-30 by decision of the orchestrator, so that it does not make real installations unusable:
-- A folder or file writable by its group is accepted when that group is the primary group of the client's user, and no other account has it as its primary group or is a member of it. On Linux the client reads `/etc/passwd` and `/etc/group`; accounts that only a directory service knows are not seen. On macOS it reads the local directory through `dscl`. A book that cannot be read accepts no group.
-- On macOS, a folder or file writable by the group `admin` (number 80) is accepted below `/opt/homebrew` only.
-- A `.git` entry does not make a folder untrusted at or below `~/.nvm`, `/opt/homebrew`, `/usr/local/Homebrew` and the prefix of Homebrew on Linux, the folder `.linuxbrew` in the home of the account `linuxbrew`. A checkout above such a prefix, for example a home folder that is a checkout, is still refused. A folder planted inside a checkout below such a prefix is outside the rule.
-- After the change, the walk was checked again: on the Linux host the standalone Codex, Cursor's agent, and Claude Code and Node under nvm are trusted; on macOS Homebrew's `codex`, `node` and `npm` are trusted.
-- The repeated case 4 on this host, with the stand-in in a folder writable by the user's private group, again had zero runs of the planted `git` and `codex`.
-- The check reads mode bits only. It does not read access control lists.
-The runner gives a real agent the service's search path; that is issue 1841.
-
 ## 1837. Two more tests check a text end that the output filter can hold
 
 Found on 2026-11-30 by the examination of issue 1836. State: open, not repaired.
@@ -9235,3 +9201,24 @@ Why the repair of issue 1834 does not cover it: the same check on the agent's pa
 What should happen: the owner decides which folders an agent may find tools in. One option is the check of the harness scan, with exceptions for package manager folders that the owner names.
 Note of 2026-11-30: the rule of the harness scan now has those exceptions (the private group of the user, the group `admin` below `/opt/homebrew` on macOS, and the package manager prefixes; see issue 1834). The runner should take the same rule for the agent's search path, through `walkTrusted` and `servicePolicy` in `src/client/internal/harness/trust.go`. A dotfiles checkout on the path would still be refused.
 Where: `guardEnvironment` in `src/client/internal/runner/guard.go`, and `runnerEnvironment` in `src/client/internal/app/client.go`, which reads the service's `PATH`.
+
+## 1843. The browser case of a reader above the end of a growing transcript failed once on the phone
+
+Found on 2026-11-30 by the repair of issue 1842, in one of two runs of the whole browser suite with eight workers on HEAD `9b4848ee` plus that repair, which changes only one test file. State: open, not examined.
+`lead follows growth at the end › Grow the last item while the reader is above the end` in `src/frontend/e2e/agent-transcript.spec.ts:288` failed on the phone project at line 347 with "The reader has left the end." The reader's distance from the end was 0 after the case scrolled the transcript to the middle, where the case expects more than 200 pixels.
+What must hold: the case passes in 30 runs alone on both projects and in the whole suite, or its failure is a fault of the website that gets its own issue.
+Where: the scroll to the middle before line 347 of `src/frontend/e2e/agent-transcript.spec.ts`.
+
+## 1844. The harness scan's trust check can still be passed by a hostile process
+
+Found on 2026-11-30 by the Codex review of the repair of issue 1834, read from the code. State: open, waits for the penetration testing sprint.
+What remains: the scan checks the harness program, not the helpers it calls, so a helper in a trusted folder can be a link into a checkout. The path is checked and then run by a new lookup, so it can change in between. The check reads permission bits and not access control lists. The private-group rule does not see members held in a directory service or in nested groups on macOS. The exemption of `~/.nvm` also covers the target of its link.
+Each case needs a process or a person that can already write in the user's own folders or change the accounts of the machine.
+Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
+
+## 1845. A harness whose launcher and runtime are in different folders reports "failed to run"
+
+Found on 2026-11-30 by the Codex review of the repair of issue 1834, confirmed with a stand-in. State: open, for sprint 6.
+What happens: the version probe's search path holds only the harness's own folder and the system folders. A launcher installed by npm under its own prefix, whose `node` is in Homebrew, therefore does not find `node`, and the scan reports the harness as failed to run.
+What should happen: the probe's search path holds every folder of the service's search path that passes the same trust check.
+Where: the probe's `PATH` in `src/client/internal/harness/scan.go`.

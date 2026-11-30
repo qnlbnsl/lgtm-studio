@@ -66,11 +66,10 @@ password=$(< "$scratch/credentials/test.password")
 
 # The data folder is a memory disk, and PostgreSQL does not flush to disk. The database is thrown away with
 # the container, so nothing here needs to survive a crash, and a test run writes nothing to the host's disk.
-# Choose a port from the dynamic range. Docker rejects an occupied port at publish time.
-port=$((49152 + RANDOM % 16384))
+# Docker chooses a free loopback port, so parallel wrappers never race for the same port.
 container_started=yes
 container=$(docker run --detach --name "$name" --label "$label" \
-    --publish "127.0.0.1:$port:5432" \
+    --publish 127.0.0.1::5432 \
     --env POSTGRES_PASSWORD_FILE=/run/lgtm-test/admin.password \
     --env POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256 --auth-local=scram-sha-256' \
     --env POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
@@ -105,8 +104,9 @@ SQL
 
 binding=$(docker port "$container" 5432/tcp 2>"$scratch/docker.err") ||
     fail 'Could not find the disposable PostgreSQL port.'
-[[ $binding == "127.0.0.1:$port" ]] ||
-    fail 'Disposable PostgreSQL did not publish the selected loopback port.'
+[[ $binding =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] && (( BASH_REMATCH[1] <= 65535 )) ||
+    fail 'Disposable PostgreSQL did not publish one loopback port.'
+port=${BASH_REMATCH[1]}
 
 # A separate session lets the wrapper stop the command and its descendants on interruption.
 LGTM_TEST_POSTGRES="postgresql://$login:$password@127.0.0.1:$port/$database?sslmode=disable" \
