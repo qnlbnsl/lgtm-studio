@@ -9119,3 +9119,26 @@ The check went on through the dialog: the client was joined again with the dialo
 What must hold: a machine that waits for approval shows on the Machines page with a way to approve it, whatever token it joined with, or the installer joins through a flow that the website can confirm.
 Where: the joining list in `src/frontend/src/server/sync.ts` and the Machines page in `src/frontend/src/screens/service.tsx`; `join_stack` in `deploy/install-client.sh`; the section "Installing the client" of `deploy/README.md`.
 In the website's repository mode the link "Machines" is also not in the sidebar; the page is under Settings.
+
+## 1818. The client keeps its repositories folder inside its state folder
+
+Found on 2026-11-29 during the check R14. The Machines page shows the machine's workspace as the folder `repositories` inside the client's state folder. The client takes that default when no repositories folder is set. A state folder holds the client's database, keys and adapter cache, so a person does not expect working checkouts there.
+
+The owner decided on 2026-11-29 that the default must change.
+What must hold: the default repositories folder is a folder a person chooses or recognises, outside the client's state folder.
+Where: the default in `src/client/internal/app/client.go`, the installer `deploy/install-client.sh`, and the section "Installing the client" of `deploy/README.md`.
+
+## 1819. The first real lead failed with "The machine has no adapter for the agent" although the adapter is cached
+
+Found on 2026-11-29 during the check A22 on commit `83d331b5`, with a Linux client run as a user service. The client had downloaded and unpacked the pinned adapter 0.113.0 into its cache. The lead still ended before its start with the reason adapter missing. The client writes nothing to its log about why the start was refused.
+
+The client gives this reason in two places: when the guard refuses the cached adapter files or cannot start them, and when the adapter's first report lists a server, plugin or skill that is not built in.
+What must hold: a lead starts on a machine whose adapter is cached and whose harness is signed in. A refused start names its real cause, and the client logs which check refused it.
+Where: `runGuardLeader` and `openGuardLaunchMembers` in `src/client/internal/runner/guard.go`, `handleStartReport` in `src/client/internal/runner/acp_wire.go`, and `acpStartReportProof` in `src/client/internal/runner/acp_decode.go`.
+It blocks the check A22.
+
+## 1820. The project form names the subscription "Claude Code", the same as the harness
+
+Found on 2026-11-29 during the check A22. The form "New project" shows the field Harness with "Claude Code" and then the field Subscription, also with "Claude Code". A person cannot tell the two fields apart or see which sign-in the lead will use.
+What must hold: the subscription field names the sign-in, such as its plan or account, and never repeats the harness name.
+Where: the subscription options of the real project form in `src/frontend/src/dialogs.tsx`, and the option names the client reports in `src/client/internal/runner/describe.go`.
