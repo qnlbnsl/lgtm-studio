@@ -17018,6 +17018,41 @@ The issue closes when the four plans of that design are built.
 
 Closed on 2026-11-28: the four plans of the design are built, reviewed and repaired. The status "Out of sync" is gone from the website, and field 19 of the machine record is reserved. The paired tests H1 to H8 and H13 pass with a real server and a real client, the browser tests H11 and H12 pass, and the whole-tree gate with PostgreSQL passed at commit `087ee788` against the amended revision 2 of the link.
 
+## 1743. A lead with more than eight tool calls in flight shows eight of them
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The client keeps eight tool slots for one agent. A ninth call that starts while eight are in flight is left out of the thread, and so are its updates. The agent keeps running. A lead that starts a dozen tasks at once shows eight of them on the website.
+
+What must hold: the owner decides whether eight is the limit that the thread shows, or whether the thread shows every call.
+Where: `src/client/internal/runner/output.go`; item 6 of `.plans/plans/go-s5-client-runner/plan.md`.
+This changes what a screen shows, so it waits for the owner. It does not block the build.
+
+Note of 2026-11-28: the owner reviews this screen before deciding, and a scrolling list of tool calls is one option. The limit of eight stays as built until then.
+
+Decision of 2026-11-29: the thread shows every tool call, and consecutive calls fold into one line that gives their number. A caret opens the folded list. Each call in the list has its own caret that opens a short preview of the call. The limit of eight goes. What the preview holds, and when it is built, is being settled with the owner.
+
+Decision of 2026-11-29, second part: the first step is built without the preview, and the preview follows in sprint 6 with the contract. The wording of the folded line follows what Claude Code and Codex do, which was researched on the same day.
+What the research found: both fold consecutive calls into one line, use the present tense while a call runs and the past tense when it has finished, and open to one line for each call. Claude Code names each kind with a verb and a count, and adds a count of calls that did not succeed. Codex does the same in its desktop app. Where the kinds are mixed or a call still runs, the Codex terminal shows one total and the title of the latest call. Neither uses the first title with a count of the rest.
+What follows for the first step: a call travels as a title and a state, with no kind, so a line by kind cannot be built yet. The folded line gives the total and the title of the latest call, and adds the number of errored calls when there is one. A single call shows its own title with no count. A line by kind follows in sprint 6, when the contract carries the kind of a call beside its preview.
+Closed on 2026-11-30: live tool calls are admitted by bytes instead of a limit of eight (commit e710df74, repaired in 056526c5), so every call in flight reaches the link. The review by the other vendor shipped it.
+
+## 1802. The client's reader of agent replies can hold more than its budget for one agent
+
+Found on 2026-11-29 by the review of the repair of the client's reader of agent replies (plan `go-s5-client-runner`, item 6). The plan bounds the charged buffers and the reserved lookahead of one agent at 65,536 bytes together. The reader of a control reply charges only its record. Its own read buffer of 4,096 bytes and the lookahead of 1,024 bytes are outside that count, so the largest reply reaches 70,656 bytes. The reply also keeps its buffer after the charge for it is released, and every control read starts a count of its own, so two long replies in a row can be held at once.
+
+What must hold: one count per agent covers the read buffer, the lookahead, the record while it grows and every reply that is still being read. A reply gives its charge back only when its last reader has finished with it. A second reply to the same request is refused before its result is kept. If the frozen positive case of 60,236 bytes cannot fit under that count, the case changes with a plan sentence.
+Where: `readACPControl`, `acpReadValue` and `acpControlCredit` in `src/client/internal/runner/acp_wire.go`; `(*acpDecoder).recordByte` in `src/client/internal/runner/acp_decode.go`; `TestSprint5ControlReplyBudget` in `src/client/internal/runner/output_test.go`.
+It does not block the build. It is on the security list. The adapter pin of the client runner carries it, with issues 1777 and 1793.
+Closed on 2026-11-30: one reply budget covers the session's reader, lookahead and held control replies (commit e710df74, repaired in 056526c5). The review by the other vendor shipped it.
+
+## 1803. No test fails when an output frame takes the limits of a control reply
+
+Found on 2026-11-29 by the same review. One flag keeps a `session/update` record on its bound of 32,768 bytes, and only one place sets it. The whole test set of the runner stays green when that place loses the flag.
+
+What must hold: a case whose output record passes 32,768 bytes before its update kind is known, and stays below the bound of a control reply, gets the outcome of the output path. The case fails when the flag is not set.
+Where: `readACPFrame` and the field `frameRecord` in `src/client/internal/runner/acp_decode.go`; the output tests in `src/client/internal/runner/output_test.go`.
+It does not block the build. Issue 1802 carries it.
+Closed on 2026-11-30: the frozen test passes with the 32,768-byte output record limit in place and fails when the limit is removed; no product change was needed (commit e710df74).
+
 ## 1808. Five small gaps of the HTTPS listener in the launcher and the guides
 
 Found on 2026-11-29 by the review of item 10b of decision 30 of the plan `go-s5-stack-checks`. The review grade is 8 of 10 and its verdict is to ship.
@@ -17033,3 +17068,12 @@ Where: the certificate copy and `preflight` in `deploy/up.sh`; `deploy/test/stac
 It did not block the build. Item 10d of the plan carried the repair.
 
 Closed on 2026-11-29: the launcher refuses two equal web ports before its first phase, and a failed copy of the root certificate leaves no copy, also none from an earlier run. Tests guard the retry, the empty answer, the failure message and the example settings file. The three guides name both port settings, the package of `certutil`, the copy command for the certificate and the way to the port forward.
+## 1814. No test proves that a normal Describe installs the adapter into the cache
+
+Found on 2026-11-29 by the review of the adapter cache (finding post-runner-3b1 1, minor). The code is right: a normal harness scan installs the pinned adapter, and a normal start reads the cache without a fetch. The tests prove the installation only through a describer that the test builds by hand, and they prove only the start through the normal client. The reviewer removed the wiring of the normal scan in a scratch copy, and both tests still passed.
+
+What must hold: a test of the normal client calls Describe with a local pinned archive and requires one resolution with installation enabled and one fetch. It then calls Start through the same runner and requires a resolution with installation disabled, no second fetch, and a launch through the installed entry.
+Where: `src/client/internal/app/sprint5_adapter_wiring_test.go`.
+It does not block the build. It is done with the small item of issues 1802 and 1803.
+Closed on 2026-11-30: a normal Describe installs the fixture adapter through the cache, and `TestSprint5NormalDescribeInstallsAdapter` proves it (commits e710df74 and 4a1babba).
+
