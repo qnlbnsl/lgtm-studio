@@ -9063,13 +9063,6 @@ It does not block the build. It belongs to the next revision of the link, in spr
 
 Note of 2026-11-29 on issue 1813: two visible words still say "Failed" after the plan `web-one-thread`: the state word of a preview process (`browser.state_word.failed`) and the sample word "Failed start" in `agentStatus` of `src/frontend/src/data.ts`. The owner's rule on engineering terms asks for "errored". They change with the work by hand on the catalog.
 
-## 1816. A test client without a stand-in agent tried to download the real adapter
-
-Found on 2026-11-29. Commit `1a18c9eb` wired the adapter cache into the normal client. A link test that starts a client without a runner fixture, on a computer where Claude Code is on the path, then received a harness description and tried to install the pinned adapter from the real release address. Nine link tests timed out. The orchestrator had verified that commit with the client's own tests only, not with the link tests.
-
-Repaired on 2026-11-29 in `src/client/clienttest/clienttest.go`: a client that the test support package starts without a fixture gets an archive opener that fails at once, with a test of its own. What must hold from here: no test fetches, and a change of the client is verified with the link tests before it is called built.
-It closes when the whole gate passes on the commit that carries the adapter pin.
-
 ## 1817. A machine joined by the client installer waits for an approval that the website cannot give
 
 Found on 2026-11-29 while the private stack for the checks R14 and A22 was prepared. `deploy/install-client.sh` asks the server for a join token with `join-token --hosts-server` and joins the client with it. The server stores that machine as waiting. The website receives it as a joining machine, but the website approves a joining machine only inside the dialog "Add machine", and only when the machine used the token that this dialog made. The Machines page shows no waiting machine and offers no other approval. The deploy guide's step "approve the waiting machine on the Machines page" therefore cannot be done.
@@ -9143,3 +9136,21 @@ Note of 2026-11-30 on issue 1823: the three tests pass ten runs in a row alone a
 Found on 2026-11-30 during the repair of the re-review of the stack repair. The claim in `deploy/test/test-ports.sh` measures the daemon's free subnets when it starts and allows the slot files numbered below that limit. It does not count the slots that other claims hold at higher numbers. A claim made while the capacity was larger can hold slot 4, and a later claim that measures room for one stack can still take slot 0. The daemon then carries more test stacks than the later measurement allows.
 What must hold: a claim succeeds only while the number of held slots stays below the capacity it measured, whatever their numbers.
 Where: `test_claim_stack_slot` in `deploy/test/test-ports.sh`. A simple count of held slots in the wait loop still lets two claims pass at the same moment, so the repair needs one lock around the measurement and the claim.
+
+## 1826. On Linux, a group kill that reaches only some members can still lead to a proof
+
+Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 2). State: open, deferred.
+This is a case of a hostile process. The owner decided that security issues do not block the build, so it is deferred to the penetration testing sprint after sprint 10.
+
+What happens: on Linux, the supervisor sends SIGKILL to the agent's process group and then takes one census of the group. The kernel checks the permission for each member, and the group signal succeeds when it reached any one member. On a host that hides other accounts' processes in `/proc` (the mount option `hidepid`), a member that runs under another account can survive the kill and be missing from the census. The census then lists only the exited leader, and the supervisor writes the proof while that member is still live.
+What must hold: a census is used as proof only when it sees every member of the group, and only when no member that it cannot see could still fork or join the group. Otherwise the teardown stays unproved.
+Where: the Linux final sweep in `terminateBy` in `src/client/internal/runner/guard.go`, and the census in `src/client/internal/runner/guard_linux.go`. The release gate that trusts the proof is in `src/client/internal/runner/runner.go`.
+
+## 1827. On macOS, a pending join to the agent's group can follow the proof that the group is gone
+
+Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 3). State: open, deferred.
+This is a case of a hostile process. The owner decided that security issues do not block the build, so it is deferred to the penetration testing sprint after sprint 10.
+
+What happens: the guard starts the agent in a new process group inside the session of the client. On macOS, a process of the same session can call `setpgid` to join that group while the group still has a member. The kernel takes its reference to the group before it inserts the process. If the last member is reaped in between, the supervisor's probe can be answered "no such process" while the group is empty, and the pending join then inserts a live process into the same group after the proof.
+What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
+Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.

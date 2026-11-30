@@ -17077,3 +17077,11 @@ Where: `src/client/internal/app/sprint5_adapter_wiring_test.go`.
 It does not block the build. It is done with the small item of issues 1802 and 1803.
 Closed on 2026-11-30: a normal Describe installs the fixture adapter through the cache, and `TestSprint5NormalDescribeInstallsAdapter` proves it (commits e710df74 and 4a1babba).
 
+## 1816. A test client without a stand-in agent tried to download the real adapter
+
+Found on 2026-11-29. Commit `1a18c9eb` wired the adapter cache into the normal client. A link test that starts a client without a runner fixture, on a computer where Claude Code is on the path, then received a harness description and tried to install the pinned adapter from the real release address. Nine link tests timed out. The orchestrator had verified that commit with the client's own tests only, not with the link tests.
+
+Repaired on 2026-11-29 in `src/client/clienttest/clienttest.go`: a client that the test support package starts without a fixture gets an archive opener that fails at once, with a test of its own. What must hold from here: no test fetches, and a change of the client is verified with the link tests before it is called built.
+It closes when the whole gate passes on the commit that carries the adapter pin.
+Closed on 2026-11-30: the whole gate passed on commit `31a6653c`, which carries the adapter pin: 899 Go tests with no failure, every stack step, the typecheck and 630 browser runs. No test fetched an adapter.
+
