@@ -71,6 +71,11 @@ type acpSession struct {
 
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
+
+	// creditReport receives the charged bytes of the agent's one count of control reads after
+	// each change: the read buffer, the lookahead, a growing record and every reply that is
+	// still being read. Stub of the test writer for issue 1802: nothing calls it yet.
+	creditReport func(int)
 }
 
 type acpBuiltins struct {

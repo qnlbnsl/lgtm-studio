@@ -449,6 +449,22 @@ func WithAdapterCacheHooks(ctx context.Context, openArchive func(context.Context
 	return context.WithValue(ctx, adapterCacheHooksKey{}, adapterCacheHooks{openArchive: openArchive, onResolve: onResolve})
 }
 
+// AdapterFixturePin names a local archive and its two members in place of the release pin of
+// this host. Tests use it; the client does not.
+type AdapterFixturePin struct {
+	Asset, Version                                string
+	ArchiveSHA256, AdapterSHA256, CompanionSHA256 [32]byte
+	AdapterSize, CompanionSize                    int64
+}
+
+// WithAdapterFixturePin makes a runner constructed with the returned context install and
+// resolve the pinned adapter of pin instead of the release pin of this host.
+// Stub of the test writer for issue 1814: it returns ctx unchanged, and newAdapterResolver
+// does not read it yet.
+func WithAdapterFixturePin(ctx context.Context, pin AdapterFixturePin) context.Context {
+	return ctx
+}
+
 // newAdapterResolver returns the resolution of the pinned adapter for this host from the cache at root.
 func newAdapterResolver(ctx context.Context, root string) func(context.Context, bool) (adapterLaunch, error) {
 	pin, _ := adapterPinForPlatform(hostAdapterPlatform())
