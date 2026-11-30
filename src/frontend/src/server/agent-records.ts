@@ -18,6 +18,8 @@ interface AgentRecords {
   choicesFeed: WatchFeed;
   projects: Map<string, Project>;
   agents: Map<string, Agent>;
+  /** Whether an attempt of the agents watch has delivered a snapshot in this binding. */
+  agentsSeen: boolean;
   choices: Map<string, HarnessChoice>;
   machines: Map<string, Client>;
 }
@@ -115,6 +117,7 @@ function openAgentWatch(records: AgentRecords): void {
   const { scope, agentFeed, deliver } = records;
   void followWatch(scope, agentFeed, (signal) => scope.clients.agents.watchAgents({}, { signal }), (s, frame) => {
     applyRecordChange(records.agents, frame.change, 'agents');
+    if (frame.change.case === 'all') records.agentsSeen = true;
     projectAgentRecords(s);
     projectMachineSlots(s, records);
   }, deliver);
@@ -126,7 +129,7 @@ export function startAgentRecords(scope: SessionScope, deliver?: WatchDelivery):
     projectFeed: { controller: new AbortController() },
     agentFeed: { controller: new AbortController() },
     choicesFeed: { controller: new AbortController() },
-    projects: new Map(), agents: new Map(), choices: new Map(), machines: new Map(),
+    projects: new Map(), agents: new Map(), agentsSeen: false, choices: new Map(), machines: new Map(),
   };
   binding = records;
   void followWatch(scope, records.projectFeed, (signal) => scope.clients.projects.watchProjects({}, { signal }), (s, frame) => {
@@ -181,6 +184,16 @@ export function currentLead(scope: SessionScope, agentId: string): { attempt: ob
   const records = currentRecords(scope);
   const attempt = records?.agentFeed.attempt;
   if (records && attempt?.initialized) return { attempt, agent: records.agents.get(agentId) };
+}
+
+/**
+ * The last record of an agent that the agents watch accepted in this session, also while the watch reconnects.
+ * Accepted changes and snapshots update it whether or not a screen shows the agent, and a snapshot without the
+ * agent leaves it undefined. It is undefined as a whole until the first snapshot arrives.
+ */
+export function retainedAgent(scope: SessionScope, agentId: string): { agent: Agent | undefined } | undefined {
+  const records = currentRecords(scope);
+  if (records?.agentsSeen) return { agent: records.agents.get(agentId) };
 }
 
 export function currentMachine(scope: SessionScope, clientId: string): Client | undefined {

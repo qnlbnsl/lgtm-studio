@@ -445,6 +445,12 @@ button.resizer.edge { cursor: pointer; }
 .tool-line .arg { font-family: var(--font-mono); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .tool-line .res { color: var(--color-faint); font-size: var(--text-xs); flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-line .add { color: var(--color-success); } .tool-line .del { color: var(--color-error); }
+.tool-call > summary { list-style: none; cursor: pointer; user-select: none; }
+.tool-call > summary::-webkit-details-marker { display: none; }
+.tool-call > summary:hover { background: var(--color-raised); }
+.tool-call > summary .icon.chev { flex: none; transition: transform var(--motion-fast) var(--ease); }
+.tool-call[open] > summary .icon.chev { transform: rotate(90deg); }
+.tools > .tool-line:first-child, .tools > .tool-call:first-child > summary { border-top: 0; }
 
 /* the one request block: questions, approvals, merges and failed starts.
    In a thread it is a card with a border and a background, so it never reads as a link. */

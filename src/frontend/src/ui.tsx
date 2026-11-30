@@ -5,11 +5,11 @@ import { live as liveMode, refuse } from './lib';
 import type { ComponentChildren, ComponentType, HTMLAttributes, VNode } from 'preact';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, dayLabel, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
+  Icon, cx, ago, clock, useNow, useStore, update, go, href, useKey, HOUR, clamp, plural, isMac, uid, cameFrom,
 } from './lib';
 import {
   usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
-  threadOf, openRequests, byId, threadRouteForRequest, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById,
+  openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
@@ -112,18 +112,22 @@ export function Rich(props: RichProps) {
   const fence = (line: string) => /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
   const phrasing = (value: string) => value.split('\n').map((line, n) => [n > 0 && <br />, inline(line, pid, inert)]);
   // A fence is read before anything else, also under a list item. Under an item its body loses the
-  // indentation of the opening marker and keeps its relative indentation. An unfinished fence runs to the end.
-  const readFence = (opening: RegExpExecArray, nested: boolean): VNode => {
+  // indentation of the opening marker and keeps its relative indentation. An unfinished fence runs to the end
+  // of the text, or under an item to the first nonblank line that leaves the item, which the list reads again.
+  const readFence = (opening: RegExpExecArray, item?: number): VNode => {
+    const nested = item !== undefined;
     const margin = nested ? /^\s*/.exec(lines[i]!)![0].length : 0; const code: string[] = []; i++;
     const closes = (line: string) => {
       const marker = fence(line);
       return !!marker && marker[1]![0] === opening[1]![0] && marker[1]!.length >= opening[1]!.length && !marker[2]!.trim();
     };
-    while (i < lines.length && !closes(lines[i]!)) {
+    const leaves = (line: string) => nested && !!line.trim() && /^\s*/.exec(line)![0].length <= item;
+    while (i < lines.length && !closes(lines[i]!) && !leaves(lines[i]!)) {
       const line = lines[i++]!;
       code.push(line.slice(Math.min(margin, /^\s*/.exec(line)![0].length)));
     }
-    i++; const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
+    if (i < lines.length && closes(lines[i]!)) i++;
+    const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
     return onCommand && SHELLS.includes(opening[2]!.trim().toLowerCase())
       ? <div class="cmd">
         {pre}
@@ -143,7 +147,7 @@ export function Rich(props: RichProps) {
       while (i < lines.length && lines[i]!.trim()) {
         const opening = /^\s+/.test(lines[i]!) ? fence(lines[i]!) : null;
         const next = list(lines[i]!);
-        if (opening) parts.push(readFence(opening, true));
+        if (opening) parts.push(readFence(opening, indent));
         else if (next) {
           if (next[1]!.length <= indent) break;
           parts.push(readList(next[1]!.length));
@@ -159,7 +163,7 @@ export function Rich(props: RichProps) {
   while (i < lines.length) {
     if (!lines[i]!.trim()) { i++; continue; }
     const opening = fence(lines[i]!);
-    if (opening) { blocks.push(readFence(opening, false)); continue; }
+    if (opening) { blocks.push(readFence(opening)); continue; }
     const match = list(lines[i]!);
     if (match) { blocks.push(readList(match[1]!.length)); continue; }
     const paragraph = [lines[i++]!];
@@ -826,15 +830,14 @@ function ToolDetail({ detail }: { detail: ToolDetailRecord }) {
     </button>}
   </section>;
 }
-export function ToolGroup({ item }: { item: ThreadItem }) {
-  const details = item.details || [];
-  return <details class="tools">
-    <summary><Icon name="wrench" size={13} /><span>{item.summary}</span><Icon name="chevron-right" size={14} class="chev" /></summary>
-    {(item.raw || item.status) && <div class="tool-line"><span class="grow mono">{item.raw}</span><span class="res">{item.status}</span></div>}
+/** What one tool call opens to: its command and its details. The thread shows the call's title and status. */
+export function ToolBody({ raw, details = [] }: { raw?: string | undefined; details?: ToolDetailRecord[] | undefined }) {
+  return <>
+    {raw && <div class="tool-line"><span class="grow mono">{raw}</span></div>}
     {details.map((detail, i) => <ToolDetail key={i} detail={detail} />)}
-  </details>;
+  </>;
 }
-function LargeItem({ item }: { item: ThreadItem }) {
+export function LargeItem({ item }: { item: ThreadItem }) {
   const [state, setState] = useState('closed');
   if (liveMode.on) return <div class="tools">
     <span>{item.title} ({item.size})</span>
@@ -865,85 +868,6 @@ function LargeItem({ item }: { item: ThreadItem }) {
 registerDialog('large-item', ({ d }) => <Dialog title={d.title} size="wide" onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>Close</button>}>
   <pre class="code" style="max-height:60vh">{d.lines.join('\n')}… {d.total - d.lines.length} more lines</pre>
 </Dialog>);
-
-// The owner's messages sit on the right. Agents sit on the left.
-// A request inside a thread is a card. Its "Open thread" goes through `onOpenThread`,
-// which the project view points at the side panel.
-export interface ThreadProps { s: State; agentId: Id; center?: boolean | undefined; focusReq?: Id | null | undefined; onOpenThread?: ((agent: Id, request: Id) => void) | undefined }
-export function Thread({ s, agentId, center, focusReq, onOpenThread }: ThreadProps) {
-  const a = agentOf(s, agentId); const items = threadOf(s, agentId); const now = useNow();
-  useEffect(() => chatLive.watchThread(agentId), [agentId]);
-  const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true); const [away, setAway] = useState(false);
-  const count = items.length + (s.pending[agentId] ? 1 : 0);
-  // A thread opens at its latest message, and follows new ones while you are at the end.
-  useLayoutEffect(() => {
-    const el = box.current; if (!el) return;
-    el.style.scrollBehavior = 'auto';
-    if (focusReq) { const t = el.querySelector('#req-' + focusReq); if (t) { t.scrollIntoView({ block: 'center' }); (t as HTMLElement).focus?.({ preventScroll: true }); el.style.scrollBehavior = ''; return; } }
-    el.scrollTop = el.scrollHeight; el.style.scrollBehavior = '';
-  }, [agentId, focusReq]);
-  useLayoutEffect(() => { const el = box.current; if (el && atEnd.current && !focusReq) el.scrollTop = el.scrollHeight; }, [count, items]);
-  const onScroll = (e: Event) => { const el = e.currentTarget as HTMLDivElement; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; setAway(!atEnd.current); };
-  const below = away ? openRequests(s, { agent: agentId }).length : 0;
-  const opener = (r: Request) => (r.agent === agentId ? null : onOpenThread ? () => onOpenThread(r.agent, r.id) : threadRouteForRequest(s, r));
-  let lastDay: string | null = null;
-  return <div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
-    <div ref={box} class={cx('thread', center && 'center')} onScroll={onScroll} tabindex={0} aria-busy={liveMode.on && chatLive.busy('thread:' + agentId)} aria-label={tx('ui.thread.thread_with_name', { name: a.name })}>
-      {items.length === 0 && <div class="empty" data-empty>
-        <strong>{liveMode.on && chatLive.busy('thread:' + agentId) ? tx('ui.thread.loading_thread') : tx('ui.thread.no_messages')}</strong>
-      </div>}
-      {items.map((it) => {
-        const d = it.ts == null ? null : dayLabel(it.ts, now); const head = d !== lastDay ? <div class="day" key={'d' + it.id}>{d}</div> : null; lastDay = d;
-        let body: VNode | null;
-        if (it.type === 'user' && !it.from) {
-          body = <div class="msg mine" key={it.id}>
-            <div class="meta"><time>{clock(it.ts)}</time></div>
-            <div class="body">
-              {it.text && <Rich mode="active" text={it.text} pid={a.project} />}
-              <Attachments files={it.files} sent={true} />
-              {it.context?.length! > 0 && <div class="row" style="flex-wrap:wrap;gap:4px">{it.context!.map((c) => <span class="tag">{c as string}</span>)}</div>}
-            </div>
-          </div>;
-        } else if (it.type === 'user') {
-          const from = agentOf(s, it.from);
-          body = <div class="msg peer" key={it.id}>
-            <Avatar agent={from} s={s} status={false} />
-            <div class="meta"><span class="who">{agentLabel(s, from, { withTeam: true })}</span><time>{clock(it.ts)}</time></div>
-            <div class="body"><Rich mode="active" text={it.text} pid={a.project} /></div>
-          </div>;
-        } else if (it.type === 'agent') {
-          body = <div class="msg" key={it.id}>
-            <Avatar agent={a} s={s} status={false} />
-            <div class="meta"><span class="who">{a.name}</span><time>{clock(it.ts)}</time></div>
-            <div class="body"><Rich mode="active" text={it.text} pid={a.project} /></div>
-            {it.requests?.length! > 0 && <div class="req-stack">
-              {it.requests!.map((id) => {
-              const r = byId(s.requests, id); if (!r) return null;
-              return <RequestBlock key={id} s={s} request={r} openThread={opener(r)} />;
-            })}
-            </div>}
-          </div>;
-        } else if (it.type === 'tools') body = <div class="msg" key={it.id}><span /><ToolGroup item={it} /></div>;
-        else if (it.type === 'large') body = <div class="msg" key={it.id}><span /><LargeItem item={it} /></div>;
-        else if (it.type === 'request') { const r = byId(s.requests, it.requestId); body = r ? <div class="msg" key={it.id}>
-          <span />
-          <div class="req-stack"><RequestBlock s={s} request={r} openThread={opener(r)} who={r.agent !== agentId} /></div>
-        </div> : null; }
-        else body = <div class="day" key={it.id} style="text-transform:none;letter-spacing:0">{it.text} · {clock(it.ts)}</div>;
-        return [head, body];
-      })}
-      {s.pending[agentId] && <div class="msg">
-        <Avatar agent={a} s={s} status={false} />
-        <div class="meta"><span class="who">{a.name}</span></div>
-        <div class="body"><span class="typing" aria-label={tx('ui.thread.writing_a_reply')}><i /><i /><i /></span></div>
-      </div>}
-    </div>
-    {away && <button type="button" class="btn sm" style="position:absolute;right:16px;bottom:8px;box-shadow:var(--shadow-1)" onClick={() => { box.current!.scrollTop = box.current!.scrollHeight; }}>
-      <Icon name="arrow-down" size={13} />
-      {below ? tx('ui.thread.latest_count_requests_below', { count: below }) : tx('ui.thread.latest')}
-    </button>}
-  </div>;
-}
 
 // Only the project lead takes messages. Another agent's thread is read-only, and gains a
 // reply box only while that agent has an open question for the owner.

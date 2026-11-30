@@ -91,8 +91,13 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-act > ol b { font-weight: var(--weight-medium); }
 .mc-act > ol span { font-family: var(--font-mono); font-size: .94em; overflow-wrap: anywhere; font-feature-settings: 'liga' 0; }
 .mc-act > ol i { font-style: normal; color: var(--color-error); }
+.mc-act > ol li:not(.failed) > i { color: var(--color-faint); }
 .mc-act-old { display: grid; gap: 4px; margin: 4px 0 6px; }
-.mc-act-old .tools { max-width: var(--measure-read); }
+/* a call that has a command or details opens under its own caret */
+.mc-call > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; cursor: pointer; user-select: none; }
+.mc-call > summary::-webkit-details-marker { display: none; }
+.mc-call > summary:hover { color: var(--color-text); }
+.mc-call[open] > summary .chev { transform: rotate(90deg); }
 
 .mc-note { display: flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: var(--text-sm); margin-block: -4px; min-height: 24px; }
 .mc-note.success { color: var(--color-success); font-weight: var(--weight-medium); }

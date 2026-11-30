@@ -2,17 +2,19 @@
 // result beside it. In Define the end result is a draft that the lead rewrites as the owner
 // answers. Each question holds one decision. An answered question stays where it was asked.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as LeadRecord, type ThreadItem as LeadItem } from '@lgtm/api/agents';
 import { Icon, cx, href, go, update, clock, dayLabel, ago, useNow, useMedia, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
-import { Avatar, Rich, Paras, RequestBlock, ToolGroup, Composer, Attachments, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
+import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
 import { pasteCommand } from './terminal';
+import { ThreadView, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
 import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
-import type { Agent, Id, Ms, Project, Request, State, ThreadItem, ToolLine, UiState } from '../types';
+import type { Agent, Id, Ms, Project, Request, State, ThreadItem, UiState } from '../types';
 import { t as tx } from '../texts';
 
 /** The Define record of a project, as define.ts holds it. */
@@ -24,8 +26,6 @@ interface Pick { option: string | null; note: string; always: boolean }
 type MissionUi = UiState & { picks?: Record<string, Pick>; asks?: Record<string, boolean>; docks?: Record<Id, boolean>; mcPane?: string; about?: number | null };
 /** A thread item as the Project view reads it: Define adds questions, notes and activity lines. */
 type MissionItem = ThreadItem & { q?: Id; about?: number; tone?: string; items?: ThreadItem[] };
-interface ActivityLine extends ToolLine { failed?: boolean }
-interface ActivityItem { id: Id; text?: string | undefined; secs?: unknown; lines: ActivityLine[] }
 interface AskOption { id: string; label: string; example?: string; rec?: boolean; note?: string | null | undefined }
 interface Answered { text?: string | undefined; note?: string | undefined; ts?: Ms | undefined; option: string | null }
 /** One statement of the end result: a Define draft statement, or one of the workflow's. */
@@ -47,25 +47,6 @@ function jump(id: string, pane: string) {
   }, 30);
 }
 const focusBox = (agentId: Id) => setTimeout(() => document.getElementById('composer-' + agentId)?.focus(), 30);
-
-// ---- the conversation ----------------------------------------------------------------
-function Activity({ item, legacy }: { item?: ActivityItem; legacy?: ThreadItem[] | undefined }) {
-  const n = legacy ? legacy.length : item!.lines.length;
-  const failed = legacy ? 0 : item!.lines.filter((l) => l.failed).length;
-  const label = legacy ? (n === 1 ? legacy[0]!.summary : `${legacy[0]!.summary} and ${n - 1} more`) : item!.text;
-  return <details class="mc-act">
-    <summary>
-      <Icon name="chevron-right" size={13} class="chev" />
-      <span class="truncate">{label}</span>
-      {!legacy && <span class="faint num">{failed ? tx('mission.activity.secs_s_failed', { secs: String(item!.secs), failed }) : tx('mission.activity.secs_s', { secs: String(item!.secs) })}</span>}
-    </summary>
-    {legacy
-      ? <div class="mc-act-old">{legacy.map((it) => <ToolGroup key={it.id} item={it} />)}</div>
-      : <ol>
-        {item!.lines.map((l, i) => <li key={i} class={cx(l.failed && 'failed')}><b>{l.verb}</b><span>{l.arg}</span>{l.failed && <i>{tx('mission.activity.failed')}</i>}</li>)}
-      </ol>}
-  </details>;
-}
 
 // ---- one decision that waits for the owner ---------------------------------------------
 // A question of the Define phase, a question from a team, and an approval all read the same
@@ -253,28 +234,9 @@ function Dock({ s, project, lead, d }: { s: State; project: Project; lead: Agent
   </div>;
 }
 
-function Conversation({ s, project, agent, d }: { s: State; project: Project; agent: Agent; d: Define | null }) {
-  const items = threadOf(s, agent.id) as MissionItem[]; const now = useNow();
-  const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true);
-  const count = items.length + (s.pending[agent.id] ? 1 : 0);
-  useLayoutEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [agent.id]);
-  useLayoutEffect(() => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [count]);
-  const onScroll = (e: { currentTarget: HTMLDivElement }) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
-  // The decisions above the message box change the height of this box. It stays at its end.
-  useEffect(() => {
-    const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight; });
-    ro.observe(el); return () => ro.disconnect();
-  }, [agent.id]);
-  // Consecutive tool calls fold into one quiet line.
-  const rows: MissionItem[] = [];
-  for (const it of items) {
-    const last = rows[rows.length - 1];
-    if (it.type === 'tools' && last?.type === 'toolrun') last.items!.push(it);
-    else if (it.type === 'tools') rows.push({ type: 'toolrun', id: 'run-' + it.id, ts: it.ts, items: [it] });
-    else rows.push(it);
-  }
-  // A decision that still waits sits above the message box, not here.
+// The sample lead's column. A decision that still waits sits above the message box, not in the thread.
+function SampleLead({ s, project, agent, d }: { s: State; project: Project; agent: Agent; d: Define | null }) {
+  const now = useNow();
   const isOpen = (id: string) => !!((s.ui as MissionUi).asks || {})[id];
   const block = (r: Request, who = true) => (!recut(r)
     ? <div class="mc-reqs" key={r.id}>
@@ -282,49 +244,20 @@ function Conversation({ s, project, agent, d }: { s: State; project: Project; ag
     </div>
     : r.status === 'open' && !r.heldBy ? null
       : <TeamAsk key={r.id} s={s} project={project} r={r} lead={agent} open={isOpen(askId(r))} />);
-  let lastDay: string | null = null; let lastSpeaker: string | null | undefined = null;
-  return <div ref={box} class="mc-thread" onScroll={onScroll} tabindex={0} aria-label={tx('mission.conversation.conversation_with_the_name', { name: agent.name.toLowerCase() })}>
-    <div class="mc-col">
-      {rows.length === 0 && <div class="empty" data-empty><strong>{tx('mission.conversation.no_messages')}</strong></div>}
-      {rows.map((it) => {
-        const day = it.ts == null ? null : dayLabel(it.ts, now); const head = day !== lastDay ? <div class="day" key={'d' + it.id}>{day}</div> : null; lastDay = day;
-        let body: ComponentChildren = null;
-        if (it.type === 'user' && !it.from) {
-          lastSpeaker = 'you';
-          body = <div class="mc-msg mine" key={it.id}>
-            {it.about && <button type="button" class="mc-ref" onClick={() => jump(`mc-st-${project.id}-${it.about}`, 'doc')}>
-              {tx('mission.conversation.about_statement_about', { about: it.about })}
-            </button>}
-            <div class="mc-prose">{it.text && <Rich mode="active" text={it.text} pid={project.id} />}<Attachments files={it.files} sent={true} /></div>
-            <time>{clock(it.ts)}</time>
-          </div>;
-        } else if (it.type === 'agent' || it.type === 'user') {
-          const from = it.type === 'agent' ? agent : agentOf(s, it.from); const who = it.type === 'agent' ? 'lead' : it.from;
-          const meta = lastSpeaker !== who; lastSpeaker = who;
-          body = <div class="mc-msg" key={it.id}>
-            {meta && <div class="mc-who"><Avatar agent={from} s={s} size="sm" status={false} /><b>{from?.name}</b><time>{clock(it.ts)}</time></div>}
-            <div class="mc-prose">
-              <Rich mode="active" text={it.text} pid={project.id} onCommand={(cmd: string) => { pasteCommand(s, project, cmd); go(`/p/${project.id}/terminal`); }} />
-            </div>
-            {it.requests?.some((id) => { const r = byId(s.requests, id); return r && !(recut(r) && r.status === 'open' && !r.heldBy); }) && <div class="mc-asks">{it.requests!.map((id) => { const r = byId(s.requests, id); return r ? block(r) : null; })}</div>}
-          </div>;
-        } else if (it.type === 'toolrun') body = <Activity key={it.id} legacy={it.items} />;
-        else if (it.type === 'activity') body = <Activity key={it.id} item={it as ActivityItem} />;
-        else if (it.type === 'question') { const q = d?.questions.find((x: DefineQuestion) => x.id === it.q);
-          if (q && q.status !== 'open') { lastSpeaker = 'you'; body = <Question key={it.id} s={s} project={project} q={q} open={isOpen(askId(q))} />; } }
-        else if (it.type === 'request') { const r = byId(s.requests, it.requestId);
-          body = r ? block(r, r.agent !== agent.id) : null; }
-        else if (it.type === 'note') body = <div class={cx('mc-note', it.tone)} key={it.id}>
-          <Icon name={it.icon || 'dot'} size={13} />
-          <span>{it.text}</span>
-          <time>{clock(it.ts)}</time>
-        </div>;
-        else if (it.text) body = <div class="mc-note" key={it.id}><span>{it.text}</span><time>{clock(it.ts)}</time></div>;
-        return [head, body];
-      })}
-      {(s.pending[agent.id] || agent.state === 'working') && <div class="mc-working" role="status"><i class="dot working pulse" /><span>{agent.activity || tx('mission.conversation.working')}</span></div>}
-    </div>
-  </div>;
+  const rows = sampleRows(s, agent.id, {
+    now,
+    statement: (about) => ({ label: tx('mission.sample_lead.about_statement_about', { about }), jump: () => jump(`mc-st-${project.id}-${about}`, 'doc') }),
+    question: (it) => {
+      const q = d?.questions.find((x: DefineQuestion) => x.id === (it as MissionItem).q);
+      return q && q.status !== 'open' ? <Question key={it.id} s={s} project={project} q={q} open={isOpen(askId(q))} /> : null;
+    },
+    onCommand: (cmd) => { pasteCommand(s, project, cmd); go(`/p/${project.id}/terminal`); },
+    requests: (ids) => ids.some((id) => { const r = byId(s.requests, id); return r && !(recut(r) && r.status === 'open' && !r.heldBy); })
+      ? ids.map((id) => { const r = byId(s.requests, id); return r ? block(r) : null; }) : null,
+    request: (r) => block(r, r.agent !== agent.id),
+  });
+  return <ThreadView layout="column" rows={rows} resetKey={agent.id} empty={tx('mission.sample_lead.no_messages')}
+    label={tx('mission.sample_lead.conversation_with_the_name', { name: agent.name.toLowerCase() })} />;
 }
 
 // ---- the real project lead -------------------------------------------------------------
@@ -435,61 +368,43 @@ function placeLeadNotes(items: readonly LeadItem[]): readonly LeadItem[] {
   return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
 }
 
-function LeadRows({ lead, view }: { lead: Agent; view: LeadThreadView }) {
-  const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true);
-  const rows = useMemo(() => placeLeadNotes(view.items), [view.items]);
-  useLayoutEffect(() => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [view.items]);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight; });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const onScroll = (e: { currentTarget: HTMLDivElement }) => {
-    const el = e.currentTarget;
-    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
-  };
-  let lastSpeaker: ThreadItemKind | null = null;
-  return <div ref={box} class="mc-thread mc-lead-thread" onScroll={onScroll} tabindex={0} aria-label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}>
-    <div class="mc-col">
-      {view.hasOlderItems && <div class="mc-note" data-older>{tx('mission.lead_rows.earlier_messages_are_outside_this_view')}</div>}
-      {rows.length === 0 && <div class="empty" data-empty><strong>{view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')}</strong></div>}
-      {rows.map((item) => {
-        const { content } = item;
-        const key = String(item.number);
-        if (content.case === 'tool') {
-          return <div class="mc-act mc-lead-tool" key={key}>
-            <Icon name="wrench" size={13} />
-            <span>{content.value.title}</span>
-            <span class="faint">{leadToolStatus[content.value.status]}</span>
-          </div>;
-        }
-        if (content.case === 'note') {
-          const sentence = leadNoteText[content.value.kind];
-          return sentence ? <div class="mc-note" key={key}>
-            <Icon name="dot" size={13} />
-            <span>
-              <span>{sentence}</span>
-              {content.value.subject && <span class="mc-lead-subject">{content.value.subject}</span>}
-            </span>
-          </div> : null;
-        }
-        if (content.case !== 'text') return null;
-        const mine = item.kind === ThreadItemKind.USER;
-        const meta = !mine && lastSpeaker !== item.kind;
-        lastSpeaker = item.kind;
-        return <div class={cx('mc-msg', mine && 'mine')} key={key}>
-          {meta && <div class="mc-who"><Avatar agent={lead} size="sm" status={false} /><b>{lead.name}</b></div>}
-          <div class="mc-prose"><Rich mode="inert" text={content.value} /></div>
-        </div>;
-      })}
-    </div>
-  </div>;
+/** Maps the server's items of a real lead into rows. A note of an unknown kind draws nothing. */
+function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
+  const rows: ThreadRow[] = [];
+  if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
+  let lastDay: string | null = null;
+  for (const item of placeLeadNotes(view.items)) {
+    const { content } = item;
+    const key = String(item.number);
+    const ts = item.beganAt ? timestampMs(item.beganAt) : undefined;
+    let row: ThreadRow | null = null;
+    if (content.case === 'tool') {
+      row = {
+        kind: 'tool', key, order: Number(item.number), title: content.value.title,
+        status: leadToolStatus[content.value.status], errored: content.value.status === ToolStatus.FAILED,
+      };
+    } else if (content.case === 'note') {
+      const sentence = leadNoteText[content.value.kind];
+      if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
+    } else if (content.case === 'text') {
+      row = item.kind === ThreadItemKind.USER
+        ? { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts }
+        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts };
+    }
+    if (!row) continue;
+    const day = ts === undefined ? null : dayLabel(ts, now);
+    if (day && day !== lastDay) rows.push({ kind: 'day', key: 'd' + key, label: day });
+    if (day) lastDay = day;
+    rows.push(row);
+  }
+  if (view.eligibleAgent?.state === AgentState.WORKING) {
+    rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent: lead, name: lead.name });
+  }
+  return rows;
 }
 
 function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: SessionScope }) {
-  const view = useLeadThread(scope, lead.id);
+  const view = useLeadThread(scope, lead.id); const now = useNow();
   const actions = useRealLeadActions(scope, lead.id, view);
   const record = view.eligibleAgent;
   const shown = shownLead(lead, record);
@@ -505,7 +420,9 @@ function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: Sess
         { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
       ]} />}
     </div>
-    <LeadRows key={lead.id} lead={shown} view={view} />
+    <ThreadView key={lead.id} layout="column" real rows={leadRows(view, shown, now)} resetKey={lead.id}
+      label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}
+      empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     <div class="mc-box">
       <div class="mc-unit">
         <Composer s={composerState} agentId={lead.id} bare leadActions={actions} />
@@ -728,7 +645,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     <div ref={cols} class={cx('mc-cols', !(talk && side) && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? tx('mission.project_shell.agent_thread') : lead.name}>
         {other || (real ? scope && <RealLeadColumn s={s} lead={lead} scope={scope} /> : <>
-        <Conversation s={s} project={project} agent={lead} d={d} />
+        <SampleLead s={s} project={project} agent={lead} d={d} />
         <div class="mc-box">
           <div class="mc-unit">
             <Dock s={s} project={project} lead={lead} d={d} />

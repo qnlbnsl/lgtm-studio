@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
-import { AgentState, type Agent } from '@lgtm/api/agents';
+import { AgentState } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
 import type {
   CreateProjectRequestSchema, CreateProjectResponse, CreateRepositoryRequest, CreateRepositoryResponse,
@@ -8,7 +8,7 @@ import type {
 import { toast } from '../actions';
 import { notify } from '../lib';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
-import { currentLead, currentMachine } from './agent-records';
+import { currentLead, currentMachine, retainedAgent } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
 import { expireSession, type SessionScope } from './sync';
 
@@ -120,8 +120,6 @@ interface LeadActionState {
   cancellations: Map<bigint, LeadIntent>;
   stop?: LeadIntent | undefined;
   stopAcknowledged?: boolean;
-  /** The last agents record that `readiness` used for the stop; its agent is undefined after a fresh snapshot without the lead. */
-  stopRecord?: { readonly agent: Agent | undefined } | undefined;
 }
 
 const leadActionsBySession = new WeakMap<SessionScope, Map<string, LeadActionState>>();
@@ -138,7 +136,6 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
         lead.draft = '';
         lead.send = undefined;
         lead.stop = undefined;
-        lead.stopRecord = undefined;
         lead.cancellations.clear();
       }
       sessionLeads.clear();
@@ -169,11 +166,12 @@ export function bindRealLeadActions(
     const shown = view.eligibleAgent;
     const current = currentLead(scope, agentId);
     const agent = current?.agent;
-    // While the agents watch reconnects there is no current record. Stop agent then follows the last agents
-    // record it used, also while the thread is loading or behind, and a stop that cannot be delivered errors
-    // through the usual path. A fresh snapshot without the lead retains no agent; a new session starts empty.
-    if (current) state.stopRecord = { agent };
-    const record = current ? agent : state.stopRecord ? state.stopRecord.agent : shown;
+    // While the agents watch reconnects there is no current record. Stop agent then follows the last record that
+    // the agents watch accepted, also one that arrived while the conversation was hidden, and a stop that cannot be
+    // delivered errors through the usual path. A snapshot without the lead retains no agent. Send and cancel still
+    // need the current record.
+    const retained = retainedAgent(scope, agentId);
+    const record = current ? agent : retained ? retained.agent : shown;
     const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
     const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
     if (record?.stopping || final) state.stopAcknowledged = false;

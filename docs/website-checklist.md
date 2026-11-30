@@ -209,9 +209,9 @@ The check A22 of the owner, with a real lead on a real machine, is still to be d
 - [ ] Switch between the project lead and another team lead, or return from another agent’s conversation.
       Where: Project lead, Agent thread. When: after sprint 10, with teams.
 - [ ] See messages, attributed replies, collapsed activity and tool output, request cards, and work in progress.
-      Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output, sprint 7 for request cards. The sprint 5 part is real since 2026-11-29. Folded activity follows with issue 1810.
+      Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output, sprint 7 for request cards. The sprint 5 part is real since 2026-11-29. Since 2026-11-29 a real lead also folds a run of tool calls into one line, and shows day headings, a clock on each message and the working mark.
 - [ ] Open oversized tool output and jump to the latest conversation activity.
-      Where: Agent thread. When: sprint 6.
+      Where: Agent thread. When: sprint 6. The button "Latest" is real on a real lead's column since 2026-11-29.
 - [x] Send a message and receive a reply.
       Where: Project lead, Repository agent, Agent thread. When: real today, since 2026-11-29.
 - [x] Keep a text draft while switching conversations or reloading.

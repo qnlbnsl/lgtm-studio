@@ -16,8 +16,9 @@ import {
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
-import { Avatar, Menu, DialogHost, Toasts, Resizer, Thread, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, type TabItem } from './ui';
+import { Avatar, Menu, DialogHost, Toasts, Resizer, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, type TabItem } from './ui';
 import './dialogs';
+import { ThreadView, samplePageThread } from './thread';
 import { Home, AllProjects } from './screens/home';
 import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage } from './screens/project';
 import { ChatTab } from './screens/chat';
@@ -402,7 +403,8 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
 interface SidePanelProps { s: State; agent: Agent; project: Project; inline?: boolean; onBack?: () => void; focusReq?: string | null }
 function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePanel, focusReq = null }: SidePanelProps) {
   const st = agentStatus(s, agent); const isLead = agent.role === 'project-lead';
-  const t = agent.team && teamOf(s, agent.team);
+  const t = agent.team && teamOf(s, agent.team); const now = useNow();
+  useEffect(() => chat.watchThread(agent.id), [agent.id]);
   const close = () => (matchMedia('(max-width: 1180px)').matches ? update((x) => { x.ui.panelDrawer = false; }) : act.setPref('panelOpen', false));
   // A div or an aside. Both take the same attributes here, so the type names one of them.
   const Root = (inline ? 'div' : 'aside') as 'div';
@@ -430,7 +432,7 @@ function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePa
           <button type="button" class="icon-btn only-phone" aria-label={tx('app.side_panel.close')} onClick={close}><Icon name="x" size={16} /></button>
         </>}
     </div>
-    <Thread key={agent.id} s={s} agentId={agent.id} focusReq={isLead ? null : focusReq || s.ui.panelReq} onOpenThread={act.openSidePanel} />
+    <ThreadView key={agent.id} {...samplePageThread(s, agent.id, now, act.openSidePanel)} focusId={!isLead && (focusReq || s.ui.panelReq) ? 'req-' + (focusReq || s.ui.panelReq) : null} />
     {canMessage(s, agent) ? <Composer s={s} agentId={agent.id} /> : <ReadOnlyBar s={s} agent={agent} onLead={onBack} />}
   </Root>;
 }

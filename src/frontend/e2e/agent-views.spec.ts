@@ -137,7 +137,8 @@ const toggle = (page: Page) => page.getByRole('button', { name: /^(Show|Hide) th
 const message = (page: Page) => region(page).getByRole('textbox', { name: 'Message', ...exact });
 const sendButton = (page: Page) => region(page).getByRole('button', { name: 'Send', ...exact });
 const cancelButton = (page: Page) => region(page).getByRole('button', { name: 'Stop this reply', ...exact });
-const status = (page: Page, word: string) => region(page).getByText(word, exact);
+// The lead's state word in the column's head; the working mark of the thread (web-one-thread unit 3) repeats the word.
+const status = (page: Page, word: string) => region(page).getByText(word, exact).and(page.locator(':not(.mc-working > span)'));
 const stopEntry = (page: Page) => region(page).getByRole('menuitem', { name: 'Stop agent', ...exact });
 
 async function navigate(page: Page, path: string) {

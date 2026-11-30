@@ -1,5 +1,6 @@
+import { useEffect } from 'preact/hooks';
 import { live } from '../lib';
-import { compact, busy } from '../live/chat';
+import { compact, busy, watchThread } from '../live/chat';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
 import { Icon, cx, href, useMedia, ago, useNow } from '../lib';
 import {
@@ -8,7 +9,8 @@ import {
   taskPath,
 } from '../data';
 import * as act from '../actions';
-import { Avatar, Thread, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar } from '../ui';
+import { ThreadView, samplePageThread } from '../thread';
+import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar } from '../ui';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 
@@ -83,7 +85,8 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
 }
 
 export function ChatTab({ s, project, agentId, route }: { s: State; project: Project; agentId: Id; route: Route }) {
-  const a = agentOf(s, agentId); const wide = useMedia('(min-width: 1500px)');
+  const a = agentOf(s, agentId); const wide = useMedia('(min-width: 1500px)'); const now = useNow();
+  useEffect(() => watchThread(agentId), [agentId]);
   if (!a || a.project !== project.id) return <div class="page">
     <Empty title={tx('chat.chat_tab.this_agent_is_not_in_this')}>
       <a class="link" href={href(`/p/${project.id}/conversation`)}>{tx('chat.chat_tab.open_the_project_lead')}</a>
@@ -113,7 +116,7 @@ export function ChatTab({ s, project, agentId, route }: { s: State; project: Pro
           { label: tx('chat.chat_tab.open_its_worktree_in_git'), icon: 'git-branch', onSelect: () => { location.hash = `#/p/${project.id}/git`; } },
         ].filter(Boolean)} />
       </header>
-      <Thread key={a.id} s={s} agentId={a.id} center={true} focusReq={route.query.get('req')} onOpenThread={act.openSidePanel} />
+      <ThreadView key={a.id} {...samplePageThread(s, a.id, now, act.openSidePanel)} center={true} focusId={route.query.get('req') ? 'req-' + route.query.get('req') : null} />
       {canMessage(s, a) ? <Composer key={'c' + a.id} s={s} agentId={a.id} center={true} /> : <ReadOnlyBar s={s} agent={a} center={true} />}
     </div>
     {wide && <Aside s={s} project={project} a={a} />}
