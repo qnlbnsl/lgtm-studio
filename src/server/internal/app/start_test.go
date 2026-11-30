@@ -303,6 +303,7 @@ func TestStartWithListedHTTPSLoopbackOrigins(t *testing.T) {
 
 func TestStartRevokesBeforeListen(t *testing.T) {
 	t.Run("changed password blocks readiness", func(t *testing.T) {
+		t.Parallel()
 		cfg, obs := appConfig(t)
 		server := started(t, launchApp(t, cfg, testBudgets(), io.Discard))
 		client := appClient(t)
@@ -350,6 +351,7 @@ func TestStartRevokesBeforeListen(t *testing.T) {
 		{name: "purge rolls back", abort: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			cfg, obs := appConfig(t)
 			server := started(t, launchApp(t, cfg, testBudgets(), io.Discard))
 			client := appClient(t)
@@ -740,5 +742,14 @@ WHERE datname = current_database() AND application_name = $1`, instanceApplicati
 				t.Error("Closing the replacement lock failed.")
 			}
 		})
+	}
+}
+
+// runParallel runs a case side by side with the other cases of its group. Every case of this package opens its own
+// database, its own vault and its own loopback address that the system picks.
+func runParallel(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Parallel()
+		run(t)
 	}
 }

@@ -22,9 +22,9 @@ import (
 )
 
 func TestServerLinkRevisionTwoWiring(t *testing.T) {
-	t.Run("PoolRestart", testFixtureLinkPoolRestart)
-	t.Run("EventRollbackAndAcknowledgements", testFixtureLinkEvents)
-	t.Run("ClaimedSend", testFixtureLinkClaimedSend)
+	t.Run("PoolRestart", parallelCase(testFixtureLinkPoolRestart))
+	t.Run("EventRollbackAndAcknowledgements", parallelCase(testFixtureLinkEvents))
+	t.Run("ClaimedSend", parallelCase(testFixtureLinkClaimedSend))
 }
 
 const wiringPassword = "fixture wiring password"
@@ -422,4 +422,13 @@ func testFixtureLinkClaimedSend(t *testing.T) {
 			SELECT dispatched FROM link_commands WHERE id = $1 AND machine_id = $2 AND attempt = $3`,
 			held.commandID, machine.ID, attempt)
 	})
+}
+
+// parallelCase runs a case side by side with the other cases of its group. Every case opens its own database and
+// its own fixture, and none sets the environment or a package variable.
+func parallelCase(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Parallel()
+		run(t)
+	}
 }

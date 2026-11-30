@@ -195,6 +195,7 @@ func TestScanAndReconnectQueueCommands(t *testing.T) {
 func TestActionRequestKeyReplays(t *testing.T) {
 	for _, route := range actionRoutes {
 		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
 			gate := newStateCommitGate(t)
 			f := newStateCommandsFixture(t, gate)
 			id := f.join(t, f.issue(t, false))

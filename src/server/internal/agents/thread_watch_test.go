@@ -26,12 +26,14 @@ import (
 
 func TestAgentThreadSnapshot(t *testing.T) {
 	t.Run("synthetic empty sender", func(t *testing.T) {
+		t.Parallel()
 		// Stored leads have positive revisions and always open with a user item.
 		frame := threadSnapshotResponse(19, nil, 0, false)
 		requireThreadSnapshot(t, frame, 19, 0, false, 0, 0)
 	})
 
 	t.Run("populated and refusals", func(t *testing.T) {
+		t.Parallel()
 		f := newThreadOutputFixture(t)
 		watch := serveThreadWatch(t, f.leadRecordsFixture, nil, nil)
 		stream := watch.open(t, f.agentID, watch.credential)
@@ -60,6 +62,7 @@ func TestAgentThreadSnapshot(t *testing.T) {
 	})
 
 	t.Run("item limit", func(t *testing.T) {
+		t.Parallel()
 		f := newThreadOutputFixture(t)
 		seedThreadWatchWindow(t, f, 499, "x", initialRecordsGoal, "", false)
 		watch := serveThreadWatch(t, f.leadRecordsFixture, nil, nil)
@@ -78,6 +81,7 @@ func TestAgentThreadSnapshot(t *testing.T) {
 			name = "excess byte drops the older suffix"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newThreadOutputFixture(t)
 			full := strings.Repeat("é", 16384)
 			tail := strings.Repeat("x", 32768-512-1024)
@@ -113,6 +117,7 @@ func TestAgentThreadSnapshot(t *testing.T) {
 	}
 
 	t.Run("one read for cut and revision", func(t *testing.T) {
+		t.Parallel()
 		f := newThreadOutputFixture(t)
 		entered := make(chan struct{})
 		release, open := storetest.Signal(t)

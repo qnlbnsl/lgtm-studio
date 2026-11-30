@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
@@ -34,6 +35,14 @@ type Options struct {
 	AfterHistoryAdoption func(context.Context)
 	// Runner replaces the adapter with a scripted agent in tests. A nil fixture uses normal settings.
 	Runner *RunnerFixture
+	// GuardStartupLimit bounds the setup of an agent's guarded start, as runner.Options.GuardStartupLimit.
+	// Zero means the production value of 120 seconds.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	GuardStartupLimit time.Duration
+	// ReconnectDelays replaces the waits of the link between failed connection attempts, in order; the last one
+	// repeats. Nil means the production delays of 1, 2, 4, 8 and 15 seconds.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	ReconnectDelays []time.Duration
 }
 
 // RunnerFixture supplies the built client for private helpers, the scripted adapter and its

@@ -101,6 +101,24 @@ type LinkSeams struct {
 	BeforeEventAck             func(context.Context, string, uint64)
 	BeforeEventCommit          func(context.Context, string, uint64) error
 	BeforeCommandSend          func(context.Context, string, string) error
+	// Limits shortens the time limits of the services in tests.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	Limits Limits
+}
+
+// Limits holds the time limits that a test may shorten. A zero field means the production value.
+// Stub of the test writer: the fields exist, and nothing reads them yet.
+type Limits struct {
+	// ProjectStart is the lifetime of the start command of a new project's lead (production five minutes).
+	ProjectStart time.Duration
+	// FolderWait bounds how long a folder procedure waits for the machine's answer (production 25 seconds).
+	FolderWait time.Duration
+	// AgentTurn is the lifetime of a turn or permission command of an agent (production two minutes).
+	AgentTurn time.Duration
+	// AgentStop is the lifetime of a stop command that the sweep sends (production two minutes).
+	AgentStop time.Duration
+	// AgentSweep is the interval of the agent sweep (production thirty seconds).
+	AgentSweep time.Duration
 }
 
 // Start checks the prerequisites in order and returns a listening server, or a *StartupError.
@@ -292,8 +310,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
 		PrivateStack: cfg.AllowPrivateStack,
 		Logger:       log,
-		Seams:        link.Seams(seams),
-		Commands:     state,
+		// The link part takes the callbacks only; the limits of the stub of the test writer are not passed yet.
+		Seams: link.Seams{
+			AfterProof: seams.AfterProof, AfterAdmission: seams.AfterAdmission, BeforeEventAck: seams.BeforeEventAck,
+			BeforeEventCommit: seams.BeforeEventCommit, BeforeCommandSend: seams.BeforeCommandSend,
+		},
+		Commands: state,
 	})
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	clients := machines.NewService(s, sessions, registry, tokens).

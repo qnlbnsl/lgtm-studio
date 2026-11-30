@@ -16,20 +16,27 @@ import (
 func TestSprintFourReceiptReplay(t *testing.T) {
 	requirePostgres(t)
 	t.Run("R5", func(t *testing.T) {
+		t.Parallel()
 		t.Run("ServerRestart", func(t *testing.T) {
-			t.Run("RetryWhileOpen", func(t *testing.T) { testPairedProjectRestart(t, true) })
-			t.Run("FirstRetryAfterReport", func(t *testing.T) { testPairedProjectRestart(t, false) })
+			t.Parallel()
+			t.Run("RetryWhileOpen", func(t *testing.T) { t.Parallel(); testPairedProjectRestart(t, true) })
+			t.Run("FirstRetryAfterReport", func(t *testing.T) { t.Parallel(); testPairedProjectRestart(t, false) })
 		})
 	})
-	t.Run("R6", func(t *testing.T) { t.Run("InterruptedAfterAppend", testPairedProjectInterruption) })
-	t.Run("StandingResult", testPairedStandingReplay)
-	t.Run("ExplicitZero", testPairedZeroReceipt)
+	t.Run("R6", func(t *testing.T) {
+		t.Parallel()
+		t.Run("InterruptedAfterAppend", parallel(testPairedProjectInterruption))
+	})
+	t.Run("StandingResult", parallel(testPairedStandingReplay))
+	t.Run("ExplicitZero", parallel(testPairedZeroReceipt))
 	t.Run("DamagedMetadata", func(t *testing.T) {
-		t.Run("MissingWatermark", func(t *testing.T) { testPairedDamagedReceipt(t, "") })
-		t.Run("InvalidWatermark", func(t *testing.T) { testPairedDamagedReceipt(t, `,"last_event_number":-1`) })
+		t.Parallel()
+		t.Run("MissingWatermark", func(t *testing.T) { t.Parallel(); testPairedDamagedReceipt(t, "") })
+		t.Run("InvalidWatermark", func(t *testing.T) { t.Parallel(); testPairedDamagedReceipt(t, `,"last_event_number":-1`) })
 	})
 	t.Run("R11", func(t *testing.T) {
-		t.Run("LegacyReceiptAndBuffer", testLegacyScanReplay)
+		t.Parallel()
+		t.Run("LegacyReceiptAndBuffer", parallel(testLegacyScanReplay))
 	})
 }
 

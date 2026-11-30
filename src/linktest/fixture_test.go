@@ -138,7 +138,16 @@ func newClient(t *testing.T, logs *diagnostics) clienttest.Options {
 			}
 			return ""
 		},
+		ReconnectDelays: pairedReconnectDelays,
 	}
+}
+
+// pairedReconnectDelays are the production reconnect delays of 1, 2, 4, 8 and 15 seconds, ten times shorter.
+// Many paired cases cut a stream or lose a Welcome several times. With the production delays the waits
+// alone took 36 seconds of one case of history effects, measured on 2026-11-29. No paired case proves the
+// delays themselves; the client's own tests do.
+var pairedReconnectDelays = []time.Duration{
+	100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1500 * time.Millisecond,
 }
 
 type runningClient struct {
@@ -339,4 +348,15 @@ func scalar[T any](t *testing.T, db *pgx.Conn, statement string, args ...any) T 
 		t.Fatal("The database observer could not read a test value.")
 	}
 	return value
+}
+
+// parallel runs a paired case side by side with the other cases of its group. Every paired case starts its own
+// server with its own database, its own relay on a loopback port that the system picks, and its own client state
+// under t.TempDir, so no case shares a port, a path or a global with another. A case that sets the environment
+// with t.Setenv cannot use it.
+func parallel(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Parallel()
+		run(t)
+	}
 }

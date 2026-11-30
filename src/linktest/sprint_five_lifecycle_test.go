@@ -65,9 +65,14 @@ const (
 	// The bounded scheduling margin. The marker of delivery is seen at most one poll late.
 	lifecycleGraceEarly = 500 * time.Millisecond
 	lifecycleGraceLate  = 3 * time.Second
-	// The rule of eight minutes and the thirty-second sweep of the Agents part.
+	// The rule of eight minutes of the Agents part. Its sweep runs every thirty seconds in production.
+	// The cases that wait for the sweep set a short interval through servertest.Options.Limits.
 	lifecycleStartLimit = 8 * time.Minute
-	lifecycleSweep      = 30 * time.Second
+	lifecycleShortSweep = time.Second
+	// lifecycleShortStart is the short lifetime of a lead's start (production five minutes) for the unsent start.
+	lifecycleShortStart = 3 * time.Second
+	// lifecycleShortStop is the short lifetime of a stop (production two minutes) for the expired stop.
+	lifecycleShortStop = 4 * time.Second
 
 	// The saturated prefix of 96 kibibytes exceeds the 48-kibibyte buffer and what
 	// the runner accepts before it parks, about 70 kibibytes. The unread remainder
@@ -81,14 +86,6 @@ const (
 
 	lifecycleAnswer       = "working on the lifecycle goal"
 	lifecycleSessionError = "Fixture session setup failed."
-
-	lifecycleWaitsForTermination = "Runner 7 to 9 (the scripted start, the guard, the stop latch, the cancel grace, " +
-		"the release checkpoints and clienttest.Options.Runner), Link 5 to 9, Projects 3 and 7, " +
-		"Agents 2, 4 to 6 and 9 and the joint revision 3 cutover"
-	lifecycleWaitsForRemoval = "Runner 4 and 7 to 9 (the removal teardown and clienttest.Options.Runner), Link 5 to 9, " +
-		"Projects 7 and 8, Agents 2, 6 and 9 and the joint revision 3 cutover"
-	lifecycleWaitsForRestart = "Runner 7 to 9 (before-first-dial, the inherited guard cleanup and clienttest.Options.Runner), " +
-		"Link 5 to 9, Projects 2 and 3, Agents 1, 2, 5, 6 and 9 and the joint revision 3 cutover"
 )
 
 // lifecycleReleaseKinds are the two reports that end a reservation.
@@ -105,29 +102,34 @@ func TestSprintFiveClientProcess(t *testing.T) {
 	})
 }
 
+// This group of 15 paired cases took 24 to 52 seconds alone with the race detector on 2026-11-29, four cases at a
+// time (pairedParallel). Its longest case took 19 seconds. ExpiredStop uses short limits of the stop and the sweep.
 func TestSprintFiveTermination(t *testing.T) {
 	t.Run("Control", func(t *testing.T) {
-		t.Run("Scripts", testLifecycleScriptControl)
-		t.Run("Upstream", testLifecycleUpstreamControl)
-		t.Run("ReportHold", testLifecycleReportHoldControl)
+		t.Parallel()
+		t.Run("Scripts", parallel(testLifecycleScriptControl))
+		t.Run("Upstream", parallel(testLifecycleUpstreamControl))
+		t.Run("ReportHold", parallel(testLifecycleReportHoldControl))
 	})
-	t.Run("CancelIgnored", testLifecycleCancelIgnored)
-	t.Run("StopWithChild", testLifecycleStopWithChild)
-	t.Run("CancelIgnoredWhileFull", testLifecycleCancelIgnoredWhileFull)
-	t.Run("StopDuringStart", testLifecycleStopDuringStart)
-	t.Run("StopOffline", testLifecycleStopOffline)
-	t.Run("StartupFailureWithChild", testLifecycleStartupFailureWithChild)
-	t.Run("ExpiredStop", testLifecycleExpiredStop)
-	t.Run("RemoveWorkingMachine", testLifecycleRemoveWorkingMachine)
+	t.Run("CancelIgnored", parallel(testLifecycleCancelIgnored))
+	t.Run("StopWithChild", parallel(testLifecycleStopWithChild))
+	t.Run("CancelIgnoredWhileFull", parallel(testLifecycleCancelIgnoredWhileFull))
+	t.Run("StopDuringStart", parallel(testLifecycleStopDuringStart))
+	t.Run("StopOffline", parallel(testLifecycleStopOffline))
+	t.Run("StartupFailureWithChild", parallel(testLifecycleStartupFailureWithChild))
+	t.Run("ExpiredStop", parallel(testLifecycleExpiredStop))
+	t.Run("RemoveWorkingMachine", parallel(testLifecycleRemoveWorkingMachine))
 }
 
+// This group took 25 seconds alone with the race detector on 2026-11-29, four cases at a time (pairedParallel). Its
+// longest case, StartTimeoutUnsent, took 16 seconds with a start lifetime of three seconds and a sweep of one second.
 func TestSprintFiveClientRestart(t *testing.T) {
-	t.Run("Running", func(t *testing.T) { testLifecycleRestart(t, "") })
-	t.Run("BeforeStartedBuffer", func(t *testing.T) { testLifecycleRestart(t, lifecycleBeforeStarted) })
-	t.Run("AfterStartedBuffer", func(t *testing.T) { testLifecycleRestart(t, lifecycleAfterStarted) })
-	t.Run("StartNotSent", testLifecycleStartNotSent)
-	t.Run("StartTimeoutUnsent", func(t *testing.T) { testLifecycleStartTimeout(t, false) })
-	t.Run("StartTimeoutRetained", func(t *testing.T) { testLifecycleStartTimeout(t, true) })
+	t.Run("Running", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, "") })
+	t.Run("BeforeStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleBeforeStarted) })
+	t.Run("AfterStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleAfterStarted) })
+	t.Run("StartNotSent", parallel(testLifecycleStartNotSent))
+	t.Run("StartTimeoutUnsent", func(t *testing.T) { t.Parallel(); testLifecycleStartTimeout(t, false) })
+	t.Run("StartTimeoutRetained", func(t *testing.T) { t.Parallel(); testLifecycleStartTimeout(t, true) })
 }
 
 // The scenarios of item 3, in the Runner's grammar.
@@ -1022,6 +1024,7 @@ func runLifecycleClientProcess(path string) int {
 	}
 	gate := &lifecycleFileGate{dir: input.Control, holds: input.Holds}
 	opts := clienttest.Options{StateDir: input.StateDir, Version: input.Version, Stderr: log,
+		ReconnectDelays: pairedReconnectDelays,
 		Getenv: func(name string) string {
 			switch name {
 			case "HOME":
@@ -1398,6 +1401,8 @@ type lifecycleOptions struct {
 	firstHolds  []string
 	bufferBytes int
 	sendGate    bool
+	// server changes the options of the server before it starts, for example to shorten its limits.
+	server func(*servertest.Options)
 }
 
 type lifecycleFixture struct {
@@ -1444,7 +1449,11 @@ func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixtu
 		f.send = &lifecycleSendGate{entered: make(chan string, 1), returned: make(chan error, 1)}
 		seams.BeforeCommandSend = f.send.hook
 	}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, LinkSeams: seams})
+	serverOptions := servertest.Options{Password: fixturePassword, LinkSeams: seams}
+	if options.server != nil {
+		options.server(&serverOptions)
+	}
+	f.server = servertest.Start(t, serverOptions)
 	if f.send != nil {
 		db := openObserver(t, f.server)
 		f.send.mu.Lock()
@@ -1910,7 +1919,7 @@ func testLifecycleLaunchControl(t *testing.T) {
 // Termination.
 
 func testLifecycleCancelIgnored(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleIgnoresCancel)
 	lead, start, _ := f.createLead(t, "paired cancel goal")
@@ -1943,7 +1952,7 @@ func testLifecycleCancelIgnored(t *testing.T) {
 }
 
 func testLifecycleStopWithChild(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
 	lead, start, _ := f.createLead(t, "paired stop goal")
@@ -1984,7 +1993,7 @@ func testLifecycleStopWithChild(t *testing.T) {
 }
 
 func testLifecycleCancelIgnoredWhileFull(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{bufferBytes: sprintFiveOutputSmallBuffer})
 	f.useScenario(lifecycleFillsThenIgnoresCancel)
 	lead, start, _ := f.createLead(t, "paired saturated cancel goal")
@@ -2058,7 +2067,7 @@ func testLifecycleCancelIgnoredWhileFull(t *testing.T) {
 }
 
 func testLifecycleStopDuringStart(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
 	spawn := f.gate.hold(t, itemSevenGuardSpawn, nil)
@@ -2090,7 +2099,7 @@ func testLifecycleStopDuringStart(t *testing.T) {
 }
 
 func testLifecycleStopOffline(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
 	lead, start, _ := f.createLead(t, "paired offline stop goal")
@@ -2118,7 +2127,7 @@ func testLifecycleStopOffline(t *testing.T) {
 }
 
 func testLifecycleStartupFailureWithChild(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleFailsSession)
 	teardown := f.gate.hold(t, lifecycleBeforeTeardown, nil)
@@ -2170,8 +2179,11 @@ func testLifecycleStartupFailureWithChild(t *testing.T) {
 }
 
 func testLifecycleExpiredStop(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForTermination)
-	f := newLifecycleFixture(t, lifecycleOptions{})
+	requirePostgres(t)
+	// A short stop lifetime and a short sweep stand in for the two minutes and the thirty seconds of production.
+	f := newLifecycleFixture(t, lifecycleOptions{server: func(o *servertest.Options) {
+		o.Limits.AgentStop, o.Limits.AgentSweep = lifecycleShortStop, lifecycleShortSweep
+	}})
 	f.useScenario(lifecycleRunning)
 	lead, start, _ := f.createLead(t, "paired expired stop goal")
 	f.waitMarker(t, start, "answered")
@@ -2183,6 +2195,9 @@ func testLifecycleExpiredStop(t *testing.T) {
 	stop := delay.wait(t)
 	if stop.GetStopAgent().GetStartId() != start || stop.GetExpiresAt() == nil {
 		t.Fatal("The held stop did not name the exact start and its expiry.")
+	}
+	if until := time.Until(stop.GetExpiresAt().AsTime()); until > lifecycleShortStop {
+		t.Fatalf("The held stop expires in %v. The fixture set a stop lifetime of %v.", until.Round(time.Millisecond), lifecycleShortStop)
 	}
 	// Only this stop waits. Heartbeats, acknowledgements and other commands pass.
 	select {
@@ -2218,7 +2233,7 @@ func testLifecycleExpiredStop(t *testing.T) {
 }
 
 func testLifecycleRemoveWorkingMachine(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForRemoval)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
 	lead, start, projectID := f.createLead(t, "paired removal goal")
@@ -2278,7 +2293,7 @@ func legEnded(leg *relayLeg) bool {
 // testLifecycleRestart kills the client while the lead runs or at one of the two
 // AgentStarted checkpoints, then proves cleanup before the replacement dials.
 func testLifecycleRestart(t *testing.T, position string) {
-	itemSevenBoundary(t, lifecycleWaitsForRestart)
+	requirePostgres(t)
 	var holds []string
 	if position != "" {
 		holds = []string{position}
@@ -2347,7 +2362,7 @@ func testLifecycleRestart(t *testing.T, position string) {
 }
 
 func testLifecycleStartNotSent(t *testing.T) {
-	itemSevenBoundary(t, lifecycleWaitsForRestart)
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{process: true, sendGate: true})
 	f.useScenario(lifecycleRunning)
 	f.send.arm(t)
@@ -2389,9 +2404,17 @@ func testLifecycleStartNotSent(t *testing.T) {
 }
 
 // testLifecycleStartTimeout disconnects after creation and ages the exact lead past the rule of eight minutes.
+// A short sweep stands in for the thirty seconds of production. The unsent start also has a short lifetime,
+// which stands in for the five minutes of production. The retained start keeps the production lifetime,
+// because the client takes it before the cut.
 func testLifecycleStartTimeout(t *testing.T, retained bool) {
-	itemSevenBoundary(t, lifecycleWaitsForRestart)
-	f := newLifecycleFixture(t, lifecycleOptions{sendGate: !retained})
+	requirePostgres(t)
+	f := newLifecycleFixture(t, lifecycleOptions{sendGate: !retained, server: func(o *servertest.Options) {
+		o.Limits.AgentSweep = lifecycleShortSweep
+		if !retained {
+			o.Limits.ProjectStart = lifecycleShortStart
+		}
+	}})
 	f.useScenario(lifecycleRunning)
 	var started *lifecycleReportHold
 	if retained {
@@ -2422,14 +2445,15 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_STARTING && agent.GetHoldsFolder()
 	})
 	if !retained {
-		waitFor(t, 6*time.Minute, "the unsent start's expiry", func() bool {
+		waitFor(t, lifecycleShortStart+20*time.Second, "the unsent start's expiry", func() bool {
 			return scalar[bool](t, f.db, "SELECT expires_at < now() FROM link_commands WHERE id=$1", start)
 		})
 	}
 
 	f.ageLead(t, lead, lifecycleStartLimit-40*time.Second)
+	// Five sweeps run in this time.
 	select {
-	case <-time.After(lifecycleSweep + 5*time.Second):
+	case <-time.After(5*lifecycleShortSweep + 500*time.Millisecond):
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
@@ -2437,7 +2461,7 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 		t.Fatal("The sweep failed the lead before eight minutes had passed.")
 	}
 	f.ageLead(t, lead, lifecycleStartLimit+time.Second)
-	f.log.wait(t, 2*lifecycleSweep, "the sweep to fail the lead with start timed out", lead,
+	f.log.wait(t, 45*time.Second, "the sweep to fail the lead with start timed out", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_TIMED_OUT, true, true))
 	if rows, ok := snapshot(t.Context(), f.page); !ok || !slices.ContainsFunc(rows, func(row *webv1.Client) bool {
 		return row.GetId() == f.id && row.GetState() == webv1.ClientState_CLIENT_STATE_OFFLINE

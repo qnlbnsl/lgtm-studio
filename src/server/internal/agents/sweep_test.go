@@ -82,6 +82,10 @@ VALUES ($1, $2, 'start_agent', $3, $4, $4::timestamptz + interval '5 minutes')
 		}
 	})
 
+	// RealTick waits for one pass of the production ticker of 30 seconds on purpose: it proves that the real periodic
+	// pass runs after the first one. Alone with the race detector it took 30.5 seconds on 2026-11-29. The agents
+	// service has no setting for its interval, so a shorter pass is proven through app.Limits.AgentSweep in
+	// servertest.TestLimitsAgentStopAndSweep instead.
 	t.Run("RealTick", func(t *testing.T) {
 		f := newSettlementFixture(t)
 		machine := f.machine(t)

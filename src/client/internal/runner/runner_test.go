@@ -723,7 +723,8 @@ type runnerGuard struct {
 	group   int
 }
 
-func newRunnerFixture(t *testing.T, build acpFixtureBuild, limit int) *runnerFixture {
+// newRunnerFixture opens a runner over a scratch state folder. Each configure function may change the options first.
+func newRunnerFixture(t *testing.T, build acpFixtureBuild, limit int, configure ...func(*Options)) *runnerFixture {
 	t.Helper()
 	root := claimTestRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
@@ -748,6 +749,9 @@ func newRunnerFixture(t *testing.T, build acpFixtureBuild, limit int) *runnerFix
 		},
 		StartGuard: f.startGuard, Emit: f.reports.emit, SpaceAvailable: f.reports.spaceAvailable,
 		Checkpoint: f.checkpoint, NewCancelTimer: f.clock.newTimer,
+	}
+	for _, change := range configure {
+		change(&f.opts)
 	}
 	f.reports.groupRelease = f.groupProvedAtAppend
 	f.open(t)

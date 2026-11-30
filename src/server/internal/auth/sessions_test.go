@@ -171,6 +171,9 @@ func finishesPromptly[V any](t *testing.T, what string, task *storetest.Task[V])
 	}
 }
 
+// TestSessionLifecycle is one ordered flow of 25 scrypt derivations of the product, each about 1.7 seconds with the race
+// detector, so it took 43 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
+// production key derivation, so it stays one flow.
 func TestSessionLifecycle(t *testing.T) {
 	pw := mustPassword(t, "lifecycle password")
 	f := newSessionFixture(t, fixtureNow)
@@ -273,6 +276,9 @@ func TestTokenVerifierRefusesNoncanonicalText(t *testing.T) {
 	}
 }
 
+// TestSessionIssueSerializes is one ordered flow of 17 scrypt derivations of the product, each about 1.7 seconds with the race
+// detector, so it took 32 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
+// production key derivation, so it stays one flow.
 func TestSessionIssueSerializes(t *testing.T) {
 	pw := mustPassword(t, "serialize password")
 	f := newSessionFixture(t, fixtureNow)
@@ -390,6 +396,9 @@ $$`)
 	}
 }
 
+// TestCheckRejectsForeignBinding is one ordered flow of 19 scrypt derivations of the product, each about 1.7 seconds with the race
+// detector, so it took 35 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
+// production key derivation, so it stays one flow.
 func TestCheckRejectsForeignBinding(t *testing.T) {
 	pw := mustPassword(t, "own password")
 	other := mustPassword(t, "another password")
@@ -573,6 +582,9 @@ func TestSessionsUseDatabaseClock(t *testing.T) {
 	})
 }
 
+// TestSessionBindingCache is one ordered flow of 20 scrypt derivations of the product, each about 1.7 seconds with the race
+// detector, so it took 36 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
+// production key derivation, so it stays one flow.
 func TestSessionBindingCache(t *testing.T) {
 	pw := mustPassword(t, "cache password")
 	f2 := newSessionFixture(t, fixtureNow)

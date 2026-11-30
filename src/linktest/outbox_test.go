@@ -44,6 +44,8 @@ type ackGate struct {
 	release chan struct{}
 }
 
+// This test is one ordered flow that stops and restarts the server three times. It took 35 to 37 seconds alone with
+// the race detector on 2026-11-29, because each restart opens the database, migrates it and reaches the vault again.
 func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
 	requirePostgres(t)
 	var activeGate atomic.Pointer[ackGate]

@@ -60,14 +60,24 @@ type projectApp struct {
 	machines lgtmv1connect.ClientServiceClient
 	session  lgtmv1connect.SessionServiceClient
 	link     linkv1connect.LinkServiceClient
+	// limits reaches the server on every start, also after a restart.
+	limits Limits
 }
+
+// projectShortFolderWait replaces the production folder wait of 25 seconds in a case that waits for it to end.
+const projectShortFolderWait = 6 * time.Second
 
 func startProjectApp(t *testing.T) *projectApp {
 	t.Helper()
-	return startProjectAppWithTrace(t, nil)
+	return startProjectAppWith(t, nil, Limits{})
 }
 
 func startProjectAppWithTrace(t *testing.T, tracer pgx.QueryTracer) *projectApp {
+	t.Helper()
+	return startProjectAppWith(t, tracer, Limits{})
+}
+
+func startProjectAppWith(t *testing.T, tracer pgx.QueryTracer, limits Limits) *projectApp {
 	t.Helper()
 	cfg, obs := appConfig(t)
 	cfg.Postgres.ConnConfig.Tracer = tracer
@@ -79,6 +89,7 @@ func startProjectAppWithTrace(t *testing.T, tracer pgx.QueryTracer) *projectApp 
 		machines: lgtmv1connect.NewClientServiceClient(owner, cfg.PublicURL),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, cfg.PublicURL),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, cfg.PublicURL),
+		limits:   limits,
 	}
 	f.start(t)
 	signIn(t, owner, cfg)
@@ -87,7 +98,7 @@ func startProjectAppWithTrace(t *testing.T, tracer pgx.QueryTracer) *projectApp 
 
 func (f *projectApp) start(t *testing.T) {
 	t.Helper()
-	server, err := Start(t.Context(), f.cfg, nil)
+	server, err := StartWithLinkSeams(t.Context(), f.cfg, nil, LinkSeams{Limits: f.limits})
 	if err != nil {
 		t.Fatal("The assembled application did not start.")
 	}
@@ -304,6 +315,7 @@ func requireProjectAdd(t *testing.T, got projectRPC[webv1.AddRepositoryResponse]
 
 func TestProjectStartupAndFixedRefusals(t *testing.T) {
 	t.Run("Migration", func(t *testing.T) {
+		t.Parallel()
 		f := startProjectApp(t)
 		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=2)
 			AND to_regclass('repositories') IS NOT NULL AND to_regclass('repository_folders') IS NOT NULL
@@ -313,6 +325,7 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 	})
 
 	t.Run("OverlappingReport", func(t *testing.T) {
+		t.Parallel()
 		report := link.PartHooks{ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportFolderSeen: func(context.Context, *store.Tx, string, *linkv1.Event) error { return nil },
 		}}
@@ -341,10 +354,10 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("DiscoveryAndGuards", testProjectAppGuards)
-	t.Run("MalformedAndOversized", testProjectAppMalformed)
-	t.Run("FolderRefusalsAndRestart", testProjectAppFolderRefusals)
-	t.Run("RemovalWithoutPendingCommands", testProjectAppRemovalWithoutPending)
+	t.Run("DiscoveryAndGuards", runParallel(testProjectAppGuards))
+	t.Run("MalformedAndOversized", runParallel(testProjectAppMalformed))
+	t.Run("FolderRefusalsAndRestart", runParallel(testProjectAppFolderRefusals))
+	t.Run("RemovalWithoutPendingCommands", runParallel(testProjectAppRemovalWithoutPending))
 }
 
 func testProjectAppGuards(t *testing.T) {
@@ -551,7 +564,8 @@ func (f *projectApp) requireMigration(t *testing.T) {
 }
 
 func testProjectAppFolderRefusals(t *testing.T) {
-	f := startProjectApp(t)
+	// The sweep case below waits until the server's folder wait ends, so the wait is short.
+	f := startProjectAppWith(t, nil, Limits{FolderWait: projectShortFolderWait})
 	f.requireMigration(t)
 	m := f.join(t)
 	inspect := func(machine, path, key string) error {
@@ -859,12 +873,12 @@ func (f *projectApp) remove(t *testing.T, machineID, key string) {
 }
 
 func TestProjectStartupRepositoryWatch(t *testing.T) {
-	t.Run("AttachmentAndRemoval", testProjectAppAttachmentAndRemoval)
-	t.Run("QueuedSaveAfterRemoval", testProjectAppQueuedSave)
-	t.Run("LargeRemoval", func(t *testing.T) { testProjectAppLargeRemoval(t, false) })
-	t.Run("LargeStagedRemoval", func(t *testing.T) { testProjectAppLargeRemoval(t, true) })
-	t.Run("LagAtFrameBoundary", testProjectAppFrameBoundaryLag)
-	t.Run("LagDuringSocketWrite", testProjectAppSocketLag)
+	t.Run("AttachmentAndRemoval", runParallel(testProjectAppAttachmentAndRemoval))
+	t.Run("QueuedSaveAfterRemoval", runParallel(testProjectAppQueuedSave))
+	t.Run("LargeRemoval", func(t *testing.T) { t.Parallel(); testProjectAppLargeRemoval(t, false) })
+	t.Run("LargeStagedRemoval", func(t *testing.T) { t.Parallel(); testProjectAppLargeRemoval(t, true) })
+	t.Run("LagAtFrameBoundary", runParallel(testProjectAppFrameBoundaryLag))
+	t.Run("LagDuringSocketWrite", runParallel(testProjectAppSocketLag))
 }
 
 func testProjectAppAttachmentAndRemoval(t *testing.T) {

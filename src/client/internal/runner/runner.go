@@ -49,6 +49,11 @@ type Options struct {
 
 	// Refresh reloads screening inputs before checking keys and numbering output.
 	Refresh func() error
+
+	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
+	// the first report. Zero means the production value of 120 seconds.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	GuardStartupLimit time.Duration
 }
 
 const (

@@ -273,8 +273,7 @@ func testFolderReportIdentity(t *testing.T) {
 	storetest.Exec(t, f.obs, `INSERT INTO fixture_folder_operation (id, machine_id, command_id)
 		VALUES ($1, $2, $3)`, open, owner.ID, openCommand.id)
 	sendHandshake(t, original, heartbeatFrame(nil, nil))
-	requireHeartbeatAck(t, original)
-	requireFolderDelivery(t, original, openCommand, 1)
+	requireHeartbeatAckAndFolderDelivery(t, original, openCommand, 1)
 
 	foreign := submitAdmission(t, f, wire, other.ID, otherKey, fixtureStreamID(t), 1)
 	requireAdmissionWelcome(t, foreign, 0)
@@ -366,6 +365,28 @@ func seedFolderCommand(t *testing.T, f *handshakeFixture, machine, operation str
 	storetest.Exec(t, f.obs, `INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5::timestamptz - interval '2 minutes', $5)`, row.id, machine, CommandLookAtFolder, payload, row.expires)
 	return row
+}
+
+// requireHeartbeatAckAndFolderDelivery reads the answer of a heartbeat and the delivery of a folder command that was
+// stored before the heartbeat, in either order. The server does not order them: a pending wake makes the writer send
+// a command before it reads the next frame, and the settlement just before can leave such a wake.
+func requireHeartbeatAckAndFolderDelivery(t *testing.T, peer *openClientStream, row claimFixtureRow, attempt uint32) {
+	t.Helper()
+	var answered, delivered bool
+	for range 2 {
+		frame, err := peer.Receive()
+		switch {
+		case err != nil:
+			t.Fatal("The stream ended before the heartbeat answer and the folder delivery.")
+		case frame.GetHeartbeatAck() != nil && !answered:
+			answered = true
+		case frame.GetCommand().GetLookAtFolder() != nil && frame.GetCommand().GetId() == row.id && !delivered:
+			row.requireFrame(t, frame.GetCommand(), attempt)
+			delivered = true
+		default:
+			t.Fatal("The stream sent a frame other than the heartbeat answer and the expected folder head.")
+		}
+	}
 }
 
 func requireFolderDelivery(t *testing.T, peer *openClientStream, row claimFixtureRow, attempt uint32) {
@@ -931,9 +952,11 @@ func testFolderQueue(t *testing.T, release string) {
 			SET expires_at = clock_timestamp() - interval '23 hours 1 minute',
 				created_at = clock_timestamp() - interval '23 hours 2 minutes' WHERE id = $1`, first.id)
 		sendHandshake(t, peer, heartbeatFrame(nil, nil))
-		requireHeartbeatAck(t, peer)
+		requireHeartbeatAckAndFolderDelivery(t, peer, second, 1)
 	}
-	requireFolderDelivery(t, peer, second, 1)
+	if release != "OfferCutoff" {
+		requireFolderDelivery(t, peer, second, 1)
+	}
 	switch release {
 	case "Staged":
 		if !hasSettlementStage(t, f.presenceFixture, first.id, "done", 1) {

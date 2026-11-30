@@ -37,9 +37,6 @@ import (
 // The fixture in this file is shared with sprint_five_choices_test.go.
 
 const (
-	// itemSevenCandidateVariable lets the orchestrator run the paired scenarios on a candidate.
-	itemSevenCandidateVariable = "LGTM_S5_JOINT_CANDIDATE"
-
 	itemSevenRootRecheck   = "before-repository-root-recheck"
 	itemSevenCreated       = "after-repository-created"
 	itemSevenGuardSpawn    = "before-guard-spawn"
@@ -55,25 +52,7 @@ const (
 	itemSevenFolderHeld    = "A lead already holds this folder."
 	itemSevenAgentLimit    = "The machine has reached its agent limit."
 	itemSevenChoiceMissing = "The selected agent choice is not available on this machine."
-
-	itemSevenWaitsForCreation = "Runner 9 (clienttest.Options.Runner, Facts.repository_root and the repository dispatcher), " +
-		"Link 5 to 9 (the root reader and routes), Projects 7, Agents 9 and the joint revision 3 cutover"
-	itemSevenWaitsForProjects = "Runner 7 to 9 (the scripted start and its checkpoints), Link 5 to 9, Projects 7, " +
-		"Agents 4, 6 and 9 and the joint revision 3 cutover"
-	itemSevenWaitsForChoices = "Runner 9 (the scripted description), Link 5 to 9, Agents 4, 6 and 9 " +
-		"(the choice route, received description check and WatchHarnessChoices) and the joint revision 3 cutover"
 )
-
-// itemSevenBoundary is the one marked skip of each paired scenario of item 7. The scenario
-// source and its expected observations are frozen. The orchestrator sets the variable on the
-// first candidate where the fixture reaches the boundary and records the real red and green runs.
-func itemSevenBoundary(t *testing.T, waitsFor string) {
-	t.Helper()
-	if os.Getenv(itemSevenCandidateVariable) != "1" {
-		t.Skipf("Waits for %s.", waitsFor)
-	}
-	requirePostgres(t)
-}
 
 // itemSevenRunner mirrors the fields of clienttest.RunnerFixture that Runner item 9 adds.
 type itemSevenRunner struct {
@@ -512,7 +491,18 @@ func (w *itemSevenWatch[T]) waitItem(t *testing.T, what string, match func(T) bo
 type itemSevenOptions struct {
 	limit   uint32
 	session itemSevenSession
+	// server changes the options of the server before it starts, for example to shorten its limits.
+	server func(*servertest.Options)
 }
+
+// itemSevenShortFolderWait is the short folder wait (production 25 seconds) of the cases whose call outlives it.
+// A folder call that the real client answers still completes well inside it.
+const itemSevenShortFolderWait = 6 * time.Second
+
+// itemSevenShortSweep is the short interval of the agent sweep (production thirty seconds).
+const itemSevenShortSweep = time.Second
+
+func itemSevenShortWait(o *servertest.Options) { o.Limits.FolderWait = itemSevenShortFolderWait }
 
 type itemSevenFixture struct {
 	*projectFixture
@@ -546,7 +536,11 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 	}
 	f := &itemSevenFixture{projectFixture: new(projectFixture), wire: new(itemSevenWire),
 		gate: new(itemSevenCheckpoints), session: options.session}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
+	serverOptions := servertest.Options{Password: fixturePassword}
+	if options.server != nil {
+		options.server(&serverOptions)
+	}
+	f.server = servertest.Start(t, serverOptions)
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -1158,17 +1152,21 @@ func itemSevenCategory(config []itemSevenACPConfig, category string) (itemSevenA
 	return itemSevenACPConfig{}, nil
 }
 
+// This group of 14 paired cases took 23 seconds alone with the race detector on 2026-11-29, four cases at a time
+// (pairedParallel). Its longest case took 17 seconds with a folder wait of six seconds.
 func TestSprintFiveRepository(t *testing.T) {
-	t.Run("FixtureControls", testItemSevenFixtureControls)
-	t.Run("CreateAndFirstCommit", testItemSevenCreateAndFirstCommit)
-	t.Run("LostReport", testItemSevenLostReport)
+	t.Run("FixtureControls", parallel(testItemSevenFixtureControls))
+	t.Run("CreateAndFirstCommit", parallel(testItemSevenCreateAndFirstCommit))
+	t.Run("LostReport", parallel(testItemSevenLostReport))
 	t.Run("LateReport", func(t *testing.T) {
-		t.Run("ReportBeforeAttach", func(t *testing.T) { testItemSevenLateReport(t, false) })
-		t.Run("AttachBeforeReport", func(t *testing.T) { testItemSevenLateReport(t, true) })
+		t.Parallel()
+		t.Run("ReportBeforeAttach", func(t *testing.T) { t.Parallel(); testItemSevenLateReport(t, false) })
+		t.Run("AttachBeforeReport", func(t *testing.T) { t.Parallel(); testItemSevenLateReport(t, true) })
 	})
 	t.Run("SelectionAndCapacity", func(t *testing.T) {
-		t.Run("Selection", testItemSevenSelection)
-		t.Run("Capacity", testItemSevenCapacity)
+		t.Parallel()
+		t.Run("Selection", parallel(testItemSevenSelection))
+		t.Run("Capacity", parallel(testItemSevenCapacity))
 	})
 }
 
@@ -1468,7 +1466,7 @@ func testItemSevenStartScriptControl(t *testing.T) {
 // CreateAndFirstCommit proves confined creation, the refusals, the root race and the first
 // commit observed in the held checkout.
 func testItemSevenCreateAndFirstCommit(t *testing.T) {
-	itemSevenBoundary(t, itemSevenWaitsForCreation)
+	requirePostgres(t)
 	f := newItemSevenFixture(t, itemSevenOptions{})
 
 	key := newPairedID()
@@ -1594,8 +1592,9 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 // LostReport kills the client after publication and before numbering. The original key
 // returns the unknown outcome, and Add repository attaches the checkout.
 func testItemSevenLostReport(t *testing.T) {
-	itemSevenBoundary(t, itemSevenWaitsForCreation)
-	f := newItemSevenFixture(t, itemSevenOptions{})
+	requirePostgres(t)
+	// The in-flight call waits for the folder wait. A short wait stands in for the 25 seconds of production.
+	f := newItemSevenFixture(t, itemSevenOptions{server: itemSevenShortWait})
 	key := newPairedID()
 	path := filepath.Join(f.root, "lost")
 	hold := f.gate.hold(t, itemSevenCreated, func(call itemSevenCall) bool {
@@ -1647,8 +1646,9 @@ func testItemSevenLostReport(t *testing.T) {
 // LateReport holds the report past the call and past the real sweep, then releases it in
 // either order with the manual attachment.
 func testItemSevenLateReport(t *testing.T, attachFirst bool) {
-	itemSevenBoundary(t, itemSevenWaitsForProjects)
-	f := newItemSevenFixture(t, itemSevenOptions{})
+	requirePostgres(t)
+	// The in-flight call waits for the folder wait. A short wait stands in for the 25 seconds of production.
+	f := newItemSevenFixture(t, itemSevenOptions{server: itemSevenShortWait})
 	key := newPairedID()
 	name := "late"
 	path := filepath.Join(f.root, name)
@@ -1732,7 +1732,7 @@ func testItemSevenLateReport(t *testing.T, attachFirst bool) {
 
 // Selection uses the lowest saved folder identifier and never falls back to another checkout.
 func testItemSevenSelection(t *testing.T) {
-	itemSevenBoundary(t, itemSevenWaitsForProjects)
+	requirePostgres(t)
 	f := newItemSevenFixture(t, itemSevenOptions{})
 	source, _, _ := gitCheckout(t)
 	clone := itemSevenClone(t, source)
@@ -1814,8 +1814,9 @@ func (d *itemSevenDropReply) RoundTrip(req *http.Request) (*http.Response, error
 
 // Capacity counts a live lead and a failed lead that still holds its checkout.
 func testItemSevenCapacity(t *testing.T) {
-	itemSevenBoundary(t, itemSevenWaitsForProjects)
-	f := newItemSevenFixture(t, itemSevenOptions{limit: 1})
+	requirePostgres(t)
+	// The held start waits for the sweep. A short sweep stands in for the thirty seconds of production.
+	f := newItemSevenFixture(t, itemSevenOptions{limit: 1, server: func(o *servertest.Options) { o.Limits.AgentSweep = itemSevenShortSweep }})
 	f.machines.waitItem(t, "the machine watch to show the agent limit of one", func(row *webv1.Client) bool {
 		return row.GetId() == f.id && row.GetAgentLimit() == 1
 	})

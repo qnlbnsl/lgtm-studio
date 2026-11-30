@@ -24,16 +24,18 @@ const (
 
 func TestServerAuthorityOnHistoryCommands(t *testing.T) {
 	requirePostgres(t)
-	t.Run("H3", testHistoryScans)
-	t.Run("H4", testHistoryRestart)
-	t.Run("H5", testHistoryFolderOperations)
+	t.Run("H3", parallel(testHistoryScans))
+	t.Run("H4", parallel(testHistoryRestart))
+	t.Run("H5", parallel(testHistoryFolderOperations))
 	t.Run("H8", func(t *testing.T) {
-		t.Run("LostWelcome", func(t *testing.T) { testHistoryLostWelcome(t, false) })
-		t.Run("WithPendingSetState", func(t *testing.T) { testHistoryLostWelcome(t, true) })
+		t.Parallel()
+		t.Run("LostWelcome", func(t *testing.T) { t.Parallel(); testHistoryLostWelcome(t, false) })
+		t.Run("WithPendingSetState", func(t *testing.T) { t.Parallel(); testHistoryLostWelcome(t, true) })
 	})
 	t.Run("H13", func(t *testing.T) {
-		t.Run("WaitingResult", testHistoryWaitingResult)
-		t.Run("PendingRun", testHistoryPendingRun)
+		t.Parallel()
+		t.Run("WaitingResult", parallel(testHistoryWaitingResult))
+		t.Run("PendingRun", parallel(testHistoryPendingRun))
 	})
 }
 

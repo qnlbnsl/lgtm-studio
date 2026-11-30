@@ -307,7 +307,10 @@ func TestReconcilePassword(t *testing.T) {
 		future  = verifierOf(0x15) // one microsecond over a minute ahead: removed
 	)
 
+	// Every case opens its own database and only reads the passwords and verifiers above. Each sign-in binding is
+	// a scrypt derivation of 1.6 seconds with the race detector, so the cases run side by side.
 	t.Run("the same password keeps the live rows", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		insertRow(t, f.obs, validRow(t, one, live1, T.Add(-time.Hour)))
 		insertRow(t, f.obs, validRow(t, one, live2, T.Add(-2*time.Hour)))
@@ -329,6 +332,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("a changed password deletes every row", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		insertRow(t, f.obs, validRow(t, one, live1, T.Add(-time.Hour)))
 		insertRow(t, f.obs, validRow(t, one, live2, T.Add(-2*time.Hour)))
@@ -342,6 +346,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("a removed password deletes every row", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		insertRow(t, f.obs, validRow(t, one, live1, T.Add(-time.Hour)))
 		insertRow(t, f.obs, validRow(t, one, live2, T.Add(-2*time.Hour)))
@@ -355,6 +360,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("one tampered binding deletes the whole set", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		tampered := validRow(t, one, live2, T.Add(-2*time.Hour))
 		tampered.binding[0] ^= 0xff
@@ -370,6 +376,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("a tag with the right shape for another created time is refused", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		row := validRow(t, one, live1, T.Add(-time.Hour))
 		row.createdAt = row.createdAt.Add(time.Microsecond)
@@ -381,6 +388,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("restoring the former password does not bring rows back", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		insertRow(t, f.obs, validRow(t, one, live1, T.Add(-time.Hour)))
 		insertRow(t, f.obs, validRow(t, one, live2, T.Add(-2*time.Hour)))
@@ -399,6 +407,7 @@ func TestReconcilePassword(t *testing.T) {
 	})
 
 	t.Run("an empty table needs no change", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		for _, password := range []*Password{nil, &one} {
 			if err := Reconcile(t.Context(), f.s, password); err != nil {

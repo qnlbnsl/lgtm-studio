@@ -147,8 +147,9 @@ func requireNoReceipts(t *testing.T, observer *pgx.Conn) {
 }
 
 func TestSessionContract(t *testing.T) {
-	t.Run("credentials and independent jars", testSessionJars)
+	t.Run("credentials and independent jars", parallelCase(testSessionJars))
 	t.Run("expired session", func(t *testing.T) {
+		t.Parallel()
 		at := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 		fixture, setClock := clockSessionDatabase(t, at)
 		handler := sessionHandler(t, fixture, loopbackOrigin)
@@ -180,6 +181,7 @@ func TestSessionContract(t *testing.T) {
 	})
 
 	t.Run("optional verification and store errors", func(t *testing.T) {
+		t.Parallel()
 		fixture := newSessionDatabase(t)
 		handler := sessionHandler(t, fixture, loopbackOrigin)
 		token := issueTestSession(t, fixture.sessions)
@@ -203,10 +205,10 @@ func TestSessionContract(t *testing.T) {
 		}
 	})
 
-	t.Run("cookie modes", testSessionCookieModes)
-	t.Run("read limit", testSessionReadLimit)
-	t.Run("confirmed rollback", testSessionRollback)
-	t.Run("unknown commit", testSessionUnknownCommit)
+	t.Run("cookie modes", parallelCase(testSessionCookieModes))
+	t.Run("read limit", parallelCase(testSessionReadLimit))
+	t.Run("confirmed rollback", parallelCase(testSessionRollback))
+	t.Run("unknown commit", parallelCase(testSessionUnknownCommit))
 }
 
 func testSessionJars(t *testing.T) {
@@ -744,4 +746,13 @@ func TestSessionRequestKeys(t *testing.T) {
 		}
 		requireNoReceipts(t, fixture.observer)
 	})
+}
+
+// parallelCase runs a case side by side with the other cases of its group. Every case opens its own database and
+// its own fixture, and none sets the environment or a package variable.
+func parallelCase(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Parallel()
+		run(t)
+	}
 }

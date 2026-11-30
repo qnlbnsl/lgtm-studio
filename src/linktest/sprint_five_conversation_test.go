@@ -27,12 +27,12 @@ const (
 )
 
 func TestSprintFiveConversation(t *testing.T) {
-	t.Run("GrowingAnswer", testPairedGrowingAnswer)
-	t.Run("ImmediateAnswer", testPairedImmediateAnswer)
-	t.Run("SecondMessageAndReplay", testPairedSecondMessage)
-	t.Run("CancelWrittenTurn", testPairedCancelWritten)
-	t.Run("CancelUnwrittenTurn", testPairedCancelUnwritten)
-	t.Run("CancelBeforeStartApplied", testPairedCancelBeforeStartApplied)
+	t.Run("GrowingAnswer", parallel(testPairedGrowingAnswer))
+	t.Run("ImmediateAnswer", parallel(testPairedImmediateAnswer))
+	t.Run("SecondMessageAndReplay", parallel(testPairedSecondMessage))
+	t.Run("CancelWrittenTurn", parallel(testPairedCancelWritten))
+	t.Run("CancelUnwrittenTurn", parallel(testPairedCancelUnwritten))
+	t.Run("CancelBeforeStartApplied", parallel(testPairedCancelBeforeStartApplied))
 }
 
 func TestSprintFivePermission(t *testing.T) {
@@ -248,7 +248,7 @@ func pairedA1Script(t *testing.T, checkout string) func(func(string) string) []b
 }
 
 func testPairedGrowingAnswer(t *testing.T) {
-	itemSevenBoundary(t, "the paired growing conversation")
+	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	const repositoryName = "conversation-first-commit"
 	checkout, err := filepath.EvalSymlinks(f.root)
@@ -400,7 +400,7 @@ func pairedPrompt(script *itemSevenScript, message string) {
 }
 
 func testPairedImmediateAnswer(t *testing.T) {
-	itemSevenBoundary(t, "the paired immediate answer")
+	requirePostgres(t)
 	const goal = "paired immediate goal"
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	prompt := f.gate.hold(t, "before-prompt-write", func(call itemSevenCall) bool { return call.number == 1 })
@@ -457,7 +457,7 @@ func (p pairedConversation) commandCount(t *testing.T, action string) int {
 }
 
 func testPairedSecondMessage(t *testing.T) {
-	itemSevenBoundary(t, "the paired second message and its keyed replay")
+	requirePostgres(t)
 	const goal = "paired replay goal"
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{Goal: goal},
@@ -559,7 +559,7 @@ func (p pairedConversation) requireSuccessor(t *testing.T, turn uint64, cancelle
 }
 
 func testPairedCancelWritten(t *testing.T) {
-	itemSevenBoundary(t, "the paired written-turn cancellation")
+	requirePostgres(t)
 	const goal = "paired written cancellation goal"
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{Goal: goal},
@@ -597,7 +597,7 @@ func testPairedCancelWritten(t *testing.T) {
 }
 
 func testPairedCancelUnwritten(t *testing.T) {
-	itemSevenBoundary(t, "the paired unwritten-turn cancellation")
+	requirePostgres(t)
 	const goal = "paired unwritten cancellation goal"
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	hold := f.gate.hold(t, "before-prompt-write", func(call itemSevenCall) bool { return call.number > 1 })
@@ -645,7 +645,7 @@ func testPairedCancelUnwritten(t *testing.T) {
 }
 
 func testPairedCancelBeforeStartApplied(t *testing.T) {
-	itemSevenBoundary(t, "the server's cancellation boundary before an applied start")
+	requirePostgres(t)
 	const goal = "paired start application goal"
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	hold := f.gate.hold(t, "before-agent-started-buffered", nil)
@@ -677,7 +677,7 @@ func testPairedCancelBeforeStartApplied(t *testing.T) {
 }
 
 func testPairedPermission(t *testing.T, level *webv1.PermissionLevel, mode string, offerRefusal bool) {
-	itemSevenBoundary(t, "the paired permission refusal")
+	requirePostgres(t)
 	const goal = "paired permission goal"
 	const subject = "Inspect [redacted] in the checkout"
 	f := newLifecycleFixture(t, lifecycleOptions{})

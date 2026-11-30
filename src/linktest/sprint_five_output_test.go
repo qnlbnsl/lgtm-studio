@@ -81,25 +81,27 @@ var (
 
 func TestSprintFiveOutput(t *testing.T) {
 	t.Run("Control", func(t *testing.T) {
-		t.Run("Pieces", testSprintFiveOutputPieceControl)
-		t.Run("BoundaryScript", testSprintFiveOutputBoundaryScript)
-		t.Run("PressureScript", testSprintFiveOutputPressureScript)
-		t.Run("Tap", testSprintFiveOutputTapControl)
-		t.Run("Buffer", testSprintFiveOutputBufferControl)
+		t.Parallel()
+		t.Run("Pieces", parallel(testSprintFiveOutputPieceControl))
+		t.Run("BoundaryScript", parallel(testSprintFiveOutputBoundaryScript))
+		t.Run("PressureScript", parallel(testSprintFiveOutputPressureScript))
+		t.Run("Tap", parallel(testSprintFiveOutputTapControl))
+		t.Run("Buffer", parallel(testSprintFiveOutputBufferControl))
 	})
-	t.Run("AppliedAckLost", testSprintFiveOutputAppliedAckLost)
-	t.Run("PieceAndItemBoundary", testSprintFiveOutputPieceAndItemBoundary)
-	t.Run("BackpressureThenDrain", func(t *testing.T) { testSprintFiveOutputPressure(t, false) })
-	t.Run("StopWhileFull", func(t *testing.T) { testSprintFiveOutputPressure(t, true) })
+	t.Run("AppliedAckLost", parallel(testSprintFiveOutputAppliedAckLost))
+	t.Run("PieceAndItemBoundary", parallel(testSprintFiveOutputPieceAndItemBoundary))
+	t.Run("BackpressureThenDrain", func(t *testing.T) { t.Parallel(); testSprintFiveOutputPressure(t, false) })
+	t.Run("StopWhileFull", func(t *testing.T) { t.Parallel(); testSprintFiveOutputPressure(t, true) })
 }
 
 func TestSprintFiveOutputFilter(t *testing.T) {
 	t.Run("Control", func(t *testing.T) {
-		t.Run("Planted", testSprintFiveOutputPlantedControl)
-		t.Run("FilterScript", testSprintFiveOutputFilterScript)
+		t.Parallel()
+		t.Run("Planted", parallel(testSprintFiveOutputPlantedControl))
+		t.Run("FilterScript", parallel(testSprintFiveOutputFilterScript))
 	})
-	t.Run("DisplayAndPath", testSprintFiveOutputDisplayAndPath)
-	t.Run("Rotation", testSprintFiveOutputRotation)
+	t.Run("DisplayAndPath", parallel(testSprintFiveOutputDisplayAndPath))
+	t.Run("Rotation", parallel(testSprintFiveOutputRotation))
 }
 
 // The scenario texts. Each is fixed so that the expected observations are frozen with the test.

@@ -162,8 +162,12 @@ func requireCommandSessions(t *testing.T, obs *pgx.Conn, count int) {
 	}
 }
 
+// Each case opens its own database and passes its own settings and output buffers to run, so the cases run side by
+// side. Alone with the race detector on 2026-11-29, the test took 32 seconds with its cases one after another and
+// 29 seconds with them side by side. Its cause above 20 seconds is not found.
 func TestStartupDiagnostics(t *testing.T) {
 	t.Run("unusable password and malformed database settings", func(t *testing.T) {
+		t.Parallel()
 		result := callRun(t.Context(), nil, lookupMap(map[string]string{
 			"LGTM_POSTGRES_PORT": privateDetail, "LGTM_WEB_PASSWORD": strings.Repeat("x", 4097),
 		}))
@@ -172,6 +176,7 @@ func TestStartupDiagnostics(t *testing.T) {
 	})
 
 	t.Run("database connection refused", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		env := removalSettings(t, cfg)
 		_, env["LGTM_POSTGRES_PORT"] = loopbackAddress(t)
@@ -182,6 +187,7 @@ func TestStartupDiagnostics(t *testing.T) {
 	})
 
 	t.Run("admission canceled after waiting", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		obs := commandObserver(t, cfg)
 		env := removalSettings(t, cfg)
@@ -210,6 +216,7 @@ SELECT EXISTS (
 	})
 
 	t.Run("only the admission deadline reports a busy instance", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		obs := commandObserver(t, cfg)
 		release := storetest.HoldAdvisoryGate(t, obs, 841941100003)
@@ -220,6 +227,7 @@ SELECT EXISTS (
 	})
 
 	t.Run("instance socket refused after the store opens", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		obs := commandObserver(t, cfg)
 		db := pgx.Identifier{cfg.ConnConfig.Database}.Sanitize()
@@ -231,6 +239,7 @@ SELECT EXISTS (
 	})
 
 	t.Run("migration failure", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		s := commandStore(t, cfg)
 		s.Close()
@@ -242,6 +251,7 @@ SELECT EXISTS (
 	})
 
 	t.Run("expired startup context", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 		defer cancel()
@@ -278,6 +288,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_purge
 	}
 
 	t.Run("OpenBao refused the server connection", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		env := commandSettings(t, cfg)
 		closed, _ := loopbackAddress(t)
@@ -288,6 +299,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_purge
 	})
 
 	t.Run("OpenBao signing key pin cannot commit", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		s := commandStore(t, cfg)
 		s.Close()
@@ -306,6 +318,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()
 	})
 
 	t.Run("established identity cannot be replaced", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		env := commandSettings(t, cfg)
 		s := commandStore(t, cfg)

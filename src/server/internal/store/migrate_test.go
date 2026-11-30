@@ -257,7 +257,11 @@ func TestMigrateUsesStartupBudget(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	// This case runs a statement of 20 seconds and holds the migration lock for 12 seconds on purpose: they prove that
+	// the migration runs without the ordinary statement and lock limits. It took 32 seconds alone with the race
+	// detector on 2026-11-29. Each case opens its own database, so the two cases run side by side.
 	t.Run("waiting and a long statement stay inside the budget", func(t *testing.T) {
+		t.Parallel()
 		stores, obs := migrateOpen(t, "budget", 2)
 		parts := []Migrations{{Part: "slow", Files: migrateFiles(map[string]string{
 			"0001_probe.sql": `
@@ -296,6 +300,7 @@ SELECT pg_sleep(20);`,
 	})
 
 	t.Run("a shorter caller deadline cancels the migration", func(t *testing.T) {
+		t.Parallel()
 		stores, obs := migrateOpen(t, "deadline", 1)
 		parts := []Migrations{{Part: "sleepy", Files: migrateFiles(map[string]string{
 			"0001_sleep.sql": "CREATE TABLE sleepy_table (id integer); SELECT pg_sleep(30);",

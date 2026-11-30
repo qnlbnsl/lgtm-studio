@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -37,8 +36,6 @@ import (
 const (
 	// revisionThree is pinned independently of the server and scripted peer constants.
 	revisionThree = 3
-	// revisionThreeCandidateVariable lets the orchestrator run the assembled cases on the joint candidate.
-	revisionThreeCandidateVariable = "LGTM_S5_JOINT_CANDIDATE"
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152
@@ -60,25 +57,7 @@ const (
 	// revisionThreeProbeHarness is well formed and is never a lead harness in sprint 5.
 	revisionThreeProbeHarness = "codex"
 	sentenceLinkMessageBroken = "The link message broke a rule of the contract."
-
-	waitsForAssembly = "Agents 9 (the composed Agents block with its inventory hook, cleanup provider and " +
-		"stop settlement), the Projects creation routes and inventory hook, Link 8 and 9 and the joint revision 3 cutover"
-	waitsForCreationRoutes = "Agents 9 (the composed Projects block with the MakeRepository settlement and the " +
-		"RepositoryMade route), Link 8 and 9 and the joint revision 3 cutover"
-	waitsForDescription = "Agents 9 (the scan route, the HarnessDescribed route and the harness choices), " +
-		"Link 9 and the joint revision 3 cutover"
-	waitsForLeads = "Agents 9 and Projects (lead creation, start reports, offline stop, the inventory reconciliation " +
-		"and refresh publication with watch keys), Link 8 and 9 and the joint revision 3 cutover"
 )
-
-// revisionThreeBoundary is the one marked skip of each assembled case. Its observations are frozen.
-// The orchestrator sets the variable on the joint candidate and records the real red and green runs.
-func revisionThreeBoundary(t *testing.T, waitsFor string) {
-	t.Helper()
-	if os.Getenv(revisionThreeCandidateVariable) != "1" {
-		t.Skipf("Waits for %s.", waitsFor)
-	}
-}
 
 func revisionThreeID(t *testing.T) string {
 	t.Helper()
@@ -477,7 +456,6 @@ func testRevisionThreeSignedWelcome(t *testing.T) {
 }
 
 func testRevisionThreeAssembledInventory(t *testing.T) {
-	revisionThreeBoundary(t, waitsForAssembly)
 	var faultAt, holdAckAt atomic.Uint64
 	ackHeld := make(chan uint64, 1)
 	ackRelease, releaseAck := storetest.Signal(t)
@@ -720,7 +698,6 @@ func testRevisionThreeRootToCommand(t *testing.T) {
 }
 
 func testRevisionThreeRootReplay(t *testing.T) {
-	revisionThreeBoundary(t, waitsForCreationRoutes)
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
@@ -846,10 +823,10 @@ func gzipSize(t *testing.T, raw []byte) int {
 }
 
 func TestSprintFiveLinkFrameBudgets(t *testing.T) {
-	t.Run("OuterLimits", testRevisionThreeOuterLimits)
-	t.Run("InnerLimits", testRevisionThreeInnerLimits)
-	t.Run("InventoryAtInnerLimit", testRevisionThreeInventoryBudget)
-	t.Run("DescriptionAtLimit", testRevisionThreeDescriptionBudget)
+	t.Run("OuterLimits", parallelCase(testRevisionThreeOuterLimits))
+	t.Run("InnerLimits", parallelCase(testRevisionThreeInnerLimits))
+	t.Run("InventoryAtInnerLimit", parallelCase(testRevisionThreeInventoryBudget))
+	t.Run("DescriptionAtLimit", parallelCase(testRevisionThreeDescriptionBudget))
 }
 
 type revisionThreeFrameFixture struct {
@@ -1000,7 +977,6 @@ func testRevisionThreeInnerLimits(t *testing.T) {
 }
 
 func testRevisionThreeInventoryBudget(t *testing.T) {
-	revisionThreeBoundary(t, waitsForAssembly)
 	f := startRevisionThreeFrames(t)
 	peer := f.redial(t)
 	root := revisionThreeRoot
@@ -1043,7 +1019,6 @@ func revisionThreeDescriptionBytes(t *testing.T, adapter string, size int) []byt
 }
 
 func testRevisionThreeDescriptionBudget(t *testing.T) {
-	revisionThreeBoundary(t, waitsForDescription)
 	f := startRevisionThreeFrames(t)
 	wire := revisionThreeWire{}
 	peer := f.redial(t, connect.WithCodec(wire))
@@ -1107,7 +1082,6 @@ type revisionThreeLead struct {
 }
 
 func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
-	revisionThreeBoundary(t, waitsForLeads)
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)

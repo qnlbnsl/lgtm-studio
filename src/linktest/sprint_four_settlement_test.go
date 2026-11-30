@@ -22,12 +22,16 @@ import (
 
 func TestSprintFourFolderSettlement(t *testing.T) {
 	requirePostgres(t)
-	t.Run("R3", func(t *testing.T) { t.Run("SimultaneousAliases", testPairedAliases) })
-	t.Run("R7", func(t *testing.T) { t.Run("DisconnectBeforeDelivery", testPairedUndeliveredFolder) })
+	t.Run("R3", func(t *testing.T) { t.Parallel(); t.Run("SimultaneousAliases", parallel(testPairedAliases)) })
+	t.Run("R7", func(t *testing.T) {
+		t.Parallel()
+		t.Run("DisconnectBeforeDelivery", parallel(testPairedUndeliveredFolder))
+	})
 	t.Run("R10", func(t *testing.T) {
-		t.Run("StagedAcrossRestart", func(t *testing.T) { testPairedStagedFolder(t, stagedRestart) })
-		t.Run("RemoveBeforeSettlement", func(t *testing.T) { testPairedStagedFolder(t, stagedRemoval) })
-		t.Run("StagedOnSameRunReconnect", func(t *testing.T) { testPairedStagedFolder(t, stagedReconnect) })
+		t.Parallel()
+		t.Run("StagedAcrossRestart", func(t *testing.T) { t.Parallel(); testPairedStagedFolder(t, stagedRestart) })
+		t.Run("RemoveBeforeSettlement", func(t *testing.T) { t.Parallel(); testPairedStagedFolder(t, stagedRemoval) })
+		t.Run("StagedOnSameRunReconnect", func(t *testing.T) { t.Parallel(); testPairedStagedFolder(t, stagedReconnect) })
 	})
 }
 
@@ -82,12 +86,20 @@ func testPairedAliases(t *testing.T) {
 	requireProjectSaveCount(t, f.db, 1)
 }
 
+// pairedShortFolderWait stands in for the folder wait of 25 seconds in production.
+const pairedShortFolderWait = 4 * time.Second
+
+// testPairedUndeliveredFolder proves the folder wait and late delivery of an expired command. In production the
+// command lives 20 seconds and the call waits 25, so the command has expired when the call answers. The case keeps
+// that order with a short folder wait and a command that the database ages to expire one second after the cut.
 func testPairedUndeliveredFolder(t *testing.T) {
 	root, _, _ := gitCheckout(t)
 	var inspected atomic.Int32
 	tripped := make(chan commandDelivery, 1)
 	var cut atomic.Bool
-	f := newProjectFixture(t, servertest.Options{}, relayControls{beforeReply: func(_ context.Context, frame *linkv1.OpenResponse) bool {
+	options := servertest.Options{}
+	options.Limits.FolderWait = pairedShortFolderWait
+	f := newProjectFixture(t, options, relayControls{beforeReply: func(_ context.Context, frame *linkv1.OpenResponse) bool {
 		cmd := frame.GetCommand()
 		if cmd.GetLookAtFolder() != nil && cut.CompareAndSwap(false, true) {
 			tripped <- commandDelivery{id: cmd.GetId(), operationID: cmd.GetLookAtFolder().GetOperationId(),
@@ -104,6 +116,11 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	accepted := time.Now()
 	first := receive(t, tripped, "the relay to cut the first folder command before delivery")
 	requireProjectCommand(t, op, first)
+	if stored := scalar[time.Time](t, f.db, "SELECT expires_at FROM link_commands WHERE id=$1", op.command); !first.expiry.Equal(stored) {
+		t.Fatal("The first delivery did not carry the stored deadline of the command.")
+	}
+	expiry := scalar[time.Time](t, f.db, `UPDATE link_commands SET expires_at = clock_timestamp() + interval '1 second'
+		WHERE id=$1 RETURNING expires_at`, op.command)
 	f.relay.blockNew.Store(true)
 	receive(t, leg.done, "the cut leg to close")
 	run.stop(t)
@@ -112,9 +129,9 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	}
 	requireAddRefusal(t, finishAdd(t, call), connect.CodeDeadlineExceeded, "The machine did not answer the folder request.")
 	answered := time.Now()
-	if answered.Sub(started) < 25*time.Second || answered.Sub(accepted) >= 28*time.Second || !answered.After(first.expiry) {
-		t.Fatalf("The server answered %v after the call began and %v after observed acceptance, want a 25-second wait and an expired command.",
-			answered.Sub(started), answered.Sub(accepted))
+	if answered.Sub(started) < pairedShortFolderWait || answered.Sub(accepted) >= pairedShortFolderWait+3*time.Second || !answered.After(expiry) {
+		t.Fatalf("The server answered %v after the call began and %v after observed acceptance, want a %v wait and an expired command.",
+			answered.Sub(started), answered.Sub(accepted), pairedShortFolderWait)
 	}
 	requireOpenProject(t, readProjectOperation(t, f.db, "undelivered"))
 	f.relay.blockNew.Store(false)
@@ -122,7 +139,7 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	retryLeg := receive(t, f.relay.legs, "the reconnected client after folder expiry")
 	retry := waitForCommand(t, retryLeg, folderAction, 0)
 	requireProjectCommand(t, op, retry)
-	if !retry.expiry.Equal(first.expiry) || retry.attempt < first.attempt {
+	if !retry.expiry.Equal(expiry) || retry.attempt < first.attempt {
 		t.Fatal("Late delivery did not preserve the accepted command's deadline and attempt order.")
 	}
 	waitForResult(t, retryLeg, retry, commandExpired)

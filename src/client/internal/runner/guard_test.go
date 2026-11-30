@@ -186,6 +186,9 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 }
 
+// TestSprint5GuardNative took 21 seconds alone and 23 seconds in the pool with the race detector on 2026-11-29. Its
+// cases start real guard, client and adapter processes from this binary and signal them, and no case is longer than
+// six seconds. They stay one after another, because their independence side by side is not proven.
 func TestSprint5GuardNative(t *testing.T) {
 	for _, action := range []string{"adapter exits", "explicit stop", "client dies before acknowledgement", "client dies after acknowledgement", "guard dies before client"} {
 		t.Run(action, func(t *testing.T) {

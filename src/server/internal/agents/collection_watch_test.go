@@ -101,6 +101,8 @@ func TestAgentCollectionWatches(t *testing.T) {
 		requireCollectionEnd(t, harnesses, connect.CodeUnauthenticated, "Sign in to continue.")
 	})
 
+	// This case waits for the shared follower's periodic session check, every 30 seconds in the watch, which has no setting
+	// in this package. It took 34 seconds alone with the race detector on 2026-11-29.
 	t.Run("SessionRevocationWhileIdleAndBlocked", func(t *testing.T) {
 		f := newLeadRecordsFixture(t)
 		machine := f.machine(t)

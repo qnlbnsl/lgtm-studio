@@ -35,8 +35,13 @@ const (
 	// Facts report as soon as a stream ends, so a raise of one is its own next
 	// number. Each case still checks that the client returns below the raise.
 	historyOutageMargin = 50
+	// historyShortSweep is the short interval of the agent sweep (production thirty seconds).
+	historyShortSweep = time.Second
 )
 
+// This group of paired cases took 44 seconds alone with the race detector on 2026-11-29, four cases at a time
+// (pairedParallel). Its longest case, KnownDoneAcrossRaisedMark, took 25 seconds of reconnects and replays; the
+// cases wait for no limit of the product.
 func TestSprintFiveHistoryEffects(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -55,11 +60,7 @@ func TestSprintFiveHistoryEffects(t *testing.T) {
 		{"DescriptionAndBell", testHistoryDescription},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if os.Getenv(itemSevenCandidateVariable) != "1" {
-				// Skip marked by the item 6 test writer. The orchestrator runs
-				// the real red and green checks on the joint candidate.
-				t.Skip("Waits for Stack items 1, 2 and 5, Runner items 3 to 9, Link items 3 to 9, Projects items 2 to 8, Agents items 2 to 9, and the joint link cutover.")
-			}
+			t.Parallel()
 			requirePostgres(t)
 			test.run(t)
 		})
@@ -86,10 +87,15 @@ type historyFixture struct {
 	adopt  atomic.Pointer[historyAdoptionHold]
 }
 
-func newHistoryFixture(t *testing.T) *historyFixture {
+// newHistoryFixture starts the pair. Each configure function may change the options of the server first.
+func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *historyFixture {
 	t.Helper()
 	f := new(historyFixture)
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
+	options := servertest.Options{Password: fixturePassword}
+	for _, change := range configure {
+		change(&options)
+	}
+	f.server = servertest.Start(t, options)
 	f.page = f.server.Clients(t)
 	f.web.server, f.web.page, f.web.projects = f.server, f.page, projectService(f.server)
 	f.web.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -525,7 +531,12 @@ func (f *historyFixture) requireOutcomeTime(t *testing.T, id, outcome string, at
 }
 
 func testHistoryRetainedStart(t *testing.T, timedOut bool) {
-	f := newHistoryFixture(t)
+	// The timed-out case waits for the sweep. A short sweep stands in for the thirty seconds of production.
+	f := newHistoryFixture(t, func(o *servertest.Options) {
+		if timedOut {
+			o.Limits.AgentSweep = historyShortSweep
+		}
+	})
 	repository := f.checkout(t).GetRepository().GetId()
 	baseline := f.mark(t)
 	openRetained := f.holdSuffix(t, baseline+1)

@@ -40,6 +40,10 @@ type Options struct {
 	LinkSeams LinkSeams
 	// ConfigurePostgres configures a fresh copy of the pool settings before each launch.
 	ConfigurePostgres func(*pgxpool.Config)
+	// Limits shortens the time limits of the services; a zero field means the production value.
+	// It is passed through to app.StartWithLinkSeams on start and after restart.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	Limits app.Limits
 }
 
 // LinkSeams lets tests observe link phases.
@@ -53,6 +57,9 @@ type LinkSeams struct {
 	BeforeEventCommit func(context.Context, string, uint64) error
 	// BeforeCommandSend runs after the command claim commits and before the send begins.
 	BeforeCommandSend func(context.Context, string, string) error
+	// Limits mirrors app.LinkSeams.Limits. The fixture sets it from Options.Limits at each launch.
+	// Stub of the test writer: the field exists, and nothing reads it yet.
+	Limits app.Limits
 }
 
 // Server is a running fixture. Its client speaks cleartext HTTP/2 and keeps its cookies across restarts.
@@ -70,8 +77,10 @@ type Server struct {
 	app               *app.Server
 }
 
-// clientTimeout bounds one request from the fixture's website client.
-const clientTimeout = 10 * time.Second
+// clientTimeout bounds one request from the fixture's website client. It is a bound for a stuck request, not a
+// proof of speed. A sign-in derives a 64-mebibyte scrypt key, which took 1.6 seconds with the race detector on
+// 2026-11-29, and sign-ins of many paired cases side by side ran past ten seconds on a loaded host.
+const clientTimeout = 30 * time.Second
 
 // Start provisions a database and an OpenBao fixture, starts the application on a loopback port
 // and fails the test if startup is refused. Cleanup stops the application before the vault and the database go.

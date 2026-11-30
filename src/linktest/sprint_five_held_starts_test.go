@@ -27,37 +27,37 @@ const (
 	heldRelease    = "before-release-buffered"
 )
 
+// This group of 13 paired cases took 51 seconds alone with the race detector on 2026-11-29, four cases at a time
+// (pairedParallel). Its longest case, ServerBehindUnknownStart/Queued, took 26 seconds of client, guard and server
+// round trips; it waits for no limit of the product.
 func TestSprintFiveHeldStarts(t *testing.T) {
 	t.Run("OldInventoryLostWelcome", func(t *testing.T) {
-		t.Run("Retained", testHeldStartsLostWelcome)
-		t.Run("WaitingApproval", testHeldStartsWaitingApproval)
+		t.Parallel()
+		t.Run("Retained", parallel(testHeldStartsLostWelcome))
+		t.Run("WaitingApproval", parallel(testHeldStartsWaitingApproval))
 		t.Run("OccupiedPermits", func(t *testing.T) {
-			heldStartsBoundary(t)
+			t.Parallel()
+			requirePostgres(t)
 			testPairedReplayWithOccupiedPermits(t)
 		})
 	})
 	t.Run("ServerBehindUnknownStart", func(t *testing.T) {
-		t.Run("Live", func(t *testing.T) { testHeldStartsUnknown(t, false) })
-		t.Run("Queued", func(t *testing.T) { testHeldStartsUnknown(t, true) })
-		t.Run("HandedClientBehind", testHeldStartsHanded)
+		t.Parallel()
+		t.Run("Live", func(t *testing.T) { t.Parallel(); testHeldStartsUnknown(t, false) })
+		t.Run("Queued", func(t *testing.T) { t.Parallel(); testHeldStartsUnknown(t, true) })
+		t.Run("HandedClientBehind", parallel(testHeldStartsHanded))
 	})
 	t.Run("MissingRecordedStart", func(t *testing.T) {
-		t.Run("Absent", func(t *testing.T) { testHeldStartsMissing(t, "absent") })
-		t.Run("Dead", func(t *testing.T) { testHeldStartsMissing(t, "dead") })
-		t.Run("RunChanged", func(t *testing.T) { testHeldStartsMissing(t, "run-changed") })
-		t.Run("MaximumInventoryRollback", testHeldStartsMaximumRollback)
+		t.Parallel()
+		t.Run("Absent", func(t *testing.T) { t.Parallel(); testHeldStartsMissing(t, "absent") })
+		t.Run("Dead", func(t *testing.T) { t.Parallel(); testHeldStartsMissing(t, "dead") })
+		t.Run("RunChanged", func(t *testing.T) { t.Parallel(); testHeldStartsMissing(t, "run-changed") })
+		t.Run("MaximumInventoryRollback", parallel(testHeldStartsMaximumRollback))
 	})
 }
 
-func heldStartsBoundary(t *testing.T) {
-	t.Helper()
-	if os.Getenv(itemSevenCandidateVariable) != "1" {
-		// Skip marked by the item 5 test writer. The orchestrator runs the real
-		// red and green checks on the first candidate with these parts.
-		t.Skip("Waits for Stack items 1 and 2, Runner items 7 to 9, Link items 4 to 9, Projects item 2, Agents items 4 to 6 and 9, and the joint link cutover.")
-	}
-	requirePostgres(t)
-}
+// heldStartsShortSweep is the short interval of the agent sweep (production thirty seconds).
+const heldStartsShortSweep = time.Second
 
 type heldStartsEventGate struct {
 	number  uint64
@@ -84,10 +84,15 @@ type heldStartsFixture struct {
 	run         *runningClient
 }
 
-func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHistoryWelcome) *heldStartsFixture {
+// newHeldStartsFixture starts the pair. Each configure function may change the options of the server first.
+func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHistoryWelcome, configure ...func(*servertest.Options)) *heldStartsFixture {
 	t.Helper()
 	f := new(heldStartsFixture)
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, LinkSeams: seams})
+	options := servertest.Options{Password: fixturePassword, LinkSeams: seams}
+	for _, change := range configure {
+		change(&options)
+	}
+	f.server = servertest.Start(t, options)
 	f.page = f.server.Clients(t)
 	f.web.server, f.web.page, f.web.projects = f.server, f.page, projectService(f.server)
 	f.web.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -439,7 +444,7 @@ func (f *heldStartsFixture) requireFailure(t *testing.T, start sprintFiveRelayRe
 }
 
 func testHeldStartsLostWelcome(t *testing.T) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	lost := newLostHistoryWelcome()
 	type preparedScan struct {
 		id   string
@@ -624,7 +629,7 @@ func requireHeldStartOfferOnce(t *testing.T, leg *relayLeg, startID string, fres
 }
 
 func testHeldStartsWaitingApproval(t *testing.T) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	f := newHeldStartsFixture(t, servertest.LinkSeams{}, nil)
 	f.startReady(t)
 	repository := f.checkout(t).GetRepository().GetId()
@@ -654,7 +659,7 @@ func testHeldStartsWaitingApproval(t *testing.T) {
 }
 
 func testHeldStartsUnknown(t *testing.T, queued bool) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	var park atomic.Bool
 	claim, writerDone := make(chan string, 1), make(chan struct{})
 	f := newHeldStartsFixture(t, servertest.LinkSeams{
@@ -788,7 +793,7 @@ func testHeldStartsUnknown(t *testing.T, queued bool) {
 }
 
 func testHeldStartsHanded(t *testing.T) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	f := newHeldStartsFixture(t, servertest.LinkSeams{}, nil)
 	f.startReady(t)
 	repository := f.checkout(t).GetRepository().GetId()
@@ -835,7 +840,7 @@ func testHeldStartsHanded(t *testing.T) {
 }
 
 func testHeldStartsMissing(t *testing.T, variant string) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	f := newHeldStartsFixture(t, servertest.LinkSeams{}, nil)
 	f.startReady(t)
 	repository := f.checkout(t).GetRepository().GetId()
@@ -997,7 +1002,7 @@ FROM repository_folders WHERE machine_id=$1 AND repository_id=$2`, f.id, reposit
 }
 
 func testHeldStartsMaximumRollback(t *testing.T) {
-	heldStartsBoundary(t)
+	requirePostgres(t)
 	var abortNumber atomic.Uint64
 	atCommit, abort := make(chan struct{}, 1), make(chan struct{})
 	f := newHeldStartsFixture(t, servertest.LinkSeams{
@@ -1013,7 +1018,10 @@ func testHeldStartsMaximumRollback(t *testing.T) {
 				return ctx.Err()
 			}
 		},
-	}, nil)
+	}, nil, func(o *servertest.Options) {
+		// A short sweep stands in for the thirty seconds of production.
+		o.Limits.AgentSweep = heldStartsShortSweep
+	})
 	f.startReady(t)
 	repository := f.checkout(t).GetRepository().GetId()
 	start, group := f.live(t, f.startProject(t, repository))
@@ -1068,9 +1076,6 @@ func testHeldStartsMaximumRollback(t *testing.T) {
 	f.requireWorking(t, start)
 	f.requireFolderHold(t, start, repository)
 
-	// Age an independent starting row for the ordinary sweep. Keep the real
-	// release held through the sweep to catch a duplicate cleanup request.
-	execute(t, f.db, "UPDATE agents SET created_at=clock_timestamp()-interval '9 minutes' WHERE id=$1", sweepAgent)
 	abortNumber.Store(0)
 	openFresh := f.holdEvent(number + 1)
 	defer openFresh()
@@ -1094,6 +1099,12 @@ func testHeldStartsMaximumRollback(t *testing.T) {
 	f.requireFailure(t, start, reason, note, true)
 	f.requireCleanup(t, start, false)
 	stopID := scalar[string](t, f.db, "SELECT command_id FROM agent_stop_intents WHERE machine_id=$1 AND start_id=$2", f.id, start.startID)
+	// Age an independent starting row for the ordinary sweep. Keep the real
+	// release held through the sweep to catch a duplicate cleanup request.
+	// The row is aged after the retry's inventory applies: the short sweep
+	// would otherwise fail it before the inventory, which the production
+	// interval of thirty seconds almost never does.
+	execute(t, f.db, "UPDATE agents SET created_at=clock_timestamp()-interval '9 minutes' WHERE id=$1", sweepAgent)
 	waitFor(t, 45*time.Second, "the ordinary sweep to process the separate due start", func() bool {
 		return scalar[bool](t, f.db, "SELECT state='failed' AND failure_reason='start_timed_out' FROM agents WHERE id=$1", sweepAgent)
 	})

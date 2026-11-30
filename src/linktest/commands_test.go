@@ -24,9 +24,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
+// This group took 42 seconds alone with the race detector on 2026-11-29, four cases at a time (pairedParallel).
+// Its longest case, the replay at twenty-two hours and thirty minutes, took 17 seconds. The cases age their commands
+// in the database and wait for no limit of the product.
 func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 	requirePostgres(t)
 	t.Run("active scan", func(t *testing.T) {
+		t.Parallel()
 		f := newCommandFixture(t, relayControls{})
 		run, firstLeg := f.startApproved(t, 0)
 		firstGeneration := generation(t, f)
@@ -96,7 +100,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 			testCompletedScanReplay(t, tc.age)
 		})
 	}
-	t.Run("revision one receipt", testLegacyScanReplay)
+	t.Run("revision one receipt", parallel(testLegacyScanReplay))
 }
 
 func testCompletedScanReplay(t *testing.T, age time.Duration) {
@@ -423,6 +427,7 @@ func TestLinkSameStreamApproval(t *testing.T) {
 		{name: "notice expired more than a day ago", age: 25 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			const machineName = "Approval fixture"
 			reports := make(chan struct{})
 			release := sync.OnceFunc(func() { close(reports) })

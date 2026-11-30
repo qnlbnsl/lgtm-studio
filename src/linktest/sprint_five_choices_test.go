@@ -142,10 +142,13 @@ func itemSevenWebDescription(t *testing.T, description *linkv1.HarnessDescriptio
 	return web
 }
 
+// This group took 36 seconds alone with the race detector on 2026-11-29. Its case CutAndUnusable alone took 35
+// seconds: the client describes a session of 200 models three times, and each description took about 7.5 seconds,
+// because the adapter answers one configuration request for each model. It waits for no limit of the product.
 func TestSprintFiveHarnessChoices(t *testing.T) {
-	t.Run("NestedBudget", testItemSevenNestedBudget)
-	t.Run("ScriptedDescription", testItemSevenScriptedDescription)
-	t.Run("CutAndUnusable", testItemSevenCutAndUnusable)
+	t.Run("NestedBudget", parallel(testItemSevenNestedBudget))
+	t.Run("ScriptedDescription", parallel(testItemSevenScriptedDescription))
+	t.Run("CutAndUnusable", parallel(testItemSevenCutAndUnusable))
 }
 
 // NestedBudget proves the oracle at the exact boundary and measures the fixed envelope apart
@@ -259,7 +262,7 @@ func testItemSevenScriptedDescription(t *testing.T) {
 // the link, an oversize description that is acknowledged but not applied, and the signed-out
 // refusal.
 func testItemSevenCutAndUnusable(t *testing.T) {
-	itemSevenBoundary(t, itemSevenWaitsForChoices)
+	requirePostgres(t)
 	session := itemSevenLargeSession()
 	want := itemSevenExpectedDescription(session)
 	f := newItemSevenFixture(t, itemSevenOptions{session: session})

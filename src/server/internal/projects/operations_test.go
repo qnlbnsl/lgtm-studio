@@ -861,11 +861,22 @@ func testOperationLostCommit(t *testing.T, rollback bool) {
 	f.requireCounts(t, operationCounts{1, 1, 1, 1})
 }
 
+// The case of the server deadline waits for the production folder wait of 25 seconds on purpose: it is the proof
+// of that value at the service, which has no setting for it. Alone with the race detector it took 25.5 seconds on
+// 2026-11-29. A short wait is proven through app.Limits.FolderWait in servertest.TestLimitsFolderWait. Each case
+// opens its own database, so the cases run side by side.
 func TestProjectOperationDeadlineAndDisconnect(t *testing.T) {
-	t.Run("open wait releases the connection", testOperationIndependentWrite)
-	t.Run("disconnect leaves the row open at the server deadline", testOperationWaitDeadline)
-	t.Run("caller cancellation and deadline preserve replay", testOperationCallerEnd)
-	t.Run("fresh requests need approval and held presence", testOperationUnavailable)
+	t.Run("open wait releases the connection", parallelOperation(testOperationIndependentWrite))
+	t.Run("disconnect leaves the row open at the server deadline", parallelOperation(testOperationWaitDeadline))
+	t.Run("caller cancellation and deadline preserve replay", parallelOperation(testOperationCallerEnd))
+	t.Run("fresh requests need approval and held presence", parallelOperation(testOperationUnavailable))
+}
+
+func parallelOperation(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Parallel()
+		run(t)
+	}
 }
 
 func testOperationIndependentWrite(t *testing.T) {

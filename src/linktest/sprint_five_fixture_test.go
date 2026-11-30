@@ -296,9 +296,11 @@ func requireSprintFiveScriptReply(t *testing.T, frame sprintFiveScriptFrame, id 
 	}
 }
 
+// The wait is a bound for a condition, not a proof of time. Under the load of many paired cases side by side,
+// the guarded start of a scripted agent took more than five seconds before the agent read its goal.
 func waitForSprintFiveMarker(t *testing.T, directory, marker string, done <-chan struct{}) {
 	t.Helper()
-	waitFor(t, 5*time.Second, "the scripted marker "+marker, func() bool {
+	waitFor(t, 30*time.Second, "the scripted marker "+marker, func() bool {
 		_, err := os.Stat(filepath.Join(directory, marker))
 		if err == nil {
 			return true

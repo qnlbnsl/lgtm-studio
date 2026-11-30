@@ -82,10 +82,10 @@ func requireSingleHistoryStop(t *testing.T, logs *diagnostics, code string) {
 
 func TestServerAuthorityOnHistory(t *testing.T) {
 	requirePostgres(t)
-	t.Run("H1", testHistoryOlderFile)
-	t.Run("H2", testHistoryMissingFile)
-	t.Run("H6", testHistoryRetainedReplay)
-	t.Run("H7", testHistoryRaisedMark)
+	t.Run("H1", parallel(testHistoryOlderFile))
+	t.Run("H2", parallel(testHistoryMissingFile))
+	t.Run("H6", parallel(testHistoryRetainedReplay))
+	t.Run("H7", parallel(testHistoryRaisedMark))
 }
 
 func testHistoryOlderFile(t *testing.T) {
