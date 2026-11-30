@@ -757,9 +757,12 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 		if err := output.sink.Acquire(ctx, acpPermissionRoom); err != nil {
 			return err
 		}
-		defer output.sink.Release(acpPermissionRoom)
 	}
 	control, err := readACPControlWithCredit(ctx, reader, acpPermissionMethod, pending, s.controlSink(pending))
+	if output != nil {
+		// The parser has copied the title. Return its workspace before the sender charges the note.
+		output.sink.Release(acpPermissionRoom)
+	}
 	if err != nil || !validACPRequestID(control.id) {
 		return err
 	}
@@ -795,17 +798,15 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	if err != nil || !note || pending.output == nil {
 		return err
 	}
-	// The ordered sender receives only the fields needed for the note.
+	// Pass the copied title separately so JSON escaping cannot inflate the note's record.
 	record, err := json.Marshal(map[string]any{
 		"method": acpPermissionMethod,
-		"params": map[string]any{
-			"sessionId": request.session, "toolCall": map[string]string{"title": request.title},
-		},
+		"params": map[string]string{"sessionId": request.session},
 	})
 	if err != nil {
 		return errACPFrame
 	}
-	return pending.output.sink.Record(record)
+	return pending.output.sink.recordWithTitles(record, acpVisibleTitles{permission: []byte(request.title)})
 }
 
 type acpTurnOutput struct {
