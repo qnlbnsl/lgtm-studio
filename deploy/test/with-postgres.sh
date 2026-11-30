@@ -16,7 +16,6 @@ scratch=$(mktemp -d)
 name="lgtm-s1v-test-${scratch##*.}"
 label="lgtm.s1v.fixture=$name"
 child_pid=
-volume=
 container_started=
 
 cleanup() {
@@ -37,9 +36,6 @@ cleanup() {
         else
             failed=1
         fi
-    fi
-    if [[ -n $volume ]]; then
-        docker volume rm "$volume" >/dev/null 2>&1 || failed=1
     fi
     rm -rf -- "$scratch" || failed=1
 
@@ -68,8 +64,8 @@ random_hex > "$scratch/credentials/admin.password"
 random_hex > "$scratch/credentials/test.password"
 password=$(< "$scratch/credentials/test.password")
 
-volume=$(docker volume create --label "$label" "$name" 2>"$scratch/docker.err") ||
-    fail 'Could not create the disposable PostgreSQL volume.'
+# The data folder is a memory disk, and PostgreSQL does not flush to disk. The database is thrown away with
+# the container, so nothing here needs to survive a crash, and a test run writes nothing to the host's disk.
 # Choose a port from the dynamic range. Docker rejects an occupied port at publish time.
 port=$((49152 + RANDOM % 16384))
 container_started=yes
@@ -79,7 +75,8 @@ container=$(docker run --detach --name "$name" --label "$label" \
     --env POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256 --auth-local=scram-sha-256' \
     --env POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
     --mount "type=bind,source=$scratch/credentials,target=/run/lgtm-test,readonly" \
-    --mount "type=volume,source=$volume,target=/var/lib/postgresql/data" "$image" \
+    --mount "type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=8g" "$image" \
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=1000 \
     2>"$scratch/docker.err") ||
     fail 'Could not start disposable PostgreSQL.'
 [[ $container =~ ^[0-9a-f]{64}$ ]] ||

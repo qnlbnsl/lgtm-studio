@@ -2752,3 +2752,48 @@ What the design must settle:
 - Whether a person can define further labels.
 
 No sprint is assigned. It fits after sprint 7 for the label personal, and with the views Files and Git for setting a label on the website.
+
+## A test runner that the product owns
+
+The owner raised this on 2026-11-29, after the tests of this rewrite and of another project of the owner had grown to hours for each change.
+
+Today an agent decides how tests run: which command, how many at a time, against which database, and how long a test may wait.
+Agents write correct tests and do not consider how long they take.
+Nothing in the build loop measures the time, so a slow suite looks like work in progress.
+
+The idea is that LGTM Studio owns how tests run, and an agent only writes them.
+
+**A testing client.** A second kind of client beside the client that runs agents. A person joins a machine to the server only for testing, the way a machine is joined for agents today. Its one job is to run the tests of a repository in a prepared place and to report the result to the server.
+
+The owner made the purpose precise on 2026-11-29: the server manages a pool of these test runners across machines.
+- The server spreads one test run over every joined machine, so the load does not sit on the machine where the agents work.
+- Each testing client reports what it is: its operating system, its processor type, its processors and memory, and the tools it has.
+- A test names what it needs, and the server assigns it to a runner that fits. A test for macOS goes to a runner on macOS by itself, and no agent chooses the machine.
+- When no joined runner fits a test, the run says so by name; the test is not skipped silently.
+
+On one machine a testing client does the following.
+- It runs tests side by side by default, as many at a time as the machine has processors.
+- It gives each run a database in memory that never flushes to disk.
+- It measures every test and reports the slowest ones with their time.
+- It holds a time budget for a suite and for a single test. A run over the budget is reported as a failure of the budget, with the tests that caused it.
+- It runs only the tests that a change can affect when it can tell, and the whole suite on request.
+
+**What the build loop does with it.**
+- A builder and a reviewer call the testing client and cannot replace it with a command of their own.
+- The time of the suite is recorded after every build beside the verdict, and the website shows it and its trend.
+- A test that waits on a real time limit of the product, or that cannot run beside other tests, is a finding of the review.
+- The website tells waiting on tests apart from work by an agent, so that a person sees at once that a team is only waiting.
+
+**A desktop client** was named in the same thought as a further kind of client. It is recorded here without a design.
+
+What the design must settle:
+- Whether the testing client is its own program or a role of the existing client. A role is less to install; its own program can run on a machine that holds no sign-in of a harness, which fits a machine joined only for testing.
+- How the code under test reaches a runner on another machine: the exact commit, and the uncommitted changes of a builder that wants a check before it commits.
+- How the server cuts a suite into parts for several runners, and how it uses the measured times of earlier runs to make the parts even.
+- What a runner may reach. A machine that only tests needs no sign-in of a harness and no access to other repositories.
+- How a repository tells the testing client what its tests are: a small file in the repository that names the commands, the budget and what a test may use.
+- How premade settings for common stacks (Go, Node with Playwright, Python) ship, so that a new repository starts fast without an agent deciding anything.
+- How the budget is set and who may raise it. The owner sets it; an agent may not.
+
+A first step exists in this repository since 2026-11-29: `scripts/go-test-pool.sh` runs every Go test in its own process, many at a time, and the disposable PostgreSQL of the tests runs in memory.
+No sprint is assigned.
