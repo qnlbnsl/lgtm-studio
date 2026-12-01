@@ -104,6 +104,8 @@ export interface LeadActions {
   canResume: boolean;
   /** True when a resume opens a new session with the original goal instead of the saved one. */
   resumeOpensNewSession: boolean;
+  /** True when a resume continues the saved session from its last turn. */
+  resumeContinuesSession: boolean;
   send(): void;
   cancel(turn: bigint): void;
   stop(): void;
@@ -227,6 +229,8 @@ export function bindRealLeadActions(
     return {
       canSend, cancelTurn, canCancel, showStop: active && showStop, canStop,
       showResume: active && final, canResume, resumeOpensNewSession: active && final && !!record?.resumeOpensNewSession,
+      // A lead that failed before its start has no saved session to continue.
+      resumeContinuesSession: active && final && !record?.resumeOpensNewSession && !record?.failure?.beforeStart,
     };
   }
 
@@ -236,8 +240,23 @@ export function bindRealLeadActions(
   }
   const sendReplay = () => draftReplay('send');
 
+  /**
+   * The unresolved resume of the current draft, while the current record is still the final record it was sent for.
+   * A newer revision means the lead started and ended again, so the old key would return the earlier start's receipt:
+   * the old intent is then dropped, and Resume sends a new request for the record on screen.
+   */
+  function resumeReplay(): LeadIntent | undefined {
+    const intent = draftReplay('resume');
+    if (intent?.kind !== 'resume') return;
+    const record = currentLead(scope, agentId)?.agent;
+    if (!record) return;
+    if (record.threadRevision === intent.fromRevision) return intent;
+    state.resume = undefined;
+  }
+
   function intentForReplay(kind: LeadRequest['kind']): LeadIntent | undefined {
     if (!visible()) return;
+    if (kind === 'resume') return readiness().canResume ? resumeReplay() : undefined;
     if (kind !== 'cancel') {
       const intent = state[kind];
       return replayable(intent) ? intent : undefined;
@@ -328,14 +347,14 @@ export function bindRealLeadActions(
   }
 
   function resume(): void {
-    if (!visible()) return;
-    const retry = draftReplay('resume');
+    // A retry passes the same checks as a first attempt: the current record, an online machine and the server's word.
+    const record = currentLead(scope, agentId)?.agent;
+    if (!readiness().canResume || !record) return;
+    const retry = resumeReplay();
     if (retry) {
       void dispatch(retry);
       return;
     }
-    const record = currentLead(scope, agentId)?.agent;
-    if (!readiness().canResume || !record) return;
     // A blank box means no message: the server then stores its carry-on message.
     const text = state.draft.trim() ? state.draft : undefined;
     start({
@@ -350,8 +369,6 @@ export function bindRealLeadActions(
       ...ready,
       draft: visible() ? state.draft : '',
       canSubmitDraft: ready.canSend || (visible() && !!sendReplay()),
-      // An unresolved resume of the same draft may be sent again under its key.
-      canResume: ready.canResume || (ready.showResume && !!draftReplay('resume')),
       setDraft(text) {
         if (!visible()) return;
         state.draft = text;

@@ -27,6 +27,9 @@ type Runtime struct {
 	Emit  func(context.Context, *linkv1.Event) (uint64, error)
 	// SpaceAvailable is the link's space broadcast for Options.SpaceAvailable.
 	SpaceAvailable func() <-chan struct{}
+	// Workspace and Instructions are the link's values for the Options of the same names.
+	Workspace    string
+	Instructions StartInstructions
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -51,6 +54,13 @@ type Options struct {
 
 	// Refresh reloads screening inputs before checking keys and numbering output.
 	Refresh func() error
+
+	// Instructions is the link's caller of GetStartInstructions. A start with an instructions hash
+	// fails with instructions missing while it is nil.
+	Instructions StartInstructions
+	// Workspace is the client's repositories folder. A start with a worktree branch makes its
+	// worktree in the folder worktrees inside it.
+	Workspace string
 
 	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
 	// the first report. Zero means the production value of 120 seconds.
@@ -122,8 +132,10 @@ type lead struct {
 	release        *releaseJob
 	turn           *runnerTurn
 	latest         uint64
-	turnReports    sync.WaitGroup
-	promptWrites   sync.WaitGroup
+	// instructions are the start's composed role instructions, fetched before its session opens.
+	instructions string
+	turnReports  sync.WaitGroup
+	promptWrites sync.WaitGroup
 }
 
 type releaseEvidence struct {
@@ -195,6 +207,8 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		return r.admitStart(cmd.GetId(), cmd.GetStartAgent(), canStart)
 	case *linkv1.Command_Prompt:
 		return r.admitPrompt(cmd.GetPrompt(), canStart)
+	case *linkv1.Command_Steer:
+		return r.admitSteer(cmd.GetSteer(), canStart)
 	case *linkv1.Command_CancelTurn:
 		request := cmd.GetCancelTurn()
 		if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
@@ -282,7 +296,11 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	l := newLead(request.AgentId, id, r.opts.RunID)
 	l.preparing, l.held = true, true
 	l.startDone, l.startNumber, l.startAbort = make(chan struct{}), make(chan struct{}), make(chan struct{})
-	l.turn, l.latest = newRunnerTurn(1), 1
+	// The first turn of a start has the number of the item that opens it. A server that leaves
+	// the field empty means the first item of a new agent.
+	opening := max(request.GetOpeningTurn(), 1)
+	l.turn, l.latest = newRunnerTurn(opening), opening
+	l.turn.initial = true
 	count := 0
 	for _, current := range r.leads {
 		if current.held {
@@ -312,6 +330,15 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if reason != startPrepared {
 		return r.finishStartup(ctx, l, reason)
 	}
+	// The instructions enter the session when it opens, so they are fetched before the guard
+	// spawns.
+	instructions, err := fetchInstructions(setupCtx, r.opts.Instructions, request, l.id, nil)
+	if err != nil {
+		return r.finishStartup(ctx, l, startupReason(err))
+	}
+	r.mu.Lock()
+	l.instructions = instructions
+	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request)
 	if err != nil {
 		return r.finishStartup(ctx, l, startupReason(err))
@@ -339,6 +366,9 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	}
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
+	}
+	if request.WorktreeBranch != nil {
+		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
 	r.mu.Lock()
@@ -386,6 +416,8 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	case !r.safeKey(request.ResolvedPath, 8192),
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
 		reason = reasonChanged
+	case request.WorktreeBranch != nil:
+		checkout, reason = openWorktree(ctx, r.opts.Workspace, l.agent, request)
 	default:
 		checkout, reason = folders.OpenReserved(ctx, request.ResolvedPath, request.FirstCommit)
 	}
@@ -426,12 +458,13 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	for _, other := range r.leads {
 		if other != l && other.held && other.record.CheckoutPath != "" &&
 			(other.record.CheckoutPath == checkout.Path ||
-				other.record.Device == uint64(stat.Dev) && other.record.Inode == stat.Ino) {
+				other.record.Device == uint64(stat.Dev) && other.record.Inode == stat.Ino) &&
+			!r.claims.shares(other.id, l.agent, request.GetSharedClaimAgentId()) {
 			_ = checkout.Dir.Close()
 			return reasonChanged
 		}
 	}
-	if reason := r.claims.claim(l.id, checkout.Path, checkout.Dir); reason != 0 {
+	if reason := r.claims.claimFor(l.id, l.agent, request.GetSharedClaimAgentId(), checkout.Path, checkout.Dir); reason != 0 {
 		_ = checkout.Dir.Close()
 		return reason
 	}
@@ -501,7 +534,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if r.opts.Refresh != nil && r.opts.Refresh() != nil {
 		return nil, sessionChoices{}, acpSetupFailed
 	}
-	session, err := openHarnessSession(ctx, process, l.checkout.Dir, request.GetHarness())
+	session, err := openHarnessSession(ctx, process, l.checkout.Dir, request.GetHarness(), request.GetResumeSessionId())
 	if err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -627,7 +660,7 @@ func (r *Runner) watchSessionLocked(l *lead) {
 		if l.endReason != 0 {
 			return
 		}
-		reason := reasonOther
+		reason := turnEndReason(l.session.turnFailure())
 		if l.session.readErr == io.EOF && l.session.turnFailure() == nil {
 			reason = reasonExited
 		}

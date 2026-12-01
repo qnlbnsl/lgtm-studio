@@ -184,8 +184,8 @@ func appLinkAgentStarts(t *testing.T, s *appOpenStream, n uint64) {
 func requireLinkTables(t *testing.T, obs *pgx.Conn) {
 	t.Helper()
 	if !storetest.Scalar[bool](t, obs, `SELECT to_regclass('link_connections') IS NOT NULL AND to_regclass('link_machines') IS NOT NULL
-		AND (SELECT version FROM schema_migrations WHERE part='link') = 4`) {
-		t.Fatal("Startup did not register and apply the Link version 4 manifest.")
+		AND (SELECT version FROM schema_migrations WHERE part='link') = 5`) {
+		t.Fatal("Startup did not register and apply the Link version 5 manifest.")
 	}
 }
 

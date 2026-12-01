@@ -18,9 +18,13 @@ const kindLabels: Partial<Record<ToolKind, string>> = {
 
 export const toolKindLabel = (kind: ToolKind): string | undefined => kindLabels[kind];
 
-const utf8 = new TextEncoder();
+/**
+ * Whether the action that opens the whole output is offered. The preview can start with a place line, such as the
+ * command or the path, which is not part of the output, so its length says nothing about how much of the output it
+ * shows. Any stored or cut output is therefore offered.
+ */
 export function hasWholeToolOutput(tool: ThreadTool): boolean {
-  return tool.outputCut || tool.outputBytes > utf8.encode(tool.preview).byteLength;
+  return tool.outputCut || tool.outputBytes > 0n;
 }
 
 export function ToolOutput({ thread, item, title, onClose }: {

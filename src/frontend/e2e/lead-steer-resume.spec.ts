@@ -226,3 +226,42 @@ resumeTest('Resume waits for the server and the machine, and names a missing ses
   await expect(box(page), 'A refused resume keeps the box.').toHaveValue('Start over from the goal.');
   await expect(resumeButton(page), 'A refused resume may be tried again.').toBeEnabled();
 });
+
+resumeTest('a resume retried after a lost reply waits for the machine and belongs to the stop it was sent for', async ({ page, peer }) => {
+  await openLead(page, peer, stopped(3n), [goal, firstAnswer, note(3n, 1n, 3n, ThreadNoteKind.AGENT_STOPPED)]);
+  await expect(region(page).getByText('Resume continues from its last turn.', exact), 'A stopped lead continues its session.')
+    .toBeVisible();
+  await box(page).fill('Carry on after the lost reply.');
+  await resumeButton(page).click();
+  const lost = await call(peer.resume.calls, 0, 'The first ResumeAgent');
+  expect(lost.refuse(new ConnectError('The fixture lost the reply.', Code.DeadlineExceeded))).toBe(true);
+  await expect(box(page), 'A resume without an answer keeps the box.').toHaveValue('Carry on after the lost reply.');
+  await expect(resumeButton(page), 'The same resume may be sent again.').toBeEnabled();
+
+  saveMachine(peer, ClientState.OFFLINE);
+  await expect(resumeButton(page), 'A retry is off while the machine is offline.').toBeDisabled();
+  saveMachine(peer, ClientState.ONLINE);
+  await expect(resumeButton(page)).toBeEnabled();
+  saveAgent(peer, stopped(3n, false));
+  await expect(resumeButton(page), 'A retry is off while the server would refuse a resume.').toBeDisabled();
+  saveAgent(peer, stopped(3n));
+  await resumeButton(page).click();
+  const retry = await call(peer.resume.calls, 1, 'The retry of the same resume');
+  expect(retry.requestKey, 'A retry for the same stop keeps its key.').toBe(lost.requestKey);
+  expect(retry.refuse(new ConnectError('The fixture lost the reply again.', Code.DeadlineExceeded))).toBe(true);
+  await expect(resumeButton(page)).toBeEnabled();
+
+  // Another tab resumes the lead, and it stops again: the box's text now resumes the newer stop under a new key.
+  saveAgent(peer, { ...lead, state: AgentState.STARTING, threadRevision: 5n });
+  saveItem(peer, note(4n, 3n, 4n, ThreadNoteKind.AGENT_RESUMED));
+  saveItem(peer, text(5n, 5n, 5n, ThreadItemKind.USER, 'Carry on from the other tab.'));
+  await expect(resumeButton(page)).toHaveCount(0);
+  saveAgent(peer, stopped(7n));
+  saveItem(peer, note(6n, 5n, 7n, ThreadNoteKind.AGENT_STOPPED));
+  await expect(resumeButton(page)).toBeEnabled();
+  await expect(box(page)).toHaveValue('Carry on after the lost reply.');
+  await resumeButton(page).click();
+  const fresh = await call(peer.resume.calls, 2, 'ResumeAgent for the newer stop');
+  expect(fresh.body).toMatchObject({ agentId: lead.id, text: 'Carry on after the lost reply.' });
+  expect(fresh.requestKey, 'The newer stop gets a new key, not the earlier start receipt.').not.toBe(lost.requestKey);
+});

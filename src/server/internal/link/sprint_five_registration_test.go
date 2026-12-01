@@ -26,13 +26,13 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 	removed := func(context.Context, *store.Tx, string) error { return nil }
 	agents = PartHooks{
 		CommandSettled: map[CommandKind]settlementHook{
-			CommandStartAgent: settle, CommandPrompt: settle, CommandCancelTurn: settle,
+			CommandStartAgent: settle, CommandPrompt: settle, CommandSteer: settle, CommandCancelTurn: settle,
 			CommandStopAgent: settle, CommandDescribeHarness: settle,
 		},
 		ReportApplied: map[ReportKind]reportHook{
 			ReportAgentStarted: report, ReportAgentStartFailed: report, ReportThreadOutput: report,
-			ReportTurnEnded: report, ReportAgentEnded: report, ReportHarnessDescribed: report,
-			ReportHarnessesFound: report,
+			ReportMessageDelivered: report, ReportTurnEnded: report, ReportAgentEnded: report,
+			ReportHarnessDescribed: report, ReportHarnessesFound: report,
 		},
 		AgentStartsApplied: sprintFiveAgentsInventory,
 		AllowAgentStart:    sprintFiveCleanupClear,
@@ -65,7 +65,8 @@ func TestSprintFivePartRegistration(t *testing.T) {
 		name string
 		kind CommandKind
 	}{
-		{"StartAgent", CommandStartAgent}, {"Prompt", CommandPrompt}, {"CancelTurn", CommandCancelTurn},
+		{"StartAgent", CommandStartAgent}, {"Prompt", CommandPrompt}, {"Steer", CommandSteer},
+		{"CancelTurn", CommandCancelTurn},
 		{"StopAgent", CommandStopAgent}, {"DescribeHarness", CommandDescribeHarness},
 		{"MakeRepository", CommandMakeRepository}, {"LookAtFolder", CommandLookAtFolder},
 	} {
@@ -81,7 +82,8 @@ func TestSprintFivePartRegistration(t *testing.T) {
 		kind ReportKind
 	}{
 		{"AgentStarted", ReportAgentStarted}, {"AgentStartFailed", ReportAgentStartFailed},
-		{"ThreadOutput", ReportThreadOutput}, {"TurnEnded", ReportTurnEnded}, {"AgentEnded", ReportAgentEnded},
+		{"ThreadOutput", ReportThreadOutput}, {"MessageDelivered", ReportMessageDelivered},
+		{"TurnEnded", ReportTurnEnded}, {"AgentEnded", ReportAgentEnded},
 		{"HarnessDescribed", ReportHarnessDescribed}, {"RepositoryMade", ReportRepositoryMade},
 		{"FolderSeen", ReportFolderSeen}, {"HarnessesFound", ReportHarnessesFound},
 	} {

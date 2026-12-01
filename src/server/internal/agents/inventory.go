@@ -27,6 +27,10 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := s.applyDeferredSettlements(ctx, tx, machineID); err != nil {
 		return err
 	}
+	// The inventory opens the start gate, which the agents watch shows as can_resume.
+	if err := recordMachineFinalLeads(ctx, tx, machineID); err != nil {
+		return err
+	}
 	return s.queueApprovedStops(ctx, tx, machineID)
 }
 

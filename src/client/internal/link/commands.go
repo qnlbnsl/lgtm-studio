@@ -108,8 +108,11 @@ type commandHandler struct {
 	runner     runnerCommandOptions
 	work       map[string]*runnerWork
 	describing bool
-	creating   bool
-	runnerDone chan runnerCompletion
+	// describeQueue holds the descriptions that wait for the running one, in their order. One
+	// inventory write can ask for several harnesses at once, and each gets its description.
+	describeQueue []queuedDescription
+	creating      bool
+	runnerDone    chan runnerCompletion
 	// required is the fenced emitter of the process owner for required action reports. The
 	// owner installs it before the first stream.
 	required requiredEmitter

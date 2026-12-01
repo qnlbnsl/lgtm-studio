@@ -1,6 +1,8 @@
 package linktest
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -142,6 +144,7 @@ func testSprintSixSteerAsTurnEnds(t *testing.T) {
 	if !slices.Equal(prompts, []string{goal, message}) {
 		t.Fatal("The late message was lost or written twice.")
 	}
+	requireSprintSixPromptsAfterReplies(t, journal)
 	if f.turnsEnded(lead, 1) != 1 || f.turnsEnded(lead, sent.GetNumber()) != 1 {
 		t.Fatal("A turn did not end exactly once.")
 	}
@@ -195,6 +198,7 @@ func testSprintSixHeldWithoutSteering(t *testing.T) {
 	if !slices.Equal(prompts, append([]string{goal}, messages...)) {
 		t.Fatal("The held messages were not written once each, in order, after the turn.")
 	}
+	requireSprintSixPromptsAfterReplies(t, journal)
 	var previous uint64
 	for _, message := range messages {
 		sent := sprintSixItem(items, sprintSixUser(message))
@@ -205,4 +209,23 @@ func testSprintSixHeldWithoutSteering(t *testing.T) {
 		previous = sent.GetNumber()
 	}
 	requireSprintSixNeverIdleBetween(t, f.log.of(lead)[before:])
+}
+
+// requireSprintSixPromptsAfterReplies checks that each prompt reached the stand-in only after its
+// reply to the previous prompt left, so a runner that writes a held message ahead of the turn's
+// end fails.
+func requireSprintSixPromptsAfterReplies(t *testing.T, journal []sprintSixFrame) {
+	t.Helper()
+	var previous json.RawMessage
+	for index, frame := range journal {
+		if frame.Method != "session/prompt" {
+			continue
+		}
+		if previous != nil && !slices.ContainsFunc(journal[:index], func(earlier sprintSixFrame) bool {
+			return earlier.Sent && bytes.Equal(earlier.ID, previous)
+		}) {
+			t.Fatalf("The prompt %q reached the stand-in before its reply to the previous prompt.", frame.text(t))
+		}
+		previous = frame.ID
+	}
 }

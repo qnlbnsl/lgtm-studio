@@ -451,7 +451,7 @@ func welcomeOutgoingPeer(p *appPeer, stream *connect.BidiStream[linkv1.OpenReque
 
 func sendOutgoingWelcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse], approved bool, through uint64) error {
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: 3, LastEventNumber: through}
+	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: 4, LastEventNumber: through}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "filter fixture"
 		welcome.ConnectionToken = outgoingPeerToken

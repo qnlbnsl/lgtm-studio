@@ -113,9 +113,13 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 			output.WriteString("the token is " + secret + " and must not leave\n")
 		}
 	}
-	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-1","title":"make test","kind":"execute",`+
-		`"status":"pending","rawInput":{"command":"make test","description":"Run the tests"}`) +
-		toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed",`+textContent(output.String()))
+	// The frames keep the field order of the pinned Claude Code adapter's renderer: _meta and
+	// toolCallId come before sessionUpdate.
+	script := toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"}},"toolCallId":"call-1","sessionUpdate":"tool_call",`+
+		`"name":"Bash","rawInput":{"command":"make test","description":"Run the tests"},"status":"pending",`+
+		`"title":"Run the tests","kind":"execute","content":[]`) +
+		toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"}},"toolCallId":"call-1","sessionUpdate":"tool_call_update",`+
+			`"status":"completed",`+textContent(output.String()))
 	revisions, whole := toolRows(t, runToolFrames(t, secret, script))
 
 	want := strings.ReplaceAll(output.String(), secret, "[redacted]")
@@ -128,6 +132,8 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 	if len(revisions) != 2 {
 		t.Fatalf("the command has %d revisions, want 2", len(revisions))
 	}
+	// The title differs from the command line, and the frame that ends the call names neither, so
+	// the preview keeps the command line that the first frame named.
 	first, last := revisions[0], revisions[1]
 	if first.GetKind() != linkv1.ToolKind_TOOL_KIND_EXECUTE || first.GetPreview() != "make test" || first.GetOutputBytes() != 0 {
 		t.Errorf("the first revision has the kind %s, the preview %q and %d bytes", first.GetKind(), first.GetPreview(), first.GetOutputBytes())
@@ -190,11 +196,19 @@ func TestSprint6LongChangeLineByLine(t *testing.T) {
 	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-4","title":"Write b.txt","kind":"edit","status":"in_progress",` +
 		`"content":[{"type":"diff","path":"/work/b.txt","oldText":` + outputJSON(old) + `,"newText":` + outputJSON(newer) + `}]`)
 	_, whole := toolRows(t, runToolFrames(t, "", script))
-	prefixed := func(prefix, text string) string {
-		return prefix + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+prefix) + "\n"
+	// A change too long to hold is sent line by line, and each line is a hunk of its own, so the
+	// output stays a unified diff.
+	var want strings.Builder
+	want.WriteString("--- /work/b.txt\n+++ /work/b.txt\n")
+	oldLines := strings.Split(strings.TrimSuffix(old, "\n"), "\n")
+	for i, line := range oldLines {
+		fmt.Fprintf(&want, "@@ -%d,1 +0,0 @@\n-%s\n", i+1, line)
 	}
-	want := "--- /work/b.txt\n+++ /work/b.txt\n" + prefixed("-", old) + prefixed("+", newer)
-	if whole != want {
-		t.Fatalf("the long change was sent as %d bytes, want its %d bytes line by line", len(whole), len(want))
+	for i, line := range strings.Split(newer, "\n") {
+		fmt.Fprintf(&want, "@@ -%d,0 +%d,1 @@\n+%s\n", len(oldLines), i+1, line)
+	}
+	want.WriteString("\\ No newline at end of file\n")
+	if whole != want.String() {
+		t.Fatalf("the long change was sent as %d bytes, want its %d bytes as one-line hunks:\n%.400s", len(whole), want.Len(), whole)
 	}
 }

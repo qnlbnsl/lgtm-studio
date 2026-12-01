@@ -43,6 +43,9 @@ RETURNING id`, machineID, choiceHarness).Scan(&id)
 	if err != nil {
 		return err
 	}
+	if err := recordResumableLeads(ctx, tx, machineID, choiceHarness); err != nil {
+		return err
+	}
 	return recordHarnessChoice(ctx, tx, id, store.Removed)
 }
 
@@ -102,6 +105,9 @@ RETURNING id`, machineID, report.GetHarness(), report.GetCommandId(), data).Scan
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := recordResumableLeads(ctx, tx, machineID, report.GetHarness()); err != nil {
 		return err
 	}
 	return recordHarnessChoice(ctx, tx, id, store.Saved)

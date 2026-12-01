@@ -27,8 +27,8 @@ import (
 
 const (
 	// The active revision is pinned here independently of the production constant.
-	admissionRevision = 3
-	revisionRefusal   = "The server speaks revision 3 of the link."
+	admissionRevision = 4
+	revisionRefusal   = "The server speaks revision 4 of the link."
 	maxRunFirst       = uint64(1) << 63
 	rejectedRunMarker = "fixture-credential-in-rejected-run"
 )
@@ -55,6 +55,11 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 				},
 				{
 					name: "RevisionTwoRefusal", revision: 2, mark: 5, first: 6, ack: 5, last: 5,
+					code: connect.CodeFailedPrecondition, sentence: revisionRefusal,
+					reason: "link_revision_mismatch",
+				},
+				{
+					name: "RevisionThreeRefusal", revision: 3, mark: 5, first: 6, ack: 5, last: 5,
 					code: connect.CodeFailedPrecondition, sentence: revisionRefusal,
 					reason: "link_revision_mismatch",
 				},
@@ -208,7 +213,7 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 					defer cancel()
 					s, welcome, err := peer.Connect(ctx, client)
 					if err != nil || s == nil || welcome.GetLinkRevision() != admissionRevision || welcome.GetLastEventNumber() != mark {
-						t.Fatal("The scripted peer did not receive the revision 3 Welcome and committed mark.")
+						t.Fatal("The scripted peer did not receive the revision 4 Welcome and committed mark.")
 					}
 					requireAdmissionRun(t, f, peer.ID, run.ID, run.ID, run.FirstEventNumber)
 					finishAdmissionPeer(t, s)
@@ -228,7 +233,7 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 				requireAdmissionHistory(t, f, peer.ID, 2)
 				finishAdmissionPeer(t, s)
 			})
-			t.Run("ScriptedPeerExpectsRevisionThree", func(t *testing.T) {
+			t.Run("ScriptedPeerExpectsRevisionFour", func(t *testing.T) {
 				testScriptedPeerWelcomeRevision(t, protocol.options)
 			})
 		})
@@ -286,8 +291,8 @@ func testScriptedPeerWelcomeRevision(t *testing.T, options []connect.ClientOptio
 		revision uint32
 		want     string
 	}{
-		{"AcceptsRevisionThree", admissionRevision, ""},
-		{"RefusesRevisionTwo", 2, "The server did not send a revision 3 Welcome."},
+		{"AcceptsRevisionFour", admissionRevision, ""},
+		{"RefusesRevisionThree", 3, "The server did not send a revision 4 Welcome."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := &welcomeRevisionPeer{key: serverKey, machine: machinePublic, revision: tc.revision, hello: make(chan *linkv1.Hello, 1)}
@@ -315,7 +320,7 @@ func testScriptedPeerWelcomeRevision(t *testing.T, options []connect.ClientOptio
 			}
 			if tc.want == "" {
 				if err != nil || s == nil || welcome.GetLinkRevision() != admissionRevision {
-					t.Fatal("The scripted peer did not accept a revision 3 Welcome.")
+					t.Fatal("The scripted peer did not accept a revision 4 Welcome.")
 				}
 				return
 			}
@@ -573,7 +578,7 @@ func requireAdmissionWelcome(t *testing.T, s *openClientStream, mark uint64) {
 	t.Helper()
 	w := requireWelcome(t, s)
 	if w.GetLinkRevision() != admissionRevision || w.GetLastEventNumber() != mark {
-		t.Error("Welcome did not carry revision 3 and the committed event mark.")
+		t.Error("Welcome did not carry revision 4 and the committed event mark.")
 	}
 }
 

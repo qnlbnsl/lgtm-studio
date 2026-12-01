@@ -733,10 +733,15 @@ func testSprint5OccupiedCommands(t *testing.T) {
 	extraRepo := sprint5AnotherCommand(makeRepo, 32)
 	extraRepo.GetMakeRepository().Name = "excess-repo"
 	extraRepo.GetMakeRepository().OperationId = sprint5ID(33)
+	// A second description waits for the running one instead of failing, because one inventory
+	// write asks for the description of every harness at once.
+	leg.send(t, commandFrame(extraDescribe))
 	for i, cmd := range []*linkv1.Command{extraDescribe, extraRepo} {
-		leg.send(t, commandFrame(cmd))
-		sprint5RequireResult(t, f, leg, cmd, commandFailed, base)
-		sprint5Receipt(t, store, cmd, receiptFinished, base)
+		if cmd != extraDescribe {
+			leg.send(t, commandFrame(cmd))
+			sprint5RequireResult(t, f, leg, cmd, commandFailed, base)
+			sprint5Receipt(t, store, cmd, receiptFinished, base)
+		}
 		expired := sprint5AnotherCommand(cmd, 40+i)
 		expired.ExpiresAt = timestamppb.New(tNow)
 		leg.send(t, commandFrame(expired))
@@ -768,9 +773,11 @@ func testSprint5OccupiedCommands(t *testing.T) {
 		t.Fatal("the occupied stream did not durably acknowledge the stop report")
 	}
 	requireEmpty(t, creating, "the excess creation ran despite the occupied slot")
-	requireEmpty(t, describing, "the excess description ran despite the occupied slot")
-	f.run.cancel()
+	requireEmpty(t, describing, "the waiting description ran beside the running one")
 	close(release)
+	synctest.Wait()
+	receiveNow(t, describing, "the waiting description did not run after the running one ended")
+	f.run.cancel()
 }
 
 func testSprint5RepositoryBoundary(t *testing.T, name string) {

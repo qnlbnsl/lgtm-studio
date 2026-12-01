@@ -114,11 +114,11 @@ var (
 // The Agents block owns these routes, the first inventory hook and the only cleanup provider.
 var (
 	agentsSettlements = []CommandKind{
-		CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
+		CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
 	}
 	agentsReports = []ReportKind{
-		ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportTurnEnded, ReportAgentEnded,
-		ReportHarnessDescribed, ReportHarnessesFound,
+		ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportMessageDelivered, ReportTurnEnded,
+		ReportAgentEnded, ReportHarnessDescribed, ReportHarnessesFound,
 	}
 )
 

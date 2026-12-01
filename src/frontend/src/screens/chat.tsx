@@ -11,7 +11,7 @@ import {
   taskPath,
 } from '../data';
 import * as act from '../actions';
-import { ThreadView, samplePageThread, type ThreadRow } from '../thread';
+import { NoticeAnswer, ThreadView, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
 import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
@@ -297,7 +297,7 @@ function noticeRow(key: string, text: string): ThreadRow {
   if (!answer.trim()) return { kind: 'note', key, text: summary };
   return { kind: 'request', key, body: <details>
     <summary class="muted" style="cursor:pointer;overflow-wrap:anywhere">{summary}</summary>
-    <div class="mc-prose"><Rich mode="inert" text={answer} /></div>
+    <NoticeAnswer text={answer} />
   </details> };
 }
 

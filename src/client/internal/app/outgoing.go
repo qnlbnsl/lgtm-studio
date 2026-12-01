@@ -73,6 +73,71 @@ func claudeRunnerSignInReader(_ func(string) string, path string, allowMissing b
 	}
 }
 
+// codexRunnerSignInReader reads the sign-in file of Codex, auth.json in the Codex home. The guard
+// removes an inherited CODEX_HOME, so a Codex agent uses the folder .codex in the home folder. Codex
+// keeps its sign-in in the system's keyring when it is configured so, and then there is no file.
+// The values are the API key and the tokens of a ChatGPT sign-in.
+func codexRunnerSignInReader(path string) func() ([]string, error) {
+	var seenFile atomic.Bool
+	return func() ([]string, error) {
+		file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			if !seenFile.Load() && errors.Is(err, os.ErrNotExist) {
+				return nil, nil
+			}
+			return nil, link.ErrCredentialScreening
+		}
+		seenFile.Store(true)
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > maxClaudeSignInBytes {
+			return nil, link.ErrCredentialScreening
+		}
+		data, err := io.ReadAll(io.LimitReader(file, maxClaudeSignInBytes+1))
+		if err != nil || len(data) > maxClaudeSignInBytes {
+			return nil, link.ErrCredentialScreening
+		}
+		var credentials *struct {
+			APIKey *string `json:"OPENAI_API_KEY"`
+			Tokens *struct {
+				IDToken      string `json:"id_token"`
+				AccessToken  string `json:"access_token"`
+				RefreshToken string `json:"refresh_token"`
+			} `json:"tokens"`
+		}
+		if json.Unmarshal(data, &credentials) != nil || credentials == nil {
+			return nil, link.ErrCredentialScreening
+		}
+		var values []string
+		if credentials.APIKey != nil {
+			values = append(values, *credentials.APIKey)
+		}
+		if tokens := credentials.Tokens; tokens != nil {
+			values = append(values, tokens.IDToken, tokens.AccessToken, tokens.RefreshToken)
+		}
+		return secretForms(values...), nil
+	}
+}
+
+// joinSignInSources reads every source. The first error wins, because a sign-in that cannot be
+// read must not leave its values outside the filter.
+func joinSignInSources(sources ...func() ([]string, error)) func() ([]string, error) {
+	return func() ([]string, error) {
+		var values []string
+		for _, source := range sources {
+			if source == nil {
+				continue
+			}
+			found, err := source()
+			if err != nil {
+				return nil, err
+			}
+			values = append(values, found...)
+		}
+		return values, nil
+	}
+}
+
 func secretForms(values ...string) []string {
 	var forms []string
 	for _, value := range values {

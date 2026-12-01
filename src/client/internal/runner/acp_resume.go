@@ -1,0 +1,54 @@
+package runner
+
+import (
+	"context"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+const (
+	acpResumeMethod = "session/resume"
+	acpLoadMethod   = "session/load"
+	// acpResourceNotFound is the error of an adapter that cannot find the named session.
+	acpResourceNotFound = -32002
+	// acpResumedSessionLimit is the longest session identifier that StartAgent may name.
+	acpResumedSessionLimit = 256
+)
+
+const acpSessionMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING)
+
+// reopen continues the saved session resume in directory, after initialize has read the
+// adapter's capabilities. It uses session/resume when the adapter offers it, because a resume
+// replays nothing. Otherwise it uses session/load. The session reader drops every update that
+// arrives while no prompt waits, so the conversation that a load replays never reaches the
+// thread, which the server already holds. An adapter that offers neither fails the start with
+// other, and an adapter that cannot find the session fails it with session missing.
+//
+// The opening request asks for the same options as session/new, so that every later turn of a
+// Claude Code session begins with its start report.
+func (s *acpSession) reopen(ctx context.Context, harness, directory, resume string, config *[]acpConfig) error {
+	if !acpIdentifier(resume, acpResumedSessionLimit) {
+		return acpSetupFailed
+	}
+	method := acpResumeMethod
+	switch {
+	case s.capabilities.Resume:
+	case s.capabilities.Load:
+		method = acpLoadMethod
+	default:
+		return acpSetupFailed
+	}
+	params, ok := harnessNewSessionParams(harness, directory).(map[string]any)
+	if !ok {
+		return acpSetupFailed
+	}
+	params["sessionId"] = resume
+	var reopened struct {
+		Config []acpConfig `json:"configOptions"`
+	}
+	if err := s.call(ctx, method, params, &reopened, s.checkDirectory); err != nil {
+		return err
+	}
+	*config = reopened.Config
+	return nil
+}

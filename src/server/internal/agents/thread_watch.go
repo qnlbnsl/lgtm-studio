@@ -3,8 +3,8 @@ package agents
 import (
 	"context"
 	"errors"
+	"math"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +59,9 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 	agentID := req.Msg.GetAgentId()
 	var revision uint64
 	var hasOlder bool
+	// windowStart is the oldest item number of the last snapshot. A save of an older item is
+	// outside the window and is not sent, so the website keeps a page as it read it.
+	var windowStart uint64
 	source := watch.Source[*webv1.ThreadItem]{
 		Topic: threadTopic, Scope: agentID, RefreshKey: threadRefreshKey,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
@@ -80,7 +83,17 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 				return nil, err
 			}
 			var items []*webv1.ThreadItem
-			items, hasOlder, err = readThreadWindow(ctx, tx, agentID)
+			items, hasOlder, err = readThreadItems(ctx, tx, agentID, math.MaxInt64, threadWindowItems, threadWindowBytes)
+			if err != nil {
+				return nil, err
+			}
+			windowStart = 0
+			if len(items) > 0 {
+				windowStart = items[0].GetNumber()
+			} else if hasOlder {
+				// No item fits, so every stored item is outside the window and only newer ones are inside.
+				err = tx.QueryRow(ctx, "SELECT last_item_number + 1 FROM agents WHERE id = $1", agentID).Scan(&windowStart)
+			}
 			return items, err
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, key string) (*webv1.ThreadItem, bool, error) {
@@ -98,6 +111,9 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 		}
 		if message.Saved == nil {
 			return store.ErrWatchLagged
+		}
+		if (*message.Saved).GetNumber() < windowStart {
+			return nil
 		}
 		response := &webv1.WatchThreadResponse{
 			Position: &webv1.FeedPosition{Value: uint64(message.Position)},
@@ -117,38 +133,6 @@ func threadSnapshotResponse(position int64, items []*webv1.ThreadItem, revision 
 	}
 }
 
-func readThreadWindow(ctx context.Context, tx *store.ReadTx, agentID string) ([]*webv1.ThreadItem, bool, error) {
-	rows, err := tx.Query(ctx, `SELECT `+threadItemColumns+`
-FROM thread_items WHERE agent_id = $1 ORDER BY number DESC LIMIT $2`, agentID, threadWindowItems+1)
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-
-	var items []*webv1.ThreadItem
-	var bytes int
-	var hasOlder bool
-	for rows.Next() {
-		item, err := scanThreadItem(rows)
-		if err != nil {
-			return nil, false, err
-		}
-		itemBytes := len(item.GetText()) + len(item.GetTool().GetTitle()) + len(item.GetNote().GetSubject())
-		if len(items) == threadWindowItems || itemBytes > threadWindowBytes-bytes {
-			hasOlder = true
-			rows.Close()
-			break
-		}
-		bytes += itemBytes
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	slices.Reverse(items)
-	return items, hasOlder, nil
-}
-
 func loadThreadSave(ctx context.Context, tx *store.ReadTx, agentID, key string) (*webv1.ThreadItem, error) {
 	numberText, revisionText, separated := strings.Cut(key, "/")
 	number, numberErr := strconv.ParseInt(numberText, 10, 64)
@@ -156,7 +140,7 @@ func loadThreadSave(ctx context.Context, tx *store.ReadTx, agentID, key string) 
 	if !separated || numberErr != nil || number <= 0 || revisionErr != nil || revision == 0 {
 		return nil, store.ErrWatchLagged
 	}
-	item, err := scanThreadItem(tx.QueryRow(ctx, `SELECT `+threadItemColumns+`
+	item, err := scanDetailedThreadItem(tx.QueryRow(ctx, `SELECT `+detailedThreadItemColumns+`
 FROM thread_items WHERE agent_id = $1 AND number = $2`, agentID, number))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrWatchLagged

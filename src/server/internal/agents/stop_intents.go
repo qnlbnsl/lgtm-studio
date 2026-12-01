@@ -74,8 +74,16 @@ WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 AND command_id = $4`,
 
 // deleteStopIntent removes the exact tuple confirmed by cleanup.
 func (s *Service) deleteStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error {
-	_, err := tx.Exec(ctx, `
-DELETE FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`,
-		machineID, agentID, startID)
-	return err
+	var unknown bool
+	err := tx.QueryRow(ctx, `
+DELETE FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3
+RETURNING unknown_start`, machineID, agentID, startID).Scan(&unknown)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !unknown) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The cleanup of an unknown start may open the start gate.
+	return recordMachineFinalLeads(ctx, tx, machineID)
 }

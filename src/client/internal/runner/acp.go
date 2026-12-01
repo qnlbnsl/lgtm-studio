@@ -38,6 +38,8 @@ func (e acpStartError) Error() string {
 		return "The harness could not use a requested choice."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
 		return "The harness is signed out."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
+		return "The harness could not find the saved session."
 	default:
 		return "The agent session could not be set up."
 	}
@@ -150,11 +152,12 @@ type acpRequest struct {
 }
 
 func openSession(ctx context.Context, process *guardProcess, directory *os.File) (*acpSession, error) {
-	return openHarnessSession(ctx, process, directory, "")
+	return openHarnessSession(ctx, process, directory, "", "")
 }
 
-// openHarnessSession opens the session of the named harness. Empty means Claude Code.
-func openHarnessSession(ctx context.Context, process *guardProcess, directory *os.File, harness string) (*acpSession, error) {
+// openHarnessSession opens the session of the named harness. Empty means Claude Code. A nonempty
+// resumeID names a saved session, which the session continues instead of opening a new one.
+func openHarnessSession(ctx context.Context, process *guardProcess, directory *os.File, harness, resumeID string) (*acpSession, error) {
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
 	}
@@ -212,7 +215,12 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 		ID     string      `json:"sessionId"`
 		Config []acpConfig `json:"configOptions"`
 	}
-	if err := s.call(ctx, "session/new", harnessNewSessionParams(harness, directory.Name()), &opened, s.checkDirectory); err != nil {
+	if resumeID != "" {
+		if err := s.reopen(ctx, harness, directory.Name(), resumeID, &opened.Config); err != nil {
+			return nil, err
+		}
+		opened.ID = resumeID
+	} else if err := s.call(ctx, "session/new", harnessNewSessionParams(harness, directory.Name()), &opened, s.checkDirectory); err != nil {
 		return nil, err
 	}
 	if !acpIdentifier(opened.ID, 256) {
@@ -312,6 +320,9 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		}
 		if reply.code == -32602 && method == "session/set_config_option" {
 			return acpChoiceRefused
+		}
+		if reply.code == acpResourceNotFound && (method == acpResumeMethod || method == acpLoadMethod) {
+			return acpSessionMissing
 		}
 		if reply.code != 0 || len(reply.result) == 0 || json.Unmarshal(reply.result, result) != nil {
 			return acpSetupFailed

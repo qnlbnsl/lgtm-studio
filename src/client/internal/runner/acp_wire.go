@@ -85,7 +85,7 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		return err
 	}
 	s.mu.Lock()
-	pending, id := s.pending, s.id
+	pending, id, steer := s.pending, s.id, s.steering
 	s.mu.Unlock()
 	if method == "session/update" {
 		if pending == nil || pending.turn == nil || session != "" && session != id {
@@ -111,13 +111,16 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		}
 		defer s.controlCredit.Release(acpTurnProofRoom)
 	}
-	control, err := readACPControlWithCredit(ctx, reader, method, pending, s.controlSink(pending))
+	control, err := readACPControlWithCredit(ctx, reader, method, pending, s.controlSink(pending), steer.number())
 	if err != nil {
 		return err
 	}
 	defer control.reply.release()
 	switch control.method {
 	case "":
+		if s.answerSteer(steer, control.id, control.steer) {
+			return nil
+		}
 		return s.handleReply(ctx, pending, &control)
 	case "session/update":
 		// A frame can name its method after its parameters, beyond the preview.
@@ -175,6 +178,8 @@ type acpControl struct {
 	reply       acpReply
 	permission  acpPermission
 	startReport acpStartReportProof
+	// steer is the answer to the waiting steering call.
+	steer acpSteerReply
 }
 
 func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending) (acpControl, error) {
@@ -187,7 +192,7 @@ func readACPControl(ctx context.Context, reader *bufio.Reader, method string, pe
 		return acpControl{}, err
 	}
 	defer credit.Release(reserved)
-	return readACPControlWithCredit(ctx, reader, method, pending, credit)
+	return readACPControlWithCredit(ctx, reader, method, pending, credit, 0)
 }
 
 func (s *acpSession) controlSink(pending *acpPending) acpFrameSink {
@@ -197,7 +202,9 @@ func (s *acpSession) controlSink(pending *acpPending) acpFrameSink {
 	return &s.controlCredit
 }
 
-func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending, credit acpFrameSink) (acpControl, error) {
+// steerID names the waiting steering call, or is zero. Its reply is read apart from the pending
+// request's reply.
+func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method string, pending *acpPending, credit acpFrameSink, steerID uint64) (acpControl, error) {
 	control := acpControl{method: method}
 	d := acpDecoder{ctx: ctx, reader: reader, sink: credit, skipRecording: true}
 	var version string
@@ -241,6 +248,9 @@ func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method 
 				})
 			}
 		case "result", "error":
+			if control.method == "" && steerID != 0 && acpReplyID(control.id, steerID) {
+				return true, control.steer.read(&d, key)
+			}
 			if control.method != "" || pending == nil || pending.answered ||
 				len(control.id) != 0 && !acpReplyID(control.id, pending.id) {
 				break
@@ -758,7 +768,7 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 			return err
 		}
 	}
-	control, err := readACPControlWithCredit(ctx, reader, acpPermissionMethod, pending, s.controlSink(pending))
+	control, err := readACPControlWithCredit(ctx, reader, acpPermissionMethod, pending, s.controlSink(pending), 0)
 	if output != nil {
 		// The parser has copied the title. Return its workspace before the sender charges the note.
 		output.sink.Release(acpPermissionRoom)

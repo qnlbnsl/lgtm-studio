@@ -19,7 +19,9 @@ var (
 )
 
 type runnerTurn struct {
-	number   uint64
+	number uint64
+	// initial marks the first turn of a start, which StartAgent.opening_turn numbers.
+	initial  bool
 	previous <-chan struct{}
 	writing  bool
 	partial  bool
@@ -178,7 +180,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 				return errPromptExpired
 			}
 			t.writing = true
-			if t.number != 1 {
+			if !t.initial {
 				l.promptWrites.Add(1)
 			}
 			return nil
@@ -187,7 +189,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			t.partial = n > 0
-			if t.number == 1 {
+			if t.initial {
 				close(l.startAbort)
 			} else if t.partial {
 				r.signalEndLocked(l, reasonOther, true)

@@ -37,6 +37,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				InstructionsSha256: bytes.Clone(start.InstructionsSha256),
 				WorktreeBranch:     copyOptionalString(start.WorktreeBranch),
 				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),
+				OpeningTurn:        start.OpeningTurn,
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -130,7 +131,8 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
-		validReportText(start.Goal, agentTextLimit) && strings.TrimSpace(start.Goal) != ""
+		validReportText(start.Goal, agentTextLimit) && strings.TrimSpace(start.Goal) != "" &&
+		start.OpeningTurn <= math.MaxInt64
 }
 
 // validWorktreeBranch checks Git's branch name rules without running a command.

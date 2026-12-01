@@ -64,6 +64,7 @@ type sprintSixAction struct {
 	Tool       *sprintSixTool `json:"tool,omitempty"`
 	Tools      int            `json:"tools,omitempty"`
 	Exit       *int           `json:"exit,omitempty"`
+	Report     bool           `json:"report,omitempty"`
 }
 
 // sprintSixTool mirrors one tool call of the stand-in.
@@ -83,6 +84,9 @@ type sprintSixFrame struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
+	// Sent marks the stand-in's own reply to a prompt, which the journal holds beside the frames
+	// it received.
+	Sent bool `json:"sent"`
 }
 
 type sprintSixFrameParams struct {
@@ -706,6 +710,7 @@ func testSprintSixStandInSteering(t *testing.T, standIn string) {
 		t.Fatal("The cancelled turn did not end as cancelled.")
 	}
 	journal := readSprintSixJournal(t, filepath.Join(filepath.Dir(d.marks), "journal"))
+	journal = slices.DeleteFunc(journal, func(frame sprintSixFrame) bool { return frame.Sent })
 	methods := make([]string, 0, len(journal))
 	for _, frame := range journal {
 		methods = append(methods, frame.Method)
@@ -794,6 +799,12 @@ func testSprintSixStandInSessions(t *testing.T, standIn string) {
 	r.result(r.send("session/resume", load), &loaded)
 	if r.failure(r.send("session/resume", missing)) != -32002 {
 		t.Fatal("The stand-in resumed a session that it does not know.")
+	}
+	// A prompt must name the session that the stand-in opened, so a check of a resume cannot pass
+	// when the runner prompts another session.
+	other := map[string]any{"sessionId": "another-session", "prompt": []map[string]string{{"type": "text", "text": "hello"}}}
+	if r.failure(r.send("session/prompt", other)) != -32002 {
+		t.Fatal("The stand-in answered a prompt for a session that it has not opened.")
 	}
 }
 

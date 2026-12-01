@@ -132,6 +132,10 @@ func (s *Service) queueHeldStops(ctx context.Context, tx *store.Tx, machine mach
 
 // StreamAdmitted retries pending stops for an approved stream that has finished replay.
 func (s *Service) StreamAdmitted(ctx context.Context, tx *store.Tx, admission link.Admission) error {
+	// The new connection closes the start gate until its inventory arrives.
+	if err := recordMachineFinalLeads(ctx, tx, admission.MachineID); err != nil {
+		return err
+	}
 	if !admission.Ready {
 		return nil
 	}

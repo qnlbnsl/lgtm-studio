@@ -267,3 +267,16 @@ func (c *Calls) screen(message proto.Message) error {
 	}
 	return nil
 }
+
+// startInstructions offers GetStartInstructions to the runner in the shape of its interface
+// runner.StartInstructions. The error keeps the server's code, which the runner reads to tell a
+// final refusal from one that another attempt can change.
+type startInstructions struct{ calls *Calls }
+
+func (s startInstructions) GetStartInstructions(ctx context.Context, request *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error) {
+	text, err := s.calls.GetStartInstructions(ctx, request.GetAgentId(), request.GetStartId())
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.GetStartInstructionsResponse{Text: text}, nil
+}

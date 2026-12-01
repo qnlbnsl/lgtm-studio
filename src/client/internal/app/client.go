@@ -155,6 +155,8 @@ func Run(ctx context.Context, opts Options) (status int) {
 		AfterFolderReport:       opts.AfterFolderReport,
 		AfterHistoryAdoption:    opts.AfterHistoryAdoption,
 		ReconnectDelays:         opts.ReconnectDelays,
+		// The runner reaches the calls beside the stream through the link's Runtime.
+		Calls: link.NewCalls(),
 	}
 	if err := configureRunner(&linkOptions, opts, paths.Dir); err != nil {
 		logger.Error("client_start_failed", "code", "runner_failed")
@@ -176,19 +178,25 @@ func Run(ctx context.Context, opts Options) (status int) {
 	}
 }
 
+// runnerSignInSource reads the sign-in values of every harness that an agent may run: Claude Code
+// and Codex. The output filter masks each of them.
 func runnerSignInSource(opts Options) func() ([]string, error) {
+	home := opts.Getenv("HOME")
+	var codex func() ([]string, error)
+	if home != "" {
+		codex = codexRunnerSignInReader(filepath.Join(home, ".codex", "auth.json"))
+	}
 	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
-		return claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true)
+		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex)
 	}
 	dir := opts.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
-		home := opts.Getenv("HOME")
 		if home == "" {
 			return nil
 		}
 		dir = filepath.Join(home, ".claude")
 	}
-	return claudeRunnerSignInReader(opts.Getenv, filepath.Join(dir, ".credentials.json"), true)
+	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, filepath.Join(dir, ".credentials.json"), true), codex)
 }
 
 func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
@@ -230,6 +238,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
+		options.Workspace, options.Instructions = runtime.Workspace, runtime.Instructions
 		return runner.New(ctx, options)
 	}
 	return nil

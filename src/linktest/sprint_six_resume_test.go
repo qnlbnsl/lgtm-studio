@@ -150,7 +150,7 @@ func testSprintSixResumeAfterRestart(t *testing.T) {
 
 	reply, err := f.resume(t, lead, nil)
 	if err != nil || reply.GetTurn() == 0 {
-		t.Fatalf("The resume of the restarted lead was refused (%s).", connect.CodeOf(err))
+		t.Fatalf("The resume of the restarted lead was refused (%s): %v", connect.CodeOf(err), err)
 	}
 	second := f.start(t, 1)
 	items := f.waitThread(t, lead, "the answer to the carry-on message", func(items []*webv1.ThreadItem) bool {

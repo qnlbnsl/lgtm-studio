@@ -232,11 +232,16 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		switch {
 		case h.runner.describe == nil || !describedHarness(request.GetHarness()):
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
-		case h.describing:
-			return h.finishCommand(ctx, attempt, outcomeFailed)
+		}
+		h.work[attempt.id] = work
+		if h.describing {
+			// A description waits for the running one. Its expiry still counts while it waits.
+			h.describeQueue = append(h.describeQueue, queuedDescription{
+				id: attempt.id, request: request, clock: clock, admission: admission, expiry: expiry,
+			})
+			return nil
 		}
 		h.describing = true
-		h.work[attempt.id] = work
 		go h.runDescription(ctx, attempt.id, request, clock, admission, expiry, h.required)
 	case runnerRepository:
 		switch {
@@ -292,6 +297,28 @@ func (c serverClock) startingAt(admission, expiry time.Time) (time.Time, bool) {
 
 // runDescription checks the clock again in the worker immediately before the describer runs,
 // and bounds the describer by the time left before expiry from that same sample.
+// queuedDescription is a description that waits for the running one.
+type queuedDescription struct {
+	id                string
+	request           *linkv1.DescribeHarness
+	clock             serverClock
+	admission, expiry time.Time
+}
+
+// startQueuedDescription starts the oldest waiting description whose command still runs.
+func (h *commandHandler) startQueuedDescription(ctx context.Context) {
+	for len(h.describeQueue) > 0 {
+		next := h.describeQueue[0]
+		h.describeQueue = h.describeQueue[1:]
+		if h.work[next.id] == nil {
+			continue
+		}
+		h.describing = true
+		go h.runDescription(ctx, next.id, next.request, next.clock, next.admission, next.expiry, h.required)
+		return
+	}
+}
+
 func (h *commandHandler) runDescription(ctx context.Context, id string, request *linkv1.DescribeHarness, clock serverClock, admission, expiry time.Time, emit requiredEmitter) {
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if now, ok := clock.startingAt(admission, expiry); ok {
@@ -432,6 +459,7 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 	switch work.kind {
 	case runnerDescribe:
 		h.describing = false
+		h.startQueuedDescription(ctx)
 	case runnerRepository:
 		h.creating = false
 	}

@@ -7,7 +7,8 @@
 // Protocol (MCP) that the opening request names, asks the client's permission for a tool as Claude
 // Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. Its single
 // argument is a JSON file that describes one start. Every frame it receives is appended to a
-// journal file, so a check can read what the harness was asked.
+// journal file, so a check can read what the harness was asked. Its reply to each prompt is
+// appended too, marked as sent, before the reply leaves.
 package main
 
 import (
@@ -85,6 +86,10 @@ type action struct {
 	// Stall keeps the turn running and writes nothing until the turn is cancelled or the input
 	// closes.
 	Stall bool `json:"stall,omitempty"`
+	// Report sends the turn's start report at this step, naming the folder that the opening
+	// request named. A turn with this action sends no start report when its prompt arrives, so a
+	// check can change the folder between the prompt and the report.
+	Report bool `json:"report,omitempty"`
 }
 
 // call is one call of an MCP tool.
@@ -424,20 +429,30 @@ func (s *standIn) prompt(message frame) error {
 		text.WriteString(block.Text)
 	}
 	s.mu.Lock()
+	if params.SessionID == "" || params.SessionID != s.session {
+		// Both pinned adapters refuse a prompt for a session that this process has not opened.
+		s.mu.Unlock()
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{
+			"code": -32002, "message": "Resource not found", "data": map[string]string{"sessionId": params.SessionID},
+		}})
+	}
 	index := s.prompts
 	s.prompts++
 	reports, cwd := s.reports, s.cwd
 	s.mu.Unlock()
 	// Claude Code connects its MCP servers when its session begins, and its start report lists them.
 	s.connectServers(cwd)
+	actions := []action{{Text: "answer: " + text.String()}}
+	if index < len(s.cfg.Turns) {
+		actions = s.cfg.Turns[index]
+	}
+	if slices.ContainsFunc(actions, func(step action) bool { return step.Report }) {
+		reports = false
+	}
 	if reports {
 		if err := s.startReport(params.SessionID, cwd); err != nil {
 			return err
 		}
-	}
-	actions := []action{{Text: "answer: " + text.String()}}
-	if index < len(s.cfg.Turns) {
-		actions = s.cfg.Turns[index]
 	}
 	s.turns <- &turn{id: message.ID, actions: actions, changed: make(chan struct{})}
 	return nil
@@ -567,6 +582,14 @@ func (s *standIn) step(current *turn, step action) bool {
 	case step.Stall:
 		s.await(current, func() bool { return false })
 		return false
+	case step.Report:
+		s.mu.Lock()
+		session, cwd, reports, done := s.session, s.cwd, s.reports, current.finished || current.cancelled
+		s.mu.Unlock()
+		if done || !reports {
+			return !done
+		}
+		return s.startReport(session, cwd) == nil
 	}
 	return true
 }
@@ -612,6 +635,11 @@ func (s *standIn) notify(current *turn) {
 func (s *standIn) finish(current *turn, reason string) error {
 	current.finished = true
 	s.notify(current)
+	// The journal records the reply before it leaves, marked as sent, so a check can tell
+	// whether the next prompt arrived after it.
+	if line, err := json.Marshal(map[string]any{"sent": true, "id": current.id, "result": map[string]string{"stopReason": reason}}); err == nil {
+		s.record(line)
+	}
 	return s.reply(current.id, map[string]string{"stopReason": reason})
 }
 

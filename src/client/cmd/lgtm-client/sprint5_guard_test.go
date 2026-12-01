@@ -368,14 +368,14 @@ func (l *sprint5Leg) welcome(mark uint64) {
 	text = append(text, commandMachineID...)
 	text = append(text, l.hello.GetMachineNonce()...)
 	text = append(text, nonce...)
-	if l.hello.GetLinkRevision() != 3 || l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
+	if l.hello.GetLinkRevision() != 4 || l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
 		ServerNonce: nonce, ServerSignature: ed25519.Sign(l.peer.key, text),
 	}}}) != nil || receiveCommandProof(l.stream) != nil {
 		l.t.Fatal("the client did not complete the signed opening of the active revision")
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Revision: 1, Name: "fixture machine"}
 	if l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: &linkv1.Welcome{
-		State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 3,
+		State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 4,
 		ConnectionToken: "fixture-stream",
 	}}}) != nil {
 		l.t.Fatal("could not send Welcome")

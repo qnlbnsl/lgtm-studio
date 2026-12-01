@@ -414,8 +414,10 @@ func testLeadExactStopIntentLookup(t *testing.T) {
 		f.requireIntent(t, intent, false)
 		f.requireLead(t, lead, "failed", lead.run, 0, "other", false, false, 1)
 		f.requireCheckout(t, lead, false, nil)
-		if f.projects.releaseCalls.Load() != 0 || before.feed != f.snapshot(t, lead).feed {
-			t.Error("Closing an unknown intent visited Projects or published visible changes.")
+		// From sprint 6 the end of an unknown start's cleanup may open the machine's start gate, which
+		// the agents watch shows as can_resume, so the lead is saved on the watch. Nothing else changes.
+		if f.projects.releaseCalls.Load() != 0 || before.rows != f.snapshot(t, lead).rows {
+			t.Error("Closing an unknown intent visited Projects or changed stored records.")
 		}
 	})
 }

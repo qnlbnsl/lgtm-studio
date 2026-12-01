@@ -168,6 +168,17 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
 		message = carryOnMessage
 	}
 
+	// The resumed note comes first, so the opening message's item follows it and the command
+	// can name that item as the turn that opens the new start.
+	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
+		return 0, err
+	}
+	var lastItem int64
+	if err := tx.QueryRow(ctx, "SELECT last_item_number FROM agents WHERE id = $1", agentID).Scan(&lastItem); err != nil {
+		return 0, err
+	}
+	start.OpeningTurn = uint64(lastItem + 1)
+
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, resumeStartTTL)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -179,7 +190,7 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
 	if err := projects.ReserveLeadFolder(ctx, tx, folderID, agentID, startID); err != nil {
 		return 0, err
 	}
-	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
+	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
 		return 0, err
 	}
 
@@ -194,6 +205,9 @@ UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL, session_id =
 WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
+	}
+	if uint64(turn) != start.OpeningTurn {
+		return 0, errActionInternal
 	}
 	if err := insertMessageItem(ctx, tx, agentID, startID, turn, turn, revision, origin, message); err != nil {
 		return 0, err

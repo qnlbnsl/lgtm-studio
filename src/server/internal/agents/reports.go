@@ -150,6 +150,9 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
 		return err
 	}
+	if err := recordLeadFolderNeighbours(ctx, tx, agentID); err != nil {
+		return err
+	}
 	if intent != nil {
 		if err := s.deleteStopIntent(ctx, tx, machineID, agentID, startID); err != nil {
 			return err
@@ -224,6 +227,11 @@ ORDER BY id`, change.MachineID, change.RunID)
 
 func finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
+	if state == "failed" || state == "stopped" {
+		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+			return err
+		}
+	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
 		if beforeStart {
 			if err := tx.QueryRow(ctx, "SELECT start_turn FROM agents WHERE id = $1", agentID).Scan(&turn); err != nil {

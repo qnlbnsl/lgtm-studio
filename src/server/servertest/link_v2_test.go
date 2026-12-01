@@ -78,8 +78,8 @@ func testFixtureLinkPoolRestart(t *testing.T) {
 			server.Restart(t)
 		}
 		server.Clients(t)
-		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'link'"); got != 4 {
-			t.Fatalf("Launch %d has Link migration %d, want 4.", launch, got)
+		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'link'"); got != 5 {
+			t.Fatalf("Launch %d has Link migration %d, want 5.", launch, got)
 		}
 		if len(configs) != launch || dirty || (launch == 2 && configs[0] == configs[1]) {
 			t.Fatalf("Launch %d did not configure one fresh PostgreSQL pool configuration.", launch)

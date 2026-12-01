@@ -35,7 +35,8 @@ import (
 
 const (
 	// revisionThree is pinned independently of the server and scripted peer constants.
-	revisionThree = 3
+	// Revision 4 keeps every budget of revision 3, so these checks run at revision 4 from sprint 6.
+	revisionThree = 4
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152
@@ -144,7 +145,7 @@ func connectRevisionThree(t *testing.T, client linkv1connect.LinkServiceClient, 
 		}
 	}()
 	if welcome.GetLinkRevision() != revisionThree {
-		t.Fatalf("The server sent a revision %d Welcome. Want revision 3.", welcome.GetLinkRevision())
+		t.Fatalf("The server sent a revision %d Welcome. Want revision %d.", welcome.GetLinkRevision(), revisionThree)
 	}
 	if welcome.GetLastEventNumber() != mark {
 		t.Fatalf("Welcome reported mark %d. Want %d.", welcome.GetLastEventNumber(), mark)

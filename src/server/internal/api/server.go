@@ -60,8 +60,10 @@ var sessionProcedures = map[string]bool{
 
 // The machine link's procedures, which have their own policy and never pass the web guard.
 var linkProcedures = map[string]bool{
-	linkv1connect.LinkServiceJoinProcedure: true,
-	linkv1connect.LinkServiceOpenProcedure: true,
+	linkv1connect.LinkServiceJoinProcedure:                 true,
+	linkv1connect.LinkServiceOpenProcedure:                 true,
+	linkv1connect.LinkServiceGetStartInstructionsProcedure: true,
+	linkv1connect.LinkServiceCallToolProcedure:             true,
 }
 
 // webProcedures holds every generated procedure of the web services.
@@ -92,6 +94,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AgentServiceSendMessageProcedure:         true,
 	lgtmv1connect.AgentServiceCancelReplyProcedure:         true,
 	lgtmv1connect.AgentServiceStopAgentProcedure:           true,
+	lgtmv1connect.AgentServiceResumeAgentProcedure:         true,
+	lgtmv1connect.AgentServiceListThreadItemsProcedure:     true,
+	lgtmv1connect.AgentServiceGetToolOutputProcedure:       true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -176,7 +181,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceInspectFolderProcedure,
 			lgtmv1connect.ProjectServiceAddRepositoryProcedure:
 			return []connect.HandlerOption{redactMalformedJSON(messageMalformed)}
-		case lgtmv1connect.ProjectServiceCreateProjectProcedure, lgtmv1connect.AgentServiceSendMessageProcedure:
+		case lgtmv1connect.ProjectServiceCreateProjectProcedure, lgtmv1connect.AgentServiceSendMessageProcedure,
+			lgtmv1connect.AgentServiceResumeAgentProcedure:
 			return []connect.HandlerOption{redactMalformedWebBody(), connect.WithReadMaxBytes(textReadMaxBytes)}
 		default:
 			return []connect.HandlerOption{redactMalformedWebBody()}
@@ -202,7 +208,10 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure,
 			lgtmv1connect.AgentServiceSendMessageProcedure,
 			lgtmv1connect.AgentServiceCancelReplyProcedure,
-			lgtmv1connect.AgentServiceStopAgentProcedure)
+			lgtmv1connect.AgentServiceStopAgentProcedure,
+			lgtmv1connect.AgentServiceResumeAgentProcedure,
+			lgtmv1connect.AgentServiceListThreadItemsProcedure,
+			lgtmv1connect.AgentServiceGetToolOutputProcedure)
 	}
 	r.link = r.unsupported
 	if options.Link != nil {

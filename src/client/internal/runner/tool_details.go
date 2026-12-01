@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"strconv"
@@ -72,15 +73,14 @@ type toolDetails struct {
 	text bool
 }
 
-// place returns the first line of the preview: the command line of a
-// command, the path of a change, and the place or the query of anything else.
-func (d *toolDetails) place(kind linkv1.ToolKind, title string) string {
+// place returns the first line of the preview that this frame names: the
+// command line of a command, the path of a change, and the place or the query
+// of anything else. It is empty when the frame names none, and the preview
+// then keeps the place of an earlier frame.
+func (d *toolDetails) place(kind linkv1.ToolKind) string {
 	switch kind {
 	case linkv1.ToolKind_TOOL_KIND_EXECUTE:
-		if d.command != "" {
-			return d.command
-		}
-		return title
+		return d.command
 	case linkv1.ToolKind_TOOL_KIND_EDIT:
 		return d.path
 	}
@@ -141,11 +141,24 @@ func (f *toolFrame) begin(d *acpDecoder) *toolBegin {
 // The output fields stay out of the frame's record, which keeps its cap.
 func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 	sink, ok := d.sink.(*outputSink)
-	if !ok || !d.outputOnly || d.method != "session/update" || d.session == "" || d.session != d.sessionID ||
-		d.update != "tool_call" && d.update != "tool_call_update" {
+	if !ok || !d.outputOnly || d.method != "session/update" || d.session == "" || d.session != d.sessionID {
 		return false, nil
 	}
 	frame := &sink.frame
+	if d.update != "tool_call" && d.update != "tool_call_update" {
+		// The pinned Claude Code adapter writes toolCallId before sessionUpdate. The identifier
+		// is kept for the rest of the frame, which the record resets, so that output of a
+		// tool update that names itself later reaches its call.
+		if d.update != "" || key != "toolCallId" {
+			return false, nil
+		}
+		if next, err := d.peek(); err != nil || next != '"' {
+			return err != nil, err
+		}
+		value, err := d.boundedString(256, false)
+		frame.id = value
+		return true, err
+	}
 	next, err := d.peek()
 	if err != nil {
 		return true, err
@@ -378,6 +391,27 @@ type toolText struct {
 	// prefix starts every line of a change that is sent line by line.
 	prefix    byte
 	lineStart bool
+	// hunks, when set, gives every prefixed line a hunk header of its own.
+	hunks *toolHunks
+}
+
+// toolHunks numbers the one-line hunks of a change that is sent line by line. The runner cannot
+// hold such a change, so it cannot count the lines of a larger hunk before its lines. A hunk of
+// one line keeps the change a valid unified diff: each old line is removed where it stands, and
+// each new line is added after the lines that came before it.
+type toolHunks struct{ old, new uint64 }
+
+func (h *toolHunks) header(prefix byte) []byte {
+	oldCount, newCount := ",0 +", ",1 @@\n"
+	if prefix == '-' {
+		h.old++
+		oldCount, newCount = ",1 +", ",0 @@\n"
+	} else {
+		h.new++
+	}
+	line := strconv.AppendUint([]byte("@@ -"), h.old, 10)
+	line = strconv.AppendUint(append(line, oldCount...), h.new, 10)
+	return append(line, newCount...)
 }
 
 func (w *toolText) start() error {
@@ -443,6 +477,11 @@ func (w *toolText) text(p []byte) error {
 	}
 	for len(p) > 0 {
 		if w.lineStart {
+			if w.hunks != nil {
+				if err := w.put(w.hunks.header(w.prefix)); err != nil {
+					return err
+				}
+			}
 			if err := w.put([]byte{w.prefix}); err != nil {
 				return err
 			}
@@ -515,6 +554,7 @@ type toolDiff struct {
 	streaming bool
 	header    bool
 	stage     byte
+	hunks     toolHunks
 }
 
 func (f *toolDiff) read(newer bool, depth int) error {
@@ -590,13 +630,23 @@ func (f *toolDiff) enter(prefix byte) error {
 	}
 	if f.stage != prefix {
 		w := f.text
-		w.prefix = 0
-		if err := w.separate(); err != nil {
+		if err := f.endSide(); err != nil {
 			return err
 		}
 		w.prefix, w.lineStart = prefix, true
 	}
 	f.stage = prefix
+	return nil
+}
+
+// endSide ends the old or the new side of a change sent line by line. A side whose last line has
+// no newline gets the marker of a unified diff.
+func (f *toolDiff) endSide() error {
+	w := f.text
+	w.prefix = 0
+	if w.wrote && w.last != '\n' {
+		return w.put([]byte("\n\\ No newline at end of file\n"))
+	}
 	return nil
 }
 
@@ -631,8 +681,7 @@ func (f *toolDiff) spill() error {
 		}
 	}
 	if f.stage == '+' {
-		w.prefix = 0
-		if err := w.separate(); err != nil {
+		if err := f.endSide(); err != nil {
 			return err
 		}
 		w.prefix, w.lineStart = '+', true
@@ -656,6 +705,8 @@ func (f *toolDiff) writeHeader() error {
 	if err := w.separate(); err != nil {
 		return err
 	}
+	// writeHeader runs only for a change sent line by line.
+	w.hunks = &f.hunks
 	return w.put([]byte(toolDiffHeader(f.path, f.hasOld)))
 }
 
@@ -673,8 +724,9 @@ func (f *toolDiff) finish() error {
 	}
 	w := f.text
 	if f.streaming {
-		w.prefix = 0
-		return w.separate()
+		err := f.endSide()
+		w.hunks = nil
+		return err
 	}
 	old, newer := f.hold, []byte(nil)
 	if f.stage == '+' {
@@ -991,12 +1043,19 @@ func (s *outputSender) toolDetailsFor(current *toolOutput, details *toolDetails,
 	if details == nil || current.terminal {
 		return kind, preview, 0
 	}
-	place := details.place(kind, title)
-	if preview == nil && (place != "" || details.text) && s.reservePreview() {
+	place := details.place(kind)
+	// A command without a command line shows its title, until a frame names the command line.
+	fallback := ""
+	if kind == linkv1.ToolKind_TOOL_KIND_EXECUTE && (preview == nil || preview.place == "") {
+		fallback = title
+	}
+	if preview == nil && (place != "" || fallback != "" || details.text) && s.reservePreview() {
 		preview, charge = &toolPreview{}, toolPreviewCharge
 	}
-	if preview != nil && place != "" {
-		preview.place = s.shortDisplay(place, toolPlaceLimit)
+	if preview != nil {
+		if place = cmp.Or(place, fallback); place != "" {
+			preview.place = s.shortDisplay(place, toolPlaceLimit)
+		}
 	}
 	return kind, preview, charge
 }

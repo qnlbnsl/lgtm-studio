@@ -513,3 +513,8 @@ export function samplePageThread(s: State, agentId: Id, now: number, onOpenThrea
     empty: loading ? tx('thread.sample_page_thread.loading_thread') : tx('thread.sample_page_thread.no_messages'),
   };
 }
+
+// The answer of a notice, in the thread's own prose. Notices are built outside this file, so the prose stays here.
+export function NoticeAnswer({ text }: { text: string }) {
+  return <div class="mc-prose"><Rich mode="inert" text={text} /></div>;
+}

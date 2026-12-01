@@ -273,9 +273,9 @@ func TestServerCommandSweepLifecycle(t *testing.T) {
 
 func seedStoppedCommandSweep(t *testing.T, server *servertest.Server, obs *pgx.Conn) (action, standing string) {
 	t.Helper()
-	if !storetest.Scalar[bool](t, obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = 'link' AND version = 4)
+	if !storetest.Scalar[bool](t, obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = 'link' AND version = 5)
 		AND to_regclass('link_commands') IS NOT NULL`) {
-		t.Fatal("The application did not apply Link migration version 4 during startup.")
+		t.Fatal("The application did not apply Link migration version 5 during startup.")
 	}
 	owner := server.Clients(t)
 	machine := joinAppLink(t, server, owner, "stopped sweep")

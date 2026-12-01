@@ -20,8 +20,6 @@ const (
 	maxWaitingMessages = 8
 	// messageTextLimit is the largest message in bytes.
 	messageTextLimit = 32_768
-	// commandSteer is the action name under which Link stores the command Steer.
-	commandSteer link.CommandKind = "steer"
 )
 
 var (
@@ -275,6 +273,38 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 		return 0, false, err
 	}
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
+}
+
+// withholdWaitingMessages marks every message of an agent that still waits as not delivered and
+// adds its note. An agent that ended will never receive such a message: after a client restart
+// the old runner may have died before it wrote it, and no MessageDelivered follows.
+func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) error {
+	rows, err := tx.Query(ctx, "SELECT item, start_id FROM agent_waiting_messages WHERE agent_id = $1 ORDER BY item", agentID)
+	if err != nil {
+		return err
+	}
+	type waitingMessage struct {
+		Item    int64
+		StartID string
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[waitingMessage])
+	if err != nil {
+		return err
+	}
+	for _, message := range waiting {
+		turn, found, err := settleWaitingMessage(ctx, tx, agentID, message.StartID, message.Item, "not_delivered")
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		if err := appendLeadNote(ctx, tx, agentID, turn,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, link.UseFeedRefresh(ctx)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // continueAfterTurn ends the active turn of a live agent. The oldest message that still waits

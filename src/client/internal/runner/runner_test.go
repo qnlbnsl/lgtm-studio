@@ -230,7 +230,7 @@ func TestSprint5StartProof(t *testing.T) {
 		})
 	}
 
-	t.Run("later turn: a failed proof cancels the turn and ends the agent with other", func(t *testing.T) {
+	t.Run("later turn: a failed proof cancels the turn and ends the agent with folder changed", func(t *testing.T) {
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -242,7 +242,8 @@ func TestSprint5StartProof(t *testing.T) {
 		f.prompt(t, runnerStart, 2, runnerNext).require(t, runnerDone)
 		f.marker(t, dir, "second-read")
 		f.waitReport(t, func(e *linkv1.Event) bool { return e.GetAgentEnded().GetStartId() == runnerStart })
-		f.ended(t, runnerAgent, runnerStart, runnerRun, runnerOther)
+		// Issue 1815: a later turn without its start report ends the agent with folder changed.
+		f.ended(t, runnerAgent, runnerStart, runnerRun, reasonChanged)
 		if f.wire(t, runnerStart).cancelWrites.Load() == 0 {
 			t.Error("the runner did not cancel the later turn whose start report was absent")
 		}

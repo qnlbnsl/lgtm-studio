@@ -179,7 +179,7 @@ func (f *projectApp) openProjectPeer(t *testing.T, machine *machinetest.Machine)
 	t.Cleanup(cancel)
 	stream, welcome, err := ConnectSprintFiveAppPeer(t, ctx, f.link, machine)
 	if err != nil {
-		t.Fatal("The peer did not complete the revision 3 handshake.")
+		t.Fatal("The peer did not complete the revision 4 handshake.")
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -199,7 +199,7 @@ func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {
 func (p *projectPeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 	t.Helper()
 	if err := p.stream.Send(frame); err != nil {
-		t.Fatal("Sending a revision 3 link frame failed.")
+		t.Fatal("Sending a revision 4 link frame failed.")
 	}
 }
 
@@ -317,7 +317,7 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 	t.Run("Migration", func(t *testing.T) {
 		t.Parallel()
 		f := startProjectApp(t)
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=2)
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=3)
 			AND to_regclass('repositories') IS NOT NULL AND to_regclass('repository_folders') IS NOT NULL
 			AND to_regclass('folder_operations') IS NOT NULL AND to_regclass('projects') IS NOT NULL`) {
 			t.Fatal("Startup became ready without applying the Projects migration.")
@@ -558,7 +558,7 @@ func (f *projectApp) rawProjectWatchError(t *testing.T, message []byte) {
 
 func (f *projectApp) requireMigration(t *testing.T) {
 	t.Helper()
-	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=2)") {
+	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=3)") {
 		t.Fatal("The assembled fixture requires startup to apply the Projects migration.")
 	}
 }

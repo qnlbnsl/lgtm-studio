@@ -117,7 +117,7 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 		}
 	}()
 
-	session, err := openHarnessSession(ctx, process, dir, d.harness)
+	session, err := openHarnessSession(ctx, process, dir, d.harness, "")
 	if err != nil {
 		return nil, err
 	}

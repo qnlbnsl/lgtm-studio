@@ -118,7 +118,7 @@ func testSprintSixLongToolOutput(t *testing.T) {
 	}
 	preview := tool.GetPreview()
 	if preview == "" || len(preview) > 2<<10 || !strings.Contains(preview, sprintSixLongCommand) || !strings.Contains(preview, last) {
-		t.Fatal("The preview did not hold the command line and the last lines of its output within 2 kibibytes.")
+		t.Fatalf("The preview did not hold the command line and the last lines of its output within 2 kibibytes:\n%s", preview)
 	}
 	if tool.GetOutputCut() || tool.GetOutputBytes() < uint64(len(before)+len(after)) {
 		t.Fatal("The tool call did not record the size of its whole output.")
@@ -216,17 +216,35 @@ func testSprintSixOlderPages(t *testing.T) {
 func testSprintSixFolderReplaced(t *testing.T) {
 	const goal, message = "sprint six folder goal", "sprint six message after the replacement"
 	f := newSprintSixFixture(t, lifecycleOptions{})
+	// The later turn holds after its prompt arrived and before its start report, so the folder is
+	// replaced while that turn runs. A runner that checks the folder only before it writes a
+	// prompt does not see the change; the start report names the replaced folder.
+	f.plan = func(_ int, id string, _ *linkv1.StartAgent) sprintSixConfig {
+		config := f.standIn(id)
+		config.Turns = [][]sprintSixAction{
+			{{Text: "goal answer"}},
+			{{Mark: "later-held"}, {Wait: "replaced"}, {Report: true}, {Text: "answer after the replacement"}},
+		}
+		return config
+	}
 	lead, start, _ := f.createLead(t, goal)
 	f.idle(t, lead)
 
+	if _, err := f.message(t, lead, message); err != nil {
+		t.Fatalf("The message to the idle lead was refused (%s).", connect.CodeOf(err))
+	}
+	f.waitMarker(t, start, "later-held")
 	if os.Rename(f.checkout, f.checkout+"-replaced") != nil {
 		t.Fatal("Could not move the checkout away.")
 	}
 	sprintFiveGitInit(t, f.checkout)
-	if _, err := f.message(t, lead, message); err != nil {
-		t.Fatalf("The message to the idle lead was refused (%s).", connect.CodeOf(err))
-	}
+	f.release(t, start, "replaced")
 	f.log.wait(t, sprintSixWait, "the lead to fail with a changed folder", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_FOLDER_CHANGED, false, false))
-	requireSprintSixPrompts(t, f.journal(t, start), "session/new", goal)
+	requireSprintSixPrompts(t, f.journal(t, start), "session/new", goal, message)
+	if slices.ContainsFunc(f.thread(t, lead), func(item *webv1.ThreadItem) bool {
+		return strings.Contains(item.GetText(), "answer after the replacement")
+	}) {
+		t.Fatal("The thread shows output of the turn whose folder was replaced.")
+	}
 }

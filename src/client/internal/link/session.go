@@ -228,19 +228,24 @@ func (r *clientRun) startRunner() error {
 	r.holdNumbering()
 	r.runnerFault = make(chan error, 1)
 	var err error
-	r.runner, err = r.opts.NewRunner(r.ctx, runner.Runtime{
+	defaultRoot := config.DefaultSettings(r.opts.ScanOptions.Home).RepositoriesFolder
+	configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
+	root := r.opts.Settings.RepositoriesFolder
+	if configured == defaultRoot || configured == r.opts.Folder.Paths().Repositories {
+		root = prepareRepositoryRoot(configured)
+	}
+	runtime := runner.Runtime{
 		RunID: r.announcement.id, Emit: r.emitRunner, SpaceAvailable: r.store.spaceAvailable,
-	})
+		Workspace: root,
+	}
+	if r.opts.Calls != nil {
+		runtime.Instructions = startInstructions{r.opts.Calls}
+	}
+	r.runner, err = r.opts.NewRunner(r.ctx, runtime)
 	if err != nil || r.runner == nil {
 		return errRunnerLifecycle
 	}
 	if linkRevision >= 3 {
-		defaultRoot := config.DefaultSettings(r.opts.ScanOptions.Home).RepositoriesFolder
-		configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
-		root := r.opts.Settings.RepositoriesFolder
-		if configured == defaultRoot || configured == r.opts.Folder.Paths().Repositories {
-			root = prepareRepositoryRoot(configured)
-		}
 		r.reports.repositoryRoot = root
 		var initRepository func(context.Context, *os.File) error
 		if r.opts.RunnerHelper != "" {

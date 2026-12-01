@@ -27,9 +27,10 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-const SprintFiveAppRevision = 3
+// From sprint 6 the joint cutover is link revision 4.
+const SprintFiveAppRevision = 4
 
-// ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 3 signed Open.
+// ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open.
 func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1connect.LinkServiceClient, machine *machinetest.Machine) (
 	*connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], *linkv1.Welcome, error,
 ) {
@@ -73,7 +74,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 	}
 	welcome := frame.GetWelcome()
 	if welcome.GetLinkRevision() != SprintFiveAppRevision || welcome.GetState() == nil {
-		t.Fatal("The application peer did not receive a revision 3 Welcome.")
+		t.Fatal("The application peer did not receive a revision 4 Welcome.")
 	}
 	return stream, welcome, nil
 }
@@ -91,7 +92,7 @@ func TestAgentAppRegistration(t *testing.T) {
 			}
 		}
 		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='agents' AND version>=1)
-			AND EXISTS (SELECT FROM schema_migrations WHERE part='link' AND version=4)`) {
+			AND EXISTS (SELECT FROM schema_migrations WHERE part='link' AND version=5)`) {
 			t.Error("Startup did not apply the Agents and Link manifests before listening.")
 		}
 

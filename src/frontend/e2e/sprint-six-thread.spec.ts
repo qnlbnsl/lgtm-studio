@@ -26,7 +26,9 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   else signal.addEventListener('abort', () => done(), { once: true });
 });
 
-async function openThread(page: Page, website: string, items: Item[], history: Item[] = []) {
+async function openThread(
+  page: Page, website: string, items: Item[], history: Item[] = [], outputs = new Map<bigint, { text: string; cut: boolean }>(),
+) {
   const web = await serveWebsite(website);
   const pageRequests: bigint[] = [];
   const outputRequests: bigint[] = [];
@@ -70,7 +72,7 @@ async function openThread(page: Page, website: string, items: Item[], history: I
       router.rpc(AgentService.method.getToolOutput, ({ agentId, item }) => {
         expect(agentId).toBe(lead.id);
         outputRequests.push(item);
-        return { text: output, cut: true };
+        return outputs.get(item) ?? { text: output, cut: true };
       });
     },
   });
@@ -101,7 +103,8 @@ function command(number: bigint, title: string, text: string, outputBytes: bigin
 }
 
 test('a tool shows its kind and preview and fetches the whole output on opening', async ({ page, website }) => {
-  const short = command(1n, 'A short command', 'café', 5n);
+  // A preview without any stored output offers nothing more to open.
+  const short = command(1n, 'A short command', 'café', 0n);
   const long = command(2n, 'Build the fixture', preview, BigInt(output.length));
   const rig = await openThread(page, website, [short, long]);
   try {
@@ -126,6 +129,32 @@ test('a tool shows its kind and preview and fetches the whole output on opening'
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(open).toBeFocused();
+  } finally {
+    await rig.close();
+  }
+});
+
+test('a short output whose preview starts with a place line can still be opened whole', async ({ page, website }) => {
+  // The runner's preview is the command line followed by the last 8 lines, so it is longer than the 60 bytes of the
+  // whole output, yet the first 4 lines appear only in the whole output.
+  const commandLine = 'cd src/frontend && pnpm exec playwright test sprint-six-thread.spec.ts --project desktop';
+  const lines = Array.from({ length: 12 }, (_, index) => 'ln' + String(index + 1).padStart(2, '0'));
+  const whole = lines.map((line) => line + '\n').join('');
+  const tail = [commandLine, ...lines.slice(-8)].join('\n');
+  const run = command(1n, 'Run the browser checks', tail, BigInt(whole.length));
+  const rig = await openThread(page, website, [run], [], new Map([[1n, { text: whole, cut: false }]]));
+  try {
+    expect(whole.length).toBe(60);
+    expect(tail.length).toBeGreaterThan(whole.length);
+    // A run of one call draws the call itself as the run.
+    const call = rig.thread.locator('.mc-act').filter({ hasText: 'Run the browser checks' });
+    await call.locator('summary').first().click();
+    await expect(call.locator('pre')).toHaveText(tail);
+    await call.getByRole('button', { name: 'Open whole output' }).click();
+    const panel = page.getByRole('dialog', { name: 'Whole output' });
+    await expect(panel.locator('pre')).toHaveText(whole);
+    await expect(panel.getByText('The output was cut short.')).toHaveCount(0);
+    expect(rig.outputRequests).toEqual([1n]);
   } finally {
     await rig.close();
   }

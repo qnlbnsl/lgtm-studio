@@ -1037,15 +1037,18 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
   if (leadActions && (a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
-    const why = [a.failure?.reason, leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session') : '']
-      .filter(Boolean).join(' ');
+    const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
+      : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
+    // Each sentence keeps its own element, so the reason can be read and found by itself.
+    const why = [a.failure?.reason, resumeSentence].filter(Boolean)
+      .flatMap((sentence, index) => index ? [' ', <span key={index}>{sentence}</span>] : [<span key={index}>{sentence}</span>]);
     const onResumeKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); leadActions.resume(); } };
     return <div class={cx('composer-wrap', center && 'center')}>
       <div class="composer-state">
         <Icon name={failed ? 'circle-alert' : 'circle-stop'} class={failed ? 'error-text' : 'muted'} />
         <div class="txt">
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
-          {why && <small>{why}</small>}
+          {why.length > 0 && <small>{why}</small>}
         </div>
         {failed && machineName && <button type="button" class="btn" onClick={unavailable}>{tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}</button>}
         <button type="button" class="btn primary" disabled={!leadActions.canResume} onClick={() => leadActions.resume()}>

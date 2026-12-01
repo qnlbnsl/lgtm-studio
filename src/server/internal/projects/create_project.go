@@ -253,6 +253,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
 		Goal: msg.Goal, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
+		// A new agent's goal is its first thread item, so it opens turn 1.
+		OpeningTurn: 1,
 	}}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -262,6 +264,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		return nil, err
 	}
 	if err := ReserveLeadFolder(ctx, tx, folder.id, leadID, startID); err != nil {
+		return nil, err
+	}
+	if err := refreshEarlierLeads(ctx, tx, folder.id, id); err != nil {
 		return nil, err
 	}
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {
@@ -302,3 +307,18 @@ func createProjectError(err error) error {
 		return folderOperationError(err)
 	}
 }
+
+// refreshEarlierLeads asks every agents watch for a new snapshot when the folder of a new project
+// had earlier projects. The new lead's hold keeps each earlier lead of the folder from resuming,
+// and the watch publishes that as the lead's can_resume.
+func refreshEarlierLeads(ctx context.Context, tx *store.Tx, folderID, projectID string) error {
+	var earlier bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM projects WHERE folder_id = $1 AND id <> $2)",
+		folderID, projectID).Scan(&earlier); err != nil || !earlier {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved})
+}
+
+// agentsRefreshKey is the key of the agents watch that asks for a new snapshot.
+const agentsRefreshKey = "!refresh"

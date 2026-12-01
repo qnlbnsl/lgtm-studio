@@ -25,6 +25,9 @@ SELECT id, active_turn FROM agents WHERE machine_id = $1 AND active_turn IS NOT 
 		return err
 	}
 	for _, lead := range active {
+		if err := withholdWaitingMessages(ctx, tx, lead.ID); err != nil {
+			return err
+		}
 		if err := appendLeadNote(ctx, tx, lead.ID, lead.Turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, true); err != nil {
 			return err
 		}
@@ -54,6 +57,10 @@ WHERE machine_id = $1 AND (holds_folder OR
 	}
 	if choices.RowsAffected() != 0 {
 		if err := recordLeadReference(tx, true, "harness_choices", "", ""); err != nil {
+			return err
+		}
+		// Without a description no lead of the machine can be resumed.
+		if err := recordLeadReference(tx, true, "agents", "", ""); err != nil {
 			return err
 		}
 	}

@@ -70,15 +70,16 @@ FOR UPDATE OF a`, agentID, machineID, startID, runID, turn).Scan(&lastNumber, &l
 	var item savedOutput
 	var boundKind, boundStart, boundRun string
 	var boundTurn int64
+	var outputGap bool
 	err = tx.QueryRow(ctx, `
-SELECT b.item_number, b.began_at, b.start_id, b.run_id, b.turn, b.kind,
+SELECT b.item_number, b.began_at, b.start_id, b.run_id, b.turn, b.kind, b.output_gap,
        i.text, i.tool_title, i.tool_status, i.tool_revision, i.note_kind, i.note_subject,
        coalesce(i.tool_kind, 0), coalesce(i.tool_preview, ''),
        coalesce(i.tool_output_bytes, 0), coalesce(i.tool_output_cut, false)
 FROM thread_output_items AS b
 LEFT JOIN thread_items AS i ON i.agent_id = b.agent_id AND i.number = b.item_number
 WHERE b.agent_id = $1 AND b.item_id = $2`, agentID, report.GetItemId()).Scan(
-		&item.number, &item.beganAt, &boundStart, &boundRun, &boundTurn, &boundKind,
+		&item.number, &item.beganAt, &boundStart, &boundRun, &boundTurn, &boundKind, &outputGap,
 		&item.text, &item.toolTitle, &item.toolStatus, &item.toolRevision, &item.noteKind, &item.noteSubject,
 		&item.toolKind, &item.toolPreview, &item.toolBytes, &item.toolCut)
 	switch {
@@ -117,6 +118,18 @@ RETURNING began_at`, agentID, report.GetItemId(), startID, runID, turn, kind, it
 			save, gap, err = item.applyToolOutput(ctx, tx, agentID, toolPiece)
 			if err != nil || (!save && !gap) {
 				return err
+			}
+			if gap {
+				// The stored output never grows past a lost piece, so every later piece is a gap too.
+				// One note for each tool call says that its output is missing.
+				if outputGap {
+					return nil
+				}
+				if _, err := tx.Exec(ctx, `
+UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id = $2`,
+					agentID, report.GetItemId()); err != nil {
+					return err
+				}
 			}
 		} else if !item.applyTool(ctx, report.GetTool()) {
 			return nil

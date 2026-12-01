@@ -181,7 +181,9 @@ async function showLead(page: Page) {
 }
 
 async function showView(page: Page) {
-  if ((page.viewportSize()?.width ?? 0) < 1100 && await toggle(page).getAttribute('aria-pressed') === 'true') {
+  // From sprint 7 an agent's conversation page is the agent's own page and has no lead toggle.
+  if ((page.viewportSize()?.width ?? 0) < 1100 && await toggle(page).count() > 0 &&
+    await toggle(page).getAttribute('aria-pressed') === 'true') {
     await toggle(page).click();
   }
 }
@@ -606,7 +608,7 @@ viewTest('Finding 3 keeps Mock controls in the sample workspace only', async ({ 
 });
 
 for (const [suffix, text, reason] of [
-  ['center', unavailableBody, 'The joined project Command center shows the existing unavailable body.'],
+  ['center', 'No workers yet', 'From sprint 7 the joined project Command center lists its workers, here none.'],
   ['status/bogus', missingPage, 'An unknown Status sub-address shows the existing missing-page body.'],
 ] as const) {
   viewTest('Finding 4 keeps the project address and classifies ' + suffix, async ({ page, rig }) => {
@@ -626,7 +628,8 @@ for (const [suffix, text, reason] of [
     await navigate(page, path);
     await showView(page);
     await address(page, path);
-    await expect(body.getByText(text, exact), reason).toBeVisible();
+    const shown = suffix === 'center' ? body.getByRole('region', { name: 'Workers', ...exact }) : body;
+    await expect(shown.getByText(text, exact), reason).toBeVisible();
   });
 }
 
@@ -970,7 +973,8 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
       }, 503n);
       await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
       await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toBeDisabled();
-      await noInstruction(region(page), /resume continues from its last turn/i);
+      // From sprint 6 Resume continues the saved session, so the stopped composer states it.
+      await expect(region(page).getByText('Resume continues from its last turn.', exact)).toBeVisible();
       await noRpcYet(page, stoppedPeer, () => stoppedPeer.stop.calls.length, 1);
     });
   }

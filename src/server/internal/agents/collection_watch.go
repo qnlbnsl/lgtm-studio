@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -29,6 +30,19 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
            SELECT 1 FROM agent_stop_intents AS stop
            WHERE stop.machine_id = a.machine_id AND stop.agent_id = a.id AND stop.start_id = a.start_id
              AND NOT stop.unknown_start AND stop.owner_requested_by IS NOT NULL
+       ),
+       a.session_id IS NULL OR a.failure_before_start OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
+       (SELECT c.result FROM harness_choices AS c
+        WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
+       EXISTS (
+           SELECT 1 FROM projects AS p JOIN repository_folders AS f
+               ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
+           WHERE p.id = a.project_id AND p.machine_id = a.machine_id AND f.held_by_agent_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM folder_holds AS h WHERE h.folder_id = f.id)
+       ) AND NOT EXISTS (
+           SELECT 1 FROM link_connections AS c WHERE c.machine_id = a.machine_id AND NOT c.agent_starts_received
+       ) AND NOT EXISTS (
+           SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
        )
 FROM agents AS a`
 
@@ -98,11 +112,20 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var failure *string
 	var beforeStart bool
 	var started, lastOutput *time.Time
+	var opensNewSession, folderFree bool
+	var choice []byte
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
-		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping)
+		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
+		&opensNewSession, &choice, &folderFree)
 	if err != nil {
 		return nil, err
+	}
+	if state == "stopped" || state == "failed" {
+		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
+		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
+		agent.ResumeOpensNewSession = opensNewSession
+		agent.CanResume = !agent.HoldsFolder && folderFree && choiceSignedIn(choice)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	if failure != nil {
@@ -119,6 +142,74 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		agent.LastOutputAt = timestamppb.New(*lastOutput)
 	}
 	return agent, nil
+}
+
+// choiceSignedIn reports whether a stored harness choice describes a signed-in harness.
+func choiceSignedIn(result []byte) bool {
+	if len(result) == 0 {
+		return false
+	}
+	var choice webv1.HarnessChoice
+	return proto.Unmarshal(result, &choice) == nil && choice.GetDescription().GetSignedIn()
+}
+
+// recordResumableLeads saves every final lead of one machine and harness on the agents watch,
+// because a new description can change whether each can be resumed.
+func recordResumableLeads(ctx context.Context, tx *store.Tx, machineID, harness string) error {
+	return recordFinalLeads(ctx, tx, `
+SELECT id FROM agents WHERE machine_id = $1 AND harness = $2 AND state IN ('stopped', 'failed') ORDER BY id`,
+		machineID, harness)
+}
+
+// recordMachineFinalLeads saves every final lead of one machine on the agents watch, because the
+// machine's start gate changed: a new connection closes it until the client's inventory arrives,
+// and a start that the server did not know keeps it closed until its cleanup.
+func recordMachineFinalLeads(ctx context.Context, tx *store.Tx, machineID string) error {
+	return recordFinalLeads(ctx, tx, `
+SELECT id FROM agents WHERE machine_id = $1 AND state IN ('stopped', 'failed') ORDER BY id`, machineID)
+}
+
+// recordFolderNeighbours saves every other final lead whose project uses a folder,
+// because a hold on that folder changes whether each can be resumed.
+func recordFolderNeighbours(ctx context.Context, tx *store.Tx, folderID, agentID string) error {
+	return recordFinalLeads(ctx, tx, `
+SELECT a.id FROM agents AS a JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
+WHERE p.folder_id = $1 AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
+		folderID, agentID)
+}
+
+// recordLeadFolderNeighbours finds the folder of a lead's project and saves its final neighbours.
+func recordLeadFolderNeighbours(ctx context.Context, tx *store.Tx, agentID string) error {
+	var folderID string
+	err := tx.QueryRow(ctx, "SELECT folder_id FROM projects WHERE lead_agent_id = $1", agentID).Scan(&folderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recordFolderNeighbours(ctx, tx, folderID, agentID)
+}
+
+func recordFinalLeads(ctx context.Context, tx *store.Tx, query string, args ...any) error {
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	refresh := link.UseFeedRefresh(ctx)
+	for _, id := range ids {
+		if err := recordLeadReference(tx, refresh, "agents", "", id); err != nil {
+			return err
+		}
+		if refresh {
+			return nil
+		}
+	}
+	return nil
 }
 
 func scanHarnessChoiceRecord(row pgx.Row) (*webv1.HarnessChoice, error) {

@@ -31,7 +31,7 @@ func agentAppSeamsFrom(ctx context.Context) agentAppSeams {
 	return seams
 }
 
-// registerAgentHooks installs the Agents block: seven typed reports, five settlements,
+// registerAgentHooks installs the Agents block: eight typed reports, six settlements,
 // the first inventory hook, the only cleanup provider, and the run, admission and removal hooks.
 func registerAgentHooks(state *link.State, service *agents.Service, edit func(*link.PartHooks)) error {
 	settle := service.SettleCommand
@@ -58,10 +58,14 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportHarnessesFound: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyHarnessesFound(ctx, tx, machineID, event.GetHarnessesFound())
 			},
+			link.ReportMessageDelivered: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyMessageDelivered(ctx, tx, machineID, event.GetMessageDelivered())
+			},
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandStartAgent:      settle,
 			link.CommandPrompt:          settle,
+			link.CommandSteer:           settle,
 			link.CommandCancelTurn:      settle,
 			link.CommandStopAgent:       settle,
 			link.CommandDescribeHarness: settle,
