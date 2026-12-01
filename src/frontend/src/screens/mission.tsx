@@ -325,6 +325,7 @@ const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
   [ThreadNoteKind.TURN_FAILED]: tx('mission.lead_note_text.turn_failed'),
   [ThreadNoteKind.PERMISSION_REFUSED]: tx('mission.lead_note_text.permission_refused'),
   [ThreadNoteKind.AGENT_STOPPED]: tx('mission.lead_note_text.agent_stopped'),
+  [ThreadNoteKind.AGENT_STOPPED_DURING_TURN]: tx('mission.lead_note_text.agent_stopped_during_turn'),
   [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: tx('mission.lead_note_text.message_not_delivered'),
   [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: tx('mission.lead_note_text.cancellation_not_delivered'),
   [ThreadNoteKind.OUTPUT_MISSING]: tx('mission.lead_note_text.output_missing'),

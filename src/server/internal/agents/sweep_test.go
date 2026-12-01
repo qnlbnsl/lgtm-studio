@@ -363,7 +363,7 @@ UPDATE link_commands SET outcome = $2, finished_at = transaction_timestamp(),
 	}
 	releaseSettlementLead(t, f, lead, run)
 	f.requireLead(t, lead, "stopped", run, 0, "", false, false, 2)
-	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN)
 	f.requireCheckout(t, lead, false, nil)
 	f.requireIntent(t, intent, false)
 	f.requireIntent(t, otherIntent, true)

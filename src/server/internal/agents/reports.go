@@ -164,6 +164,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case !startFailed && intent != nil && intent.ownerRequestedBy != nil:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+		if lead.activeTurn != nil {
+			note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
+		}
 	case reason == "client_restarted":
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
 	case startFailed || lead.activeTurn != nil:

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -168,34 +169,45 @@ func TestScanRunsTrustedHarnessWithFixedSearchPath(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "share", "claude", "versions", "2.1.325"), filepath.Join(bin, "claude")); err != nil {
 		t.Fatal(err)
 	}
-	// The shape of a global installation with a version manager of Node:
-	// codex runs the node beside it.
-	nodeBin := filepath.Join(home, ".nvm", "versions", "node", "v22.0.0", "bin")
-	writeFake(t, nodeBin, "node", "echo 'codex-cli 0.98.0'")
-	codex := writeFake(t, nodeBin, "codex", `printf %s "$PATH" > "$0.path"
-node`)
-	other := t.TempDir()
+	// The launcher and its runtime can come from separate installations.
+	launcherBin := filepath.Join(home, "npm", "bin")
+	runtimeBin := filepath.Join(home, "runtime", "bin")
+	writeFake(t, runtimeBin, "lgtm-test-runtime", "echo 'codex-cli 0.98.0'")
+	codex := writeFake(t, launcherBin, "codex", `printf %s "$PATH" > "$0.path"
+lgtm-test-runtime`)
+	untrusted := t.TempDir()
+	if err := os.Chmod(untrusted, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	system := []string{t.TempDir(), t.TempDir()}
+	search := []string{untrusted, runtimeBin, bin, launcherBin, runtimeBin, system[0]}
+	// The fixture keeps the file checks when the sandbox remaps ownership of
+	// the root and places a read-only marker named .git in the temporary folder.
+	root, err := os.Stat("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootUID := root.Sys().(*syscall.Stat_t).Uid
+	policy := trustPolicy{
+		owners:    func(uid uint32) bool { return uid == rootUID || uid == uint32(os.Geteuid()) },
+		sticky:    true,
+		gitExempt: []string{"/tmp"},
+	}
 
-	got := Scan(context.Background(), ScanOptions{SearchPath: []string{other, bin, nodeBin}, Home: home})
+	got := scan(context.Background(), ScanOptions{SearchPath: search, Home: home}, policy, system)
 	if f := find(t, got, Claude); !f.Installed || f.Version != "2.1.325" || f.Path != filepath.Join(bin, "claude") {
 		t.Errorf("claude is %+v, want installed with 2.1.325 from %s", f, bin)
 	}
 	if f := find(t, got, Codex); !f.Installed || f.Version != "0.98.0" || f.Path != codex {
 		t.Errorf("codex is %+v, want installed with 0.98.0 from %s", f, codex)
 	}
-	for fake, own := range map[string]string{real: bin, codex: nodeBin} {
-		path := childPath(t, fake)
-		if len(path) == 0 || path[0] != own {
-			t.Errorf("the search path of %s is %q, want its own folder %s first", fake, path, own)
-			continue
-		}
-		for _, dir := range path[1:] {
-			if !slices.Contains(systemFolders, dir) {
-				t.Errorf("the search path of %s holds %s, which is not a trusted system folder: %q", fake, dir, path)
-			}
-		}
-		if slices.Contains(path, other) {
-			t.Errorf("the search path of %s holds the service's folder %s", fake, other)
+	for fake, serviceOrder := range map[string][]string{
+		real:  {bin, runtimeBin, launcherBin},
+		codex: {launcherBin, runtimeBin, bin},
+	} {
+		want := append(serviceOrder, system...)
+		if path := childPath(t, fake); !slices.Equal(path, want) {
+			t.Errorf("the search path of %s is %q, want %q", fake, path, want)
 		}
 	}
 }

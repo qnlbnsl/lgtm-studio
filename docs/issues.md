@@ -9073,6 +9073,8 @@ The owner decided on 2026-11-29 that the default must change.
 What must hold: the default repositories folder is `~/lgtm/repositories`, outside the client's state folder, and the installer accepts another folder. The orchestrator chose this default on 2026-11-29 after the owner asked to move on; the owner may change it.
 Where: the default in `src/client/internal/app/client.go`, the installer `deploy/install-client.sh`, and the section "Installing the client" of `deploy/README.md`.
 
+Repaired on 2026-11-30. A client without a configured repositories folder uses `~/lgtm/repositories`. The installer accepts `--repositories-folder PATH` and saves the override with the existing client settings.
+
 ## 1819. The first real lead failed with "The machine has no adapter for the agent" although the adapter is cached
 
 Found on 2026-11-29 during the check A22 on commit `83d331b5`, with a Linux client run as a user service. The client had downloaded and unpacked the pinned adapter 0.113.0 into its cache. The lead still ended before its start with the reason adapter missing. The client writes nothing to its log about why the start was refused.
@@ -9087,6 +9089,8 @@ It blocks the check A22.
 Found on 2026-11-29 during the check A22. The form "New project" shows the field Harness with "Claude Code" and then the field Subscription, also with "Claude Code". A person cannot tell the two fields apart or see which sign-in the lead will use.
 What must hold: the subscription field names the sign-in, such as its plan or account, and never repeats the harness name.
 Where: the subscription options of the real project form in `src/frontend/src/dialogs.tsx`, and the option names the client reports in `src/client/internal/runner/describe.go`.
+
+Repaired on 2026-11-30. The real "New project" form omits the Subscription field because it uses one sign-in and the client supplies no account, plan, or folder name for it.
 
 ## 1821. The repository form does not show the checkout's current commit
 
@@ -9103,6 +9107,8 @@ Note of 2026-11-29 on issue 1819: the failure did not come back. A client built 
 Found on 2026-11-29 during the check A22. After a stop, the lead's column ends with "The agent stopped. Some output may be missing." The note shows also when the lead was idle at the stop, so no turn was running and no output could be missing.
 What must hold: the note about missing output shows only when the stop interrupted a running turn. A stop of an idle lead shows only that the agent stopped.
 Where: the stop note of the thread in `src/frontend/src/screens/chat.tsx` and its texts in `src/frontend/src/texts/en.json`; the stop record the server keeps in `src/server/internal/agents/`.
+
+Repaired on 2026-11-30. The server records a distinct note when an owner stop ends an active turn. The website shows the missing-output warning for that note. Idle stops and older stop records show "The agent stopped."
 
 ## 1823. Three Go tests fail at random
 
@@ -9222,3 +9228,5 @@ Found on 2026-11-30 by the Codex review of the repair of issue 1834, confirmed w
 What happens: the version probe's search path holds only the harness's own folder and the system folders. A launcher installed by npm under its own prefix, whose `node` is in Homebrew, therefore does not find `node`, and the scan reports the harness as failed to run.
 What should happen: the probe's search path holds every folder of the service's search path that passes the same trust check.
 Where: the probe's `PATH` in `src/client/internal/harness/scan.go`.
+
+Repaired on 2026-11-30. The version probe searches the harness folder first, followed by the service folders that pass the harness trust check and the trusted system folders. Each path appears once.

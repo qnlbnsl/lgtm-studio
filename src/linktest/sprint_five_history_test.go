@@ -1206,7 +1206,7 @@ FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3`,
 		f.requireOutcomeTime(t, original, "history_restored", at)
 		f.requireOutcomeTime(t, next, "done", doneAt)
 		f.leadState(t, lead, webv1.AgentState_AGENT_STATE_STOPPED, 0, false)
-		f.requireNote(t, lead, 1, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, 1)
+		f.requireNote(t, lead, 1, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN, 1)
 		requireNoHistoryRedelivery(t, f.leg, original)
 	})
 }

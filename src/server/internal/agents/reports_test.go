@@ -337,7 +337,11 @@ FROM thread_items i WHERE agent_id = $1 AND number <= 2`
 					lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 			})
 			f.requireLead(t, lead, "stopped", lead.run, 0, "", false, false, 3)
-			f.requireNote(t, lead, 3, 2, 3, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED)
+			wantNote := webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+			if !tc.idle {
+				wantNote = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
+			}
+			f.requireNote(t, lead, 3, 2, 3, wantNote)
 			if storetest.Scalar[string](t, f.observer, earlierItems, lead.agent) != before {
 				t.Error("The attributed stop changed an earlier thread item.")
 			}

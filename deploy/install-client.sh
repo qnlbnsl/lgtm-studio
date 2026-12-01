@@ -50,6 +50,7 @@ service_path() {
 cleanup() {
     if [[ -n $tmp_bin ]]; then rm -f -- "$tmp_bin"; fi
     if [[ -n $tmp_unit ]]; then rm -f -- "$tmp_unit"; fi
+    if [[ -n $tmp_settings ]]; then rm -f -- "$tmp_settings"; fi
 }
 
 replace_file() {
@@ -58,6 +59,22 @@ replace_file() {
     else
         mv -fT -- "$1" "$2"
     fi
+}
+
+save_repositories_folder() {
+    local settings=$state_dir/settings.json
+    tmp_settings=$(mktemp -- "${settings}.XXXXXX" 2>/dev/null) ||
+        fail 'A temporary client settings file could not be created.'
+    if [[ -e $settings || -L $settings ]]; then
+        jq -e -s --arg folder "$repositories_folder" \
+            'select(length == 1) | .[0] | select(type == "object" and .version == 1) | .repositories_folder = $folder' \
+            "$settings" >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be updated.'
+    else
+        jq -n --arg folder "$repositories_folder" '{version: 1, repositories_folder: $folder}' \
+            >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be prepared.'
+    fi
+    replace_file "$tmp_settings" "$settings" 2>/dev/null || fail 'The client settings could not be saved.'
+    tmp_settings=''
 }
 
 manage_unit() {
@@ -224,12 +241,15 @@ wait_for_launch_agent() {
 }
 
 main() {
-    if (( $# > 1 )) || [[ $# == 1 && $1 != --remove ]]; then
-        printf '%s\n' 'Usage: deploy/install-client.sh [--remove]' >&2
+    local repositories_folder=''
+    if (( $# == 2 )) && [[ $1 == --repositories-folder && ( $2 == /* || $2 == '~/'* ) ]]; then
+        repositories_folder=$2
+    elif (( $# != 0 )) && ! [[ $# == 1 && $1 == --remove ]]; then
+        printf '%s\n' 'Usage: deploy/install-client.sh [--remove | --repositories-folder PATH]' >&2
         exit 2
     fi
 
-    local repo uid os bin unit_file state_dir address tmp_bin='' tmp_unit=''
+    local repo uid os bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
     local launch_domain launch_target
     repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
         fail 'The repository folder could not be found.'
@@ -330,6 +350,10 @@ main() {
         printf '%s\n' 'lgtm-client is already joined.'
     else
         join_stack
+    fi
+
+    if [[ -n $repositories_folder ]]; then
+        save_repositories_folder
     fi
 
     chmod 0755 -- "$tmp_bin" 2>/dev/null &&

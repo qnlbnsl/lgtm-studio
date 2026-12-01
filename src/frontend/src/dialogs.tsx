@@ -509,7 +509,6 @@ function RealNewProject({ s, d }: DialogProps) {
       <span class="label">{tx('dialogs.real_new_project.project_lead')}</span>
       <div class="new-project-lead-row" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
         <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!description} trigger={trigger(harnessName)} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.subscription')} disabled={!description} trigger={trigger(harnessName)} items={[{ label: harnessName, checked: true, disabled: !description, onSelect: () => {} }]} />
         <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
           ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),

@@ -14,8 +14,8 @@ import (
 // or another account can write, runs as the client, and a harness that the scan runs
 // finds nothing in such a folder.
 
-// systemFolders are the folders, besides its own, where a harness finds its tools during
-// the version probe. A folder takes part only when it passes rootPolicy.
+// systemFolders are the fallback folders where a harness finds tools during the version
+// probe. A fallback folder takes part only when it passes rootPolicy.
 var systemFolders = []string{"/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 
 // packageManagerPrefixes are the installation folders of package managers that are Git

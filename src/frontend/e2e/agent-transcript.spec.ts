@@ -539,7 +539,7 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     expect(seen.every(Boolean), 'The line says Stopping in every render across the replacement.').toBe(true);
     await page.evaluate(() => (window as unknown as { stoppingFrames: { stop(): void } }).stoppingFrames.stop());
 
-    threadChange(peer, 1, note(5n, 3n, ThreadNoteKind.AGENT_STOPPED, 4n));
+    threadChange(peer, 1, note(5n, 3n, ThreadNoteKind.AGENT_STOPPED_DURING_TURN, 4n));
     saveAgent(peer, { ...lead, state: AgentState.STOPPED, holdsFolder: false, threadRevision: 4n }, 1);
     await expect(region(page).getByText(lead.name + ' is stopped.', exact), 'The final state comes from the watch.').toBeVisible();
     await expect(status(page, 'Stopping')).toHaveCount(0);
@@ -548,6 +548,19 @@ transcriptTest('restore effects stay with their action', async ({ page, rig }) =
     expect(peer.stop.calls.length, 'The browser sends no stop of its own.').toBe(0);
     await expect(bell(page)).toHaveAccessibleName('No open requests');
   });
+});
+
+transcriptTest('an idle stop has no missing-output warning', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  await openProject(page, peer, idle(2n));
+  await threadSnapshot(peer, 0, 2n, [goal, answer(2n, 1n, 'The goal was read.', 2n)]);
+  await expect(shows(page, 'Idle')).toBeVisible();
+
+  threadChange(peer, 0, note(3n, 1n, ThreadNoteKind.AGENT_STOPPED, 3n));
+  saveAgent(peer, { ...lead, state: AgentState.STOPPED, holdsFolder: false, threadRevision: 3n });
+  await expect(region(page).getByText('The agent stopped.', exact)).toBeVisible();
+  await expect(region(page).getByText(agentStopped, exact)).toHaveCount(0);
 });
 
 /** The links, buttons and other controls of the column, by name, in document order. */

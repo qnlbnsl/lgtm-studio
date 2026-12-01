@@ -144,12 +144,9 @@ func (r *reporter) factsEvent(ctx context.Context) (*linkv1.Event, error) {
 	}, nil
 }
 
-// configuredRepositoryRoot prepares the private default child of the locked state folder.
-func configuredRepositoryRoot(defaultRoot, configured string) string {
-	if filepath.Clean(configured) != defaultRoot {
-		return configured
-	}
-	if err := os.Mkdir(defaultRoot, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+// prepareRepositoryRoot creates a private default folder if it is missing.
+func prepareRepositoryRoot(defaultRoot string) string {
+	if err := os.MkdirAll(defaultRoot, 0o700); err != nil {
 		return ""
 	}
 	var stat unix.Stat_t

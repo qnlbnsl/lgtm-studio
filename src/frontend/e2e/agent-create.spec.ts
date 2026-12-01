@@ -966,46 +966,19 @@ for (const [state, unavailableChoice] of [
   ['signed out', signedOutChoice()],
   ['without a description', { ...choices(machine.id), result: { case: 'failure', value: HarnessDescriptionFailure.ADAPTER_MISSING } }],
 ] as const) {
-  // Finding 7 requires a named but unavailable subscription for an unusable watched choice.
-  creationTest(`the subscription entry stays visible and unavailable when the harness is ${state}`, async ({ page, rig }) => {
+  creationTest(`New project omits the unnamed subscription when the harness is ${state}`, async ({ page, rig }) => {
     await visit(page, rig);
     const { peer } = rig;
     await openProject(page);
     const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
-    await expect(subscription).toHaveText('Claude Code');
-    await expect(subscription).toBeEnabled();
+    await expect(dialog(page).getByRole('button', { name: 'Harness', ...exact })).toHaveText('Claude Code');
+    await expect(subscription).toHaveCount(0);
     await publishChoice(page, peer, unavailableChoice);
-
-    if (await subscription.isDisabled()) {
-      await expect(subscription).toBeVisible();
-      await expect(subscription).toContainText('Claude Code');
-    } else {
-      await subscription.click();
-      const menu = dialog(page).getByRole('menu');
-      const harness = { name: /Claude Code/ };
-      const entry = menu.getByRole('menuitemradio', harness).or(menu.getByRole('menuitem', harness));
-      await expect(entry).toBeVisible();
-      await expect(entry).toBeDisabled();
-    }
+    await expect(subscription).toHaveCount(0);
     await expect(submit(page)).toBeDisabled();
     expect(peer.makeProject.calls).toHaveLength(0);
   });
 }
-
-creationTest('an open subscription menu stops offering Claude Code when the harness signs out', async ({ page, rig }) => {
-  await visit(page, rig);
-  const { peer } = rig;
-  await openProject(page);
-  const subscription = dialog(page).getByRole('button', { name: 'Subscription', ...exact });
-  await subscription.click();
-  const menu = dialog(page).getByRole('menu');
-  const harness = { name: /Claude Code/, disabled: false };
-  const enabled = menu.getByRole('menuitemradio', harness).or(menu.getByRole('menuitem', harness));
-  await expect(enabled).toBeVisible();
-
-  await publishChoice(page, peer, signedOutChoice());
-  await expect(enabled, 'The open menu has no enabled Claude Code entry after sign-out.').toHaveCount(0);
-});
 
 // Finding 8 requires the fixed sign-in sentence during an online machine's choice watch gap.
 creationTest('the sign-in sentence stays visible while the replacement choice snapshot is withheld', async ({ page, rig }) => {
@@ -1511,13 +1484,6 @@ creationTest('real creation leaves blank inputs without instructional sentences'
   expect(rig.peer.makeProject.calls).toHaveLength(0);
 });
 
-async function expectClaudeCodeControls(page: Page) {
-  for (const label of ['Harness', 'Subscription']) {
-    const control = dialog(page).getByRole('button', { name: label, ...exact });
-    await expect.soft(control, label + ' displays Claude Code.').toHaveText('Claude Code');
-  }
-}
-
 async function expectBlankProjectFields(page: Page) {
   await repo(page).selectOption({ label: 'New repository…' });
   for (const field of [goal(page), name(page)]) {
@@ -1533,7 +1499,8 @@ creationTest('real New project names Claude Code while harness choices reconnect
   rig.peer.harnesses.attempts[0]!.send(Code.Aborted);
   await expect.poll(() => rig.peer.harnesses.attempts.length).toBe(2);
   await render(page);
-  await expectClaudeCodeControls(page);
+  await expect(dialog(page).getByRole('button', { name: 'Harness', ...exact })).toHaveText('Claude Code');
+  await expect(dialog(page).getByRole('button', { name: 'Subscription', ...exact })).toHaveCount(0);
 });
 
 creationTest('real New project leaves Goal and repository name without examples', async ({ page, rig }) => {

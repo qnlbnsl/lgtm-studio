@@ -875,6 +875,22 @@ test_usage_on_unknown_argument() {
     end
 }
 
+test_repositories_folder_override() {
+    begin repositories_folder_override
+    fresh
+    local settings=$T/state/settings.json
+    printf '%s\n' '{"version":1,"agent_limit":7}' >"$settings"
+    run SHIM_WEB_PORT=18261 LGTM_CLIENT_STATE_DIR="$T/state" -- --repositories-folder "$H/team checkouts"
+    check 'the install with a repositories folder succeeds' rc_is 0
+    check 'the installer saves the folder and preserves the agent limit' \
+        jq -e --arg folder "$H/team checkouts" '. == {version:1, agent_limit:7, repositories_folder:$folder}' "$settings"
+    run SHIM_WEB_PORT=18261
+    check 'the update succeeds without a repositories folder argument' rc_is 0
+    check 'the update keeps the configured repositories folder' \
+        jq -e --arg folder "$H/team checkouts" '.repositories_folder == $folder' "$settings"
+    end
+}
+
 # ---------------------------------------------------------------------------
 # Work item 3: the installer on macOS. These tests run with SHIM_UNAME=Darwin and SHIM_UID=501,
 # so an installer that takes the user identifier from anywhere but `id -u` fails them.
@@ -1046,6 +1062,14 @@ test_refuses_unsupported_system() {
 
 # ---------------------------------------------------------------------------
 
+if [[ $# == 1 && $1 == --repositories-folder ]]; then
+    printf '1..1\n'
+    test_repositories_folder_override
+    printf '%s passed, %s failed\n' "$PASSED" "$FAILCOUNT"
+    ((FAILCOUNT == 0))
+    exit "$?"
+fi
+
 if [[ $# == 1 && $1 == --join-transport ]]; then
     printf '1..1\n'
     test_token_never_printed
@@ -1054,7 +1078,7 @@ if [[ $# == 1 && $1 == --join-transport ]]; then
     exit "$?"
 fi
 
-printf '1..25\n'
+printf '1..26\n'
 test_installs_linux_user_service
 test_asks_server_for_hosts_server_token
 test_joins_before_service_starts
@@ -1076,6 +1100,7 @@ test_rerun_uses_state_folder_of_installed_unit
 test_remove_stops_and_deletes_service
 test_remove_needs_no_build_tools
 test_usage_on_unknown_argument
+test_repositories_folder_override
 test_installs_macos_launch_agent
 test_macos_agent_parses
 test_macos_remove_boots_out_agent

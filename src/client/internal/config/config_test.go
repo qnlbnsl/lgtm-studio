@@ -58,34 +58,30 @@ func writeSettings(t *testing.T, text string) string {
 }
 
 func TestLoadSettings(t *testing.T) {
-	const home, stateDir = "/home/u", "/state/dir"
+	const home = "/home/u"
 
-	def := DefaultSettings(stateDir)
-	if def.RepositoriesFolder != "/state/dir/repositories" || def.AgentLimit != 4 {
-		t.Fatalf("DefaultSettings = %+v, want /state/dir/repositories and 4", def)
-	}
-
-	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home, stateDir)
+	def := Settings{RepositoriesFolder: "/home/u/lgtm/repositories", AgentLimit: 4}
+	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home)
 	if err != nil || got != def {
 		t.Fatalf("missing file: got %+v, %v; want the defaults %+v", got, err, def)
 	}
 
-	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"~/repos","agent_limit":8}`), home, stateDir)
+	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"~/repos","agent_limit":8}`), home)
 	if err != nil || got.RepositoriesFolder != "/home/u/repos" || got.AgentLimit != 8 {
 		t.Fatalf("full file: got %+v, %v; want /home/u/repos and 8", got, err)
 	}
 
-	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"/srv/repos","agent_limit":64}`), home, stateDir)
+	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"/srv/repos","agent_limit":64}`), home)
 	if err != nil || got.RepositoriesFolder != "/srv/repos" || got.AgentLimit != 64 {
 		t.Fatalf("absolute folder: got %+v, %v; want /srv/repos and 64", got, err)
 	}
 
-	got, err = LoadSettings(writeSettings(t, `{"version":1,"agent_limit":1}`), home, stateDir)
+	got, err = LoadSettings(writeSettings(t, `{"version":1,"agent_limit":1}`), home)
 	if err != nil || got.RepositoriesFolder != def.RepositoriesFolder || got.AgentLimit != 1 {
 		t.Fatalf("only the limit: got %+v, %v; want the default folder and 1", got, err)
 	}
 
-	got, err = LoadSettings(writeSettings(t, `{"version":1}`), home, stateDir)
+	got, err = LoadSettings(writeSettings(t, `{"version":1}`), home)
 	if err != nil || got != def {
 		t.Fatalf("version only: got %+v, %v; want the defaults", got, err)
 	}
@@ -101,7 +97,7 @@ func TestLoadSettings(t *testing.T) {
 		"limit 65":        `{"version":1,"agent_limit":65}`,
 	}
 	for name, text := range bad {
-		got, err := LoadSettings(writeSettings(t, text), home, stateDir)
+		got, err := LoadSettings(writeSettings(t, text), home)
 		if !errors.Is(err, ErrSettingsInvalid) {
 			t.Errorf("%s: got %+v, %v; want ErrSettingsInvalid", name, got, err)
 		}

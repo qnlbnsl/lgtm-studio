@@ -59,11 +59,21 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 
 // Scan looks for the four harnesses and returns one result for each, in the order of Definitions.
 // It runs a harness only from a trusted folder (see walkTrusted), and the harness then finds
-// its tools only in its own folder and in the trusted system folders, never in the search path
-// of the client. A harness found only in an untrusted folder is reported with ProblemUntrusted.
+// its tools in its own folder, the trusted folders on the client's search path, and the
+// trusted system folders. A harness found only in an untrusted folder is reported with ProblemUntrusted.
 func Scan(ctx context.Context, opts ScanOptions) []Found {
+	return scan(ctx, opts, servicePolicy(runtime.GOOS, opts.Home, loadAccounts()), trustedSystemFolders())
+}
+
+func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []string) []Found {
 	dirs := cleanSearchPath(opts.SearchPath)
-	probe := versionProbe{home: opts.Home, system: trustedSystemFolders(), policy: servicePolicy(runtime.GOOS, opts.Home, loadAccounts())}
+	var tools []string
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && walkTrusted(dir, policy) {
+			tools = append(tools, dir)
+		}
+	}
+	probe := versionProbe{home: opts.Home, tools: cleanSearchPath(append(tools, system...)), policy: policy}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
@@ -102,17 +112,17 @@ func cleanSearchPath(paths []string) []string {
 // versionProbe holds what every version probe of one scan shares.
 type versionProbe struct {
 	home   string
-	system []string
+	tools  []string
 	policy trustPolicy
 }
 
 // env returns the environment of a probe of a harness in dir: its own folder first,
-// then the trusted system folders.
+// then the trusted service and system folders.
 func (p versionProbe) env(dir string) []string {
 	path := []string{dir}
-	for _, system := range p.system {
-		if system != dir {
-			path = append(path, system)
+	for _, tools := range p.tools {
+		if tools != dir {
+			path = append(path, tools)
 		}
 	}
 	return []string{"PATH=" + strings.Join(path, string(os.PathListSeparator)), "HOME=" + p.home, "LANG=C"}

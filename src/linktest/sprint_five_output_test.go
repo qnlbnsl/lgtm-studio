@@ -2193,7 +2193,7 @@ func testSprintFiveOutputPressure(t *testing.T, stop bool) {
 		t.Fatalf("The runner accepted %d bytes after the stop, want the read prefix of at least %d.", final, accepted)
 	}
 	items := f.waitThread(t, lead, "the accepted prefix and the stop note", func(items []*webv1.ThreadItem) bool {
-		return len(items) > 0 && items[len(items)-1].GetNote().GetKind() == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+		return len(items) > 0 && items[len(items)-1].GetNote().GetKind() == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
 	})
 	if sprintFiveJoinedText(sprintFiveAgentItems(items, 0)) != whole[:final] {
 		t.Fatal("The thread did not hold the accepted prefix exactly once before the stop note.")

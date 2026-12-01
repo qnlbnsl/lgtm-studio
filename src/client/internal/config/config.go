@@ -40,16 +40,17 @@ func StateDir(getenv func(string) string) (string, error) {
 }
 
 // DefaultSettings returns the choices used when the owner omits them.
-func DefaultSettings(stateDir string) Settings {
-	return Settings{
-		RepositoriesFolder: filepath.Join(stateDir, "repositories"),
-		AgentLimit:         4,
+func DefaultSettings(home string) Settings {
+	settings := Settings{AgentLimit: 4}
+	if filepath.IsAbs(home) {
+		settings.RepositoriesFolder = filepath.Join(home, "lgtm", "repositories")
 	}
+	return settings
 }
 
 // LoadSettings reads the versioned settings file and fills in omitted choices.
-func LoadSettings(path, home, stateDir string) (Settings, error) {
-	settings := DefaultSettings(stateDir)
+func LoadSettings(path, home string) (Settings, error) {
+	settings := DefaultSettings(home)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil
@@ -74,7 +75,7 @@ func LoadSettings(path, home, stateDir string) (Settings, error) {
 			if err := json.Unmarshal(value, &folder); err != nil {
 				return Settings{}, fmt.Errorf("%w: repositories_folder must be a path", ErrSettingsInvalid)
 			}
-			if relative, ok := strings.CutPrefix(folder, "~/"); ok {
+			if relative, ok := strings.CutPrefix(folder, "~/"); ok && filepath.IsAbs(home) {
 				folder = filepath.Join(home, relative)
 			}
 			if !filepath.IsAbs(folder) {

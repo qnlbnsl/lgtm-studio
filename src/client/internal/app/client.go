@@ -141,7 +141,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 
-	settings, err := config.LoadSettings(paths.Settings, opts.Getenv("HOME"), paths.Dir)
+	settings, err := config.LoadSettings(paths.Settings, opts.Getenv("HOME"))
 	if err != nil {
 		logger.Error("client_start_failed", "message", "Could not load the client settings.")
 		return 1

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -230,7 +231,12 @@ func (r *clientRun) startRunner() error {
 		return errRunnerLifecycle
 	}
 	if linkRevision >= 3 {
-		root := configuredRepositoryRoot(r.opts.Folder.Paths().Repositories, r.opts.Settings.RepositoriesFolder)
+		defaultRoot := config.DefaultSettings(r.opts.ScanOptions.Home).RepositoriesFolder
+		configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
+		root := r.opts.Settings.RepositoriesFolder
+		if configured == defaultRoot || configured == r.opts.Folder.Paths().Repositories {
+			root = prepareRepositoryRoot(configured)
+		}
 		r.reports.repositoryRoot = root
 		var initRepository func(context.Context, *os.File) error
 		if r.opts.RunnerHelper != "" {
