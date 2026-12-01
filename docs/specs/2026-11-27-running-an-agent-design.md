@@ -4,7 +4,7 @@ This document is a design.
 It cuts the first unit of wave 2, running an agent, into seven sprints of slowly rising difficulty.
 It designs sprints 4 to 7 in enough detail to build them: a repository on a machine, the first agent, resuming an interrupted day, and a lead with its own team of workers.
 Each later sprint gets a section of its own in this document before it is built.
-Sprints 4 and 5 are built. Sprints 6 and 7 are not.
+Sprints 4 to 9 are built (2026-12-01). Sprint 10 is designed below.
 
 It follows the foundation design, `docs/specs/2026-11-25-go-rewrite-foundation-design.md`.
 The rules of that document's section "Rules that every later part follows" are called rule 1 to rule 11 here.
@@ -1512,6 +1512,159 @@ N7 is the owner's own check.
 8. For issue 1804, the supervisor moves into a process group of its own, and the next client may prove a group gone by counting its members. The next client never signals a group that it did not start. When the group still runs, the client names it in its output and exits, as today.
 9. One visible change: the lost agents on the bell. Its sentences are proposed copy, shown to the owner before the website is built.
 
+## Sprint 10: the everyday service
+
+The owner decided on 2026-11-30 that sprint 10's goal is the move: the owner builds LGTM Studio from inside LGTM Studio, on the Go server and the Go client.
+This section was written on 2026-12-01 against the code at commit `d3870dca`, and it was not reviewed.
+It walks the owner's day on this repository in order, and it keeps only the gaps that block that day or seriously hurt it.
+Every other gap goes to the list "After the move" at the end of this section, under the part of the work after the move that it belongs to.
+
+### What already carries the day
+
+These parts exist at commit `d3870dca`, and sprint 10 does not change them.
+
+- `deploy/stack-service.sh` installs the stack as a systemd user service, updates it with a backup first, takes a backup, restores one, and installs the client. The stack and the client start with the computer.
+- The website is reached from a laptop over a Secure Shell (SSH) port forward of the stack's two loopback ports. The second port serves Hypertext Transfer Protocol Secure (HTTPS) with HTTP/2, so several tabs keep all their watches.
+- A project starts with a Claude Code or a Codex lead. The lead starts workers with LGTM Studio's tools, each in its own worktree on its own branch, and it hears when they finish.
+- The owner reads each worker's thread, writes to it, stops it and resumes it. A message steers a running turn.
+- A restart of the server keeps the agents running, and their output arrives once (check A8 of sprint 5). A restart of the client or of the computer ends the agents, the bell names them, and "Resume" continues each conversation (sprint 9).
+- The shipped instructions of the lead tell it to read the repository's own instructions file first. The agents of this repository therefore follow `AGENTS.md`, although the runner gives Claude Code no setting source and gives Codex no project file.
+
+### The gaps that block the day
+
+The day was walked through the code, the deploy scripts, `docs/website-checklist.md` and the open issues.
+
+| Step of the day | Gap | Why it blocks or hurts |
+|---|---|---|
+| 1. Install a client | The Machines page does not show a machine that the installer joined, so the owner cannot approve it (issues 1846 and 1817). | The installer's own guide cannot be followed. On 2026-11-30 the orchestrator approved the owner's machine through the server's interface instead. |
+| 1. Update | `deploy/stack-service.sh update` replaces the server and the website, and leaves the client as it was. | Any change of the link makes the server refuse the older client, and the machine stays offline until the owner remembers a second command. Building LGTM Studio inside LGTM Studio changes the link often. |
+| 1. Back up | A backup is taken only by hand, or before an update. | The records of the agents' work exist only in the stack. Nothing takes a backup on a day without an update. |
+| 2. Reach from a phone | The web server answers only loopback names and refuses every other name with status 421. The server refuses to start when an HTTPS origin with another host is listed beside the plain loopback address. | A phone cannot use an SSH forward in practice, so the website cannot be reached from a phone at all, even through a proxy of the owner's. |
+| 2. The website on a phone | With the Go server the sidebar shows Terminal and Usage, which have nothing behind them, and no link to Machines (issue 1847). | The owner looked for the machine on the phone on 2026-11-30 and did not find it. |
+| 3. Start a project | The New project dialog sends the level "Automatic review" and offers no other. The runner refuses every permission request except the calls of LGTM Studio's own tools, and permissions come after the move. | A harness that asks before a command gets a refusal, and the turn goes on without the command. Which steps of this repository's work ask is not known yet. Codex's own sandbox in its mode `agent` is expected to keep a worker from the network, from Docker and from the common Git folder of its worktree. Then a Codex worker could not commit, run the Go tests against PostgreSQL in Docker, or push. A worker's level is at most its lead's, so the lead's level decides for the whole team. |
+| 3. Build, test and push | An agent receives only the search path, the home folder, the user, the shell, the language, the terminal, the temporary folder and the time zone of the client's service. It gets no SSH agent socket, no runtime folder of the user and no session bus. | This repository's remote is reached over SSH. A key that lives in an SSH agent, and a GitHub sign-in kept in the system's keyring, are then out of an agent's reach. The lead cannot push its branch or open the pull request that ends its build loop. |
+| 3. Several workers | The client's default limit is four agents on a machine. The setting `agent_limit` exists in the client's settings file, and neither the installer nor the guide names it. | A lead with a test writer, a builder and a reviewer fills the machine. A second builder is refused. |
+| 3. The services under the agents | Nothing tells an agent that LGTM Studio's own services run its machine. An agent of this repository can run `deploy/stack-service.sh`, `deploy/install-client.sh` or a restart of a user service as part of a check. | The command would end the agent, its lead and its team, or install the owner's everyday stack from a worker's worktree. |
+
+### What the owner sees at the end of sprint 10
+
+- The owner installs or updates the stack and the client of this computer with one command, and a backup is taken every night by itself.
+- A machine that the installer joined appears on the Machines page, and the owner approves it there.
+- The owner opens the website on a phone through a proxy on the same computer, signs in, and reads and steers the leads there. With the Go server, the sidebar links Machines and shows no item that has nothing behind it.
+- The owner chooses the permission level of a project's lead in New project.
+- An agent of this repository commits in its worktree, runs the Go tests against PostgreSQL in Docker, and pushes its branch, on a level that the owner chose.
+- The owner's whole day on this repository runs inside LGTM Studio. That is the move.
+
+### Rules of sprint 10
+
+**A public name for the website.**
+
+- The stack gains one setting, `LGTM_WEB_PUBLIC_ORIGIN`, in its settings file. It is an HTTPS origin, such as `https://studio.example.net`, with a host name and an optional port. It is empty by default.
+- The stack still publishes its ports on the loopback address only. A proxy on the same computer, which the owner runs, ends the encryption toward the phone with a certificate that the phone trusts, and forwards to one of the two loopback ports.
+- The web server accepts the public host name on both loopback listeners, as it accepts `127.0.0.1` today. Every other name is still refused with status 421.
+- The server treats the public origin as an origin of the stack itself. A listed HTTPS origin with any host, beside the plain loopback address, gets the same secure cookie with the strict same-site rule that the HTTPS loopback origin gets today. An origin that is not listed is refused as today.
+- The stack never asks for a public certificate, and it never publishes a port beyond loopback. Both stay the owner's proxy's work, by the decision of 2026-11-04 that the website supports only HTTPS and loopback, and that the owner sets up the HTTPS proxy.
+
+**The permission level of a lead.**
+
+- New project offers the five levels. The default stays "Automatic review".
+- The agent's record on the website already carries its level. A worker's level stays at most its lead's, and "Automatic review" when the lead names none, as sprint 7 decided.
+
+**What an agent's environment holds.**
+
+- The runner adds `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the client's service, when the service has them. A systemd user service has both, and a keyring and a socket of the user live there.
+- The client's settings file gains `agent_environment`, an object of names and values. The runner adds each pair to the environment of every agent.
+- A name is refused when it is `PATH` or `HOME`, when it is the variable of the tools' secret, or when it starts with `LGTM_`, `CLAUDE_`, `CODEX_`, `ANTHROPIC_` or `OPENAI_`. The runner keeps the harness's own variables and keys of an application programming interface away from the agent on purpose, since sprint 5. A client whose settings hold a refused name does not start, and it says which name.
+- At most 32 pairs are allowed. A value is at most 4 kibibytes and holds no NUL byte.
+- The installer gains `--agent-env NAME`, which copies the value of `NAME` from the installing shell into the settings, and `--agent-limit N`, which writes `agent_limit`. An update keeps both.
+- The value of an SSH agent socket in a remote shell disappears when that shell ends. The guide therefore names a socket that lasts, such as the SSH agent of the user's service manager, for `SSH_AUTH_SOCK`.
+
+**One update for the stack and its client.**
+
+- `deploy/stack-service.sh update` updates the installed client of this computer after the new server answers. `--no-client` leaves the client as it is.
+- An update of the client restarts it. The restart ends every agent of the machine, the bell names them, and the owner resumes them, as sprint 9 built. The command prints this before it starts the client's update.
+
+**A nightly backup.**
+
+- `deploy/stack-service.sh install` also installs a user timer that runs `backup` every night at 04:00 local time. The timer catches up a missed night after the computer was off.
+- After each backup, the folder keeps the newest seven backups, and the script removes the older ones by their exact names.
+- A backup stops the stack for a moment. The clients reconnect, and the agents keep running, as for a restart of the server.
+
+**One rule on the services in every role's instructions.**
+
+The four shipped files of instructions gain one rule: LGTM Studio's own services run the machine of the agent. An agent never installs, updates, restarts or stops them, and asks its lead or the owner instead. A replacing role file of the owner's replaces this rule with the rest of the file.
+
+### The contract in sprint 10
+
+Sprint 10 changes neither the link nor the public interface.
+The website approves a waiting machine with the existing `ApproveClient` and removes it with the existing `RemoveClient`. `WatchClients` already reports a waiting machine.
+`CreateProjectRequest` already carries a permission level, and the server already accepts all five.
+
+### Work items of sprint 10
+
+The rule of 2026-11-30 holds: each item is built from this design, its builder writes the few tests it needs first, and one reviewer of the other vendor checks it.
+"Starts after" names the only items that an item waits for.
+
+| Item | Side | What it builds | Files it may edit | Starts after |
+|---|---|---|---|---|
+| S10-1 | Server | The public origin: a listed HTTPS origin with any host, beside the plain loopback address, is an origin of the stack, with the secure strict cookie. | `src/server/internal/auth/origin.go` and its tests in `src/server/internal/auth/` | Nothing |
+| S10-2 | Server | The rule on the services in the four shipped files of instructions. | `src/server/internal/teams/roles/shipped/` | Nothing |
+| C10-1 | Client | The agent's environment: the two variables of the service, the setting `agent_environment` with its refusals and limits. | `src/client/internal/config/config.go`, `guardEnvironment` in `src/client/internal/runner/guard.go`, `runnerEnvironment` in `src/client/internal/app/client.go`, and their tests | Nothing |
+| W10-1 | Website | Waiting machines on the Machines page with their name, an approval that takes a name, and a removal; the sidebar of the Go server with Machines and without Terminal and Usage. Issues 1846, 1817 and 1847 move to `docs/issues-closed.md`. | `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/service.tsx`, `src/frontend/src/app.tsx`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/`, `docs/issues.md`, `docs/issues-closed.md` | Nothing |
+| W10-2 | Website | The permission level in New project. | `src/frontend/src/dialogs.tsx`, `src/frontend/src/project-lead.tsx`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/` | W10-1, for `en.json` |
+| X10-1 | Stack | The public name: `LGTM_WEB_PUBLIC_ORIGIN`, its host on both loopback listeners, its origin in the server's list, and the guide's section on a phone. | `deploy/Caddyfile`, `deploy/compose.yaml`, `deploy/example.env`, the template of `stack.env` in `deploy/stack-service.sh`, `deploy/README.md`, new files under `deploy/test/` | S10-1, for its check |
+| X10-2 | Stack | The update of the client in `update`, the nightly backup timer with its seven backups, and the installer's `--agent-env` and `--agent-limit`. | `deploy/stack-service.sh`, new `deploy/lgtm-stack-backup.service` and `deploy/lgtm-stack-backup.timer`, `deploy/install-client.sh`, `deploy/README.md`, new files under `deploy/test/` | X10-1, for `deploy/stack-service.sh` and `deploy/README.md`; C10-1, for the setting's name |
+| X10-3 | Stack | The paired check of the agent's environment with the stand-in. | New files `src/linktest/sprint_ten_*_test.go`, the stand-in in `src/linktest/` | C10-1 |
+
+No item edits the Agents part, the Projects part, the Link part or the runner's handling of a session.
+
+### How sprint 10 is proven done
+
+| Check | Outcome | What is observed |
+|---|---|---|
+| E1 | A machine that the installer joined is approved on the website | In the browser against a real server, a client that joined with a token of `lgtm-server join-token` appears on the Machines page as waiting, with its name. The owner approves it under a name, and it comes online. A second waiting machine is removed, and it leaves the page. |
+| E2 | The website is reached under a public name | On a private stack with `LGTM_WEB_PUBLIC_ORIGIN` set, a browser with the size of a phone reaches the public name through a stand-in proxy on the same computer. It signs in, receives the secure cookie, opens every watch and sends an action. A request with an unlisted host gets status 421. A request with an unlisted origin is refused. |
+| E3 | The sidebar of the Go server | On the size of a phone and of a laptop, with the Go server, the sidebar links Machines and shows neither Terminal nor Usage. |
+| E4 | The owner chooses the lead's level | New project with "Full access" starts a lead whose `StartAgent` carries that level. A worker that the lead starts without a level gets "Automatic review". |
+| E5 | One update and a nightly backup | On a private stack with an installed client, `update` replaces the server, the website and the client. The machine comes back online, and every project and agent record stays. A run of the backup timer makes a backup folder, and an eighth backup removes the oldest. |
+| E6 | An agent's environment holds what the owner listed | The stand-in started by a real client sees `XDG_RUNTIME_DIR`, the session bus and a variable from `agent_environment`. It does not see a variable that is only in the service's environment. A client whose settings name `ANTHROPIC_API_KEY` does not start. |
+| E7 | The work of this repository runs, for real | On a private stack, the orchestrator starts a real Claude Code lead and a real Codex lead on a clone of this repository, each at "Automatic review" and then at "Full access". Each starts a worker, and the worker commits in its worktree, runs `scripts/check-go.sh` and one package of the paired tests against PostgreSQL in Docker, and pushes its branch to a bare repository on the same disk. The result of each harness at each level is written into the guide. |
+| E8 | The move | On the everyday stack, the owner installs and updates the stack and the client, approves the machine on the website, and opens the website from a laptop and from a phone. The owner adds a clone of this repository and starts a project. The lead starts workers that build at once in their worktrees, and the owner reads their threads, steers one, stops one and resumes it. The lead merges the workers' branches and opens a pull request. The owner restarts the server with an update, then the client, then the computer, and resumes what the bell names. |
+
+E8 is the owner's own check. The owner's checks M9, T8 and N7 of sprints 6, 7 and 9 are part of it when they have not passed on their own.
+Sprint 10 is done when E8 passes and the owner's work on this repository continues inside LGTM Studio.
+
+### Choices of sprint 10 for the owner to confirm
+
+1. A phone reaches the website through a proxy that the owner runs on the same computer. The stack accepts one public name and gets no public certificate of its own. Its ports stay on loopback.
+2. New project offers all five levels, with "Automatic review" as the default. The recommendation for this repository is "Full access" for its leads until permissions and isolation exist, if check E7 shows that "Automatic review" stops a step of the day.
+3. An agent receives the user's runtime folder and session bus. It receives any other variable only when the owner names it with `--agent-env`, such as `SSH_AUTH_SOCK` for a lasting SSH agent socket. The harness's own variables and keys of an application programming interface are refused.
+4. `update` updates the client of this computer as well. The restart of the client ends the running agents, and the owner resumes them from the bell. Survival of a client restart comes with full survival after the move.
+5. A backup is taken every night at 04:00 local time, and the newest seven are kept.
+6. The repository in LGTM Studio is a clone of its own, in the client's repositories folder. It is neither the owner's working checkout nor the checkout of the stack's service. A clone holds one project at a time. A second project at the same time needs a second clone, until repositories in full.
+7. The default limit of four agents on a machine stays. The installer's `--agent-limit` raises it for this computer.
+8. The four shipped role files gain the rule that an agent never touches LGTM Studio's services.
+9. Visible changes: waiting machines with their approval on the Machines page; Machines in the sidebar of the Go server, and no Terminal or Usage there; the level in New project. Their sentences are proposed copy, shown to the owner before the website is built.
+
+### After the move
+
+These gaps were found on the walk through the day. None blocks it. Each belongs to a part of the work after the move, in the order of 2026-11-30.
+
+| Part after the move | Gap |
+|---|---|
+| 1. The sign-in that the server holds | A private Codex folder for the client, with issue 1850, items 1 and 3. Issue 1811, the sign-in to Claude Code on a Mac over a remote shell. |
+| 2. Permissions | An approval on the website instead of the runner's refusal. Rules that always allow or always deny. A refused request shown as a request of the agent. |
+| 3. Full survival | Agents that outlive an update or a restart of the client. The limits of the output buffer while the server is away. |
+| 4. Cursor and Gemini | Both harnesses. |
+| 5. Repositories in full | A clone made from the website. A worktree and a branch of a project's own, so that several projects share one clone. Following a repository by its remote. The removal of a kept worktree by hand. |
+| 6. Extras of a conversation | Files and images in a message. Context usage, and a change of model, effort or account in a running conversation. Compaction by hand. |
+| 7. The rest of the website | Home and Needs attention with the Go server. The views Files and Git, and a review of a merge. Usage and the owner's limits. A notice on the phone when a lead waits for the owner. A reload of an open tab after an update. The 73 lines of `docs/website-checklist.md` that no design names yet. |
+| 8. The testing client | A client on a second computer, with the certificate pin away from loopback, which was never run. The client on macOS. |
+| 9. Isolation | The agent's search path (issue 1841). An agent that can read another agent's secret of the tools. The values of `agent_environment`, which every agent of the machine receives. |
+| 10. Guardrail files and harness settings | The repository's own instructions file and the harness settings as the harness reads them, in place of the lead's instruction to read the file. |
+
+The open issues of tests that failed once (1823, 1838 to 1840, 1843 and 1848) do not touch the day, and they stay with the tests they name.
+
 ## Open questions
 
 1. Does the self-contained adapter work with the installed Claude Code and its sign-in, when the client runs as a service? The plan of the runner checks it first.
@@ -1525,5 +1678,5 @@ The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint
 
 One placement waits: whether a failed command of sprint 5 after a restore shows where it happened, as its section above proposes, or on the bell as well. The proposal is built until the owner answers.
 
-The sections of sprints 6, 7 and 9 each end with a list of choices for the owner to confirm. The items are built as proposed until the owner answers.
+The sections of sprints 6, 7, 9 and 10 each end with a list of choices for the owner to confirm. The items are built as proposed until the owner answers.
 The fixed sentences of the new refusals and failures of sprint 5 are proposed copy and are shown to the owner before the website of sprint 5 is built.

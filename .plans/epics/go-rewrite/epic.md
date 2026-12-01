@@ -4,7 +4,7 @@ kind: epic
 status: active
 parked: false
 ship_branch: master
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # LGTM Studio runs on a Go server and a Go client
@@ -121,12 +121,13 @@ The owner approved it on 2026-11-27, and decided that this unit is cut into spri
 | 7. A lead runs its own team | A lead starts a builder and a reviewer with LGTM Studio's own tools. Both appear under the project with their own threads, and the lead hears when they finish. | Contract, Server, Client, Website, Stack |
 | 8. Codex | An agent runs on Codex. | Not designed yet |
 | 9. Several workers at once | Two workers of one lead build at once, each in its own worktree on its own branch, and a finished clean worktree is removed. An agent that a client restart ended is named to the owner on the bell and to its lead after its resume. A kill of the client's whole process group no longer stops the machine from reconnecting. | Contract, Server, Client, Website, Stack |
-| 10. The everyday service | The owner builds LGTM Studio from inside LGTM Studio on the Go server and client. | Not designed yet |
+| 10. The everyday service | The owner builds LGTM Studio from inside LGTM Studio on the Go server and client. One command installs or updates the stack and the client of the computer, and a backup is taken every night. The owner approves an installed machine on the Machines page, reaches the website from a phone through a proxy, and chooses the lead's permission level. An agent commits, tests and pushes this repository from its worktree. | Server, Client, Website, Stack |
 
 The owner reordered sprints 6 to 10 on 2026-11-30, by what is needed to build LGTM Studio from inside LGTM Studio.
 Sprints 6 and 7 share link revision 4 and are built side by side. Their sections in that design name the work items, the files each item may edit, and the few items that wait for another.
 The owner decided on the same day that these items are built straight from the design, without separate plans or plan reviews, and with one review by the other vendor.
 Sprints 8 to 10 each get a section in that design before they are built. Sprint 9's section, "Sprint 9: several workers at once", was written on 2026-12-01 and names seven work items.
+Sprint 10's section, "Sprint 10: the everyday service", was written on 2026-12-01. It names eight work items and no contract change, and its list "After the move" places the remaining gaps of the day into the work after the move.
 Wave 3 of the foundation design gets its sprints later.
 
 ### The work after the move
