@@ -87,10 +87,29 @@ func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
 		})
 	})
 
-	t.Run("listed non-loopback origin", func(t *testing.T) {
-		if _, err := NewOriginPolicy(public, []string{"https://studio.example.org"}); err == nil {
-			t.Fatal("NewOriginPolicy accepted a listed non-loopback HTTPS origin beside a plaintext public origin.")
-		}
+}
+
+// Sprint 10: a listed HTTPS origin with any host, beside the plain loopback
+// public address, is an origin of the stack. It gets the secure cookie with the
+// strict same-site rule, as the HTTPS loopback origin does.
+func TestPlainLoopbackPublicAdmitsListedPublicHTTPSOrigin(t *testing.T) {
+	const public = "http://127.0.0.1:8787"
+	p := mustPolicy(t, public, []string{
+		"https://127.0.0.1:8788",
+		"https://studio.example.net",
+		"https://phone.example.org:9443",
+	})
+	runOriginCases(t, p, []originCase{
+		{name: "public name", origin: "https://studio.example.net", mode: secureMode},
+		{name: "public name at the default port", origin: "https://studio.example.net:443", mode: secureMode},
+		{name: "public name with a port", origin: "https://phone.example.org:9443", mode: secureMode},
+		{name: "loopback HTTPS origin", origin: "https://127.0.0.1:8788", mode: secureMode},
+		{name: "plain loopback public", origin: public, mode: plainMode},
+		{name: "public name at another port", origin: "https://studio.example.net:8443", refuse: true},
+		{name: "public name without a port it was listed with", origin: "https://phone.example.org", refuse: true},
+		{name: "same site, other host", origin: "https://www.example.net", refuse: true},
+		{name: "plaintext public name", origin: "http://studio.example.net", refuse: true},
+		{name: "unlisted host", origin: "https://evil.example.com", refuse: true},
 	})
 }
 
@@ -373,7 +392,6 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 		public  string
 		allowed string
 	}{
-		{"plaintext public with https entry", "http://127.0.0.1:8787", "https://studio.example.org"},
 		{"plaintext public with other loopback host", "http://127.0.0.1:8787", "http://localhost:9000"},
 		{"https public with plaintext loopback entry", "https://app.example.test", "http://127.0.0.1:9000"},
 		{"https public with plaintext entry", "https://app.example.test", "http://studio.example.org"},

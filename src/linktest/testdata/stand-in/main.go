@@ -7,7 +7,8 @@
 // Protocol (MCP) that the opening request names, asks the client's permission for a tool as Claude
 // Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. From
 // sprint 8 it can play the pinned Codex adapter 2.12.1 instead (see codex.go). From sprint 9 it
-// writes a file in its folder, as an agent's edit does, and it can outlive the end of its input. Its single
+// writes a file in its folder, as an agent's edit does, and it can outlive the end of its input. From
+// sprint 10 it writes down the environment that its agent would inherit. Its single
 // argument is a JSON file that describes one start. Every frame it receives is appended to a
 // journal file, so a check can read what the harness was asked. Its reply to each prompt is
 // appended too, marked as sent, before the reply leaves.
@@ -101,6 +102,9 @@ type action struct {
 	// Linger keeps the process running after its input closes, for at most lingerLimit, as an
 	// agent does that does not notice the end of its client. Only a signal ends it sooner.
 	Linger bool `json:"linger,omitempty"`
+	// Environment writes the marker file Marks+Environment with the stand-in's environment, as a
+	// JSON list of NAME=value entries in order. An agent's commands inherit this environment.
+	Environment string `json:"environment,omitempty"`
 }
 
 // lingerLimit bounds how long a lingering stand-in outlives its input, so that a check that
@@ -602,6 +606,12 @@ func (s *standIn) step(current *turn, step action) bool {
 		os.Exit(*step.Exit)
 	case step.Call != nil:
 		return s.callTool(current, *step.Call)
+	case step.Environment != "":
+		env := os.Environ()
+		slices.Sort(env)
+		if data, err := json.Marshal(env); err == nil {
+			_ = os.WriteFile(s.cfg.Marks+step.Environment, data, 0o600)
+		}
 	case step.Where != "":
 		s.mu.Lock()
 		cwd := s.cwd

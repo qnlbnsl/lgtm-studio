@@ -25,7 +25,7 @@ import {
 import { Avatar, Menu, Dialog, registerDialog, Empty, NotConnected, StateWord, CodeBox, SettingHelp } from '../ui';
 import type { FolderFacts } from '@lgtm/api/projects';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
-import type { Agent, DialogState, Harness, HarnessRecipe, Id, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Route, Settings, State, Subscription, Team } from '../types';
+import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
@@ -333,6 +333,7 @@ export function Machines({ s }: ScreenProps) {
           {tx('service.machines.add_machine')}
         </button>
       </div>
+      {!live.on && s.joining.length > 0 && <WaitingMachines s={s} />}
       <div class="table-wrap" data-main aria-busy={live.on && mocks.busy('read-machines')}>
         <table class="table svc-machines">
           <thead>
@@ -420,6 +421,56 @@ export function Machines({ s }: ScreenProps) {
   </div>;
 }
 
+// The first part of the host's name is offered as the machine's name.
+const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
+
+// Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
+function WaitingMachines({ s }: ScreenProps) {
+  return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
+    <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
+    <ul style="display:grid;gap:6px;padding-top:6px">
+      {s.joining.map((j) => <WaitingMachine key={j.id} s={s} j={j} />)}
+    </ul>
+  </section>;
+}
+
+function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
+  const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const name = (typed ?? offeredName(j.host)).trim();
+  const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
+  const facts = [j.address, j.os, j.cores ? `${j.cores} cores` : '', j.ram ? `${j.ram} GB` : ''].filter(Boolean).join(' · ');
+  const approve = () => {
+    const scope = server.captureSession();
+    if (!name || taken || busy || !scope?.isCurrent()) return;
+    setBusy(true);
+    void server.approveClient(scope, j.id, name).then(() => {
+      if (!scope.isCurrent()) return;
+      update((st) => { st.expanded['machine:' + j.id] = true; });
+      act.toast(tx('service.machines.name_is_approved', { name }));
+    }, (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
+  };
+  const remove = () => {
+    const scope = server.captureSession();
+    act.confirm({ title: tx('service.machines.remove_name', { name: j.host }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name: j.host }), action: tx('service.machines.remove_machine'), lost: [],
+      onConfirm: () => machineAction(scope, (scope) => server.removeClient(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name: j.host }))) });
+  };
+  return <li class="svc-found" style="flex-wrap:wrap">
+    <Icon name="server" size={16} />
+    <div class="grow" style="min-width:160px">
+      <b>{j.host}</b>
+      {facts && <div class="mono muted" style="font-size:var(--text-sm)">{facts}</div>}
+      {taken && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
+    </div>
+    <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
+      <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
+      <button type="submit" class="btn primary" disabled={!name || taken || busy}>
+        {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
+      </button>
+      <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
+    </form>
+  </li>;
+}
+
 function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
   // The server makes the token. A client uses it once, and then waits here for the owner's approval.
   const [token, setToken] = useState<server.ClientToken | null>(null); const [failed, setFailed] = useState('');
@@ -440,8 +491,7 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
   }, [d, scope]);
   const found = token ? s.joining.find((j) => j.tokenId === token.id) : undefined;
   const step = found ? 1 : 0; const code = token?.secret || '';
-  // The first part of the host's name is offered as the machine's name.
-  const offered = found ? found.host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase()) : '';
+  const offered = found ? offeredName(found.host) : '';
   const name = typed ?? offered; const setName = setTyped;
   const left = token ? Math.max(0, token.expiresAt - now) : 0; const mm = Math.floor(left / MIN), ss = Math.floor((left % MIN) / 1000);
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.trim().toLowerCase());

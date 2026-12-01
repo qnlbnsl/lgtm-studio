@@ -27,21 +27,37 @@ deploy/stack-service.sh client
 - **install**: The first run writes the settings file `stack.env` in the data
   folder and stops. Set `LGTM_WEB_PASSWORD` in that file with a text editor,
   and run the command again. It builds the images, installs and starts the
-  service, and prints the website's addresses.
+  service, installs the nightly backup timer, and prints the website's
+  addresses.
 - **update**: It builds new server and website images while the old stack
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
-  sign-in stays. Pass `--no-backup` to skip the backup.
+  sign-in stays. When the new server answers, it updates the client of this
+  computer, as `client` does. Pass `--no-backup` to skip the backup, and
+  `--no-client` to leave the client as it is.
 - **backup**: It stops the service for a moment, copies the volume and the
   state folder into a new folder under `backups/`, and starts the service
-  again. The folder's name is the time in Coordinated Universal Time (UTC).
-  A backup holds the stack's passwords and keys, so keep it private. Remove
-  an old backup folder by hand.
+  again. The clients reconnect, and the agents keep running. The folder's
+  name is the time in Coordinated Universal Time (UTC). A backup holds the
+  stack's passwords and keys, so keep it private. After each backup, the
+  folder keeps the newest seven backups and removes the older ones.
 - **restore**: It replaces the volume and the state folder with the backup and
   starts the service. It also works after both were removed.
 - **client**: It runs `deploy/install-client.sh` against the everyday stack,
   with any arguments you add. Run it again to update the client. An update
-  keeps the client's state folder, its machine key and its repositories.
+  keeps the client's state folder, its machine key, its repositories and its
+  settings.
+
+The update of the client restarts it. The restart ends every agent of this
+machine, and the bell on the website names them. "Resume" continues each
+conversation. The command prints this before it updates the client. It
+updates only a client that joined this stack, so the update of a second
+stack on the same computer leaves the client alone.
+
+The user timer `lgtm-stack-backup.timer` runs `backup` every night at 04:00
+local time. After a night when the computer was off, the timer runs the
+backup at the next start. Read its runs with
+`journalctl --user -u lgtm-stack-backup.service`.
 
 The service starts the images that exist and builds nothing, so a change in
 the checkout reaches the stack only through an update. The service runs the
@@ -52,7 +68,7 @@ does not change them.
 Read the service's starts and stops with
 `journalctl --user -u lgtm-stack.service`. Read a container's output with
 `docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
-stop and remove the service; it keeps the data. To reach the everyday stack
+stop and remove the service and the backup timer; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
 [Reach the stack from another computer](#reach-the-stack-from-another-computer).
 On macOS, only the client runs, as the launch agent that
@@ -121,6 +137,7 @@ Protocol Secure (HTTPS) on separate loopback ports.
 | `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter on the website. The server refuses to start with an empty password. |
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
+| `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The website accepts its host name, and the server accepts its origin. See [Reach the website from a phone](#reach-the-website-from-a-phone). |
 
 ## Start everything and sign in
 
@@ -224,6 +241,43 @@ Run the installer again to update the program. The installer restarts
 the service with the same machine identity. If a coding agent is installed
 in a new directory, add that directory to your shell's search path and run
 the installer again so the service can find it.
+
+### The agents' limit and environment
+
+A machine runs at most four agents at a time by default. A lead with a test
+writer, a builder and a reviewer fills that. Pass `--agent-limit N`, with a
+number from 1 to 64, to raise the limit of this computer.
+
+An agent receives the client service's search path, home folder, user, shell,
+language, terminal, temporary folder, time zone, runtime folder of the user
+and session bus. It receives no other variable of the service. Pass
+`--agent-env NAME` to give every agent of this machine the value that the
+variable `NAME` has in the shell that runs the installer. Repeat the option
+for each name, up to 32 names. A value holds at most 4096 bytes. Every agent
+of the machine receives these values, so name no secret that an agent should
+not read.
+
+The installer refuses `PATH`, `HOME`, and every name that starts with
+`LGTM_`, `CLAUDE_`, `CODEX_`, `ANTHROPIC_` or `OPENAI_`. The client keeps
+these away from its agents on purpose. A run without the options keeps the
+limit and the names saved earlier, and a later `--agent-env` adds a name
+beside them. Both are saved in `settings.json` in the client's state folder,
+as `agent_limit` and `agent_environment`.
+
+An agent that pushes over the Secure Shell (SSH) needs `SSH_AUTH_SOCK`. The
+socket of an SSH agent in a remote shell disappears when that shell ends, so
+name a socket that lasts, such as the SSH agent that the user's service
+manager runs.
+
+```bash
+systemctl --user enable --now ssh-agent.service
+ssh-add
+SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.socket \
+    deploy/stack-service.sh client --agent-env SSH_AUTH_SOCK --agent-limit 8
+```
+
+The unit `ssh-agent.service` and the socket's path depend on the system. Use
+the ones that your system's OpenSSH package provides.
 
 ### Upgrade an existing Sprint 3 installation to Sprint 4
 
@@ -362,8 +416,53 @@ ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 stack-host
 
 If you changed either port, use its configured number at both ends of its
 forward. The server checks the browser's origin against the configured port.
-Open the forwarded HTTPS address in your browser. A public address requires
-a proxy, which is outside this release.
+Open the forwarded HTTPS address in your browser. A phone cannot hold such a
+forward, so it reaches the website through a proxy, as the next section
+describes.
+
+## Reach the website from a phone
+
+A phone reaches the website under a public name, through an HTTPS proxy that
+you run on the computer of the stack. The stack still publishes its two ports
+on the loopback address only, and it never asks for a public certificate. The
+proxy ends the encryption toward the phone with a certificate that the phone
+trusts, and it forwards to one of the stack's loopback ports.
+
+1. Choose the public name, such as `studio.example.net`, and point it at the
+   computer of the stack. Give the proxy a certificate for that name.
+2. Set the public origin in the settings file `stack.env` of the data folder.
+   Write the scheme `https://`, the host name in lowercase, and the proxy's
+   port only when it is not 443. Write no path and no trailing slash.
+
+   ```bash
+   LGTM_WEB_PUBLIC_ORIGIN=https://studio.example.net
+   ```
+
+3. Run `deploy/stack-service.sh update`, so that the stack reads the setting.
+4. Let the proxy forward the public name to the stack's plain loopback port,
+   which is 8790 on the everyday stack. The proxy keeps the browser's `Host`
+   header and passes a streamed answer on at once. With Caddy as the proxy,
+   the site reads as follows.
+
+   ```text
+   studio.example.net {
+   	reverse_proxy 127.0.0.1:8790 {
+   		flush_interval -1
+   	}
+   }
+   ```
+
+   A proxy may forward to the HTTPS loopback port, 8791 on the everyday stack,
+   instead. It then sends no server name, and it trusts the stack's local root
+   certificate.
+
+5. Open `https://studio.example.net` on the phone, and sign in.
+
+The website answers the public name and the loopback names. It refuses every
+other host name with status 421. The server accepts the public origin beside
+the loopback origins, and it sends the browser the secure session cookie with
+the strict same-site rule. A request from any other origin is refused. Keep
+the proxy on the same computer, because the stack's ports answer only there.
 
 ## Find the published ports from another tool
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -62,7 +63,7 @@ func TestLoadSettings(t *testing.T) {
 
 	def := Settings{RepositoriesFolder: "/home/u/lgtm/repositories", AgentLimit: 4}
 	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home)
-	if err != nil || got != def {
+	if err != nil || !reflect.DeepEqual(got, def) {
 		t.Fatalf("missing file: got %+v, %v; want the defaults %+v", got, err, def)
 	}
 
@@ -82,7 +83,7 @@ func TestLoadSettings(t *testing.T) {
 	}
 
 	got, err = LoadSettings(writeSettings(t, `{"version":1}`), home)
-	if err != nil || got != def {
+	if err != nil || !reflect.DeepEqual(got, def) {
 		t.Fatalf("version only: got %+v, %v; want the defaults", got, err)
 	}
 

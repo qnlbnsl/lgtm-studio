@@ -143,7 +143,8 @@ func Run(ctx context.Context, opts Options) (status int) {
 
 	settings, err := config.LoadSettings(paths.Settings, opts.Getenv("HOME"))
 	if err != nil {
-		logger.Error("client_start_failed", "message", "Could not load the client settings.")
+		// The reason names a refused field or name of agent_environment, never a value.
+		logger.Error("client_start_failed", "message", "Could not load the client settings.", "reason", err.Error())
 		return 1
 	}
 	logger.Info("client_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
@@ -202,7 +203,7 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
 	filter := linkOptions.Filter
 	settings := runner.Options{
-		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv),
+		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
 		Filter: runner.OutputFilter{
 			NewText: func() runner.TextStream { return filter.NewTextStream() },
 			Display: func(text string, limit int) string {
@@ -244,20 +245,30 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	return nil
 }
 
-func runnerEnvironment(getenv func(string) string) []string {
-	names := []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ"}
+// runnerEnvironment returns the environment of every agent: the fixed names, the user's runtime
+// folder and session bus from the client's service when it has them, and the owner's pairs of
+// agent_environment with the entry that declares their names to the runner's guard. An owner's
+// pair replaces the service's value of the same name.
+func runnerEnvironment(getenv func(string) string, owner []string) []string {
+	names := []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ",
+		"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 	for _, entry := range os.Environ() {
 		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "LC_") {
 			names = append(names, name)
 		}
 	}
-	env := make([]string, 0, len(names))
+	listed := make(map[string]bool, len(owner))
+	for _, entry := range owner {
+		name, _, _ := strings.Cut(entry, "=")
+		listed[name] = true
+	}
+	env := make([]string, 0, len(names)+len(owner))
 	for _, name := range names {
-		if value := getenv(name); value != "" {
+		if value := getenv(name); value != "" && !listed[name] {
 			env = append(env, name+"="+value)
 		}
 	}
-	return env
+	return append(env, runner.AgentEnvironment(owner)...)
 }
 
 func withDefaults(opts Options) Options {

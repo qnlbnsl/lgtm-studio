@@ -34,7 +34,7 @@ export function realLeadChoiceOptions(scope: SessionScope, machineId: string): r
 export function resolveRealLeadChoice(
   scope: SessionScope,
   machineId: string,
-  { harness, modelId, effortId }: { harness: string; modelId?: string; effortId?: string },
+  { harness, modelId, effortId, permissionLevel = PermissionLevel.AUTOMATIC_REVIEW }: { harness: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel },
 ): { harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel } | undefined {
   const result = realLeadChoiceOptions(scope, machineId).find((choice) => choice.harness === harness)?.result;
   if (result?.case !== 'description') return undefined;
@@ -49,7 +49,7 @@ export function resolveRealLeadChoice(
     harness,
     ...(modelId !== undefined && { modelId }),
     ...(effortId !== undefined && { effortId }),
-    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+    permissionLevel,
   };
 }
 

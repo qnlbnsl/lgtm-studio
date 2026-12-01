@@ -8,7 +8,7 @@ umask 077
 export LC_ALL=C
 
 usage() {
-    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
+    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] [--no-client] | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
     exit 2
 }
 
@@ -88,6 +88,11 @@ LGTM_WEB_PASSWORD=
 # The loopback ports of the website over HTTP and over HTTPS.
 LGTM_WEB_PORT=$default_port
 LGTM_WEB_HTTPS_PORT=$default_https_port
+
+# The public HTTPS origin of a proxy that the owner runs on this computer, such as
+# https://studio.example.net. The proxy forwards to one of the loopback ports. Empty means
+# loopback only.
+LGTM_WEB_PUBLIC_ORIGIN=
 EOF
     mv -T -- "$temp" "$settings" || fail 'The settings file could not be written.'
 }
@@ -96,6 +101,10 @@ check_settings() {
     [[ -f $settings ]] || fail "The settings file $settings is missing; run deploy/stack-service.sh install."
     grep -Eq '^LGTM_WEB_PASSWORD=.+$' "$settings" ||
         fail "Set LGTM_WEB_PASSWORD in $settings with a text editor, then run the command again."
+    local origin
+    origin=$(sed -n 's/^LGTM_WEB_PUBLIC_ORIGIN=//p' "$settings" | tail -n 1)
+    [[ -z $origin || $origin =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?$ ]] ||
+        fail "LGTM_WEB_PUBLIC_ORIGIN in $settings must be empty or an HTTPS origin such as https://studio.example.net, in lowercase and without a path."
     # Compose's own message for a malformed settings file can print the password.
     stack_compose config --quiet >/dev/null 2>&1 ||
         fail "The settings cannot be read; check the quoting in $settings."
@@ -122,6 +131,25 @@ write_unit() {
         chmod 0644 -- "$temp" && mv -T -- "$temp" "$unit_file" ||
         { rm -f -- "$temp"; fail 'The systemd user unit could not be written.'; }
     manage_unit daemon-reload
+}
+
+# The nightly backup runs this script's backup from a user timer at 04:00 local time.
+write_backup_units() {
+    local kind target temp
+    for kind in service timer; do
+        target=${unit_file%/*}/$name-backup.$kind
+        temp=$(mktemp -- "$target.XXXXXX") || fail 'A temporary backup unit file could not be created.'
+        sed -e "s|@LGTM_STACK_NAME@|$name|g" \
+            -e "s|@LGTM_STACK_HOME@|$home_dir|g" \
+            -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
+            -e "s|@LGTM_STACK_REPO@|$repo|g" \
+            "$here/lgtm-stack-backup.$kind" >"$temp" &&
+            chmod 0644 -- "$temp" && mv -T -- "$temp" "$target" ||
+            { rm -f -- "$temp"; fail 'The backup timer could not be written.'; }
+    done
+    systemctl --user daemon-reload &&
+        systemctl --user enable --now "$backup_timer" ||
+        fail "systemctl --user enable --now $backup_timer failed; read journalctl --user -u $backup_timer."
 }
 
 start_unit() {
@@ -199,6 +227,52 @@ take_backup() {
     partial=''
     backup_dir=$target
     printf 'backed up the stack %s to %s\n' "$name" "$target"
+    prune_backups
+}
+
+# The backup folder keeps the newest seven backups. An older backup is removed by its exact name,
+# and a folder whose name is not the time of a backup stays.
+prune_backups() {
+    local entry
+    local -a stamps
+    mapfile -t stamps < <(find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
+        grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort -r)
+    for entry in "${stamps[@]:7}"; do
+        rm -rf -- "${backups:?}/$entry" || fail "The old backup $backups/$entry could not be removed."
+        printf 'removed the old backup %s\n' "$backups/$entry"
+    done
+}
+
+# The client installer finds this stack through the same project name.
+client_installer() {
+    env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
+        LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
+        "$here/install-client.sh" "$@"
+}
+
+# The client of this computer is updated after the new server answers, so that a change of the
+# link never leaves the machine offline. Only a client that joined this stack's plain address is
+# updated, so that the update of a second stack on the same computer never restarts the client
+# of another.
+update_client() {
+    local client_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
+    local client_state joined address
+    if [[ ! -f $client_unit ]]; then
+        printf 'no client is installed on this computer; the update left the client out\n'
+        return 0
+    fi
+    client_state=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$client_unit" | tail -n 1)
+    joined=$(jq -r 'select(type == "object") | .address // empty' "$client_state/identity.json" 2>/dev/null) ||
+        joined=''
+    address=http://$(stack_compose port web 8080 2>/dev/null) || address=''
+    if [[ -z $joined || ${joined%/} != "$address" ]]; then
+        printf 'the client of this computer has not joined %s at %s; the update left the client out\n' \
+            "$name" "${address:-its address}"
+        return 0
+    fi
+    printf '%s\n' 'updating the client of this computer; its restart ends every agent of this machine, the bell names them, and Resume continues each conversation'
+    client_installer ||
+        fail "The stack $name was updated, and the client was not. Run deploy/stack-service.sh client to update it."
 }
 
 cleanup() {
@@ -218,6 +292,7 @@ cmd_install() {
     build_images
     write_unit
     manage_unit enable "$unit"
+    write_backup_units
     printf 'starting %s\n' "$unit"
     systemctl --user restart "$unit" || fail "$unit did not start; read journalctl --user -u $unit."
     local status=0
@@ -228,12 +303,14 @@ cmd_install() {
 }
 
 cmd_update() {
-    local backup=1
-    case $# in
-        0) ;;
-        1) [[ $1 == --no-backup ]] || usage; backup=0 ;;
-        *) usage ;;
-    esac
+    local backup=1 client=1 option
+    for option; do
+        case $option in
+            --no-backup) ((backup)) || usage; backup=0 ;;
+            --no-client) ((client)) || usage; client=0 ;;
+            *) usage ;;
+        esac
+    done
     need_tools
     lock_home
     [[ -f $unit_file ]] || fail "$unit is not installed; run deploy/stack-service.sh install."
@@ -248,10 +325,14 @@ cmd_update() {
         take_backup
     fi
     write_unit
+    write_backup_units
     printf 'starting %s\n' "$unit"
     start_unit "${backup_dir:+The data before the update is in $backup_dir.}"
     printf 'updated %s\n' "$name"
     print_addresses
+    if ((client)); then
+        update_client
+    fi
 }
 
 cmd_backup() {
@@ -297,21 +378,24 @@ cmd_remove() {
     (($# == 0)) || usage
     need_tools
     lock_home
+    local backup_units=("${unit_file%/*}/$name-backup.timer" "${unit_file%/*}/$name-backup.service")
+    if [[ -e ${backup_units[0]} ]]; then
+        systemctl --user disable --now "$backup_timer" ||
+            fail "systemctl --user disable --now $backup_timer failed."
+    fi
+    rm -f -- "${backup_units[@]}" || fail 'The backup timer could not be removed.'
     if [[ -e $unit_file ]]; then
         manage_unit disable --now "$unit"
         rm -f -- "$unit_file" || fail "The unit file $unit_file could not be removed."
-        manage_unit daemon-reload
     fi
+    manage_unit daemon-reload
     printf 'removed the user service %s and kept the data in %s and the volume %s\n' \
         "$unit" "$home_dir" "$volume"
 }
 
-# The client installer finds this stack through the same project name.
 cmd_client() {
     [[ -f $settings ]] || fail "The settings file $settings is missing; run deploy/stack-service.sh install."
-    exec env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
-        LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
-        "$here/install-client.sh" "$@"
+    client_installer "$@"
 }
 
 (($# >= 1)) || usage
@@ -336,6 +420,7 @@ settings=$home_dir/stack.env
 backups=$home_dir/backups
 volume=${name}_pgdata
 unit=$name.service
+backup_timer=$name-backup.timer
 unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
 
 partial=''

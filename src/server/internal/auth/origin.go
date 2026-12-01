@@ -71,9 +71,11 @@ func NewOriginPolicy(publicURL string, allowed []string) (*OriginPolicy, error) 
 			policy.allowed[origin] = mode
 			continue
 		}
-		// A listed HTTPS listener on loopback beside a plaintext loopback public origin
-		// gets the same cookie as an HTTPS public origin.
-		if public.scheme == "http" && origin.scheme == "https" && origin.isLoopbackName() {
+		// A listed HTTPS origin beside a plaintext loopback public origin is an origin
+		// of the stack itself: an HTTPS loopback listener, or the public name that the
+		// owner's proxy on the same computer forwards to a loopback listener. It gets
+		// the same cookie as an HTTPS public origin.
+		if public.scheme == "http" && origin.scheme == "https" {
 			policy.allowed[origin] = CookieMode{Name: SecureCookieName, Secure: true, SameSite: http.SameSiteStrictMode}
 			continue
 		}
@@ -174,15 +176,6 @@ func validOriginHost(host string) bool {
 		}
 	}
 	return true
-}
-
-// isLoopbackName reports whether the host is one of the three loopback names.
-func (o browserOrigin) isLoopbackName() bool {
-	switch o.host {
-	case "127.0.0.1", "localhost", "::1":
-		return true
-	}
-	return false
 }
 
 func (o browserOrigin) sameSite(other browserOrigin) bool {

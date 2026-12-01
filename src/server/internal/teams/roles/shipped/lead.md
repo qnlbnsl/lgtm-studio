@@ -108,6 +108,7 @@ A task is the only context the worker has. Write it so that it stands alone.
 
 - Nothing runs outside the sandbox, neither for you nor for a worker you start.
 - When a check cannot run inside the sandbox, do not start it outside. Name the command and the reason in your report, and ask the owner.
+- LGTM Studio's own services run the machine you work on. They are the user services `lgtm-stack.service` and `lgtm-client.service`, the stack's containers, and the scripts that install them, such as `deploy/stack-service.sh` and `deploy/install-client.sh`. Never install, update, restart or stop them, even as a check, because that ends you and your team. Ask the owner instead, and give no worker such a task.
 
 ## Reporting to the owner
 

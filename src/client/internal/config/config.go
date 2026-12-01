@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -18,10 +19,75 @@ var (
 	ErrSettingsInvalid = errors.New("config: settings are invalid")
 )
 
+// The limits of the setting agent_environment.
+const (
+	MaxAgentEnvironmentPairs      = 32
+	MaxAgentEnvironmentValueBytes = 4096
+)
+
 // Settings holds the owner's choices.
 type Settings struct {
 	RepositoriesFolder string
 	AgentLimit         uint32
+	// AgentEnvironment holds the owner's pairs for the environment of every agent, each as
+	// NAME=value, in the order of the names. It is nil when the owner lists none.
+	AgentEnvironment []string
+}
+
+// refusedAgentEnvironmentPrefixes start the names that the runner keeps away from an agent on
+// purpose: LGTM Studio's own variables, among them the variable of the tools' secret, the
+// harnesses' own variables and the keys of an application programming interface.
+var refusedAgentEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
+
+// RefusedAgentEnvironmentName reports whether an owner may not set the name for the agents. A
+// name is refused when it is PATH or HOME, when it starts with a refused prefix, or when it is
+// not a portable variable name: a letter or an underscore, then letters, digits or underscores.
+func RefusedAgentEnvironmentName(name string) bool {
+	if name == "" || name == "PATH" || name == "HOME" {
+		return true
+	}
+	for i, r := range name {
+		letter := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
+		if !letter && (i == 0 || r < '0' || r > '9') {
+			return true
+		}
+	}
+	for _, prefix := range refusedAgentEnvironmentPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func loadAgentEnvironment(value json.RawMessage) ([]string, error) {
+	var pairs map[string]json.RawMessage
+	if err := json.Unmarshal(value, &pairs); err != nil || pairs == nil {
+		return nil, fmt.Errorf("%w: agent_environment must be an object of names and values", ErrSettingsInvalid)
+	}
+	if len(pairs) > MaxAgentEnvironmentPairs {
+		return nil, fmt.Errorf("%w: agent_environment holds more than %d pairs", ErrSettingsInvalid, MaxAgentEnvironmentPairs)
+	}
+	env := make([]string, 0, len(pairs))
+	for name, raw := range pairs {
+		if RefusedAgentEnvironmentName(name) {
+			return nil, fmt.Errorf("%w: agent_environment may not set %q", ErrSettingsInvalid, name)
+		}
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, fmt.Errorf("%w: the value of %q in agent_environment must be text", ErrSettingsInvalid, name)
+		}
+		if len(text) > MaxAgentEnvironmentValueBytes || strings.ContainsRune(text, 0) {
+			return nil, fmt.Errorf("%w: the value of %q in agent_environment must be at most %d bytes without a NUL byte", ErrSettingsInvalid, name, MaxAgentEnvironmentValueBytes)
+		}
+		env = append(env, name+"="+text)
+	}
+	slices.SortFunc(env, func(a, b string) int {
+		nameA, _, _ := strings.Cut(a, "=")
+		nameB, _, _ := strings.Cut(b, "=")
+		return strings.Compare(nameA, nameB)
+	})
+	return env, nil
 }
 
 // StateDir returns the configured state folder or the default under HOME.
@@ -88,6 +154,12 @@ func LoadSettings(path, home string) (Settings, error) {
 				return Settings{}, fmt.Errorf("%w: agent_limit must be from 1 to 64", ErrSettingsInvalid)
 			}
 			settings.AgentLimit = limit
+		case "agent_environment":
+			env, err := loadAgentEnvironment(value)
+			if err != nil {
+				return Settings{}, err
+			}
+			settings.AgentEnvironment = env
 		default:
 			return Settings{}, fmt.Errorf("%w: unknown field %q", ErrSettingsInvalid, name)
 		}

@@ -13,10 +13,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 )
 
 type guardSpec struct {
@@ -446,7 +449,7 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	}
 	defer closeGuardLaunchMembers(members)
 	cmd := exec.Command(launch.Program, launch.Args...)
-	cmd.Env = env
+	cmd.Env = withoutAgentEnvironmentDeclaration(env)
 	cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
 	// A nil Stderr attaches the null device.
 	if beforeGuardAdapterStartForTest != nil {
@@ -492,9 +495,50 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	return true
 }
 
+// AgentEnvironmentVariable names the entry of the runner's environment that declares the names of
+// the owner's pairs of agent_environment, separated by spaces. The guard passes a declared name
+// that the settings allow, and the guard's leader removes the entry before it starts the adapter.
+const AgentEnvironmentVariable = "LGTM_AGENT_ENVIRONMENT"
+
+// AgentEnvironment returns the owner's pairs with the entry that declares their names, for the
+// runner's environment. It returns nil when the owner lists no pair.
+func AgentEnvironment(pairs []string) []string {
+	if len(pairs) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(pairs))
+	for _, pair := range pairs {
+		name, _, _ := strings.Cut(pair, "=")
+		names = append(names, name)
+	}
+	return append(slices.Clone(pairs), AgentEnvironmentVariable+"="+strings.Join(names, " "))
+}
+
+// withoutAgentEnvironmentDeclaration returns the adapter's environment without the declaration.
+func withoutAgentEnvironmentDeclaration(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+		return strings.HasPrefix(entry, AgentEnvironmentVariable+"=")
+	})
+}
+
+// guardEnvironment returns the adapter's environment: the fixed names below, and the owner's pairs
+// that the runner's environment declares. The client's own environment, read when the runner
+// gives none, declares nothing. The variables that the guard sets for a harness are always its
+// own. The result keeps the declaration, so that the guard's leader passes the same list.
 func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
+	chosen := source != nil
 	if source == nil {
 		source = os.Environ()
+	}
+	declared := map[string]bool{}
+	if chosen {
+		for _, value := range source {
+			if names, ok := strings.CutPrefix(value, AgentEnvironmentVariable+"="); ok {
+				for _, name := range strings.Fields(names) {
+					declared[name] = !config.RefusedAgentEnvironmentName(name)
+				}
+			}
+		}
 	}
 	env := make([]string, 0, len(source)+4)
 	for _, value := range source {
@@ -513,10 +557,18 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 				return nil, false
 			}
 		case "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ":
+		case "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS":
+			// The user's runtime folder and session bus, where a keyring and a socket live.
 		case toolsSecretVariable:
 			// The secret of a start with tools, which its tool server reads.
+		case AgentEnvironmentVariable:
+			if !chosen {
+				continue
+			}
+		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
+			continue
 		default:
-			if !strings.HasPrefix(key, "LC_") {
+			if !strings.HasPrefix(key, "LC_") && !declared[key] {
 				continue
 			}
 		}

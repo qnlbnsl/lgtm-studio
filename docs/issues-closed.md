@@ -17336,3 +17336,31 @@ Repair: the case reads the page's wall clock after the lost reply and jumps from
 Evidence: after the repair, the case passed 60 of 60 runs alone, and passed on both projects in two runs of the whole browser suite. With the website changed to ignore the wall clock, the repaired case failed on both projects, so it still proves the rule.
 Where: the `wall clock` branch of the retention cases in `src/frontend/e2e/agent-create.spec.ts`.
 Closed on 2026-11-30: a test fault, repaired in the test; the website has no fault.
+
+## 1817. A machine joined by the client installer waits for an approval that the website cannot give
+
+Found on 2026-11-29 while the private stack for the checks R14 and A22 was prepared. `deploy/install-client.sh` asks the server for a join token with `join-token --hosts-server` and joins the client with it. The server stores that machine as waiting. The website receives it as a joining machine, but the website approves a joining machine only inside the dialog "Add machine", and only when the machine used the token that this dialog made. The Machines page shows no waiting machine and offers no other approval. The deploy guide's step "approve the waiting machine on the Machines page" therefore cannot be done.
+
+The check went on through the dialog: the client was joined again with the dialog's code and confirmed there.
+
+What must hold: a machine that waits for approval shows on the Machines page with a way to approve it, whatever token it joined with, or the installer joins through a flow that the website can confirm.
+Where: the joining list in `src/frontend/src/server/sync.ts` and the Machines page in `src/frontend/src/screens/service.tsx`; `join_stack` in `deploy/install-client.sh`; the section "Installing the client" of `deploy/README.md`.
+In the website's repository mode the link "Machines" is also not in the sidebar; the page is under Settings.
+Closed on 2026-12-01: repaired by item W10-1 of sprint 10. The Machines page lists every machine that waits for approval, whatever made its token, with its name, a name field, an approval and a removal. With a real server the sidebar links Machines.
+
+## 1846. The Machines page does not show a machine that the installer joined
+
+Found on 2026-11-30 when the owner installed the client against the everyday stack. State: open.
+What happens: `deploy/install-client.sh` joins the client with a token that the server makes, and the client waits for approval. The server reports the machine as waiting. The website keeps waiting machines in `s.joining` and shows one only inside the "Add machine" dialog, matched to the token that the dialog itself created. A machine joined by the installer therefore appears nowhere, and the owner cannot approve it. `deploy/README.md` says the Machines page shows it.
+What must hold: the Machines page lists every machine that waits for approval, with its name and a way to approve it, whatever made its token.
+Where: `applyClientChange` in `src/frontend/src/server/sync.ts` and the Machines screen in `src/frontend/src/screens/service.tsx`.
+On 2026-11-30 the orchestrator approved the owner's machine through the server's interface, at the owner's request to start a client.
+Closed on 2026-12-01: repaired by item W10-1 of sprint 10. The Machines page has a section "Waiting for approval" that lists every waiting machine from `s.joining`, approves it under a name with `ApproveClient`, and removes it with `RemoveClient`.
+
+## 1847. On a phone, the Go website hides Machines in Settings and offers sample-only items
+
+Found on 2026-11-30 on the owner's phone. State: open.
+What happens: with the Go server the sidebar shows Terminal and Usage, which have no Go server behind them, and no link to Machines, which lives under Settings. The owner looked for the machine and did not find the page.
+What must hold: with a real server the sidebar links Machines directly and leaves out items that have no server behind them.
+Where: the sidebar in `src/frontend/src/app.tsx`, where these items depend on `live.on`, the old engine's mode.
+Closed on 2026-12-01: repaired by item W10-1 of sprint 10. With the Go server the sidebar links Machines directly, and it shows neither Terminal nor Usage. With any real server the sidebar links Machines.

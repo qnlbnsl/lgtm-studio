@@ -6,11 +6,13 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
+  PERMISSION_MODES,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
 import * as board from './live/board';
 import * as mocks from './live/mocks';
+import { PermissionLevel } from '@lgtm/api/agents';
 import { ClientState } from '@lgtm/api/clients';
 import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
@@ -190,7 +192,8 @@ function NewProject({ s, d }: DialogProps) {
 // click after a lost reply sends the same request again. An edit replaces only the stages it changes.
 const NEW_REPOSITORY = '__new';
 const DEFAULT_LEAD_HARNESS = 'claude';
-interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string }
+// The lead's permission level is part of the pick. A new harness or model keeps it.
+interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string; permissionLevel?: PermissionLevel }
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; submitted: boolean }
@@ -206,7 +209,7 @@ type CreationStep =
   | { kind: 'project'; stage?: undefined; body: ProjectIntent['body'] };
 
 function sameLead(a: LeadPick, b: LeadPick): boolean {
-  return a.harness === b.harness && a.modelId === b.modelId && a.effortId === b.effortId;
+  return a.harness === b.harness && a.modelId === b.modelId && a.effortId === b.effortId && a.permissionLevel === b.permissionLevel;
 }
 // The lead's harness is the one the person chose. Without a choice it is Claude Code when the machine offers it,
 // and otherwise the first harness that the machine offers.
@@ -287,9 +290,10 @@ function RealNewProject({ s, d }: DialogProps) {
 
   const freshChoice = (f: CreationForm) => {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
-    const { modelId, effortId } = f.lead;
+    const { modelId, effortId, permissionLevel } = f.lead;
     return resolveRealLeadChoice(scope, f.clientId, {
       harness: leadHarness(f.lead, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
+      ...(permissionLevel !== undefined && { permissionLevel }),
     });
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
@@ -464,7 +468,9 @@ function RealNewProject({ s, d }: DialogProps) {
   const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
     : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
   // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.
-  const pickLead = (next: LeadPick) => edit({ lead: next });
+  const pickLead = (next: LeadPick) => edit({ lead: { ...next, ...(lead.permissionLevel !== undefined && { permissionLevel: lead.permissionLevel }) } });
+  // PERMISSION_MODES lists the levels in the order of the contract's values, which start at 1.
+  const level = PERMISSION_MODES[(lead.permissionLevel ?? PermissionLevel.AUTOMATIC_REVIEW) - 1]!;
   const sameHarness: LeadPick = lead.harness === undefined ? {} : { harness: lead.harness };
   const shown = (list: readonly { id: string; label: string }[], id: string | undefined, saved: string | undefined, empty: string) => {
     const option = id === undefined ? undefined : list.find((o) => o.id === id);
@@ -529,6 +535,12 @@ function RealNewProject({ s, d }: DialogProps) {
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
           ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
         ]} />
+      </div>
+      <div class="field new-project-row" style="margin-top:var(--space-2)">
+        <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>
+        <select id="np-permission" class="select" value={level} onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
+          {PERMISSION_MODES.map((mode) => <option value={mode}>{mode}</option>)}
+        </select>
       </div>
     </div>
   </Dialog>;

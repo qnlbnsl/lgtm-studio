@@ -165,7 +165,8 @@ services:
       LGTM_WEB_PASSWORD: ${LGTM_WEB_PASSWORD:-}
       LGTM_LISTEN_ADDR: ":8080"
       LGTM_PUBLIC_URL: http://127.0.0.1:${LGTM_WEB_PORT:-8787}
-      LGTM_ALLOWED_ORIGINS: https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788},https://localhost:${LGTM_WEB_HTTPS_PORT:-8788}
+      # The public origin of the owner's proxy, when it is set, is an origin of the stack too.
+      LGTM_ALLOWED_ORIGINS: https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788},https://localhost:${LGTM_WEB_HTTPS_PORT:-8788}${LGTM_WEB_PUBLIC_ORIGIN:+,${LGTM_WEB_PUBLIC_ORIGIN}}
       LGTM_POSTGRES_HOST: postgres
       LGTM_POSTGRES_PORT: "5432"
       LGTM_POSTGRES_DATABASE: lgtm_app
@@ -224,6 +225,8 @@ services:
       - "127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
     environment:
       XDG_DATA_HOME: /data
+      # The web rules accept the host of this origin beside the loopback names.
+      LGTM_WEB_PUBLIC_ORIGIN: ${LGTM_WEB_PUBLIC_ORIGIN:-}
     volumes:
       - type: bind
         source: ${LGTM_STACK_STATE_DIR:-./.state}/web

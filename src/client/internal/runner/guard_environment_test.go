@@ -1,0 +1,86 @@
+package runner
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestGuardEnvironmentOfAgents checks item C10-1 in the guard: the runner's environment keeps
+// the user's runtime folder, the session bus and the owner's declared pairs, and it still loses
+// an undeclared variable, the harness's own variables, keys of an application programming
+// interface and LGTM Studio's variables, even when they are declared. A second pass, as in the
+// guard's leader, gives the same list without doubles.
+func TestGuardEnvironmentOfAgents(t *testing.T) {
+	source := append([]string{
+		"PATH=/usr/bin:/bin", "HOME=/home/owner",
+		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+		"OPENAI_API_KEY=secret", "CLAUDE_CONFIG_DIR=/elsewhere", "CODEX_HOME=/elsewhere",
+		"LGTM_CLIENT_STATE_DIR=/state", "UNDECLARED=x",
+	}, AgentEnvironment([]string{
+		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+		"ANTHROPIC_API_KEY=secret", "DISABLE_AUTOUPDATER=0",
+	})...)
+	kept := []string{
+		"PATH=/usr/bin:/bin", "HOME=/home/owner",
+		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+	}
+	for _, launch := range []adapterLaunch{{}, {Harness: codexHarness}} {
+		first, ok := guardEnvironment(source, launch)
+		if !ok {
+			t.Fatalf("the guard refused the environment of harness %q", launch.Harness)
+		}
+		for _, want := range kept {
+			if !slices.Contains(first, want) {
+				t.Errorf("harness %q: the environment lacks %q", launch.Harness, strings.SplitN(want, "=", 2)[0])
+			}
+		}
+		for _, entry := range first {
+			name, _, _ := strings.Cut(entry, "=")
+			if strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "OPENAI_") || name == "CLAUDE_CONFIG_DIR" ||
+				name == "CODEX_HOME" || name == "LGTM_CLIENT_STATE_DIR" || name == "UNDECLARED" || entry == "DISABLE_AUTOUPDATER=0" {
+				t.Errorf("harness %q: the environment carries %q", launch.Harness, name)
+			}
+		}
+		second, ok := guardEnvironment(first, launch)
+		if !ok || !slices.Equal(first, second) {
+			t.Errorf("harness %q: the leader's pass changed the environment:\n first %q\nsecond %q", launch.Harness, first, second)
+		}
+		for _, entry := range withoutAgentEnvironmentDeclaration(second) {
+			if strings.HasPrefix(entry, AgentEnvironmentVariable+"=") {
+				t.Errorf("harness %q: the adapter would see the declaration", launch.Harness)
+			}
+		}
+	}
+}
+
+// TestGuardEnvironmentWithoutDeclaration checks that an owner's variable that the runner's
+// environment does not declare stays away from the adapter, as before sprint 10.
+func TestGuardEnvironmentWithoutDeclaration(t *testing.T) {
+	env, ok := guardEnvironment([]string{"PATH=/usr/bin", "SSH_AUTH_SOCK=/run/agent"}, adapterLaunch{})
+	if !ok || slices.Contains(env, "SSH_AUTH_SOCK=/run/agent") {
+		t.Fatalf("an undeclared variable passed: %q", env)
+	}
+}
+
+// TestGuardEnvironmentOfTheClient checks that the client's own environment, which the guard reads
+// when the runner gives none, still passes only the fixed names and the two variables of the
+// service.
+func TestGuardEnvironmentOfTheClient(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/forwarded-agent")
+	t.Setenv(AgentEnvironmentVariable, "SSH_AUTH_SOCK")
+	env, ok := guardEnvironment(nil, adapterLaunch{})
+	if !ok {
+		t.Fatal("the guard refused the client's environment")
+	}
+	if !slices.Contains(env, "XDG_RUNTIME_DIR=/run/user/1000") {
+		t.Error("the client's environment lost the user's runtime folder")
+	}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "SSH_AUTH_SOCK=") || strings.HasPrefix(entry, AgentEnvironmentVariable+"=") {
+			t.Errorf("the client's own environment passed %q", strings.SplitN(entry, "=", 2)[0])
+		}
+	}
+}

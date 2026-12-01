@@ -61,18 +61,56 @@ replace_file() {
     fi
 }
 
-save_repositories_folder() {
-    local settings=$state_dir/settings.json
+usage() {
+    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
+    exit 2
+}
+
+# The client refuses these names in agent_environment, and so does the installer: the search
+# path, the home folder, and LGTM Studio's, the harnesses' and the model providers' own variables.
+check_agent_env_name() {
+    local name=$1
+    [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+        fail "--agent-env $name: a name is a letter or an underscore, then letters, digits or underscores."
+    case $name in
+        PATH | HOME | LGTM_* | CLAUDE_* | CODEX_* | ANTHROPIC_* | OPENAI_*)
+            fail "--agent-env $name: the client keeps this variable away from its agents." ;;
+    esac
+    # The installer sees only exported variables, and jq reads them without the installer's own.
+    jq -n -e --arg name "$name" '$ENV | has($name)' >/dev/null 2>&1 ||
+        fail "--agent-env $name: this shell has no exported variable $name."
+    jq -n -e --arg name "$name" '$ENV[$name] | utf8bytelength <= 4096' >/dev/null 2>&1 ||
+        fail "--agent-env $name: the value is longer than 4096 bytes."
+}
+
+# The settings keep what an option does not change, so that an update keeps the folder of the
+# repositories, the agent limit and the agents' variables.
+save_settings() {
+    local settings=$state_dir/settings.json base env_names='[]'
     tmp_settings=$(mktemp -- "${settings}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary client settings file could not be created.'
     if [[ -e $settings || -L $settings ]]; then
-        jq -e -s --arg folder "$repositories_folder" \
-            'select(length == 1) | .[0] | select(type == "object" and .version == 1) | .repositories_folder = $folder' \
-            "$settings" >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be updated.'
+        base=$(jq -e -s 'select(length == 1) | .[0] | select(type == "object" and .version == 1)' \
+            "$settings" 2>/dev/null) || fail 'The client settings could not be updated.'
     else
-        jq -n --arg folder "$repositories_folder" '{version: 1, repositories_folder: $folder}' \
-            >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be prepared.'
+        base='{"version": 1}'
     fi
+    # The values come from the environment, so that no value appears in a command line.
+    if (( ${#agent_env_names[@]} > 0 )); then
+        env_names=$(printf '%s\n' "${agent_env_names[@]}" | jq -R . | jq -s -c .) ||
+            fail 'The client settings could not be prepared.'
+    fi
+    jq -e --arg folder "$repositories_folder" --arg limit "$agent_limit" --argjson names "$env_names" '
+        (if $folder != "" then .repositories_folder = $folder else . end)
+        | (if $limit != "" then .agent_limit = ($limit | tonumber) else . end)
+        | (if ($names | length) > 0 then
+            .agent_environment = ((.agent_environment // {}) +
+                ($names | map({key: ., value: $ENV[.]}) | from_entries))
+          else . end)
+        | select((.agent_environment // {}) | type == "object")
+    ' <<< "$base" >"$tmp_settings" 2>/dev/null || fail 'The client settings could not be updated.'
+    jq -e '(.agent_environment // {}) | length <= 32' "$tmp_settings" >/dev/null 2>&1 ||
+        fail '--agent-env: agent_environment may hold at most 32 names.'
     replace_file "$tmp_settings" "$settings" 2>/dev/null || fail 'The client settings could not be saved.'
     tmp_settings=''
 }
@@ -241,13 +279,38 @@ wait_for_launch_agent() {
 }
 
 main() {
-    local repositories_folder=''
-    if (( $# == 2 )) && [[ $1 == --repositories-folder && ( $2 == /* || $2 == '~/'* ) ]]; then
-        repositories_folder=$2
-    elif (( $# != 0 )) && ! [[ $# == 1 && $1 == --remove ]]; then
-        printf '%s\n' 'Usage: deploy/install-client.sh [--remove | --repositories-folder PATH]' >&2
-        exit 2
+    local repositories_folder='' agent_limit='' remove=0 name
+    local -a agent_env_names=()
+    while (( $# > 0 )); do
+        case $1 in
+            --remove)
+                (( remove == 0 )) || usage
+                remove=1
+                shift ;;
+            --repositories-folder)
+                (( $# >= 2 )) && [[ -z $repositories_folder && ( $2 == /* || $2 == '~/'* ) ]] || usage
+                repositories_folder=$2
+                shift 2 ;;
+            --agent-env)
+                (( $# >= 2 )) || usage
+                agent_env_names+=("$2")
+                shift 2 ;;
+            --agent-limit)
+                (( $# >= 2 )) && [[ -z $agent_limit ]] || usage
+                [[ $2 =~ ^[1-9][0-9]?$ ]] && (( $2 <= 64 )) ||
+                    fail "--agent-limit $2: the limit is a number from 1 to 64."
+                agent_limit=$2
+                shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    if (( remove )) && [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
+        usage
     fi
+    # Bash 3.2 of macOS treats an empty array as unset, so the loop runs over a guarded list.
+    for name in ${agent_env_names[@]+"${agent_env_names[@]}"}; do
+        check_agent_env_name "$name"
+    done
 
     local repo uid os bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
     local launch_domain launch_target
@@ -280,7 +343,7 @@ main() {
     else
         unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
     fi
-    if [[ ${1:-} == --remove ]]; then
+    if (( remove )); then
         if [[ $os == Darwin ]]; then
             remove_launch_agent
         else
@@ -352,8 +415,8 @@ main() {
         join_stack
     fi
 
-    if [[ -n $repositories_folder ]]; then
-        save_repositories_folder
+    if [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
+        save_settings
     fi
 
     chmod 0755 -- "$tmp_bin" 2>/dev/null &&

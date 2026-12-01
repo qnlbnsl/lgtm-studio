@@ -184,8 +184,12 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   </a>;
   const folded = s.prefs.sidebarFolded;
   const inSettings = ['settings', 'machines', 'harnesses', 'subscriptions', 'notifications', 'workflows'].includes(route.parts[0] || '');
+  // A real server watches its machines, so the sidebar links them. The Go server has no terminal and no
+  // usage, so the sidebar leaves both out.
+  const machinesLinked = live.on || s.server.repositoryMode;
+  const sampleOnly = !live.on && !s.server.agentMode;
   // The terminal sits with Home and the search, above the repositories.
-  const terminalItem = !live.on && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
+  const terminalItem = sampleOnly && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
     <Icon name="square-terminal" size={15} />
     <span class="truncate">{tx('app.sidebar.terminal')}</span>
     <kbd style="margin-left:auto">Ctrl `</kbd>
@@ -248,12 +252,12 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       </div>}
       <span class="spacer" />
       {live.on && rail('/workflows', 'workflow', 'Workflows')}
-      {live.on && rail('/machines', 'server', 'Machines')}
+      {machinesLinked && rail('/machines', 'server', 'Machines')}
       {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
-      {!live.on && rail('/usage', 'gauge', 'Usage')}
+      {sampleOnly && rail('/usage', 'gauge', 'Usage')}
       {live.on && rail('/notifications', 'smartphone', 'Notifications', failedNotes > 0)}
       {live.on ? rail('/settings', 'settings', 'Service settings') : <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>}
-      {!live.on && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
+      {sampleOnly && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
     </div>
     <div class="side-top">
       {nav('/home', 'house', 'Home', n > 0 && <span class="count warn">{n}</span>)}
@@ -284,14 +288,14 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} /></nav>
     </div>
     <div class="side-foot">
-      {live.on && nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
+      {machinesLinked && nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
         {s.machines.filter((m) => m.status === 'online').length}
         {' of '}
         {s.machines.length}
         {' online'}
       </span>)}
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
-      {!live.on && nav('/usage', 'gauge', 'Usage')}
+      {sampleOnly && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
       {live.on && nav('/workflows', 'workflow', 'Workflows')}
       {live.on && nav('/settings', 'settings', 'Service settings')}
