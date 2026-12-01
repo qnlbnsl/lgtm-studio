@@ -129,6 +129,23 @@ The owner decided on the same day that these items are built straight from the d
 Sprints 8 to 10 each get a section in that design before they are built.
 Wave 3 of the foundation design gets its sprints later.
 
+### The work after the move
+
+The owner decided on 2026-11-30 that the work after sprint 10 comes in this order, each part built around the core that sprints 6 to 10 deliver:
+
+1. The server holds every sign-in of a harness, and clients receive it.
+2. Permissions.
+3. Full survival of a restart.
+4. Cursor and Gemini as harnesses.
+5. Repositories in full.
+6. Extras of a conversation.
+7. The rest of the website.
+8. The testing client.
+9. Isolation of agents, with bubblewrap on Linux and Seatbelt on macOS.
+10. Managing the guardrail files and the harness settings, added by the owner on 2026-12-01. See "Guardrail files and harness settings" in `docs/features.md`.
+
+A sprint of penetration testing is the very last work, after the move into LGTM Studio.
+
 ### The teams, and what each may edit
 
 The server and the client are separate teams.

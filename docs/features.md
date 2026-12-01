@@ -2797,3 +2797,28 @@ What the design must settle:
 
 A first step exists in this repository since 2026-11-29: `scripts/go-test-pool.sh` runs every Go test in its own process, many at a time, and the disposable PostgreSQL of the tests runs in memory.
 No sprint is assigned.
+
+## Guardrail files and harness settings
+
+Added by the owner on 2026-12-01, for the work after the move.
+State: idea, no design.
+
+LGTM Studio manages, from the website, the files and settings that steer each harness:
+
+- **The guardrail files**, such as `CLAUDE.md` and `AGENTS.md`, which tell an agent the rules of a repository.
+- **The settings of each harness**, such as Claude Code's settings and Codex's configuration: models, permissions, tool servers, hooks and skills.
+
+Both are managed at two levels:
+
+- **Global**, for every project on every machine.
+- **Per project**, which adds to or replaces the global level for that project.
+
+Both levels exist for every harness that LGTM Studio runs, starting with Claude Code and Codex.
+
+What the design must settle:
+
+- Where each level is stored: on the server, in the repository, or both, and which one wins.
+- How a setting reaches a session: through the client when a start opens, so that a session never depends on the owner's own harness folder. This meets the sign-in that the server holds, which already decides how much of the owner's Codex folder a session sees.
+- How a change reaches an agent that is already running: at its next start, or never during a start.
+- How the website shows what a session actually received, so that the owner can see why an agent behaved as it did.
+
