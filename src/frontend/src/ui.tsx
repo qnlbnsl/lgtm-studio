@@ -1034,16 +1034,40 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
   const machineName = leadActions ? machineOf(s, a.failure?.machine || projectOf(s, a.project)?.machine)?.name : undefined;
 
+  // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
+  if (leadActions && (a.state === 'failed' || a.state === 'stopped')) {
+    const failed = a.state === 'failed';
+    const why = [a.failure?.reason, leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session') : '']
+      .filter(Boolean).join(' ');
+    const onResumeKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); leadActions.resume(); } };
+    return <div class={cx('composer-wrap', center && 'center')}>
+      <div class="composer-state">
+        <Icon name={failed ? 'circle-alert' : 'circle-stop'} class={failed ? 'error-text' : 'muted'} />
+        <div class="txt">
+          <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
+          {why && <small>{why}</small>}
+        </div>
+        {failed && machineName && <button type="button" class="btn" onClick={unavailable}>{tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}</button>}
+        <button type="button" class="btn primary" disabled={!leadActions.canResume} onClick={() => leadActions.resume()}>
+          <Icon name="play" size={13} />
+          {tx('ui.composer.resume')}
+        </button>
+      </div>
+      <div class="composer">
+        <label class="sr" for={'composer-' + agentId}>{tx('ui.composer.message')}</label>
+        <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={tx('ui.composer.message')} value={draft} onInput={onInput} onKeyDown={onResumeKey} />
+      </div>
+    </div>;
+  }
   if (a.state === 'failed') {
     return <div class={cx('composer-wrap', center && 'center')}>
       <div class="composer-state">
         <Icon name="circle-alert" class="error-text" />
-        <div class="txt"><b>{tx('ui.composer.name_failed_to_start', { name: a.name })}</b><small>{leadActions ? a.failure?.reason : `${a.failure?.reason}.`} {draft ? tx('ui.composer.your_draft_is_kept') : ''}</small></div>
-        {leadActions ? machineName && <button type="button" class="btn primary" onClick={unavailable}>{tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}</button>
-        : <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
+        <div class="txt"><b>{tx('ui.composer.name_failed_to_start', { name: a.name })}</b><small>{`${a.failure?.reason}.`} {draft ? tx('ui.composer.your_draft_is_kept') : ''}</small></div>
+        <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
           {tx('ui.composer.sign_in_on_name', { name: machineOf(s, a.failure?.machine || (liveMode.on ? projectOf(s, a.project).machine : 'studio')).name })}
-        </button>}
-        <button type="button" class="btn" onClick={leadActions ? unavailable : () => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
+        </button>
+        <button type="button" class="btn" onClick={() => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
           {tx('ui.composer.resume')}
         </button>
       </div>
@@ -1054,11 +1078,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       <div class="composer-state">
         <Icon name="circle-stop" class="muted" />
         <div class="txt">
-          <b>{a.crashed && !leadActions ? a.name + ': ' + a.activity : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
-          {leadActions ? <small>{draft ? tx('ui.composer.reason_your_draft_is_kept', { reason: a.failure?.reason }) : a.failure?.reason}</small>
-            : <small>{draft ? tx('ui.composer.your_draft_is_kept_2') : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>}
+          <b>{a.crashed ? a.name + ': ' + a.activity : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
+          <small>{draft ? tx('ui.composer.your_draft_is_kept_2') : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>
         </div>
-        <button type="button" disabled={!leadActions && liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={leadActions ? unavailable : () => act.resumeAgent(a.id)}>
+        <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={() => act.resumeAgent(a.id)}>
           <Icon name="play" size={13} />
           {tx('ui.composer.resume')}
         </button>

@@ -38,7 +38,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		installed := &linkv1.Harness{Name: "claude", Version: proto.String("1.2")}
 		noVersion := &linkv1.Harness{Name: "claude"}
 		emptyVersion := &linkv1.Harness{Name: "claude", Version: proto.String("")}
-		unsupported := &linkv1.Harness{Name: "codex", Version: proto.String("2.3")}
+		unsupported := &linkv1.Harness{Name: "gemini", Version: proto.String("2.3")}
 
 		head := found(machine, noVersion, installed, installed, unsupported)
 		firstCommand := requireDescribeCommands(t, f, machine, 1)[0]

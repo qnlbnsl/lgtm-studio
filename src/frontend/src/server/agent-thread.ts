@@ -1,27 +1,36 @@
 import { equals } from '@bufbuild/protobuf';
-import { AgentSchema, type Agent, type ThreadItem } from '@lgtm/api/agents';
+import { AgentSchema, type Agent, type GetToolOutputResponse, type ThreadItem } from '@lgtm/api/agents';
+import { notify } from '../lib';
 import { currentLead, type WatchDelivery } from './agent-records';
-import { followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
+import { expireSession, followWatch, observeWatchUpdates, refreshAgents, type SessionScope, type WatchFeed } from './sync';
 
 export interface LeadThreadView {
   items: readonly ThreadItem[];
   revision: bigint;
   hasOlderItems: boolean;
+  olderFailed: boolean;
   eligibleAgent: Agent | undefined;
   ready: boolean;
 }
 
 const emptyView: LeadThreadView = {
-  items: [], revision: 0n, hasOlderItems: false, eligibleAgent: undefined, ready: false,
+  items: [], revision: 0n, hasOlderItems: false, olderFailed: false, eligibleAgent: undefined, ready: false,
 };
 
-export function followLeadThread(scope: SessionScope, agentId: string, deliver?: WatchDelivery): {
+export interface LeadThread {
   read(): LeadThreadView;
+  readonly historySignal: AbortSignal;
+  loadOlder(beforePrepend: () => void): Promise<void>;
+  getToolOutput(item: bigint, signal: AbortSignal): Promise<GetToolOutputResponse>;
   close(): void;
-} {
-  if (!scope.isCurrent() || scope.signal.aborted) return { read: () => emptyView, close() {} };
+}
 
+export function followLeadThread(scope: SessionScope, agentId: string, deliver?: WatchDelivery): LeadThread {
   const feed: WatchFeed = { controller: new AbortController() };
+  const lifetime = AbortSignal.any([scope.signal, feed.controller.signal]);
+  const isOpen = () => scope.isCurrent() && !lifetime.aborted;
+  let history = new AbortController();
+  let paging: AbortSignal | undefined;
   let view = emptyView;
   let snapshotAttempt: WatchFeed['attempt'];
   let windowAgentAttempt: object | undefined;
@@ -67,22 +76,63 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
     }
   }
 
-  const unobserve = observeWatchUpdates(scope, reconcileAgent);
+  const unobserve = isOpen() ? observeWatchUpdates(scope, reconcileAgent) : () => {};
   function close(): void {
     unobserve();
     scope.signal.removeEventListener('abort', close);
     feed.controller.abort();
+    history.abort();
     view = emptyView;
   }
-  scope.signal.addEventListener('abort', close, { once: true });
+  if (isOpen()) scope.signal.addEventListener('abort', close, { once: true });
+
+  async function loadOlder(beforePrepend: () => void): Promise<void> {
+    const before = view.items[0]?.number;
+    if (!isOpen() || !view.hasOlderItems || before === undefined || paging === history.signal) return;
+    const pageHistory = history.signal;
+    const signal = AbortSignal.any([lifetime, pageHistory]);
+    paging = pageHistory;
+    try {
+      const page = await scope.clients.agents.listThreadItems({ agentId, before }, { signal });
+      if (!isOpen() || signal.aborted) return;
+      if (page.items.length) beforePrepend();
+      view = {
+        ...view, items: [...page.items, ...view.items],
+        hasOlderItems: page.hasOlderItems && page.items.length > 0, olderFailed: false,
+      };
+      notify();
+    } catch (error) {
+      if (!isOpen() || signal.aborted || expireSession(scope, error)) return;
+      view = { ...view, olderFailed: true };
+      notify();
+    } finally {
+      if (paging === pageHistory) paging = undefined;
+    }
+  }
+
+  async function getToolOutput(item: bigint, panelSignal: AbortSignal): Promise<GetToolOutputResponse> {
+    const signal = AbortSignal.any([lifetime, history.signal, panelSignal]);
+    if (!isOpen()) throw new DOMException('The thread has closed.', 'AbortError');
+    signal.throwIfAborted();
+    try {
+      const output = await scope.clients.agents.getToolOutput({ agentId, item }, { signal });
+      signal.throwIfAborted();
+      return output;
+    } catch (error) {
+      if (!signal.aborted) expireSession(scope, error);
+      throw error;
+    }
+  }
 
   void followWatch(scope, feed, (signal) => scope.clients.agents.watchThread({ agentId }, { signal }), (_s, { change }) => {
     if (change.case === 'all' && snapshotAttempt !== feed.attempt) {
       const { items, threadRevision, hasOlderItems } = change.value;
       const rolledBack = snapshotAttempt !== undefined && threadRevision < view.revision;
       snapshotAttempt = feed.attempt;
+      history.abort();
+      history = new AbortController();
       view = {
-        ...view, revision: threadRevision, hasOlderItems,
+        ...view, revision: threadRevision, hasOlderItems, olderFailed: false,
         items: [...items].sort((a, b) => a.number < b.number ? -1 : a.number > b.number ? 1 : 0),
       };
 
@@ -106,6 +156,11 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
     } else if (change.case === 'saved' && snapshotAttempt === feed.attempt) {
       const item = change.value;
       if (item.threadRevision < view.revision) return;
+      // An update to an unloaded item must not advance the cursor past its neighbours.
+      if (view.hasOlderItems && view.items[0] && item.number < view.items[0].number) {
+        view = { ...view, revision: item.threadRevision };
+        return;
+      }
       const index = view.items.findIndex(({ number }) => number >= item.number);
       const items = [...view.items];
       if (index === -1) items.push(item);
@@ -115,7 +170,10 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
   }, deliver, ({ change }) => change.case === 'removedId');
 
   return {
-    read: () => scope.isCurrent() && !feed.controller.signal.aborted ? view : emptyView,
+    read: () => isOpen() ? view : emptyView,
+    get historySignal() { return history.signal; },
+    loadOlder,
+    getToolOutput,
     close,
   };
 }

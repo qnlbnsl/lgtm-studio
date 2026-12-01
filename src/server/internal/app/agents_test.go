@@ -90,7 +90,7 @@ func TestAgentAppRegistration(t *testing.T) {
 				t.Errorf("The assembled application did not advertise %s.", name)
 			}
 		}
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='agents' AND version=1)
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='agents' AND version>=1)
 			AND EXISTS (SELECT FROM schema_migrations WHERE part='link' AND version=4)`) {
 			t.Error("Startup did not apply the Agents and Link manifests before listening.")
 		}

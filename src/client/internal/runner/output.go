@@ -136,19 +136,29 @@ const (
 	outputPrepareText
 	outputText
 	outputRecord
+	outputToolBegin
+	outputPrepareToolText
+	outputToolText
+	outputToolEnd
+	outputTryReserve
 )
 
 type outputRequest struct {
-	kind   outputRequestKind
-	size   int
-	bytes  []byte
-	titles acpVisibleTitles
-	done   chan error
+	kind    outputRequestKind
+	size    int
+	bytes   []byte
+	titles  acpVisibleTitles
+	begin   *toolBegin
+	details *toolDetails
+	done    chan error
 }
 
 type outputSink struct {
 	ctx      context.Context
 	requests chan outputRequest
+	// frame holds the tool details of the frame being decoded. Only the
+	// decoding goroutine uses it.
+	frame toolFrame
 }
 
 func (s *outputSink) Acquire(_ context.Context, size int) error {
@@ -175,7 +185,9 @@ func (s *outputSink) Record(record json.RawMessage) error {
 }
 
 func (s *outputSink) recordWithTitles(record json.RawMessage, titles acpVisibleTitles) error {
-	return s.request(outputRequest{kind: outputRecord, bytes: record, titles: titles})
+	details := s.frame.details()
+	s.frame = toolFrame{}
+	return s.request(outputRequest{kind: outputRecord, bytes: record, titles: titles, details: details})
 }
 
 func (s *outputSink) request(request outputRequest) error {
@@ -213,6 +225,7 @@ type outputSender struct {
 	tools        map[[sha256.Size]byte]toolOutput
 	toolCapacity int
 	toolSeq      uint64
+	tool         toolStream
 
 	parked    *outputRequest
 	visible   *visibleOutput
@@ -269,7 +282,7 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 		if s.parked != nil && s.tryAccept(*s.parked) {
 			s.parked = nil
 		}
-		final := s.closed || s.visible != nil
+		final := s.closed || s.visible != nil || s.tool.urgent()
 		if !s.paused && !s.waitSpace && (final || s.flush) {
 			progress, err := s.send(final)
 			if err != nil {
@@ -287,7 +300,7 @@ func (s *outputSender) run(requests <-chan outputRequest, finished <-chan error)
 				continue
 			}
 		}
-		if s.closed && !s.paused && !s.waitSpace && s.visible == nil && len(s.raw) == 0 && s.spill == "" {
+		if s.closed && !s.paused && !s.waitSpace && s.visible == nil && len(s.raw) == 0 && s.spill == "" && s.tool.drained() {
 			return s.finish(s.readErr)
 		}
 
@@ -395,6 +408,23 @@ func (s *outputSender) receive(request outputRequest) error {
 	switch request.kind {
 	case outputRelease:
 		s.release(request.size)
+	case outputToolEnd:
+		s.tool.final = true
+		s.finishToolStream()
+		request.done <- nil
+	case outputTryReserve:
+		request.done <- s.tryReserve(request.size)
+	case outputToolBegin, outputPrepareToolText, outputToolText:
+		if request.kind != outputToolBegin && !s.tool.discard && request.size > maxPendingOutput-s.credit+cap(s.tool.raw) {
+			request.done <- errACPFrame
+			return nil
+		}
+		if !s.tryAccept(request) {
+			if err := s.checkpoint("output-backpressured", 0); err != nil {
+				return err
+			}
+			s.parked = &request
+		}
 	case outputAcquire, outputPrepareText, outputRecord, outputText:
 		if request.kind == outputRecord {
 			// Unmarshalling may allocate both an unescaped buffer and
@@ -424,10 +454,21 @@ func (s *outputSender) receive(request outputRequest) error {
 
 func (s *outputSender) tryAccept(request outputRequest) bool {
 	// The decoder can return the chunk reserved before screening paused.
-	if s.paused && request.kind != outputText {
+	if s.paused && request.kind != outputText && request.kind != outputToolText {
 		return false
 	}
 	switch request.kind {
+	case outputToolBegin:
+		if !s.tool.idle() {
+			return false
+		}
+		s.beginTool(request.begin)
+	case outputPrepareToolText, outputToolText:
+		if !s.acceptToolText(request) {
+			return false
+		}
+		request.done <- nil
+		return true
 	case outputAcquire:
 		if !s.reserveRecord(request.size) {
 			return false
@@ -442,6 +483,7 @@ func (s *outputSender) tryAccept(request outputRequest) bool {
 		}
 		s.visible = s.visibleRecord(request.bytes, request.titles)
 		if s.visible != nil {
+			s.visible.details = request.details
 			s.visible.title = strings.ReplaceAll(s.visible.title, "\x00", "\uFFFD")
 			s.visible.credit = len(s.visible.title)
 			s.release(request.size - s.visible.credit)
@@ -492,24 +534,33 @@ func (s *outputSender) reserveRecord(size int) bool {
 }
 
 func (s *outputSender) growRaw(size int) bool {
-	required := len(s.raw) + size
-	if required <= cap(s.raw) {
+	return s.growBuffer(&s.raw, size)
+}
+
+// growBuffer grows a raw text buffer of the agent or of a tool call.
+func (s *outputSender) growBuffer(raw *[]byte, size int) bool {
+	required := len(*raw) + size
+	if required <= cap(*raw) {
 		return true
 	}
 	// Leave space for the next record's classification while a text suffix
 	// waits for more input. Reserve the new array while the old one is live.
 	capacity := max(required, maxPendingOutput-s.credit-outputRecordRoom)
-	return s.resizeRaw(capacity)
+	return s.resizeBuffer(raw, capacity)
 }
 
 func (s *outputSender) resizeRaw(capacity int) bool {
+	return s.resizeBuffer(&s.raw, capacity)
+}
+
+func (s *outputSender) resizeBuffer(raw *[]byte, capacity int) bool {
 	if !s.reserve(capacity) {
 		return false
 	}
-	old := cap(s.raw)
-	bytes := make([]byte, len(s.raw), capacity)
-	copy(bytes, s.raw)
-	s.raw = bytes
+	old := cap(*raw)
+	bytes := make([]byte, len(*raw), capacity)
+	copy(bytes, *raw)
+	*raw = bytes
 	s.release(old)
 	return true
 }
@@ -534,7 +585,13 @@ func (s *outputSender) send(final bool) (bool, error) {
 			return progress, err
 		}
 	}
-	if s.visible != nil && len(s.raw) == 0 && s.spill == "" {
+	if len(s.raw) == 0 && s.spill == "" && !s.tool.idle() {
+		progress, err := s.sendToolStream()
+		if err != nil || progress || s.waitSpace || s.paused {
+			return progress, err
+		}
+	}
+	if s.visible != nil && len(s.raw) == 0 && s.spill == "" && s.tool.drained() {
 		s.item, s.position = "", 0
 		return s.sendVisible()
 	}
@@ -550,7 +607,7 @@ func (s *outputSender) send(final bool) (bool, error) {
 
 func (s *outputSender) sendText(final bool) (bool, error) {
 	limit := min(maxOutputPiece, maxOutputItem-s.position)
-	text, consumed, rest, err := s.screenText(final, limit)
+	text, consumed, rest, err := s.screenText(s.raw, s.spill, final, limit)
 	if err != nil || s.paused {
 		return false, err
 	}
@@ -563,7 +620,7 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 		if limit >= utf8.UTFMax {
 			return false, nil
 		}
-		text, _, _, err := s.screenText(final, utf8.UTFMax)
+		text, _, _, err := s.screenText(s.raw, s.spill, final, utf8.UTFMax)
 		if err != nil || text == "" {
 			return false, err
 		}
@@ -608,9 +665,10 @@ func (s *outputSender) sendText(final bool) (bool, error) {
 	return true, nil
 }
 
-func (s *outputSender) screenText(final bool, limit int) (string, int, string, error) {
+// screenText screens a prefix of raw text after the spill of an earlier piece.
+func (s *outputSender) screenText(raw []byte, spill string, final bool, limit int) (string, int, string, error) {
 	if pieceFilter, ok := s.stream.(outputPieceFilter); ok {
-		text, consumed, rest, err := pieceFilter.ScreenOutput(s.raw, final, s.spill, limit)
+		text, consumed, rest, err := pieceFilter.ScreenOutput(raw, final, spill, limit)
 		if err == nil {
 			return text, consumed, rest, nil
 		}
@@ -621,37 +679,37 @@ func (s *outputSender) screenText(final bool, limit int) (string, int, string, e
 		return "", 0, "", errOutputSend
 	}
 	if s.opts.Filter.NewText == nil {
-		text := string(s.raw[:outputPrefix(s.raw, limit)])
+		text := string(raw[:outputPrefix(raw, limit)])
 		return text, len(text), "", nil
 	}
 	// The basic stream interface can also serve small independent filters.
 	// Feed a bounded prefix and preserve its pending suffix across retries.
 	stream := s.opts.Filter.NewText()
-	end := outputPrefix(s.raw, min(len(s.raw), limit))
-	safe := stream.Push(s.raw[:end])
+	end := outputPrefix(raw, min(len(raw), limit))
+	safe := stream.Push(raw[:end])
 	tail := stream.Flush()
-	if final && end == len(s.raw) {
+	if final && end == len(raw) {
 		safe += tail
 		tail = ""
 	}
-	if end < len(s.raw) && len(tail) != 0 && len(safe) < limit {
+	if end < len(raw) && len(tail) != 0 && len(safe) < limit {
 		// A match may cross the piece boundary. Extend the input until the
 		// stream classifies it, then split only the replacement itself.
 		stream = s.opts.Filter.NewText()
-		safe = stream.Push(s.raw[:end])
-		for end < len(s.raw) && len(safe) < limit {
-			_, width := utf8.DecodeRune(s.raw[end:])
-			safe += stream.Push(s.raw[end : end+width])
+		safe = stream.Push(raw[:end])
+		for end < len(raw) && len(safe) < limit {
+			_, width := utf8.DecodeRune(raw[end:])
+			safe += stream.Push(raw[end : end+width])
 			end += width
 		}
 		tail = stream.Flush()
-		if final && end == len(s.raw) {
+		if final && end == len(raw) {
 			safe += tail
 			tail = ""
 		}
 	}
-	safe = s.spill + safe
-	if !final || end < len(s.raw) {
+	safe = spill + safe
+	if !final || end < len(raw) {
 		end -= min(end, len(tail))
 	}
 	cut := outputPrefix([]byte(safe), limit)
@@ -718,6 +776,7 @@ type visibleOutput struct {
 	toolKey  [sha256.Size]byte
 	update   bool
 	credit   int
+	details  *toolDetails
 }
 
 type toolOutput struct {
@@ -726,6 +785,12 @@ type toolOutput struct {
 	revision uint64
 	last     uint64
 	terminal bool
+	// The details of revision 4: the kind, the size of the whole output sent
+	// so far, whether it was cut, and the preview while the call runs.
+	kind    linkv1.ToolKind
+	bytes   int
+	cut     bool
+	preview *toolPreview
 }
 
 func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitles) *visibleOutput {
@@ -801,6 +866,17 @@ func (s *outputSender) sendVisible() (bool, error) {
 }
 
 func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
+	progress, _, err := s.toolRevision(visible)
+	if err != nil || !progress {
+		return progress, err
+	}
+	s.finishVisible()
+	return true, nil
+}
+
+// toolRevision numbers one revision of a tool item. It reports progress
+// without an error once the revision was sent or refused with a diagnostic.
+func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused bool, err error) {
 	key := visible.toolKey
 	current, exists := s.tools[key]
 	terminal := visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
@@ -810,7 +886,8 @@ func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
 	var oldest [sha256.Size]byte
 	if !exists {
 		if visible.update {
-			return s.rejectVisible(omittedToolDiagnostic)
+			s.reportToolDiagnostic(omittedToolDiagnostic)
+			return true, true, nil
 		}
 		var finishedBytes int
 		oldest, finishedBytes = s.finishedTools()
@@ -821,7 +898,8 @@ func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
 			// Leave room to classify more frames, including permission requests.
 			if reserved != 0 && (reserved+acpPermissionRoom > maxPendingOutput-s.credit || !s.reserve(reserved)) {
 				if finishedBytes == 0 {
-					return s.rejectVisible(fullToolDiagnostic)
+					s.reportToolDiagnostic(fullToolDiagnostic)
+					return true, true, nil
 				}
 				reserved, evicted = 0, true
 			}
@@ -835,19 +913,26 @@ func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
 	if visible.hasTitle {
 		title = visible.title
 	}
-	title = s.display(title, outputTitleLimit+utf8.UTFMax)
-	if len(title) > outputTitleLimit {
-		title = strings.TrimRight(title[:outputPrefix([]byte(title), outputTitleLimit-len(outputEllipsis))], outputEllipsis) + outputEllipsis
-	}
+	title = s.shortDisplay(title, outputTitleLimit)
+	kind, preview, previewCharge := s.toolDetailsFor(&current, visible.details, title)
 	event := s.outputEvent(current.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
 	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
 		Title: title, Status: visible.status, Revision: current.revision + 1,
+		Kind: kind, Preview: preview.render(kind), OutputBytes: uint64(current.bytes), OutputCut: current.cut,
 	}}
 	if committed, err := s.emit(event); err != nil || !committed {
 		if reserved != 0 {
 			s.release(reserved)
 		}
-		return false, err
+		if previewCharge != 0 {
+			s.release(previewCharge)
+		}
+		return false, false, err
+	}
+	if terminal && preview != nil {
+		// A finished call keeps no preview. Its last revision carried it.
+		s.release(toolPreviewCharge)
+		preview = nil
 	}
 	if s.tools == nil {
 		s.toolCapacity = outputFinishedToolBytes / outputToolEntry
@@ -860,13 +945,13 @@ func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
 	s.tools[key] = toolOutput{
 		item: current.item, title: strings.Clone(title), revision: current.revision + 1,
 		last: s.toolSeq, terminal: terminal,
+		kind: kind, bytes: current.bytes, cut: current.cut, preview: preview,
 	}
 	s.toolCapacity = max(s.toolCapacity, len(s.tools))
 	if exists && terminal && !current.terminal {
 		s.trimFinishedTools()
 	}
-	s.finishVisible()
-	return true, nil
+	return true, false, nil
 }
 
 func (s *outputSender) toolStartCharge() int {
@@ -907,12 +992,6 @@ func (s *outputSender) trimFinishedTools() {
 	}
 }
 
-func (s *outputSender) rejectVisible(diagnostic string) (bool, error) {
-	s.reportToolDiagnostic(diagnostic)
-	s.finishVisible()
-	return true, nil
-}
-
 func (s *outputSender) reportToolDiagnostic(diagnostic string) {
 	if s.opts.Diagnostic != nil {
 		s.opts.Diagnostic(diagnostic)
@@ -931,6 +1010,15 @@ func (s *outputSender) display(text string, limit int) string {
 		text = s.opts.Filter.Display(text, limit)
 	}
 	return text[:outputPrefix([]byte(text), limit)]
+}
+
+// shortDisplay masks a text and shortens it to the limit with one ellipsis.
+func (s *outputSender) shortDisplay(text string, limit int) string {
+	text = s.display(text, limit+utf8.UTFMax)
+	if len(text) > limit {
+		text = strings.TrimRight(text[:outputPrefix([]byte(text), limit-len(outputEllipsis))], outputEllipsis) + outputEllipsis
+	}
+	return text
 }
 
 func outputToolStatus(status string) linkv1.ToolStatus {

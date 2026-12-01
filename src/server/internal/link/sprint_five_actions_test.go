@@ -209,7 +209,7 @@ func testSprintFiveFieldBoundaries(t *testing.T, command *linkv1.Command) {
 	if message.Descriptor().Fields().ByName("harness") != nil {
 		check("harness",
 			sprintFiveStringCase("Empty", "", false),
-			sprintFiveStringCase("OtherHarness", "codex", false),
+			sprintFiveStringCase("OtherHarness", "gemini", false),
 			sprintFiveStringCase("WrongCase", "Claude", false),
 			sprintFiveStringCase("UnsupportedAtByteLimit", strings.Repeat("a", 32), false),
 			sprintFiveStringCase("AboveByteLimit", strings.Repeat("a", 33), false),

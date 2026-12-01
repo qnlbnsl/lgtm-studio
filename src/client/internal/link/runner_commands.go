@@ -21,7 +21,6 @@ const (
 	resolvedPathLimit  = 8192
 	commandTextLimit   = 32768
 	repositoryNameMax  = 128
-	describeHarness    = "claude"
 	repositoryRecheck  = "before-repository-root-recheck"
 	repositoryCreated  = "after-repository-created"
 	creationGraceAfter = 5 * time.Second
@@ -202,7 +201,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	case runnerDescribe:
 		request := msg.GetDescribeHarness()
 		switch {
-		case h.runner.describe == nil || request.GetHarness() != describeHarness:
+		case h.runner.describe == nil || !describedHarness(request.GetHarness()):
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		case h.describing:
 			return h.finishCommand(ctx, attempt, outcomeFailed)

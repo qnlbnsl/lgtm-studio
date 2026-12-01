@@ -9245,3 +9245,10 @@ Found on 2026-11-30 on the owner's phone. State: open.
 What happens: with the Go server the sidebar shows Terminal and Usage, which have no Go server behind them, and no link to Machines, which lives under Settings. The owner looked for the machine and did not find the page.
 What must hold: with a real server the sidebar links Machines directly and leaves out items that have no server behind them.
 Where: the sidebar in `src/frontend/src/app.tsx`, where these items depend on `live.on`, the old engine's mode.
+
+## 1848. Five tests of the harness scan failed once with "untrusted folder" in a whole-tree run
+
+Found on 2026-11-30 in the whole-tree Go run of wave 1 of sprint 6. State: open.
+What happened: `TestScanNeverUsesShell`, `TestScanTimesOut`, `TestScanDoesNotWaitForGrandchild`, `TestScanSharesOneBudget` and `TestScanReportsFailureAndNoVersion` reported their planted harness in a folder below `/tmp` as an untrusted folder. The same package passed right after, alone, through the test pool and with the race detector.
+What must hold: the scan's tests pass whatever else runs on the computer at the same time.
+Where: `src/client/internal/harness`, the trust check of each folder from the executable up to the root, which reads `/tmp` and its parents while other tests change them.

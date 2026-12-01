@@ -36,8 +36,9 @@ type Options struct {
 	Limit            int
 	HelperExecutable string
 	Launch           func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error)
-	// AdapterCacheDir is the private cache of the pinned adapter, used when Launch is nil.
+	// AdapterCacheDir is the private cache of the pinned adapters, used when Launch is nil.
 	// A description installs into it; a start only resolves an installed entry.
+	// Claude Code's adapter uses the folder itself, and Codex's parts its subfolder "codex".
 	AdapterCacheDir string
 	StartGuard      func(context.Context, guardSpec) (*guardProcess, error)
 	Filter          OutputFilter
@@ -84,6 +85,7 @@ type Runner struct {
 	opts    Options
 	dir     string
 	adapter func(context.Context, bool) (adapterLaunch, error)
+	codex   func(context.Context, bool) (adapterLaunch, error)
 	ctx     context.Context
 	stop    context.CancelFunc
 
@@ -144,9 +146,10 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
-	var adapter func(context.Context, bool) (adapterLaunch, error)
+	var adapter, codex func(context.Context, bool) (adapterLaunch, error)
 	if opts.Launch == nil && opts.AdapterCacheDir != "" {
 		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
+		codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
 	}
 	opts.Env = append([]string(nil), opts.Env...)
 	if opts.StartGuard == nil {
@@ -169,7 +172,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	return &Runner{
-		opts: opts, dir: dir, adapter: adapter, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, codex: codex, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}, nil
 }
 
@@ -257,7 +260,7 @@ func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgen
 }
 
 func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
-	if !validTarget(request.GetAgentId(), id) || request.GetHarness() != "claude" {
+	if !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) {
 		return nil, errRunnerCommand
 	}
 	r.mu.Lock()
@@ -449,10 +452,13 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	switch {
 	case r.opts.Launch != nil:
 		launch, err = r.opts.Launch(ctx, l.id, request)
-	case r.adapter != nil:
+	case r.resolver(request.GetHarness()) != nil:
 		// A start never installs. Only a description fetches the pinned archive.
-		launch, err = r.adapter(ctx, false)
+		launch, err = r.resolver(request.GetHarness())(ctx, false)
 	default:
+		err = errGuardAdapter
+	}
+	if err == nil && launch.Harness != "" && launch.Harness != request.GetHarness() {
 		err = errGuardAdapter
 	}
 	if err != nil {
@@ -495,7 +501,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if r.opts.Refresh != nil && r.opts.Refresh() != nil {
 		return nil, sessionChoices{}, acpSetupFailed
 	}
-	session, err := openSession(ctx, process, l.checkout.Dir)
+	session, err := openHarnessSession(ctx, process, l.checkout.Dir, request.GetHarness())
 	if err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -1006,4 +1012,12 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 	case <-r.done:
 		return r.fault
 	}
+}
+
+// resolver returns the pinned adapter resolution of a harness, or nil without a cache.
+func (r *Runner) resolver(harness string) func(context.Context, bool) (adapterLaunch, error) {
+	if harness == codexHarness {
+		return r.codex
+	}
+	return r.adapter
 }

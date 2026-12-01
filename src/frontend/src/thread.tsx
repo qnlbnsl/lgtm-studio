@@ -8,6 +8,9 @@ import { agentLabel, agentOf, byId, openRequests, threadOf, threadRouteForReques
 import { Icon, clock, cx, dayLabel, live as liveMode } from './lib';
 import * as chatLive from './live/chat';
 import { Attachments, Avatar, LargeItem, RequestBlock, Rich, ToolBody, type RichProps } from './ui';
+import type { ThreadTool } from '@lgtm/api/agents';
+import type { LeadThread } from './server/agent-thread';
+import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
 import { t as tx } from './texts';
 
@@ -36,6 +39,7 @@ export type ThreadRow = { key: string } & (
   | {
     kind: 'tool'; order: number; title: string; status?: string | undefined; errored: boolean;
     raw?: string | undefined; details?: ToolDetail[] | undefined; verb?: string | undefined; arg?: string | undefined;
+    tool?: { item: bigint; details: ThreadTool } | undefined;
   }
   | { kind: 'activity'; text: string; secs: unknown; lines: ThreadActivityLine[] }
   | { kind: 'note'; text: string; icon?: string | undefined; tone?: string | undefined; subject?: string | undefined; ts?: Ms | undefined }
@@ -47,6 +51,7 @@ export type ThreadRow = { key: string } & (
 );
 type RowOf<K extends ThreadRow['kind']> = Extract<ThreadRow, { kind: K }>;
 type Layout = 'column' | 'page';
+type OpenToolOutput = (call: RowOf<'tool'>) => void;
 
 export interface ThreadViewProps {
   rows: ThreadRow[];
@@ -65,35 +70,86 @@ export interface ThreadViewProps {
   resetKey: string;
   /** The text of a real agent keeps its own line breaks and indentation. */
   real?: boolean | undefined;
+  /** The open watch and reads for a stored thread. */
+  history?: LeadThread | undefined;
+}
+
+interface ScrollAnchor {
+  signal: AbortSignal;
+  row: Element | undefined;
+  top: number;
+  height: number;
+  scroll: number;
 }
 
 // The reader follows new rows while within this distance of the end.
 const FOLLOW = 60;
 const toEnd = (box: HTMLElement, behavior: ScrollBehavior = 'instant') => box.scrollTo({ top: box.scrollHeight, behavior });
 
-export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real }: ThreadViewProps) {
+export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history }: ThreadViewProps) {
   const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true); const [away, setAway] = useState(false);
+  const olderRow = useRef<HTMLDivElement>(null);
+  const anchor = useRef<ScrollAnchor | undefined>(undefined);
+  const [output, setOutput] = useState<{ signal: AbortSignal; item: bigint; title: string }>();
+  const column = layout === 'column';
+  const thread = history?.read();
+  const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
+  const olderFailed = thread?.olderFailed;
+  const openOutput = history ? (call: RowOf<'tool'>) => {
+    if (call.tool) setOutput({ signal: history.historySignal, item: call.tool.item, title: call.title });
+  } : undefined;
   // The row in the address that the thread has not reached yet. Rows can arrive after the thread opens.
   const pending = useRef<string | null>(null);
   const measure = (el: HTMLElement) => {
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW;
     setAway(!atEnd.current);
   };
+
+  function loadOlder(): void {
+    if (!history) return;
+    void history.loadOlder(() => {
+      const el = box.current;
+      if (!el) return;
+      const bounds = el.getBoundingClientRect();
+      const content = column ? el.firstElementChild : el;
+      const row = Array.from(content?.children ?? []).find((child) => {
+        if (child.matches('.day, [data-older]')) return false;
+        const { top, bottom } = child.getBoundingClientRect();
+        return top < bounds.bottom && bottom > bounds.top;
+      });
+      anchor.current = {
+        signal: history.historySignal, row, top: row?.getBoundingClientRect().top ?? 0,
+        height: el.scrollHeight, scroll: el.scrollTop,
+      };
+    });
+  }
+
   // A thread opens at its end. The row in the address is reached once per opening or address change,
   // when it is there or as soon as it arrives; until then the thread follows its end.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     pending.current = focusId || null; atEnd.current = true;
+    anchor.current = undefined;
     toEnd(el); measure(el);
   }, [resetKey, focusId]);
   // It follows new rows while the reader is at the end, and stays where the reader is otherwise.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     const target = pending.current ? el.querySelector<HTMLElement>('#' + CSS.escape(pending.current)) : null;
+    const previous = anchor.current;
+    anchor.current = undefined;
     if (target) {
       pending.current = null;
       target.scrollIntoView({ block: 'center', behavior: 'instant' });
       target.focus({ preventScroll: true });
+      measure(el);
+    } else if (previous && previous.signal === history?.historySignal && !previous.signal.aborted) {
+      const { row, top, height, scroll } = previous;
+      // A page can fold into the first tool run and replace its row.
+      const nextTop = row && el.contains(row)
+        ? el.scrollTop + row.getBoundingClientRect().top - top
+        : scroll + el.scrollHeight - height;
+      el.scrollTo({ top: nextTop, behavior: 'instant' });
       measure(el);
     } else if (atEnd.current) toEnd(el);
   });
@@ -104,7 +160,15 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     observer.observe(el);
     return () => observer.disconnect();
   }, [resetKey]);
-  const column = layout === 'column';
+  useEffect(() => {
+    const root = box.current;
+    const marker = olderRow.current;
+    if (!history || !root || !marker || before === undefined || olderFailed) return;
+    const observer = new IntersectionObserver(([entry]) => { if (entry?.isIntersecting) loadOlder(); }, { root });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [history, before, olderFailed, column]);
+
   const shown = rows.some((row) => row.kind !== 'working' && row.kind !== 'older');
   const drawn = draw(rows, layout);
   return <div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
@@ -116,6 +180,8 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
       <Icon name="arrow-down" size={13} />
       {below ? tx('thread.thread_view.latest_count_requests_below', { count: below }) : tx('thread.thread_view.latest')}
     </button>}
+    {history && output && output.signal === history.historySignal && !output.signal.aborted &&
+      <ToolOutput thread={history} item={output.item} title={output.title} onClose={() => setOutput(undefined)} />}
   </div>;
 
   function draw(rows: ThreadRow[], layout: Layout) {
@@ -127,11 +193,19 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
       const place = () => { if (!placed) out.push(<div class="empty" data-empty key="empty"><strong>{empty}</strong></div>); placed = true; };
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]!;
-        if (row.kind !== 'older') place();
+        if (row.kind === 'older') {
+          out.push(<div class="mc-note" data-older key={row.key} ref={olderRow}>
+            {olderFailed
+              ? <button type="button" class="link" aria-label={tx('thread.thread_view.retry_loading_earlier_messages')} onClick={loadOlder}>{row.text}</button>
+              : row.text}
+          </div>);
+          continue;
+        }
+        place();
         if (row.kind === 'tool') {
           const run = [row];
           while (rows[i + 1]?.kind === 'tool') run.push(rows[++i] as RowOf<'tool'>);
-          out.push(toolRun(run, layout));
+          out.push(toolRun(run, layout, openOutput));
           continue;
         }
         if (row.kind === 'mine' || row.kind === 'question') speaker = 'you';
@@ -149,7 +223,6 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
 function columnRow(row: ThreadRow, head: boolean): VNode | null {
   switch (row.kind) {
     case 'day': return <div class="day" key={row.key}>{row.label}</div>;
-    case 'older': return <div class="mc-note" data-older key={row.key}>{row.text}</div>;
     case 'mine': return <div class="mc-msg mine" key={row.key}>
       {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
       <div class="mc-prose">
@@ -186,7 +259,6 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
 function pageRow(row: ThreadRow): VNode | null {
   switch (row.kind) {
     case 'day': return <div class="day" key={row.key}>{row.label}</div>;
-    case 'older': return <div class="mc-note" data-older key={row.key}>{row.text}</div>;
     case 'mine': return <div class="msg mine" key={row.key}>
       <div class="meta">{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body">
@@ -224,9 +296,9 @@ function pageRow(row: ThreadRow): VNode | null {
 // Consecutive calls fold into one run, keyed by its first call, so a new call does not remount it.
 // A run of one shows its call's title and status word. A run that becomes two starts closed.
 // The latest call is the one with the highest item number. A title is a value of the text and is never parsed.
-function toolRun(run: RowOf<'tool'>[], layout: Layout): VNode {
+function toolRun(run: RowOf<'tool'>[], layout: Layout, openOutput?: OpenToolOutput): VNode {
   const first = run[0]!;
-  if (run.length === 1) return layout === 'column' ? columnSingle(first) : pageSingle(first);
+  if (run.length === 1) return layout === 'column' ? columnSingle(first, openOutput) : pageSingle(first, openOutput);
   const latest = run.reduce((a, b) => (b.order > a.order ? b : a));
   const errored = run.filter((call) => call.errored).length;
   const line = errored
@@ -238,38 +310,52 @@ function toolRun(run: RowOf<'tool'>[], layout: Layout): VNode {
         <Icon name="chevron-right" size={13} class="chev" />
         <span class="truncate">{line}</span>
       </summary>
-      <ol>{run.map((call) => columnCall(call))}</ol>
+      <ol>{run.map((call) => columnCall(call, openOutput))}</ol>
     </details>
     : <div class="msg" key={'run-' + first.key}>
       <span />
       <details class="tools">
         <summary><Icon name="wrench" size={13} /><span>{line}</span><Icon name="chevron-right" size={14} class="chev" /></summary>
-        {run.map((call) => pageCall(call))}
+        {run.map((call) => pageCall(call, false, openOutput))}
       </details>
     </div>;
 }
 
-const hasBody = (call: RowOf<'tool'>) => !!call.raw || !!call.details?.length;
+const hasBody = (call: RowOf<'tool'>) => !!call.raw || !!call.details?.length ||
+  !!(call.tool && (call.tool.details.preview || hasWholeToolOutput(call.tool.details)));
 
-// One call in the open list of the column: the verb of a sample call, the title or the argument, and the status word.
-function columnCall(call: RowOf<'tool'>): VNode {
+function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentChildren {
+  if (!call.tool) return <ToolBody raw={call.raw} details={call.details} />;
+  const { preview, outputCut } = call.tool.details;
+  return <>
+    {preview && <pre class="code" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">{preview}</pre>}
+    {outputCut && <div class="muted">{tx('thread.tool_output.cut')}</div>}
+    {openOutput && hasWholeToolOutput(call.tool.details) &&
+      <div><button type="button" class="btn sm" onClick={() => openOutput(call)}>{tx('thread.tool_output.open')}</button></div>}
+  </>;
+}
+
+// An open run shows each call's kind, title or argument, and status.
+function columnCall(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
   const what = call.arg ?? call.title;
   return <li key={call.key} class={cx(call.errored && 'failed')}>
-    <b>{call.verb}</b>
+    <b>{call.tool ? toolKindLabel(call.tool.details.kind) : call.verb}</b>
     {hasBody(call)
       ? <details class="mc-call">
         <summary><Icon name="chevron-right" size={12} class="chev" /><span>{what}</span></summary>
-        <div class="mc-act-old"><ToolBody raw={call.raw} details={call.details} /></div>
+        <div class="mc-act-old">{callBody(call, openOutput)}</div>
       </details>
       : <span>{what}</span>}
     <i>{call.status}</i>
   </li>;
 }
 
-function columnSingle(call: RowOf<'tool'>): VNode {
+function columnSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
+  const kind = call.tool && toolKindLabel(call.tool.details.kind);
   if (!hasBody(call)) {
     return <div class="mc-act mc-lead-tool" key={'one-' + call.key}>
       <Icon name="wrench" size={13} />
+      {kind && <span class="muted">{kind}</span>}
       <span>{call.title}</span>
       <span class={call.errored ? 'error-text' : 'faint'}>{call.status}</span>
     </div>;
@@ -277,31 +363,33 @@ function columnSingle(call: RowOf<'tool'>): VNode {
   return <details class="mc-act" key={'one-' + call.key}>
     <summary>
       <Icon name="chevron-right" size={13} class="chev" />
+      {kind && <span class="muted">{kind}</span>}
       <span class="truncate">{call.title}</span>
       <span class={call.errored ? 'error-text' : 'faint'}>{call.status}</span>
     </summary>
-    <div class="mc-act-old"><ToolBody raw={call.raw} details={call.details} /></div>
+    <div class="mc-act-old">{callBody(call, openOutput)}</div>
   </details>;
 }
 
 // One call in the list of the page: a line with the title and the status, which opens when the call has a body.
-// The page draws the title only; the verb has its own column in the layout `column`.
-function pageCall(call: RowOf<'tool'>, icon = false): VNode {
+function pageCall(call: RowOf<'tool'>, icon = false, openOutput?: OpenToolOutput): VNode {
+  const kind = call.tool && toolKindLabel(call.tool.details.kind);
   const line = <>
     {icon && <Icon name="wrench" size={13} />}
+    {kind && <span class="muted">{kind}</span>}
     <span class="grow truncate">{call.title}</span>
     <span class={cx('res', call.errored && 'del')}>{call.status}</span>
   </>;
   return hasBody(call)
     ? <details class="tool-call" key={call.key}>
       <summary class="tool-line">{line}<Icon name="chevron-right" size={14} class="chev" /></summary>
-      <ToolBody raw={call.raw} details={call.details} />
+      {callBody(call, openOutput)}
     </details>
     : <div class="tool-line" key={call.key}>{line}</div>;
 }
 
-function pageSingle(call: RowOf<'tool'>): VNode {
-  return <div class="msg" key={'one-' + call.key}><span /><div class="tools">{pageCall(call, true)}</div></div>;
+function pageSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
+  return <div class="msg" key={'one-' + call.key}><span /><div class="tools">{pageCall(call, true, openOutput)}</div></div>;
 }
 
 // A sample run that has its own summary keeps it and its seconds, and uses the same caret and list.

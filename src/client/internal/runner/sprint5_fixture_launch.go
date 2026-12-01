@@ -18,12 +18,15 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 		if !filepath.IsAbs(scripts) {
 			return adapterLaunch{}, errGuardAdapter
 		}
+		harness := ""
 		if request == nil {
 			start = "describe"
+		} else if request.GetHarness() == codexHarness {
+			harness = codexHarness
 		}
 		return adapterLaunch{
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
-			Version: "scripted", Members: map[string][32]byte{adapter: digest},
+			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
 		}, nil
 	}
 }
@@ -43,7 +46,11 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 	defer cancel()
 	detach := context.AfterFunc(r.ctx, cancel)
 	defer detach()
+	if !knownHarness(request.GetHarness()) {
+		return nil, errRunnerCommand
+	}
 	d := describer{
+		harness:  request.GetHarness(),
 		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 	}
@@ -52,9 +59,9 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 		d.resolve = func(ctx context.Context, _ bool) (adapterLaunch, error) {
 			return r.opts.Launch(ctx, "", nil)
 		}
-	case r.adapter != nil:
+	case r.resolver(d.harness) != nil:
 		// The description is the only path that installs the pinned adapter.
-		d.resolve = r.adapter
+		d.resolve = r.resolver(d.harness)
 	}
 	return d.Describe(ctx, id, request)
 }

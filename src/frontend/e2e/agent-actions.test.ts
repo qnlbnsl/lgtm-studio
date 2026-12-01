@@ -383,7 +383,7 @@ actionTest('lead actions use independent readiness', async ({ page, withPeer }) 
       await sendThread(page, peer, saved(user(5n, 13n, 'Gap message.')), 13n);
       await sendAgent(page, peer, working(5n, 13n), 803n);
       await expect.poll(() => state(page)).toMatchObject({
-        draft: 'Edited after the acknowledgement.', canSend: false, cancelTurn: 5n, canCancel: true,
+        draft: 'Edited after the acknowledgement.', canSend: true, cancelTurn: 5n, canCancel: true,
       });
       await sendThread(page, peer, saved(answer(6n, 14n, 'The second answer.', 5n)), 14n);
       await sendAgent(page, peer, idle(14n), 804n);

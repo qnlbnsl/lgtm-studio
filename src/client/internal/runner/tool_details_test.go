@@ -1,0 +1,200 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The tests of item C6-3: tool calls carry a kind, a preview and their whole output.
+// They read real ACP frames, so they need the decoder to hand the output fields of a
+// tool update to toolDetail.
+
+// runToolFrames runs a script of ACP frames through the output of a session's turn, as the
+// session reader does, and returns every numbered output.
+func runToolFrames(t *testing.T, secret, script string) []*linkv1.ThreadOutput {
+	t.Helper()
+	var rows []*linkv1.ThreadOutput
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		var recorded outputEventRecorder
+		var peak int
+		opts := outputFixtureOptions(&recorded)
+		opts.lifetime = ctx
+		opts.Filter.NewText = func() TextStream { return &outputMaskStream{value: secret} }
+		opts.Diagnostic = func(note string) { t.Errorf("the tool frames produced the diagnostic %q", note) }
+		opts.Credit = func(credit int) { peak = max(peak, credit) }
+		out := newACPTurnOutput(opts)
+		reader := bufio.NewReaderSize(strings.NewReader(script), acpReaderSize)
+		var err error
+		for err == nil {
+			err = decodeACPFrame(out.readCtx, reader, outputSession, out.sink)
+		}
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("the tool frames ended the reader with %v", err)
+		}
+		if err := out.finish(io.EOF); err != nil {
+			t.Fatalf("the tool frames ended the output with %v", err)
+		}
+		if peak > outputBudget {
+			t.Errorf("the tool frames charged %d bytes, beyond the budget of %d", peak, outputBudget)
+		}
+		for _, event := range recorded.snapshot() {
+			rows = append(rows, event.GetThreadOutput())
+		}
+	})
+	return rows
+}
+
+// toolRows splits the outputs of one call into its revisions and the text of its whole output.
+func toolRows(t *testing.T, rows []*linkv1.ThreadOutput) (revisions []*linkv1.OutputTool, whole string) {
+	t.Helper()
+	if len(rows) == 0 || rows[0].GetKind() != linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS {
+		t.Fatal("the first output of a call is not the revision that binds its item")
+	}
+	item := rows[0].GetItemId()
+	var text strings.Builder
+	for i, row := range rows {
+		requireOutputIdentity(t, row)
+		if row.GetItemId() != item {
+			t.Fatalf("output %d left the item of its call", i)
+		}
+		switch row.GetKind() {
+		case linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS:
+			revisions = append(revisions, row.GetTool())
+		case linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOL_OUTPUT:
+			piece := row.GetToolOutput()
+			if piece == nil || piece.GetText() == "" || len(piece.GetText()) > maxOutputPiece ||
+				!utf8.ValidString(piece.GetText()) || int(piece.GetPosition()) != text.Len() {
+				t.Fatalf("piece %d is empty, too long, broken or not at the end of the earlier pieces", i)
+			}
+			if last := revisions[len(revisions)-1].GetStatus(); last == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
+				last == linkv1.ToolStatus_TOOL_STATUS_FAILED {
+				t.Fatalf("piece %d followed the revision that ended the call", i)
+			}
+			text.WriteString(piece.GetText())
+		default:
+			t.Fatalf("output %d has the kind %s", i, row.GetKind())
+		}
+	}
+	for i, revision := range revisions {
+		if revision.GetRevision() != uint64(i+1) || len(revision.GetPreview()) > toolPreviewLimit ||
+			!utf8.ValidString(revision.GetPreview()) {
+			t.Fatalf("revision %d is out of order or has a preview beyond 2,048 bytes", i+1)
+		}
+	}
+	return revisions, text.String()
+}
+
+func toolUpdateFrame(fields string) string { return outputUpdate("{" + fields + "}") }
+
+func textContent(text string) string {
+	return `"content":[{"type":"content","content":{"type":"text","text":` + outputJSON(text) + `}}]`
+}
+
+// TestSprint6CommandWholeOutput is check M6 at the runner: a command with 300 kibibytes
+// of output that holds a planted secret.
+func TestSprint6CommandWholeOutput(t *testing.T) {
+	const secret = "planted-secret-c6-3"
+	var output strings.Builder
+	for line := 0; output.Len() < 300<<10; line++ {
+		fmt.Fprintf(&output, "line %05d of the test run, with some words after it\n", line)
+		if line == 2500 {
+			output.WriteString("the token is " + secret + " and must not leave\n")
+		}
+	}
+	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-1","title":"make test","kind":"execute",`+
+		`"status":"pending","rawInput":{"command":"make test","description":"Run the tests"}`) +
+		toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed",`+textContent(output.String()))
+	revisions, whole := toolRows(t, runToolFrames(t, secret, script))
+
+	want := strings.ReplaceAll(output.String(), secret, "[redacted]")
+	if whole != want {
+		t.Fatalf("the whole output has %d bytes and differs from the %d filtered bytes of the command", len(whole), len(want))
+	}
+	if strings.Contains(whole, secret) {
+		t.Fatal("the whole output carries the planted secret")
+	}
+	if len(revisions) != 2 {
+		t.Fatalf("the command has %d revisions, want 2", len(revisions))
+	}
+	first, last := revisions[0], revisions[1]
+	if first.GetKind() != linkv1.ToolKind_TOOL_KIND_EXECUTE || first.GetPreview() != "make test" || first.GetOutputBytes() != 0 {
+		t.Errorf("the first revision has the kind %s, the preview %q and %d bytes", first.GetKind(), first.GetPreview(), first.GetOutputBytes())
+	}
+	lines := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+	wantPreview := "make test\n" + strings.Join(lines[len(lines)-8:], "\n")
+	if last.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED || last.GetKind() != linkv1.ToolKind_TOOL_KIND_EXECUTE ||
+		last.GetOutputBytes() != uint64(len(want)) || last.GetOutputCut() || last.GetPreview() != wantPreview {
+		t.Errorf("the last revision has the status %s, the kind %s, %d bytes, cut %v and the preview %q",
+			last.GetStatus(), last.GetKind(), last.GetOutputBytes(), last.GetOutputCut(), last.GetPreview())
+	}
+}
+
+// TestSprint6WholeOutputCut keeps the first mebibyte of a longer output and says that it was cut.
+func TestSprint6WholeOutputCut(t *testing.T) {
+	line := strings.Repeat("r", 99) + "\n"
+	output := strings.Repeat(line, toolOutputLimit/len(line)+20)
+	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-2","title":"Read big.log","kind":"read",`+
+		`"status":"in_progress","locations":[{"path":"/work/big.log","line":1}]`) +
+		toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-2","status":"completed",`+textContent(output))
+	revisions, whole := toolRows(t, runToolFrames(t, "", script))
+	if whole != output[:toolOutputLimit] {
+		t.Fatalf("the cut output has %d bytes, want the first %d bytes of the output", len(whole), toolOutputLimit)
+	}
+	last := revisions[len(revisions)-1]
+	wantPreview := "/work/big.log\n" + strings.TrimSuffix(strings.Repeat(line, 8), "\n")
+	if !last.GetOutputCut() || last.GetOutputBytes() != toolOutputLimit || last.GetKind() != linkv1.ToolKind_TOOL_KIND_READ ||
+		last.GetPreview() != wantPreview {
+		t.Errorf("the last revision has %d bytes, cut %v, the kind %s and the preview %q",
+			last.GetOutputBytes(), last.GetOutputCut(), last.GetKind(), last.GetPreview())
+	}
+}
+
+// TestSprint6ChangeAsUnifiedDiff sends a change as a unified diff and previews its path and first lines.
+func TestSprint6ChangeAsUnifiedDiff(t *testing.T) {
+	change := `"content":[{"type":"diff","path":"/work/a.go","oldText":"a\nb\nc\nd\ne\nf\ng\n","newText":"a\nb\nc\nd\nE\nf\ng\nh"}]`
+	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-3","title":"Edit a.go","kind":"edit",`+
+		`"status":"pending",`+change+`,"locations":[{"path":"/work/a.go"}]`) +
+		toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-3","status":"completed"`)
+	revisions, whole := toolRows(t, runToolFrames(t, "", script))
+	// The hunk replaces the lines between the common first and last lines, with three lines of context.
+	const want = "--- /work/a.go\n+++ /work/a.go\n@@ -2,6 +2,7 @@\n b\n c\n d\n-e\n-f\n-g\n+E\n+f\n+g\n+h\n" +
+		"\\ No newline at end of file\n"
+	if whole != want {
+		t.Fatalf("the change was sent as %q, want %q", whole, want)
+	}
+	last := revisions[len(revisions)-1]
+	wantPreview := "/work/a.go\n" + strings.Join(strings.Split(want, "\n")[2:14], "\n")
+	if last.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_COMPLETED || last.GetKind() != linkv1.ToolKind_TOOL_KIND_EDIT ||
+		last.GetPreview() != wantPreview || last.GetOutputBytes() != uint64(len(want)) {
+		t.Errorf("the last revision has the status %s, the kind %s, %d bytes and the preview %q",
+			last.GetStatus(), last.GetKind(), last.GetOutputBytes(), last.GetPreview())
+	}
+}
+
+// TestSprint6LongChangeLineByLine sends a change beyond the hold as its header and its lines.
+func TestSprint6LongChangeLineByLine(t *testing.T) {
+	old := strings.Repeat("old line of the file\n", 300)
+	newer := strings.Repeat("new line of the file\n", 300) + "last"
+	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-4","title":"Write b.txt","kind":"edit","status":"in_progress",` +
+		`"content":[{"type":"diff","path":"/work/b.txt","oldText":` + outputJSON(old) + `,"newText":` + outputJSON(newer) + `}]`)
+	_, whole := toolRows(t, runToolFrames(t, "", script))
+	prefixed := func(prefix, text string) string {
+		return prefix + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+prefix) + "\n"
+	}
+	want := "--- /work/b.txt\n+++ /work/b.txt\n" + prefixed("-", old) + prefixed("+", newer)
+	if whole != want {
+		t.Fatalf("the long change was sent as %d bytes, want its %d bytes line by line", len(whole), len(want))
+	}
+}

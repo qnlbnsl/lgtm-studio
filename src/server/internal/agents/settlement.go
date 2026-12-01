@@ -38,6 +38,11 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 		cancel := command.GetCancelTurn()
 		target = settlementTarget{agentID: cancel.GetAgentId(), startID: cancel.GetStartId(), kind: link.CommandCancelTurn}
 		turn = cancel.GetTurn()
+	case command.GetSteer() != nil:
+		// A Steer's target keeps the number of its message in the turn field.
+		steer := command.GetSteer()
+		target = settlementTarget{agentID: steer.GetAgentId(), startID: steer.GetStartId(), kind: commandSteer}
+		turn = steer.GetItem()
 	case command.GetStopAgent() != nil:
 		stop := command.GetStopAgent()
 		return s.retireStopCommand(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId())
@@ -58,6 +63,9 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 }
 
 func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, outcome link.SettlementOutcome, cutoff bool) error {
+	if target.kind == commandSteer {
+		return s.settleSteer(ctx, tx, machineID, target, outcome, cutoff)
+	}
 	lead, err := readLeadForReport(ctx, tx, machineID, target.agentID, target.startID)
 	if err != nil || lead == nil || lead.final() {
 		return err

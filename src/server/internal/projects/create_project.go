@@ -182,7 +182,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if held >= min(facts.GetAgentLimit(), maxProjectAgentLimit) {
 		return nil, errProjectAgentLimit
 	}
-	if msg.Harness != "claude" {
+	if msg.Harness != "claude" && msg.Harness != "codex" {
 		return nil, errProjectHarnessUnsupported
 	}
 	return s.saveProjectAndStart(ctx, tx, msg, folder, permission)

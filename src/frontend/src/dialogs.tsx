@@ -189,8 +189,8 @@ function NewProject({ s, d }: DialogProps) {
 // keeps the repository that the reply confirmed. Each stage keeps its own request key, so an explicit
 // click after a lost reply sends the same request again. An edit replaces only the stages it changes.
 const NEW_REPOSITORY = '__new';
-const LEAD_HARNESS = 'claude';
-interface LeadPick { modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string }
+const DEFAULT_LEAD_HARNESS = 'claude';
+interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string }
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 interface CreationForm { goal: string; clientId: string; repo: string; name: string; lead: LeadPick; submitted: boolean }
@@ -206,7 +206,13 @@ type CreationStep =
   | { kind: 'project'; stage?: undefined; body: ProjectIntent['body'] };
 
 function sameLead(a: LeadPick, b: LeadPick): boolean {
-  return a.modelId === b.modelId && a.effortId === b.effortId;
+  return a.harness === b.harness && a.modelId === b.modelId && a.effortId === b.effortId;
+}
+// The lead's harness is the one the person chose. Without a choice it is Claude Code when the machine offers it,
+// and otherwise the first harness that the machine offers.
+function leadHarness(lead: LeadPick, options: readonly { harness: string }[]): string {
+  if (lead.harness !== undefined) return lead.harness;
+  return options.some((c) => c.harness === DEFAULT_LEAD_HARNESS) ? DEFAULT_LEAD_HARNESS : options[0]?.harness ?? DEFAULT_LEAD_HARNESS;
 }
 // The time left before a retained request may no longer replay its key, by wall time and by elapsed time.
 function replayLeft(intent: RepositoryIntent | ProjectIntent): number {
@@ -283,7 +289,7 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
     const { modelId, effortId } = f.lead;
     return resolveRealLeadChoice(scope, f.clientId, {
-      harness: LEAD_HARNESS, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
+      harness: leadHarness(f.lead, realLeadChoiceOptions(scope, f.clientId)), ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
     });
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
@@ -445,17 +451,21 @@ function RealNewProject({ s, d }: DialogProps) {
   const hasRepo = isNew || !!r?.folders[clientId];
   const choices = scope ? currentChoices(scope) : undefined;
   const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
-  const offered = options.find((choice) => choice.harness === LEAD_HARNESS)?.result;
+  const harness = leadHarness(lead, options);
+  const offered = options.find((choice) => choice.harness === harness)?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
   const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
     : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
-  const harnessName = HARNESSES[LEAD_HARNESS]!.name;
+  const harnessLabel = (id: string) => HARNESSES[id]?.name ?? id;
+  const harnessName = harnessLabel(harness);
   const models = description?.models ?? [];
   const efforts = !description ? [] : lead.modelId === undefined ? description.defaultModelEfforts
     : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
+  // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.
   const pickLead = (next: LeadPick) => edit({ lead: next });
+  const sameHarness: LeadPick = lead.harness === undefined ? {} : { harness: lead.harness };
   const shown = (list: readonly { id: string; label: string }[], id: string | undefined, saved: string | undefined, empty: string) => {
     const option = id === undefined ? undefined : list.find((o) => o.id === id);
     return option ? option.label || option.id : saved || id || empty;
@@ -508,10 +518,12 @@ function RealNewProject({ s, d }: DialogProps) {
     <div class="field new-project-lead">
       <span class="label">{tx('dialogs.real_new_project.project_lead')}</span>
       <div class="new-project-lead-row" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
-        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!description} trigger={trigger(harnessName)} items={[{ label: harnessName, checked: true, onSelect: () => {} }]} />
+        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName)} items={options.map((c) => (
+          { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { if (c.harness !== harness) pickLead({ harness: c.harness }); } }
+        ))} />
         <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!description} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, 'Model'))} items={[
-          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead({}) },
-          ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ modelId: o.id, modelLabel: o.label || o.id }) })),
+          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
+          ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
         ]} />
         <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, 'Effort'))} items={[
           { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },

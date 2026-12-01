@@ -366,6 +366,11 @@ func acpField(kind acpObject, key string) uint8 {
 }
 
 func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
+	if kind == acpUpdate {
+		if handled, err := d.toolDetail(key, depth); handled {
+			return err
+		}
+	}
 	if d.ignoresField(kind, key) {
 		return d.skipValue(depth)
 	}

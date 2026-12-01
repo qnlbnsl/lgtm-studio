@@ -14,16 +14,22 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-const (
-	choiceTopic   = "harness_choices"
-	choiceHarness = "claude"
-)
+const choiceTopic = "harness_choices"
 
-// ApplyHarnessesFound reconciles the reported Claude installation under the machine lock.
+// ApplyHarnessesFound reconciles the reported installations of the lead harnesses under the machine lock.
 func (s *Service) ApplyHarnessesFound(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessesFound) error {
+	for _, choiceHarness := range leadHarnesses {
+		if err := s.applyHarnessFound(ctx, tx, machineID, choiceHarness, report); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) applyHarnessFound(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, report *linkv1.HarnessesFound) error {
 	for _, harness := range report.GetHarnesses() {
 		if harness.GetName() == choiceHarness && harness.GetVersion() != "" {
-			return s.requestHarnessDescription(ctx, tx, machineID)
+			return s.requestHarnessDescription(ctx, tx, machineID, choiceHarness)
 		}
 	}
 	var id string
@@ -40,7 +46,7 @@ RETURNING id`, machineID, choiceHarness).Scan(&id)
 	return recordHarnessChoice(ctx, tx, id, store.Removed)
 }
 
-func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, machineID string) error {
+func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string) error {
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness},
 	}}
@@ -76,10 +82,10 @@ RETURNING id`, id, machineID, choiceHarness, commandID).Scan(&id)
 
 // ApplyHarnessDescribed saves the result of the newest description command for this pair.
 func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
-	if report.GetHarness() != choiceHarness || report.GetCommandId() == "" {
+	if !leadHarness(report.GetHarness()) || report.GetCommandId() == "" {
 		return nil
 	}
-	choice := harnessChoiceResult(report)
+	choice := harnessChoiceResult(report.GetHarness(), report)
 	if choice == nil {
 		return nil
 	}
@@ -108,7 +114,7 @@ func recordHarnessChoice(ctx context.Context, tx *store.Tx, id string, change st
 	return tx.RecordOnce(store.ChangeRef{Topic: choiceTopic, Key: id, Change: change})
 }
 
-func harnessChoiceResult(report *linkv1.HarnessDescribed) *webv1.HarnessChoice {
+func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1.HarnessChoice {
 	if description := report.GetDescription(); description != nil {
 		if !description.GetSignedIn() && len(description.GetModes()) == 0 &&
 			len(description.GetDefaultModelEfforts()) == 0 && len(description.GetModels()) == 0 {
@@ -121,7 +127,7 @@ func harnessChoiceResult(report *linkv1.HarnessDescribed) *webv1.HarnessChoice {
 			Modes:               translateHarnessOptions(description.GetModes()),
 			DefaultModelEfforts: translateHarnessOptions(description.GetDefaultModelEfforts()),
 		}
-		if translated.GetSignedIn() && !supportsLeadSelection(translated, "", "") {
+		if translated.GetSignedIn() && !supportsLeadSelection(harness, translated, "", "") {
 			return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
 		}
 		for _, model := range description.GetModels() {

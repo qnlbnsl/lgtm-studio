@@ -76,6 +76,9 @@ type acpSession struct {
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
 
+	// harness names the adapter's harness. Empty means Claude Code.
+	harness string
+
 	// The control count covers the reader, lookahead and replies still in use.
 	controlCredit acpControlCredit
 	creditReport  func(int)
@@ -140,10 +143,18 @@ type acpRequest struct {
 }
 
 func openSession(ctx context.Context, process *guardProcess, directory *os.File) (*acpSession, error) {
+	return openHarnessSession(ctx, process, directory, "")
+}
+
+// openHarnessSession opens the session of the named harness. Empty means Claude Code.
+func openHarnessSession(ctx context.Context, process *guardProcess, directory *os.File, harness string) (*acpSession, error) {
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
 	}
-	s := &acpSession{process: process, dir: directory, writer: make(chan struct{}, 1), done: make(chan struct{}), drained: make(chan struct{})}
+	s := &acpSession{
+		process: process, dir: directory, harness: harness,
+		writer: make(chan struct{}, 1), done: make(chan struct{}), drained: make(chan struct{}),
+	}
 	go s.read()
 	succeeded := false
 	defer func() {
@@ -177,7 +188,7 @@ func openSession(ctx context.Context, process *guardProcess, directory *os.File)
 		ID     string      `json:"sessionId"`
 		Config []acpConfig `json:"configOptions"`
 	}
-	if err := s.call(ctx, "session/new", acpNewSessionParams(directory.Name()), &opened, s.checkDirectory); err != nil {
+	if err := s.call(ctx, "session/new", harnessNewSessionParams(harness, directory.Name()), &opened, s.checkDirectory); err != nil {
 		return nil, err
 	}
 	if !acpIdentifier(opened.ID, 256) {
@@ -372,7 +383,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if signedOut {
 		return sessionChoices{}, acpSignedOut
 	}
-	mode := permissionMode(start.GetPermissionLevel())
+	mode := harnessPermissionMode(s.harness, start.GetPermissionLevel())
 	if !s.safeKey(mode) ||
 		start.ModelId != nil && !s.safeKey(start.GetModelId()) ||
 		start.EffortId != nil && !s.safeKey(start.GetEffortId()) {
@@ -437,6 +448,8 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 	pending := &acpPending{
 		turn: make(chan linkv1.TurnOutcome, 1), observed: hooks.observed,
 		onProof: hooks.proof, builtins: s.builtins,
+		// A harness without a start report proves its turn by the written prompt.
+		proved: !harnessHasStartReport(s.harness),
 	}
 	err := s.withWriter(ctx, func() error {
 		if err := s.checkDirectory(); err != nil {
@@ -462,6 +475,14 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 			_ = pending.output.finish(io.EOF)
 		}
 		return nil, err
+	}
+	if !harnessHasStartReport(s.harness) {
+		if pending.output != nil {
+			pending.output.sink.Release(acpTurnProofRoom)
+		}
+		if pending.onProof != nil {
+			pending.onProof(nil)
+		}
 	}
 	return pending.turn, nil
 }

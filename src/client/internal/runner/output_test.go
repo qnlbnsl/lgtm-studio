@@ -951,7 +951,8 @@ func TestSprint5LargeVisibleRecords(t *testing.T) {
 						t.Fatal("the visible frame fixture has the wrong shape or size")
 					}
 					rows, diagnostics := runOutputReports(t, readerSize, record)
-					if len(rows) != 1 || len(diagnostics) != 0 {
+					// From link revision 4 a tool call's raw output is its whole output, sent as pieces after the revision that binds the item.
+					if (permission && len(rows) != 1) || len(rows) == 0 || len(diagnostics) != 0 {
 						t.Fatalf("the valid large frame numbered %d rows and produced %d diagnostics", len(rows), len(diagnostics))
 					}
 					requireOutputIdentity(t, rows[0])

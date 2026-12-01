@@ -32,7 +32,11 @@ const laptopChoice = {
   ...deskChoice, id: 'record-18', clientId: second.id,
   result: { case: 'description', value: { ...deskChoice.result.value, cut: false, models: [laptopModel] } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
-const otherHarness = { ...deskChoice, id: 'record-32', harness: 'codex' };
+const otherHarness = { ...deskChoice, id: 'record-32', harness: 'gemini' };
+const codexChoice = {
+  ...deskChoice, id: 'record-47', harness: 'codex',
+  result: { case: 'description', value: { ...deskChoice.result.value, modes: [{ id: 'agent', label: 'Agent' }] } },
+} as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const defaultChoice = { ...claude, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW };
 
 async function serveChoices(pageOrigin: string) {
@@ -187,5 +191,15 @@ choicesTest('real choices keep option presence and the standalone permission', a
     expect.soft(await options(page, first.id)).toMatchObject([deskChoice]);
     expect.soft(await resolve(page, first.id, selection)).toEqual({ ...defaultChoice, ...selection });
     expect.soft(await resolve(page, second.id)).toBeUndefined();
+  });
+
+  await test.step('A signed-in Codex description is selectable beside Claude Code on its machine.', async () => {
+    choices.attempts[1]!.send({ change: { case: 'saved', value: codexChoice } });
+    await expect.poll(() => records(page)).toMatchObject([deskChoice, codexChoice]);
+    expect.soft(await options(page, first.id)).toMatchObject([deskChoice, codexChoice]);
+    const codex = { harness: 'codex', modelId: firstModel.id, effortId: firstModel.efforts[1]!.id };
+    expect.soft(await resolve(page, first.id, codex)).toEqual({ ...codex, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
+    expect.soft(await resolve(page, first.id, selection)).toEqual({ ...defaultChoice, ...selection });
+    expect.soft(await resolve(page, second.id, codex)).toBeUndefined();
   });
 });

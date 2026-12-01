@@ -73,7 +73,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			}},
 		}, nil
 	case *linkv1.Command_DescribeHarness:
-		if action == nil || action.DescribeHarness.GetHarness() != "claude" {
+		if action == nil || !agentHarness(action.DescribeHarness.GetHarness()) {
 			break
 		}
 		return string(CommandDescribeHarness), &linkv1.Command{
@@ -100,7 +100,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 }
 
 func validStartAgent(start *linkv1.StartAgent) bool {
-	return start != nil && runUUID.MatchString(start.AgentId) && start.Harness == "claude" &&
+	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
 		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
@@ -139,4 +139,9 @@ func copyOptionalString(value *string) *string {
 	}
 	copy := *value
 	return &copy
+}
+
+// agentHarness names the harnesses that a client can describe and start.
+func agentHarness(name string) bool {
+	return name == "claude" || name == "codex"
 }

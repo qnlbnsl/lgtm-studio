@@ -42,7 +42,6 @@ const (
 	actionEnded          = "The agent has ended."
 	actionStopping       = "The agent is stopping."
 	actionStarting       = "The agent is starting."
-	actionAnswering      = "The agent is already answering."
 	actionMaxTextBytes   = 32768
 	actionMaxKeyBytes    = 256
 	actionCommandTTLText = "2 minutes"
@@ -116,13 +115,6 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 		if reply.GetTurn() != 2 {
 			t.Errorf("A replay with an unknown field returned turn %d, want the saved turn 2.", reply.GetTurn())
 		}
-		f.requireNoAction(t, lead, before)
-	})
-
-	t.Run("BusyRefusal", func(t *testing.T) {
-		before := f.observe(t, lead)
-		_, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: "Another message"}, actionKey(t))
-		requireActionRefusal(t, err, connect.CodeFailedPrecondition, actionAnswering)
 		f.requireNoAction(t, lead, before)
 	})
 
@@ -206,7 +198,6 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 		stopping := f.lead(t, machine, "working", true)
 		f.intent(t, stopping, false, true)
 		starting := f.lead(t, machine, "starting", true)
-		answering := f.lead(t, machine, "working", true)
 		offline := f.lead(t, f.machine(t), "working", true)
 		for _, tc := range []struct {
 			name     string
@@ -217,7 +208,6 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 			{"Final", final, connect.CodeFailedPrecondition, actionEnded},
 			{"StoppingBeforeActive", stopping, connect.CodeFailedPrecondition, actionStopping},
 			{"Starting", starting, connect.CodeFailedPrecondition, actionStarting},
-			{"Answering", answering, connect.CodeFailedPrecondition, actionAnswering},
 			{"OfflineBeforeActive", offline, connect.CodeUnavailable, actionOffline},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

@@ -137,7 +137,7 @@ func appSendCommandDone(t *testing.T, stream *appOpenStream, command *linkv1.Com
 
 func appCommandInventory(t *testing.T, stream *appOpenStream, number uint64, version string) {
 	t.Helper()
-	harnesses := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "codex", Version: &version}}}
+	harnesses := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "gemini", Version: &version}}}
 	sendAppOpen(t, stream, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: number, Report: &linkv1.Event_HarnessesFound{HarnessesFound: harnesses},
 	}}})
@@ -160,7 +160,7 @@ func appWatchMachine(t *testing.T, watch *connect.ServerStreamForClient[webv1.Wa
 func appHasHarnessVersion(machine *webv1.Client, version string) bool {
 	harnesses := machine.GetHarnesses()
 	return machine.GetHarnessesScanned() && len(harnesses) == 1 &&
-		harnesses[0].GetHarness() == "codex" && harnesses[0].GetVersion() == version
+		harnesses[0].GetHarness() == "gemini" && harnesses[0].GetVersion() == version
 }
 
 func appAwaitCommandDone(t *testing.T, obs *pgx.Conn, machine string, command *linkv1.Command, failure string) {

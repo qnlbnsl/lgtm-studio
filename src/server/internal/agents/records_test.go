@@ -47,8 +47,12 @@ func TestAgentsMigration(t *testing.T) {
 				t.Errorf("The Agents migration did not create %s.", table)
 			}
 		}
-		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'agents'"); got != 1 {
-			t.Errorf("The Agents ledger records version %d, want 1.", got)
+		files, err := fs.ReadDir(Migrations().Files, ".")
+		if err != nil {
+			t.Fatal("The Agents migrations could not be listed.")
+		}
+		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'agents'"); got != len(files) {
+			t.Errorf("The Agents ledger records version %d, want the newest migration %d.", got, len(files))
 		}
 	})
 

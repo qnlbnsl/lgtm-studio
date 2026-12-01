@@ -76,7 +76,7 @@ func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 	if !filepath.IsAbs(helper) {
 		return nil, errGuardStart
 	}
-	env, ok := guardEnvironment(spec.Env, spec.Launch.ClaudeOverride)
+	env, ok := guardEnvironment(spec.Env, spec.Launch)
 	if !ok || !validGuardLaunch(spec.Launch) {
 		return nil, errGuardAdapter
 	}
@@ -433,7 +433,7 @@ func runGuardLeader(handoff guardHandoff, gate, status, dir *os.File) int {
 	}
 	closeGuardFiles(gate)
 	launch := handoff.Launch
-	env, ok := guardEnvironment(handoff.Env, launch.ClaudeOverride)
+	env, ok := guardEnvironment(handoff.Env, launch)
 	if !ok || !validGuardLaunch(launch) || unix.Fchdir(int(dir.Fd())) != nil {
 		writeGuardByte(status, guardAdapterFailed)
 		return 1
@@ -466,8 +466,14 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	if _, ok := launch.Members[launch.Program]; !ok {
 		return false
 	}
-	if launch.ClaudeOverride != "" {
-		if _, ok := launch.Members[launch.ClaudeOverride]; !ok {
+	if !knownHarness(launch.Harness) && launch.Harness != "" {
+		return false
+	}
+	for _, override := range []string{launch.ClaudeOverride, launch.CodexOverride} {
+		if override == "" {
+			continue
+		}
+		if _, ok := launch.Members[override]; !ok {
 			return false
 		}
 	}
@@ -485,7 +491,7 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	return true
 }
 
-func guardEnvironment(source []string, override string) ([]string, bool) {
+func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	if source == nil {
 		source = os.Environ()
 	}
@@ -516,8 +522,11 @@ func guardEnvironment(source []string, override string) ([]string, bool) {
 		}
 		env = append(env, value)
 	}
-	if override != "" {
-		env = append(env, "CLAUDE_CODE_EXECUTABLE="+override)
+	if launch.Harness == codexHarness {
+		return append(env, codexEnvironment(launch.CodexOverride)...), true
+	}
+	if launch.ClaudeOverride != "" {
+		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)
 	}
 	env = append(env,
 		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
@@ -545,7 +554,7 @@ func openGuardLaunchMembers(launch adapterLaunch) (map[string]guardLaunchMember,
 		members[path] = guardLaunchMember{file: file}
 		if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o022 != 0 ||
 			(stat.Uid != 0 && int(stat.Uid) != os.Geteuid()) ||
-			((path == launch.Program || path == launch.ClaudeOverride) && stat.Mode&0o111 == 0) {
+			((path == launch.Program || path == launch.ClaudeOverride || path == launch.CodexOverride) && stat.Mode&0o111 == 0) {
 			closeGuardLaunchMembers(members)
 			return nil, false
 		}

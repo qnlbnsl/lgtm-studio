@@ -349,7 +349,7 @@ func validTurnEnded(report *linkv1.TurnEnded) bool {
 }
 
 func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
-	if report == nil || !runUUID.MatchString(report.CommandId) || report.Harness != "claude" {
+	if report == nil || !runUUID.MatchString(report.CommandId) || !agentHarness(report.Harness) {
 		return false
 	}
 	switch result := report.Result.(type) {

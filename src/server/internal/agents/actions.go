@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -34,70 +33,27 @@ type actionLead struct {
 	activeTurn *int64
 }
 
-// SendMessage opens the next turn and stores its prompt in one keyed write.
+// SendMessage stores the owner's message and its command in one keyed write. A message to an idle
+// agent begins a turn, and a message to a working agent joins its active turn.
 func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.SendMessageRequest]) (*connect.Response[webv1.SendMessageResponse], error) {
 	agentID, body := req.Msg.GetAgentId(), req.Msg.GetText()
 	if err := validateActionAgent(ctx, agentID); err != nil {
 		return nil, err
 	}
-	if !validLeadReportText(body, 32_768) || strings.TrimSpace(body) == "" {
+	if !validMessageText(body) {
 		return nil, agentActionError(connect.CodeInvalidArgument, "The goal or message is invalid.")
 	}
 	response := new(webv1.SendMessageResponse)
 	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
-			turn, err := s.sendMessage(ctx, tx, machine.ID, lead, body)
-			response.Turn = turn
+			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, body)
+			response.Turn, response.Item = delivered.Turn, delivered.Item
 			return err
 		}, body)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
-}
-
-func (s *Service) sendMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, body string) (uint64, error) {
-	if lead.final() {
-		return 0, errActionEnded
-	}
-	if lead.startID != nil {
-		intent, err := readStopIntent(ctx, tx, machineID, lead.agentID, *lead.startID)
-		if err != nil {
-			return 0, err
-		}
-		if intent != nil && !intent.unknownStart && intent.ownerRequestedBy != nil {
-			return 0, errActionStopping
-		}
-	}
-	if lead.state == "starting" {
-		return 0, errActionStarting
-	}
-	if lead.activeTurn != nil {
-		return 0, errActionAnswering
-	}
-	if lead.startID == nil {
-		return 0, errActionInternal
-	}
-	var turn, revision int64
-	err := tx.QueryRow(ctx, `
-UPDATE agents SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
-    active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
-    state_thread_revision = thread_revision + 1
-WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &revision)
-	if err != nil {
-		return 0, err
-	}
-	if err := insertUserItem(ctx, tx, lead.agentID, turn, revision, body); err != nil {
-		return 0, err
-	}
-	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
-			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: body,
-		}},
-	}, s.limits.Turn); err != nil {
-		return 0, err
-	}
-	return uint64(turn), recordLeadReference(tx, false, "agents", "", lead.agentID)
 }
 
 // CancelReply queues cancellation only for the exact active turn named in the request.
@@ -280,6 +236,9 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		}
 		return proto.Marshal(response)
 	})
+	if errors.Is(err, errActionMessagesWaiting) {
+		return connect.NewError(connect.CodeFailedPrecondition, errActionMessagesWaiting)
+	}
 	if err != nil {
 		return agentActionWriteError(err)
 	}

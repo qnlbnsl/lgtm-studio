@@ -1001,8 +1001,8 @@ Each builder writes the few tests its item needs first, and one reviewer of the 
 | K-1 | Contract | Link revision 4 and the public interface of sprints 6 and 7, with the freeze of revision 4. | `src/contracts/` | Nothing |
 | S-L | Server | The link at revision 4, for both sprints: the new command and reports delivered to their parts, the two end reasons, and the two calls beside the stream with a registration for parts. | `src/server/internal/link/` | K-1 |
 | S6-1 | Server | Steering, `DeliverMessage`, `SendMessage` during a turn, and the end of a turn while messages wait. | `src/server/internal/agents/`: `actions.go`, `settlement.go`, the applying of `TurnEnded` in `reports.go`, a new `steer.go`, `migrations/0002_steering.sql` | K-1 |
-| S6-2 | Server | `ResumeAgent`, the reports of a resumed start, and the table of holds. | `src/server/internal/agents/`: a new `resume.go`, `reports.go`, `lead.go`, `models.go`, `migrations/0003_resume.sql`. `src/server/internal/projects/`: a new `holds.go`, `lead_lifecycle.go`, `create_project.go`, `migrations/0003_holds.sql` | K-1, and S6-1 for `reports.go` |
-| S6-3 | Server | Tool details, whole outputs, `ListThreadItems` and `GetToolOutput`. | `src/server/internal/agents/`: `output.go`, `thread.go`, a new `pages.go`, `migrations/0004_tool_output.sql` | K-1 |
+| S6-2 | Server | `ResumeAgent`, the reports of a resumed start, and the table of holds. | `src/server/internal/agents/`: a new `resume.go`, `reports.go`, `lead.go`, `models.go`, `migrations/0004_resume.sql`. `src/server/internal/projects/`: a new `holds.go`, `lead_lifecycle.go`, `create_project.go`, `migrations/0003_holds.sql` | K-1, and S6-1 for `reports.go` |
+| S6-3 | Server | Tool details, whole outputs, `ListThreadItems` and `GetToolOutput`. | `src/server/internal/agents/`: `output.go`, `thread.go`, a new `pages.go`, `migrations/0003_tool_output.sql` | K-1 |
 | C-L | Client | The link at revision 4, for both sprints, with the caller for the calls beside the stream. | `src/client/internal/link/` | K-1 |
 | C6-1 | Client | Steering in the runner, the capabilities read at `initialize`, and the two end reasons of issue 1815. | `src/client/internal/runner/`: `turn.go`, a new `steer.go`, the reading of `initialize` in `acp.go` | K-1 |
 | C6-2 | Client | Resume in the runner. | `src/client/internal/runner/`: a new `acp_resume.go`, the opening of a session in `acp.go`, `runner.go` | C6-1, for `acp.go` |
@@ -1269,6 +1269,76 @@ T8 is the owner's own check.
 10. A worker without a branch shares its lead's checkout. A worktree stays after its worker ends, until sprint 9.
 11. Workers are named "Builder 1", "Test writer 1", "Reviewer 1", counted within a project.
 12. Five visible changes: workers in the tree; workers in the command center; a worker's thread with a composer; notices in the lead's thread; the sender of a message from an agent. The sentences are proposed copy, shown to the owner before the website is built.
+
+## Sprint 8: Codex beside Claude Code
+
+The owner decided on 2026-11-30 to build Codex before the other harnesses, and without a plan document.
+Steering, "Resume" and a permission request from Codex are not part of this step.
+
+### Codex
+
+**The adapter.** The ACP adapter for Codex is published by the Agent Client Protocol project as `codex-acp`.
+Its newest release on 2026-11-30 is 2.12.1, of 2026-11-26.
+It is published only as an npm package, which holds one JavaScript file and no program for any platform.
+That file needs Node, and it needs a Codex program.
+
+The client therefore pins three archives, and it checks each archive and the one file it uses by its SHA-256 hash:
+
+| Part | Release | Source |
+|---|---|---|
+| The adapter | `codex-acp` 2.12.1 | The npm registry |
+| Codex | 0.172.0, the version that the adapter requires | OpenAI's release page of Codex |
+| Node | 26.13.1, the newest long-term support release that is at least two weeks old | The download site of Node |
+
+Pins exist for Linux on amd64 and on arm64 with the GNU C Library, and for macOS on arm64.
+Linux with only musl and macOS on Intel have no pin, because Node publishes no official build for musl, and because the owner named these three platforms.
+Node runs the adapter's file, and the adapter runs the pinned Codex through the variable `CODEX_PATH`.
+The client never runs a Codex from the machine's search path.
+`DescribeHarness` installs all three parts, and `StartAgent` only finds them, as for Claude Code.
+
+**Describing Codex.** The runner reads Codex's modes, models and efforts as for Claude Code.
+The description keeps only the four modes of the table below.
+Permission profiles from the owner's Codex configuration are not offered.
+A description that is signed in must offer the mode `agent`, which is the level "Automatic review".
+
+**The five permission levels on Codex.**
+
+| Level | Mode of Codex | Exact |
+|---|---|---|
+| Read only | `read-only` | No |
+| Ask before every change | `read-only` | Yes |
+| Edit files without asking | `workspace-write` | No |
+| Automatic review | `agent` | Yes |
+| Full access | `agent-full-access` | Yes |
+
+Codex has no mode that refuses a change without asking.
+Its mode `read-only` asks before every change, so it serves the level "Ask before every change" exactly.
+For the level "Read only" it is not exact: the runner refuses every request until sprint 7, so a lead is read only today, but an approved request will be able to write.
+The mode `workspace-write` writes files in the repository without asking, as `acceptEdits` does.
+It is not exact, because Codex also runs commands inside its sandbox without asking, where Claude Code asks.
+
+**The proof of a turn.** The adapter of Claude Code reports the folder, the tool servers, the plugins and the skills at the start of every turn, and the runner checks that report.
+The adapter of Codex sends no such report.
+A turn of Codex is therefore proved when its prompt is written.
+The runner cannot confirm from Codex itself that a session runs in the held folder or that it is clean.
+It relies on the folder that `session/new` names and on the guard's working directory.
+
+**A clean session.** The client controls these:
+
+- `session/new` names no tool server.
+- The adapter gets the short list of environment variables of every adapter, and three more: `CODEX_PATH`, `NO_BROWSER` and `CODEX_CONFIG`. No key of an application programming interface (API) from the client's environment reaches it.
+- `CODEX_CONFIG` sets `notify` to an empty list, so no command of the owner runs after a turn.
+- `CODEX_CONFIG` sets `project_doc_max_bytes` to 0, so Codex reads no `AGENTS.md` of the repository, as Claude Code reads no `CLAUDE.md`.
+
+The client cannot control these, as long as Codex uses the owner's own Codex folder, which holds the sign-in:
+
+- Codex reads the owner's configuration file. It merges its tables key by key, so an override cannot remove the owner's tool servers, hooks, skills or permission profiles.
+- Codex reads the owner's own `AGENTS.md` in that folder.
+- Codex writes the session's history into that folder, so the session appears in the owner's list of Codex sessions.
+
+A private Codex folder for the client would remove all three, and it would also remove the sign-in.
+A copy of the sign-in would drift from the original when Codex renews its token.
+This choice waits for the owner. The sign-in that the server holds, in sprint 9, is the natural moment to make it.
 
 ## Open questions
 

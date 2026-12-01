@@ -770,7 +770,7 @@ viewTest('lead stays working until the answer is shown', async ({ page, rig }) =
       }
       await expect(status(page, 'Working')).toBeVisible();
       await expect(cancelButton(page)).toBeEnabled();
-      await expect(sendButton(page)).not.toBeVisible();
+      await expect(sendButton(page)).toBeVisible();
       await noRpcYet(page, peer, () => peer.agents.attempts.length, 2);
     });
   }
@@ -969,7 +969,7 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
         content: { case: 'note', value: { kind: ThreadNoteKind.AGENT_STOPPED } },
       }, 503n);
       await expect(region(page).getByText(lead.name + ' is stopped.', exact)).toBeVisible();
-      await expectUnavailableAction(page, () => region(page).getByRole('button', { name: 'Resume', ...exact }).click());
+      await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toBeDisabled();
       await noInstruction(region(page), /resume continues from its last turn/i);
       await noRpcYet(page, stoppedPeer, () => stoppedPeer.stop.calls.length, 1);
     });
@@ -983,9 +983,9 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
       failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT },
     });
     await threadSnapshot(failedPeer, 0, 1n, [watchedGoal]);
-    await expect(region(page).getByText('Claude Code is signed out on this machine.', exact)).toBeVisible();
+    await expect(region(page).getByText('The harness is signed out on this machine.', exact)).toBeVisible();
     await expectUnavailableAction(page, () => region(page).getByRole('button', { name: 'Sign in on ' + machine.name, ...exact }).click());
-    await expectUnavailableAction(page, () => region(page).getByRole('button', { name: 'Resume', ...exact }).click());
+    await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toBeDisabled();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await noRpcYet(page, failedPeer, () => failedPeer.stop.calls.length + failedPeer.send.calls.length + failedPeer.cancel.calls.length, 0);
   });

@@ -17,6 +17,8 @@ import (
 const harnessDescriptionLimit = 32768
 
 type describer struct {
+	// harness names the described harness. Empty means Claude Code.
+	harness      string
 	stateDir     string
 	helper       string
 	env          []string
@@ -115,7 +117,7 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 		}
 	}()
 
-	session, err := openSession(ctx, process, dir)
+	session, err := openHarnessSession(ctx, process, dir, d.harness)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +134,7 @@ func (d *describer) describeChoices(ctx context.Context, session *acpSession, ve
 		SignedIn:       session.signedIn(),
 		Cut:            true,
 	}
-	modes := d.screenOptions(session.selectConfig("mode"), recognizedPermissionMode)
+	modes := d.screenOptions(session.selectConfig("mode"), harnessRecognizedMode(d.harness))
 	efforts := d.screenOptions(session.selectConfig("thought_level"), nil)
 	modelConfig := session.selectConfig("model")
 	models := d.screenOptions(modelConfig, nil)
@@ -183,7 +185,7 @@ func (d *describer) describeChoices(ctx context.Context, session *acpSession, ve
 	description.Cut = cut
 
 	if description.SignedIn {
-		if description.AdapterVersion == "" || !hasDescriptionMode(description.Modes, "auto") {
+		if description.AdapterVersion == "" || !hasDescriptionMode(description.Modes, harnessDefaultMode(d.harness)) {
 			return nil, acpSetupFailed
 		}
 	} else if len(description.Modes)+len(description.DefaultModelEfforts)+len(description.Models) == 0 {

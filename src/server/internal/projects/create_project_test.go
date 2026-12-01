@@ -618,7 +618,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		refuse(t, valid, connect.CodeAlreadyExists, createFolderHeld)
 	})
 	unsupported := proto.CloneOf(valid)
-	unsupported.Harness = "codex"
+	unsupported.Harness = "gemini"
 	t.Run("MissingCapacityBeforeHarness", func(t *testing.T) {
 		execProjectMigrationSQL(t, f.observer, "UPDATE machines SET facts = NULL WHERE id = $1", f.machine)
 		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)

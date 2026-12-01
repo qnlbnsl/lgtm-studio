@@ -295,19 +295,23 @@ func validReportText(value string) bool {
 
 // Limits of the Sprint 5 reports, from the frozen contract.
 const (
-	sessionIDLimit       = 256
-	choiceIDLimit        = 128
-	branchLimit          = 1024
-	commitLimit          = 128
-	textPieceLimit       = 16384
-	textItemLimit        = 32768
-	toolTitleLimit       = 512
-	noteSubjectLimit     = 1024
-	descriptionLimit     = 32768
-	adapterVersionLimit  = 128
-	heldStartsLimit      = 64
-	describedHarnessSlug = "claude"
+	sessionIDLimit      = 256
+	choiceIDLimit       = 128
+	branchLimit         = 1024
+	commitLimit         = 128
+	textPieceLimit      = 16384
+	textItemLimit       = 32768
+	toolTitleLimit      = 512
+	noteSubjectLimit    = 1024
+	descriptionLimit    = 32768
+	adapterVersionLimit = 128
+	heldStartsLimit     = 64
 )
+
+// describedHarness names the harnesses whose adapter the runner can describe and start.
+func describedHarness(name string) bool {
+	return name == "claude" || name == "codex"
+}
 
 // validAgentReport checks the shape of the reports that Sprint 5 adds.
 func validAgentReport(event *linkv1.Event) bool {
@@ -428,7 +432,7 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 }
 
 func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
-	if !validLinkCommandID(described.GetCommandId()) || described.GetHarness() != describedHarnessSlug {
+	if !validLinkCommandID(described.GetCommandId()) || !describedHarness(described.GetHarness()) {
 		return false
 	}
 	switch result := described.GetResult().(type) {

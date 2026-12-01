@@ -63,7 +63,7 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 }
 
 func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) error {
-	if lead.GetHarness() != "claude" {
+	if !leadHarness(lead.GetHarness()) {
 		return projects.ErrLeadChoiceUnavailable
 	}
 	var data []byte
@@ -80,7 +80,7 @@ SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND pr
 	if err := proto.Unmarshal(data, &choice); err != nil {
 		return projects.ErrLeadChoiceUnavailable
 	}
-	if !supportsLeadSelection(choice.GetDescription(), lead.GetModelId(), lead.GetEffortId()) {
+	if !supportsLeadSelection(lead.GetHarness(), choice.GetDescription(), lead.GetModelId(), lead.GetEffortId()) {
 		return projects.ErrLeadChoiceUnavailable
 	}
 	return nil

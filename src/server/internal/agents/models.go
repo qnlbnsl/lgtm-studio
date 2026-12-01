@@ -6,9 +6,9 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-func supportsLeadSelection(description *webv1.HarnessDescription, modelID, effortID string) bool {
+func supportsLeadSelection(harness string, description *webv1.HarnessDescription, modelID, effortID string) bool {
 	if !description.GetSignedIn() || description.GetAdapterVersion() == "" ||
-		!hasHarnessOption(description.GetModes(), "auto") {
+		!hasHarnessOption(description.GetModes(), defaultLeadMode(harness)) {
 		return false
 	}
 	if modelID == "" {
@@ -26,4 +26,20 @@ func hasHarnessOption(options []*webv1.HarnessOption, id string) bool {
 	return slices.ContainsFunc(options, func(option *webv1.HarnessOption) bool {
 		return option.GetId() == id
 	})
+}
+
+// leadHarnesses are the harnesses that a lead can run on, in the order of the scan.
+var leadHarnesses = []string{"claude", "codex"}
+
+func leadHarness(name string) bool {
+	return slices.Contains(leadHarnesses, name)
+}
+
+// defaultLeadMode is the mode of the level "Automatic review" on the harness. A description
+// that is signed in must offer it, because a new lead without a saved level gets it.
+func defaultLeadMode(harness string) string {
+	if harness == "codex" {
+		return "agent"
+	}
+	return "auto"
 }

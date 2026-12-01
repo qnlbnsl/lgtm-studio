@@ -25,7 +25,7 @@ export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | 
 
 export function realLeadChoiceOptions(scope: SessionScope, machineId: string): readonly HarnessChoice[] {
   return currentChoices(scope)?.filter((choice) =>
-    choice.clientId === machineId && choice.harness === 'claude' &&
+    choice.clientId === machineId && (choice.harness === 'claude' || choice.harness === 'codex') &&
     choice.result.case === 'description' && choice.result.value.signedIn,
   ) ?? [];
 }

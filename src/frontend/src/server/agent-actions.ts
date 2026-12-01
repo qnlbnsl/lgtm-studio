@@ -99,17 +99,32 @@ export interface LeadActions {
   canCancel: boolean;
   showStop: boolean;
   canStop: boolean;
+  /** Resume shows on a stopped or failed lead. */
+  showResume: boolean;
+  canResume: boolean;
+  /** True when a resume opens a new session with the original goal instead of the saved one. */
+  resumeOpensNewSession: boolean;
   send(): void;
   cancel(turn: bigint): void;
   stop(): void;
-  canReplay(kind: 'send' | 'cancel' | 'stop'): boolean;
-  replay(kind: 'send' | 'cancel' | 'stop'): void;
+  /** Resumes a stopped or failed lead with the draft as its message, or with no message when the draft is blank. */
+  resume(): void;
+  canReplay(kind: LeadActionKind): boolean;
+  replay(kind: LeadActionKind): void;
 }
+
+/** The protected actions of a lead, each with its own request key. */
+export type LeadActionKind = 'send' | 'cancel' | 'stop' | 'resume';
 
 type LeadRequest =
   | { readonly kind: 'send'; readonly body: { readonly agentId: string; readonly text: string }; readonly generation: number }
   | { readonly kind: 'cancel'; readonly body: { readonly agentId: string; readonly turn: bigint } }
-  | { readonly kind: 'stop'; readonly body: { readonly agentId: string } };
+  | { readonly kind: 'stop'; readonly body: { readonly agentId: string } }
+  | {
+    readonly kind: 'resume'; readonly body: { readonly agentId: string; readonly text?: string }; readonly generation: number;
+    /** The thread revision of the final record that the resume was sent for. */
+    readonly fromRevision: bigint;
+  };
 type LeadIntent = LeadRequest & Retained & { pending: boolean };
 
 interface LeadActionState {
@@ -120,6 +135,12 @@ interface LeadActionState {
   cancellations: Map<bigint, LeadIntent>;
   stop?: LeadIntent | undefined;
   stopAcknowledged?: boolean;
+  resume?: LeadIntent | undefined;
+  /**
+   * The thread revision of the final record whose resume the server accepted. The resume stores a note, so a record
+   * with a newer revision, or one out of its final state, shows the resume, and the latch ends.
+   */
+  resumeAcknowledged?: bigint | undefined;
 }
 
 const leadActionsBySession = new WeakMap<SessionScope, Map<string, LeadActionState>>();
@@ -136,6 +157,7 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
         lead.draft = '';
         lead.send = undefined;
         lead.stop = undefined;
+        lead.resume = undefined;
         lead.cancellations.clear();
       }
       sessionLeads.clear();
@@ -175,6 +197,9 @@ export function bindRealLeadActions(
     const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
     const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
     if (record?.stopping || final) state.stopAcknowledged = false;
+    if (record && state.resumeAcknowledged !== undefined && (!final || record.threadRevision > state.resumeAcknowledged)) {
+      state.resumeAcknowledged = undefined;
+    }
     // The accepted turn may already have finished by the time the unary reply arrives.
     if (view.ready && state.acceptedTurn !== undefined) {
       const accepted = state.acceptedTurn;
@@ -187,19 +212,29 @@ export function bindRealLeadActions(
       currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
     const cancelTurn = active && (shown?.activeTurn ?? 0n) > 0n ? shown?.activeTurn : undefined;
     const localStop = state.stop?.pending || replayable(state.stop) || state.stopAcknowledged;
-    const canSend = exactTurnReady && agent.state === AgentState.IDLE && agent.activeTurn === undefined &&
+    // From sprint 6 a message to a working lead joins its active turn, so Send stays open while the lead works.
+    const canSend = exactTurnReady &&
+      (agent.state === AgentState.IDLE && agent.activeTurn === undefined || agent.state === AgentState.WORKING) &&
       !!state.draft.trim() && !state.send?.pending && state.acceptedTurn === undefined &&
       !agent.stopping && !localStop;
     const canCancel = cancelTurn !== undefined && (exactTurnReady && !state.cancellations.get(cancelTurn)?.pending ||
       replayable(state.cancellations.get(cancelTurn)));
     const canStop = active && !!record && showStop && !record.stopping && !state.stop?.pending && !state.stopAcknowledged;
-    return { canSend, cancelTurn, canCancel, showStop: active && showStop, canStop };
+    // Resume needs the current record, because only it says whether the server would accept a resume now.
+    const resumeReady = active && !!agent && (agent.state === AgentState.STOPPED || agent.state === AgentState.FAILED) &&
+      currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
+    const canResume = resumeReady && agent.canResume && !state.resume?.pending && state.resumeAcknowledged === undefined;
+    return {
+      canSend, cancelTurn, canCancel, showStop: active && showStop, canStop,
+      showResume: active && final, canResume, resumeOpensNewSession: active && final && !!record?.resumeOpensNewSession,
+    };
   }
 
-  function sendReplay(): LeadIntent | undefined {
-    const intent = state.send;
-    if (replayable(intent) && intent.kind === 'send' && intent.generation === state.generation) return intent;
+  function draftReplay(kind: 'send' | 'resume'): LeadIntent | undefined {
+    const intent = state[kind];
+    if (replayable(intent) && intent.kind === kind && intent.generation === state.generation) return intent;
   }
+  const sendReplay = () => draftReplay('send');
 
   function intentForReplay(kind: LeadRequest['kind']): LeadIntent | undefined {
     if (!visible()) return;
@@ -226,7 +261,8 @@ export function bindRealLeadActions(
       if (intent.kind === 'cancel') state.cancellations.delete(intent.body.turn);
       else state[intent.kind] = undefined;
     };
-    const currentFeedback = () => visible() && (intent.kind !== 'send' || state.generation === intent.generation);
+    const currentFeedback = () => visible() &&
+      (intent.kind !== 'send' && intent.kind !== 'resume' || state.generation === intent.generation);
 
     try {
       if (intent.kind === 'send') {
@@ -236,6 +272,15 @@ export function bindRealLeadActions(
         if (currentFeedback()) state.draft = '';
       } else if (intent.kind === 'cancel') {
         await callAction(intent.key, attempt, (options) => agents.cancelReply(intent.body, options), options);
+      } else if (intent.kind === 'resume') {
+        const reply = await callAction(intent.key, attempt, (options) => agents.resumeAgent(intent.body, options), options);
+        if (!reply || !isCurrent()) return;
+        const now = currentLead(scope, agentId)?.agent;
+        // The watch may already show the resumed lead. Only a lead still shown as final at its old revision is latched.
+        if (!now || (now.state === AgentState.STOPPED || now.state === AgentState.FAILED) && now.threadRevision <= intent.fromRevision) {
+          state.resumeAcknowledged = intent.fromRevision;
+        }
+        if (currentFeedback()) state.draft = '';
       } else {
         await callAction(intent.key, attempt, (options) => agents.stopAgent(intent.body, options), options);
         if (isCurrent()) state.stopAcknowledged = true;
@@ -282,19 +327,38 @@ export function bindRealLeadActions(
     else start({ kind: 'stop', body: { agentId } });
   }
 
+  function resume(): void {
+    if (!visible()) return;
+    const retry = draftReplay('resume');
+    if (retry) {
+      void dispatch(retry);
+      return;
+    }
+    const record = currentLead(scope, agentId)?.agent;
+    if (!readiness().canResume || !record) return;
+    // A blank box means no message: the server then stores its carry-on message.
+    const text = state.draft.trim() ? state.draft : undefined;
+    start({
+      kind: 'resume', body: { agentId, ...(text !== undefined && { text }) }, generation: state.generation,
+      fromRevision: record.threadRevision,
+    });
+  }
+
   return () => {
     const ready = readiness();
     return {
       ...ready,
       draft: visible() ? state.draft : '',
       canSubmitDraft: ready.canSend || (visible() && !!sendReplay()),
+      // An unresolved resume of the same draft may be sent again under its key.
+      canResume: ready.canResume || (ready.showResume && !!draftReplay('resume')),
       setDraft(text) {
         if (!visible()) return;
         state.draft = text;
         state.generation++;
         notify();
       },
-      send, cancel, stop,
+      send, cancel, stop, resume,
       canReplay: (kind) => !!intentForReplay(kind),
       replay(kind) {
         const retry = intentForReplay(kind);

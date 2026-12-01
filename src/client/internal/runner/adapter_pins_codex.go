@@ -1,0 +1,156 @@
+package runner
+
+import "encoding/hex"
+
+// The pinned parts of the Agent Client Protocol (ACP) adapter for Codex.
+//
+// The adapter's current home is agentclientprotocol/codex-acp. Its release
+// 2.12.1 of 2026-11-26 is published only as an npm package: one JavaScript
+// file that needs Node and a Codex executable, and no program per platform.
+// The client therefore pins three archives and verifies each by its SHA-256
+// digest: the adapter's npm package, the Codex release that the adapter
+// requires (^0.172.0), and a Node release on the long-term support line.
+// The adapter receives the pinned Codex through CODEX_PATH, so it never runs
+// a Codex from the search path or from npm.
+const (
+	codexAdapterRelease = "2.12.1"
+	codexRelease        = "0.172.0"
+	codexNodeRelease    = "26.13.1"
+
+	codexScriptName = "codex-acp.mjs"
+	codexNodeName   = "node"
+	codexBinaryName = "codex"
+)
+
+// codexPinRow is one archive of a part. An empty suffix means every platform.
+type codexPinRow struct {
+	platform       string
+	url, archive   string
+	member, digest string
+	size           int64
+}
+
+var codexScriptRow = codexPinRow{"",
+	"https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-" + codexAdapterRelease + ".tgz",
+	"eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce",
+	"package/dist/index.js",
+	"df41d2b8fc9d1247c035adcaf73d639c610b579ed84dbe5e6e98f51cc2940827", 2_295_208}
+
+// The Codex release publishes a static musl program for Linux, which also runs on a GNU host.
+var codexBinaryRows = []codexPinRow{
+	{"linux-amd64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-x86_64-unknown-linux-musl.tar.gz",
+		"a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392",
+		"codex-x86_64-unknown-linux-musl",
+		"ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d", 321_244_472},
+	{"linux-arm64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-aarch64-unknown-linux-musl.tar.gz",
+		"0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e",
+		"codex-aarch64-unknown-linux-musl",
+		"28c24ad7fb3bf29c95cd66a12e72d2219f06170efefae8b02002ceb50e2866b9", 314_123_416},
+	{"darwin-arm64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-aarch64-apple-darwin.tar.gz",
+		"bd121f8abd6b28b3fc476da04a348e25a83e89eda19d39107f68f8e966053092",
+		"codex-aarch64-apple-darwin",
+		"f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6", 304_630_320},
+}
+
+// The official Node builds for Linux need the GNU C Library.
+var codexNodeRows = []codexPinRow{
+	{"linux-amd64",
+		"https://nodejs.org/dist/v" + codexNodeRelease + "/node-v" + codexNodeRelease + "-linux-x64.tar.gz",
+		"518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778",
+		"node-v" + codexNodeRelease + "-linux-x64/bin/node",
+		"d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9", 150_348_872},
+	{"linux-arm64",
+		"https://nodejs.org/dist/v" + codexNodeRelease + "/node-v" + codexNodeRelease + "-linux-arm64.tar.gz",
+		"80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d",
+		"node-v" + codexNodeRelease + "-linux-arm64/bin/node",
+		"de21e5b6e081aa16f86413aeba8c77fac44670cb6fe2748cc7c00329e6e6aa3a", 150_330_040},
+	{"darwin-arm64",
+		"https://nodejs.org/dist/v" + codexNodeRelease + "/node-v" + codexNodeRelease + "-darwin-arm64.tar.gz",
+		"aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735",
+		"node-v" + codexNodeRelease + "-darwin-arm64/bin/node",
+		"266dec4dce3a6cdcf5cdc38722a00cf5ae6a12cc51068d2a227655bbb75751ec", 147_366_176},
+}
+
+// adapterPart is one pinned archive that holds exactly one member the launch uses.
+// Other members of the archive are skipped. The member is stored under Stored.
+type adapterPart struct {
+	URL, Asset, Version string
+	ArchiveSHA256       [32]byte
+	Member, Stored      string
+	MemberSHA256        [32]byte
+	MemberSize          int64
+}
+
+// codexPins are the three parts of a Codex launch: the script, Node and Codex.
+type codexPins struct {
+	Script, Node, Codex adapterPart
+}
+
+func (row codexPinRow) part(version, stored string) (adapterPart, bool) {
+	part := adapterPart{URL: row.url, Version: version, Member: row.member, Stored: stored, MemberSize: row.size}
+	if i := lastSlash(row.url); i >= 0 {
+		part.Asset = row.url[i+1:]
+	}
+	for _, digest := range []struct {
+		dst  *[32]byte
+		text string
+	}{{&part.ArchiveSHA256, row.archive}, {&part.MemberSHA256, row.digest}} {
+		if n, err := hex.Decode(digest.dst[:], []byte(digest.text)); err != nil || n != len(digest.dst) {
+			return adapterPart{}, false
+		}
+	}
+	return part, part.Asset != ""
+}
+
+func lastSlash(text string) int {
+	for i := len(text) - 1; i >= 0; i-- {
+		if text[i] == '/' {
+			return i
+		}
+	}
+	return -1
+}
+
+// codexPinsForPlatform selects the parts of a target. Linux needs the GNU C Library for Node.
+func codexPinsForPlatform(platform adapterPlatform) (codexPins, bool) {
+	var name string
+	switch {
+	case platform.OS == "linux" && platform.GNU && (platform.Arch == "amd64" || platform.Arch == "arm64"):
+		name = "linux-" + platform.Arch
+	case platform.OS == "darwin" && platform.Arch == "arm64":
+		name = "darwin-arm64"
+	default:
+		return codexPins{}, false
+	}
+	pins := codexPins{}
+	var ok bool
+	if pins.Script, ok = codexScriptRow.part("codex-acp-"+codexAdapterRelease, codexScriptName); !ok {
+		return codexPins{}, false
+	}
+	for _, group := range []struct {
+		rows    []codexPinRow
+		dst     *adapterPart
+		version string
+		stored  string
+	}{
+		{codexNodeRows, &pins.Node, "node-" + codexNodeRelease, codexNodeName},
+		{codexBinaryRows, &pins.Codex, "codex-" + codexRelease, codexBinaryName},
+	} {
+		found := false
+		for _, row := range group.rows {
+			if row.platform == name {
+				if *group.dst, found = row.part(group.version, group.stored); !found {
+					return codexPins{}, false
+				}
+				break
+			}
+		}
+		if !found {
+			return codexPins{}, false
+		}
+	}
+	return pins, true
+}

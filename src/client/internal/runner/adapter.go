@@ -31,6 +31,10 @@ type adapterLaunch struct {
 	Members        map[string][32]byte
 	ClaudeOverride string
 	Identities     map[string]adapterFileIdentity
+	// Harness names the adapter's harness. Empty means Claude Code.
+	Harness string `json:",omitempty"`
+	// CodexOverride is the verified Codex program that a Codex adapter runs.
+	CodexOverride string `json:",omitempty"`
 }
 
 // adapterFileIdentity names one file by its device and file number.
@@ -53,6 +57,8 @@ type adapterCache struct {
 	root        string
 	pin         adapterPin
 	openArchive func(context.Context, string) (io.ReadCloser, error)
+	// part replaces pin with one archive whose single used member is stored under its own name.
+	part *adapterPart
 
 	mu sync.Mutex
 }
@@ -60,11 +66,12 @@ type adapterCache struct {
 // resolve returns the verified launch of the cached entry. With install set it replaces
 // a missing or damaged entry from one fresh archive first. Every failure is errGuardAdapter.
 func (c *adapterCache) resolve(ctx context.Context, install bool) (adapterLaunch, error) {
-	if c == nil || c.pin.Asset == "" || c.pin.Version == "" ||
+	if c == nil || c.asset() == "" || c.version() == "" ||
 		!filepath.IsAbs(c.root) || filepath.Clean(c.root) != c.root {
 		return adapterLaunch{}, errGuardAdapter
 	}
-	entry := filepath.Join(c.root, c.pin.Version+"-"+hex.EncodeToString(c.pin.ArchiveSHA256[:]))
+	digest := c.archiveDigest()
+	entry := filepath.Join(c.root, c.version()+"-"+hex.EncodeToString(digest[:]))
 	if launch, err := c.verifyEntry(entry); err == nil || !install {
 		return launch, err
 	}
@@ -112,17 +119,18 @@ func (c *adapterCache) verifyEntry(entry string) (adapterLaunch, error) {
 	if !privateAdapterDirectory(c.root) || !publishedAdapterDirectory(entry) {
 		return adapterLaunch{}, errGuardAdapter
 	}
+	members := c.members()
 	names, err := readAdapterDirectory(entry)
-	if err != nil || len(names) != 2 {
+	if err != nil || len(names) != len(members) {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	launch := adapterLaunch{
-		Program: filepath.Join(entry, adapterMemberName), Version: c.pin.Version,
-		Members:    make(map[string][32]byte, 2),
-		Identities: make(map[string]adapterFileIdentity, 2),
+		Program: filepath.Join(entry, members[0].storedName()), Version: c.version(),
+		Members:    make(map[string][32]byte, len(members)),
+		Identities: make(map[string]adapterFileIdentity, len(members)),
 	}
-	for _, member := range c.members() {
-		path := filepath.Join(entry, member.name)
+	for _, member := range members {
+		path := filepath.Join(entry, member.storedName())
 		identity, ok := verifyAdapterMember(path, member)
 		if !ok {
 			return adapterLaunch{}, errGuardAdapter
@@ -137,13 +145,47 @@ type adapterMember struct {
 	name   string
 	size   int64
 	digest [32]byte
+	// stored is the member's name in the entry. Empty means its name in the archive.
+	stored string
 }
 
-func (c *adapterCache) members() []adapterMember {
-	return []adapterMember{
-		{adapterMemberName, c.pin.AdapterSize, c.pin.AdapterSHA256},
-		{adapterCompanionName, c.pin.CompanionSize, c.pin.CompanionSHA256},
+func (m adapterMember) storedName() string {
+	if m.stored != "" {
+		return m.stored
 	}
+	return m.name
+}
+
+// members lists the members of the entry. The first one is the launched program.
+func (c *adapterCache) members() []adapterMember {
+	if c.part != nil {
+		return []adapterMember{{name: c.part.Member, size: c.part.MemberSize, digest: c.part.MemberSHA256, stored: c.part.Stored}}
+	}
+	return []adapterMember{
+		{name: adapterMemberName, size: c.pin.AdapterSize, digest: c.pin.AdapterSHA256},
+		{name: adapterCompanionName, size: c.pin.CompanionSize, digest: c.pin.CompanionSHA256},
+	}
+}
+
+func (c *adapterCache) asset() string {
+	if c.part != nil {
+		return c.part.Asset
+	}
+	return c.pin.Asset
+}
+
+func (c *adapterCache) version() string {
+	if c.part != nil {
+		return c.part.Version
+	}
+	return c.pin.Version
+}
+
+func (c *adapterCache) archiveDigest() [32]byte {
+	if c.part != nil {
+		return c.part.ArchiveSHA256
+	}
+	return c.pin.ArchiveSHA256
 }
 
 func privateAdapterDirectory(path string) bool {
@@ -266,9 +308,9 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 	if err != nil {
 		return err
 	}
-	if strings.HasSuffix(c.pin.Asset, ".zip") {
+	if strings.HasSuffix(c.asset(), ".zip") {
 		err = c.extractZip(download, size, staging)
-	} else if strings.HasSuffix(c.pin.Asset, ".tar.gz") {
+	} else if strings.HasSuffix(c.asset(), ".tar.gz") || strings.HasSuffix(c.asset(), ".tgz") {
 		err = c.extractTar(download, staging)
 	} else {
 		err = errGuardAdapter
@@ -301,7 +343,7 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 func (c *adapterCache) fetch(ctx context.Context, file *os.File) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, adapterTransferLimit)
 	defer cancel()
-	body, err := c.openArchive(ctx, c.pin.Asset)
+	body, err := c.openArchive(ctx, c.asset())
 	if err != nil {
 		return 0, errGuardAdapter
 	}
@@ -310,7 +352,7 @@ func (c *adapterCache) fetch(ctx context.Context, file *os.File) (int64, error) 
 	n, err := io.Copy(io.MultiWriter(file, hash),
 		io.LimitReader(adapterContextReader{ctx: ctx, reader: body}, adapterTransferBytes+1))
 	if err != nil || n > adapterTransferBytes || ctx.Err() != nil ||
-		[sha256.Size]byte(hash.Sum(nil)) != c.pin.ArchiveSHA256 {
+		[sha256.Size]byte(hash.Sum(nil)) != c.archiveDigest() {
 		return 0, errGuardAdapter
 	}
 	if err := file.Sync(); err != nil {
@@ -336,15 +378,21 @@ func (r adapterContextReader) Read(p []byte) (int, error) {
 }
 
 // adapterExtraction admits each expected member exactly once.
+// A part's archive may hold other members, which are skipped.
 type adapterExtraction struct {
-	expected map[string]adapterMember
-	seen     map[string]bool
-	dir      string
+	expected   map[string]adapterMember
+	seen       map[string]bool
+	dir        string
+	skipOthers bool
 }
 
 func (c *adapterCache) newExtraction(dir string) *adapterExtraction {
-	x := &adapterExtraction{expected: make(map[string]adapterMember, 2), seen: make(map[string]bool, 2), dir: dir}
-	for _, member := range c.members() {
+	members := c.members()
+	x := &adapterExtraction{
+		expected: make(map[string]adapterMember, len(members)), seen: make(map[string]bool, len(members)),
+		dir: dir, skipOthers: c.part != nil,
+	}
+	for _, member := range members {
 		x.expected[member.name] = member
 	}
 	return x
@@ -352,11 +400,14 @@ func (c *adapterCache) newExtraction(dir string) *adapterExtraction {
 
 func (x *adapterExtraction) write(name string, regular bool, size int64, data io.Reader) error {
 	member, ok := x.expected[name]
+	if !ok && x.skipOthers {
+		return nil
+	}
 	if !ok || x.seen[name] || !regular || size != member.size {
 		return errGuardAdapter
 	}
 	x.seen[name] = true
-	path := filepath.Join(x.dir, name)
+	path := filepath.Join(x.dir, member.storedName())
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o700)
 	if err != nil {
 		return err
@@ -440,14 +491,21 @@ func syncAdapterPath(path string) error {
 // adapterReleaseArchive fetches one asset of the pinned tag from the adapter's public release page.
 // It sends no credential. Only a description reaches it.
 func adapterReleaseArchive(ctx context.Context, asset string) (io.ReadCloser, error) {
+	return adapterFetch(ctx, "https://github.com/"+adapterReleaseRepository+"/releases/download/"+adapterReleaseTag+"/"+asset)
+}
+
+// adapterFetch fetches one public archive over HTTPS. It sends no credential.
+func adapterFetch(ctx context.Context, address string) (io.ReadCloser, error) {
+	if !strings.HasPrefix(address, "https://") {
+		return nil, errGuardAdapter
+	}
 	client := &http.Client{CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if request.URL.Scheme != "https" || len(via) > 5 {
 			return errGuardAdapter
 		}
 		return nil
 	}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://github.com/"+adapterReleaseRepository+"/releases/download/"+adapterReleaseTag+"/"+asset, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errGuardAdapter
 	}

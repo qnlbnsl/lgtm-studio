@@ -164,7 +164,7 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 		{"unknown description failure", "description refusal", func(e *linkv1.Event) {
 			e.GetHarnessDescribed().Result = &linkv1.HarnessDescribed_Failure{Failure: 99}
 		}},
-		{"description for another harness", "description refusal", func(e *linkv1.Event) { e.GetHarnessDescribed().Harness = "codex" }},
+		{"description for another harness", "description refusal", func(e *linkv1.Event) { e.GetHarnessDescribed().Harness = "gemini" }},
 		{"no repository result", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().Result = nil }},
 		{"missing repository operation", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().OperationId = "" }},
 		{"invalid repository refusal", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().Result = &linkv1.RepositoryMade_Refusal{} }},

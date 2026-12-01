@@ -1,0 +1,363 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const (
+	// maxWaitingMessages is how many messages of one start may wait for MessageDelivered.
+	maxWaitingMessages = 8
+	// messageTextLimit is the largest message in bytes.
+	messageTextLimit = 32_768
+	// commandSteer is the action name under which Link stores the command Steer.
+	commandSteer link.CommandKind = "steer"
+)
+
+var (
+	errActionMessagesWaiting = store.NewDomainError("Earlier messages have not reached the agent yet.")
+	errMessageInvalid        = store.NewDomainError("The goal or message is invalid.")
+)
+
+// MessageOrigin names who sent a message that DeliverMessage stores.
+type MessageOrigin struct {
+	// Kind is the owner, LGTM Studio, another agent or a notice.
+	Kind webv1.MessageOrigin
+	// AgentID is the agent that wrote the message for MESSAGE_ORIGIN_AGENT, or the worker that a
+	// notice is about for MESSAGE_ORIGIN_NOTICE. It is empty for every other origin.
+	AgentID string
+}
+
+// DeliveredMessage names the stored user item of a message and the turn it belongs to.
+type DeliveredMessage struct {
+	// Turn is the active turn that the message joined, or the message's own item when it began a turn.
+	Turn uint64
+	// Item is the number of the stored user item.
+	Item uint64
+}
+
+// DeliverMessage stores a message to an agent and the command that sends it.
+// The caller's write holds the machine's lock and has checked that the machine is connected.
+// An idle agent receives the message as Prompt, which begins a turn at the message's item.
+// A working agent receives it as Steer, and the message belongs to its active turn until the
+// machine reports how it reached the agent.
+func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, agentID string, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	if !validMessageText(text) || !validMessageOrigin(origin) {
+		return DeliveredMessage{}, errMessageInvalid
+	}
+	lead := actionLead{agentID: agentID}
+	err := tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1 AND machine_id = $2",
+		agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DeliveredMessage{}, errActionNoAgent
+	}
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	return s.deliverMessage(ctx, tx, machineID, lead, origin, text)
+}
+
+func (s *Service) deliverMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	if lead.final() {
+		return DeliveredMessage{}, errActionEnded
+	}
+	if lead.startID != nil {
+		intent, err := readStopIntent(ctx, tx, machineID, lead.agentID, *lead.startID)
+		if err != nil {
+			return DeliveredMessage{}, err
+		}
+		if intent != nil && !intent.unknownStart && intent.ownerRequestedBy != nil {
+			return DeliveredMessage{}, errActionStopping
+		}
+	}
+	if lead.state == "starting" {
+		return DeliveredMessage{}, errActionStarting
+	}
+	if lead.startID == nil {
+		return DeliveredMessage{}, errActionInternal
+	}
+	if lead.activeTurn == nil {
+		return s.promptIdleAgent(ctx, tx, machineID, lead, origin, text)
+	}
+	return s.steerWorkingAgent(ctx, tx, machineID, lead, origin, text)
+}
+
+// promptIdleAgent opens the next turn at the message's item and queues Prompt.
+func (s *Service) promptIdleAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	var turn, revision int64
+	err := tx.QueryRow(ctx, `
+UPDATE agents SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
+    active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
+    state_thread_revision = thread_revision + 1
+WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &revision)
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if err := insertMessageItem(ctx, tx, lead.agentID, *lead.startID, turn, turn, revision, origin, text); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
+		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
+			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Text: text,
+		}},
+	}, s.limits.Turn); err != nil {
+		return DeliveredMessage{}, err
+	}
+	return DeliveredMessage{Turn: uint64(turn), Item: uint64(turn)}, recordLeadReference(tx, false, "agents", "", lead.agentID)
+}
+
+// steerWorkingAgent stores the message in the active turn, marks it waiting and queues Steer.
+// The agent stays working.
+func (s *Service) steerWorkingAgent(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	var waiting int
+	err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2",
+		lead.agentID, *lead.startID).Scan(&waiting)
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if waiting >= maxWaitingMessages {
+		return DeliveredMessage{}, errActionMessagesWaiting
+	}
+	turn := *lead.activeTurn
+	var item, revision int64
+	err = tx.QueryRow(ctx, `
+UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
+WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&item, &revision)
+	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if err := insertMessageItem(ctx, tx, lead.agentID, *lead.startID, item, turn, revision, origin, text); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO agent_waiting_messages (agent_id, item, start_id) VALUES ($1, $2, $3)",
+		lead.agentID, item, *lead.startID); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
+		Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
+			AgentId: lead.agentID, StartId: *lead.startID, Turn: uint64(turn), Item: uint64(item), Text: text,
+		}},
+	}, s.limits.Turn); err != nil {
+		return DeliveredMessage{}, err
+	}
+	return DeliveredMessage{Turn: uint64(turn), Item: uint64(item)}, nil
+}
+
+// insertMessageItem stores a user item at the number, turn and revision allocated by the caller.
+func insertMessageItem(ctx context.Context, tx *store.Tx, agentID, startID string, number, turn, revision int64, origin MessageOrigin, text string) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, origin_agent_id, delivery, start_id)
+VALUES ($1, $2, $3, transaction_timestamp(), $4, 'user', $5, $6, NULLIF($7, ''), 'sent', $8)`,
+		agentID, number, turn, revision, text, messageOriginText(origin.Kind), origin.AgentID, startID)
+	if err != nil {
+		return err
+	}
+	return tx.Record(store.ChangeRef{
+		Topic:  "agent_thread",
+		Scope:  agentID,
+		Key:    strconv.FormatInt(number, 10) + "/" + strconv.FormatInt(revision, 10),
+		Change: store.Saved,
+	})
+}
+
+// ApplyMessageDelivered settles one waiting message of the bound producer.
+func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.MessageDelivered) error {
+	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
+		report.GetItem() == 0 || report.GetItem() > math.MaxInt64 {
+		return nil
+	}
+	var delivery string
+	switch report.GetOutcome() {
+	case linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED:
+		delivery = "steered"
+	case linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN:
+		delivery = "began_turn"
+	case linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD:
+		delivery = "not_delivered"
+	default:
+		return nil
+	}
+	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil || lead == nil || lead.runID == nil || *lead.runID != report.RunId {
+		return err
+	}
+	item := int64(report.Item)
+	turn, found, err := settleWaitingMessage(ctx, tx, report.AgentId, report.StartId, item, delivery)
+	if err != nil || !found {
+		return err
+	}
+	if delivery == "not_delivered" {
+		if err := appendLeadNote(ctx, tx, report.AgentId, turn,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, link.UseFeedRefresh(ctx)); err != nil {
+			return err
+		}
+	}
+	if lead.final() {
+		return nil
+	}
+	if delivery == "began_turn" {
+		if lead.activeTurn != nil && *lead.activeTurn == item {
+			return nil
+		}
+		// The machine began a turn that the server did not expect: its report decides the active turn.
+		return beginMessageTurn(ctx, tx, report.AgentId, item)
+	}
+	if lead.activeTurn != nil && *lead.activeTurn == item {
+		// The server expected this message to begin a turn, and no such turn will run.
+		return continueAfterTurn(ctx, tx, report.AgentId, report.StartId, item, lead.holdsFolder)
+	}
+	return nil
+}
+
+// settleSteer applies the outcome of a Steer to its message while the message still waits.
+func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, outcome link.SettlementOutcome, cutoff bool) error {
+	note := webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
+	switch outcome {
+	case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported, link.OutcomeTimedOut:
+	case link.OutcomeHistoryRestored:
+		if !cutoff {
+			return nil
+		}
+		// The restored machine may never have received the message, so it no longer holds a turn.
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED
+	default:
+		// Done means MessageDelivered was buffered. Interrupted leaves the run change in charge.
+		return nil
+	}
+	lead, err := readLeadForReport(ctx, tx, machineID, target.agentID, target.startID)
+	if err != nil || lead == nil {
+		return err
+	}
+	item := target.turn
+	turn, found, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, item, "not_delivered")
+	if err != nil || !found {
+		return err
+	}
+	if err := appendLeadNote(ctx, tx, target.agentID, turn, note, link.UseFeedRefresh(ctx)); err != nil {
+		return err
+	}
+	if lead.final() || lead.activeTurn == nil || *lead.activeTurn != item {
+		return nil
+	}
+	if outcome == link.OutcomeTimedOut {
+		return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
+	}
+	return continueAfterTurn(ctx, tx, target.agentID, target.startID, item, lead.holdsFolder)
+}
+
+// settleWaitingMessage ends the wait of one message, saves its delivery and returns its turn.
+// It reports false when the message no longer waits.
+func settleWaitingMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string) (int64, bool, error) {
+	tag, err := tx.Exec(ctx, "DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2 AND start_id = $3",
+		agentID, item, startID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return 0, false, err
+	}
+	var turn, revision int64
+	err = tx.QueryRow(ctx, `
+WITH next AS (
+    UPDATE agents SET thread_revision = thread_revision + 1 WHERE id = $1 RETURNING thread_revision
+)
+UPDATE thread_items SET delivery = $3, revision = next.thread_revision
+FROM next WHERE agent_id = $1 AND number = $2
+RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
+	if err != nil {
+		return 0, false, err
+	}
+	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
+}
+
+// continueAfterTurn ends the active turn of a live agent. The oldest message that still waits
+// becomes the next active turn, so the agent never shows idle while a message waits.
+// Without one the agent becomes idle.
+func continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, held bool) error {
+	var next int64
+	err := tx.QueryRow(ctx, `
+SELECT item FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2 AND item <> $3
+ORDER BY item LIMIT 1`, agentID, startID, ended).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
+	}
+	if err != nil {
+		return err
+	}
+	return beginMessageTurn(ctx, tx, agentID, next)
+}
+
+// beginMessageTurn moves a message into a turn of its own and makes that turn active.
+func beginMessageTurn(ctx context.Context, tx *store.Tx, agentID string, item int64) error {
+	var revision int64
+	err := tx.QueryRow(ctx, `
+WITH next AS (
+    UPDATE agents SET thread_revision = thread_revision + 1
+    WHERE id = $1 AND EXISTS (
+        SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND turn <> number
+    )
+    RETURNING thread_revision
+)
+UPDATE thread_items SET turn = number, revision = next.thread_revision
+FROM next WHERE agent_id = $1 AND number = $2
+RETURNING revision`, agentID, item).Scan(&revision)
+	switch {
+	case err == nil:
+		if err := recordThreadItemChange(ctx, tx, agentID, item, revision); err != nil {
+			return err
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		// No row means the item already began its own turn.
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE agents SET state = 'working', active_turn = $2, last_turn = $2, state_thread_revision = thread_revision
+WHERE id = $1`, agentID, item)
+	if err != nil {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
+}
+
+func recordThreadItemChange(ctx context.Context, tx *store.Tx, agentID string, number, revision int64) error {
+	key := strconv.FormatInt(number, 10) + "/" + strconv.FormatInt(revision, 10)
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agent_thread", agentID, key)
+}
+
+func validMessageText(text string) bool {
+	return validLeadReportText(text, messageTextLimit) && strings.TrimSpace(text) != ""
+}
+
+func validMessageOrigin(origin MessageOrigin) bool {
+	switch origin.Kind {
+	case webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER, webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO:
+		return origin.AgentID == ""
+	case webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE:
+		return leadReportID.MatchString(origin.AgentID)
+	default:
+		return false
+	}
+}
+
+func messageOriginText(origin webv1.MessageOrigin) string {
+	switch origin {
+	case webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO:
+		return "lgtm_studio"
+	case webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT:
+		return "agent"
+	case webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE:
+		return "notice"
+	default:
+		return "owner"
+	}
+}
+
+// ownerMessage is the origin of a message that the owner wrote on the website.
+var ownerMessage = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER}

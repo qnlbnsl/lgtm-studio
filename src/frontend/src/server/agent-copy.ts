@@ -16,14 +16,17 @@ const agentRefusals: Partial<Record<Code, readonly string[]>> = {
   [Code.Unavailable]: ['The machine is not connected.', 'The machine is checking its running agents.'],
   [Code.NotFound]: [
     'The turn was not found.', 'The machine was removed.', 'The machine was not found.', 'The agent was not found.',
-    'The project was not found.', 'The repository was not found.',
+    'The project was not found.', 'The repository was not found.', 'The tool call was not found.',
   ],
   [Code.FailedPrecondition]: [
     'The path is not a folder.', 'The folder is not a Git repository.', 'The folder does not belong to the selected repository.',
     'The repository has no usable folder on this machine.', 'The folder cannot be read.', 'The folder path cannot be used.',
     'The machine could not initialize the repository.', 'This harness cannot start a lead yet.',
     'The selected agent choice is not available on this machine.', 'The agent is already answering.', 'The agent is starting.',
-    'The agent is stopping.', 'The agent has ended.',
+    'The agent is stopping.', 'The agent has ended.', 'Earlier messages have not reached the agent yet.',
+    // The refusals of ResumeAgent, from sprint 6.
+    'The machine was removed.', 'The agent has not ended.', "The agent's earlier start is still being cleaned up.",
+    'Another agent holds the folder.', 'The harness is not signed in on the machine.',
   ],
   [Code.AlreadyExists]: [
     'The folder is already saved for another repository.', 'A lead already holds this folder.',

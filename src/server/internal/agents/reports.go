@@ -96,7 +96,8 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true)
 }
 
-// ApplyTurnEnded closes only the active turn of the bound producer.
+// ApplyTurnEnded closes only the active turn of the bound producer. When a message still waits,
+// the oldest one begins the next turn in the same write, and the agent stays working.
 func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.TurnEnded) error {
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
 		report.Turn == 0 || report.Turn > math.MaxInt64 {
@@ -111,7 +112,12 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		lead.activeTurn == nil || *lead.activeTurn != int64(report.Turn) {
 		return err
 	}
-	return finishLeadState(ctx, tx, report.AgentId, "idle", "", false, lead.holdsFolder, *lead.activeTurn, note)
+	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
+		if err := appendLeadNote(ctx, tx, report.AgentId, *lead.activeTurn, note, link.UseFeedRefresh(ctx)); err != nil {
+			return err
+		}
+	}
+	return continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder)
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.

@@ -11,7 +11,7 @@ import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadO
 import { pasteCommand } from './terminal';
 import { ThreadView, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
-import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
+import { followLeadThread, type LeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, UiState } from '../types';
@@ -281,6 +281,9 @@ const LEAD_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.MACHINE_REMOVED]: tx('mission.lead_failure.machine_removed'),
   [AgentFailureReason.HISTORY_RESTORED]: tx('mission.lead_failure.history_restored'),
   [AgentFailureReason.PROCESS_NOT_REPORTED]: tx('mission.lead_failure.process_not_reported'),
+  [AgentFailureReason.SESSION_MISSING]: tx('mission.lead_failure.session_missing'),
+  [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
+  [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
 };
 const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 
@@ -311,10 +314,10 @@ function stateWord(record: LeadRecord | undefined): string | null {
 }
 
 /** Opens the one thread watch of a shown lead, and closes it when the column leaves the page. */
-function useLeadThread(scope: SessionScope, agentId: Id): LeadThreadView {
+function useLeadThread(scope: SessionScope, agentId: Id): LeadThread {
   const handle = useMemo(() => followLeadThread(scope, agentId), [scope, agentId]);
   useEffect(() => () => handle.close(), [handle]);
-  return handle.read();
+  return handle;
 }
 
 const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
@@ -333,6 +336,7 @@ const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
   [ThreadNoteKind.HISTORY_RESTORED]: tx('mission.lead_note_text.history_restored'),
   [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
   [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
+  [ThreadNoteKind.AGENT_RESUMED]: tx('mission.lead_note_text.agent_resumed'),
 };
 
 const leadToolStatus: Partial<Record<ToolStatus, string>> = {
@@ -383,6 +387,7 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
       row = {
         kind: 'tool', key, order: Number(item.number), title: content.value.title,
         status: leadToolStatus[content.value.status], errored: content.value.status === ToolStatus.FAILED,
+        tool: { item: item.number, details: content.value },
       };
     } else if (content.case === 'note') {
       const sentence = leadNoteText[content.value.kind];
@@ -405,7 +410,7 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
 }
 
 function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: SessionScope }) {
-  const view = useLeadThread(scope, lead.id); const now = useNow();
+  const thread = useLeadThread(scope, lead.id); const view = thread.read(); const now = useNow();
   const actions = useRealLeadActions(scope, lead.id, view);
   const record = view.eligibleAgent;
   const shown = shownLead(lead, record);
@@ -421,7 +426,7 @@ function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: Sess
         { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
       ]} />}
     </div>
-    <ThreadView key={lead.id} layout="column" real rows={leadRows(view, shown, now)} resetKey={lead.id}
+    <ThreadView key={lead.id} layout="column" real rows={leadRows(view, shown, now)} resetKey={lead.id} history={thread}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     <div class="mc-box">
