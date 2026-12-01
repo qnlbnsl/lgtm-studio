@@ -1,5 +1,63 @@
 # Run the LGTM Studio stack
 
+## Running it every day
+
+On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
+`lgtm-stack.service`. The service starts the stack when the computer starts,
+and it retries a start that failed. Docker restarts a container that stopped
+on its own. The everyday stack serves the website over Hypertext Transfer
+Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
+loopback port 8791. The old service keeps the ports 8787 and 8788.
+
+The data stays in two places. PostgreSQL, which also holds the OpenBao vault,
+keeps its files in the Docker volume `lgtm-stack_pgdata`. The keys, passwords,
+certificates, settings and backups are in the data folder
+`$HOME/.local/state/lgtm-stack`. A stop of the service keeps both.
+
+Run every command from the repository root.
+
+```bash
+deploy/stack-service.sh install
+deploy/stack-service.sh update
+deploy/stack-service.sh backup
+deploy/stack-service.sh restore "$HOME/.local/state/lgtm-stack/backups/<time>"
+deploy/stack-service.sh client
+```
+
+- **install**: The first run writes the settings file `stack.env` in the data
+  folder and stops. Set `LGTM_WEB_PASSWORD` in that file with a text editor,
+  and run the command again. It builds the images, installs and starts the
+  service, and prints the website's addresses.
+- **update**: It builds new server and website images while the old stack
+  still serves. It then stops the service, takes a backup and starts the
+  service with the new images. Every project, machine, agent record and
+  sign-in stays. Pass `--no-backup` to skip the backup.
+- **backup**: It stops the service for a moment, copies the volume and the
+  state folder into a new folder under `backups/`, and starts the service
+  again. The folder's name is the time in Coordinated Universal Time (UTC).
+  A backup holds the stack's passwords and keys, so keep it private. Remove
+  an old backup folder by hand.
+- **restore**: It replaces the volume and the state folder with the backup and
+  starts the service. It also works after both were removed.
+- **client**: It runs `deploy/install-client.sh` against the everyday stack,
+  with any arguments you add. Run it again to update the client. An update
+  keeps the client's state folder, its machine key and its repositories.
+
+The service starts the images that exist and builds nothing, so a change in
+the checkout reaches the stack only through an update. The service runs the
+scripts of the checkout that installed it, so keep that checkout in place.
+The images are tagged `lgtm-stack`, so a test run that builds the tag `local`
+does not change them.
+
+Read the service's starts and stops with
+`journalctl --user -u lgtm-stack.service`. Read a container's output with
+`docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
+stop and remove the service; it keeps the data. To reach the everyday stack
+from another computer, forward the ports 8790 and 8791 as described in
+[Reach the stack from another computer](#reach-the-stack-from-another-computer).
+On macOS, only the client runs, as the launch agent that
+`deploy/install-client.sh` installs.
+
 ## Start only PostgreSQL and OpenBao
 
 Run `deploy/up.sh --until vault` from the repository root to start just
@@ -156,6 +214,12 @@ The program is installed at `$HOME/.local/bin/lgtm-client`. The state folder
 defaults to `$HOME/.local/state/lgtm-client`. To use another folder, set
 `LGTM_CLIENT_STATE_DIR` to an absolute path on the first install.
 A later install uses the folder recorded in the installed service.
+Working checkouts default to `~/lgtm/repositories`, outside the default
+state folder. To use another location, pass `--repositories-folder PATH`
+with an absolute path or a path that starts with `~/`. Create the custom
+folder before installing. Later installs keep the saved location unless
+you pass a new one.
+
 Run the installer again to update the program. The installer restarts
 the service with the same machine identity. If a coding agent is installed
 in a new directory, add that directory to your shell's search path and run

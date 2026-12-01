@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
 # Start the stack. With no argument, the launcher starts PostgreSQL, the vault, the server and the
-# web server. With --until vault, it stops once PostgreSQL and the vault are healthy.
+# web server. With --until vault, it stops once PostgreSQL and the vault are healthy. With
+# --no-build, it starts the server and website images that exist and builds nothing, so that a
+# start at boot never picks up a changed checkout.
 set +x
 set -euo pipefail
 umask 077
 
 usage() {
-    printf '%s\n' 'usage: deploy/up.sh [--until vault]' >&2
+    printf '%s\n' 'usage: deploy/up.sh [--until vault] [--no-build]' >&2
     exit 2
 }
 
 until_vault=0
-case $# in
-    0) ;;
-    2) [[ $1 == --until && $2 == vault ]] || usage; until_vault=1 ;;
-    *) usage ;;
-esac
+no_build=0
+while (($#)); do
+    case $1 in
+        --until) [[ $# -ge 2 && $2 == vault ]] || usage; until_vault=1; shift 2 ;;
+        --no-build) no_build=1; shift ;;
+        *) usage ;;
+    esac
+done
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 state=${LGTM_STACK_STATE_DIR:-"$here/.state"}
@@ -181,10 +186,21 @@ build_images() {
     compose build server web
 }
 
+# Without a build, both images of the selected tag must already exist on this computer.
+check_images() {
+    local image
+    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image'); do
+        if ! docker image inspect "$image" >/dev/null 2>&1; then
+            printf 'The image %s is missing; build it before a start with --no-build.\n' "$image" >&2
+            return 1
+        fi
+    done
+}
+
 # A first start may migrate the database for the server's full budget. A server that exits
 # ends the wait at once; its last lines are shown, and it is stopped so that it does not restart.
 start_server() {
-    if ! compose up -d --wait --wait-timeout 540 --no-deps server; then
+    if ! compose up -d --wait --wait-timeout 540 --no-deps "${no_build_flags[@]}" server; then
         compose logs --no-log-prefix --tail 20 server || true
         compose stop server || true
         exit 1
@@ -194,7 +210,7 @@ start_server() {
 # Compose's output names a taken port. The failed web container is removed, so that the next run
 # creates it again with its port, and the other services keep running.
 start_web() {
-    if ! compose up -d --wait --wait-timeout 90 --no-deps web; then
+    if ! compose up -d --wait --wait-timeout 90 --no-deps "${no_build_flags[@]}" web; then
         compose rm --force --stop web >/dev/null 2>&1 || true
         exit 1
     fi
@@ -242,7 +258,13 @@ if ((until_vault)); then
     printf '%s\n' 'postgres and openbao are healthy'
     exit 0
 fi
-phase images build_images
+no_build_flags=()
+if ((no_build)); then
+    no_build_flags=(--no-build --pull never)
+    phase images check_images
+else
+    phase images build_images
+fi
 phase server start_server
 phase web start_web
 phase ready find_address

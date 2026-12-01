@@ -603,7 +603,7 @@ up_keeps_the_password_out_of_its_output() {
     done
     : >"$WEB_TEST_COMPOSE_CALLS"
     run_up --remove-password && ((rc == 2)) &&
-        grep -Fxq 'usage: deploy/up.sh [--until vault]' "$output" &&
+        grep -Fxq 'usage: deploy/up.sh [--until vault] [--no-build]' "$output" &&
         ! grep -q '^phase ' "$output" && [[ $(<"$output") != *"$marker"* && ! -s $WEB_TEST_COMPOSE_CALLS ]]
 }
 

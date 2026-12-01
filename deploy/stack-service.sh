@@ -1,0 +1,359 @@
+#!/usr/bin/env bash
+# Run the stack as an everyday systemd user service on Linux, update it, back up and restore its
+# data, and install the client against it. Every command keeps the PostgreSQL volume and the
+# data folder unless the command is a restore, which replaces both with a backup.
+set +x
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+usage() {
+    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
+    exit 2
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+# A path that a unit file can carry without quoting.
+safe_path() {
+    [[ $1 == /* && $1 =~ ^[a-zA-Z0-9._/+@-]+$ ]]
+}
+
+service_path() {
+    local entry result='' separator='' remaining=${PATH:-}:
+    while [[ -n $remaining ]]; do
+        entry=${remaining%%:*}
+        remaining=${remaining#*:}
+        if [[ $entry =~ ^/[a-zA-Z0-9._/+@-]*$ ]]; then
+            result+=$separator$entry
+            separator=:
+        fi
+    done
+    printf '%s' "$result"
+}
+
+# Every Compose call names this stack's project, image tag, state folder and settings file, and
+# ignores the shell's own Compose selections.
+stack_compose() {
+    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_DISABLE_ENV_FILE \
+        COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
+        LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
+        docker compose -f "$here/compose.yaml" "$@"
+}
+
+# The setup service prepare mounts the PostgreSQL volume and the state folder as root, with no
+# network. A backup and a restore read and write both through it, because the files belong to
+# the users of the containers.
+offline() {
+    local program=$1
+    shift
+    stack_compose --profile setup run --rm --no-deps -T --entrypoint "$program" prepare "$@"
+}
+
+unit_active() {
+    systemctl --user is-active --quiet "$unit" 2>/dev/null
+}
+
+manage_unit() {
+    systemctl --user "$@" ||
+        fail "systemctl --user $1 $unit failed; read journalctl --user -u $unit."
+}
+
+need_tools() {
+    local tool
+    for tool in docker jq flock systemctl; do
+        command -v "$tool" >/dev/null 2>&1 || fail "stack-service.sh needs $tool on PATH."
+    done
+    systemctl --user show-environment >/dev/null 2>&1 ||
+        fail 'This computer has no systemd user manager for this user.'
+}
+
+lock_home() {
+    mkdir -p -m 0700 -- "$home_dir" || fail "The data folder $home_dir could not be created."
+    exec {home_lock}<"$home_dir"
+    flock --nonblock "$home_lock" || fail "Another stack-service.sh command runs for $name."
+}
+
+write_settings() {
+    local temp
+    temp=$(mktemp -- "$settings.XXXXXX") || fail 'A temporary settings file could not be created.'
+    cat >"$temp" <<EOF
+# The settings of the everyday stack $name. Keep this file private.
+# The password of the website's sign-in. The server refuses to start while it is empty.
+LGTM_WEB_PASSWORD=
+
+# The loopback ports of the website over HTTP and over HTTPS.
+LGTM_WEB_PORT=$default_port
+LGTM_WEB_HTTPS_PORT=$default_https_port
+EOF
+    mv -T -- "$temp" "$settings" || fail 'The settings file could not be written.'
+}
+
+check_settings() {
+    [[ -f $settings ]] || fail "The settings file $settings is missing; run deploy/stack-service.sh install."
+    grep -Eq '^LGTM_WEB_PASSWORD=.+$' "$settings" ||
+        fail "Set LGTM_WEB_PASSWORD in $settings with a text editor, then run the command again."
+    # Compose's own message for a malformed settings file can print the password.
+    stack_compose config --quiet >/dev/null 2>&1 ||
+        fail "The settings cannot be read; check the quoting in $settings."
+}
+
+build_images() {
+    printf 'building lgtm-server:%s and lgtm-web:%s from %s\n' "$name" "$name" "$repo"
+    stack_compose build server web || fail 'The server and website images could not be built.'
+}
+
+write_unit() {
+    local docker temp
+    docker=$(command -v docker)
+    safe_path "$docker" || fail 'The path of docker holds a character that a unit file cannot carry.'
+    mkdir -p -- "${unit_file%/*}" || fail 'The systemd user unit folder could not be created.'
+    temp=$(mktemp -- "$unit_file.XXXXXX") || fail 'A temporary unit file could not be created.'
+    sed -e "s|@LGTM_STACK_NAME@|$name|g" \
+        -e "s|@LGTM_STACK_STATE_DIR@|$state|g" \
+        -e "s|@LGTM_STACK_SETTINGS@|$settings|g" \
+        -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
+        -e "s|@LGTM_STACK_REPO@|$repo|g" \
+        -e "s|@LGTM_STACK_DOCKER@|$docker|g" \
+        "$here/lgtm-stack.service" >"$temp" &&
+        chmod 0644 -- "$temp" && mv -T -- "$temp" "$unit_file" ||
+        { rm -f -- "$temp"; fail 'The systemd user unit could not be written.'; }
+    manage_unit daemon-reload
+}
+
+start_unit() {
+    if ! systemctl --user start "$unit"; then
+        fail "$unit did not start; read journalctl --user -u $unit.${1:+ $1}"
+    fi
+}
+
+check_linger() {
+    local user
+    user=$(id -un)
+    [[ $(loginctl show-user "$user" --property=Linger --value 2>/dev/null) == yes ]] && return 0
+    loginctl enable-linger "$user" >/dev/null 2>&1 && return 0
+    printf 'loginctl enable-linger %s failed, so the stack starts only after this user logs in.\n' "$user" >&2
+    return 1
+}
+
+print_addresses() {
+    local address https_address
+    if address=$(stack_compose port web 8080 2>/dev/null) &&
+        https_address=$(stack_compose port web 8443 2>/dev/null); then
+        printf 'the website over HTTPS is at https://%s/\n' "$https_address"
+        printf 'the website root certificate is at %s/web-root.crt\n' "$state"
+        printf 'the website is at http://%s/\n' "$address"
+    fi
+}
+
+# The containers must be gone before the data is read or replaced.
+require_stopped() {
+    local running
+    running=$(stack_compose ps --quiet --status running 2>/dev/null) ||
+        fail 'docker compose could not read the stack; check that this user may run docker.'
+    [[ -z $running ]] ||
+        fail "Containers of the project $name run outside $unit; stop them with docker compose down first."
+}
+
+# Stop the unit for the length of a backup or a restore. The exit trap starts it again.
+pause_unit() {
+    if unit_active; then
+        manage_unit stop "$unit"
+        resume_unit=1
+    fi
+    require_stopped
+}
+
+resume() {
+    if ((resume_unit)); then
+        resume_unit=0
+        start_unit
+    fi
+}
+
+take_backup() {
+    local stamp target
+    [[ -d $state ]] || fail "The stack has no state folder at $state; there is nothing to back up."
+    docker volume inspect "$volume" >/dev/null 2>&1 ||
+        fail "The stack has no PostgreSQL volume $volume; there is nothing to back up."
+    mkdir -p -m 0700 -- "$backups" || fail "The backup folder $backups could not be created."
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    target=$backups/$stamp
+    [[ ! -e $target ]] || fail "The backup $target already exists."
+    partial=$(mktemp -d -- "$backups/.partial-$stamp.XXXXXX") ||
+        fail 'A temporary backup folder could not be created.'
+    offline tar -czf - -C /var/lib/postgresql/data . >"$partial/postgres.tar.gz" &&
+        offline tar -czf - -C /state . >"$partial/state.tar.gz" ||
+        fail 'The data could not be read for the backup.'
+    jq -n --arg name "$name" --arg created "$stamp" --arg volume "$volume" \
+        --arg commit "$(git -C "$repo" rev-parse HEAD 2>/dev/null || :)" \
+        --arg server "$(docker image inspect --format '{{.Id}}' "lgtm-server:$name" 2>/dev/null || :)" \
+        --arg web "$(docker image inspect --format '{{.Id}}' "lgtm-web:$name" 2>/dev/null || :)" \
+        '{version: 1, name: $name, created: $created, volume: $volume, commit: $commit,
+          images: {server: $server, web: $web}}' >"$partial/backup.json" ||
+        fail 'The backup record could not be written.'
+    mv -T -- "$partial" "$target" || fail 'The backup could not be completed.'
+    partial=''
+    backup_dir=$target
+    printf 'backed up the stack %s to %s\n' "$name" "$target"
+}
+
+cleanup() {
+    if [[ -n $partial ]]; then rm -rf -- "$partial"; fi
+    resume
+}
+
+cmd_install() {
+    (($# == 0)) || usage
+    need_tools
+    lock_home
+    if [[ ! -e $settings ]]; then
+        write_settings
+        fail "Wrote $settings. Set LGTM_WEB_PASSWORD there with a text editor, then run deploy/stack-service.sh install again."
+    fi
+    check_settings
+    build_images
+    write_unit
+    manage_unit enable "$unit"
+    printf 'starting %s\n' "$unit"
+    systemctl --user restart "$unit" || fail "$unit did not start; read journalctl --user -u $unit."
+    local status=0
+    check_linger || status=1
+    printf '%s runs as the user service %s; its data is in %s\n' "$name" "$unit" "$home_dir"
+    print_addresses
+    exit "$status"
+}
+
+cmd_update() {
+    local backup=1
+    case $# in
+        0) ;;
+        1) [[ $1 == --no-backup ]] || usage; backup=0 ;;
+        *) usage ;;
+    esac
+    need_tools
+    lock_home
+    [[ -f $unit_file ]] || fail "$unit is not installed; run deploy/stack-service.sh install."
+    check_settings
+    # The images are built while the old stack still serves.
+    build_images
+    if unit_active; then
+        manage_unit stop "$unit"
+    fi
+    require_stopped
+    if ((backup)); then
+        take_backup
+    fi
+    write_unit
+    printf 'starting %s\n' "$unit"
+    start_unit "${backup_dir:+The data before the update is in $backup_dir.}"
+    printf 'updated %s\n' "$name"
+    print_addresses
+}
+
+cmd_backup() {
+    (($# == 0)) || usage
+    need_tools
+    lock_home
+    pause_unit
+    take_backup
+}
+
+cmd_restore() {
+    (($# == 1)) || usage
+    need_tools
+    local source
+    source=$(realpath -e -- "$1" 2>/dev/null) || fail "The backup $1 does not exist."
+    [[ -f $source/backup.json && -f $source/postgres.tar.gz && -f $source/state.tar.gz ]] ||
+        fail "$source holds no complete backup."
+    jq -e '.version == 1' "$source/backup.json" >/dev/null 2>&1 ||
+        fail "$source holds no backup record that this version reads."
+    gzip -t -- "$source/postgres.tar.gz" "$source/state.tar.gz" 2>/dev/null ||
+        fail "An archive in $source is damaged."
+    tar -tzf "$source/postgres.tar.gz" 2>/dev/null | grep -Fx ./pgdata/PG_VERSION >/dev/null ||
+        fail "$source holds no PostgreSQL data folder."
+    lock_home
+    pause_unit
+    # A restore that fails leaves the stack stopped, so that it never starts on partial data.
+    resume_unit=0
+    # A restore over a removed installation creates the state folder and the volume again.
+    mkdir -p -m 0700 -- "$state" || fail "The state folder $state could not be created."
+    offline /bin/sh -ec 'find /var/lib/postgresql/data /state -mindepth 1 -delete' &&
+        offline tar -xzpf - -C /var/lib/postgresql/data <"$source/postgres.tar.gz" &&
+        offline tar -xzpf - -C /state <"$source/state.tar.gz" ||
+        fail "The restore did not finish; the data is incomplete. Run the restore of $source again."
+    printf 'restored the stack %s from %s\n' "$name" "$source"
+    if [[ -f $unit_file ]]; then
+        printf 'starting %s\n' "$unit"
+        start_unit
+        print_addresses
+    fi
+}
+
+cmd_remove() {
+    (($# == 0)) || usage
+    need_tools
+    lock_home
+    if [[ -e $unit_file ]]; then
+        manage_unit disable --now "$unit"
+        rm -f -- "$unit_file" || fail "The unit file $unit_file could not be removed."
+        manage_unit daemon-reload
+    fi
+    printf 'removed the user service %s and kept the data in %s and the volume %s\n' \
+        "$unit" "$home_dir" "$volume"
+}
+
+# The client installer finds this stack through the same project name.
+cmd_client() {
+    [[ -f $settings ]] || fail "The settings file $settings is missing; run deploy/stack-service.sh install."
+    exec env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
+        LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
+        "$here/install-client.sh" "$@"
+}
+
+(($# >= 1)) || usage
+[[ $(id -u) != 0 ]] || fail 'stack-service.sh must run as the user who owns the stack, not as root.'
+[[ $(uname -s) == Linux ]] || fail 'stack-service.sh runs the stack on Linux only; on macOS run deploy/install-client.sh.'
+
+here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo=${here%/deploy}
+safe_path "$repo" || fail 'The checkout path holds a character that a unit file cannot carry.'
+
+# The everyday ports. The old service keeps 8787 and 8788.
+default_port=8790
+default_https_port=8791
+
+name=${LGTM_STACK_NAME:-lgtm-stack}
+[[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] ||
+    fail 'LGTM_STACK_NAME holds lowercase letters, digits and dashes, at most 40.'
+home_dir=${LGTM_STACK_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/$name}
+safe_path "$home_dir" || fail 'LGTM_STACK_HOME must be an absolute path of plain characters.'
+state=$home_dir/state
+settings=$home_dir/stack.env
+backups=$home_dir/backups
+volume=${name}_pgdata
+unit=$name.service
+unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
+
+partial=''
+resume_unit=0
+backup_dir=''
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+command=$1
+shift
+case $command in
+    install) cmd_install "$@" ;;
+    update) cmd_update "$@" ;;
+    backup) cmd_backup "$@" ;;
+    restore) cmd_restore "$@" ;;
+    remove) cmd_remove "$@" ;;
+    client) cmd_client "$@" ;;
+    *) usage ;;
+esac
