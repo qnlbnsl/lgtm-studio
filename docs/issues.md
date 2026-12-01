@@ -9243,3 +9243,24 @@ What happens:
 What must hold: a Codex session gets exactly LGTM Studio's tools and its role instructions, and no secret reaches a log.
 Where: `src/client/internal/runner/acp.go` and the Codex parts of the runner. Items 1 and 3 meet the decision on a private Codex folder, which waits for the sign-in that the server holds.
 Item 4 repaired on 2026-12-01: a Codex session gets the start's role instructions as its system prompt in append mode, which the pinned Codex adapter 2.12.1 adds to Codex's developer instructions on a new session and on a resume.
+
+## 1851. One refused model failed the whole description of Claude Code
+
+Found on 2026-12-01 by check E7 of sprint 10. State: repaired on 2026-12-01.
+What happened: the description of Claude Code changes the session's model to each offered model, to read its efforts. The pinned adapter checks each change with the provider. The account was refused the two Fable models with a rate limit, and the adapter answered those changes with an internal error. The client treated that error as a broken session, so every machine described Claude Code as failed, and no Claude Code lead could start.
+What must hold: a model that the account is refused is left out of the description, and the other models are described.
+Repair: an error answer to a change of a choice is a refused choice (`acp.go`), and the description leaves a refused model out (`describe.go`). The check is the subtest `refused_model_is_left_out` of `TestSprint5Description`.
+
+## 1852. A Codex lead cannot call LGTM Studio's tools, because Codex's companion program is not installed
+
+Found on 2026-12-01 by check E7 of sprint 10. State: open.
+What happens: a Codex lead's call of `start_worker` fails, and the lead says that the code-mode host executable is missing. Codex 0.172.0 enables its feature `code_mode_host` by default, and that feature runs tool calls through the program `codex-code-mode-host`. A Codex release ships that program as a separate archive beside `codex`. The client pins and installs only `codex`, Node and the adapter script.
+What must hold: a Codex lead calls the five tools at every level.
+Where: the pins in `src/client/internal/runner/adapter_pins_codex.go` and the resolution in `adapter_codex.go`. Either the client pins and installs `codex-code-mode-host` beside `codex` for each platform, or the session turns the feature `code_mode_host` off, if Codex then calls a tool server directly. Neither is verified yet.
+
+## 1853. A lead's first start failed once with "folder changed" before it started
+
+Found on 2026-12-01 by check E7 of sprint 10. State: open, not reproduced.
+What happened: the first Claude Code lead of a new project failed before its start with the reason `FOLDER_CHANGED`. The clone had not changed. Resume started the same lead at once, and three later projects on the same clone started without the failure. The client had been restarted about a minute earlier, and the repository had been added a few minutes before that.
+What must hold: a lead on an unchanged checkout starts.
+Where: the folder checks of a start in `src/client/internal/folders/reserved.go` and `src/client/internal/runner/` (`OpenReserved`, `checkDirectory` and the uses of `reasonChanged`).

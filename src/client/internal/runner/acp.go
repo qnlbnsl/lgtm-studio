@@ -413,7 +413,10 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		if reply.code == acpAuthRequired {
 			return acpSignedOut
 		}
-		if reply.code == -32602 && method == "session/set_config_option" {
+		// The adapter answers a choice it cannot apply with an error and keeps the old value. The pinned
+		// Claude Code adapter answers an internal error when the account's provider refuses a model,
+		// for example with a rate limit, so any error of a change is a refused choice.
+		if reply.code != 0 && method == "session/set_config_option" {
 			return acpChoiceRefused
 		}
 		if reply.code == acpResourceNotFound && (method == acpResumeMethod || method == acpLoadMethod) {

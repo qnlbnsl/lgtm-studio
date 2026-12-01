@@ -162,6 +162,10 @@ func (d *describer) describeChoices(ctx context.Context, session *acpSession, ve
 			continue
 		}
 		if err := session.setConfig(ctx, "model", option.Id); err != nil {
+			if errors.Is(err, acpChoiceRefused) {
+				// The account is refused this model, and the session keeps its previous one.
+				continue
+			}
 			if errors.Is(err, acpSignedOut) && !description.SignedIn {
 				// The adapter can advertise choices while signed out and
 				// require authentication to inspect an individual model.

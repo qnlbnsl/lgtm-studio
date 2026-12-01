@@ -279,6 +279,37 @@ SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.socket \
 The unit `ssh-agent.service` and the socket's path depend on the system. Use
 the ones that your system's OpenSSH package provides.
 
+### What each harness can do at each level
+
+Check E7 of sprint 10 ran a real lead of each harness on 2026-12-01, on a
+private stack and a clone of this repository whose `origin` was a bare
+repository on the same disk. Each lead started one builder, the builder ran
+the Go check and one package of tests against PostgreSQL in Docker, and the
+lead committed the builder's file and pushed the builder's branch.
+
+- **Claude Code at "Automatic review".** The lead started a builder in its own
+  worktree on a branch that the server named. The builder ran the Go tests and
+  the PostgreSQL tests in Docker. The lead committed in the builder's worktree
+  and pushed the branch. Nothing asked for a permission.
+- **Claude Code at "Full access".** The same steps worked. The repository's
+  commit hook refused the lead's first commit message, because it held an
+  attribution trailer, and the lead's commit without it worked.
+- **Codex at "Automatic review".** The lead could not start a builder. Its call
+  of the tool `start_worker` failed, because the client does not install
+  Codex's companion program `codex-code-mode-host` (issue 1852).
+- **Codex at "Full access".** The level does not change this, because the
+  tool calls fail before any permission is asked (issue 1852).
+
+A builder does not commit or push, by its role. The lead commits a builder's
+work in the folder that `read_worker` names, and pushes the builder's branch.
+The script `scripts/check-go.sh` needs `LGTM_LINK_BASE`, the commit of the
+link's freeze, in a clone whose history holds the frozen link record. Without
+it, the script stops with an error after every test has passed.
+
+Pushing to `origin` over SSH needs `SSH_AUTH_SOCK`, as the section above
+says. The check pushed to a repository on the same disk, so it did not
+exercise SSH.
+
 ### Upgrade an existing Sprint 3 installation to Sprint 4
 
 Update the server and website together before updating the clients. The

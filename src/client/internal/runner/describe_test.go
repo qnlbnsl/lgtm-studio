@@ -59,6 +59,25 @@ func TestSprint5Description(t *testing.T) {
 		f.requireProbe(t, "session/set_config_option", "session/set_config_option")
 	})
 
+	t.Run("refused_model_is_left_out", func(t *testing.T) {
+		// A Claude Code account may be refused one model, for example with a rate limit, and the adapter
+		// answers its change with an internal error. The other models are still described.
+		modes := acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"))
+		models := acpSelect("model", "model", "local", acpChoice("local", "Local"),
+			acpChoice("limited", "Limited"), acpChoice("third", "Third"))
+		script := describeACPChoices("fixture", true, modes, models).
+			expect("session/set_config_option", acpSelection("model", "limited")).failure(-32603).
+			config("model", "third", []acpFields{modes, describeCurrent(models, "third")})
+		f := build.describe(t, script, descriptionFixtureFilter(), "fixture")
+		report, err := f.run()
+		want := &linkv1.HarnessDescription{
+			AdapterVersion: "fixture", SignedIn: true,
+			Modes:  []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
+			Models: []*linkv1.HarnessModel{{Id: "local", Label: "Local"}, {Id: "third", Label: "Third"}},
+		}
+		requireDescription(t, report, err, want)
+	})
+
 	t.Run("exact_inner_budget", func(t *testing.T) {
 		const firstModelEfforts, secondModelEfforts = 70, 53
 		longOptions := func(prefix string, count int) []*linkv1.HarnessOption {
