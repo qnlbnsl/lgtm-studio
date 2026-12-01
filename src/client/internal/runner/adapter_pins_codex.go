@@ -20,6 +20,10 @@ const (
 	codexScriptName = "codex-acp.mjs"
 	codexNodeName   = "node"
 	codexBinaryName = "codex"
+	// codexHostName is Codex's companion program for tool calls. Codex 0.172.0 looks for it beside
+	// its own program and runs every tool call through it, so it is stored in the entry of Codex
+	// (issue 1852).
+	codexHostName = "codex-code-mode-host"
 )
 
 // codexPinRow is one archive of a part. An empty suffix means every platform.
@@ -56,6 +60,24 @@ var codexBinaryRows = []codexPinRow{
 }
 
 // The official Node builds for Linux need the GNU C Library.
+var codexHostRows = []codexPinRow{
+	{"linux-amd64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
+		"20b0a4bcf332415a5997914c943d04af6c3627af0c379fdbf65400550e352bb4",
+		"codex-code-mode-host-x86_64-unknown-linux-musl",
+		"1800682c85429ff546b23a1aa96b5c1405fe74ac6743690d89d6dc5cfaf3b4f1", 69_339_672},
+	{"linux-arm64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
+		"b6637ebaa353ea3a934d40e3751289a9a39ed81cf96fe3fa3afea11e3840dc68",
+		"codex-code-mode-host-aarch64-unknown-linux-musl",
+		"1d3fe18a94191af82b5d58af3441b04016f8256501f309388f2a05a011b90bd7", 71_559_520},
+	{"darwin-arm64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/codex-code-mode-host-aarch64-apple-darwin.tar.gz",
+		"eab24f88e6e20c881d8c11b7f70ee220fd19a94c586ec6bcead12a20e02cb6e4",
+		"codex-code-mode-host-aarch64-apple-darwin",
+		"0694f0e5c606a0015786cb94fb527b9526b4d892574cf5ba0e6bc7618cbc0d9d", 70_103_536},
+}
+
 var codexNodeRows = []codexPinRow{
 	{"linux-amd64",
 		"https://nodejs.org/dist/v" + codexNodeRelease + "/node-v" + codexNodeRelease + "-linux-x64.tar.gz",
@@ -82,6 +104,9 @@ type adapterPart struct {
 	Member, Stored      string
 	MemberSHA256        [32]byte
 	MemberSize          int64
+	// Companion is a second archive whose one member is stored in the same entry, beside this
+	// part's member. Its URL, asset, digests, member and stored name are used; its version is not.
+	Companion *adapterPart
 }
 
 // codexPins are the three parts of a Codex launch: the script, Node and Codex.
@@ -152,5 +177,15 @@ func codexPinsForPlatform(platform adapterPlatform) (codexPins, bool) {
 			return codexPins{}, false
 		}
 	}
-	return pins, true
+	for _, row := range codexHostRows {
+		if row.platform == name {
+			host, ok := row.part("codex-code-mode-host-"+codexRelease, codexHostName)
+			if !ok {
+				return codexPins{}, false
+			}
+			pins.Codex.Companion = &host
+			return pins, true
+		}
+	}
+	return codexPins{}, false
 }

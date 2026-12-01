@@ -159,12 +159,20 @@ func (m adapterMember) storedName() string {
 // members lists the members of the entry. The first one is the launched program.
 func (c *adapterCache) members() []adapterMember {
 	if c.part != nil {
-		return []adapterMember{{name: c.part.Member, size: c.part.MemberSize, digest: c.part.MemberSHA256, stored: c.part.Stored}}
+		members := []adapterMember{partMember(c.part)}
+		if c.part.Companion != nil {
+			members = append(members, partMember(c.part.Companion))
+		}
+		return members
 	}
 	return []adapterMember{
 		{name: adapterMemberName, size: c.pin.AdapterSize, digest: c.pin.AdapterSHA256},
 		{name: adapterCompanionName, size: c.pin.CompanionSize, digest: c.pin.CompanionSHA256},
 	}
+}
+
+func partMember(part *adapterPart) adapterMember {
+	return adapterMember{name: part.Member, size: part.MemberSize, digest: part.MemberSHA256, stored: part.Stored}
 }
 
 func (c *adapterCache) asset() string {
@@ -304,18 +312,24 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 		}
 	}()
 
-	size, err := c.fetch(ctx, download)
-	if err != nil {
-		return err
-	}
-	if strings.HasSuffix(c.asset(), ".zip") {
-		err = c.extractZip(download, size, staging)
-	} else if strings.HasSuffix(c.asset(), ".tar.gz") || strings.HasSuffix(c.asset(), ".tgz") {
-		err = c.extractTar(download, staging)
-	} else {
-		err = errGuardAdapter
-	}
-	if err != nil {
+	members := c.members()
+	if c.part != nil && c.part.Companion != nil {
+		// The part's own archive holds only its member; the companion's archive holds the other.
+		if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members[:1]); err != nil {
+			return err
+		}
+		companion, err := os.CreateTemp(c.root, adapterDownloadPrefix)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			_ = companion.Close()
+			_ = os.Remove(companion.Name())
+		}()
+		if err := c.installArchive(ctx, companion, staging, c.part.Companion.Asset, c.part.Companion.ArchiveSHA256, members[1:]); err != nil {
+			return err
+		}
+	} else if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members); err != nil {
 		return err
 	}
 	if err := syncAdapterPath(staging); err != nil {
@@ -339,11 +353,26 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 	return nil
 }
 
+// installArchive fetches one archive into file and extracts the given members into staging.
+func (c *adapterCache) installArchive(ctx context.Context, file *os.File, staging, asset string, digest [32]byte, members []adapterMember) error {
+	size, err := c.fetch(ctx, file, asset, digest)
+	if err != nil {
+		return err
+	}
+	switch {
+	case strings.HasSuffix(asset, ".zip"):
+		return c.extractZip(file, size, staging, members)
+	case strings.HasSuffix(asset, ".tar.gz") || strings.HasSuffix(asset, ".tgz"):
+		return c.extractTar(file, staging, members)
+	}
+	return errGuardAdapter
+}
+
 // fetch copies at most the transfer budget into file within five minutes and checks the archive digest.
-func (c *adapterCache) fetch(ctx context.Context, file *os.File) (int64, error) {
+func (c *adapterCache) fetch(ctx context.Context, file *os.File, asset string, digest [32]byte) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, adapterTransferLimit)
 	defer cancel()
-	body, err := c.openArchive(ctx, c.asset())
+	body, err := c.openArchive(ctx, asset)
 	if err != nil {
 		return 0, errGuardAdapter
 	}
@@ -352,7 +381,7 @@ func (c *adapterCache) fetch(ctx context.Context, file *os.File) (int64, error) 
 	n, err := io.Copy(io.MultiWriter(file, hash),
 		io.LimitReader(adapterContextReader{ctx: ctx, reader: body}, adapterTransferBytes+1))
 	if err != nil || n > adapterTransferBytes || ctx.Err() != nil ||
-		[sha256.Size]byte(hash.Sum(nil)) != c.archiveDigest() {
+		[sha256.Size]byte(hash.Sum(nil)) != digest {
 		return 0, errGuardAdapter
 	}
 	if err := file.Sync(); err != nil {
@@ -386,8 +415,7 @@ type adapterExtraction struct {
 	skipOthers bool
 }
 
-func (c *adapterCache) newExtraction(dir string) *adapterExtraction {
-	members := c.members()
+func (c *adapterCache) newExtraction(dir string, members []adapterMember) *adapterExtraction {
 	x := &adapterExtraction{
 		expected: make(map[string]adapterMember, len(members)), seen: make(map[string]bool, len(members)),
 		dir: dir, skipOthers: c.part != nil,
@@ -434,14 +462,14 @@ func (x *adapterExtraction) complete() error {
 	return nil
 }
 
-func (c *adapterCache) extractTar(file *os.File, dir string) error {
+func (c *adapterCache) extractTar(file *os.File, dir string, members []adapterMember) error {
 	compressed, err := gzip.NewReader(file)
 	if err != nil {
 		return errGuardAdapter
 	}
 	defer compressed.Close()
 	archive := tar.NewReader(compressed)
-	x := c.newExtraction(dir)
+	x := c.newExtraction(dir, members)
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -459,12 +487,12 @@ func (c *adapterCache) extractTar(file *os.File, dir string) error {
 	return x.complete()
 }
 
-func (c *adapterCache) extractZip(file *os.File, size int64, dir string) error {
+func (c *adapterCache) extractZip(file *os.File, size int64, dir string, members []adapterMember) error {
 	archive, err := zip.NewReader(file, size)
 	if err != nil {
 		return errGuardAdapter
 	}
-	x := c.newExtraction(dir)
+	x := c.newExtraction(dir, members)
 	for _, member := range archive.File {
 		data, err := member.Open()
 		if err != nil {

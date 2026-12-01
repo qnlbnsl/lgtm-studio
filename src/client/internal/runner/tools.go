@@ -198,7 +198,11 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		}
 		return toolError(sentence)
 	case *linkv1.CallToolResponse_StartWorker:
-		fields := map[string]any{"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName()}
+		// An empty model or effort is the harness's default.
+		fields := map[string]any{
+			"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName(),
+			"model_id": result.StartWorker.GetModelId(), "effort_id": result.StartWorker.GetEffortId(),
+		}
 		// The branch is absent for a worker in the lead's checkout.
 		if result.StartWorker.Branch != nil {
 			fields["branch"] = result.StartWorker.GetBranch()
@@ -261,6 +265,12 @@ var workerRoles = map[string]linkv1.WorkerRole{
 	"reviewer":    linkv1.WorkerRole_WORKER_ROLE_REVIEWER,
 }
 
+var workerComplexities = map[string]linkv1.WorkerComplexity{
+	"low":    linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW,
+	"medium": linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
+	"high":   linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
+}
+
 var permissionLevels = map[string]linkv1.PermissionLevel{
 	"read_only":               linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
 	"ask_before_every_change": linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
@@ -284,6 +294,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		ModelID         *string `json:"model_id"`
 		EffortID        *string `json:"effort_id"`
 		PermissionLevel *string `json:"permission_level"`
+		Complexity      *string `json:"complexity"`
 		Branch          *string `json:"branch"`
 		InLeadCheckout  *bool   `json:"in_lead_checkout"`
 		WorkerID        *string `json:"worker_id"`
@@ -322,6 +333,13 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 					"edit_without_asking, automatic_review or full_access."
 			}
 			start.PermissionLevel = &value
+		}
+		if word := optional(arguments.Complexity); word != nil {
+			value, known := workerComplexities[*word]
+			if !known {
+				return nil, "The argument complexity must be low, medium or high."
+			}
+			start.Complexity = value
 		}
 		request.Tool = &linkv1.CallToolRequest_StartWorker{StartWorker: start}
 	case "message_worker":
@@ -375,12 +393,16 @@ func toolDefinitions() []map[string]any {
 		schema map[string]any
 	}{
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
-			"or in your checkout beside you. Returns its identifier, its name and the branch of its worktree.", map[string]any{
-			"role":      map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
-			"task":      map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message."},
-			"harness":   map[string]any{"type": "string", "description": "The harness, such as claude."},
-			"model_id":  str("The model. Absent for the harness's default."),
-			"effort_id": str("The effort. Absent for the harness's default."),
+			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the model and "+
+			"effort it starts with; an empty model_id or effort_id is the harness's default.", map[string]any{
+			"role":    map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
+			"task":    map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message."},
+			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own."},
+			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": "How demanding the task is: " +
+				"low for a small, mechanical task, medium for an ordinary one, high for design, a subtle fault or a hard review. " +
+				"LGTM Studio chooses the model and effort from it. Absent for medium."},
+			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
+			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
 				"edit_without_asking", "automatic_review", "full_access"}, "description": "At most your own level. Absent for automatic_review, or your level when that is narrower."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),

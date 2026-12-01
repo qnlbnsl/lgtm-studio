@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 const (
@@ -54,6 +55,7 @@ var (
 	errWorkerBranchHeld   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
 	errWorkerBranchBeside = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
 	errWorkerRole         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
+	errWorkerComplexity   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
 	errWorkerTask         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
 	errWorkerEnded        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
@@ -67,10 +69,14 @@ type WorkerStart struct {
 	Role webv1.AgentRole
 	// Task is the worker's first message, at most 32,768 bytes.
 	Task string
-	// Harness is the harness slug. Sprint 7 offers Claude Code.
+	// Harness is the harness slug, claude or codex. It may differ from the lead's.
 	Harness string
-	// ModelID and EffortID are absent for the adapter's defaults.
+	// ModelID and EffortID are what the lead named. When ModelID is absent, the selection
+	// registry chooses the model and the effort by harness, role and Complexity, and a named
+	// EffortID overrides the registry's effort.
 	ModelID, EffortID *string
+	// Complexity is how demanding the task is. Unspecified means medium.
+	Complexity linkv1.WorkerComplexity
 	// PermissionLevel is unspecified for the default: automatic review, or the lead's level when
 	// that is narrower.
 	PermissionLevel webv1.PermissionLevel
@@ -88,6 +94,9 @@ type StartedWorker struct {
 	// Branch is the branch of the worker's worktree, whether the lead named it or the server
 	// chose it. It is absent for a worker in its lead's checkout.
 	Branch *string
+	// ModelID and EffortID are what the worker starts with, whether the lead named them or the
+	// registry chose them. They are empty for the adapter's defaults.
+	ModelID, EffortID string
 }
 
 // StartWorker stores a worker, its first item, its start, its hold, its role instructions and the
@@ -112,6 +121,9 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if !validWorkerChoice(&request.Harness) || !validOptionalWorkerChoice(request.ModelID) ||
 		!validOptionalWorkerChoice(request.EffortID) {
 		return StartedWorker{}, errWorkerChoice
+	}
+	if _, known := linkv1.WorkerComplexity_name[int32(request.Complexity)]; !known {
+		return StartedWorker{}, errWorkerComplexity
 	}
 	if request.PermissionLevel != webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED && !validPermissionLevel(request.PermissionLevel) {
 		return StartedWorker{}, errWorkerLevelTooHigh
@@ -148,16 +160,17 @@ SELECT role, state, project_id, permission_level FROM agents WHERE id = $1 AND m
 	if permission > lead.permission {
 		return StartedWorker{}, errWorkerLevelTooHigh
 	}
-	// The harness of sprint 7 is Claude Code. A model and an effort must be in the machine's
-	// latest description, as for CreateProject.
-	if request.Harness != "claude" {
+	// A worker runs on any harness that a lead can run on, whatever its lead's harness is. The
+	// model and the effort must be in the machine's latest description, as for CreateProject.
+	if !leadHarness(request.Harness) {
 		return StartedWorker{}, errWorkerChoice
 	}
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, request.Harness)
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	if !supportsLeadSelection(request.Harness, description, request.GetModelID(), request.GetEffortID()) {
+	modelID, effortID := selectWorkerChoice(request, roleText, description)
+	if !supportsLeadSelection(request.Harness, description, modelID.id(), effortID.id()) {
 		return StartedWorker{}, errWorkerChoice
 	}
 
@@ -191,7 +204,10 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	worker := StartedWorker{ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch}
+	worker := StartedWorker{
+		ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
+		ModelID: modelID.id(), EffortID: effortID.id(),
+	}
 	if !request.InLeadCheckout {
 		if worker.Branch == nil {
 			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
@@ -207,7 +223,7 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 
 	start := &linkv1.StartAgent{
 		AgentId: workerID, Harness: request.Harness, ResolvedPath: resolvedPath, FirstCommit: firstCommit,
-		Goal: request.Task, ModelId: request.ModelID, EffortId: request.EffortID,
+		Goal: request.Task, ModelId: modelID.pointer(), EffortId: effortID.pointer(),
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// The task is the worker's first thread item, so it opens turn 1.
 		OpeningTurn: 1,
@@ -232,7 +248,7 @@ INSERT INTO agents (
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision,
     role, started_by_agent_id, task, branch
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
-		workerID, lead.projectID, machineID, worker.Name, request.Harness, request.ModelID, request.EffortID,
+		workerID, lead.projectID, machineID, worker.Name, request.Harness, modelID.pointer(), effortID.pointer(),
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch); err != nil {
 		return StartedWorker{}, err
 	}
@@ -280,6 +296,51 @@ func (r WorkerStart) GetEffortID() string {
 		return ""
 	}
 	return *r.EffortID
+}
+
+// workerChoice is a model or an effort that may be absent for the adapter's default.
+type workerChoice struct {
+	value   string
+	present bool
+}
+
+func namedChoice(id *string) workerChoice {
+	if id == nil {
+		return workerChoice{}
+	}
+	return workerChoice{value: *id, present: true}
+}
+
+// id returns the identifier, or an empty string for the adapter's default.
+func (c workerChoice) id() string { return c.value }
+
+func (c workerChoice) pointer() *string {
+	if !c.present {
+		return nil
+	}
+	return proto.String(c.value)
+}
+
+// selectWorkerChoice returns the model and the effort that a worker starts with. A lead that
+// names a model chooses both parts itself. Otherwise the first entry of the selection registry
+// whose model and effort the description offers is taken, with a named effort in place of the
+// entry's effort. When no entry is offered, the adapter's default model is used with the named
+// effort, if any. The caller checks the result against the description.
+func selectWorkerChoice(request WorkerStart, role string, description *webv1.HarnessDescription) (model, effort workerChoice) {
+	model, effort = namedChoice(request.ModelID), namedChoice(request.EffortID)
+	if model.present {
+		return model, effort
+	}
+	for _, choice := range selection.Shipped().Choices(request.Harness, role, request.Complexity) {
+		candidate := workerChoice{value: choice.Effort, present: true}
+		if effort.present {
+			candidate = effort
+		}
+		if supportsLeadSelection(request.Harness, description, choice.Model, candidate.value) {
+			return workerChoice{value: choice.Model, present: true}, candidate
+		}
+	}
+	return model, effort
 }
 
 // serverBranch is the branch that the server chooses for a worker without one, such as

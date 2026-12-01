@@ -21,7 +21,12 @@ func newCodexPartsResolver(root string, pins codexPins, ok bool, hooks adapterCa
 	caches := make([]*adapterCache, 0, 3)
 	for _, part := range []adapterPart{pins.Node, pins.Script, pins.Codex} {
 		part := part
-		open := func(ctx context.Context, _ string) (io.ReadCloser, error) { return adapterFetch(ctx, part.URL) }
+		open := func(ctx context.Context, asset string) (io.ReadCloser, error) {
+			if part.Companion != nil && asset == part.Companion.Asset {
+				return adapterFetch(ctx, part.Companion.URL)
+			}
+			return adapterFetch(ctx, part.URL)
+		}
 		if hooks.openArchive != nil {
 			open = hooks.openArchive
 		}

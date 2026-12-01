@@ -118,6 +118,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Harness:         request.GetHarness(),
 			ModelID:         request.ModelId,
 			EffortID:        request.EffortId,
+			Complexity:      request.GetComplexity(),
 			PermissionLevel: webv1.PermissionLevel(request.GetPermissionLevel()),
 			Branch:          request.Branch,
 			InLeadCheckout:  request.GetInLeadCheckout(),
@@ -127,6 +128,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
+			ModelId: started.ModelID, EffortId: started.EffortID,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:

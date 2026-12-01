@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # This suite checks item X10-2 of sprint 10 without a real stack, unit or client: the update of
-# the client in `deploy/stack-service.sh update`, the nightly backup timer with its seven
-# backups, and the installer's `--agent-env` and `--agent-limit`. It runs copies of the two
+# the client in `deploy/stack-service.sh update`, the removal of the nightly backup timer of an
+# earlier version (2026-12-01), and the installer's `--agent-env` and `--agent-limit`. It runs copies of the two
 # scripts in a scratch folder, with stand-ins for systemctl, loginctl, docker, curl and go first
 # on the search path, so that no command reaches the user's service manager, Docker or a stack.
 set -u -o pipefail
@@ -168,42 +168,33 @@ update_reports_a_failed_client_update() {
         grep -q 'stack-service.sh client' <<<"$output"
 }
 
-install_installs_the_nightly_backup_timer() {
+# An install writes no backup timer, and a backup keeps every earlier backup.
+install_writes_no_backup_timer() {
     installed_stack || return 1
-    local service=$units/lgtm-s10-proof-backup.service timer=$units/lgtm-s10-proof-backup.timer
-    [[ -f $service && -f $timer ]] && ! grep -q '@' "$service" "$timer" &&
-        grep -Fxq "ExecStart=$work/repo/deploy/stack-service.sh backup" "$service" &&
-        grep -Fxq 'Environment=LGTM_STACK_NAME=lgtm-s10-proof' "$service" &&
-        grep -Fxq "Environment=LGTM_STACK_HOME=$stack_dir" "$service" &&
-        grep -Fxq 'OnCalendar=*-*-* 04:00:00' "$timer" && grep -Fxq 'Persistent=true' "$timer" ||
-        return 1
-    # The install enabled and started the timer; check it on the log of the install itself.
-    fresh && mkdir -p -m 0700 -- "$stack_dir" && printf 'LGTM_WEB_PASSWORD=x\n' >"$stack_dir/stack.env" &&
-        stack install && grep -Eq '^systemctl enable --now lgtm-s10-proof-backup\.timer$' "$FAKE_LOG"
-}
-
-backup_keeps_the_newest_seven() {
-    installed_stack || return 1
-    mkdir -p -- "$stack_dir/backups/keep-me" "$stack_dir/backups/.partial-20200101T000000Z.abc" || return 1
+    [[ ! -e $units/lgtm-s10-proof-backup.service && ! -e $units/lgtm-s10-proof-backup.timer ]] || return 1
+    mkdir -p -- "$stack_dir/backups" || return 1
     local day
     for day in 01 02 03 04 05 06 07 08; do
         mkdir -p -- "$stack_dir/backups/202001${day}T000000Z" || return 1
     done
     stack backup || return 1
-    local stamps
-    stamps=$(find "$stack_dir/backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
-        grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort)
-    [[ $(wc -l <<<"$stamps") == 7 ]] && [[ ! -e $stack_dir/backups/20200101T000000Z ]] &&
-        [[ ! -e $stack_dir/backups/20200102T000000Z ]] && [[ -d $stack_dir/backups/20200103T000000Z ]] &&
-        [[ -d $stack_dir/backups/20200108T000000Z ]] && [[ -d $stack_dir/backups/keep-me ]] &&
-        [[ -d $stack_dir/backups/.partial-20200101T000000Z.abc ]] &&
-        [[ $(tail -n 1 <<<"$stamps") > 20200108T000000Z ]]
+    [[ $(find "$stack_dir/backups" -mindepth 1 -maxdepth 1 -type d -name '*T*Z' | wc -l) == 9 ]] &&
+        ! grep -q 'backup\.timer' "$FAKE_LOG"
 }
 
-remove_removes_the_backup_timer() {
-    installed_stack && stack remove || return 1
-    [[ ! -e $units/lgtm-s10-proof-backup.service && ! -e $units/lgtm-s10-proof-backup.timer ]] &&
-        grep -Eq '^systemctl disable --now lgtm-s10-proof-backup\.timer$' "$FAKE_LOG"
+# The timer that an earlier version installed is disabled and removed by an update and by a
+# removal. An update without one leaves the service manager's timers alone.
+update_removes_an_installed_backup_timer() {
+    installed_stack && stack update || return 1
+    ! grep -q 'backup' <<<"$(grep '^systemctl' "$FAKE_LOG")" || return 1
+    local command
+    for command in update remove; do
+        installed_stack && mkdir -p -- "$units" &&
+            printf '[Timer]\n' >"$units/lgtm-s10-proof-backup.timer" &&
+            printf '[Service]\n' >"$units/lgtm-s10-proof-backup.service" && stack "$command" || return 1
+        [[ ! -e $units/lgtm-s10-proof-backup.service && ! -e $units/lgtm-s10-proof-backup.timer ]] &&
+            grep -Eq '^systemctl disable --now lgtm-s10-proof-backup\.timer$' "$FAKE_LOG" || return 1
+    done
 }
 
 # The installer runs joined, against the stand-ins, with its state in the scratch home. It is
@@ -281,10 +272,6 @@ setup() {
     # The stack's copy runs the fake installer beside it.
     cp -- "$root/deploy/stack-service.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-client.sh.fake" "$work/repo/deploy/install-client.sh" || return 1
-    local template
-    for template in lgtm-stack-backup.service lgtm-stack-backup.timer; do
-        [[ ! -f $root/deploy/$template ]] || cp -- "$root/deploy/$template" "$work/repo/deploy/" || return 1
-    done
     mkdir -p -- "$work/installer/deploy" &&
         cp -- "$root/deploy/install-client.sh" "$root/deploy/lgtm-client.service" "$work/installer/deploy/"
 }
@@ -298,9 +285,8 @@ check update_updates_the_client_after_the_stack
 check update_no_client_leaves_the_client
 check update_without_an_installed_client_skips_it
 check update_reports_a_failed_client_update
-check install_installs_the_nightly_backup_timer
-check backup_keeps_the_newest_seven
-check remove_removes_the_backup_timer
+check install_writes_no_backup_timer
+check update_removes_an_installed_backup_timer
 check installer_writes_agent_environment_and_limit
 check installer_refuses_names_and_limits
 check installer_refuses_more_than_32_pairs

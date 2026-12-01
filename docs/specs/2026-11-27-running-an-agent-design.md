@@ -1548,7 +1548,7 @@ The day was walked through the code, the deploy scripts, `docs/website-checklist
 
 ### What the owner sees at the end of sprint 10
 
-- The owner installs or updates the stack and the client of this computer with one command, and a backup is taken every night by itself.
+- The owner installs or updates the stack and the client of this computer with one command.
 - A machine that the installer joined appears on the Machines page, and the owner approves it there.
 - The owner opens the website on a phone through a proxy on the same computer, signs in, and reads and steers the leads there. With the Go server, the sidebar links Machines and shows no item that has nothing behind it.
 - The owner chooses the permission level of a project's lead in New project.
@@ -1584,11 +1584,10 @@ The day was walked through the code, the deploy scripts, `docs/website-checklist
 - `deploy/stack-service.sh update` updates the installed client of this computer after the new server answers. `--no-client` leaves the client as it is.
 - An update of the client restarts it. The restart ends every agent of the machine, the bell names them, and the owner resumes them, as sprint 9 built. The command prints this before it starts the client's update.
 
-**A nightly backup.**
+**No backup by a timer.**
 
-- `deploy/stack-service.sh install` also installs a user timer that runs `backup` every night at 04:00 local time. The timer catches up a missed night after the computer was off.
-- After each backup, the folder keeps the newest seven backups, and the script removes the older ones by their exact names.
-- A backup stops the stack for a moment. The clients reconnect, and the agents keep running, as for a restart of the server.
+- The owner decided on 2026-12-01 that no timer takes a backup. A backup is taken by hand, or before an update, as before sprint 10, and an old backup is removed by hand.
+- An update or a removal of the stack disables and removes a backup timer that an earlier build of sprint 10 installed.
 
 **One rule on the services in every role's instructions.**
 
@@ -1613,7 +1612,7 @@ The rule of 2026-11-30 holds: each item is built from this design, its builder w
 | W10-1 | Website | Waiting machines on the Machines page with their name, an approval that takes a name, and a removal; the sidebar of the Go server with Machines and without Terminal and Usage. Issues 1846, 1817 and 1847 move to `docs/issues-closed.md`. | `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/service.tsx`, `src/frontend/src/app.tsx`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/`, `docs/issues.md`, `docs/issues-closed.md` | Nothing |
 | W10-2 | Website | The permission level in New project. | `src/frontend/src/dialogs.tsx`, `src/frontend/src/project-lead.tsx`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/` | W10-1, for `en.json` |
 | X10-1 | Stack | The public name: `LGTM_WEB_PUBLIC_ORIGIN`, its host on both loopback listeners, its origin in the server's list, and the guide's section on a phone. | `deploy/Caddyfile`, `deploy/compose.yaml`, `deploy/example.env`, the template of `stack.env` in `deploy/stack-service.sh`, `deploy/README.md`, new files under `deploy/test/` | S10-1, for its check |
-| X10-2 | Stack | The update of the client in `update`, the nightly backup timer with its seven backups, and the installer's `--agent-env` and `--agent-limit`. | `deploy/stack-service.sh`, new `deploy/lgtm-stack-backup.service` and `deploy/lgtm-stack-backup.timer`, `deploy/install-client.sh`, `deploy/README.md`, new files under `deploy/test/` | X10-1, for `deploy/stack-service.sh` and `deploy/README.md`; C10-1, for the setting's name |
+| X10-2 | Stack | The update of the client in `update`, and the installer's `--agent-env` and `--agent-limit`. | `deploy/stack-service.sh`, `deploy/install-client.sh`, `deploy/README.md`, new files under `deploy/test/` | X10-1, for `deploy/stack-service.sh` and `deploy/README.md`; C10-1, for the setting's name |
 | X10-3 | Stack | The paired check of the agent's environment with the stand-in. | New files `src/linktest/sprint_ten_*_test.go`, the stand-in in `src/linktest/` | C10-1 |
 
 No item edits the Agents part, the Projects part, the Link part or the runner's handling of a session.
@@ -1626,7 +1625,7 @@ No item edits the Agents part, the Projects part, the Link part or the runner's 
 | E2 | The website is reached under a public name | On a private stack with `LGTM_WEB_PUBLIC_ORIGIN` set, a browser with the size of a phone reaches the public name through a stand-in proxy on the same computer. It signs in, receives the secure cookie, opens every watch and sends an action. A request with an unlisted host gets status 421. A request with an unlisted origin is refused. |
 | E3 | The sidebar of the Go server | On the size of a phone and of a laptop, with the Go server, the sidebar links Machines and shows neither Terminal nor Usage. |
 | E4 | The owner chooses the lead's level | New project with "Full access" starts a lead whose `StartAgent` carries that level. A worker that the lead starts without a level gets "Automatic review". |
-| E5 | One update and a nightly backup | On a private stack with an installed client, `update` replaces the server, the website and the client. The machine comes back online, and every project and agent record stays. A run of the backup timer makes a backup folder, and an eighth backup removes the oldest. |
+| E5 | One update | On a private stack with an installed client, `update` replaces the server, the website and the client. The machine comes back online, and every project and agent record stays. |
 | E6 | An agent's environment holds what the owner listed | The stand-in started by a real client sees `XDG_RUNTIME_DIR`, the session bus and a variable from `agent_environment`. It does not see a variable that is only in the service's environment. A client whose settings name `ANTHROPIC_API_KEY` does not start. |
 | E7 | The work of this repository runs, for real | On a private stack, the orchestrator starts a real Claude Code lead and a real Codex lead on a clone of this repository, each at "Automatic review" and then at "Full access". Each starts a worker, and the worker commits in its worktree, runs `scripts/check-go.sh` and one package of the paired tests against PostgreSQL in Docker, and pushes its branch to a bare repository on the same disk. The result of each harness at each level is written into the guide. |
 | E8 | The move | On the everyday stack, the owner installs and updates the stack and the client, approves the machine on the website, and opens the website from a laptop and from a phone. The owner adds a clone of this repository and starts a project. The lead starts workers that build at once in their worktrees, and the owner reads their threads, steers one, stops one and resumes it. The lead merges the workers' branches and opens a pull request. The owner restarts the server with an update, then the client, then the computer, and resumes what the bell names. |
@@ -1640,7 +1639,7 @@ Sprint 10 is done when E8 passes and the owner's work on this repository continu
 2. New project offers all five levels, with "Automatic review" as the default. The recommendation for this repository is "Full access" for its leads until permissions and isolation exist, if check E7 shows that "Automatic review" stops a step of the day.
 3. An agent receives the user's runtime folder and session bus. It receives any other variable only when the owner names it with `--agent-env`, such as `SSH_AUTH_SOCK` for a lasting SSH agent socket. The harness's own variables and keys of an application programming interface are refused.
 4. `update` updates the client of this computer as well. The restart of the client ends the running agents, and the owner resumes them from the bell. Survival of a client restart comes with full survival after the move.
-5. A backup is taken every night at 04:00 local time, and the newest seven are kept.
+5. Decided on 2026-12-01: no timer takes a backup. A backup is taken by hand or before an update.
 6. The repository in LGTM Studio is a clone of its own, in the client's repositories folder. It is neither the owner's working checkout nor the checkout of the stack's service. A clone holds one project at a time. A second project at the same time needs a second clone, until repositories in full.
 7. The default limit of four agents on a machine stays. The installer's `--agent-limit` raises it for this computer.
 8. The four shipped role files gain the rule that an agent never touches LGTM Studio's services.

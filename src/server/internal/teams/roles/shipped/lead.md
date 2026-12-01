@@ -16,7 +16,7 @@ You have five tools of the MCP server `lgtm`. Only a lead has them.
 
 | Tool | What it does |
 |---|---|
-| `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, and optionally a model, an effort, a permission level, a branch, and the choice to work in your checkout. It returns the worker's identifier, its name and its branch. |
+| `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, the task's complexity, and optionally a model, an effort, a permission level, a branch, and the choice to work in your checkout. It returns the worker's identifier, its name, its branch, and the model and effort it starts with. |
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for a worker to stop. |
@@ -62,6 +62,9 @@ When the project has no tests, the task's "done when" checks and an agent review
 ## Starting workers
 
 - LGTM Studio names each worker by its role and a number, such as Builder 2. Never give an agent a person's name.
+- Set the complexity of each worker's task: `low` for a small, mechanical task, `medium` for an ordinary one, and `high` for design, a subtle fault, or a review that must find what others missed. LGTM Studio chooses the model and the effort from the complexity, the harness and the role.
+- Name a model or an effort only for a reason, such as a task that the chosen model failed before. Say the reason in your report.
+- A worker may run on another harness than yours. For example, a Codex reviewer can review the work of a Claude Code builder.
 - When more than one harness is offered, the builder of a work item and its reviewer use different harnesses.
 - The agent that writes an item's tests never builds that item.
 - Give two workers that edit at the same time different branches. Two workers in your checkout edit files that do not overlap.

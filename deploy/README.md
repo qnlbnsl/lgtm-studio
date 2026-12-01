@@ -27,20 +27,20 @@ deploy/stack-service.sh client
 - **install**: The first run writes the settings file `stack.env` in the data
   folder and stops. Set `LGTM_WEB_PASSWORD` in that file with a text editor,
   and run the command again. It builds the images, installs and starts the
-  service, installs the nightly backup timer, and prints the website's
-  addresses.
+  service, and prints the website's addresses.
 - **update**: It builds new server and website images while the old stack
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. When the new server answers, it updates the client of this
   computer, as `client` does. Pass `--no-backup` to skip the backup, and
-  `--no-client` to leave the client as it is.
+  `--no-client` to leave the client as it is. An update disables and removes
+  the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
   state folder into a new folder under `backups/`, and starts the service
   again. The clients reconnect, and the agents keep running. The folder's
   name is the time in Coordinated Universal Time (UTC). A backup holds the
-  stack's passwords and keys, so keep it private. After each backup, the
-  folder keeps the newest seven backups and removes the older ones.
+  stack's passwords and keys, so keep it private. Remove an old backup
+  folder by hand.
 - **restore**: It replaces the volume and the state folder with the backup and
   starts the service. It also works after both were removed.
 - **client**: It runs `deploy/install-client.sh` against the everyday stack,
@@ -54,11 +54,6 @@ conversation. The command prints this before it updates the client. It
 updates only a client that joined this stack, so the update of a second
 stack on the same computer leaves the client alone.
 
-The user timer `lgtm-stack-backup.timer` runs `backup` every night at 04:00
-local time. After a night when the computer was off, the timer runs the
-backup at the next start. Read its runs with
-`journalctl --user -u lgtm-stack-backup.service`.
-
 The service starts the images that exist and builds nothing, so a change in
 the checkout reaches the stack only through an update. The service runs the
 scripts of the checkout that installed it, so keep that checkout in place.
@@ -68,7 +63,7 @@ does not change them.
 Read the service's starts and stops with
 `journalctl --user -u lgtm-stack.service`. Read a container's output with
 `docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
-stop and remove the service and the backup timer; it keeps the data. To reach the everyday stack
+stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
 [Reach the stack from another computer](#reach-the-stack-from-another-computer).
 On macOS, only the client runs, as the launch agent that
@@ -294,11 +289,28 @@ lead committed the builder's file and pushed the builder's branch.
 - **Claude Code at "Full access".** The same steps worked. The repository's
   commit hook refused the lead's first commit message, because it held an
   attribution trailer, and the lead's commit without it worked.
-- **Codex at "Automatic review".** The lead could not start a builder. Its call
-  of the tool `start_worker` failed, because the client does not install
-  Codex's companion program `codex-code-mode-host` (issue 1852).
-- **Codex at "Full access".** The level does not change this, because the
-  tool calls fail before any permission is asked (issue 1852).
+- **Codex at "Automatic review" and "Full access", before a repair.** The lead
+  could not start a builder at either level. Its call of the tool
+  `start_worker` failed, because the client did not install Codex's companion
+  program `codex-code-mode-host`. The client now installs it beside Codex
+  (issue 1852, closed).
+
+A second run on 2026-12-01, after that repair, checked teams that use Codex,
+with every lead at "Full access":
+
+- **A Codex lead with a Codex builder.** The lead started the builder on a
+  branch that the server named. The builder ran at "Automatic review", the
+  default level of a builder, and wrote its file. Its next shell command
+  failed, because Codex's sandbox needs bubblewrap and the machine had none
+  (issue 1854). The lead committed the file and pushed the branch.
+- **A Claude Code lead with a Codex builder.** The lead passed the harness
+  `codex` and the level "Full access" to `start_worker`. The builder wrote its
+  file and ran `git status`, and the lead committed and pushed the branch.
+
+A Codex agent reads the owner's own global Codex instructions and skills
+(issue 1855). The server accepts a Codex builder once the selection registry's
+change of the worker rules is in place; before it, the server refused every
+builder that does not run on Claude Code.
 
 A builder does not commit or push, by its role. The lead commits a builder's
 work in the folder that `read_worker` names, and pushes the builder's branch.

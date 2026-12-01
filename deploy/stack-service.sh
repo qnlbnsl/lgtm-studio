@@ -133,23 +133,19 @@ write_unit() {
     manage_unit daemon-reload
 }
 
-# The nightly backup runs this script's backup from a user timer at 04:00 local time.
-write_backup_units() {
-    local kind target temp
-    for kind in service timer; do
-        target=${unit_file%/*}/$name-backup.$kind
-        temp=$(mktemp -- "$target.XXXXXX") || fail 'A temporary backup unit file could not be created.'
-        sed -e "s|@LGTM_STACK_NAME@|$name|g" \
-            -e "s|@LGTM_STACK_HOME@|$home_dir|g" \
-            -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
-            -e "s|@LGTM_STACK_REPO@|$repo|g" \
-            "$here/lgtm-stack-backup.$kind" >"$temp" &&
-            chmod 0644 -- "$temp" && mv -T -- "$temp" "$target" ||
-            { rm -f -- "$temp"; fail 'The backup timer could not be written.'; }
-    done
-    systemctl --user daemon-reload &&
-        systemctl --user enable --now "$backup_timer" ||
-        fail "systemctl --user enable --now $backup_timer failed; read journalctl --user -u $backup_timer."
+# An earlier version of this script installed a nightly backup timer. It was removed on
+# 2026-12-01, so an update or a removal disables and removes the timer of this stack when it
+# finds one.
+remove_backup_timer() {
+    local timer_file=${unit_file%/*}/$backup_timer service_file=${unit_file%/*}/$name-backup.service
+    [[ -e $timer_file || -e $service_file ]] || return 0
+    if [[ -e $timer_file ]]; then
+        systemctl --user disable --now "$backup_timer" ||
+            fail "systemctl --user disable --now $backup_timer failed."
+    fi
+    rm -f -- "$timer_file" "$service_file" || fail "The backup timer $timer_file could not be removed."
+    manage_unit daemon-reload
+    printf 'removed the nightly backup timer %s\n' "$backup_timer"
 }
 
 start_unit() {
@@ -227,20 +223,6 @@ take_backup() {
     partial=''
     backup_dir=$target
     printf 'backed up the stack %s to %s\n' "$name" "$target"
-    prune_backups
-}
-
-# The backup folder keeps the newest seven backups. An older backup is removed by its exact name,
-# and a folder whose name is not the time of a backup stays.
-prune_backups() {
-    local entry
-    local -a stamps
-    mapfile -t stamps < <(find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
-        grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort -r)
-    for entry in "${stamps[@]:7}"; do
-        rm -rf -- "${backups:?}/$entry" || fail "The old backup $backups/$entry could not be removed."
-        printf 'removed the old backup %s\n' "$backups/$entry"
-    done
 }
 
 # The client installer finds this stack through the same project name.
@@ -292,7 +274,6 @@ cmd_install() {
     build_images
     write_unit
     manage_unit enable "$unit"
-    write_backup_units
     printf 'starting %s\n' "$unit"
     systemctl --user restart "$unit" || fail "$unit did not start; read journalctl --user -u $unit."
     local status=0
@@ -324,8 +305,8 @@ cmd_update() {
     if ((backup)); then
         take_backup
     fi
+    remove_backup_timer
     write_unit
-    write_backup_units
     printf 'starting %s\n' "$unit"
     start_unit "${backup_dir:+The data before the update is in $backup_dir.}"
     printf 'updated %s\n' "$name"
@@ -378,17 +359,12 @@ cmd_remove() {
     (($# == 0)) || usage
     need_tools
     lock_home
-    local backup_units=("${unit_file%/*}/$name-backup.timer" "${unit_file%/*}/$name-backup.service")
-    if [[ -e ${backup_units[0]} ]]; then
-        systemctl --user disable --now "$backup_timer" ||
-            fail "systemctl --user disable --now $backup_timer failed."
-    fi
-    rm -f -- "${backup_units[@]}" || fail 'The backup timer could not be removed.'
+    remove_backup_timer
     if [[ -e $unit_file ]]; then
         manage_unit disable --now "$unit"
         rm -f -- "$unit_file" || fail "The unit file $unit_file could not be removed."
+        manage_unit daemon-reload
     fi
-    manage_unit daemon-reload
     printf 'removed the user service %s and kept the data in %s and the volume %s\n' \
         "$unit" "$home_dir" "$volume"
 }
