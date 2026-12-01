@@ -196,3 +196,54 @@ VALUES ($1, $2, 'start_agent', $3, transaction_timestamp(),
     transaction_timestamp() + $4::bigint * interval '1 microsecond')`, id, machine, payload, ttl.Microseconds())
 	return id, err
 }
+
+// A stop that reaches a resumed start before AgentStarted keeps the saved conversation, so the
+// next Resume asks for the same session again (review rv-int, finding 4).
+func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
+	f := newActionsFixture(t)
+	f.service.commands = resumeCommandFixture{f.commands}
+	lead := f.lead(t, f.connected, "starting", true)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, lead.machine, lead.started(recordsID(t)))
+	})
+	firstRun := storetest.Scalar[string](t, f.observer, "SELECT run_id FROM agents WHERE id = $1", lead.agent)
+	f.intent(t, lead, false, true)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(firstRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	f.signedInChoice(t, lead)
+	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(api.NewHandler(api.Options{
+		Origins: origins, Sessions: f.service.sessions, Agents: resumeRoutesFixture{service: f.service},
+	}))
+	t.Cleanup(server.Close)
+	client := lgtmv1connect.NewAgentServiceClient(server.Client(), server.URL)
+	resume := func() {
+		t.Helper()
+		if _, err := callAction(t, f, client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent}, actionKey(t)); err != nil {
+			t.Fatalf("The stopped agent did not resume: %v", err)
+		}
+	}
+
+	resume()
+	resumed := lead
+	resumed.start = storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id = $1", lead.agent)
+	// The owner's stop reaches the client while the resumed start prepares, so the client ends it
+	// before AgentStarted with the stop's reason.
+	f.intent(t, resumed, false, true)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, lead.machine, resumed.ended(recordsID(t), linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", lead.agent); state != "stopped" {
+		t.Fatalf("The resumed start stopped before AgentStarted reached %q, want stopped.", state)
+	}
+
+	resume()
+	starts := f.resumeStarts(t, lead.machine)
+	if len(starts) != 2 || starts[1].GetStartAgent().GetResumeSessionId() != "scripted-session" {
+		t.Fatal("The Resume after a stop before AgentStarted did not ask for the saved session.")
+	}
+}

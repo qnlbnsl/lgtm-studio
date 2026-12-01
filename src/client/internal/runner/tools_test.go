@@ -17,7 +17,7 @@ import (
 // TestToolsSessionOptions checks the session's options of item C7-1: a Claude Code start with
 // tools gets the MCP server lgtm, which names the secret only by reference, and the rule that
 // allows its tools. The role instructions are an addition to the system prompt. A start without
-// tools gets no server. Codex gets no instructions; its tools are checked by
+// tools gets no server. Codex gets its instructions without Claude Code's option; its tools are checked by
 // TestCodexToolsSessionOptions of sprint 8.
 func TestToolsSessionOptions(t *testing.T) {
 	const instructions = "the builder's instructions"
@@ -80,8 +80,9 @@ func TestToolsSessionOptions(t *testing.T) {
 	if len(params.MCPServers) != 0 || params.Meta.ClaudeCode.Options.AllowedTools != nil || params.Meta.SystemPrompt.Append != instructions {
 		t.Fatal("a start without tools got a tool server or a rule, or lost its instructions")
 	}
-	if text := decode(&acpSession{harness: codexHarness, setup: acpSessionSetup{Harness: codexHarness, Instructions: instructions, Tools: tools}}); strings.Contains(text, instructions) {
-		t.Fatal("a Codex session got the instructions of sprint 7")
+	// A Codex session gets the instructions as its system prompt; TestCodexStart checks their shape.
+	if text := decode(&acpSession{harness: codexHarness, setup: acpSessionSetup{Harness: codexHarness, Instructions: instructions, Tools: tools}}); params.Meta.SystemPrompt.Append != "" || !strings.Contains(text, instructions) {
+		t.Fatal("a Codex session lost its instructions or got Claude Code's option for them")
 	}
 
 	env, ok := guardEnvironment(toolsEnvironment([]string{"PATH=/usr/bin", toolsSecretVariable + "=old"}, "secret"), adapterLaunch{})

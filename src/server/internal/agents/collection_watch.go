@@ -51,7 +51,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        ) AND NOT EXISTS (
            SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
        ),
-       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path
+       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at
 FROM agents AS a`
 
 const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
@@ -119,14 +119,14 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var state, role string
 	var failure *string
 	var beforeStart bool
-	var started, lastOutput *time.Time
+	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree bool
 	var choice []byte
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
-		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath)
+		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +150,9 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	}
 	if lastOutput != nil {
 		agent.LastOutputAt = timestamppb.New(*lastOutput)
+	}
+	if lost != nil {
+		agent.LostAt = timestamppb.New(*lost)
 	}
 	return agent, nil
 }

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -89,6 +90,11 @@ func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *
 	if err != nil {
 		return "", worktreeFailure(ctx)
 	}
+	unlock, err := lockWorktreeRepository(ctx, commonDir)
+	if err != nil {
+		return "", worktreeFailure(ctx)
+	}
+	defer unlock()
 	if _, err := os.Lstat(target); err == nil {
 		if reusableWorktree(ctx, git, target, branch, commonDir) {
 			return target, nil
@@ -116,6 +122,127 @@ func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *
 		return "", worktreeFailure(ctx)
 	}
 	return target, nil
+}
+
+// worktreeRemoveLimit bounds the removal of one worktree. A removal that takes longer is
+// abandoned, and the worktree counts as kept. Tests shorten it.
+var worktreeRemoveLimit = 30 * time.Second
+
+// ownWorktreePath returns the folder of agentID's worktree: the folder named after the agent in
+// the resolved folder worktrees of the workspace. It is empty when that folder cannot be resolved.
+func ownWorktreePath(workspace, agentID string) string {
+	if !validWorktreeFolderName(agentID) || !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
+		return ""
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Join(workspace, worktreesFolder))
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(parent, agentID)
+}
+
+// removeWorktree removes agentID's worktree at path and reports whether it is gone.
+//
+// It removes only the agent's own folder in the workspace, and only when Git lists that folder as
+// a linked worktree of the repository that the folder belongs to. It runs Git's removal without
+// the option that forces it, so a worktree with a changed or an untracked file stays; ignored
+// files do not keep it. The branch is never deleted. A removal that takes longer than
+// worktreeRemoveLimit is abandoned, and the worktree counts as kept.
+func removeWorktree(workspace, agentID, path string) bool {
+	own := ownWorktreePath(workspace, agentID)
+	if own == "" || path != own {
+		return false
+	}
+	git := worktreeGit()
+	if info, err := os.Lstat(path); git == "" || err != nil || !info.IsDir() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), worktreeRemoveLimit)
+	defer cancel()
+	root, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--show-toplevel")
+	if err != nil || root != path {
+		return false
+	}
+	gitDir, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--git-dir")
+	if err != nil {
+		return false
+	}
+	commonDir, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || commonDir == gitDir || !filepath.IsAbs(commonDir) {
+		// The folder is the main checkout of a repository, not a linked worktree.
+		return false
+	}
+	unlock, err := lockWorktreeRepository(ctx, commonDir)
+	if err != nil {
+		return false
+	}
+	defer unlock()
+	listed, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "list", "--porcelain", "-z")
+	if err != nil || !worktreeListed(listed, path) {
+		return false
+	}
+	if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", path); err != nil {
+		return false
+	}
+	_, err = os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// worktreeListed reports whether the output of `git worktree list --porcelain -z` names path.
+func worktreeListed(listed, path string) bool {
+	for field := range strings.SplitSeq(listed, "\x00") {
+		if field == "worktree "+path {
+			return true
+		}
+	}
+	return false
+}
+
+// worktreeRepositories gives the worktree operations of one repository their turn, keyed by the
+// repository's common Git folder. Git's own locks would refuse one of two operations that run
+// together.
+var worktreeRepositories = struct {
+	sync.Mutex
+	turns map[string]*worktreeTurn
+}{turns: make(map[string]*worktreeTurn)}
+
+type worktreeTurn struct {
+	held  chan struct{}
+	users int
+}
+
+// lockWorktreeRepository waits for the turn of the repository whose common Git folder is
+// commonDir. It returns the function that gives the turn back, or ctx's error.
+func lockWorktreeRepository(ctx context.Context, commonDir string) (func(), error) {
+	worktreeRepositories.Lock()
+	turn := worktreeRepositories.turns[commonDir]
+	if turn == nil {
+		turn = &worktreeTurn{held: make(chan struct{}, 1)}
+		worktreeRepositories.turns[commonDir] = turn
+	}
+	turn.users++
+	worktreeRepositories.Unlock()
+	leave := func() {
+		worktreeRepositories.Lock()
+		turn.users--
+		if turn.users == 0 {
+			delete(worktreeRepositories.turns, commonDir)
+		}
+		worktreeRepositories.Unlock()
+	}
+	select {
+	case turn.held <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				<-turn.held
+				leave()
+			})
+		}, nil
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
+	}
 }
 
 // reusableWorktree reports whether target is the root of a worktree of the repository whose

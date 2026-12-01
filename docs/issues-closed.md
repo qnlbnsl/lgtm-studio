@@ -17053,6 +17053,15 @@ Where: `readACPFrame` and the field `frameRecord` in `src/client/internal/runner
 It does not block the build. Issue 1802 carries it.
 Closed on 2026-11-30: the frozen test passes with the 32,768-byte output record limit in place and fails when the limit is removed; no product change was needed (commit e710df74).
 
+## 1804. A kill of the client's whole process group leaves the machine unable to reconnect
+
+Found on 2026-11-29 while the paired restart scenarios were repaired for the joint cutover. The supervisor of an agent's guard runs in the client's own process group. A signal that kills that whole group kills the supervisor with the client, while the guard and the agent live on in their own group. The next client finds the guard's lease held and its supervisor gone. It cannot prove that the old agent has ended, so it refuses to connect and exits with `client_start_failed code=runner_failed`. The plan accepts this state and keeps the folder held. Nothing tells the person at the machine which processes are in the way.
+
+What must hold: the person learns from the client's own output that an earlier agent of this machine is still running and which process group it is. The owner decides whether the supervisor moves out of the client's process group, or whether the next client may end a group that its own record names.
+Where: `startGuardHelper`, `superviseGuard` and `recoverGuard` in `src/client/internal/runner/guard.go`; the call of `Runner.Recover` in `src/client/internal/link/session.go`.
+It does not block the build. A kill of the client's process alone, as in a crash, recovers as designed.
+Fixed on 2026-12-01 by item C9-2 of sprint 9, as the design of running an agent decides: the supervisor of each guard leads a process group of its own, so a signal to the client's whole group does not reach it, and it ends the agent's group when its client dies. A next client proves a group gone by counting its members when the guard's leader and the supervisor are gone. When the supervisor is gone and the recorded group still has a member, the client writes one line, `earlier_agent_running`, that names the agent, the start and the process group, and exits. The test `TestSprint9GuardClientGroupKill` in `src/client/internal/runner/guard_group_test.go` checks the three cases with real processes.
+
 ## 1808. Five small gaps of the HTTPS listener in the launcher and the guides
 
 Found on 2026-11-29 by the review of item 10b of decision 30 of the plan `go-s5-stack-checks`. The review grade is 8 of 10 and its verdict is to ship.

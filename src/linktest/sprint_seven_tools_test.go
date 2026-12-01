@@ -76,8 +76,8 @@ func (f *sprintSevenFixture) workingWorker(t *testing.T, worker string) *webv1.A
 	})
 }
 
-// T1. A stand-in lead calls start_worker through the real tool process. A worker stand-in starts
-// in the lead's folder, with the task as its first message, the builder's instructions in its
+// T1. A stand-in lead calls start_worker through the real tool process, and asks for its own
+// checkout as sprint 9 allows. A worker stand-in starts in the lead's folder, with the task as its first message, the builder's instructions in its
 // session, and the chosen model, effort and level. No permission request reaches the runner's
 // refusal. The worker appears in WatchAgents with its role and its lead.
 func testSprintSevenStartWorker(t *testing.T) {
@@ -89,8 +89,10 @@ func testSprintSevenStartWorker(t *testing.T) {
 			// The lead asks permission for each tool, as Claude Code does in its plan mode.
 			config.AskTools = true
 			config.Turns = [][]sprintSevenAction{{
+				// From sprint 9 a worker without a branch gets a worktree, so the lead asks for its checkout.
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", sprintSevenTask,
-					map[string]any{"model_id": "fixture-model", "effort_id": "high", "permission_level": "automatic_review"})}),
+					map[string]any{"model_id": "fixture-model", "effort_id": "high", "permission_level": "automatic_review",
+						"in_lead_checkout": true})}),
 				sevenText("the lead started a builder"),
 			}}
 		}

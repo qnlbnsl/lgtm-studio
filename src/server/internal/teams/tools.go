@@ -120,12 +120,13 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			EffortID:        request.EffortId,
 			PermissionLevel: webv1.PermissionLevel(request.GetPermissionLevel()),
 			Branch:          request.Branch,
+			InLeadCheckout:  request.GetInLeadCheckout(),
 		})
 		if err != nil {
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
-			WorkerId: started.ID, Name: started.Name,
+			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:

@@ -39,7 +39,7 @@ import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
 import * as server from './server/sync';
-import { projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
+import { lostAgents, projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
 import { RealHarnesses, agentRunsLine } from './harnesses';
 import { Usage, seedUsage } from './screens/usage';
 import { emptyWorkflow } from './screens/workflow';
@@ -326,10 +326,34 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
 }
 
 // ---- top bar ------------------------------------------------------------------
+// The project whose lead column the bell asked for. The real project's shell keeps the column open when it arrives
+// there, instead of showing the view as a change of address on a narrow screen otherwise does.
+let leadColumnArrival: string | undefined;
+function openLeadColumn(s: State, projectId: string) {
+  const project = s.projects.find((p) => p.id === projectId);
+  if (!project) return;
+  const path = `/p/${project.id}/${homeTab(s, project)}`;
+  leadColumnArrival = path;
+  update((x) => { x.ui.mcPane = 'talk'; });
+  act.setPref('panelOpen', true);
+  go(path);
+}
 function Bell({ s }: { s: State }) {
   const now = useNow();
   const open = answerableRequests(s);
   const scope = server.captureSession();
+  // Agents that a restart of the client ended, one entry for each project, above the failed requests.
+  const lost = lostAgents(s, now).map(({ projectId, projectName, machineName, count, lostAt }) => {
+    const age = ago(lostAt, now);
+    return {
+      id: `lost:${projectId}`,
+      label: tx('app.bell.count_agents_of_project_ended', { count, project: projectName }),
+      hint: age === 'now'
+        ? tx('app.bell.the_client_on_machine_restarted_just_now', { machine: machineName })
+        : tx('app.bell.the_client_on_machine_restarted_ago', { machine: machineName, ago: age }),
+      onSelect: () => openLeadColumn(store.state, projectId),
+    };
+  });
   const failed = s.machines.flatMap((m) => (m.failedRequests ?? []).map(({ id, kind, failedAt }) => {
     const scan = kind === FailedClientRequestKind.SCAN_HARNESSES;
     const age = ago(failedAt, now);
@@ -345,12 +369,17 @@ function Bell({ s }: { s: State }) {
       },
     };
   }));
-  const count = open.length + failed.length;
+  const count = lost.length + open.length + failed.length;
   const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
-  const label = failed.length ? `${plural(failed.length, 'failed request')}, ${openLabel}` : openLabel;
+  const label = [
+    lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
+    failed.length && plural(failed.length, 'failed request'),
+    openLabel,
+  ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={label} align="end" width={360}
-    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', failed.length ? 'error' : 'warn')}>{count}</span>}</>}
+    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
+      ...lost,
       ...failed,
       { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
       ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
@@ -494,7 +523,8 @@ function RealProjectShell({ s, lead, path, home, tabrow, flush, children }: {
   const talkEl = useRef<HTMLElement>(null);
   const [widths, setWidths] = useState({ talk: 520, all: 1200 });
   useEffect(() => {
-    if (narrow && previousPath.current !== path) showView();
+    if (narrow && previousPath.current !== path && leadColumnArrival !== path) showView();
+    leadColumnArrival = undefined;
     previousPath.current = path;
     const row = root.current?.querySelector<HTMLElement>(':scope > .tabrow');
     const tab = row?.querySelector('.tab[aria-selected="true"]');

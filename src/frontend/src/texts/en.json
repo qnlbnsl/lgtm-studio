@@ -73,11 +73,21 @@
   "app.app.skip_to_content": "Skip to content",
   "app.app.this_page_does_not_exist": "This page does not exist",
   "app.app.this_project_does_not_exist": "This project does not exist",
+  "app.bell.agents_lost_in_count_projects": {
+    "one": "Agents lost in {count} project",
+    "other": "Agents lost in {count} projects"
+  },
+  "app.bell.count_agents_of_project_ended": {
+    "one": "{count} agent of {project} errored",
+    "other": "{count} agents of {project} errored"
+  },
   "app.bell.count_open_requests": {
     "one": "{count} open request",
     "other": "{count} open requests"
   },
   "app.bell.no_open_requests": "No open requests",
+  "app.bell.the_client_on_machine_restarted_ago": "The client on {machine} restarted {ago} ago.",
+  "app.bell.the_client_on_machine_restarted_just_now": "The client on {machine} restarted just now.",
   "app.live.connected_to_the_service": "Connected to the service.",
   "app.live.connected_to_the_service_on_service": "Connected to the service on {service_on}.",
   "app.live.connection_word": "Connection: {word}",

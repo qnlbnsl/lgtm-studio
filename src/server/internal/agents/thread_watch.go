@@ -59,9 +59,6 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 	agentID := req.Msg.GetAgentId()
 	var revision uint64
 	var hasOlder bool
-	// windowStart is the oldest item number of the last snapshot. A save of an older item is
-	// outside the window and is not sent, so the website keeps a page as it read it.
-	var windowStart uint64
 	source := watch.Source[*webv1.ThreadItem]{
 		Topic: threadTopic, Scope: agentID, RefreshKey: threadRefreshKey,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
@@ -87,14 +84,7 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 			if err != nil {
 				return nil, err
 			}
-			windowStart = 0
-			if len(items) > 0 {
-				windowStart = items[0].GetNumber()
-			} else if hasOlder {
-				// No item fits, so every stored item is outside the window and only newer ones are inside.
-				err = tx.QueryRow(ctx, "SELECT last_item_number + 1 FROM agents WHERE id = $1", agentID).Scan(&windowStart)
-			}
-			return items, err
+			return items, nil
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, key string) (*webv1.ThreadItem, bool, error) {
 			item, err := loadThreadSave(ctx, tx, agentID, key)
@@ -112,9 +102,8 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 		if message.Saved == nil {
 			return store.ErrWatchLagged
 		}
-		if (*message.Saved).GetNumber() < windowStart {
-			return nil
-		}
+		// A save of an item outside the window is sent too. The website takes only its revision and
+		// keeps an older page as it read it, and a state published at that revision still applies.
 		response := &webv1.WatchThreadResponse{
 			Position: &webv1.FeedPosition{Value: uint64(message.Position)},
 			Change:   &webv1.WatchThreadResponse_Saved{Saved: *message.Saved},

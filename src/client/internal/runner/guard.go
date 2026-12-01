@@ -223,9 +223,10 @@ func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, 
 	cmd.Env = []string{}
 	cmd.Stdin, cmd.Stdout = input, output
 	cmd.ExtraFiles = []*os.File{control, status, dir, lease, reader}
-	if handoff.Leader {
-		cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
-	}
+	// The supervisor and the guard's leader each lead a process group of their own. A signal to
+	// the client's whole group then does not reach the supervisor, which ends the agent's group
+	// when the control pipe closes with the client.
+	cmd.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	if ctx.Err() != nil || cmd.Start() != nil {
 		return nil, errGuardStart
 	}

@@ -140,6 +140,9 @@ type lead struct {
 	latest         uint64
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
+	// worktree says that the start holds its agent's place and asked for a worktree of its own,
+	// which the release removes when it is clean.
+	worktree bool
 	// tools says that the start's secret is granted, and toolKey is its key. Runner.mu guards both.
 	tools        bool
 	toolKey      toolKey
@@ -152,6 +155,8 @@ type releaseEvidence struct {
 	BeforeStart bool
 	Unheld      bool
 	Sealed      bool
+	// WorktreeRemoved says that the release removed the worktree of the start's agent.
+	WorktreeRemoved bool `json:",omitempty"`
 }
 
 type releaseJob struct {
@@ -320,6 +325,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 		}
 	}
 	l.held = l.held && count < r.opts.Limit
+	l.worktree = l.held && request.WorktreeBranch != nil
 	r.leads[id] = l
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.runStart(ctx, l, request, canStart)
@@ -513,14 +519,10 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	// A start that the server offers tools to gets the MCP server lgtm. A Claude Code adapter
 	// gets the start's secret in its environment, and its session names it by reference. A Codex
 	// session names the secret's value, so the Codex adapter's environment does not hold it.
-	// Codex gets no role instructions yet.
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
 	r.mu.Unlock()
 	env := r.opts.Env
-	if request.GetHarness() == codexHarness {
-		setup.Instructions = ""
-	}
 	if request.GetOffersTools() {
 		var granted []string
 		setup.Tools, granted, err = r.grantTools(l)
@@ -604,7 +606,7 @@ func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.Agent
 	l.preparing = false
 	if l.interrupted && l.endReason == 0 {
 		r.mu.Unlock()
-		err := r.sealRelease(l, releaseEvidence{})
+		err := r.sealRelease(l, &releaseEvidence{})
 		return actionInterrupted, err
 	}
 
@@ -735,7 +737,7 @@ func (r *Runner) startReleaseLocked(l *lead, evidence releaseEvidence) *releaseJ
 	r.workers.Go(func() {
 		defer close(job.done)
 		if !evidence.Sealed {
-			if err := r.sealRelease(l, evidence); err != nil {
+			if err := r.sealRelease(l, &evidence); err != nil {
 				r.mu.Lock()
 				r.fault = err
 				r.mu.Unlock()
@@ -768,7 +770,11 @@ func waitRelease(ctx context.Context, job *releaseJob) error {
 	}
 }
 
-func (r *Runner) sealRelease(l *lead, evidence releaseEvidence) error {
+// sealRelease proves the start's group gone and seals the evidence of its release in the journal.
+// For a release with a report, it first removes the worktree of a start that held its agent's
+// place, and sets evidence.WorktreeRemoved. A release that was sealed before keeps the earlier
+// answer.
+func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	ctx, cancel := context.WithTimeout(context.Background(), acpCleanupLimit)
 	defer cancel()
 	r.mu.Lock()
@@ -813,8 +819,24 @@ func (r *Runner) sealRelease(l *lead, evidence releaseEvidence) error {
 		return errGuardUnproved
 	}
 	var saved releaseEvidence
-	if json.Unmarshal(record.ReleaseReason, &saved) != nil || !saved.Sealed {
+	sealed := json.Unmarshal(record.ReleaseReason, &saved) == nil && saved.Sealed
+	if !sealed {
 		record.FirstCommit = r.firstCommit(ctx, record, l.checkout)
+	}
+	if evidence.Reason != 0 {
+		if sealed {
+			evidence.WorktreeRemoved = saved.WorktreeRemoved
+		} else if !evidence.Unheld {
+			// The group is gone, and the start's claim lasts until its report is numbered, so no
+			// other start can claim the folder during the removal.
+			path := record.CheckoutPath
+			r.mu.Lock()
+			if l.worktree {
+				path = ownWorktreePath(r.opts.Workspace, l.agent)
+			}
+			r.mu.Unlock()
+			evidence.WorktreeRemoved = removeWorktree(r.opts.Workspace, l.agent, path)
+		}
 	}
 	record.Phase, record.GroupGone = guardCleanupPending, true
 	if evidence.Reason != 0 {
@@ -876,10 +898,12 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
+			WorktreeRemoved: evidence.WorktreeRemoved,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
+			WorktreeRemoved: evidence.WorktreeRemoved,
 		}}
 	}
 	return event
@@ -897,11 +921,12 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 	case *linkv1.Event_AgentStartFailed:
 		row := report.AgentStartFailed
 		agent, start, run = row.GetAgentId(), row.GetStartId(), row.GetRunId()
-		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason(), BeforeStart: true}
+		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason(), BeforeStart: true,
+			WorktreeRemoved: row.GetWorktreeRemoved()}
 	case *linkv1.Event_AgentEnded:
 		row := report.AgentEnded
 		agent, start, run = row.GetAgentId(), row.GetStartId(), row.GetRunId()
-		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason()}
+		first, evidence = row.GetFirstCommit(), releaseEvidence{Reason: row.GetReason(), WorktreeRemoved: row.GetWorktreeRemoved()}
 	default:
 		return 0, errRunnerReport
 	}
@@ -910,6 +935,7 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 	if l == nil || l.agent != agent || l.run != run || !l.record.GroupGone ||
 		l.record.Phase != guardCleanupPending || json.Unmarshal(l.record.ReleaseReason, &saved) != nil ||
 		!saved.Sealed || saved.Reason != evidence.Reason || saved.BeforeStart != evidence.BeforeStart ||
+		saved.WorktreeRemoved != evidence.WorktreeRemoved ||
 		first != "" && (l.record.FirstCommit == nil || first != *l.record.FirstCommit) {
 		return 0, errRunnerReport
 	}
@@ -987,7 +1013,12 @@ func (r *Runner) Recover(ctx context.Context) error {
 			continue
 		}
 		path := filepath.Join(r.dir, entry.Name())
-		if recoverGuard(ctx, path, nil) != nil {
+		if err := recoverGuard(ctx, path, nil); err != nil {
+			// An earlier agent that still runs is named, so the client can say which one.
+			var running *EarlierAgentRunning
+			if errors.As(err, &running) {
+				return running
+			}
 			return errGuardUnproved
 		}
 		record, err := readGuardJournal(path)
@@ -1017,8 +1048,9 @@ func (r *Runner) Recover(ctx context.Context) error {
 		}
 		l.interrupted, l.endReason = evidence.Reason == 0, evidence.Reason
 		if evidence.Reason != 0 && !evidence.Sealed {
-			// Replacement dialing waits for refusal as well as group absence.
-			if err := r.sealRelease(l, evidence); err != nil {
+			// Replacement dialing waits for refusal as well as group absence. The sealing removes a
+			// clean worktree of the start.
+			if err := r.sealRelease(l, &evidence); err != nil {
 				return err
 			}
 			evidence.Sealed = true

@@ -102,14 +102,15 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 	codex := func(tools *acpToolServer) *acpSession {
 		return &acpSession{harness: codexHarness, setup: acpSessionSetup{Harness: codexHarness, Instructions: "the lead's instructions", Tools: tools}}
 	}
+	const prompt = `"systemPrompt":{"content":[{"text":"the lead's instructions","type":"text"}],"mode":"append"}`
 
 	text := encode(codex(tools))
 	want := `{"cwd":"/work","mcpServers":[{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-client",` +
-		`"env":[{"name":"LGTM_TOOLS_SECRET","value":"` + secret + `"}],"name":"lgtm"}]}`
+		`"env":[{"name":"LGTM_TOOLS_SECRET","value":"` + secret + `"}],"name":"lgtm"}],` + prompt + `}`
 	if text != want {
 		t.Fatalf("a Codex start with tools opened with %s, want %s", text, want)
 	}
-	if text := encode(codex(nil)); text != `{"cwd":"/work","mcpServers":[]}` {
+	if text := encode(codex(nil)); text != `{"cwd":"/work","mcpServers":[],`+prompt+`}` {
 		t.Fatalf("a Codex start without tools opened with %s", text)
 	}
 	// A Claude Code start keeps the reference, because Claude Code expands it.

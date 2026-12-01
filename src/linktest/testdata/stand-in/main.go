@@ -6,7 +6,8 @@
 // calls with long output. From sprint 7 it also starts the tool servers of the Model Context
 // Protocol (MCP) that the opening request names, asks the client's permission for a tool as Claude
 // Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. From
-// sprint 8 it can play the pinned Codex adapter 2.12.1 instead (see codex.go). Its single
+// sprint 8 it can play the pinned Codex adapter 2.12.1 instead (see codex.go). From sprint 9 it
+// writes a file in its folder, as an agent's edit does, and it can outlive the end of its input. Its single
 // argument is a JSON file that describes one start. Every frame it receives is appended to a
 // journal file, so a check can read what the harness was asked. Its reply to each prompt is
 // appended too, marked as sent, before the reply leaves.
@@ -20,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -94,6 +96,22 @@ type action struct {
 	// request named. A turn with this action sends no start report when its prompt arrives, so a
 	// check can change the folder between the prompt and the report.
 	Report bool `json:"report,omitempty"`
+	// Write writes one file inside the session's folder, as an edit of the agent does.
+	Write *writeFile `json:"write,omitempty"`
+	// Linger keeps the process running after its input closes, for at most lingerLimit, as an
+	// agent does that does not notice the end of its client. Only a signal ends it sooner.
+	Linger bool `json:"linger,omitempty"`
+}
+
+// lingerLimit bounds how long a lingering stand-in outlives its input, so that a check that
+// fails to end it leaves no process behind for long.
+const lingerLimit = 2 * time.Minute
+
+// writeFile is one file that an agent writes. Path is relative to the session's folder and may
+// not leave it.
+type writeFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
 }
 
 // call is one call of an MCP tool.
@@ -179,6 +197,8 @@ type standIn struct {
 	prompts  int
 	turns    chan *turn
 	finished sync.WaitGroup
+	// linger keeps the process running after its input closes.
+	linger bool
 
 	// servers are the MCP servers of the opening request, and allowed holds its rules that allow
 	// tools without asking.
@@ -239,6 +259,12 @@ func run(path string, input io.Reader, output io.Writer) error {
 			}
 		}
 		if err != nil {
+			s.mu.Lock()
+			linger := s.linger
+			s.mu.Unlock()
+			if linger {
+				time.Sleep(lingerLimit)
+			}
 			// The client closed the input. The running turn is abandoned.
 			close(s.turns)
 			s.mu.Lock()
@@ -594,6 +620,21 @@ func (s *standIn) step(current *turn, step action) bool {
 			return !done
 		}
 		return s.startReport(session, cwd) == nil
+	case step.Linger:
+		s.mu.Lock()
+		s.linger = true
+		s.mu.Unlock()
+	case step.Write != nil:
+		s.mu.Lock()
+		cwd := s.cwd
+		s.mu.Unlock()
+		path := filepath.Join(cwd, step.Write.Path)
+		if inside, err := filepath.Rel(cwd, path); cwd == "" || err != nil || !filepath.IsLocal(inside) {
+			return true
+		}
+		if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+			_ = os.WriteFile(path, []byte(step.Write.Text), 0o600)
+		}
 	}
 	return true
 }

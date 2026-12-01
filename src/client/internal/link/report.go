@@ -101,6 +101,10 @@ func newReporterWithEventAppend(settings config.Settings, version string, option
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
+	// The scan logs each failed probe and its cause to the client's own log (issue 1848).
+	if options.Logger == nil {
+		options.Logger = logger
+	}
 	return &reporter{
 		settings: settings, version: version, options: options,
 		append: appendReport, logger: logger, probes: probes,

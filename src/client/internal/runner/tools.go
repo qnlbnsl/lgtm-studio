@@ -198,7 +198,12 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		}
 		return toolError(sentence)
 	case *linkv1.CallToolResponse_StartWorker:
-		value = map[string]any{"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName()}
+		fields := map[string]any{"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName()}
+		// The branch is absent for a worker in the lead's checkout.
+		if result.StartWorker.Branch != nil {
+			fields["branch"] = result.StartWorker.GetBranch()
+		}
+		value = fields
 	case *linkv1.CallToolResponse_MessageWorker:
 		value = map[string]any{
 			"delivery": enumWord(result.MessageWorker.GetDelivery().String(), "MESSAGE_WORKER_DELIVERY_"),
@@ -280,11 +285,12 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		EffortID        *string `json:"effort_id"`
 		PermissionLevel *string `json:"permission_level"`
 		Branch          *string `json:"branch"`
+		InLeadCheckout  *bool   `json:"in_lead_checkout"`
 		WorkerID        *string `json:"worker_id"`
 		Text            *string `json:"text"`
 	}
 	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return nil, "The arguments must be an object whose values are text."
+		return nil, "The arguments must be an object whose values are text, and in_lead_checkout is true or false."
 	}
 	text := func(value *string) string {
 		if value == nil {
@@ -307,7 +313,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		start := &linkv1.StartWorkerRequest{
 			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
 			ModelId: optional(arguments.ModelID), EffortId: optional(arguments.EffortID),
-			Branch: optional(arguments.Branch),
+			Branch: optional(arguments.Branch), InLeadCheckout: arguments.InLeadCheckout != nil && *arguments.InLeadCheckout,
 		}
 		if level := optional(arguments.PermissionLevel); level != nil {
 			value, known := permissionLevels[*level]
@@ -368,7 +374,8 @@ func toolDefinitions() []map[string]any {
 		name   string
 		schema map[string]any
 	}{
-		{"start_worker", object("Start a worker on your machine, in your repository. Returns its identifier and name.", map[string]any{
+		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
+			"or in your checkout beside you. Returns its identifier, its name and the branch of its worktree.", map[string]any{
 			"role":      map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
 			"task":      map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message."},
 			"harness":   map[string]any{"type": "string", "description": "The harness, such as claude."},
@@ -376,7 +383,9 @@ func toolDefinitions() []map[string]any {
 			"effort_id": str("The effort. Absent for the harness's default."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
 				"edit_without_asking", "automatic_review", "full_access"}, "description": "At most your own level. Absent for automatic_review, or your level when that is narrower."},
-			"branch": str("A branch for a worktree of the worker's own. Absent to work in your folder."),
+			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
+			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
+				"beside you and makes no worktree. Not with branch."},
 		}, "role", "task", "harness")},
 		{"message_worker", object("Send a message to one of your workers. It steers a running turn or begins a turn.", map[string]any{
 			"worker_id": worker["worker_id"],

@@ -16,13 +16,16 @@ You have five tools of the MCP server `lgtm`. Only a lead has them.
 
 | Tool | What it does |
 |---|---|
-| `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, and optionally a model, an effort, a permission level and a branch. It returns the worker's identifier and name. |
+| `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, and optionally a model, an effort, a permission level, a branch, and the choice to work in your checkout. It returns the worker's identifier, its name and its branch. |
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
 | `stop_worker` | Asks for a worker to stop. |
 | `list_workers` | Lists your workers with their identifier, name, role and state. |
 
-- A worker without a branch works in your folder, beside you. A worker with a branch works in a worktree of its own on that branch. The branch is created from your current commit when it does not exist.
+- Each worker works in a worktree of its own, on a branch of its own. Workers that run at the same time never see each other's uncommitted files, and your checkout stays as it is.
+- When you name no branch, LGTM Studio chooses one, such as `lgtm/builder-1-3fa9c2`, and the answer of `start_worker` names it. The branch is created from your current commit when it does not exist.
+- When a worker stops or fails, its worktree folder is removed if it holds no uncommitted change. Its branch and its commits stay.
+- Ask for a worker in your checkout only when it must see your uncommitted files, such as a reviewer of work you have not committed. Such a worker works in your folder, beside you, and gets no branch. You cannot name a branch for it.
 - A worker's permission level is at most yours.
 - When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. You do not need to poll.
 - A tool refuses a call with one sentence. Read it, and change the call instead of repeating it.
@@ -61,7 +64,7 @@ When the project has no tests, the task's "done when" checks and an agent review
 - LGTM Studio names each worker by its role and a number, such as Builder 2. Never give an agent a person's name.
 - When more than one harness is offered, the builder of a work item and its reviewer use different harnesses.
 - The agent that writes an item's tests never builds that item.
-- Give two workers that edit at the same time different branches, or files that do not overlap.
+- Give two workers that edit at the same time different branches. Two workers in your checkout edit files that do not overlap.
 - Start no more work at once than you can check.
 
 ## Writing a task
@@ -89,6 +92,7 @@ A task is the only context the worker has. Write it so that it stands alone.
 ## Committing and merging
 
 - Workers do not commit. You commit their work after you have checked it, one commit for each work item where possible.
+- You commit a worker's work in the folder that `read_worker` names, on the worker's branch, and then merge that branch into the team's branch.
 - Before each commit, list the staged files. Remove notes, logs, reports and scratch files.
 - A commit message and a pull request carry no attribution lines: no co-author line for an agent, and no line that says a tool generated the work.
 - Inside the team's own branches, you commit, push and merge without asking.

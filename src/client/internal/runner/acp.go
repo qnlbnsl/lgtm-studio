@@ -163,7 +163,7 @@ type acpSessionSetup struct {
 	Harness string
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
 	ResumeID string
-	// Instructions are the start's role instructions, an addition to Claude Code's system prompt.
+	// Instructions are the start's role instructions, an addition to the harness's system prompt.
 	Instructions string
 	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
 	Tools *acpToolServer
@@ -303,7 +303,15 @@ func acpNewSessionParams(directory string) any {
 // short fixed list (rmcp-client/src/utils.rs, create_env_for_mcp_server), so a reference would
 // arrive unexpanded. The list travels over the adapter's standard input and over the pipe of Codex's
 // app-server, never on a command line. Codex asks to approve each call of the server's tools, and
-// allowsTool answers. Codex gets no role instructions yet.
+// allowsTool answers.
+//
+// A Codex session gets the role instructions as the session's system prompt in append mode, one
+// text block. The pinned Codex adapter 2.12.1 offers sessionCapabilities.systemPrompt
+// (src/CodexAcpServer.ts, initialize) and reads systemPrompt on session/new, session/resume and
+// session/load (src/ClientSystemPrompt.ts, clientSystemPromptText). It joins the text to the
+// developer instructions of Codex's configuration and starts or resumes the thread with them
+// (src/CodexAcpClient.ts, resolveSessionInstructions, newSession and resumeSession), so that the
+// instructions are an addition, as they are for Claude Code.
 func (s *acpSession) sessionParams(directory string) any {
 	if s.harness == codexHarness {
 		params := harnessNewSessionParams(s.harness, directory).(map[string]any)
@@ -314,6 +322,12 @@ func (s *acpSession) sessionParams(directory string) any {
 				"args":    append([]string{}, tools.Args...),
 				"env":     []map[string]string{{"name": toolsSecretVariable, "value": tools.Secret}},
 			}}
+		}
+		if s.setup.Instructions != "" {
+			params["systemPrompt"] = map[string]any{
+				"mode":    "append",
+				"content": []map[string]string{{"type": "text", "text": s.setup.Instructions}},
+			}
 		}
 		return params
 	}

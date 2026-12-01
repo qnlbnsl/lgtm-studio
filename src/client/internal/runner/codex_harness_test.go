@@ -150,16 +150,22 @@ func TestCodexGuardEnvironment(t *testing.T) {
 }
 
 func TestCodexStart(t *testing.T) {
+	const instructions = "You are the project lead. Plan the work and start workers."
 	build := buildACPFixture(t)
-	f := newRunnerFixture(t, build, 2)
+	caller := &fakeInstructions{replies: []fakeInstructionsReply{{text: instructions}}}
+	f := newRunnerFixture(t, build, 2, func(opts *Options) { opts.Instructions = caller })
 	dir := f.repo(t, "lead")
 	physical, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal("could not resolve the fixture checkout")
 	}
 	// session/new carries no options of Claude Code, so the scripted agent sends no start report.
+	// The role instructions are the session's system prompt in append mode, which the pinned Codex
+	// adapter adds to Codex's developer instructions (issue 1850, item 4).
 	script := acpScript{}.initialize().
-		expect("session/new", acpFields{"cwd": physical, "mcpServers": []any{}}).
+		expect("session/new", acpFields{"cwd": physical, "mcpServers": []any{}, "systemPrompt": acpFields{
+			"mode": "append", "content": []any{acpFields{"type": "text", "text": instructions}},
+		}}).
 		reply(acpFields{"sessionId": acpFixtureSession, "configOptions": codexFixtureConfig("read-only")}).
 		config("mode", "agent", codexFixtureConfig("agent")).
 		turn(runnerGoal).frame(runnerText("Codex answers.")).
@@ -173,6 +179,7 @@ func TestCodexStart(t *testing.T) {
 
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
 	command.GetStartAgent().Harness = codexHarness
+	command.GetStartAgent().InstructionsSha256 = instructionsStart(instructions).GetInstructionsSha256()
 	f.admit(t, command, nil).require(t, runnerDone)
 	started := f.reports.first(t).GetAgentStarted()
 	if started.GetSessionId() != acpFixtureSession || started.GetModeId() != "agent" ||

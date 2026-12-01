@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -35,17 +37,26 @@ type Found struct {
 	Problem   Problem
 }
 
-// ScanOptions say where to look. A Timeout of 0 means DefaultTimeout.
+// ScanOptions say where to look. A Timeout of 0 means DefaultTimeout. Retries is how many more
+// times the scan probes a harness whose probe failed to run, timed out or met an untrusted folder,
+// each time with a fresh Timeout. Logger receives one line for each failed probe; nil logs nothing.
 type ScanOptions struct {
 	SearchPath []string
 	Home       string
 	Timeout    time.Duration
+	Retries    int
+	Logger     *slog.Logger
 }
 
 // The limits of one scan.
 const (
 	DefaultTimeout = 3 * time.Second
 	WaitDelay      = time.Second
+	// DefaultRetries gives a probe that failed under load, or while its program was still being
+	// written, two more tries (issue 1848).
+	DefaultRetries = 2
+	// RetryDelay is the pause before the first retry. Each later retry waits one more RetryDelay.
+	RetryDelay = 250 * time.Millisecond
 )
 
 // DefaultScanOptions splits PATH and reads HOME.
@@ -54,6 +65,7 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 		SearchPath: filepath.SplitList(getenv("PATH")),
 		Home:       getenv("HOME"),
 		Timeout:    DefaultTimeout,
+		Retries:    DefaultRetries,
 	}
 }
 
@@ -79,18 +91,48 @@ func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []st
 		timeout = DefaultTimeout
 	}
 
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
 	defs := Definitions()
 	found := make([]Found, len(defs))
 	var scans sync.WaitGroup
 	for i, def := range defs {
 		scans.Go(func() {
-			budget, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			found[i] = scanHarness(budget, def, dirs, probe)
+			found[i] = scanWithRetries(ctx, def, dirs, probe, timeout, max(opts.Retries, 0), logger)
 		})
 	}
 	scans.Wait()
 	return found
+}
+
+// scanWithRetries probes one harness, and probes it again after a problem that another try can
+// solve: a program that failed to run, a spent budget, or an untrusted folder that a concurrent
+// change of a parent folder can cause. A missing program and an output without a version are final.
+// Each failed probe is logged with its cause, never with the path, which can name the home folder.
+func scanWithRetries(ctx context.Context, def Definition, dirs []string, probe versionProbe, timeout time.Duration, retries int, logger *slog.Logger) Found {
+	for attempt := 1; ; attempt++ {
+		budget, cancel := context.WithTimeout(ctx, timeout)
+		result, cause := scanHarness(budget, def, dirs, probe)
+		cancel()
+		if result.Problem == ProblemNone || result.Problem == ProblemNotFound {
+			return result
+		}
+		logger.Warn("harness_probe_failed", "harness", string(def.Name), "problem", string(result.Problem),
+			"cause", cause, "attempt", attempt)
+		if result.Problem == ProblemNoVersion || attempt > retries || ctx.Err() != nil {
+			return result
+		}
+		pause := time.NewTimer(time.Duration(attempt) * RetryDelay)
+		select {
+		case <-ctx.Done():
+			pause.Stop()
+			return result
+		case <-pause.C:
+		}
+	}
 }
 
 func cleanSearchPath(paths []string) []string {
@@ -128,12 +170,26 @@ func (p versionProbe) env(dir string) []string {
 	return []string{"PATH=" + strings.Join(path, string(os.PathListSeparator)), "HOME=" + p.home, "LANG=C"}
 }
 
-func scanHarness(ctx context.Context, def Definition, dirs []string, probe versionProbe) Found {
+// The causes that a failed probe logs beside its problem.
+const (
+	causeBudget    = "the time budget ran out"
+	causeUntrusted = "a folder from the program up to the root is not trusted"
+	causeNoVersion = "the first line of the output has no version"
+	causeNoStart   = "the program could not start"
+)
+
+// scanHarness returns the result of one probe and, for a problem, its cause. A budget that ends
+// before the scan has tried every candidate is a timeout, not a missing program.
+func scanHarness(ctx context.Context, def Definition, dirs []string, probe versionProbe) (Found, string) {
 	result := Found{Harness: def.Name, Problem: ProblemNotFound}
+	var cause string
 	for _, program := range def.Programs {
 		for _, dir := range dirs {
 			if ctx.Err() != nil {
-				return result
+				if result.Problem == ProblemNotFound {
+					result.Problem, cause = ProblemTimedOut, causeBudget
+				}
+				return result, cause
 			}
 			path := filepath.Join(dir, program)
 			if _, err := os.Lstat(path); err != nil {
@@ -141,25 +197,28 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, probe versi
 			}
 			if !walkTrusted(path, probe.policy) {
 				if result.Problem == ProblemNotFound {
-					result.Problem = ProblemUntrusted
+					result.Problem, cause = ProblemUntrusted, causeUntrusted
 					result.Path = path
 				}
 				continue
 			}
-			version, problem := readVersion(ctx, def, path, probe.home, probe.env(dir))
+			version, problem, why := readVersion(ctx, def, path, probe.home, probe.env(dir))
 			if problem == ProblemNone {
-				return Found{Harness: def.Name, Installed: true, Version: version, Path: path}
+				return Found{Harness: def.Name, Installed: true, Version: version, Path: path}, ""
 			}
 			if result.Problem == ProblemNotFound {
-				result.Problem = problem
+				result.Problem, cause = problem, why
 				result.Path = path
 			}
 		}
 	}
-	return result
+	return result, cause
 }
 
-func readVersion(ctx context.Context, def Definition, path, home string, env []string) (string, Problem) {
+// readVersion returns the version, or the problem and its cause. The cause of a program that ran
+// is its exit status; the cause of one that could not start is the system's error number, such as
+// "text file busy", because the whole error names the path.
+func readVersion(ctx context.Context, def Definition, path, home string, env []string) (string, Problem, string) {
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Dir = home
 	cmd.Env = env
@@ -170,17 +229,25 @@ func readVersion(ctx context.Context, def Definition, path, home string, env []s
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exit *exec.ExitError
 		if ctx.Err() != nil && (!errors.As(err, &exit) || exit.ExitCode() < 0) {
-			return "", ProblemTimedOut
+			return "", ProblemTimedOut, causeBudget
 		}
-		return "", ProblemFailed
+		var errno syscall.Errno
+		switch {
+		case errors.As(err, &exit):
+			return "", ProblemFailed, exit.String()
+		case errors.As(err, &errno):
+			return "", ProblemFailed, causeNoStart + ": " + errno.Error()
+		default:
+			return "", ProblemFailed, causeNoStart
+		}
 	}
 	if !output.overflow {
 		line := bytes.TrimSuffix(output.data[:output.size], []byte("\r"))
 		if match := def.Version.FindSubmatch(line); len(match) > 1 {
-			return string(match[1]), ProblemNone
+			return string(match[1]), ProblemNone, ""
 		}
 	}
-	return "", ProblemNoVersion
+	return "", ProblemNoVersion, causeNoVersion
 }
 
 // firstLine captures at most four kibibytes while allowing the child to finish writing.

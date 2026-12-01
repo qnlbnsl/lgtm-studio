@@ -277,6 +277,22 @@ threadTest('thread replaces and fences attempts', async ({ page, withPeer }) => 
   });
 });
 
+// A tool outside the window can be the last save before the turn ends (review rv-int, finding 5).
+threadTest('a save outside the window advances the revision that a later state waits for', async ({ page, withPeer }) => {
+  await withPeer(async (peer) => {
+    const inside = answer(2n, 30n, 'The first item in this window.');
+    const working = { ...lead, state: AgentState.WORKING, activeTurn: 2n, threadRevision: 30n };
+    await sendAgent(page, peer, working, 800n, true);
+    await openThread(page, peer, snapshot(30n, [inside], true));
+    await expect.poll(() => read(page)).toMatchObject({ revision: 30n, items: [inside], ready: true });
+
+    await sendThread(page, peer, saved({ ...tool(31n, ToolStatus.COMPLETED, 'A tool outside the window'), number: 1n }, 501n));
+    const idle = { ...lead, state: AgentState.IDLE, threadRevision: 31n };
+    await sendAgent(page, peer, idle, 502n);
+    expect(await read(page)).toMatchObject({ revision: 31n, items: [inside], ready: true, agent: { ...idle, activeTurn: undefined } });
+  });
+});
+
 threadTest('thread rollback retires the old presentation', async ({ page, withPeer }) => {
   for (const order of ['Agent first', 'thread first'] as const) {
     await test.step(order, async () => {

@@ -102,6 +102,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
+		return err
+	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true)
 }
 
@@ -149,7 +152,27 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
+		return err
+	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false)
+}
+
+// clearRemovedWorktree forgets the worktree path of an agent whose current start reported that
+// the runner removed its worktree. The branch stays, so a resume makes the worktree again on it.
+// A report of an earlier start changes nothing, because a later start may have made the worktree
+// again at the same path.
+func clearRemovedWorktree(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, removed bool) error {
+	if !removed {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE agents SET worktree_path = NULL
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND worktree_path IS NOT NULL`, agentID, machineID, startID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
 }
 
 func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, firstCommit *string, startFailed bool) error {
@@ -210,6 +233,8 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 }
 
 // RunChanged fails live leads bound to older producers and preserves their holds for cleanup.
+// It fails every lost agent of the machine first, and only then passes the changes of the workers
+// on, so a notice about a worker always finds its lead final and waits for the lead's resume.
 func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.RunID == change.PreviousRunID {
 		return nil
@@ -232,7 +257,7 @@ ORDER BY id`, change.MachineID, change.RunID)
 		return err
 	}
 	for _, lead := range leads {
-		if err := s.finishLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
+		if err := settleLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
 			webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED); err != nil {
 			return err
 		}
@@ -242,11 +267,32 @@ ORDER BY id`, change.MachineID, change.RunID)
 			}
 		}
 	}
+	for _, lead := range leads {
+		if err := s.workerChanged(ctx, tx, lead.ID, WorkerChange{Kind: WorkerEnded, Turn: lead.Turn, State: "failed",
+			FailureReason: "client_restarted"}); err != nil {
+			return err
+		}
+	}
 	// Link fences delivery until the promoted stream can receive the command.
 	return s.queueApprovedStops(ctx, tx, change.MachineID)
 }
 
+// finishLeadState stores an agent's new state and note, and passes the end of a worker to the
+// registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
+	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, turn, note); err != nil {
+		return err
+	}
+	if state != "failed" && state != "stopped" {
+		return nil
+	}
+	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
+}
+
+// settleLeadState stores an agent's new state and note without passing a worker's end on. A
+// failure of a restart of the client, "client restarted" or "start interrupted", marks the time of
+// the loss, which a resume clears.
+func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
 	if state == "failed" || state == "stopped" {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
@@ -265,18 +311,14 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
-    holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision
+    holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
+    lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('client_restarted', 'start_interrupted')
+        THEN transaction_timestamp() ELSE lost_at END
 WHERE id = $1`, agentID, state, reason, beforeStart, held)
 	if err != nil {
 		return err
 	}
-	if err := recordLeadReference(tx, refresh, "agents", "", agentID); err != nil {
-		return err
-	}
-	if state != "failed" && state != "stopped" {
-		return nil
-	}
-	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
+	return recordLeadReference(tx, refresh, "agents", "", agentID)
 }
 
 func appendLeadNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, refresh bool) error {

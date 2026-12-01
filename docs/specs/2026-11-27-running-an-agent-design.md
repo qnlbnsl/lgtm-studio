@@ -935,7 +935,7 @@ The website reads the whole output with the new call `GetToolOutput`, only when 
 
 `WatchThread` keeps its window of sprint 5: the newest 500 items and at most 2 mebibytes.
 The new call `ListThreadItems` takes an agent and an item number, and returns the items before that number, at most 200 items and at most 1 mebibyte, and whether still older items exist.
-Its items are the stored items. A later change of one of them arrives on the watch only when the item is inside the watch's window, so the website keeps a page as it was read. A tool call of an older page that is still running is unlikely, and the website reads it again when the owner opens it.
+Its items are the stored items. A later change of one of them arrives on the watch as well. For an item older than the window, the website takes only the change's revision and keeps the page as it was read (repair of 2026-12-01, so that Send does not stay disabled after a tool outside the window). A tool call of an older page that is still running is unlikely, and the website reads it again when the owner opens it.
 
 ### Link revision 4 in sprint 6
 

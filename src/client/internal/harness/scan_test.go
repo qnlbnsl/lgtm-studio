@@ -1,8 +1,10 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -340,5 +342,27 @@ func TestScanReportsFailureAndNoVersion(t *testing.T) {
 	f := find(t, got, Cursor)
 	if !f.Installed || f.Version != "2026.11.20-abc1234" || f.Path != cursorPath || f.Problem != ProblemNone {
 		t.Errorf("cursor is %+v, want installed from %s", f, cursorPath)
+	}
+}
+
+// TestScanRetriesFailedProbe checks issue 1848: a probe that fails once, as a busy executable or
+// a slow machine can make it, is tried again with a fresh budget, so the harness is still found.
+func TestScanRetriesFailedProbe(t *testing.T) {
+	dir := t.TempDir()
+	claude := writeFake(t, dir, "claude", `if [ -e "$0.ran" ]; then echo '2.1.325 (Claude Code)'; else : > "$0.ran"; exit 1; fi`)
+	env := map[string]string{"PATH": dir, "HOME": t.TempDir()}
+	opts := DefaultScanOptions(func(name string) string { return env[name] })
+	var logged bytes.Buffer
+	opts.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	got := Scan(context.Background(), opts)
+	if f := find(t, got, Claude); !f.Installed || f.Version != "2.1.325" || f.Path != claude {
+		t.Fatalf("claude is %+v, want installed after the failed first probe", f)
+	}
+	// The failed probe says why it failed, and the log never names the folder.
+	line := logged.String()
+	if !strings.Contains(line, "msg=harness_probe_failed harness=claude") || !strings.Contains(line, `problem="failed to run"`) ||
+		!strings.Contains(line, `cause="exit status 1"`) || !strings.Contains(line, "attempt=1") ||
+		strings.Count(line, "harness_probe_failed") != 1 || strings.Contains(line, dir) {
+		t.Fatalf("the scan logged %q, want one line with the harness, the problem, the cause and the attempt", line)
 	}
 }

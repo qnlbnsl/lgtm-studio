@@ -71,6 +71,8 @@ interface DisplayWorker extends DisplayAgent {
   role: WorkerRole;
   startedByAgentId: string;
   branch?: string;
+  /** The worker's worktree. Absent without one, and after the runner removed it. */
+  worktreePath?: string;
 }
 
 export function projectWorkers(s: State, project: DisplayProject): DisplayWorker[] {
@@ -116,6 +118,7 @@ export function projectAgentRecords(s: State): void {
     const worker: DisplayWorker = {
       ...displayAgent(record, role), role, startedByAgentId, task: record.task ?? null,
       ...(record.branch && { branch: record.branch }),
+      ...(record.worktreePath && { worktreePath: record.worktreePath }),
     };
     if (record.stopping && record.state !== AgentState.STOPPED && record.state !== AgentState.FAILED) worker.state = 'stopping';
     const siblings = workersByLead.get(startedByAgentId);
@@ -152,6 +155,46 @@ function projectMachineSlots(s: State, records: AgentRecords): void {
     if (usesSlot(agent)) counts.set(agent.clientId, (counts.get(agent.clientId) ?? 0) + 1);
   }
   for (const machine of s.machines) machine.slots.used = counts.get(machine.id) ?? 0;
+}
+
+/** How long the bell names the agents that a restart of the client ended. */
+export const LOST_AGENTS_SHOWN_MS = 24 * 60 * 60_000;
+
+/** The agents of one project that a restart of the client ended within the last 24 hours, and not resumed since. */
+export interface LostAgents {
+  projectId: string;
+  projectName: string;
+  machineName: string;
+  count: number;
+  /** The server time of the latest loss in the project, in milliseconds. */
+  lostAt: number;
+}
+
+/**
+ * The bell's entries for agents lost in a restart of the client, one for each shown project, newest loss first.
+ * The server clears an agent's mark when the agent is resumed, so an entry leaves with the last mark of its project.
+ */
+export function lostAgents(s: State, now: number): LostAgents[] {
+  const records = currentRecords();
+  if (!records) return [];
+  const groups = new Map<string, LostAgents>();
+  for (const agent of records.agents.values()) {
+    if (!agent.lostAt) continue;
+    const lostAt = timestampMs(agent.lostAt);
+    if (now - lostAt >= LOST_AGENTS_SHOWN_MS) continue;
+    const group = groups.get(agent.projectId);
+    if (group) {
+      group.count++;
+      group.lostAt = Math.max(group.lostAt, lostAt);
+      continue;
+    }
+    // Only a project that the website shows can open its lead's column.
+    const project = s.projects.find((p) => p.id === agent.projectId);
+    if (!project) continue;
+    const machineName = s.machines.find((m) => m.id === project.machine)?.name || records.machines.get(project.machine)?.name || project.machine;
+    groups.set(agent.projectId, { projectId: project.id, projectName: project.name, machineName, count: 1, lostAt });
+  }
+  return [...groups.values()].sort((a, b) => b.lostAt - a.lostAt);
 }
 
 export function applyAgentMachineChange(s: State, frame: WatchClientsResponse): void {

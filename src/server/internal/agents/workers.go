@@ -52,6 +52,7 @@ var (
 	errWorkerChoice       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, "The harness, model or effort is not in the machine's latest description.")
 	errWorkerBranch       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID, "The branch breaks Git's rules for a branch name or is longer than 255 bytes.")
 	errWorkerBranchHeld   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
+	errWorkerBranchBeside = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
 	errWorkerRole         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
 	errWorkerTask         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
@@ -73,13 +74,20 @@ type WorkerStart struct {
 	// PermissionLevel is unspecified for the default: automatic review, or the lead's level when
 	// that is narrower.
 	PermissionLevel webv1.PermissionLevel
-	// Branch is the branch of a worktree of the worker's own. Absent for a worker in its lead's folder.
+	// Branch is the branch of a worktree of the worker's own. When it is absent and InLeadCheckout
+	// is false, the server chooses a branch.
 	Branch *string
+	// InLeadCheckout asks for a worker that works in its lead's folder with the lead's claim. It
+	// may not be combined with Branch.
+	InLeadCheckout bool
 }
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
 type StartedWorker struct {
 	ID, Name, StartID, ProjectID string
+	// Branch is the branch of the worker's worktree, whether the lead named it or the server
+	// chose it. It is absent for a worker in its lead's checkout.
+	Branch *string
 }
 
 // StartWorker stores a worker, its first item, its start, its hold, its role instructions and the
@@ -94,6 +102,9 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	}
 	if !validMessageText(request.Task) {
 		return StartedWorker{}, errWorkerTask
+	}
+	if request.InLeadCheckout && request.Branch != nil {
+		return StartedWorker{}, errWorkerBranchBeside
 	}
 	if request.Branch != nil && !validWorkerBranch(*request.Branch) {
 		return StartedWorker{}, errWorkerBranch
@@ -171,16 +182,6 @@ FROM projects p JOIN repository_folders f
 WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderID, &resolvedPath, &firstCommit); err != nil {
 		return StartedWorker{}, err
 	}
-	if request.Branch != nil {
-		branchHeld, err := workerBranchHeld(ctx, tx, folderID, *request.Branch, "")
-		if err != nil {
-			return StartedWorker{}, err
-		}
-		if branchHeld {
-			return StartedWorker{}, errWorkerBranchHeld
-		}
-	}
-
 	var sameRole int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
 		lead.projectID, roleText).Scan(&sameRole); err != nil {
@@ -190,7 +191,19 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	worker := StartedWorker{ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID}
+	worker := StartedWorker{ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch}
+	if !request.InLeadCheckout {
+		if worker.Branch == nil {
+			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
+		}
+		branchHeld, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if branchHeld {
+			return StartedWorker{}, errWorkerBranchHeld
+		}
+	}
 
 	start := &linkv1.StartAgent{
 		AgentId: workerID, Harness: request.Harness, ResolvedPath: resolvedPath, FirstCommit: firstCommit,
@@ -199,8 +212,8 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 		// The task is the worker's first thread item, so it opens turn 1.
 		OpeningTurn: 1,
 	}
-	if request.Branch != nil {
-		start.WorktreeBranch = proto.String(*request.Branch)
+	if worker.Branch != nil {
+		start.WorktreeBranch = proto.String(*worker.Branch)
 	} else {
 		start.SharedClaimAgentId = proto.String(request.LeadID)
 	}
@@ -220,7 +233,7 @@ INSERT INTO agents (
     role, started_by_agent_id, task, branch
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
 		workerID, lead.projectID, machineID, worker.Name, request.Harness, request.ModelID, request.EffortID,
-		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, request.Branch); err != nil {
+		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch); err != nil {
 		return StartedWorker{}, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
@@ -240,9 +253,9 @@ INSERT INTO agents (
 	if err := insertMessageItem(ctx, tx, workerID, worker.StartID, firstTurn, firstTurn, firstRevision, origin, request.Task); err != nil {
 		return StartedWorker{}, err
 	}
-	// A worker without a branch holds its lead's folder beside the lead. A worker with a branch
+	// A worker in the lead's checkout holds its lead's folder beside the lead. Every other worker
 	// works in a worktree of its own, and the lead's folder gets no hold.
-	if request.Branch == nil {
+	if worker.Branch == nil {
 		if err := projects.AddFolderHold(ctx, tx, folderID, workerID, worker.StartID); err != nil {
 			return StartedWorker{}, err
 		}
@@ -267,6 +280,13 @@ func (r WorkerStart) GetEffortID() string {
 		return ""
 	}
 	return *r.EffortID
+}
+
+// serverBranch is the branch that the server chooses for a worker without one, such as
+// lgtm/builder-1-3fa9c2. The role and the number come from the worker's name, and the last six
+// hexadecimal digits of its identifier keep two projects on one repository apart.
+func serverBranch(name, workerID string) string {
+	return "lgtm/" + strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "-" + workerID[len(workerID)-6:]
 }
 
 // workerBranchHeld reports whether a living worker's worktree of the folder's repository holds a
@@ -406,7 +426,8 @@ type Worker struct {
 	// FailureReason is the stored reason of a failed worker.
 	FailureReason *string
 	Branch        *string
-	// Folder is the worker's worktree, or its lead's folder.
+	// Folder is the worker's worktree, or its lead's folder for a worker in the lead's checkout.
+	// It is empty when the worker's worktree was removed.
 	Folder string
 }
 
@@ -417,7 +438,8 @@ func (w Worker) Final() bool {
 
 const workerSelect = `
 SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, ''), w.role, w.state,
-       w.active_turn, w.failure_reason, w.branch, coalesce(w.worktree_path, f.resolved_path)
+       w.active_turn, w.failure_reason, w.branch,
+       CASE WHEN w.branch IS NULL THEN f.resolved_path ELSE coalesce(w.worktree_path, '') END
 FROM agents w
 JOIN projects p ON p.id = w.project_id AND p.machine_id = w.machine_id
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id`

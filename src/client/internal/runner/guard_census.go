@@ -42,6 +42,24 @@ func guardGroupGone(census func(int) ([]guardMember, error), group int) (bool, e
 	return true, nil
 }
 
+// guardGroupEmpty reports whether two censuses in a row, the second started after the first
+// ended, find no member of the group at all, an exited one included. The recovery of a client
+// uses it for a group whose leader and supervisor are gone: such a group has no process that
+// could fork a successor between the two steps of a census, so a group that both censuses find
+// empty is gone. A process that is still a zombie counts as a member.
+func guardGroupEmpty(census func(int) ([]guardMember, error), group int) (bool, error) {
+	if group <= 1 {
+		return false, errGuardUnproved
+	}
+	for range 2 {
+		members, err := census(group)
+		if err != nil || len(members) != 0 {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func guardCensusHasLiveMember(members []guardMember) bool {
 	for _, member := range members {
 		if !member.exited {

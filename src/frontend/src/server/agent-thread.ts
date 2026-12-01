@@ -37,6 +37,9 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
   let retiredAgentAttempt: object | undefined;
   let agentEvidence: { attempt: object; agent: Agent } | undefined;
   let awaitingThreadReplacement = false;
+  // The oldest item of the last window when it omitted older items. The server also sends saves of older items;
+  // the thread takes only their revision, so a page loaded later stays as it was read.
+  let windowFirst: bigint | undefined;
 
   function present(eligibleAgent: Agent | undefined, ready: boolean): void {
     if (view.eligibleAgent !== eligibleAgent || view.ready !== ready) {
@@ -135,6 +138,7 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
         ...view, revision: threadRevision, hasOlderItems, olderFailed: false,
         items: [...items].sort((a, b) => a.number < b.number ? -1 : a.number > b.number ? 1 : 0),
       };
+      windowFirst = hasOlderItems ? view.items[0]?.number : undefined;
 
       if (rolledBack) {
         // The Agent attempt that backed the old window cannot back the restored one.
@@ -156,8 +160,8 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
     } else if (change.case === 'saved' && snapshotAttempt === feed.attempt) {
       const item = change.value;
       if (item.threadRevision < view.revision) return;
-      // An update to an unloaded item must not advance the cursor past its neighbours.
-      if (view.hasOlderItems && view.items[0] && item.number < view.items[0].number) {
+      // An update to an item older than the window must not advance the cursor past its neighbours.
+      if (windowFirst !== undefined && item.number < windowFirst) {
         view = { ...view, revision: item.threadRevision };
         return;
       }

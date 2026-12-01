@@ -565,9 +565,11 @@ viewTest('the real repository Projects widget links only to its own End results'
     await expect(link).toHaveAttribute('href', '#' + path);
     await link.click();
     await address(page, path);
-    await showView(page);
+    // The link opens the End result itself, also on a phone where the project's first view is the
+    // conversation, and the lead's conversation stays one press away (issue 1849).
     const result = page.getByRole('complementary', { name: 'End result', ...exact });
     await expect(result.getByText(entry.goal, exact)).toBeVisible();
+    await expect(toggle(page)).toBeVisible();
     await navigate(page, repoRoot + '/center');
   }
 

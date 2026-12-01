@@ -8962,14 +8962,6 @@ What must hold: the launcher reads the ordering pairs from the shared file, or t
 Where: `s5_cutover_receipt` in `deploy/test/checks-s5.sh`; `src/linktest/testdata/s5-cutover-receipt.json`; `receipt-modes` in `deploy/test/checks-s5-assertions-test.sh`.
 It does not block the build.
 
-## 1804. A kill of the client's whole process group leaves the machine unable to reconnect
-
-Found on 2026-11-29 while the paired restart scenarios were repaired for the joint cutover. The supervisor of an agent's guard runs in the client's own process group. A signal that kills that whole group kills the supervisor with the client, while the guard and the agent live on in their own group. The next client finds the guard's lease held and its supervisor gone. It cannot prove that the old agent has ended, so it refuses to connect and exits with `client_start_failed code=runner_failed`. The plan accepts this state and keeps the folder held. Nothing tells the person at the machine which processes are in the way.
-
-What must hold: the person learns from the client's own output that an earlier agent of this machine is still running and which process group it is. The owner decides whether the supervisor moves out of the client's process group, or whether the next client may end a group that its own record names.
-Where: `startGuardHelper`, `superviseGuard` and `recoverGuard` in `src/client/internal/runner/guard.go`; the call of `Runner.Recover` in `src/client/internal/link/session.go`.
-It does not block the build. A kill of the client's process alone, as in a crash, recovers as designed.
-
 ## 1805. A failed cutover run does not say which step refused
 
 Found on 2026-11-29 on the first live run of `deploy/test/checks-s5.sh --cutover`. The driver discards the error output of the certificate proof and of the Go commands it starts. Two different faults therefore read the same, as "The private Sprint 5 certificate proof did not pass.": helper containers that inherited the Compose labels of the web image, and an installed Go program older than the version `go.mod` names, which the driver's `GOTOOLCHAIN=local` refuses. Each took a traced run on a private stack to find. The synthetic assertions cannot see either fault, because they replace Docker and Go with stand-ins.
@@ -9255,6 +9247,7 @@ What happened: `TestScanNeverUsesShell`, `TestScanTimesOut`, `TestScanDoesNotWai
 What must hold: the scan's tests pass whatever else runs on the computer at the same time.
 Where: `src/client/internal/harness`, the trust check of each folder from the executable up to the root, which reads `/tmp` and its parents while other tests change them.
 On 2026-12-01 the same fault showed in the paired checks of `src/linktest/`: under load, the client's scan listed Claude Code without a version, the fixture's probe never ran, and the client never scans again, so `waitForInventory` timed out (`command_fixture_test.go:107`). The scan records one failed probe and does not say why: a failed exec, the three-second budget, or the trust walk. A first step is to log the probe's problem; a repair is likely a retry of a failed probe.
+Repaired on 2026-12-01: the scan logs each failed probe with its problem, its cause and its attempt, and probes a harness again up to two more times after a failed run, a spent budget or an untrusted folder, each time with a fresh budget.
 
 ## 1849. On a phone, the real End result page of a project stays behind the lead's column
 
@@ -9262,6 +9255,7 @@ Found on 2026-12-01 in the browser suite. State: open.
 What happens: `agent-views.spec.ts`, "the real repository Projects widget links only to its own End results", fails on the phone project only. After a link opens a project's End result, the page shows the region "View lead" and no complementary "End result" with the project's goal. The page shows no button to show or hide the lead's conversation, so the check's helper cannot switch to the view.
 What must hold: on a phone, a link to a project's End result shows the End result, and the lead's conversation can be shown and hidden.
 Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` and `TalkToggle`), changed by W7-1 and W8-1 on 2026-11-30 and 2026-12-01.
+Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
 
 ## 1850. A Codex session's tools and approvals depend on the owner's own Codex configuration
 
@@ -9273,3 +9267,4 @@ What happens:
 4. A Codex lead gets no role instructions yet.
 What must hold: a Codex session gets exactly LGTM Studio's tools and its role instructions, and no secret reaches a log.
 Where: `src/client/internal/runner/acp.go` and the Codex parts of the runner. Items 1 and 3 meet the decision on a private Codex folder, which waits for the sign-in that the server holds.
+Item 4 repaired on 2026-12-01: a Codex session gets the start's role instructions as its system prompt in append mode, which the pinned Codex adapter 2.12.1 adds to Codex's developer instructions on a new session and on a resume.

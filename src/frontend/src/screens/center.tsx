@@ -17,6 +17,7 @@ import { Avatar, Menu, NotConnected } from '../ui';
 import { workflowOf, agentGroups, lastFullRun } from './workflow';
 import type { Agent, Id, Project, Repo, State } from '../types';
 import { showCommit, type Worktree } from './git';
+import { showView } from './mission';
 import { t } from '../texts';
 import { projectWorkers, workerStateWord } from '../server/agent-records';
 import { agentRunsLine, harnessName } from '../harnesses';
@@ -354,7 +355,8 @@ function Projects({ r, rows = [], real }: { r: Repo; rows?: RepoFacts['rows']; r
   return <Widget title={t('center.projects.projects')} n={n} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
     {n === 0 ? <None>{t('center.projects.no_projects')}</None> : real ? <ul class="cc-rows">
       {real.map((p) => <li key={p.id}>
-        <a class="cc-row" href={href(`/p/${p.id}/end-result`)}><span class="what truncate">{p.name}</span></a>
+        {/* The link opens the End result itself, also on a phone where a project in Define first shows its conversation. */}
+        <a class="cc-row" href={href(`/p/${p.id}/end-result`)} onClick={showView}><span class="what truncate">{p.name}</span></a>
       </li>)}
     </ul> : <table class="cc-table">
       <thead><tr><th>{t('center.projects.project')}</th><th>{t('center.projects.phase')}</th><th>{t('center.projects.sprints')}</th><th>{t('center.projects.activity')}</th></tr></thead>

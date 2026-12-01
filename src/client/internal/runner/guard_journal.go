@@ -34,6 +34,27 @@ var errGuardJournal = errors.New("runner: guard journal is unavailable")
 var errGuardFileReplaced = fmt.Errorf("%w: the file was replaced after it was opened", errGuardJournal)
 var errGuardUnproved = errors.New("runner: process group exit is unconfirmed")
 
+// EarlierAgentRunning is the error of a recovery that found an earlier agent of this machine
+// still running: its supervisor is gone, and its recorded process group still has a member. The
+// client names it in its output and exits, and the folder stays held. It wraps errGuardUnproved.
+type EarlierAgentRunning struct {
+	AgentID string
+	StartID string
+	// Group is the number of the agent's process group.
+	Group int
+}
+
+func (e *EarlierAgentRunning) Error() string {
+	return fmt.Sprintf("An earlier agent of this machine still runs: agent %s, start %s, process group %d.",
+		e.AgentID, e.StartID, e.Group)
+}
+
+func (e *EarlierAgentRunning) Unwrap() error { return errGuardUnproved }
+
+func earlierAgentRunning(record guardJournal) error {
+	return &EarlierAgentRunning{AgentID: record.AgentID, StartID: record.StartID, Group: record.GroupID}
+}
+
 type guardIdentity struct {
 	StartTime    uint64
 	BootIdentity string
@@ -262,6 +283,10 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 				if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
 					return recoverGuardUnderLease(path, lease, probe)
 				}
+				// The supervisor is gone, and the guard that shares its lease still holds it.
+				if !record.GroupGone {
+					return earlierAgentRunning(record)
+				}
 				return errGuardUnproved
 			}
 		}
@@ -311,9 +336,24 @@ func recoverGuardUnderLease(path string, lease *os.File, probe func(int) (guardI
 		}
 		identity, err := probe(record.GuardPID)
 		if err == nil && identity == (guardIdentity{record.GuardStartTime, record.BootIdentity, record.GroupID}) {
-			return errGuardUnproved
+			// The supervisor is gone and the guard's leader still runs.
+			return earlierAgentRunning(record)
 		}
-		return errGuardJournal
+		// The guard's leader is gone, or a new process took its number. When no process of the
+		// machine belongs to the recorded group any more, the group is gone, and this client writes
+		// the proof that the supervisor could not write. A group whose number a new process took
+		// still has members, so it is never taken as gone. Nothing is signalled.
+		empty, err := guardGroupEmpty(guardCensus, record.GroupID)
+		switch {
+		case err != nil:
+			return errGuardJournal
+		case !empty:
+			return earlierAgentRunning(record)
+		case !validGuardLease(path, lease):
+			return errGuardJournal
+		}
+		record.GroupGone = true
+		return writeGuardJournal(path, record)
 	}
 	return errGuardUnproved
 }

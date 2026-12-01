@@ -23,7 +23,7 @@ func TestStartWorker(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 
-	builder, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
+	builder, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
 	if err != nil {
 		t.Fatalf("The first builder was refused: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestWorkerChangesAndLastAnswer(t *testing.T) {
 		return nil
 	})
 
-	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestWorkerChangesAndLastAnswer(t *testing.T) {
 func TestResumeBesideWorkers(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
-	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
 	if err != nil {
 		t.Fatal(err)
 	}

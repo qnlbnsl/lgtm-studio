@@ -267,6 +267,13 @@ func (r *clientRun) startRunner() error {
 		return err
 	}
 	if err := r.runner.Recover(r.ctx); err != nil {
+		// An earlier agent of this machine whose supervisor is gone still runs. The client names it
+		// in one line and exits, and the agent's folder stays held.
+		var running *runner.EarlierAgentRunning
+		if errors.As(err, &running) {
+			r.logger.Error("earlier_agent_running", "message", running.Error(),
+				"agent_id", running.AgentID, "start_id", running.StartID, "process_group", running.Group)
+		}
 		return err
 	}
 	if checkpoint := r.opts.RunnerCheckpoint; checkpoint != nil {

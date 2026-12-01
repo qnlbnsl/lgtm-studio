@@ -202,15 +202,19 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, err
 	}
 
+	// The saved session stays until AgentStarted names the session of the new start. A stop that
+	// reaches the start before then leaves it for the next Resume. A start that opens a new
+	// session forgets the old one.
 	var turn, revision int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL, session_id = NULL, mode_id = NULL,
-    failure_reason = NULL, failure_before_start = false, holds_folder = true,
+UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
+    session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
+    failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
     start_turn = last_item_number + 1, last_turn = last_item_number + 1,
     last_item_number = last_item_number + 1, thread_revision = thread_revision + 1,
     state_thread_revision = thread_revision + 1
-WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID).Scan(&turn, &revision)
+WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
 	}
