@@ -120,15 +120,39 @@ export declare type HeldAgentStart = Message<"lgtm.link.v1.HeldAgentStart"> & {
 export declare const HeldAgentStartSchema: GenMessage<HeldAgentStart>;
 
 /**
- * StartAgent runs the initial turn of a new lead. The command expires after 5 minutes.
- * Done means the goal was written and AgentStarted was buffered. A failed start normally
- * buffers AgentStartFailed before its result.
+ * StartAgent runs the initial turn of a new start of an agent. The command expires after
+ * 5 minutes. Done means the goal was written and AgentStarted was buffered. A failed start
+ * normally buffers AgentStartFailed before its result.
+ *
+ * From revision 4, a start may resume a saved session. With resume_session_id, the runner uses
+ * session/resume when the adapter advertises it, and otherwise session/load, discarding every
+ * update that arrives before the load returns. An adapter that offers neither fails the start with
+ * AGENT_REPORT_REASON_OTHER. An adapter that cannot find the session fails the start with
+ * AGENT_REPORT_REASON_SESSION_MISSING. The runner then sets the mode, the model and the effort,
+ * writes the goal field as the message that opens the first turn of this start, and reports
+ * AgentStarted with the session's identifier.
+ *
+ * From revision 4, a start with a nonempty instructions_sha256 fetches its role instructions with
+ * LinkService.GetStartInstructions and compares their SHA-256 before it writes the goal. A start
+ * whose instructions cannot be fetched, or do not match, within the start's 120 seconds fails with
+ * AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. With offers_tools, the runner gives the session one
+ * MCP server named lgtm, the client program in the role tools, and the rule that allows its tools.
+ *
+ * From revision 4, a start with worktree_branch makes a new worktree in the client's workspace,
+ * in a folder named after the agent, and runs there. resolved_path and first_commit then name the
+ * lead's checkout, which the runner validates as below and reads without claiming it. When the
+ * branch exists and no other worktree holds it, the worktree checks it out. When it does not
+ * exist, the runner creates it from the commit that the lead's checkout holds at that moment.
+ * A worktree that cannot be made fails the start with AGENT_REPORT_REASON_WORKTREE_REFUSED.
+ * A resume of a worker with a worktree names the stored worktree in resolved_path and carries no
+ * worktree_branch.
  *
  * Open the exact saved checkout. Check its working-tree root and first commit and launch in the
  * same opened directory. For an unborn checkout compare an absent commit to an absent commit.
  * Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
  * redirected root, a different first commit or an existing claim on the same physical checkout.
- * Aliases share the claim. Keep that claim through process-group exit and until release
+ * From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
+ * the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
  * confirmation is buffered. Serialize spawn with durable refusal.
  *
  * @generated from message lgtm.link.v1.StartAgent
@@ -184,11 +208,50 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   effortId?: string | undefined;
 
   /**
-   * The nonblank goal for the initial turn, at most 32,768 bytes.
+   * The nonblank goal for the initial turn, at most 32,768 bytes. On a resume it holds the
+   * message that opens the first turn of this start.
    *
    * @generated from field: string goal = 8;
    */
   goal: string;
+
+  /**
+   * The session to resume, screened as a key and at most 256 bytes. Absent for a new session.
+   *
+   * @generated from field: optional string resume_session_id = 9;
+   */
+  resumeSessionId?: string | undefined;
+
+  /**
+   * True when the server offers LGTM Studio's tools to this start.
+   *
+   * @generated from field: bool offers_tools = 10;
+   */
+  offersTools: boolean;
+
+  /**
+   * The SHA-256 of the start's composed role instructions, exactly 32 bytes. Empty when the start
+   * has no instructions, and then the runner fetches none.
+   *
+   * @generated from field: bytes instructions_sha256 = 11;
+   */
+  instructionsSha256: Uint8Array;
+
+  /**
+   * The branch of a new worktree for this start, at most 255 bytes, following Git's rules for
+   * a branch name. Absent for a start in the saved checkout.
+   *
+   * @generated from field: optional string worktree_branch = 12;
+   */
+  worktreeBranch?: string | undefined;
+
+  /**
+   * The agent whose claim on the saved checkout this start may share, such as the lead of a
+   * worker without a branch. Absent when the start shares no claim.
+   *
+   * @generated from field: optional string shared_claim_agent_id = 13;
+   */
+  sharedClaimAgentId?: string | undefined;
 };
 
 /**
@@ -242,6 +305,130 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
  * Use `create(PromptSchema)` to create a new message.
  */
 export declare const PromptSchema: GenMessage<Prompt>;
+
+/**
+ * Steer puts a message into the running turn of a working agent. The command expires after
+ * 2 minutes. Done means MessageDelivered for the message's item was buffered, with any outcome.
+ *
+ * The server stores a message to a working agent as a user item of its active turn, and that
+ * message belongs to the active turn until the client says otherwise.
+ * - When the named turn still runs and the harness offers steering, the runner calls the steering
+ *   method. When the adapter answers that the message entered the turn, the runner reports
+ *   MessageDelivered with MESSAGE_DELIVERY_OUTCOME_STEERED.
+ * - When the named turn has ended, or the adapter answers that a prompt is required, the runner
+ *   writes the message as an ordinary prompt. The message's item then begins a new turn, whose
+ *   number is the number of that item. The runner reports MessageDelivered with
+ *   MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN before any output of the new turn.
+ * - A harness that offers no steering holds the message until the running turn ends, and then
+ *   writes it as in the step before.
+ * - Several waiting messages are written one after another, each as its own turn, in the order of
+ *   their items. A cancellation never drops a message. A message that waits for the end of a
+ *   cancelled turn begins the next turn.
+ * - When the agent ends before a message was written, the runner reports MessageDelivered with
+ *   MESSAGE_DELIVERY_OUTCOME_WITHHELD.
+ * - The ordered sender numbers TurnEnded of a turn before MessageDelivered of a message that began
+ *   the next turn.
+ *
+ * The server holds at most eight messages of one agent without MessageDelivered.
+ * A failed, expired or unsupported Steer gives the message the note that it did not reach the
+ * agent, and an agent whose active turn was that message alone becomes idle. An interrupted Steer
+ * leaves the run-change callback in charge. A timed-out Steer gives the same note, and when the
+ * message was the active turn of its own, the agent fails with machine did not answer and a stop
+ * is asked.
+ *
+ * @generated from message lgtm.link.v1.Steer
+ */
+export declare type Steer = Message<"lgtm.link.v1.Steer"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The start to which the message belongs.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The thread item number that began the running turn that the message joins.
+   *
+   * @generated from field: uint64 turn = 3;
+   */
+  turn: bigint;
+
+  /**
+   * The thread item number of the message.
+   *
+   * @generated from field: uint64 item = 4;
+   */
+  item: bigint;
+
+  /**
+   * The nonblank message, at most 32,768 bytes.
+   *
+   * @generated from field: string text = 5;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.Steer.
+ * Use `create(SteerSchema)` to create a new message.
+ */
+export declare const SteerSchema: GenMessage<Steer>;
+
+/**
+ * MessageDelivered reports how one message of a Steer reached the agent. It must match the agent,
+ * start and producing run, and name the item of a stored message of that start.
+ *
+ * @generated from message lgtm.link.v1.MessageDelivered
+ */
+export declare type MessageDelivered = Message<"lgtm.link.v1.MessageDelivered"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The start to which the message belongs.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The producing run, including on replay.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The thread item number of the message.
+   *
+   * @generated from field: uint64 item = 4;
+   */
+  item: bigint;
+
+  /**
+   * How the message reached the agent.
+   *
+   * @generated from field: lgtm.link.v1.MessageDeliveryOutcome outcome = 5;
+   */
+  outcome: MessageDeliveryOutcome;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MessageDelivered.
+ * Use `create(MessageDeliveredSchema)` to create a new message.
+ */
+export declare const MessageDeliveredSchema: GenMessage<MessageDelivered>;
 
 /**
  * CancelTurn cancels one turn without changing any successor. The command expires after
@@ -603,6 +790,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: optional string mode_id = 8;
    */
   modeId?: string | undefined;
+
+  /**
+   * The resolved path of the worktree that this start made, at most 8,192 bytes. Present only for
+   * a start with worktree_branch.
+   *
+   * @generated from field: optional string worktree_path = 9;
+   */
+  worktreePath?: string | undefined;
 };
 
 /**
@@ -686,6 +881,14 @@ export declare const AgentStartFailedSchema: GenMessage<AgentStartFailed>;
  * Map pending, in-progress, completed and failed to their named statuses and map cancelled to
  * failed. Omit an unrecognized tool state with a fixed local diagnostic.
  *
+ * From revision 4, a tool call also carries its whole output. A tool_output part names an item
+ * that is already bound as a tool item, and its kind THREAD_OUTPUT_KIND_TOOL_OUTPUT does not
+ * rebind that item. The runner sends the filtered whole output in pieces of at most 16,384 bytes,
+ * each at its byte position, in order and without gaps, and sends every piece before the tool
+ * revision that carries a completed or failed status. A change is sent as a unified diff. The
+ * whole output of one tool call is at most 1,048,576 bytes. An output that is longer is cut at a
+ * complete character, and the tool revision says so in output_cut.
+ *
  * @generated from message lgtm.link.v1.ThreadOutput
  */
 export declare type ThreadOutput = Message<"lgtm.link.v1.ThreadOutput"> & {
@@ -760,6 +963,14 @@ export declare type ThreadOutput = Message<"lgtm.link.v1.ThreadOutput"> & {
      */
     value: OutputNote;
     case: "note";
+  } | {
+    /**
+     * A piece of the whole output of a tool call.
+     *
+     * @generated from field: lgtm.link.v1.OutputToolOutput tool_output = 10;
+     */
+    value: OutputToolOutput;
+    case: "toolOutput";
   } | { case: undefined; value?: undefined };
 };
 
@@ -822,6 +1033,38 @@ export declare type OutputTool = Message<"lgtm.link.v1.OutputTool"> & {
    * @generated from field: lgtm.link.v1.ToolStatus status = 3;
    */
   status: ToolStatus;
+
+  /**
+   * The fixed kind of the tool call.
+   *
+   * @generated from field: lgtm.link.v1.ToolKind kind = 4;
+   */
+  kind: ToolKind;
+
+  /**
+   * The masked preview, at most 2,048 bytes, cut at a complete character. For a command it is the
+   * command line and the last 8 lines of output. For an edit it is the path and the first 12 lines
+   * of the change. For any other kind it is the place or the query and the first 8 lines of the
+   * content.
+   *
+   * @generated from field: string preview = 5;
+   */
+  preview: string;
+
+  /**
+   * The size in bytes of the whole output sent so far, at most 1,048,576. It is the size of the
+   * whole output once the status is completed or failed.
+   *
+   * @generated from field: uint64 output_bytes = 6;
+   */
+  outputBytes: bigint;
+
+  /**
+   * True when the whole output was longer than 1,048,576 bytes and was cut.
+   *
+   * @generated from field: bool output_cut = 7;
+   */
+  outputCut: boolean;
 };
 
 /**
@@ -829,6 +1072,33 @@ export declare type OutputTool = Message<"lgtm.link.v1.OutputTool"> & {
  * Use `create(OutputToolSchema)` to create a new message.
  */
 export declare const OutputToolSchema: GenMessage<OutputTool>;
+
+/**
+ * OutputToolOutput is one piece of the filtered whole output of a tool call.
+ *
+ * @generated from message lgtm.link.v1.OutputToolOutput
+ */
+export declare type OutputToolOutput = Message<"lgtm.link.v1.OutputToolOutput"> & {
+  /**
+   * The byte offset in the whole output, at most 1,048,576.
+   *
+   * @generated from field: uint32 position = 1;
+   */
+  position: number;
+
+  /**
+   * The nonempty piece, at most 16,384 bytes. The whole output holds at most 1,048,576 bytes.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.OutputToolOutput.
+ * Use `create(OutputToolOutputSchema)` to create a new message.
+ */
+export declare const OutputToolOutputSchema: GenMessage<OutputToolOutput>;
 
 /**
  * OutputNote carries a fixed note and an optional display subject.
@@ -962,6 +1232,44 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
 export declare const AgentEndedSchema: GenMessage<AgentEnded>;
 
 /**
+ * MessageDeliveryOutcome is how a message reached the agent, or that it did not.
+ *
+ * @generated from enum lgtm.link.v1.MessageDeliveryOutcome
+ */
+export enum MessageDeliveryOutcome {
+  /**
+   * @generated from enum value: MESSAGE_DELIVERY_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The message entered the running turn through the steering method.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_OUTCOME_STEERED = 1;
+   */
+  STEERED = 1,
+
+  /**
+   * The message was written as a prompt and began a turn whose number is the message's item.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN = 2;
+   */
+  BEGAN_TURN = 2,
+
+  /**
+   * The agent ended before the message was written.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_OUTCOME_WITHHELD = 3;
+   */
+  WITHHELD = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.MessageDeliveryOutcome.
+ */
+export declare const MessageDeliveryOutcomeSchema: GenEnum<MessageDeliveryOutcome>;
+
+/**
  * HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.
  *
  * @generated from enum lgtm.link.v1.HarnessDescriptionFailure
@@ -1002,6 +1310,86 @@ export enum HarnessDescriptionFailure {
 export declare const HarnessDescriptionFailureSchema: GenEnum<HarnessDescriptionFailure>;
 
 /**
+ * ToolKind is the fixed kind of a tool call, mapped from the harness's kind.
+ *
+ * @generated from enum lgtm.link.v1.ToolKind
+ */
+export enum ToolKind {
+  /**
+   * @generated from enum value: TOOL_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The tool read a file or another source.
+   *
+   * @generated from enum value: TOOL_KIND_READ = 1;
+   */
+  READ = 1,
+
+  /**
+   * The tool changed a file.
+   *
+   * @generated from enum value: TOOL_KIND_EDIT = 2;
+   */
+  EDIT = 2,
+
+  /**
+   * The tool deleted a file.
+   *
+   * @generated from enum value: TOOL_KIND_DELETE = 3;
+   */
+  DELETE = 3,
+
+  /**
+   * The tool moved or renamed a file.
+   *
+   * @generated from enum value: TOOL_KIND_MOVE = 4;
+   */
+  MOVE = 4,
+
+  /**
+   * The tool searched files or content.
+   *
+   * @generated from enum value: TOOL_KIND_SEARCH = 5;
+   */
+  SEARCH = 5,
+
+  /**
+   * The tool ran a command.
+   *
+   * @generated from enum value: TOOL_KIND_EXECUTE = 6;
+   */
+  EXECUTE = 6,
+
+  /**
+   * The agent reasoned without touching anything.
+   *
+   * @generated from enum value: TOOL_KIND_THINK = 7;
+   */
+  THINK = 7,
+
+  /**
+   * The tool fetched content from the network.
+   *
+   * @generated from enum value: TOOL_KIND_FETCH = 8;
+   */
+  FETCH = 8,
+
+  /**
+   * The harness gave another kind, or none.
+   *
+   * @generated from enum value: TOOL_KIND_OTHER = 9;
+   */
+  OTHER = 9,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ToolKind.
+ */
+export declare const ToolKindSchema: GenEnum<ToolKind>;
+
+/**
  * ThreadOutputKind identifies what the output part contains.
  *
  * @generated from enum lgtm.link.v1.ThreadOutputKind
@@ -1032,6 +1420,13 @@ export enum ThreadOutputKind {
    * @generated from enum value: THREAD_OUTPUT_KIND_NOTE = 3;
    */
   NOTE = 3,
+
+  /**
+   * A piece of a tool call's whole output.
+   *
+   * @generated from enum value: THREAD_OUTPUT_KIND_TOOL_OUTPUT = 4;
+   */
+  TOOL_OUTPUT = 4,
 }
 
 /**
@@ -1125,8 +1520,10 @@ export declare const TurnOutcomeSchema: GenEnum<TurnOutcome>;
 /**
  * AgentReportReason contains client observations. The server keeps its own state reasons.
  * A start failure uses adapter missing, signed out, choice refused, start timed out, folder
- * missing, folder changed, process ended or other. An end uses signed out, process ended,
- * cancel ignored, client restarted, stopped or other.
+ * missing, folder changed, process ended, session missing, instructions missing, worktree refused
+ * or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
+ * client restarted, stopped or other. From revision 4, an end uses folder changed when the
+ * agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
  *
  * @generated from enum lgtm.link.v1.AgentReportReason
  */
@@ -1212,6 +1609,27 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_OTHER = 11;
    */
   OTHER = 11,
+
+  /**
+   * The adapter could not find the session to resume.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_SESSION_MISSING = 12;
+   */
+  SESSION_MISSING = 12,
+
+  /**
+   * The start's role instructions could not be fetched or did not match their SHA-256.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_INSTRUCTIONS_MISSING = 13;
+   */
+  INSTRUCTIONS_MISSING = 13,
+
+  /**
+   * The worktree of the start's branch could not be made.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_WORKTREE_REFUSED = 14;
+   */
+  WORKTREE_REFUSED = 14,
 }
 
 /**

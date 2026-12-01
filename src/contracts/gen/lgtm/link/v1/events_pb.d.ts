@@ -60,7 +60,7 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { FolderSeen, RepositoryMade } from "./folders_pb.js";
-import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, HarnessDescribed, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/events.proto.
@@ -183,6 +183,14 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: AgentStarts;
     case: "agentStarts";
+  } | {
+    /**
+     * How one steered message reached the agent. Revision 4.
+     *
+     * @generated from field: lgtm.link.v1.MessageDelivered message_delivered = 24;
+     */
+    value: MessageDelivered;
+    case: "messageDelivered";
   } | { case: undefined; value?: undefined };
 };
 

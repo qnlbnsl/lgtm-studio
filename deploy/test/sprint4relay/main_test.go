@@ -370,6 +370,7 @@ func fixtureTLS(t *testing.T, key ed25519.PrivateKey) (*tls.Config, []string) {
 }
 
 type relayPeer struct {
+	linkv1connect.UnimplementedLinkServiceHandler
 	address       string
 	serverKey     ed25519.PrivateKey
 	machineKey    ed25519.PrivateKey

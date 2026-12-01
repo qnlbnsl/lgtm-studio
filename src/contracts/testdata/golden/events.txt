@@ -12,6 +12,7 @@ message lgtm.link.v1.Event
   21 harness_described lgtm.link.v1.HarnessDescribed oneof=report
   22 repository_made lgtm.link.v1.RepositoryMade oneof=report
   23 agent_starts lgtm.link.v1.AgentStarts oneof=report
+  24 message_delivered lgtm.link.v1.MessageDelivered oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts

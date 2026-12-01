@@ -32,7 +32,7 @@ import { enumDesc, fileDesc, messageDesc, tsEnum } from "@bufbuild/protobuf/code
  * Describes the file lgtm/link/v1/agents.proto.
  */
 export const file_lgtm_link_v1_agents = /*@__PURE__*/
-  fileDesc("ChlsZ3RtL2xpbmsvdjEvYWdlbnRzLnByb3RvEgxsZ3RtLmxpbmsudjEiOwoLQWdlbnRTdGFydHMSLAoGc3RhcnRzGAEgAygLMhwubGd0bS5saW5rLnYxLkhlbGRBZ2VudFN0YXJ0IlsKDkhlbGRBZ2VudFN0YXJ0EhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIVCg1wcm9jZXNzX2FsaXZlGAQgASgIIoMCCgpTdGFydEFnZW50EhAKCGFnZW50X2lkGAEgASgJEg8KB2hhcm5lc3MYAiABKAkSFQoNcmVzb2x2ZWRfcGF0aBgDIAEoCRIZCgxmaXJzdF9jb21taXQYBCABKAlIAIgBARI3ChBwZXJtaXNzaW9uX2xldmVsGAUgASgOMh0ubGd0bS5saW5rLnYxLlBlcm1pc3Npb25MZXZlbBIVCghtb2RlbF9pZBgGIAEoCUgBiAEBEhYKCWVmZm9ydF9pZBgHIAEoCUgCiAEBEgwKBGdvYWwYCCABKAlCDwoNX2ZpcnN0X2NvbW1pdEILCglfbW9kZWxfaWRCDAoKX2VmZm9ydF9pZCJICgZQcm9tcHQSEAoIYWdlbnRfaWQYASABKAkSEAoIc3RhcnRfaWQYAiABKAkSDAoEdHVybhgDIAEoBBIMCgR0ZXh0GAQgASgJIj4KCkNhbmNlbFR1cm4SEAoIYWdlbnRfaWQYASABKAkSEAoIc3RhcnRfaWQYAiABKAkSDAoEdHVybhgDIAEoBCIvCglTdG9wQWdlbnQSEAoIYWdlbnRfaWQYASABKAkSEAoIc3RhcnRfaWQYAiABKAkiIgoPRGVzY3JpYmVIYXJuZXNzEg8KB2hhcm5lc3MYASABKAkitgEKEEhhcm5lc3NEZXNjcmliZWQSEgoKY29tbWFuZF9pZBgBIAEoCRIPCgdoYXJuZXNzGAIgASgJEjcKC2Rlc2NyaXB0aW9uGAMgASgLMiAubGd0bS5saW5rLnYxLkhhcm5lc3NEZXNjcmlwdGlvbkgAEjoKB2ZhaWx1cmUYBCABKA4yJy5sZ3RtLmxpbmsudjEuSGFybmVzc0Rlc2NyaXB0aW9uRmFpbHVyZUgAQggKBnJlc3VsdCLhAQoSSGFybmVzc0Rlc2NyaXB0aW9uEhcKD2FkYXB0ZXJfdmVyc2lvbhgBIAEoCRIRCglzaWduZWRfaW4YAiABKAgSKgoFbW9kZXMYAyADKAsyGy5sZ3RtLmxpbmsudjEuSGFybmVzc09wdGlvbhI6ChVkZWZhdWx0X21vZGVsX2VmZm9ydHMYBCADKAsyGy5sZ3RtLmxpbmsudjEuSGFybmVzc09wdGlvbhIqCgZtb2RlbHMYBSADKAsyGi5sZ3RtLmxpbmsudjEuSGFybmVzc01vZGVsEgsKA2N1dBgGIAEoCCIqCg1IYXJuZXNzT3B0aW9uEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIlcKDEhhcm5lc3NNb2RlbBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIsCgdlZmZvcnRzGAMgAygLMhsubGd0bS5saW5rLnYxLkhhcm5lc3NPcHRpb24i+gEKDEFnZW50U3RhcnRlZBIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCRIOCgZydW5faWQYAyABKAkSEgoKc2Vzc2lvbl9pZBgEIAEoCRIfChJjaGVja2VkX291dF9icmFuY2gYBSABKAlIAIgBARIVCghtb2RlbF9pZBgGIAEoCUgBiAEBEhYKCWVmZm9ydF9pZBgHIAEoCUgCiAEBEhQKB21vZGVfaWQYCCABKAlIA4gBAUIVChNfY2hlY2tlZF9vdXRfYnJhbmNoQgsKCV9tb2RlbF9pZEIMCgpfZWZmb3J0X2lkQgoKCF9tb2RlX2lkIqMBChBBZ2VudFN0YXJ0RmFpbGVkEhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIvCgZyZWFzb24YBCABKA4yHy5sZ3RtLmxpbmsudjEuQWdlbnRSZXBvcnRSZWFzb24SGQoMZmlyc3RfY29tbWl0GAUgASgJSACIAQFCDwoNX2ZpcnN0X2NvbW1pdCKVAgoMVGhyZWFkT3V0cHV0EhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIMCgR0dXJuGAQgASgEEg8KB2l0ZW1faWQYBSABKAkSLAoEa2luZBgGIAEoDjIeLmxndG0ubGluay52MS5UaHJlYWRPdXRwdXRLaW5kEigKBHRleHQYByABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0VGV4dEgAEigKBHRvb2wYCCABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0VG9vbEgAEigKBG5vdGUYCSABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0Tm90ZUgAQgYKBHBhcnQiLAoKT3V0cHV0VGV4dBIQCghwb3NpdGlvbhgBIAEoDRIMCgR0ZXh0GAIgASgJIlcKCk91dHB1dFRvb2wSDQoFdGl0bGUYASABKAkSEAoIcmV2aXNpb24YAiABKAQSKAoGc3RhdHVzGAMgASgOMhgubGd0bS5saW5rLnYxLlRvb2xTdGF0dXMiWgoKT3V0cHV0Tm90ZRIqCgRraW5kGAEgASgOMhwubGd0bS5saW5rLnYxLk91dHB1dE5vdGVLaW5kEhQKB3N1YmplY3QYAiABKAlIAIgBAUIKCghfc3ViamVjdCJ5CglUdXJuRW5kZWQSEAoIYWdlbnRfaWQYASABKAkSEAoIc3RhcnRfaWQYAiABKAkSDgoGcnVuX2lkGAMgASgJEgwKBHR1cm4YBCABKAQSKgoHb3V0Y29tZRgFIAEoDjIZLmxndG0ubGluay52MS5UdXJuT3V0Y29tZSKdAQoKQWdlbnRFbmRlZBIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCRIOCgZydW5faWQYAyABKAkSLwoGcmVhc29uGAQgASgOMh8ubGd0bS5saW5rLnYxLkFnZW50UmVwb3J0UmVhc29uEhkKDGZpcnN0X2NvbW1pdBgFIAEoCUgAiAEBQg8KDV9maXJzdF9jb21taXQqzAEKGUhhcm5lc3NEZXNjcmlwdGlvbkZhaWx1cmUSKwonSEFSTkVTU19ERVNDUklQVElPTl9GQUlMVVJFX1VOU1BFQ0lGSUVEEAASLworSEFSTkVTU19ERVNDUklQVElPTl9GQUlMVVJFX0FEQVBURVJfTUlTU0lORxABEioKJkhBUk5FU1NfREVTQ1JJUFRJT05fRkFJTFVSRV9TSUdORURfT1VUEAISJQohSEFSTkVTU19ERVNDUklQVElPTl9GQUlMVVJFX09USEVSEAMqjwEKEFRocmVhZE91dHB1dEtpbmQSIgoeVEhSRUFEX09VVFBVVF9LSU5EX1VOU1BFQ0lGSUVEEAASHAoYVEhSRUFEX09VVFBVVF9LSU5EX0FHRU5UEAESHAoYVEhSRUFEX09VVFBVVF9LSU5EX1RPT0xTEAISGwoXVEhSRUFEX09VVFBVVF9LSU5EX05PVEUQAypbCg5PdXRwdXROb3RlS2luZBIgChxPVVRQVVRfTk9URV9LSU5EX1VOU1BFQ0lGSUVEEAASJwojT1VUUFVUX05PVEVfS0lORF9QRVJNSVNTSU9OX1JFRlVTRUQQASrSAQoLVHVybk91dGNvbWUSHAoYVFVSTl9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGQoVVFVSTl9PVVRDT01FX0ZJTklTSEVEEAESGgoWVFVSTl9PVVRDT01FX0NBTkNFTExFRBACEhgKFFRVUk5fT1VUQ09NRV9SRUZVU0VEEAMSHgoaVFVSTl9PVVRDT01FX05PX1VTQUdFX0xFRlQQBBIbChdUVVJOX09VVENPTUVfU0lHTkVEX09VVBAFEhcKE1RVUk5fT1VUQ09NRV9GQUlMRUQQBirfAwoRQWdlbnRSZXBvcnRSZWFzb24SIwofQUdFTlRfUkVQT1JUX1JFQVNPTl9VTlNQRUNJRklFRBAAEicKI0FHRU5UX1JFUE9SVF9SRUFTT05fQURBUFRFUl9NSVNTSU5HEAESIgoeQUdFTlRfUkVQT1JUX1JFQVNPTl9TSUdORURfT1VUEAISJgoiQUdFTlRfUkVQT1JUX1JFQVNPTl9DSE9JQ0VfUkVGVVNFRBADEicKI0FHRU5UX1JFUE9SVF9SRUFTT05fU1RBUlRfVElNRURfT1VUEAQSJgoiQUdFTlRfUkVQT1JUX1JFQVNPTl9GT0xERVJfTUlTU0lORxAFEiYKIkFHRU5UX1JFUE9SVF9SRUFTT05fRk9MREVSX0NIQU5HRUQQBhIlCiFBR0VOVF9SRVBPUlRfUkVBU09OX1BST0NFU1NfRU5ERUQQBxImCiJBR0VOVF9SRVBPUlRfUkVBU09OX0NBTkNFTF9JR05PUkVEEAgSKAokQUdFTlRfUkVQT1JUX1JFQVNPTl9DTElFTlRfUkVTVEFSVEVEEAkSHwobQUdFTlRfUkVQT1JUX1JFQVNPTl9TVE9QUEVEEAoSHQoZQUdFTlRfUkVQT1JUX1JFQVNPTl9PVEhFUhALKvQBCg9QZXJtaXNzaW9uTGV2ZWwSIAocUEVSTUlTU0lPTl9MRVZFTF9VTlNQRUNJRklFRBAAEh4KGlBFUk1JU1NJT05fTEVWRUxfUkVBRF9PTkxZEAESLAooUEVSTUlTU0lPTl9MRVZFTF9BU0tfQkVGT1JFX0VWRVJZX0NIQU5HRRACEigKJFBFUk1JU1NJT05fTEVWRUxfRURJVF9XSVRIT1VUX0FTS0lORxADEiUKIVBFUk1JU1NJT05fTEVWRUxfQVVUT01BVElDX1JFVklFVxAEEiAKHFBFUk1JU1NJT05fTEVWRUxfRlVMTF9BQ0NFU1MQBSqSAQoKVG9vbFN0YXR1cxIbChdUT09MX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1RPT0xfU1RBVFVTX1BFTkRJTkcQARIbChdUT09MX1NUQVRVU19JTl9QUk9HUkVTUxACEhkKFVRPT0xfU1RBVFVTX0NPTVBMRVRFRBADEhYKElRPT0xfU1RBVFVTX0ZBSUxFRBAEQklaR2dpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL2xpbmsvdjE7bGlua3YxYgZwcm90bzM");
+  fileDesc("ChlsZ3RtL2xpbmsvdjEvYWdlbnRzLnByb3RvEgxsZ3RtLmxpbmsudjEiOwoLQWdlbnRTdGFydHMSLAoGc3RhcnRzGAEgAygLMhwubGd0bS5saW5rLnYxLkhlbGRBZ2VudFN0YXJ0IlsKDkhlbGRBZ2VudFN0YXJ0EhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIVCg1wcm9jZXNzX2FsaXZlGAQgASgIItwDCgpTdGFydEFnZW50EhAKCGFnZW50X2lkGAEgASgJEg8KB2hhcm5lc3MYAiABKAkSFQoNcmVzb2x2ZWRfcGF0aBgDIAEoCRIZCgxmaXJzdF9jb21taXQYBCABKAlIAIgBARI3ChBwZXJtaXNzaW9uX2xldmVsGAUgASgOMh0ubGd0bS5saW5rLnYxLlBlcm1pc3Npb25MZXZlbBIVCghtb2RlbF9pZBgGIAEoCUgBiAEBEhYKCWVmZm9ydF9pZBgHIAEoCUgCiAEBEgwKBGdvYWwYCCABKAkSHgoRcmVzdW1lX3Nlc3Npb25faWQYCSABKAlIA4gBARIUCgxvZmZlcnNfdG9vbHMYCiABKAgSGwoTaW5zdHJ1Y3Rpb25zX3NoYTI1NhgLIAEoDBIcCg93b3JrdHJlZV9icmFuY2gYDCABKAlIBIgBARIiChVzaGFyZWRfY2xhaW1fYWdlbnRfaWQYDSABKAlIBYgBAUIPCg1fZmlyc3RfY29tbWl0QgsKCV9tb2RlbF9pZEIMCgpfZWZmb3J0X2lkQhQKEl9yZXN1bWVfc2Vzc2lvbl9pZEISChBfd29ya3RyZWVfYnJhbmNoQhgKFl9zaGFyZWRfY2xhaW1fYWdlbnRfaWQiSAoGUHJvbXB0EhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEgwKBHR1cm4YAyABKAQSDAoEdGV4dBgEIAEoCSJVCgVTdGVlchIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCRIMCgR0dXJuGAMgASgEEgwKBGl0ZW0YBCABKAQSDAoEdGV4dBgFIAEoCSKLAQoQTWVzc2FnZURlbGl2ZXJlZBIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCRIOCgZydW5faWQYAyABKAkSDAoEaXRlbRgEIAEoBBI1CgdvdXRjb21lGAUgASgOMiQubGd0bS5saW5rLnYxLk1lc3NhZ2VEZWxpdmVyeU91dGNvbWUiPgoKQ2FuY2VsVHVybhIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCRIMCgR0dXJuGAMgASgEIi8KCVN0b3BBZ2VudBIQCghhZ2VudF9pZBgBIAEoCRIQCghzdGFydF9pZBgCIAEoCSIiCg9EZXNjcmliZUhhcm5lc3MSDwoHaGFybmVzcxgBIAEoCSK2AQoQSGFybmVzc0Rlc2NyaWJlZBISCgpjb21tYW5kX2lkGAEgASgJEg8KB2hhcm5lc3MYAiABKAkSNwoLZGVzY3JpcHRpb24YAyABKAsyIC5sZ3RtLmxpbmsudjEuSGFybmVzc0Rlc2NyaXB0aW9uSAASOgoHZmFpbHVyZRgEIAEoDjInLmxndG0ubGluay52MS5IYXJuZXNzRGVzY3JpcHRpb25GYWlsdXJlSABCCAoGcmVzdWx0IuEBChJIYXJuZXNzRGVzY3JpcHRpb24SFwoPYWRhcHRlcl92ZXJzaW9uGAEgASgJEhEKCXNpZ25lZF9pbhgCIAEoCBIqCgVtb2RlcxgDIAMoCzIbLmxndG0ubGluay52MS5IYXJuZXNzT3B0aW9uEjoKFWRlZmF1bHRfbW9kZWxfZWZmb3J0cxgEIAMoCzIbLmxndG0ubGluay52MS5IYXJuZXNzT3B0aW9uEioKBm1vZGVscxgFIAMoCzIaLmxndG0ubGluay52MS5IYXJuZXNzTW9kZWwSCwoDY3V0GAYgASgIIioKDUhhcm5lc3NPcHRpb24SCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkiVwoMSGFybmVzc01vZGVsEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEiwKB2VmZm9ydHMYAyADKAsyGy5sZ3RtLmxpbmsudjEuSGFybmVzc09wdGlvbiKoAgoMQWdlbnRTdGFydGVkEhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRISCgpzZXNzaW9uX2lkGAQgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgFIAEoCUgAiAEBEhUKCG1vZGVsX2lkGAYgASgJSAGIAQESFgoJZWZmb3J0X2lkGAcgASgJSAKIAQESFAoHbW9kZV9pZBgIIAEoCUgDiAEBEhoKDXdvcmt0cmVlX3BhdGgYCSABKAlIBIgBAUIVChNfY2hlY2tlZF9vdXRfYnJhbmNoQgsKCV9tb2RlbF9pZEIMCgpfZWZmb3J0X2lkQgoKCF9tb2RlX2lkQhAKDl93b3JrdHJlZV9wYXRoIqMBChBBZ2VudFN0YXJ0RmFpbGVkEhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIvCgZyZWFzb24YBCABKA4yHy5sZ3RtLmxpbmsudjEuQWdlbnRSZXBvcnRSZWFzb24SGQoMZmlyc3RfY29tbWl0GAUgASgJSACIAQFCDwoNX2ZpcnN0X2NvbW1pdCLMAgoMVGhyZWFkT3V0cHV0EhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIMCgR0dXJuGAQgASgEEg8KB2l0ZW1faWQYBSABKAkSLAoEa2luZBgGIAEoDjIeLmxndG0ubGluay52MS5UaHJlYWRPdXRwdXRLaW5kEigKBHRleHQYByABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0VGV4dEgAEigKBHRvb2wYCCABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0VG9vbEgAEigKBG5vdGUYCSABKAsyGC5sZ3RtLmxpbmsudjEuT3V0cHV0Tm90ZUgAEjUKC3Rvb2xfb3V0cHV0GAogASgLMh4ubGd0bS5saW5rLnYxLk91dHB1dFRvb2xPdXRwdXRIAEIGCgRwYXJ0IiwKCk91dHB1dFRleHQSEAoIcG9zaXRpb24YASABKA0SDAoEdGV4dBgCIAEoCSK4AQoKT3V0cHV0VG9vbBINCgV0aXRsZRgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBBIoCgZzdGF0dXMYAyABKA4yGC5sZ3RtLmxpbmsudjEuVG9vbFN0YXR1cxIkCgRraW5kGAQgASgOMhYubGd0bS5saW5rLnYxLlRvb2xLaW5kEg8KB3ByZXZpZXcYBSABKAkSFAoMb3V0cHV0X2J5dGVzGAYgASgEEhIKCm91dHB1dF9jdXQYByABKAgiMgoQT3V0cHV0VG9vbE91dHB1dBIQCghwb3NpdGlvbhgBIAEoDRIMCgR0ZXh0GAIgASgJIloKCk91dHB1dE5vdGUSKgoEa2luZBgBIAEoDjIcLmxndG0ubGluay52MS5PdXRwdXROb3RlS2luZBIUCgdzdWJqZWN0GAIgASgJSACIAQFCCgoIX3N1YmplY3QieQoJVHVybkVuZGVkEhAKCGFnZW50X2lkGAEgASgJEhAKCHN0YXJ0X2lkGAIgASgJEg4KBnJ1bl9pZBgDIAEoCRIMCgR0dXJuGAQgASgEEioKB291dGNvbWUYBSABKA4yGS5sZ3RtLmxpbmsudjEuVHVybk91dGNvbWUinQEKCkFnZW50RW5kZWQSEAoIYWdlbnRfaWQYASABKAkSEAoIc3RhcnRfaWQYAiABKAkSDgoGcnVuX2lkGAMgASgJEi8KBnJlYXNvbhgEIAEoDjIfLmxndG0ubGluay52MS5BZ2VudFJlcG9ydFJlYXNvbhIZCgxmaXJzdF9jb21taXQYBSABKAlIAIgBAUIPCg1fZmlyc3RfY29tbWl0KrgBChZNZXNzYWdlRGVsaXZlcnlPdXRjb21lEigKJE1FU1NBR0VfREVMSVZFUllfT1VUQ09NRV9VTlNQRUNJRklFRBAAEiQKIE1FU1NBR0VfREVMSVZFUllfT1VUQ09NRV9TVEVFUkVEEAESJwojTUVTU0FHRV9ERUxJVkVSWV9PVVRDT01FX0JFR0FOX1RVUk4QAhIlCiFNRVNTQUdFX0RFTElWRVJZX09VVENPTUVfV0lUSEhFTEQQAyrMAQoZSGFybmVzc0Rlc2NyaXB0aW9uRmFpbHVyZRIrCidIQVJORVNTX0RFU0NSSVBUSU9OX0ZBSUxVUkVfVU5TUEVDSUZJRUQQABIvCitIQVJORVNTX0RFU0NSSVBUSU9OX0ZBSUxVUkVfQURBUFRFUl9NSVNTSU5HEAESKgomSEFSTkVTU19ERVNDUklQVElPTl9GQUlMVVJFX1NJR05FRF9PVVQQAhIlCiFIQVJORVNTX0RFU0NSSVBUSU9OX0ZBSUxVUkVfT1RIRVIQAyrjAQoIVG9vbEtpbmQSGQoVVE9PTF9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOVE9PTF9LSU5EX1JFQUQQARISCg5UT09MX0tJTkRfRURJVBACEhQKEFRPT0xfS0lORF9ERUxFVEUQAxISCg5UT09MX0tJTkRfTU9WRRAEEhQKEFRPT0xfS0lORF9TRUFSQ0gQBRIVChFUT09MX0tJTkRfRVhFQ1VURRAGEhMKD1RPT0xfS0lORF9USElOSxAHEhMKD1RPT0xfS0lORF9GRVRDSBAIEhMKD1RPT0xfS0lORF9PVEhFUhAJKrMBChBUaHJlYWRPdXRwdXRLaW5kEiIKHlRIUkVBRF9PVVRQVVRfS0lORF9VTlNQRUNJRklFRBAAEhwKGFRIUkVBRF9PVVRQVVRfS0lORF9BR0VOVBABEhwKGFRIUkVBRF9PVVRQVVRfS0lORF9UT09MUxACEhsKF1RIUkVBRF9PVVRQVVRfS0lORF9OT1RFEAMSIgoeVEhSRUFEX09VVFBVVF9LSU5EX1RPT0xfT1VUUFVUEAQqWwoOT3V0cHV0Tm90ZUtpbmQSIAocT1VUUFVUX05PVEVfS0lORF9VTlNQRUNJRklFRBAAEicKI09VVFBVVF9OT1RFX0tJTkRfUEVSTUlTU0lPTl9SRUZVU0VEEAEq0gEKC1R1cm5PdXRjb21lEhwKGFRVUk5fT1VUQ09NRV9VTlNQRUNJRklFRBAAEhkKFVRVUk5fT1VUQ09NRV9GSU5JU0hFRBABEhoKFlRVUk5fT1VUQ09NRV9DQU5DRUxMRUQQAhIYChRUVVJOX09VVENPTUVfUkVGVVNFRBADEh4KGlRVUk5fT1VUQ09NRV9OT19VU0FHRV9MRUZUEAQSGwoXVFVSTl9PVVRDT01FX1NJR05FRF9PVVQQBRIXChNUVVJOX09VVENPTUVfRkFJTEVEEAYq4AQKEUFnZW50UmVwb3J0UmVhc29uEiMKH0FHRU5UX1JFUE9SVF9SRUFTT05fVU5TUEVDSUZJRUQQABInCiNBR0VOVF9SRVBPUlRfUkVBU09OX0FEQVBURVJfTUlTU0lORxABEiIKHkFHRU5UX1JFUE9SVF9SRUFTT05fU0lHTkVEX09VVBACEiYKIkFHRU5UX1JFUE9SVF9SRUFTT05fQ0hPSUNFX1JFRlVTRUQQAxInCiNBR0VOVF9SRVBPUlRfUkVBU09OX1NUQVJUX1RJTUVEX09VVBAEEiYKIkFHRU5UX1JFUE9SVF9SRUFTT05fRk9MREVSX01JU1NJTkcQBRImCiJBR0VOVF9SRVBPUlRfUkVBU09OX0ZPTERFUl9DSEFOR0VEEAYSJQohQUdFTlRfUkVQT1JUX1JFQVNPTl9QUk9DRVNTX0VOREVEEAcSJgoiQUdFTlRfUkVQT1JUX1JFQVNPTl9DQU5DRUxfSUdOT1JFRBAIEigKJEFHRU5UX1JFUE9SVF9SRUFTT05fQ0xJRU5UX1JFU1RBUlRFRBAJEh8KG0FHRU5UX1JFUE9SVF9SRUFTT05fU1RPUFBFRBAKEh0KGUFHRU5UX1JFUE9SVF9SRUFTT05fT1RIRVIQCxInCiNBR0VOVF9SRVBPUlRfUkVBU09OX1NFU1NJT05fTUlTU0lORxAMEiwKKEFHRU5UX1JFUE9SVF9SRUFTT05fSU5TVFJVQ1RJT05TX01JU1NJTkcQDRIoCiRBR0VOVF9SRVBPUlRfUkVBU09OX1dPUktUUkVFX1JFRlVTRUQQDir0AQoPUGVybWlzc2lvbkxldmVsEiAKHFBFUk1JU1NJT05fTEVWRUxfVU5TUEVDSUZJRUQQABIeChpQRVJNSVNTSU9OX0xFVkVMX1JFQURfT05MWRABEiwKKFBFUk1JU1NJT05fTEVWRUxfQVNLX0JFRk9SRV9FVkVSWV9DSEFOR0UQAhIoCiRQRVJNSVNTSU9OX0xFVkVMX0VESVRfV0lUSE9VVF9BU0tJTkcQAxIlCiFQRVJNSVNTSU9OX0xFVkVMX0FVVE9NQVRJQ19SRVZJRVcQBBIgChxQRVJNSVNTSU9OX0xFVkVMX0ZVTExfQUNDRVNTEAUqkgEKClRvb2xTdGF0dXMSGwoXVE9PTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIXChNUT09MX1NUQVRVU19QRU5ESU5HEAESGwoXVE9PTF9TVEFUVVNfSU5fUFJPR1JFU1MQAhIZChVUT09MX1NUQVRVU19DT01QTEVURUQQAxIWChJUT09MX1NUQVRVU19GQUlMRUQQBEJJWkdnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS9saW5rL3YxO2xpbmt2MWIGcHJvdG8z");
 
 /**
  * Describes the message lgtm.link.v1.AgentStarts.
@@ -63,115 +63,150 @@ export const PromptSchema = /*@__PURE__*/
   messageDesc(file_lgtm_link_v1_agents, 3);
 
 /**
+ * Describes the message lgtm.link.v1.Steer.
+ * Use `create(SteerSchema)` to create a new message.
+ */
+export const SteerSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_agents, 4);
+
+/**
+ * Describes the message lgtm.link.v1.MessageDelivered.
+ * Use `create(MessageDeliveredSchema)` to create a new message.
+ */
+export const MessageDeliveredSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_agents, 5);
+
+/**
  * Describes the message lgtm.link.v1.CancelTurn.
  * Use `create(CancelTurnSchema)` to create a new message.
  */
 export const CancelTurnSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 4);
+  messageDesc(file_lgtm_link_v1_agents, 6);
 
 /**
  * Describes the message lgtm.link.v1.StopAgent.
  * Use `create(StopAgentSchema)` to create a new message.
  */
 export const StopAgentSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 5);
+  messageDesc(file_lgtm_link_v1_agents, 7);
 
 /**
  * Describes the message lgtm.link.v1.DescribeHarness.
  * Use `create(DescribeHarnessSchema)` to create a new message.
  */
 export const DescribeHarnessSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 6);
+  messageDesc(file_lgtm_link_v1_agents, 8);
 
 /**
  * Describes the message lgtm.link.v1.HarnessDescribed.
  * Use `create(HarnessDescribedSchema)` to create a new message.
  */
 export const HarnessDescribedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 7);
+  messageDesc(file_lgtm_link_v1_agents, 9);
 
 /**
  * Describes the message lgtm.link.v1.HarnessDescription.
  * Use `create(HarnessDescriptionSchema)` to create a new message.
  */
 export const HarnessDescriptionSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 8);
+  messageDesc(file_lgtm_link_v1_agents, 10);
 
 /**
  * Describes the message lgtm.link.v1.HarnessOption.
  * Use `create(HarnessOptionSchema)` to create a new message.
  */
 export const HarnessOptionSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 9);
+  messageDesc(file_lgtm_link_v1_agents, 11);
 
 /**
  * Describes the message lgtm.link.v1.HarnessModel.
  * Use `create(HarnessModelSchema)` to create a new message.
  */
 export const HarnessModelSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 10);
+  messageDesc(file_lgtm_link_v1_agents, 12);
 
 /**
  * Describes the message lgtm.link.v1.AgentStarted.
  * Use `create(AgentStartedSchema)` to create a new message.
  */
 export const AgentStartedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 11);
+  messageDesc(file_lgtm_link_v1_agents, 13);
 
 /**
  * Describes the message lgtm.link.v1.AgentStartFailed.
  * Use `create(AgentStartFailedSchema)` to create a new message.
  */
 export const AgentStartFailedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 12);
+  messageDesc(file_lgtm_link_v1_agents, 14);
 
 /**
  * Describes the message lgtm.link.v1.ThreadOutput.
  * Use `create(ThreadOutputSchema)` to create a new message.
  */
 export const ThreadOutputSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 13);
+  messageDesc(file_lgtm_link_v1_agents, 15);
 
 /**
  * Describes the message lgtm.link.v1.OutputText.
  * Use `create(OutputTextSchema)` to create a new message.
  */
 export const OutputTextSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 14);
+  messageDesc(file_lgtm_link_v1_agents, 16);
 
 /**
  * Describes the message lgtm.link.v1.OutputTool.
  * Use `create(OutputToolSchema)` to create a new message.
  */
 export const OutputToolSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 15);
+  messageDesc(file_lgtm_link_v1_agents, 17);
+
+/**
+ * Describes the message lgtm.link.v1.OutputToolOutput.
+ * Use `create(OutputToolOutputSchema)` to create a new message.
+ */
+export const OutputToolOutputSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_agents, 18);
 
 /**
  * Describes the message lgtm.link.v1.OutputNote.
  * Use `create(OutputNoteSchema)` to create a new message.
  */
 export const OutputNoteSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 16);
+  messageDesc(file_lgtm_link_v1_agents, 19);
 
 /**
  * Describes the message lgtm.link.v1.TurnEnded.
  * Use `create(TurnEndedSchema)` to create a new message.
  */
 export const TurnEndedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 17);
+  messageDesc(file_lgtm_link_v1_agents, 20);
 
 /**
  * Describes the message lgtm.link.v1.AgentEnded.
  * Use `create(AgentEndedSchema)` to create a new message.
  */
 export const AgentEndedSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_link_v1_agents, 18);
+  messageDesc(file_lgtm_link_v1_agents, 21);
+
+/**
+ * Describes the enum lgtm.link.v1.MessageDeliveryOutcome.
+ */
+export const MessageDeliveryOutcomeSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_link_v1_agents, 0);
+
+/**
+ * MessageDeliveryOutcome is how a message reached the agent, or that it did not.
+ *
+ * @generated from enum lgtm.link.v1.MessageDeliveryOutcome
+ */
+export const MessageDeliveryOutcome = /*@__PURE__*/
+  tsEnum(MessageDeliveryOutcomeSchema);
 
 /**
  * Describes the enum lgtm.link.v1.HarnessDescriptionFailure.
  */
 export const HarnessDescriptionFailureSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 0);
+  enumDesc(file_lgtm_link_v1_agents, 1);
 
 /**
  * HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.
@@ -182,10 +217,24 @@ export const HarnessDescriptionFailure = /*@__PURE__*/
   tsEnum(HarnessDescriptionFailureSchema);
 
 /**
+ * Describes the enum lgtm.link.v1.ToolKind.
+ */
+export const ToolKindSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_link_v1_agents, 2);
+
+/**
+ * ToolKind is the fixed kind of a tool call, mapped from the harness's kind.
+ *
+ * @generated from enum lgtm.link.v1.ToolKind
+ */
+export const ToolKind = /*@__PURE__*/
+  tsEnum(ToolKindSchema);
+
+/**
  * Describes the enum lgtm.link.v1.ThreadOutputKind.
  */
 export const ThreadOutputKindSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 1);
+  enumDesc(file_lgtm_link_v1_agents, 3);
 
 /**
  * ThreadOutputKind identifies what the output part contains.
@@ -199,7 +248,7 @@ export const ThreadOutputKind = /*@__PURE__*/
  * Describes the enum lgtm.link.v1.OutputNoteKind.
  */
 export const OutputNoteKindSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 2);
+  enumDesc(file_lgtm_link_v1_agents, 4);
 
 /**
  * OutputNoteKind identifies a note the runner can emit.
@@ -213,7 +262,7 @@ export const OutputNoteKind = /*@__PURE__*/
  * Describes the enum lgtm.link.v1.TurnOutcome.
  */
 export const TurnOutcomeSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 3);
+  enumDesc(file_lgtm_link_v1_agents, 5);
 
 /**
  * TurnOutcome gives the observed end of a turn.
@@ -227,13 +276,15 @@ export const TurnOutcome = /*@__PURE__*/
  * Describes the enum lgtm.link.v1.AgentReportReason.
  */
 export const AgentReportReasonSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 4);
+  enumDesc(file_lgtm_link_v1_agents, 6);
 
 /**
  * AgentReportReason contains client observations. The server keeps its own state reasons.
  * A start failure uses adapter missing, signed out, choice refused, start timed out, folder
- * missing, folder changed, process ended or other. An end uses signed out, process ended,
- * cancel ignored, client restarted, stopped or other.
+ * missing, folder changed, process ended, session missing, instructions missing, worktree refused
+ * or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
+ * client restarted, stopped or other. From revision 4, an end uses folder changed when the
+ * agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
  *
  * @generated from enum lgtm.link.v1.AgentReportReason
  */
@@ -244,7 +295,7 @@ export const AgentReportReason = /*@__PURE__*/
  * Describes the enum lgtm.link.v1.PermissionLevel.
  */
 export const PermissionLevelSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 5);
+  enumDesc(file_lgtm_link_v1_agents, 7);
 
 /**
  * PermissionLevel is the server's resolved permission choice for the harness.
@@ -258,7 +309,7 @@ export const PermissionLevel = /*@__PURE__*/
  * Describes the enum lgtm.link.v1.ToolStatus.
  */
 export const ToolStatusSchema = /*@__PURE__*/
-  enumDesc(file_lgtm_link_v1_agents, 6);
+  enumDesc(file_lgtm_link_v1_agents, 8);
 
 /**
  * ToolStatus is the fixed status of a tool call.

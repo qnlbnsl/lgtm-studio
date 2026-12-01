@@ -3,6 +3,7 @@ package agents
 import (
 	"cmp"
 	"context"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -32,6 +33,8 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
+	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
+	lgtmv1connect.UnimplementedAgentServiceHandler
 	store         *store.Store
 	sessions      *auth.Sessions
 	registry      *machines.Registry

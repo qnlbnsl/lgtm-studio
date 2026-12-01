@@ -38,11 +38,60 @@ import type { Message } from "@bufbuild/protobuf";
 import type { Event, EventAck, Heartbeat, HeartbeatAck } from "./events_pb.js";
 import type { Command, CommandResult, MachineState } from "./commands_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { CallToolRequestSchema, CallToolResponseSchema } from "./tools_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/link.proto.
  */
 export declare const file_lgtm_link_v1_link: GenFile;
+
+/**
+ * GetStartInstructionsRequest names the start whose role instructions the runner needs.
+ *
+ * @generated from message lgtm.link.v1.GetStartInstructionsRequest
+ */
+export declare type GetStartInstructionsRequest = Message<"lgtm.link.v1.GetStartInstructionsRequest"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartInstructionsRequest.
+ * Use `create(GetStartInstructionsRequestSchema)` to create a new message.
+ */
+export declare const GetStartInstructionsRequestSchema: GenMessage<GetStartInstructionsRequest>;
+
+/**
+ * GetStartInstructionsResponse holds the composed role instructions of one start.
+ *
+ * @generated from message lgtm.link.v1.GetStartInstructionsResponse
+ */
+export declare type GetStartInstructionsResponse = Message<"lgtm.link.v1.GetStartInstructionsResponse"> & {
+  /**
+   * The composed instructions, valid UTF-8 of at most 32,768 bytes. Their SHA-256 equals
+   * StartAgent.instructions_sha256 of the start.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetStartInstructionsResponse.
+ * Use `create(GetStartInstructionsResponseSchema)` to create a new message.
+ */
+export declare const GetStartInstructionsResponseSchema: GenMessage<GetStartInstructionsResponse>;
 
 /**
  * JoinToken is what the owner copies from the Machines page to a new machine.
@@ -311,7 +360,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   machineNonce: Uint8Array;
 
   /**
-   * The revision of this package that the client speaks, which is 3. A server refuses a
+   * The revision of this package that the client speaks, which is 4. A server refuses a
    * revision it does not speak with `failed_precondition`.
    *
    * @generated from field: uint32 link_revision = 3;
@@ -447,7 +496,7 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   serverTime?: Timestamp | undefined;
 
   /**
-   * The revision of this package that the server speaks, which is 3.
+   * The revision of this package that the server speaks, which is 4.
    *
    * @generated from field: uint32 link_revision = 5;
    */
@@ -467,6 +516,22 @@ export declare const WelcomeSchema: GenMessage<Welcome>;
  * the session rule of package lgtm.v1 does not apply to them. A later call beside the stream,
  * such as a byte stream, presents the connection token of the current stream in the header
  * `Lgtm-Link-Token`.
+ *
+ * The calls beside the stream, from revision 4: GetStartInstructions and CallTool. Each is a unary
+ * call that presents the connection token of the machine's current stream in the header
+ * `Lgtm-Link-Token`. A call beside the stream is not a command. The history rule of 2026-11-28 does
+ * not touch it, and no outcome of the command ledger applies to it. A request and a reply are each
+ * at most 65,536 bytes, like every message of this package. The server decides in this order:
+ *   unauthenticated      The header is missing, or its token is not the connection token of the
+ *                        machine's current stream. The client waits for its next Welcome.
+ *   invalid_argument     The request breaks a value rule of its comment.
+ *   failed_precondition  The agent is not an agent of the token's machine, or the call names a
+ *                        start or a run that is not the agent's current one. The client does not
+ *                        try the call again.
+ *   unavailable          CallTool names a start whose AgentStarted the server has not applied
+ *                        yet, or the server cannot read its database. The client tries again.
+ *   unimplemented        No part of the server answers the call. Sprint 6 registers none.
+ * A tool's own refusal is a reply of CallTool and not an error code. See tools.proto.
  *
  * The codes of the server, and what a machine does on each. A final code depends only on the
  * request and on the server's state when the server decides it: the same request against the same
@@ -672,6 +737,35 @@ export declare const LinkService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof OpenRequestSchema;
     output: typeof OpenResponseSchema;
+  },
+  /**
+   * GetStartInstructions returns the composed role instructions of one start, a call beside the
+   * stream from revision 4. The runner fetches them before it writes the goal, so the server
+   * answers for the agent's current start whether or not its AgentStarted was applied, and the
+   * rule of `unavailable` for an unapplied start does not apply to this call. A start whose
+   * StartAgent carried no instructions gets `failed_precondition`.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetStartInstructions
+   */
+  getStartInstructions: {
+    methodKind: "unary";
+    input: typeof GetStartInstructionsRequestSchema;
+    output: typeof GetStartInstructionsResponseSchema;
+  },
+  /**
+   * CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
+   * revision 4. The client's tool process relays the call of an agent's harness through the
+   * client. The server checks every call against its records, not against the caller's words, and
+   * keeps a receipt for each call identifier of a start. A repeated call identifier with the same
+   * request returns the first reply and acts once. The same identifier with another request gets
+   * `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.CallTool
+   */
+  callTool: {
+    methodKind: "unary";
+    input: typeof CallToolRequestSchema;
+    output: typeof CallToolResponseSchema;
   },
 }>;
 

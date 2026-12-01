@@ -120,23 +120,15 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 		if err := json.Unmarshal(raw, &revisions); err != nil {
 			t.Fatal(err)
 		}
+		// Revision 4 follows revision 3 in the record. Its own test checks the revision both programs speak.
 		want := []string{"agents.proto", "commands.proto", "events.proto", "folders.proto", "link.proto"}
-		if len(revisions) != 3 || revisions[2].Revision != 3 || len(revisions[2].Files) != len(want) {
-			t.Error("the final freeze record must be revision 3 and have five files")
+		if len(revisions) < 3 || revisions[2].Revision != 3 || len(revisions[2].Files) != len(want) {
+			t.Error("the third freeze record must be revision 3 and have five files")
 		} else {
 			for _, name := range want {
 				if _, ok := revisions[2].Files[name]; !ok {
 					t.Errorf("revision 3 does not record %s", name)
 				}
-			}
-		}
-		link := readLines(t, "link.proto")
-		for _, row := range []struct{ peer, field string }{
-			{"client", "uint32 link_revision = 3;"},
-			{"server", "uint32 link_revision = 5;"},
-		} {
-			if !strings.Contains(normalize(commentBefore(t, link, row.field)), row.peer+" speaks, which is 3.") {
-				t.Errorf("the %s revision declaration must say 3", row.peer)
 			}
 		}
 	})
@@ -216,7 +208,8 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 			{linkV3Event, []protowire.Number{13, 14, 15}},
 		} {
 			desc := newMessage(t, linkV3Package+row.env.inner).Descriptor()
-			for n := protowire.Number(24); n <= 39; n++ {
+			// Revision 4 took tag 24 of both envelopes. Its own test checks that 25 to 39 stay free.
+			for n := protowire.Number(25); n <= 39; n++ {
 				row.free = append(row.free, n)
 			}
 			for _, n := range row.free {

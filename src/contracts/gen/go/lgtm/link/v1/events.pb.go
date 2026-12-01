@@ -101,6 +101,7 @@ type Event struct {
 	//	*Event_HarnessDescribed
 	//	*Event_RepositoryMade
 	//	*Event_AgentStarts
+	//	*Event_MessageDelivered
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -256,6 +257,15 @@ func (x *Event) GetAgentStarts() *AgentStarts {
 	return nil
 }
 
+func (x *Event) GetMessageDelivered() *MessageDelivered {
+	if x != nil {
+		if x, ok := x.Report.(*Event_MessageDelivered); ok {
+			return x.MessageDelivered
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -315,6 +325,11 @@ type Event_AgentStarts struct {
 	AgentStarts *AgentStarts `protobuf:"bytes,23,opt,name=agent_starts,json=agentStarts,proto3,oneof"`
 }
 
+type Event_MessageDelivered struct {
+	// How one steered message reached the agent. Revision 4.
+	MessageDelivered *MessageDelivered `protobuf:"bytes,24,opt,name=message_delivered,json=messageDelivered,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -336,6 +351,8 @@ func (*Event_HarnessDescribed) isEvent_Report() {}
 func (*Event_RepositoryMade) isEvent_Report() {}
 
 func (*Event_AgentStarts) isEvent_Report() {}
+
+func (*Event_MessageDelivered) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -694,7 +711,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\xbe\x06\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\x8d\a\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -713,7 +730,8 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"agentEnded\x12M\n" +
 	"\x11harness_described\x18\x15 \x01(\v2\x1e.lgtm.link.v1.HarnessDescribedH\x00R\x10harnessDescribed\x12G\n" +
 	"\x0frepository_made\x18\x16 \x01(\v2\x1c.lgtm.link.v1.RepositoryMadeH\x00R\x0erepositoryMade\x12>\n" +
-	"\fagent_starts\x18\x17 \x01(\v2\x19.lgtm.link.v1.AgentStartsH\x00R\vagentStartsB\b\n" +
+	"\fagent_starts\x18\x17 \x01(\v2\x19.lgtm.link.v1.AgentStartsH\x00R\vagentStarts\x12M\n" +
+	"\x11message_delivered\x18\x18 \x01(\v2\x1e.lgtm.link.v1.MessageDeliveredH\x00R\x10messageDeliveredB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\x04R\athrough\"\xf8\x01\n" +
@@ -773,6 +791,7 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*HarnessDescribed)(nil),      // 14: lgtm.link.v1.HarnessDescribed
 	(*RepositoryMade)(nil),        // 15: lgtm.link.v1.RepositoryMade
 	(*AgentStarts)(nil),           // 16: lgtm.link.v1.AgentStarts
+	(*MessageDelivered)(nil),      // 17: lgtm.link.v1.MessageDelivered
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	7,  // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -787,12 +806,13 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	14, // 9: lgtm.link.v1.Event.harness_described:type_name -> lgtm.link.v1.HarnessDescribed
 	15, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
 	16, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
-	4,  // 12: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	17, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	4,  // 13: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -814,6 +834,7 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_HarnessDescribed)(nil),
 		(*Event_RepositoryMade)(nil),
 		(*Event_AgentStarts)(nil),
+		(*Event_MessageDelivered)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[4].OneofWrappers = []any{}

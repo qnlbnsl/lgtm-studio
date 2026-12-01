@@ -98,7 +98,7 @@ export declare type AgentList = Message<"lgtm.v1.AgentList"> & {
 export declare const AgentListSchema: GenMessage<AgentList>;
 
 /**
- * Agent is the website's record of a lead and its current state.
+ * Agent is the website's record of a lead or a worker and its current state.
  *
  * @generated from message lgtm.v1.Agent
  */
@@ -226,6 +226,49 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool holds_folder = 17;
    */
   holdsFolder: boolean;
+
+  /**
+   * True when ResumeAgent would accept the agent while its machine is connected. Connectivity
+   * is not part of it.
+   *
+   * @generated from field: bool can_resume = 18;
+   */
+  canResume: boolean;
+
+  /**
+   * True when a resume opens a new session instead of continuing the saved one.
+   *
+   * @generated from field: bool resume_opens_new_session = 19;
+   */
+  resumeOpensNewSession: boolean;
+
+  /**
+   * The agent that started this worker. Absent for a lead.
+   *
+   * @generated from field: optional string started_by_agent_id = 20;
+   */
+  startedByAgentId?: string | undefined;
+
+  /**
+   * The worker's task, at most 32,768 bytes. Absent for a lead.
+   *
+   * @generated from field: optional string task = 21;
+   */
+  task?: string | undefined;
+
+  /**
+   * The branch a worker was given, at most 255 bytes. Absent when it was given none.
+   *
+   * @generated from field: optional string branch = 22;
+   */
+  branch?: string | undefined;
+
+  /**
+   * The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
+   *
+   * @generated from field: optional string worktree_path = 23;
+   */
+  worktreePath?: string | undefined;
 };
 
 /**
@@ -236,6 +279,7 @@ export declare const AgentSchema: GenMessage<Agent>;
 
 /**
  * AgentFailure distinguishes failures before and after an applied start.
+ * From sprint 6, folder changed and adapter missing may also follow an applied start.
  *
  * @generated from message lgtm.v1.AgentFailure
  */
@@ -338,8 +382,8 @@ export declare const WatchThreadResponseSchema: GenMessage<WatchThreadResponse>;
  */
 export declare type ThreadItemList = Message<"lgtm.v1.ThreadItemList"> & {
   /**
-   * The newest suffix within 500 items and 2,097,152 bytes of stored text, tool titles and
-   * note subjects. Items are in ascending number order. Fixed note labels consume no bytes
+   * The newest suffix within 500 items and 2,097,152 bytes of stored text, tool titles, tool
+   * previews and note subjects. Items are in ascending number order. Fixed note labels consume no bytes
    * of this allowance. Stop before including the next older item that would exceed either limit.
    *
    * @generated from field: repeated lgtm.v1.ThreadItem items = 1;
@@ -439,6 +483,28 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
     value: ThreadNote;
     case: "note";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * Who sent a user item. Unspecified for every other kind.
+   *
+   * @generated from field: lgtm.v1.MessageOrigin origin = 9;
+   */
+  origin: MessageOrigin;
+
+  /**
+   * How a user item reached the agent. Unspecified for every other kind.
+   *
+   * @generated from field: lgtm.v1.MessageDelivery delivery = 10;
+   */
+  delivery: MessageDelivery;
+
+  /**
+   * The agent a message came from, for the origin agent, or the worker a notice is about, for
+   * the origin notice. Absent otherwise.
+   *
+   * @generated from field: optional string origin_agent_id = 11;
+   */
+  originAgentId?: string | undefined;
 };
 
 /**
@@ -466,6 +532,34 @@ export declare type ThreadTool = Message<"lgtm.v1.ThreadTool"> & {
    * @generated from field: lgtm.v1.ToolStatus status = 2;
    */
   status: ToolStatus;
+
+  /**
+   * The kind of the call.
+   *
+   * @generated from field: lgtm.v1.ToolKind kind = 3;
+   */
+  kind: ToolKind;
+
+  /**
+   * The masked preview of a few lines, at most 2,048 bytes.
+   *
+   * @generated from field: string preview = 4;
+   */
+  preview: string;
+
+  /**
+   * The size in bytes of the whole output stored so far, at most 1,048,576.
+   *
+   * @generated from field: uint64 output_bytes = 5;
+   */
+  outputBytes: bigint;
+
+  /**
+   * True when the whole output was longer than 1,048,576 bytes and was cut.
+   *
+   * @generated from field: bool output_cut = 6;
+   */
+  outputCut: boolean;
 };
 
 /**
@@ -790,11 +884,18 @@ export declare const SendMessageRequestSchema: GenMessage<SendMessageRequest>;
  */
 export declare type SendMessageResponse = Message<"lgtm.v1.SendMessageResponse"> & {
   /**
-   * The number of the stored user item that begins the turn.
+   * The turn the message joined, or the number of its own item when it began a turn.
    *
    * @generated from field: uint64 turn = 1;
    */
   turn: bigint;
+
+  /**
+   * The number of the stored user item.
+   *
+   * @generated from field: uint64 item = 2;
+   */
+  item: bigint;
 };
 
 /**
@@ -879,6 +980,162 @@ export declare type StopAgentResponse = Message<"lgtm.v1.StopAgentResponse"> & {
 export declare const StopAgentResponseSchema: GenMessage<StopAgentResponse>;
 
 /**
+ * ResumeAgentRequest names the agent to resume and an optional message.
+ *
+ * @generated from message lgtm.v1.ResumeAgentRequest
+ */
+export declare type ResumeAgentRequest = Message<"lgtm.v1.ResumeAgentRequest"> & {
+  /**
+   * The agent to resume.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The owner's message, at most 32,768 bytes. Absent or blank for no message.
+   *
+   * @generated from field: optional string text = 2;
+   */
+  text?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ResumeAgentRequest.
+ * Use `create(ResumeAgentRequestSchema)` to create a new message.
+ */
+export declare const ResumeAgentRequestSchema: GenMessage<ResumeAgentRequest>;
+
+/**
+ * ResumeAgentResponse identifies the turn that the resume begins.
+ *
+ * @generated from message lgtm.v1.ResumeAgentResponse
+ */
+export declare type ResumeAgentResponse = Message<"lgtm.v1.ResumeAgentResponse"> & {
+  /**
+   * The number of the stored user item that begins the first turn of the new start.
+   *
+   * @generated from field: uint64 turn = 1;
+   */
+  turn: bigint;
+};
+
+/**
+ * Describes the message lgtm.v1.ResumeAgentResponse.
+ * Use `create(ResumeAgentResponseSchema)` to create a new message.
+ */
+export declare const ResumeAgentResponseSchema: GenMessage<ResumeAgentResponse>;
+
+/**
+ * ListThreadItemsRequest asks for the items before an item number.
+ *
+ * @generated from message lgtm.v1.ListThreadItemsRequest
+ */
+export declare type ListThreadItemsRequest = Message<"lgtm.v1.ListThreadItemsRequest"> & {
+  /**
+   * The agent whose thread the caller reads.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The item number before which the page ends. A value of 0 or 1 returns an empty page.
+   *
+   * @generated from field: uint64 before = 2;
+   */
+  before: bigint;
+};
+
+/**
+ * Describes the message lgtm.v1.ListThreadItemsRequest.
+ * Use `create(ListThreadItemsRequestSchema)` to create a new message.
+ */
+export declare const ListThreadItemsRequestSchema: GenMessage<ListThreadItemsRequest>;
+
+/**
+ * ListThreadItemsResponse is one page of older items.
+ *
+ * @generated from message lgtm.v1.ListThreadItemsResponse
+ */
+export declare type ListThreadItemsResponse = Message<"lgtm.v1.ListThreadItemsResponse"> & {
+  /**
+   * The newest items numbered below the request's before, within 200 items and 1,048,576 bytes,
+   * counted as the watch's window counts them. Items are in ascending number order.
+   *
+   * @generated from field: repeated lgtm.v1.ThreadItem items = 1;
+   */
+  items: ThreadItem[];
+
+  /**
+   * True exactly when still older items exist.
+   *
+   * @generated from field: bool has_older_items = 2;
+   */
+  hasOlderItems: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ListThreadItemsResponse.
+ * Use `create(ListThreadItemsResponseSchema)` to create a new message.
+ */
+export declare const ListThreadItemsResponseSchema: GenMessage<ListThreadItemsResponse>;
+
+/**
+ * GetToolOutputRequest names one tool call.
+ *
+ * @generated from message lgtm.v1.GetToolOutputRequest
+ */
+export declare type GetToolOutputRequest = Message<"lgtm.v1.GetToolOutputRequest"> & {
+  /**
+   * The agent whose thread holds the call.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The item number of the tool call.
+   *
+   * @generated from field: uint64 item = 2;
+   */
+  item: bigint;
+};
+
+/**
+ * Describes the message lgtm.v1.GetToolOutputRequest.
+ * Use `create(GetToolOutputRequestSchema)` to create a new message.
+ */
+export declare const GetToolOutputRequestSchema: GenMessage<GetToolOutputRequest>;
+
+/**
+ * GetToolOutputResponse holds the whole output of one tool call.
+ *
+ * @generated from message lgtm.v1.GetToolOutputResponse
+ */
+export declare type GetToolOutputResponse = Message<"lgtm.v1.GetToolOutputResponse"> & {
+  /**
+   * The masked whole output stored so far, at most 1,048,576 bytes.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * True when the whole output was longer than 1,048,576 bytes and was cut.
+   *
+   * @generated from field: bool cut = 2;
+   */
+  cut: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.GetToolOutputResponse.
+ * Use `create(GetToolOutputResponseSchema)` to create a new message.
+ */
+export declare const GetToolOutputResponseSchema: GenMessage<GetToolOutputResponse>;
+
+/**
  * AgentRole describes what an agent does for a project.
  *
  * @generated from enum lgtm.v1.AgentRole
@@ -893,6 +1150,27 @@ export enum AgentRole {
    * @generated from enum value: AGENT_ROLE_PROJECT_LEAD = 1;
    */
   PROJECT_LEAD = 1,
+
+  /**
+   * A worker that builds, started by a lead.
+   *
+   * @generated from enum value: AGENT_ROLE_BUILDER = 2;
+   */
+  BUILDER = 2,
+
+  /**
+   * A worker that writes tests, started by a lead.
+   *
+   * @generated from enum value: AGENT_ROLE_TEST_WRITER = 3;
+   */
+  TEST_WRITER = 3,
+
+  /**
+   * A worker that reviews, started by a lead.
+   *
+   * @generated from enum value: AGENT_ROLE_REVIEWER = 4;
+   */
+  REVIEWER = 4,
 }
 
 /**
@@ -1036,12 +1314,205 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED = 16;
    */
   PROCESS_NOT_REPORTED = 16,
+
+  /**
+   * The harness could not find the saved session to resume.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_SESSION_MISSING = 17;
+   */
+  SESSION_MISSING = 17,
+
+  /**
+   * The machine could not fetch or check the start's role instructions.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING = 18;
+   */
+  INSTRUCTIONS_MISSING = 18,
+
+  /**
+   * The machine could not make the worktree of the worker's branch.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_WORKTREE_REFUSED = 19;
+   */
+  WORKTREE_REFUSED = 19,
 }
 
 /**
  * Describes the enum lgtm.v1.AgentFailureReason.
  */
 export declare const AgentFailureReasonSchema: GenEnum<AgentFailureReason>;
+
+/**
+ * MessageOrigin says who sent a user item.
+ *
+ * @generated from enum lgtm.v1.MessageOrigin
+ */
+export enum MessageOrigin {
+  /**
+   * @generated from enum value: MESSAGE_ORIGIN_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The owner wrote the message.
+   *
+   * @generated from enum value: MESSAGE_ORIGIN_OWNER = 1;
+   */
+  OWNER = 1,
+
+  /**
+   * LGTM Studio wrote the message, such as the carry-on message of a resume without a message.
+   *
+   * @generated from enum value: MESSAGE_ORIGIN_LGTM_STUDIO = 2;
+   */
+  LGTM_STUDIO = 2,
+
+  /**
+   * Another agent wrote the message with LGTM Studio's tools.
+   *
+   * @generated from enum value: MESSAGE_ORIGIN_AGENT = 3;
+   */
+  AGENT = 3,
+
+  /**
+   * The server's fixed notice about a worker. Its text begins with one line that names the
+   * worker and what happened. A worker's answer, when the notice carries one, follows after an
+   * empty line.
+   *
+   * @generated from enum value: MESSAGE_ORIGIN_NOTICE = 4;
+   */
+  NOTICE = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.MessageOrigin.
+ */
+export declare const MessageOriginSchema: GenEnum<MessageOrigin>;
+
+/**
+ * MessageDelivery says how a user item reached the agent.
+ *
+ * @generated from enum lgtm.v1.MessageDelivery
+ */
+export enum MessageDelivery {
+  /**
+   * @generated from enum value: MESSAGE_DELIVERY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The message was stored and sent, and the machine has not confirmed how it reached the agent.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_SENT = 1;
+   */
+  SENT = 1,
+
+  /**
+   * The message entered a running turn.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_STEERED = 2;
+   */
+  STEERED = 2,
+
+  /**
+   * The message began its own turn.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_BEGAN_TURN = 3;
+   */
+  BEGAN_TURN = 3,
+
+  /**
+   * The message did not reach the agent. Its note says so.
+   *
+   * @generated from enum value: MESSAGE_DELIVERY_NOT_DELIVERED = 4;
+   */
+  NOT_DELIVERED = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.MessageDelivery.
+ */
+export declare const MessageDeliverySchema: GenEnum<MessageDelivery>;
+
+/**
+ * ToolKind is the kind of a tool call.
+ *
+ * @generated from enum lgtm.v1.ToolKind
+ */
+export enum ToolKind {
+  /**
+   * @generated from enum value: TOOL_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The call read a file or another source.
+   *
+   * @generated from enum value: TOOL_KIND_READ = 1;
+   */
+  READ = 1,
+
+  /**
+   * The call changed a file.
+   *
+   * @generated from enum value: TOOL_KIND_EDIT = 2;
+   */
+  EDIT = 2,
+
+  /**
+   * The call deleted a file.
+   *
+   * @generated from enum value: TOOL_KIND_DELETE = 3;
+   */
+  DELETE = 3,
+
+  /**
+   * The call moved or renamed a file.
+   *
+   * @generated from enum value: TOOL_KIND_MOVE = 4;
+   */
+  MOVE = 4,
+
+  /**
+   * The call searched files or content.
+   *
+   * @generated from enum value: TOOL_KIND_SEARCH = 5;
+   */
+  SEARCH = 5,
+
+  /**
+   * The call ran a command.
+   *
+   * @generated from enum value: TOOL_KIND_EXECUTE = 6;
+   */
+  EXECUTE = 6,
+
+  /**
+   * The agent reasoned without touching anything.
+   *
+   * @generated from enum value: TOOL_KIND_THINK = 7;
+   */
+  THINK = 7,
+
+  /**
+   * The call fetched content from the network.
+   *
+   * @generated from enum value: TOOL_KIND_FETCH = 8;
+   */
+  FETCH = 8,
+
+  /**
+   * The harness gave another kind, or none.
+   *
+   * @generated from enum value: TOOL_KIND_OTHER = 9;
+   */
+  OTHER = 9,
+}
+
+/**
+ * Describes the enum lgtm.v1.ToolKind.
+ */
+export declare const ToolKindSchema: GenEnum<ToolKind>;
 
 /**
  * ThreadItemKind distinguishes the text, tool and note content.
@@ -1122,7 +1593,7 @@ export enum ThreadNoteKind {
   PERMISSION_REFUSED = 6,
 
   /**
-   * The agent stopped. Some output may be missing.
+   * The agent stopped without a recorded interruption.
    *
    * @generated from enum value: THREAD_NOTE_KIND_AGENT_STOPPED = 7;
    */
@@ -1170,6 +1641,20 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_AGENT_FAILED = 14;
    */
   AGENT_FAILED = 14,
+
+  /**
+   * The agent stopped during a turn. Some output may be missing.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN = 15;
+   */
+  AGENT_STOPPED_DURING_TURN = 15,
+
+  /**
+   * The owner resumed the agent.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_AGENT_RESUMED = 16;
+   */
+  AGENT_RESUMED = 16,
 }
 
 /**
@@ -1210,7 +1695,7 @@ export enum HarnessDescriptionFailure {
 export declare const HarnessDescriptionFailureSchema: GenEnum<HarnessDescriptionFailure>;
 
 /**
- * PermissionLevel describes the review and approval policy for a project lead.
+ * PermissionLevel describes the review and approval policy for an agent.
  *
  * @generated from enum lgtm.v1.PermissionLevel
  */
@@ -1316,12 +1801,16 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * A malformed identifier, turn or choice returns `invalid_argument` with
  * "The identifier, turn, or agent choice is invalid."
  * An unknown agent returns `not_found` with "The agent was not found."
+ * The actions are SendMessage, CancelReply, StopAgent and ResumeAgent. ListThreadItems and
+ * GetToolOutput only read, and take no request key.
+ * From sprint 7 every call works for a worker as it does for a lead.
  *
  * @generated from service lgtm.v1.AgentService
  */
 export declare const AgentService: GenService<{
   /**
-   * WatchAgents sends every agent, then each change. A lead is retained after its machine is removed.
+   * WatchAgents sends every agent, then each change. An agent is retained after its machine is
+   * removed.
    *
    * @generated from rpc lgtm.v1.AgentService.WatchAgents
    */
@@ -1352,15 +1841,19 @@ export declare const AgentService: GenService<{
     output: typeof WatchHarnessChoicesResponseSchema;
   },
   /**
-   * SendMessage requires Lgtm-Request-Key. It stores the user item and the prompt in one write
+   * SendMessage requires Lgtm-Request-Key. It stores the user item and its command in one write
    * and returns the turn number. The decoded request body limit is 262,144 bytes.
    * A blank message, a zero byte or more than 32,768 bytes of decoded text returns
    * `invalid_argument` with "The goal or message is invalid."
    * A fresh call resolves the agent before checking connectivity. An offline machine returns
    * `unavailable` with "The machine is not connected."
-   * A connected agent is checked for final state, a pending stop, startup and an active turn,
-   * in that order. These return `failed_precondition` with "The agent has ended.",
-   * "The agent is stopping.", "The agent is starting." or "The agent is already answering."
+   * A connected agent is checked for final state, a pending stop and startup, in that order.
+   * These return `failed_precondition` with "The agent has ended.", "The agent is stopping." or
+   * "The agent is starting."
+   * From sprint 6 a message to an idle agent begins a turn, and a message to a working agent
+   * joins its active turn: the message belongs to that turn until the machine reports otherwise,
+   * and the agent stays working. An agent that already holds eight messages that have not reached
+   * it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
    *
    * @generated from rpc lgtm.v1.AgentService.SendMessage
    */
@@ -1397,6 +1890,58 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof StopAgentRequestSchema;
     output: typeof StopAgentResponseSchema;
+  },
+  /**
+   * ResumeAgent requires Lgtm-Request-Key. It starts a stopped or failed agent again, with an
+   * optional message. In one write it stores a new start, its command, a note that the agent was
+   * resumed and the message as a user item, which begins the first turn of the new start.
+   * Without a message, the server stores its fixed carry-on message with the origin LGTM Studio.
+   * The agent becomes starting, and its failure and stop are cleared.
+   * A stopped agent, or one that failed after its start, resumes its saved session. An agent that
+   * failed before its start, or with session missing, opens a new session whose message is the
+   * original goal, followed by the owner's message when there is one.
+   * A zero byte or more than 32,768 bytes of decoded text returns `invalid_argument` with
+   * "The goal or message is invalid." Absent or blank text means no message.
+   * A fresh call resolves the agent, then checks in this order. A removed machine returns
+   * `failed_precondition` with "The machine was removed." An offline machine returns
+   * `unavailable` with "The machine is not connected." An agent that is not stopped or failed
+   * returns `failed_precondition` with "The agent has not ended." A folder still held by the
+   * agent's earlier start returns `failed_precondition` with
+   * "The agent's earlier start is still being cleaned up." A folder held by another lead returns
+   * `failed_precondition` with "Another agent holds the folder." A harness whose latest
+   * description on the machine does not say signed in returns `failed_precondition` with
+   * "The harness is not signed in on the machine."
+   *
+   * @generated from rpc lgtm.v1.AgentService.ResumeAgent
+   */
+  resumeAgent: {
+    methodKind: "unary";
+    input: typeof ResumeAgentRequestSchema;
+    output: typeof ResumeAgentResponseSchema;
+  },
+  /**
+   * ListThreadItems returns a page of the items before an item number, for the website to put
+   * above the watch's window. It reads only. Its items are the stored items: a later change of one
+   * of them arrives on the thread watch only when the item is inside the watch's window.
+   *
+   * @generated from rpc lgtm.v1.AgentService.ListThreadItems
+   */
+  listThreadItems: {
+    methodKind: "unary";
+    input: typeof ListThreadItemsRequestSchema;
+    output: typeof ListThreadItemsResponseSchema;
+  },
+  /**
+   * GetToolOutput returns the whole output of one tool call, as stored so far. It reads only.
+   * An item that is not a tool call of the agent returns `not_found` with
+   * "The tool call was not found."
+   *
+   * @generated from rpc lgtm.v1.AgentService.GetToolOutput
+   */
+  getToolOutput: {
+    methodKind: "unary";
+    input: typeof GetToolOutputRequestSchema;
+    output: typeof GetToolOutputResponseSchema;
   },
 }>;
 

@@ -1,0 +1,126 @@
+rpc lgtm.link.v1.LinkService.GetStartInstructions lgtm.link.v1.GetStartInstructionsRequest lgtm.link.v1.GetStartInstructionsResponse
+rpc lgtm.link.v1.LinkService.CallTool lgtm.link.v1.CallToolRequest lgtm.link.v1.CallToolResponse
+message lgtm.link.v1.GetStartInstructionsRequest
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.GetStartInstructionsResponse
+  1 text string
+message lgtm.link.v1.Steer
+  1 agent_id string
+  2 start_id string
+  3 turn uint64
+  4 item uint64
+  5 text string
+message lgtm.link.v1.MessageDelivered
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 item uint64
+  5 outcome lgtm.link.v1.MessageDeliveryOutcome
+enum lgtm.link.v1.MessageDeliveryOutcome
+  0 MESSAGE_DELIVERY_OUTCOME_UNSPECIFIED
+  1 MESSAGE_DELIVERY_OUTCOME_STEERED
+  2 MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN
+  3 MESSAGE_DELIVERY_OUTCOME_WITHHELD
+message lgtm.link.v1.OutputToolOutput
+  1 position uint32
+  2 text string
+enum lgtm.link.v1.ToolKind
+  0 TOOL_KIND_UNSPECIFIED
+  1 TOOL_KIND_READ
+  2 TOOL_KIND_EDIT
+  3 TOOL_KIND_DELETE
+  4 TOOL_KIND_MOVE
+  5 TOOL_KIND_SEARCH
+  6 TOOL_KIND_EXECUTE
+  7 TOOL_KIND_THINK
+  8 TOOL_KIND_FETCH
+  9 TOOL_KIND_OTHER
+message lgtm.link.v1.CallToolRequest
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 call_id string
+  10 start_worker lgtm.link.v1.StartWorkerRequest oneof=tool
+  11 message_worker lgtm.link.v1.MessageWorkerRequest oneof=tool
+  12 read_worker lgtm.link.v1.ReadWorkerRequest oneof=tool
+  13 stop_worker lgtm.link.v1.StopWorkerRequest oneof=tool
+  14 list_workers lgtm.link.v1.ListWorkersRequest oneof=tool
+message lgtm.link.v1.CallToolResponse
+  10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
+  11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
+  12 read_worker lgtm.link.v1.ReadWorkerResult oneof=result
+  13 stop_worker lgtm.link.v1.StopWorkerResult oneof=result
+  14 list_workers lgtm.link.v1.ListWorkersResult oneof=result
+  20 refusal lgtm.link.v1.ToolRefusal oneof=result
+message lgtm.link.v1.StartWorkerRequest
+  1 role lgtm.link.v1.WorkerRole
+  2 task string
+  3 harness string
+  4 model_id string optional
+  5 effort_id string optional
+  6 permission_level lgtm.link.v1.PermissionLevel optional
+  7 branch string optional
+message lgtm.link.v1.StartWorkerResult
+  1 worker_id string
+  2 name string
+message lgtm.link.v1.MessageWorkerRequest
+  1 worker_id string
+  2 text string
+message lgtm.link.v1.MessageWorkerResult
+  1 delivery lgtm.link.v1.MessageWorkerDelivery
+  2 turn uint64
+enum lgtm.link.v1.MessageWorkerDelivery
+  0 MESSAGE_WORKER_DELIVERY_UNSPECIFIED
+  1 MESSAGE_WORKER_DELIVERY_STEERED
+  2 MESSAGE_WORKER_DELIVERY_BEGAN_TURN
+message lgtm.link.v1.ReadWorkerRequest
+  1 worker_id string
+message lgtm.link.v1.ReadWorkerResult
+  1 state lgtm.link.v1.WorkerState
+  2 active_turn uint64 optional
+  3 failure string optional
+  4 branch string optional
+  5 folder string
+  6 last_answer string
+  7 last_answer_cut bool
+message lgtm.link.v1.StopWorkerRequest
+  1 worker_id string
+message lgtm.link.v1.StopWorkerResult
+message lgtm.link.v1.ListWorkersRequest
+message lgtm.link.v1.ListWorkersResult
+  1 workers lgtm.link.v1.WorkerSummary repeated
+message lgtm.link.v1.WorkerSummary
+  1 worker_id string
+  2 name string
+  3 role lgtm.link.v1.WorkerRole
+  4 state lgtm.link.v1.WorkerState
+enum lgtm.link.v1.WorkerRole
+  0 WORKER_ROLE_UNSPECIFIED
+  1 WORKER_ROLE_BUILDER
+  2 WORKER_ROLE_TEST_WRITER
+  3 WORKER_ROLE_REVIEWER
+enum lgtm.link.v1.WorkerState
+  0 WORKER_STATE_UNSPECIFIED
+  1 WORKER_STATE_STARTING
+  2 WORKER_STATE_WORKING
+  3 WORKER_STATE_IDLE
+  4 WORKER_STATE_STOPPED
+  5 WORKER_STATE_FAILED
+message lgtm.link.v1.ToolRefusal
+  1 kind lgtm.link.v1.ToolRefusalKind
+  2 sentence string
+enum lgtm.link.v1.ToolRefusalKind
+  0 TOOL_REFUSAL_KIND_UNSPECIFIED
+  1 TOOL_REFUSAL_KIND_NOT_A_LEAD
+  2 TOOL_REFUSAL_KIND_NOT_WORKING
+  3 TOOL_REFUSAL_KIND_UNKNOWN_WORKER
+  4 TOOL_REFUSAL_KIND_MACHINE_FULL
+  5 TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH
+  6 TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE
+  7 TOOL_REFUSAL_KIND_BRANCH_INVALID
+  8 TOOL_REFUSAL_KIND_BRANCH_HELD
+  9 TOOL_REFUSAL_KIND_WORKER_ENDED
+  10 TOOL_REFUSAL_KIND_WORKER_BUSY
+  11 TOOL_REFUSAL_KIND_INVALID_REQUEST
+  12 TOOL_REFUSAL_KIND_OTHER

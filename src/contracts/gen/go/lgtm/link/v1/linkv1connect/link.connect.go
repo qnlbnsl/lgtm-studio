@@ -68,6 +68,11 @@ const (
 	LinkServiceJoinProcedure = "/lgtm.link.v1.LinkService/Join"
 	// LinkServiceOpenProcedure is the fully-qualified name of the LinkService's Open RPC.
 	LinkServiceOpenProcedure = "/lgtm.link.v1.LinkService/Open"
+	// LinkServiceGetStartInstructionsProcedure is the fully-qualified name of the LinkService's
+	// GetStartInstructions RPC.
+	LinkServiceGetStartInstructionsProcedure = "/lgtm.link.v1.LinkService/GetStartInstructions"
+	// LinkServiceCallToolProcedure is the fully-qualified name of the LinkService's CallTool RPC.
+	LinkServiceCallToolProcedure = "/lgtm.link.v1.LinkService/CallTool"
 )
 
 // LinkServiceClient is a client for the lgtm.link.v1.LinkService service.
@@ -226,6 +231,19 @@ type LinkServiceClient interface {
 	//     with APPROVAL_REMOVED only to a ready stream before it ends that stream.
 	//     Nothing waits for its delivery. Welcome.state is never APPROVAL_REMOVED.
 	Open(context.Context) *connect.BidiStreamForClient[v1.OpenRequest, v1.OpenResponse]
+	// GetStartInstructions returns the composed role instructions of one start, a call beside the
+	// stream from revision 4. The runner fetches them before it writes the goal, so the server
+	// answers for the agent's current start whether or not its AgentStarted was applied, and the
+	// rule of `unavailable` for an unapplied start does not apply to this call. A start whose
+	// StartAgent carried no instructions gets `failed_precondition`.
+	GetStartInstructions(context.Context, *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error)
+	// CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
+	// revision 4. The client's tool process relays the call of an agent's harness through the
+	// client. The server checks every call against its records, not against the caller's words, and
+	// keeps a receipt for each call identifier of a start. A repeated call identifier with the same
+	// request returns the first reply and acts once. The same identifier with another request gets
+	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
 }
 
 // NewLinkServiceClient constructs a client for the lgtm.link.v1.LinkService service. By default, it
@@ -251,13 +269,27 @@ func NewLinkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(linkServiceMethods.ByName("Open")),
 			connect.WithClientOptions(opts...),
 		),
+		getStartInstructions: connect.NewClient[v1.GetStartInstructionsRequest, v1.GetStartInstructionsResponse](
+			httpClient,
+			baseURL+LinkServiceGetStartInstructionsProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetStartInstructions")),
+			connect.WithClientOptions(opts...),
+		),
+		callTool: connect.NewClient[v1.CallToolRequest, v1.CallToolResponse](
+			httpClient,
+			baseURL+LinkServiceCallToolProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("CallTool")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // linkServiceClient implements LinkServiceClient.
 type linkServiceClient struct {
-	join *connect.Client[v1.JoinRequest, v1.JoinResponse]
-	open *connect.Client[v1.OpenRequest, v1.OpenResponse]
+	join                 *connect.Client[v1.JoinRequest, v1.JoinResponse]
+	open                 *connect.Client[v1.OpenRequest, v1.OpenResponse]
+	getStartInstructions *connect.Client[v1.GetStartInstructionsRequest, v1.GetStartInstructionsResponse]
+	callTool             *connect.Client[v1.CallToolRequest, v1.CallToolResponse]
 }
 
 // Join calls lgtm.link.v1.LinkService.Join.
@@ -268,6 +300,16 @@ func (c *linkServiceClient) Join(ctx context.Context, req *connect.Request[v1.Jo
 // Open calls lgtm.link.v1.LinkService.Open.
 func (c *linkServiceClient) Open(ctx context.Context) *connect.BidiStreamForClient[v1.OpenRequest, v1.OpenResponse] {
 	return c.open.CallBidiStream(ctx)
+}
+
+// GetStartInstructions calls lgtm.link.v1.LinkService.GetStartInstructions.
+func (c *linkServiceClient) GetStartInstructions(ctx context.Context, req *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error) {
+	return c.getStartInstructions.CallUnary(ctx, req)
+}
+
+// CallTool calls lgtm.link.v1.LinkService.CallTool.
+func (c *linkServiceClient) CallTool(ctx context.Context, req *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error) {
+	return c.callTool.CallUnary(ctx, req)
 }
 
 // LinkServiceHandler is an implementation of the lgtm.link.v1.LinkService service.
@@ -426,6 +468,19 @@ type LinkServiceHandler interface {
 	//     with APPROVAL_REMOVED only to a ready stream before it ends that stream.
 	//     Nothing waits for its delivery. Welcome.state is never APPROVAL_REMOVED.
 	Open(context.Context, *connect.BidiStream[v1.OpenRequest, v1.OpenResponse]) error
+	// GetStartInstructions returns the composed role instructions of one start, a call beside the
+	// stream from revision 4. The runner fetches them before it writes the goal, so the server
+	// answers for the agent's current start whether or not its AgentStarted was applied, and the
+	// rule of `unavailable` for an unapplied start does not apply to this call. A start whose
+	// StartAgent carried no instructions gets `failed_precondition`.
+	GetStartInstructions(context.Context, *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error)
+	// CallTool runs one of LGTM Studio's tools for an agent, a call beside the stream from
+	// revision 4. The client's tool process relays the call of an agent's harness through the
+	// client. The server checks every call against its records, not against the caller's words, and
+	// keeps a receipt for each call identifier of a start. A repeated call identifier with the same
+	// request returns the first reply and acts once. The same identifier with another request gets
+	// `already_exists`. The client tries a call that gets `unavailable` again for up to 30 seconds.
+	CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error)
 }
 
 // NewLinkServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -447,12 +502,28 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(linkServiceMethods.ByName("Open")),
 		connect.WithHandlerOptions(opts...),
 	)
+	linkServiceGetStartInstructionsHandler := connect.NewUnaryHandler(
+		LinkServiceGetStartInstructionsProcedure,
+		svc.GetStartInstructions,
+		connect.WithSchema(linkServiceMethods.ByName("GetStartInstructions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceCallToolHandler := connect.NewUnaryHandler(
+		LinkServiceCallToolProcedure,
+		svc.CallTool,
+		connect.WithSchema(linkServiceMethods.ByName("CallTool")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.link.v1.LinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case LinkServiceJoinProcedure:
 			linkServiceJoinHandler.ServeHTTP(w, r)
 		case LinkServiceOpenProcedure:
 			linkServiceOpenHandler.ServeHTTP(w, r)
+		case LinkServiceGetStartInstructionsProcedure:
+			linkServiceGetStartInstructionsHandler.ServeHTTP(w, r)
+		case LinkServiceCallToolProcedure:
+			linkServiceCallToolHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -468,4 +539,12 @@ func (UnimplementedLinkServiceHandler) Join(context.Context, *connect.Request[v1
 
 func (UnimplementedLinkServiceHandler) Open(context.Context, *connect.BidiStream[v1.OpenRequest, v1.OpenResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.Open is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetStartInstructions(context.Context, *connect.Request[v1.GetStartInstructionsRequest]) (*connect.Response[v1.GetStartInstructionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetStartInstructions is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) CallTool(context.Context, *connect.Request[v1.CallToolRequest]) (*connect.Response[v1.CallToolResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.CallTool is not implemented"))
 }

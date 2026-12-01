@@ -52,26 +52,40 @@ const (
 	AgentServiceCancelReplyProcedure = "/lgtm.v1.AgentService/CancelReply"
 	// AgentServiceStopAgentProcedure is the fully-qualified name of the AgentService's StopAgent RPC.
 	AgentServiceStopAgentProcedure = "/lgtm.v1.AgentService/StopAgent"
+	// AgentServiceResumeAgentProcedure is the fully-qualified name of the AgentService's ResumeAgent
+	// RPC.
+	AgentServiceResumeAgentProcedure = "/lgtm.v1.AgentService/ResumeAgent"
+	// AgentServiceListThreadItemsProcedure is the fully-qualified name of the AgentService's
+	// ListThreadItems RPC.
+	AgentServiceListThreadItemsProcedure = "/lgtm.v1.AgentService/ListThreadItems"
+	// AgentServiceGetToolOutputProcedure is the fully-qualified name of the AgentService's
+	// GetToolOutput RPC.
+	AgentServiceGetToolOutputProcedure = "/lgtm.v1.AgentService/GetToolOutput"
 )
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
 type AgentServiceClient interface {
-	// WatchAgents sends every agent, then each change. A lead is retained after its machine is removed.
+	// WatchAgents sends every agent, then each change. An agent is retained after its machine is
+	// removed.
 	WatchAgents(context.Context, *connect.Request[v1.WatchAgentsRequest]) (*connect.ServerStreamForClient[v1.WatchAgentsResponse], error)
 	// WatchThread sends the newest window of one agent's thread, then each change.
 	// A reopened watch replaces the previous window.
 	WatchThread(context.Context, *connect.Request[v1.WatchThreadRequest]) (*connect.ServerStreamForClient[v1.WatchThreadResponse], error)
 	// WatchHarnessChoices sends every machine and harness pair, then each change.
 	WatchHarnessChoices(context.Context, *connect.Request[v1.WatchHarnessChoicesRequest]) (*connect.ServerStreamForClient[v1.WatchHarnessChoicesResponse], error)
-	// SendMessage requires Lgtm-Request-Key. It stores the user item and the prompt in one write
+	// SendMessage requires Lgtm-Request-Key. It stores the user item and its command in one write
 	// and returns the turn number. The decoded request body limit is 262,144 bytes.
 	// A blank message, a zero byte or more than 32,768 bytes of decoded text returns
 	// `invalid_argument` with "The goal or message is invalid."
 	// A fresh call resolves the agent before checking connectivity. An offline machine returns
 	// `unavailable` with "The machine is not connected."
-	// A connected agent is checked for final state, a pending stop, startup and an active turn,
-	// in that order. These return `failed_precondition` with "The agent has ended.",
-	// "The agent is stopping.", "The agent is starting." or "The agent is already answering."
+	// A connected agent is checked for final state, a pending stop and startup, in that order.
+	// These return `failed_precondition` with "The agent has ended.", "The agent is stopping." or
+	// "The agent is starting."
+	// From sprint 6 a message to an idle agent begins a turn, and a message to a working agent
+	// joins its active turn: the message belongs to that turn until the machine reports otherwise,
+	// and the agent stays working. An agent that already holds eight messages that have not reached
+	// it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -86,6 +100,34 @@ type AgentServiceClient interface {
 	// is offline. An already pending owner stop keeps the same intent. A fresh call for a final
 	// agent returns `failed_precondition` with "The agent has ended."
 	StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error)
+	// ResumeAgent requires Lgtm-Request-Key. It starts a stopped or failed agent again, with an
+	// optional message. In one write it stores a new start, its command, a note that the agent was
+	// resumed and the message as a user item, which begins the first turn of the new start.
+	// Without a message, the server stores its fixed carry-on message with the origin LGTM Studio.
+	// The agent becomes starting, and its failure and stop are cleared.
+	// A stopped agent, or one that failed after its start, resumes its saved session. An agent that
+	// failed before its start, or with session missing, opens a new session whose message is the
+	// original goal, followed by the owner's message when there is one.
+	// A zero byte or more than 32,768 bytes of decoded text returns `invalid_argument` with
+	// "The goal or message is invalid." Absent or blank text means no message.
+	// A fresh call resolves the agent, then checks in this order. A removed machine returns
+	// `failed_precondition` with "The machine was removed." An offline machine returns
+	// `unavailable` with "The machine is not connected." An agent that is not stopped or failed
+	// returns `failed_precondition` with "The agent has not ended." A folder still held by the
+	// agent's earlier start returns `failed_precondition` with
+	// "The agent's earlier start is still being cleaned up." A folder held by another lead returns
+	// `failed_precondition` with "Another agent holds the folder." A harness whose latest
+	// description on the machine does not say signed in returns `failed_precondition` with
+	// "The harness is not signed in on the machine."
+	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
+	// ListThreadItems returns a page of the items before an item number, for the website to put
+	// above the watch's window. It reads only. Its items are the stored items: a later change of one
+	// of them arrives on the thread watch only when the item is inside the watch's window.
+	ListThreadItems(context.Context, *connect.Request[v1.ListThreadItemsRequest]) (*connect.Response[v1.ListThreadItemsResponse], error)
+	// GetToolOutput returns the whole output of one tool call, as stored so far. It reads only.
+	// An item that is not a tool call of the agent returns `not_found` with
+	// "The tool call was not found."
+	GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the lgtm.v1.AgentService service. By default, it
@@ -135,6 +177,24 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("StopAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		resumeAgent: connect.NewClient[v1.ResumeAgentRequest, v1.ResumeAgentResponse](
+			httpClient,
+			baseURL+AgentServiceResumeAgentProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ResumeAgent")),
+			connect.WithClientOptions(opts...),
+		),
+		listThreadItems: connect.NewClient[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse](
+			httpClient,
+			baseURL+AgentServiceListThreadItemsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ListThreadItems")),
+			connect.WithClientOptions(opts...),
+		),
+		getToolOutput: connect.NewClient[v1.GetToolOutputRequest, v1.GetToolOutputResponse](
+			httpClient,
+			baseURL+AgentServiceGetToolOutputProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetToolOutput")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -146,6 +206,9 @@ type agentServiceClient struct {
 	sendMessage         *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	cancelReply         *connect.Client[v1.CancelReplyRequest, v1.CancelReplyResponse]
 	stopAgent           *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
+	resumeAgent         *connect.Client[v1.ResumeAgentRequest, v1.ResumeAgentResponse]
+	listThreadItems     *connect.Client[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse]
+	getToolOutput       *connect.Client[v1.GetToolOutputRequest, v1.GetToolOutputResponse]
 }
 
 // WatchAgents calls lgtm.v1.AgentService.WatchAgents.
@@ -178,24 +241,44 @@ func (c *agentServiceClient) StopAgent(ctx context.Context, req *connect.Request
 	return c.stopAgent.CallUnary(ctx, req)
 }
 
+// ResumeAgent calls lgtm.v1.AgentService.ResumeAgent.
+func (c *agentServiceClient) ResumeAgent(ctx context.Context, req *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error) {
+	return c.resumeAgent.CallUnary(ctx, req)
+}
+
+// ListThreadItems calls lgtm.v1.AgentService.ListThreadItems.
+func (c *agentServiceClient) ListThreadItems(ctx context.Context, req *connect.Request[v1.ListThreadItemsRequest]) (*connect.Response[v1.ListThreadItemsResponse], error) {
+	return c.listThreadItems.CallUnary(ctx, req)
+}
+
+// GetToolOutput calls lgtm.v1.AgentService.GetToolOutput.
+func (c *agentServiceClient) GetToolOutput(ctx context.Context, req *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error) {
+	return c.getToolOutput.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
 type AgentServiceHandler interface {
-	// WatchAgents sends every agent, then each change. A lead is retained after its machine is removed.
+	// WatchAgents sends every agent, then each change. An agent is retained after its machine is
+	// removed.
 	WatchAgents(context.Context, *connect.Request[v1.WatchAgentsRequest], *connect.ServerStream[v1.WatchAgentsResponse]) error
 	// WatchThread sends the newest window of one agent's thread, then each change.
 	// A reopened watch replaces the previous window.
 	WatchThread(context.Context, *connect.Request[v1.WatchThreadRequest], *connect.ServerStream[v1.WatchThreadResponse]) error
 	// WatchHarnessChoices sends every machine and harness pair, then each change.
 	WatchHarnessChoices(context.Context, *connect.Request[v1.WatchHarnessChoicesRequest], *connect.ServerStream[v1.WatchHarnessChoicesResponse]) error
-	// SendMessage requires Lgtm-Request-Key. It stores the user item and the prompt in one write
+	// SendMessage requires Lgtm-Request-Key. It stores the user item and its command in one write
 	// and returns the turn number. The decoded request body limit is 262,144 bytes.
 	// A blank message, a zero byte or more than 32,768 bytes of decoded text returns
 	// `invalid_argument` with "The goal or message is invalid."
 	// A fresh call resolves the agent before checking connectivity. An offline machine returns
 	// `unavailable` with "The machine is not connected."
-	// A connected agent is checked for final state, a pending stop, startup and an active turn,
-	// in that order. These return `failed_precondition` with "The agent has ended.",
-	// "The agent is stopping.", "The agent is starting." or "The agent is already answering."
+	// A connected agent is checked for final state, a pending stop and startup, in that order.
+	// These return `failed_precondition` with "The agent has ended.", "The agent is stopping." or
+	// "The agent is starting."
+	// From sprint 6 a message to an idle agent begins a turn, and a message to a working agent
+	// joins its active turn: the message belongs to that turn until the machine reports otherwise,
+	// and the agent stays working. An agent that already holds eight messages that have not reached
+	// it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -210,6 +293,34 @@ type AgentServiceHandler interface {
 	// is offline. An already pending owner stop keeps the same intent. A fresh call for a final
 	// agent returns `failed_precondition` with "The agent has ended."
 	StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error)
+	// ResumeAgent requires Lgtm-Request-Key. It starts a stopped or failed agent again, with an
+	// optional message. In one write it stores a new start, its command, a note that the agent was
+	// resumed and the message as a user item, which begins the first turn of the new start.
+	// Without a message, the server stores its fixed carry-on message with the origin LGTM Studio.
+	// The agent becomes starting, and its failure and stop are cleared.
+	// A stopped agent, or one that failed after its start, resumes its saved session. An agent that
+	// failed before its start, or with session missing, opens a new session whose message is the
+	// original goal, followed by the owner's message when there is one.
+	// A zero byte or more than 32,768 bytes of decoded text returns `invalid_argument` with
+	// "The goal or message is invalid." Absent or blank text means no message.
+	// A fresh call resolves the agent, then checks in this order. A removed machine returns
+	// `failed_precondition` with "The machine was removed." An offline machine returns
+	// `unavailable` with "The machine is not connected." An agent that is not stopped or failed
+	// returns `failed_precondition` with "The agent has not ended." A folder still held by the
+	// agent's earlier start returns `failed_precondition` with
+	// "The agent's earlier start is still being cleaned up." A folder held by another lead returns
+	// `failed_precondition` with "Another agent holds the folder." A harness whose latest
+	// description on the machine does not say signed in returns `failed_precondition` with
+	// "The harness is not signed in on the machine."
+	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
+	// ListThreadItems returns a page of the items before an item number, for the website to put
+	// above the watch's window. It reads only. Its items are the stored items: a later change of one
+	// of them arrives on the thread watch only when the item is inside the watch's window.
+	ListThreadItems(context.Context, *connect.Request[v1.ListThreadItemsRequest]) (*connect.Response[v1.ListThreadItemsResponse], error)
+	// GetToolOutput returns the whole output of one tool call, as stored so far. It reads only.
+	// An item that is not a tool call of the agent returns `not_found` with
+	// "The tool call was not found."
+	GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -255,6 +366,24 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("StopAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceResumeAgentHandler := connect.NewUnaryHandler(
+		AgentServiceResumeAgentProcedure,
+		svc.ResumeAgent,
+		connect.WithSchema(agentServiceMethods.ByName("ResumeAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceListThreadItemsHandler := connect.NewUnaryHandler(
+		AgentServiceListThreadItemsProcedure,
+		svc.ListThreadItems,
+		connect.WithSchema(agentServiceMethods.ByName("ListThreadItems")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetToolOutputHandler := connect.NewUnaryHandler(
+		AgentServiceGetToolOutputProcedure,
+		svc.GetToolOutput,
+		connect.WithSchema(agentServiceMethods.ByName("GetToolOutput")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceWatchAgentsProcedure:
@@ -269,6 +398,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceCancelReplyHandler.ServeHTTP(w, r)
 		case AgentServiceStopAgentProcedure:
 			agentServiceStopAgentHandler.ServeHTTP(w, r)
+		case AgentServiceResumeAgentProcedure:
+			agentServiceResumeAgentHandler.ServeHTTP(w, r)
+		case AgentServiceListThreadItemsProcedure:
+			agentServiceListThreadItemsHandler.ServeHTTP(w, r)
+		case AgentServiceGetToolOutputProcedure:
+			agentServiceGetToolOutputHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -300,4 +435,16 @@ func (UnimplementedAgentServiceHandler) CancelReply(context.Context, *connect.Re
 
 func (UnimplementedAgentServiceHandler) StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.StopAgent is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.ResumeAgent is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ListThreadItems(context.Context, *connect.Request[v1.ListThreadItemsRequest]) (*connect.Response[v1.ListThreadItemsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.ListThreadItems is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.GetToolOutput is not implemented"))
 }

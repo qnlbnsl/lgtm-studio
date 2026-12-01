@@ -12,6 +12,7 @@ message lgtm.link.v1.Command
   19 stop_agent lgtm.link.v1.StopAgent oneof=action
   20 describe_harness lgtm.link.v1.DescribeHarness oneof=action
   21 make_repository lgtm.link.v1.MakeRepository oneof=action
+  24 steer lgtm.link.v1.Steer oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32

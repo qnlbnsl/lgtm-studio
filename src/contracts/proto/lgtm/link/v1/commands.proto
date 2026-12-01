@@ -111,9 +111,11 @@ message Command {
     DescribeHarness describe_harness = 20;
     // Make an empty repository under the configured root.
     MakeRepository make_repository = 21;
+    // Put a message into the running turn of a working agent. Revision 4.
+    Steer steer = 24;
 
-    // Leave 14–15 and 22–23 unassigned. Sprint 6 may use 24–31 for steering, resume and
-    // compaction, and Sprint 7 may use 32–39 for permissions. Leave 40 onward open.
+    // Leave 14–15, 22–23 and 25–39 unassigned. Revision 4 used 24 for steering. Leave 40
+    // onward open.
   }
 }
 

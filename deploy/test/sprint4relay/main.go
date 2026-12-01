@@ -244,6 +244,8 @@ type relayControl struct {
 }
 
 type frameRelay struct {
+	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
+	linkv1connect.UnimplementedLinkServiceHandler
 	upstream    linkv1connect.LinkServiceClient
 	controlPath string
 	output      *json.Encoder

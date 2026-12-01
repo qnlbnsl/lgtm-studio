@@ -34,6 +34,7 @@ type relayControls struct {
 }
 
 type relay struct {
+	linkv1connect.UnimplementedLinkServiceHandler
 	controls relayControls
 	upstream linkv1connect.LinkServiceClient
 	address  string

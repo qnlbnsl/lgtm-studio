@@ -79,7 +79,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { LookAtFolder, MakeRepository } from "./folders_pb.js";
-import type { CancelTurn, DescribeHarness, Prompt, StartAgent, StopAgent } from "./agents_pb.js";
+import type { CancelTurn, DescribeHarness, Prompt, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/commands.proto.
@@ -199,6 +199,14 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: MakeRepository;
     case: "makeRepository";
+  } | {
+    /**
+     * Put a message into the running turn of a working agent. Revision 4.
+     *
+     * @generated from field: lgtm.link.v1.Steer steer = 24;
+     */
+    value: Steer;
+    case: "steer";
   } | { case: undefined; value?: undefined };
 };
 

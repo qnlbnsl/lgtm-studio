@@ -25,8 +25,12 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // A malformed identifier, turn or choice returns `invalid_argument` with
 // "The identifier, turn, or agent choice is invalid."
 // An unknown agent returns `not_found` with "The agent was not found."
+// The actions are SendMessage, CancelReply, StopAgent and ResumeAgent. ListThreadItems and
+// GetToolOutput only read, and take no request key.
+// From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
-  // WatchAgents sends every agent, then each change. A lead is retained after its machine is removed.
+  // WatchAgents sends every agent, then each change. An agent is retained after its machine is
+  // removed.
   rpc WatchAgents(WatchAgentsRequest) returns (stream WatchAgentsResponse);
 
   // WatchThread sends the newest window of one agent's thread, then each change.
@@ -36,15 +40,19 @@ service AgentService {
   // WatchHarnessChoices sends every machine and harness pair, then each change.
   rpc WatchHarnessChoices(WatchHarnessChoicesRequest) returns (stream WatchHarnessChoicesResponse);
 
-  // SendMessage requires Lgtm-Request-Key. It stores the user item and the prompt in one write
+  // SendMessage requires Lgtm-Request-Key. It stores the user item and its command in one write
   // and returns the turn number. The decoded request body limit is 262,144 bytes.
   // A blank message, a zero byte or more than 32,768 bytes of decoded text returns
   // `invalid_argument` with "The goal or message is invalid."
   // A fresh call resolves the agent before checking connectivity. An offline machine returns
   // `unavailable` with "The machine is not connected."
-  // A connected agent is checked for final state, a pending stop, startup and an active turn,
-  // in that order. These return `failed_precondition` with "The agent has ended.",
-  // "The agent is stopping.", "The agent is starting." or "The agent is already answering."
+  // A connected agent is checked for final state, a pending stop and startup, in that order.
+  // These return `failed_precondition` with "The agent has ended.", "The agent is stopping." or
+  // "The agent is starting."
+  // From sprint 6 a message to an idle agent begins a turn, and a message to a working agent
+  // joins its active turn: the message belongs to that turn until the machine reports otherwise,
+  // and the agent stays working. An agent that already holds eight messages that have not reached
+  // it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
 
   // CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
@@ -61,6 +69,37 @@ service AgentService {
   // is offline. An already pending owner stop keeps the same intent. A fresh call for a final
   // agent returns `failed_precondition` with "The agent has ended."
   rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+
+  // ResumeAgent requires Lgtm-Request-Key. It starts a stopped or failed agent again, with an
+  // optional message. In one write it stores a new start, its command, a note that the agent was
+  // resumed and the message as a user item, which begins the first turn of the new start.
+  // Without a message, the server stores its fixed carry-on message with the origin LGTM Studio.
+  // The agent becomes starting, and its failure and stop are cleared.
+  // A stopped agent, or one that failed after its start, resumes its saved session. An agent that
+  // failed before its start, or with session missing, opens a new session whose message is the
+  // original goal, followed by the owner's message when there is one.
+  // A zero byte or more than 32,768 bytes of decoded text returns `invalid_argument` with
+  // "The goal or message is invalid." Absent or blank text means no message.
+  // A fresh call resolves the agent, then checks in this order. A removed machine returns
+  // `failed_precondition` with "The machine was removed." An offline machine returns
+  // `unavailable` with "The machine is not connected." An agent that is not stopped or failed
+  // returns `failed_precondition` with "The agent has not ended." A folder still held by the
+  // agent's earlier start returns `failed_precondition` with
+  // "The agent's earlier start is still being cleaned up." A folder held by another lead returns
+  // `failed_precondition` with "Another agent holds the folder." A harness whose latest
+  // description on the machine does not say signed in returns `failed_precondition` with
+  // "The harness is not signed in on the machine."
+  rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
+
+  // ListThreadItems returns a page of the items before an item number, for the website to put
+  // above the watch's window. It reads only. Its items are the stored items: a later change of one
+  // of them arrives on the thread watch only when the item is inside the watch's window.
+  rpc ListThreadItems(ListThreadItemsRequest) returns (ListThreadItemsResponse);
+
+  // GetToolOutput returns the whole output of one tool call, as stored so far. It reads only.
+  // An item that is not a tool call of the agent returns `not_found` with
+  // "The tool call was not found."
+  rpc GetToolOutput(GetToolOutputRequest) returns (GetToolOutputResponse);
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -86,7 +125,7 @@ message AgentList {
   repeated Agent agents = 1;
 }
 
-// Agent is the website's record of a lead and its current state.
+// Agent is the website's record of a lead or a worker and its current state.
 message Agent {
   // The server's identifier for the agent.
   string id = 1;
@@ -127,12 +166,31 @@ message Agent {
   google.protobuf.Timestamp last_output_at = 16;
   // True while the checkout is reserved for this agent, including during cleanup after failure.
   bool holds_folder = 17;
+  // True when ResumeAgent would accept the agent while its machine is connected. Connectivity
+  // is not part of it.
+  bool can_resume = 18;
+  // True when a resume opens a new session instead of continuing the saved one.
+  bool resume_opens_new_session = 19;
+  // The agent that started this worker. Absent for a lead.
+  optional string started_by_agent_id = 20;
+  // The worker's task, at most 32,768 bytes. Absent for a lead.
+  optional string task = 21;
+  // The branch a worker was given, at most 255 bytes. Absent when it was given none.
+  optional string branch = 22;
+  // The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
+  optional string worktree_path = 23;
 }
 
 // AgentRole describes what an agent does for a project.
 enum AgentRole {
   AGENT_ROLE_UNSPECIFIED = 0;
   AGENT_ROLE_PROJECT_LEAD = 1;
+  // A worker that builds, started by a lead.
+  AGENT_ROLE_BUILDER = 2;
+  // A worker that writes tests, started by a lead.
+  AGENT_ROLE_TEST_WRITER = 3;
+  // A worker that reviews, started by a lead.
+  AGENT_ROLE_REVIEWER = 4;
 }
 
 // AgentState describes the lifecycle of an agent.
@@ -146,6 +204,7 @@ enum AgentState {
 }
 
 // AgentFailure distinguishes failures before and after an applied start.
+// From sprint 6, folder changed and adapter missing may also follow an applied start.
 message AgentFailure {
   // The reason the server recorded for the failure.
   AgentFailureReason reason = 1;
@@ -174,6 +233,12 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_HISTORY_RESTORED = 15;
   // The machine no longer reports this agent running.
   AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED = 16;
+  // The harness could not find the saved session to resume.
+  AGENT_FAILURE_REASON_SESSION_MISSING = 17;
+  // The machine could not fetch or check the start's role instructions.
+  AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING = 18;
+  // The machine could not make the worktree of the worker's branch.
+  AGENT_FAILURE_REASON_WORKTREE_REFUSED = 19;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -199,8 +264,8 @@ message WatchThreadResponse {
 // ThreadItemList is a snapshot of the newest chronological suffix of a thread.
 // The same read captures the items, thread revision, cut flag and feed position.
 message ThreadItemList {
-  // The newest suffix within 500 items and 2,097,152 bytes of stored text, tool titles and
-  // note subjects. Items are in ascending number order. Fixed note labels consume no bytes
+  // The newest suffix within 500 items and 2,097,152 bytes of stored text, tool titles, tool
+  // previews and note subjects. Items are in ascending number order. Fixed note labels consume no bytes
   // of this allowance. Stop before including the next older item that would exceed either limit.
   repeated ThreadItem items = 1;
   // The snapshot carries the thread revision even when its item list is empty.
@@ -232,6 +297,41 @@ message ThreadItem {
     // A note with a fixed kind and an optional masked subject.
     ThreadNote note = 8;
   }
+  // Who sent a user item. Unspecified for every other kind.
+  MessageOrigin origin = 9;
+  // How a user item reached the agent. Unspecified for every other kind.
+  MessageDelivery delivery = 10;
+  // The agent a message came from, for the origin agent, or the worker a notice is about, for
+  // the origin notice. Absent otherwise.
+  optional string origin_agent_id = 11;
+}
+
+// MessageOrigin says who sent a user item.
+enum MessageOrigin {
+  MESSAGE_ORIGIN_UNSPECIFIED = 0;
+  // The owner wrote the message.
+  MESSAGE_ORIGIN_OWNER = 1;
+  // LGTM Studio wrote the message, such as the carry-on message of a resume without a message.
+  MESSAGE_ORIGIN_LGTM_STUDIO = 2;
+  // Another agent wrote the message with LGTM Studio's tools.
+  MESSAGE_ORIGIN_AGENT = 3;
+  // The server's fixed notice about a worker. Its text begins with one line that names the
+  // worker and what happened. A worker's answer, when the notice carries one, follows after an
+  // empty line.
+  MESSAGE_ORIGIN_NOTICE = 4;
+}
+
+// MessageDelivery says how a user item reached the agent.
+enum MessageDelivery {
+  MESSAGE_DELIVERY_UNSPECIFIED = 0;
+  // The message was stored and sent, and the machine has not confirmed how it reached the agent.
+  MESSAGE_DELIVERY_SENT = 1;
+  // The message entered a running turn.
+  MESSAGE_DELIVERY_STEERED = 2;
+  // The message began its own turn.
+  MESSAGE_DELIVERY_BEGAN_TURN = 3;
+  // The message did not reach the agent. Its note says so.
+  MESSAGE_DELIVERY_NOT_DELIVERED = 4;
 }
 
 // ThreadTool is the display record for one tool call.
@@ -240,6 +340,37 @@ message ThreadTool {
   string title = 1;
   // The latest status stored for the call.
   ToolStatus status = 2;
+  // The kind of the call.
+  ToolKind kind = 3;
+  // The masked preview of a few lines, at most 2,048 bytes.
+  string preview = 4;
+  // The size in bytes of the whole output stored so far, at most 1,048,576.
+  uint64 output_bytes = 5;
+  // True when the whole output was longer than 1,048,576 bytes and was cut.
+  bool output_cut = 6;
+}
+
+// ToolKind is the kind of a tool call.
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;
+  // The call read a file or another source.
+  TOOL_KIND_READ = 1;
+  // The call changed a file.
+  TOOL_KIND_EDIT = 2;
+  // The call deleted a file.
+  TOOL_KIND_DELETE = 3;
+  // The call moved or renamed a file.
+  TOOL_KIND_MOVE = 4;
+  // The call searched files or content.
+  TOOL_KIND_SEARCH = 5;
+  // The call ran a command.
+  TOOL_KIND_EXECUTE = 6;
+  // The agent reasoned without touching anything.
+  TOOL_KIND_THINK = 7;
+  // The call fetched content from the network.
+  TOOL_KIND_FETCH = 8;
+  // The harness gave another kind, or none.
+  TOOL_KIND_OTHER = 9;
 }
 
 // ThreadNote records a fixed event that belongs in the conversation.
@@ -268,7 +399,7 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_SIGNED_OUT = 4;
   THREAD_NOTE_KIND_TURN_FAILED = 5;
   THREAD_NOTE_KIND_PERMISSION_REFUSED = 6;
-  // The agent stopped. Some output may be missing.
+  // The agent stopped without a recorded interruption.
   THREAD_NOTE_KIND_AGENT_STOPPED = 7;
   THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED = 8;
   THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED = 9;
@@ -281,6 +412,10 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED = 13;
   // The agent failed before this turn could finish.
   THREAD_NOTE_KIND_AGENT_FAILED = 14;
+  // The agent stopped during a turn. Some output may be missing.
+  THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN = 15;
+  // The owner resumed the agent.
+  THREAD_NOTE_KIND_AGENT_RESUMED = 16;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.
@@ -375,8 +510,10 @@ message SendMessageRequest {
 
 // SendMessageResponse identifies the accepted turn.
 message SendMessageResponse {
-  // The number of the stored user item that begins the turn.
+  // The turn the message joined, or the number of its own item when it began a turn.
   uint64 turn = 1;
+  // The number of the stored user item.
+  uint64 item = 2;
 }
 
 // CancelReplyRequest identifies the exact turn to cancel.
@@ -399,7 +536,54 @@ message StopAgentRequest {
 // StopAgentResponse is the empty receipt for the recorded stop intent.
 message StopAgentResponse {}
 
-// PermissionLevel describes the review and approval policy for a project lead.
+// ResumeAgentRequest names the agent to resume and an optional message.
+message ResumeAgentRequest {
+  // The agent to resume.
+  string agent_id = 1;
+  // The owner's message, at most 32,768 bytes. Absent or blank for no message.
+  optional string text = 2;
+}
+
+// ResumeAgentResponse identifies the turn that the resume begins.
+message ResumeAgentResponse {
+  // The number of the stored user item that begins the first turn of the new start.
+  uint64 turn = 1;
+}
+
+// ListThreadItemsRequest asks for the items before an item number.
+message ListThreadItemsRequest {
+  // The agent whose thread the caller reads.
+  string agent_id = 1;
+  // The item number before which the page ends. A value of 0 or 1 returns an empty page.
+  uint64 before = 2;
+}
+
+// ListThreadItemsResponse is one page of older items.
+message ListThreadItemsResponse {
+  // The newest items numbered below the request's before, within 200 items and 1,048,576 bytes,
+  // counted as the watch's window counts them. Items are in ascending number order.
+  repeated ThreadItem items = 1;
+  // True exactly when still older items exist.
+  bool has_older_items = 2;
+}
+
+// GetToolOutputRequest names one tool call.
+message GetToolOutputRequest {
+  // The agent whose thread holds the call.
+  string agent_id = 1;
+  // The item number of the tool call.
+  uint64 item = 2;
+}
+
+// GetToolOutputResponse holds the whole output of one tool call.
+message GetToolOutputResponse {
+  // The masked whole output stored so far, at most 1,048,576 bytes.
+  string text = 1;
+  // True when the whole output was longer than 1,048,576 bytes and was cut.
+  bool cut = 2;
+}
+
+// PermissionLevel describes the review and approval policy for an agent.
 enum PermissionLevel {
   PERMISSION_LEVEL_UNSPECIFIED = 0;
   // The lead uses the harness's plan mode.

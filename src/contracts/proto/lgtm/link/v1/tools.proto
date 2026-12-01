@@ -1,0 +1,245 @@
+// LGTM Studio's tools for an agent, carried by the call LinkService.CallTool from revision 4.
+//
+// The client runs a small tool server beside each agent that the server offers tools to. The
+// harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
+// the client over a local socket. The client sends the call to the server beside the stream.
+//
+// In sprint 7 only a lead has these tools. The server checks every call against its records:
+// - The caller is a lead, and it is working, because a tool is called inside a turn.
+// - A worker that a call names was started by the caller.
+// - A worker runs on the lead's machine, in the lead's repository. The machine's limit of agents
+//   counts workers.
+// - A worker's permission level is at most the lead's. Without a choice it is automatic review,
+//   or the lead's level when that is narrower.
+// - A model and an effort must be in the machine's latest description of the harness.
+// - A branch follows Git's rules for a branch name and is at most 255 bytes. A branch that a
+//   living worker's worktree already holds is refused.
+//
+// A value that the agent chose and that breaks a rule, such as a blank task or a branch that Git
+// refuses, gets a ToolRefusal, because the agent reads it. A correlation value that the client
+// made and that breaks a rule, such as a malformed call identifier, gets `invalid_argument`.
+// Every identifier is a canonical version 7 UUID. A string is valid UTF-8 and holds no zero byte.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "lgtm/link/v1/agents.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// CallToolRequest is one call of one tool by one agent.
+message CallToolRequest {
+  // The identifier of the calling agent.
+  string agent_id = 1;
+  // The calling agent's current start.
+  string start_id = 2;
+  // The client run that holds the start.
+  string run_id = 3;
+  // A version 7 UUID that the client makes for the call. A repeated call keeps it.
+  string call_id = 4;
+  // The tool and its request. Exactly one is present.
+  oneof tool {
+    // Start a worker for the caller.
+    StartWorkerRequest start_worker = 10;
+    // Send a message to a worker.
+    MessageWorkerRequest message_worker = 11;
+    // Read a worker's state and last answer.
+    ReadWorkerRequest read_worker = 12;
+    // Ask a worker to stop.
+    StopWorkerRequest stop_worker = 13;
+    // List the caller's workers.
+    ListWorkersRequest list_workers = 14;
+  }
+}
+
+// CallToolResponse is the one typed result of a tool call, or its refusal.
+message CallToolResponse {
+  // The result of the requested tool, or a refusal. Exactly one is present.
+  oneof result {
+    // The worker that was started.
+    StartWorkerResult start_worker = 10;
+    // How the message was sent.
+    MessageWorkerResult message_worker = 11;
+    // The worker's state and last answer.
+    ReadWorkerResult read_worker = 12;
+    // That the stop is asked.
+    StopWorkerResult stop_worker = 13;
+    // The caller's workers.
+    ListWorkersResult list_workers = 14;
+    // The server refused the call.
+    ToolRefusal refusal = 20;
+  }
+}
+
+// StartWorkerRequest asks the server to start a worker on the lead's machine and repository.
+message StartWorkerRequest {
+  // The worker's role.
+  WorkerRole role = 1;
+  // The nonblank task, at most 32,768 bytes. It is the worker's first message.
+  string task = 2;
+  // The harness slug, at most 32 bytes. Sprint 7 uses claude.
+  string harness = 3;
+  // The model identifier, at most 128 bytes. Absent for the adapter default.
+  optional string model_id = 4;
+  // The effort identifier, at most 128 bytes. Absent for the adapter default.
+  optional string effort_id = 5;
+  // The permission level, at most the lead's. Absent for automatic review, or for the lead's
+  // level when that is narrower.
+  optional PermissionLevel permission_level = 6;
+  // A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
+  // works in its lead's folder.
+  optional string branch = 7;
+}
+
+// StartWorkerResult names the worker that the server stored and is starting.
+message StartWorkerResult {
+  // The identifier of the worker.
+  string worker_id = 1;
+  // The worker's name, such as "Builder 1", at most 128 bytes.
+  string name = 2;
+}
+
+// MessageWorkerRequest sends a message to one of the caller's workers.
+message MessageWorkerRequest {
+  // The identifier of the worker.
+  string worker_id = 1;
+  // The nonblank message, at most 32,768 bytes.
+  string text = 2;
+}
+
+// MessageWorkerResult says how the server sent the message.
+message MessageWorkerResult {
+  // How the server sent the message.
+  MessageWorkerDelivery delivery = 1;
+  // The turn the message joined or began.
+  uint64 turn = 2;
+}
+
+// MessageWorkerDelivery is how the server sent a message to a worker.
+enum MessageWorkerDelivery {
+  MESSAGE_WORKER_DELIVERY_UNSPECIFIED = 0;
+  // The worker was working, and the message was sent into its running turn. It may still begin
+  // the next turn when that turn ends first.
+  MESSAGE_WORKER_DELIVERY_STEERED = 1;
+  // The worker was idle, and the message began a turn.
+  MESSAGE_WORKER_DELIVERY_BEGAN_TURN = 2;
+}
+
+// ReadWorkerRequest names one of the caller's workers.
+message ReadWorkerRequest {
+  // The identifier of the worker.
+  string worker_id = 1;
+}
+
+// ReadWorkerResult is the state of a worker and its last answer.
+message ReadWorkerResult {
+  // The worker's state.
+  WorkerState state = 1;
+  // The worker's active turn, present only while that turn is active.
+  optional uint64 active_turn = 2;
+  // The server's sentence for the worker's failure, at most 1,024 bytes. Present only for a
+  // failed worker.
+  optional string failure = 3;
+  // The worker's branch, at most 1,024 bytes. Absent when it has none.
+  optional string branch = 4;
+  // The folder the worker runs in, at most 8,192 bytes.
+  string folder = 5;
+  // The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete
+  // character. Empty when no turn finished.
+  string last_answer = 6;
+  // True when the last answer was cut.
+  bool last_answer_cut = 7;
+}
+
+// StopWorkerRequest asks the server to stop one of the caller's workers.
+message StopWorkerRequest {
+  // The identifier of the worker.
+  string worker_id = 1;
+}
+
+// StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
+message StopWorkerResult {}
+
+// ListWorkersRequest asks for the caller's workers.
+message ListWorkersRequest {}
+
+// ListWorkersResult lists the caller's workers.
+message ListWorkersResult {
+  // Each worker of the caller, at most 256, in the order they were started.
+  repeated WorkerSummary workers = 1;
+}
+
+// WorkerSummary is one worker in a list.
+message WorkerSummary {
+  // The identifier of the worker.
+  string worker_id = 1;
+  // The worker's name, at most 128 bytes.
+  string name = 2;
+  // The worker's role.
+  WorkerRole role = 3;
+  // The worker's state.
+  WorkerState state = 4;
+}
+
+// WorkerRole is the role a lead gives a worker.
+enum WorkerRole {
+  WORKER_ROLE_UNSPECIFIED = 0;
+  // The worker builds.
+  WORKER_ROLE_BUILDER = 1;
+  // The worker writes tests.
+  WORKER_ROLE_TEST_WRITER = 2;
+  // The worker reviews.
+  WORKER_ROLE_REVIEWER = 3;
+}
+
+// WorkerState is the server's state of a worker.
+enum WorkerState {
+  WORKER_STATE_UNSPECIFIED = 0;
+  // The worker is starting.
+  WORKER_STATE_STARTING = 1;
+  // The worker is answering a turn.
+  WORKER_STATE_WORKING = 2;
+  // The worker waits for a message.
+  WORKER_STATE_IDLE = 3;
+  // The worker stopped.
+  WORKER_STATE_STOPPED = 4;
+  // The worker failed.
+  WORKER_STATE_FAILED = 5;
+}
+
+// ToolRefusal is the server's refusal of a tool call, which the agent reads.
+message ToolRefusal {
+  // The fixed kind of the refusal.
+  ToolRefusalKind kind = 1;
+  // The server's sentence for the agent, at most 1,024 bytes.
+  string sentence = 2;
+}
+
+// ToolRefusalKind is the fixed reason the server refused a tool call.
+enum ToolRefusalKind {
+  TOOL_REFUSAL_KIND_UNSPECIFIED = 0;
+  // The caller has no tools, because it is not a lead.
+  TOOL_REFUSAL_KIND_NOT_A_LEAD = 1;
+  // The caller is not working, so the call came from outside a turn.
+  TOOL_REFUSAL_KIND_NOT_WORKING = 2;
+  // The worker does not exist, or the caller did not start it.
+  TOOL_REFUSAL_KIND_UNKNOWN_WORKER = 3;
+  // The machine runs as many agents as its limit allows.
+  TOOL_REFUSAL_KIND_MACHINE_FULL = 4;
+  // The permission level is above the lead's.
+  TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH = 5;
+  // The harness, the model or the effort is not in the machine's latest description.
+  TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE = 6;
+  // The branch breaks Git's rules for a branch name or is longer than 255 bytes.
+  TOOL_REFUSAL_KIND_BRANCH_INVALID = 7;
+  // A living worker's worktree already holds the branch.
+  TOOL_REFUSAL_KIND_BRANCH_HELD = 8;
+  // The worker has ended.
+  TOOL_REFUSAL_KIND_WORKER_ENDED = 9;
+  // The worker is starting or stopping, or eight of its messages have not reached it yet.
+  TOOL_REFUSAL_KIND_WORKER_BUSY = 10;
+  // A value that the agent chose breaks its rule, such as a blank task or a text that is too long.
+  TOOL_REFUSAL_KIND_INVALID_REQUEST = 11;
+  // No more specific fixed reason applies.
+  TOOL_REFUSAL_KIND_OTHER = 12;
+}

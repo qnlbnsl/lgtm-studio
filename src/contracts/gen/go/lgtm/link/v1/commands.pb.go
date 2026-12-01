@@ -248,6 +248,7 @@ type Command struct {
 	//	*Command_StopAgent
 	//	*Command_DescribeHarness
 	//	*Command_MakeRepository
+	//	*Command_Steer
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -401,6 +402,15 @@ func (x *Command) GetMakeRepository() *MakeRepository {
 	return nil
 }
 
+func (x *Command) GetSteer() *Steer {
+	if x != nil {
+		if x, ok := x.Action.(*Command_Steer); ok {
+			return x.Steer
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -455,6 +465,11 @@ type Command_MakeRepository struct {
 	MakeRepository *MakeRepository `protobuf:"bytes,21,opt,name=make_repository,json=makeRepository,proto3,oneof"`
 }
 
+type Command_Steer struct {
+	// Put a message into the running turn of a working agent. Revision 4.
+	Steer *Steer `protobuf:"bytes,24,opt,name=steer,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -474,6 +489,8 @@ func (*Command_StopAgent) isCommand_Action() {}
 func (*Command_DescribeHarness) isCommand_Action() {}
 
 func (*Command_MakeRepository) isCommand_Action() {}
+
+func (*Command_Steer) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -764,7 +781,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\xe5\x05\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\x92\x06\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -783,7 +800,8 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
 	"stop_agent\x18\x13 \x01(\v2\x17.lgtm.link.v1.StopAgentH\x00R\tstopAgent\x12J\n" +
 	"\x10describe_harness\x18\x14 \x01(\v2\x1d.lgtm.link.v1.DescribeHarnessH\x00R\x0fdescribeHarness\x12G\n" +
-	"\x0fmake_repository\x18\x15 \x01(\v2\x1c.lgtm.link.v1.MakeRepositoryH\x00R\x0emakeRepositoryB\b\n" +
+	"\x0fmake_repository\x18\x15 \x01(\v2\x1c.lgtm.link.v1.MakeRepositoryH\x00R\x0emakeRepository\x12+\n" +
+	"\x05steer\x18\x18 \x01(\v2\x13.lgtm.link.v1.SteerH\x00R\x05steerB\b\n" +
 	"\x06action\"\xbb\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -843,6 +861,7 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*StopAgent)(nil),             // 13: lgtm.link.v1.StopAgent
 	(*DescribeHarness)(nil),       // 14: lgtm.link.v1.DescribeHarness
 	(*MakeRepository)(nil),        // 15: lgtm.link.v1.MakeRepository
+	(*Steer)(nil),                 // 16: lgtm.link.v1.Steer
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -856,14 +875,15 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	13, // 8: lgtm.link.v1.Command.stop_agent:type_name -> lgtm.link.v1.StopAgent
 	14, // 9: lgtm.link.v1.Command.describe_harness:type_name -> lgtm.link.v1.DescribeHarness
 	15, // 10: lgtm.link.v1.Command.make_repository:type_name -> lgtm.link.v1.MakeRepository
-	0,  // 11: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7,  // 12: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 13: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	16, // 11: lgtm.link.v1.Command.steer:type_name -> lgtm.link.v1.Steer
+	0,  // 12: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	7,  // 13: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 14: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -884,6 +904,7 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_StopAgent)(nil),
 		(*Command_DescribeHarness)(nil),
 		(*Command_MakeRepository)(nil),
+		(*Command_Steer)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

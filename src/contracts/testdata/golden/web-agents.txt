@@ -30,9 +30,18 @@ message lgtm.v1.Agent
   15 started_at google.protobuf.Timestamp
   16 last_output_at google.protobuf.Timestamp
   17 holds_folder bool
+  18 can_resume bool
+  19 resume_opens_new_session bool
+  20 started_by_agent_id string optional
+  21 task string optional
+  22 branch string optional
+  23 worktree_path string optional
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD
+  2 AGENT_ROLE_BUILDER
+  3 AGENT_ROLE_TEST_WRITER
+  4 AGENT_ROLE_REVIEWER
 enum lgtm.v1.AgentState
   0 AGENT_STATE_UNSPECIFIED
   1 AGENT_STATE_STARTING
@@ -61,6 +70,9 @@ enum lgtm.v1.AgentFailureReason
   14 AGENT_FAILURE_REASON_OTHER
   15 AGENT_FAILURE_REASON_HISTORY_RESTORED
   16 AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED
+  17 AGENT_FAILURE_REASON_SESSION_MISSING
+  18 AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING
+  19 AGENT_FAILURE_REASON_WORKTREE_REFUSED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -81,9 +93,16 @@ message lgtm.v1.ThreadItem
   6 text string oneof=content
   7 tool lgtm.v1.ThreadTool oneof=content
   8 note lgtm.v1.ThreadNote oneof=content
+  9 origin lgtm.v1.MessageOrigin
+  10 delivery lgtm.v1.MessageDelivery
+  11 origin_agent_id string optional
 message lgtm.v1.ThreadTool
   1 title string
   2 status lgtm.v1.ToolStatus
+  3 kind lgtm.v1.ToolKind
+  4 preview string
+  5 output_bytes uint64
+  6 output_cut bool
 message lgtm.v1.ThreadNote
   1 kind lgtm.v1.ThreadNoteKind
   2 subject string optional
@@ -109,6 +128,8 @@ enum lgtm.v1.ThreadNoteKind
   12 THREAD_NOTE_KIND_HISTORY_RESTORED
   13 THREAD_NOTE_KIND_CANCELLATION_UNCONFIRMED
   14 THREAD_NOTE_KIND_AGENT_FAILED
+  15 THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
+  16 THREAD_NOTE_KIND_AGENT_RESUMED
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change
@@ -147,6 +168,7 @@ message lgtm.v1.SendMessageRequest
   2 text string
 message lgtm.v1.SendMessageResponse
   1 turn uint64
+  2 item uint64
 message lgtm.v1.CancelReplyRequest
   1 agent_id string
   2 turn uint64
@@ -167,9 +189,55 @@ enum lgtm.v1.ToolStatus
   2 TOOL_STATUS_IN_PROGRESS
   3 TOOL_STATUS_COMPLETED
   4 TOOL_STATUS_FAILED
+rpc lgtm.v1.AgentService.ResumeAgent lgtm.v1.ResumeAgentRequest lgtm.v1.ResumeAgentResponse
+rpc lgtm.v1.AgentService.ListThreadItems lgtm.v1.ListThreadItemsRequest lgtm.v1.ListThreadItemsResponse
+rpc lgtm.v1.AgentService.GetToolOutput lgtm.v1.GetToolOutputRequest lgtm.v1.GetToolOutputResponse
+message lgtm.v1.ResumeAgentRequest
+  1 agent_id string
+  2 text string optional
+message lgtm.v1.ResumeAgentResponse
+  1 turn uint64
+message lgtm.v1.ListThreadItemsRequest
+  1 agent_id string
+  2 before uint64
+message lgtm.v1.ListThreadItemsResponse
+  1 items lgtm.v1.ThreadItem repeated
+  2 has_older_items bool
+message lgtm.v1.GetToolOutputRequest
+  1 agent_id string
+  2 item uint64
+message lgtm.v1.GetToolOutputResponse
+  1 text string
+  2 cut bool
+enum lgtm.v1.MessageOrigin
+  0 MESSAGE_ORIGIN_UNSPECIFIED
+  1 MESSAGE_ORIGIN_OWNER
+  2 MESSAGE_ORIGIN_LGTM_STUDIO
+  3 MESSAGE_ORIGIN_AGENT
+  4 MESSAGE_ORIGIN_NOTICE
+enum lgtm.v1.MessageDelivery
+  0 MESSAGE_DELIVERY_UNSPECIFIED
+  1 MESSAGE_DELIVERY_SENT
+  2 MESSAGE_DELIVERY_STEERED
+  3 MESSAGE_DELIVERY_BEGAN_TURN
+  4 MESSAGE_DELIVERY_NOT_DELIVERED
+enum lgtm.v1.ToolKind
+  0 TOOL_KIND_UNSPECIFIED
+  1 TOOL_KIND_READ
+  2 TOOL_KIND_EDIT
+  3 TOOL_KIND_DELETE
+  4 TOOL_KIND_MOVE
+  5 TOOL_KIND_SEARCH
+  6 TOOL_KIND_EXECUTE
+  7 TOOL_KIND_THINK
+  8 TOOL_KIND_FETCH
+  9 TOOL_KIND_OTHER
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
 connect AgentServiceSendMessageProcedure /lgtm.v1.AgentService/SendMessage
 connect AgentServiceCancelReplyProcedure /lgtm.v1.AgentService/CancelReply
 connect AgentServiceStopAgentProcedure /lgtm.v1.AgentService/StopAgent
+connect AgentServiceResumeAgentProcedure /lgtm.v1.AgentService/ResumeAgent
+connect AgentServiceListThreadItemsProcedure /lgtm.v1.AgentService/ListThreadItems
+connect AgentServiceGetToolOutputProcedure /lgtm.v1.AgentService/GetToolOutput
