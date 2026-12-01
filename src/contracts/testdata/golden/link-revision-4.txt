@@ -61,9 +61,11 @@ message lgtm.link.v1.StartWorkerRequest
   5 effort_id string optional
   6 permission_level lgtm.link.v1.PermissionLevel optional
   7 branch string optional
+  8 in_lead_checkout bool
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
+  3 branch string optional
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string

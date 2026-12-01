@@ -245,6 +245,14 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: optional string branch = 7;
    */
   branch?: string | undefined;
+
+  /**
+   * True for a worker that works in its lead's checkout with the lead's claim. It may not be
+   * combined with branch. When it is false and no branch is named, the server chooses a branch.
+   *
+   * @generated from field: bool in_lead_checkout = 8;
+   */
+  inLeadCheckout: boolean;
 };
 
 /**
@@ -272,6 +280,14 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: string name = 2;
    */
   name: string;
+
+  /**
+   * The branch of the worker's worktree, whether the lead named it or the server chose it.
+   * Absent for a worker in the lead's checkout.
+   *
+   * @generated from field: optional string branch = 3;
+   */
+  branch?: string | undefined;
 };
 
 /**

@@ -89,6 +89,9 @@ message StartWorkerRequest {
   // A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
   // works in its lead's folder.
   optional string branch = 7;
+  // True for a worker that works in its lead's checkout with the lead's claim. It may not be
+  // combined with branch. When it is false and no branch is named, the server chooses a branch.
+  bool in_lead_checkout = 8;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -97,6 +100,9 @@ message StartWorkerResult {
   string worker_id = 1;
   // The worker's name, such as "Builder 1", at most 128 bytes.
   string name = 2;
+  // The branch of the worker's worktree, whether the lead named it or the server chose it.
+  // Absent for a worker in the lead's checkout.
+  optional string branch = 3;
 }
 
 // MessageWorkerRequest sends a message to one of the caller's workers.

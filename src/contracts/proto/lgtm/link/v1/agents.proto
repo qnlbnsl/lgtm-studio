@@ -401,6 +401,8 @@ message AgentStartFailed {
   // The first commit observed at release in the same held, initially unborn checkout.
   // Omit it without that evidence. Its limit is 128 bytes.
   optional string first_commit = 5;
+  // True when the runner removed a worktree that this start made before it failed.
+  bool worktree_removed = 6;
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -598,6 +600,9 @@ message AgentEnded {
   // The first commit observed at release in the same held, initially unborn checkout.
   // Omit it without that evidence. Its limit is 128 bytes.
   optional string first_commit = 5;
+  // True when the runner removed the worktree of this start's agent before this report. False when
+  // the start had no worktree of its own, or when the worktree was kept.
+  bool worktree_removed = 6;
 }
 
 // AgentReportReason contains client observations. The server keeps its own state reasons.

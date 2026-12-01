@@ -36,6 +36,7 @@ message lgtm.v1.Agent
   21 task string optional
   22 branch string optional
   23 worktree_path string optional
+  24 lost_at google.protobuf.Timestamp optional
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD

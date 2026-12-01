@@ -860,6 +860,13 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
    * @generated from field: optional string first_commit = 5;
    */
   firstCommit?: string | undefined;
+
+  /**
+   * True when the runner removed a worktree that this start made before it failed.
+   *
+   * @generated from field: bool worktree_removed = 6;
+   */
+  worktreeRemoved: boolean;
 };
 
 /**
@@ -1233,6 +1240,14 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
    * @generated from field: optional string first_commit = 5;
    */
   firstCommit?: string | undefined;
+
+  /**
+   * True when the runner removed the worktree of this start's agent before this report. False when
+   * the start had no worktree of its own, or when the worktree was kept.
+   *
+   * @generated from field: bool worktree_removed = 6;
+   */
+  worktreeRemoved: boolean;
 };
 
 /**

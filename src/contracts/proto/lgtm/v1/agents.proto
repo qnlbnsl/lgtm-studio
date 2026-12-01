@@ -179,6 +179,9 @@ message Agent {
   optional string branch = 22;
   // The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
   optional string worktree_path = 23;
+  // The server time at which a restart of the client ended the agent. Absent otherwise. A resume
+  // clears it.
+  optional google.protobuf.Timestamp lost_at = 24;
 }
 
 // AgentRole describes what an agent does for a project.

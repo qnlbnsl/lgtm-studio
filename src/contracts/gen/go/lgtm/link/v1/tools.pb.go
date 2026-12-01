@@ -655,9 +655,12 @@ type StartWorkerRequest struct {
 	PermissionLevel *PermissionLevel `protobuf:"varint,6,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
 	// A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
 	// works in its lead's folder.
-	Branch        *string `protobuf:"bytes,7,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Branch *string `protobuf:"bytes,7,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	// True for a worker that works in its lead's checkout with the lead's claim. It may not be
+	// combined with branch. When it is false and no branch is named, the server chooses a branch.
+	InLeadCheckout bool `protobuf:"varint,8,opt,name=in_lead_checkout,json=inLeadCheckout,proto3" json:"in_lead_checkout,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StartWorkerRequest) Reset() {
@@ -739,13 +742,23 @@ func (x *StartWorkerRequest) GetBranch() string {
 	return ""
 }
 
+func (x *StartWorkerRequest) GetInLeadCheckout() bool {
+	if x != nil {
+		return x.InLeadCheckout
+	}
+	return false
+}
+
 // StartWorkerResult names the worker that the server stored and is starting.
 type StartWorkerResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the worker.
 	WorkerId string `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	// The worker's name, such as "Builder 1", at most 128 bytes.
-	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The branch of the worker's worktree, whether the lead named it or the server chose it.
+	// Absent for a worker in the lead's checkout.
+	Branch        *string `protobuf:"bytes,3,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -790,6 +803,13 @@ func (x *StartWorkerResult) GetWorkerId() string {
 func (x *StartWorkerResult) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetBranch() string {
+	if x != nil && x.Branch != nil {
+		return *x.Branch
 	}
 	return ""
 }
@@ -1375,7 +1395,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"stopWorker\x12D\n" +
 	"\flist_workers\x18\x0e \x01(\v2\x1f.lgtm.link.v1.ListWorkersResultH\x00R\vlistWorkers\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xd9\x02\n" +
+	"\x06result\"\x83\x03\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x18\n" +
@@ -1383,15 +1403,18 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\bmodel_id\x18\x04 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
 	"\teffort_id\x18\x05 \x01(\tH\x01R\beffortId\x88\x01\x01\x12M\n" +
 	"\x10permission_level\x18\x06 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01\x12\x1b\n" +
-	"\x06branch\x18\a \x01(\tH\x03R\x06branch\x88\x01\x01B\v\n" +
+	"\x06branch\x18\a \x01(\tH\x03R\x06branch\x88\x01\x01\x12(\n" +
+	"\x10in_lead_checkout\x18\b \x01(\bR\x0einLeadCheckoutB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
 	"\x11_permission_levelB\t\n" +
-	"\a_branch\"D\n" +
+	"\a_branch\"l\n" +
 	"\x11StartWorkerResult\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"G\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01B\t\n" +
+	"\a_branch\"G\n" +
 	"\x14MessageWorkerRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"j\n" +
@@ -1545,6 +1568,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 		(*CallToolResponse_Refusal)(nil),
 	}
 	file_lgtm_link_v1_tools_proto_msgTypes[2].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[3].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

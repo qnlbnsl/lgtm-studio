@@ -1026,7 +1026,10 @@ type Agent struct {
 	// The branch a worker was given, at most 255 bytes. Absent when it was given none.
 	Branch *string `protobuf:"bytes,22,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	// The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
-	WorktreePath  *string `protobuf:"bytes,23,opt,name=worktree_path,json=worktreePath,proto3,oneof" json:"worktree_path,omitempty"`
+	WorktreePath *string `protobuf:"bytes,23,opt,name=worktree_path,json=worktreePath,proto3,oneof" json:"worktree_path,omitempty"`
+	// The server time at which a restart of the client ended the agent. Absent otherwise. A resume
+	// clears it.
+	LostAt        *timestamppb.Timestamp `protobuf:"bytes,24,opt,name=lost_at,json=lostAt,proto3,oneof" json:"lost_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1220,6 +1223,13 @@ func (x *Agent) GetWorktreePath() string {
 		return *x.WorktreePath
 	}
 	return ""
+}
+
+func (x *Agent) GetLostAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LostAt
+	}
+	return nil
 }
 
 // AgentFailure distinguishes failures before and after an applied start.
@@ -2964,7 +2974,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xec\a\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xb2\b\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2993,7 +3003,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13started_by_agent_id\x18\x14 \x01(\tH\x03R\x10startedByAgentId\x88\x01\x01\x12\x17\n" +
 	"\x04task\x18\x15 \x01(\tH\x04R\x04task\x88\x01\x01\x12\x1b\n" +
 	"\x06branch\x18\x16 \x01(\tH\x05R\x06branch\x88\x01\x01\x12(\n" +
-	"\rworktree_path\x18\x17 \x01(\tH\x06R\fworktreePath\x88\x01\x01B\v\n" +
+	"\rworktree_path\x18\x17 \x01(\tH\x06R\fworktreePath\x88\x01\x01\x128\n" +
+	"\alost_at\x18\x18 \x01(\v2\x1a.google.protobuf.TimestampH\aR\x06lostAt\x88\x01\x01B\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +
@@ -3001,7 +3012,9 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x14_started_by_agent_idB\a\n" +
 	"\x05_taskB\t\n" +
 	"\a_branchB\x10\n" +
-	"\x0e_worktree_path\"f\n" +
+	"\x0e_worktree_pathB\n" +
+	"\n" +
+	"\b_lost_at\"f\n" +
 	"\fAgentFailure\x123\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1b.lgtm.v1.AgentFailureReasonR\x06reason\x12!\n" +
 	"\fbefore_start\x18\x02 \x01(\bR\vbeforeStart\"/\n" +
@@ -3295,54 +3308,55 @@ var file_lgtm_v1_agents_proto_depIdxs = []int32{
 	15, // 7: lgtm.v1.Agent.failure:type_name -> lgtm.v1.AgentFailure
 	42, // 8: lgtm.v1.Agent.started_at:type_name -> google.protobuf.Timestamp
 	42, // 9: lgtm.v1.Agent.last_output_at:type_name -> google.protobuf.Timestamp
-	2,  // 10: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
-	18, // 11: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
-	19, // 12: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
-	41, // 13: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
-	19, // 14: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
-	42, // 15: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
-	6,  // 16: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
-	20, // 17: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
-	21, // 18: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
-	3,  // 19: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
-	4,  // 20: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
-	10, // 21: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
-	5,  // 22: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
-	7,  // 23: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
-	24, // 24: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
-	25, // 25: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
-	41, // 26: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
-	25, // 27: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
-	26, // 28: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
-	8,  // 29: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
-	27, // 30: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
-	27, // 31: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
-	28, // 32: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
-	27, // 33: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
-	19, // 34: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
-	11, // 35: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
-	16, // 36: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
-	22, // 37: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
-	29, // 38: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
-	31, // 39: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
-	33, // 40: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
-	35, // 41: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
-	37, // 42: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
-	39, // 43: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
-	12, // 44: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
-	17, // 45: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
-	23, // 46: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
-	30, // 47: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
-	32, // 48: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
-	34, // 49: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
-	36, // 50: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
-	38, // 51: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
-	40, // 52: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
-	44, // [44:53] is the sub-list for method output_type
-	35, // [35:44] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	42, // 10: lgtm.v1.Agent.lost_at:type_name -> google.protobuf.Timestamp
+	2,  // 11: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
+	18, // 12: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
+	19, // 13: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
+	41, // 14: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
+	19, // 15: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
+	42, // 16: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
+	6,  // 17: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
+	20, // 18: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
+	21, // 19: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
+	3,  // 20: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
+	4,  // 21: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
+	10, // 22: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
+	5,  // 23: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
+	7,  // 24: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
+	24, // 25: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
+	25, // 26: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
+	41, // 27: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
+	25, // 28: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
+	26, // 29: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
+	8,  // 30: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
+	27, // 31: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
+	27, // 32: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
+	28, // 33: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
+	27, // 34: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
+	19, // 35: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
+	11, // 36: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
+	16, // 37: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
+	22, // 38: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
+	29, // 39: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
+	31, // 40: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
+	33, // 41: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
+	35, // 42: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
+	37, // 43: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
+	39, // 44: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
+	12, // 45: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
+	17, // 46: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
+	23, // 47: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
+	30, // 48: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
+	32, // 49: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
+	34, // 50: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
+	36, // 51: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
+	38, // 52: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
+	40, // 53: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
+	45, // [45:54] is the sub-list for method output_type
+	36, // [36:45] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_agents_proto_init() }

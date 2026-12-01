@@ -74,6 +74,7 @@ message lgtm.link.v1.AgentStartFailed
   3 run_id string
   4 reason lgtm.link.v1.AgentReportReason
   5 first_commit string optional
+  6 worktree_removed bool
 message lgtm.link.v1.ThreadOutput
   1 agent_id string
   2 start_id string
@@ -128,6 +129,7 @@ message lgtm.link.v1.AgentEnded
   3 run_id string
   4 reason lgtm.link.v1.AgentReportReason
   5 first_commit string optional
+  6 worktree_removed bool
 enum lgtm.link.v1.AgentReportReason
   0 AGENT_REPORT_REASON_UNSPECIFIED
   1 AGENT_REPORT_REASON_ADAPTER_MISSING

@@ -269,6 +269,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: optional string worktree_path = 23;
    */
   worktreePath?: string | undefined;
+
+  /**
+   * The server time at which a restart of the client ended the agent. Absent otherwise. A resume
+   * clears it.
+   *
+   * @generated from field: optional google.protobuf.Timestamp lost_at = 24;
+   */
+  lostAt?: Timestamp | undefined;
 };
 
 /**

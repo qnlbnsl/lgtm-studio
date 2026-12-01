@@ -1926,9 +1926,11 @@ type AgentStartFailed struct {
 	Reason AgentReportReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.link.v1.AgentReportReason" json:"reason,omitempty"`
 	// The first commit observed at release in the same held, initially unborn checkout.
 	// Omit it without that evidence. Its limit is 128 bytes.
-	FirstCommit   *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	// True when the runner removed a worktree that this start made before it failed.
+	WorktreeRemoved bool `protobuf:"varint,6,opt,name=worktree_removed,json=worktreeRemoved,proto3" json:"worktree_removed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AgentStartFailed) Reset() {
@@ -1994,6 +1996,13 @@ func (x *AgentStartFailed) GetFirstCommit() string {
 		return *x.FirstCommit
 	}
 	return ""
+}
+
+func (x *AgentStartFailed) GetWorktreeRemoved() bool {
+	if x != nil {
+		return x.WorktreeRemoved
+	}
+	return false
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -2570,9 +2579,12 @@ type AgentEnded struct {
 	Reason AgentReportReason `protobuf:"varint,4,opt,name=reason,proto3,enum=lgtm.link.v1.AgentReportReason" json:"reason,omitempty"`
 	// The first commit observed at release in the same held, initially unborn checkout.
 	// Omit it without that evidence. Its limit is 128 bytes.
-	FirstCommit   *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	// True when the runner removed the worktree of this start's agent before this report. False when
+	// the start had no worktree of its own, or when the worktree was kept.
+	WorktreeRemoved bool `protobuf:"varint,6,opt,name=worktree_removed,json=worktreeRemoved,proto3" json:"worktree_removed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AgentEnded) Reset() {
@@ -2638,6 +2650,13 @@ func (x *AgentEnded) GetFirstCommit() string {
 		return *x.FirstCommit
 	}
 	return ""
+}
+
+func (x *AgentEnded) GetWorktreeRemoved() bool {
+	if x != nil {
+		return x.WorktreeRemoved
+	}
+	return false
 }
 
 var File_lgtm_link_v1_agents_proto protoreflect.FileDescriptor
@@ -2741,13 +2760,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"_effort_idB\n" +
 	"\n" +
 	"\b_mode_idB\x10\n" +
-	"\x0e_worktree_path\"\xd1\x01\n" +
+	"\x0e_worktree_path\"\xfc\x01\n" +
 	"\x10AgentStartFailed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12&\n" +
-	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
+	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
+	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemovedB\x0f\n" +
 	"\r_first_commit\"\x97\x03\n" +
 	"\fThreadOutput\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -2791,14 +2811,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x12\n" +
 	"\x04turn\x18\x04 \x01(\x04R\x04turn\x123\n" +
-	"\aoutcome\x18\x05 \x01(\x0e2\x19.lgtm.link.v1.TurnOutcomeR\aoutcome\"\xcb\x01\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x19.lgtm.link.v1.TurnOutcomeR\aoutcome\"\xf6\x01\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12&\n" +
-	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
+	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
+	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemovedB\x0f\n" +
 	"\r_first_commit*\xb8\x01\n" +
 	"\x16MessageDeliveryOutcome\x12(\n" +
 	"$MESSAGE_DELIVERY_OUTCOME_UNSPECIFIED\x10\x00\x12$\n" +

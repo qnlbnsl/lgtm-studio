@@ -1338,7 +1338,179 @@ The client cannot control these, as long as Codex uses the owner's own Codex fol
 
 A private Codex folder for the client would remove all three, and it would also remove the sign-in.
 A copy of the sign-in would drift from the original when Codex renews its token.
-This choice waits for the owner. The sign-in that the server holds, in sprint 9, is the natural moment to make it.
+This choice waits for the owner. The sign-in that the server holds, first in the work after the move (order of 2026-11-30), is the natural moment to make it.
+
+## Sprint 9: several workers at once
+
+The owner decided on 2026-11-30 that sprint 9's goal is this: several workers build at once, and no agent is lost without the thread saying so.
+This section was written on 2026-12-01 against the code of sprints 6 to 8 as built, and it was not reviewed.
+The sign-in that the server holds is not part of sprint 9. The order of 2026-11-30 places it first in the work after the move.
+
+### What the owner sees at the end of sprint 9
+
+- A lead starts two builders in the same turn. Each works in a worktree of its own, on a branch of its own, and neither sees the other's uncommitted files. The lead's checkout stays as it was.
+- A lead that names no branch gets a branch that the server chose, and the tool's answer names it.
+- A lead can still ask for a worker that works in its own checkout, beside it, as in sprint 7.
+- When a worker stops or fails, its worktree folder is removed when it holds no uncommitted change. Its branch and its commits stay. A worktree with uncommitted changes stays where it is.
+- When a restart of the client ends agents, the bell names them, one entry for each project, for 24 hours or until they are resumed. Each lost agent's thread says that the client restarted, as in sprint 5.
+- When the owner resumes a lead that the restart ended, the lead first hears which of its workers the restart ended.
+- A kill of the client's whole process group no longer leaves the machine unable to reconnect. This closes issue 1804.
+
+### A worktree for every worker
+
+The rules build on "A worker's folder" of sprint 7, and they change its first row.
+
+| The lead's call | Where the worker runs | What holds a folder |
+|---|---|---|
+| A branch | In a new worktree on that branch, as in sprint 7. | The worktree is the worker's alone. |
+| No branch | In a new worktree on a branch that the server chooses. | The worktree is the worker's alone. |
+| The lead's checkout | In the lead's folder, beside the lead, as a worker without a branch did in sprint 7. | The worker's start holds the lead's folder beside the lead, in the table of holds, with the shared claim of sprint 7. |
+
+- `start_worker` gains the choice "in the lead's checkout". A call that names a branch and this choice is refused, because a worker in the lead's checkout makes no worktree.
+- The server chooses a branch of the form `lgtm/<role>-<number>-<six characters>`, for example `lgtm/builder-1-3fa9c2`. The role and the number come from the worker's name. The six characters are the last six hexadecimal digits of the worker's identifier, so two projects on one repository never choose the same branch.
+- The server stores the chosen branch as the worker's branch. From then on it is treated as a branch that the lead gave: it is checked against the branches of living workers, it reaches `StartAgent.worktree_branch`, and `read_worker` returns it.
+- `start_worker` answers with the worker's branch, so the lead knows where the work will be.
+- The runner makes the worktree as in sprint 7, from the commit that the lead's checkout holds at that moment. The worktree's folder is named after the agent, so a later start of the same worker finds the same path.
+- **The runner makes and removes the worktrees of one repository one at a time.** Git's own locks would otherwise refuse one of two calls that run together, and the start would fail with "worktree refused". The runner keys this order by the repository's common Git folder.
+
+### A finished worktree is removed
+
+- The runner removes a worker's worktree when a start of that worker ends: by a stop, by a failure, or in the recovery after a restart of the client. It also removes a worktree that a start made before that start failed.
+- It removes the worktree after the agent's process group is proven gone, and before it numbers the start's report `AgentEnded` or `AgentStartFailed`, so the report can say what happened. The start's claim on the worktree lasts until then, so no other start can claim the folder during the removal.
+- The runner removes only a folder that is its own: the folder `worktrees/<agent>` in the client's workspace, and only when Git lists it as a worktree of the same repository.
+- It runs Git's removal of a worktree without the option that forces it. Git then refuses a worktree with a changed or an untracked file, and the worktree stays. Files that the repository ignores, such as installed packages and build output, do not keep a worktree.
+- The runner never deletes a branch. The worker's commits stay on its branch after its folder is gone.
+- A removal that takes longer than 30 seconds is abandoned, and the worktree is treated as kept.
+- The report says whether the worktree was removed. The server then clears the worker's worktree path. A kept worktree keeps its path, so the website and `read_worker` show where it is.
+- A worker whose worktree was removed can be resumed. The server finds no stored worktree path and sends `StartAgent.worktree_branch` with the stored branch, as `resumeFolder` already does for a worker whose first start reported no worktree. The runner makes the worktree again at the same path, on the branch, which now exists. Claude Code finds its saved session again, because it keys a session by the folder in which it ran.
+- A kept worktree stays until a later start of the same worker ends with a clean worktree. Removing kept worktrees by hand waits for the views Files and Git.
+
+### An agent lost in a restart of the client
+
+A restart of the client ends every agent of the machine. Sprint 5 already fails each of them with "client restarted", and puts a note into its thread.
+Sprint 7 already tells a lead of a worker that failed.
+Sprint 9 makes three things true that were only true by chance or not at all.
+
+**The lead hears of each lost worker after it is resumed.**
+The restart ends the lead together with its workers, because a worker runs on its lead's machine.
+The notice of a worker therefore finds a lead that is final, and it waits, as sprint 7 decided, until the owner resumes the lead.
+The danger is the order inside the write of `RunChanged`. A notice that reached a lead that was still `working` in that write would be stored as a message of the old start, and then be withheld when the lead fails a moment later. The lead would never hear it.
+Today this does not happen only because a lead's identifier sorts before its workers' identifiers.
+**Rule: `RunChanged` fails every lost agent of the machine first, and only then passes the changes of the workers to the notices.** A notice then always finds its lead final, and waits.
+When the owner resumes the lead, the waiting notices are delivered after the carry-on message, in the order in which they were stored, as in sprint 7.
+
+**The owner sees the lost agents on the bell.**
+The server marks the time at which a restart ended an agent.
+An agent counts as lost in a restart when the server fails it with "client restarted", or when its start fails with "start interrupted", because a start is interrupted only when the client's process died.
+A resume clears the mark.
+The website lists on the bell every agent with this mark from the last 24 hours, one entry for each project.
+The entry names the machine, the project and how many agents it lost, and selecting it opens the project's lead column.
+The entry leaves the bell when every agent of the project that it names was resumed, or after 24 hours. There is no call to dismiss it.
+
+**A kill of the client's whole process group leaves the machine able to reconnect.** This is issue 1804.
+
+### Issue 1804: the supervisor of a guard leaves the client's process group
+
+Today the client starts each agent's supervisor in its own process group, the client's.
+The supervisor starts the guard in a new process group, and the guard starts the adapter.
+A signal to the client's whole group kills the supervisor with the client, and the guard and the agent live on.
+The next client finds the guard's record with no proof that the group ended, refuses to connect, and exits.
+
+The design keeps the rule that only the supervisor signals the group that it started.
+
+1. **The supervisor runs in a process group of its own.** The client starts it as a leader of a new group, as it already starts the guard. A signal to the client's group then no longer reaches it.
+2. **The supervisor already ends the agent when its client dies.** The client's end of the control pipe closes, the supervisor sees the pipe close, ends the guard's group, writes the proof that the group is gone, and releases the lease. The next client then finds the proof and reports the start as ended with "client restarted".
+3. **The next client may prove a group gone by counting its members.** When the guard's leader is gone and no process of the machine belongs to the recorded group any more, the next client writes the proof itself. This covers a kill of every process at once, such as a service manager's kill of the whole service. A group whose number a new process reused still has members, so it is never taken as gone. The next client never sends a signal.
+4. **What is left is named in the client's output.** When the supervisor is gone and the recorded group still has a member, the client writes one line before it exits: an earlier agent of this machine still runs, with the agent, the start and the number of the process group. The client then exits as today, and the folder stays held. This happens only when the supervisor alone was killed, for example by a person.
+
+### Link revision 4 in sprint 9
+
+Nothing has shipped, so revision 4 is amended in place, as it was for `StartAgent.opening_turn`.
+
+| Change | What it carries |
+|---|---|
+| `AgentEnded` gains `bool worktree_removed = 6` | True when the runner removed the worktree of this start's agent before this report. False when the start had no worktree of its own, or when the worktree was kept. |
+| `AgentStartFailed` gains `bool worktree_removed = 6` | The same, for a worktree that the start made before it failed. |
+| `StartWorkerRequest` in `tools.proto` gains `bool in_lead_checkout = 8` | True for a worker that works in its lead's checkout with the lead's claim. It may not be combined with `branch`. When it is false and no branch is named, the server chooses a branch. |
+| `StartWorkerResult` in `tools.proto` gains `optional string branch = 3` | The branch of the worker's worktree, whether the lead named it or the server chose it. Absent for a worker in the lead's checkout. |
+| Comments | `StartAgent` says that every worker start, except one in the lead's checkout, carries `worktree_branch` or names a stored worktree. `ReadWorkerResult.folder` is empty when the worker's worktree was removed. The header of `tools.proto` names the server's branch. |
+
+The numbers are the next free ones today. If other work takes one first, the Contract team takes the next free number.
+
+### The public interface in sprint 9
+
+| Change | What it does |
+|---|---|
+| `Agent` gains `optional google.protobuf.Timestamp lost_at = 24` | The server time at which a restart of the client ended the agent. Absent otherwise. A resume clears it. |
+
+No call is added.
+`Agent.branch` now holds the server's branch as well. `Agent.worktree_path` is absent once the worktree was removed.
+
+### The server in sprint 9
+
+- **The Agents part** chooses a branch for a worker without one, accepts the choice "in the lead's checkout", and answers `start_worker` with the branch. It applies `worktree_removed` of both reports, and clears the stored worktree path. `read_worker` returns an empty folder for a worker without a worktree path, instead of the lead's folder.
+- **The Agents part** keeps the time of a loss: it sets it in `RunChanged` and when a start's outcome is "interrupted", clears it in `ResumeAgent`, and publishes it on the agents watch. `RunChanged` fails every lost agent before it passes any change of a worker.
+- **The Teams part** passes the new field of `start_worker` and returns the branch. The shipped instructions of the lead say that each worker gets its own worktree and branch, and when to ask for the lead's checkout.
+- **The Link part** needs no change. The two new fields of the reports travel inside the reports that it already delivers to the Agents part.
+
+### The client in sprint 9
+
+- **The runner** offers the choice "in the lead's checkout" in the schema of the tool `start_worker`, and returns the branch in the tool's answer.
+- **The runner** makes and removes the worktrees of one repository one at a time.
+- **The runner** removes a worker's worktree at the end of each of its starts, also in the recovery after a restart, and says so in the report.
+- **The guard** starts the supervisor in a process group of its own. The recovery proves a group gone by counting its members, and names a group that still runs in the client's output.
+
+### The website in sprint 9
+
+- The bell lists the agents lost in a restart, one entry for each project, above the failed requests of sprint 4. Selecting the entry opens the project's lead column.
+- The command center and the page of a worker show no worktree path once the worktree was removed. They already show the branch.
+
+The bell's sentences are proposed copy, and they are shown to the owner before the website is built.
+
+### Work items of sprint 9
+
+The rule of 2026-11-30 holds: each item is built from this design, its builder writes the few tests it needs first, and one reviewer of the other vendor checks it.
+"Starts after" names the only items that an item waits for.
+
+| Item | Side | What it builds | Files it may edit | Starts after |
+|---|---|---|---|---|
+| K-9 | Contract | The amendment of link revision 4 and the field of the public interface, with the generated code. | `src/contracts/proto/lgtm/link/v1/agents.proto`, `src/contracts/proto/lgtm/link/v1/tools.proto`, `src/contracts/proto/lgtm/v1/agents.proto`, the generated code under `src/contracts/gen/` | Nothing |
+| S9-1 | Server | A worktree for every worker: the server's branch, the lead's checkout on request, the branch in the answer, the applying of `worktree_removed`, the empty folder of `read_worker`, and the lead's instructions. | `src/server/internal/agents/workers.go`; in `src/server/internal/agents/reports.go`, `ApplyAgentEnded` and `ApplyAgentStartFailed`; `src/server/internal/teams/tools.go`; the lead's file in `src/server/internal/teams/roles/shipped/` | K-9 |
+| S9-2 | Server | The time of a loss and the order inside `RunChanged`. | In `src/server/internal/agents/reports.go`, `RunChanged`; `src/server/internal/agents/settlement.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/collection_watch.go`; a new `src/server/internal/agents/migrations/0008_lost_at.sql` | K-9, and S9-1 for `reports.go` |
+| C9-1 | Client | Worktrees in the runner: the tool's new choice and its answer, the order of worktree operations, and the removal at the end of a start and in the recovery. | `src/client/internal/runner/worktree.go`, `src/client/internal/runner/tools.go`, the release and `Recover` in `src/client/internal/runner/runner.go` | K-9 |
+| C9-2 | Client | Issue 1804: the supervisor's own process group, the proof by counting, and the line in the client's output. The issue moves to `docs/issues-closed.md`. | `src/client/internal/runner/guard.go`, `src/client/internal/runner/guard_journal.go`, `src/client/internal/runner/guard_census.go`, `src/client/internal/runner/guard_linux.go`, `src/client/internal/runner/guard_darwin.go`, the error that `Recover` returns in `src/client/internal/runner/runner.go`, the call of `Runner.Recover` in `src/client/internal/link/session.go`, `docs/issues.md`, `docs/issues-closed.md` | C9-1, for `runner.go` |
+| W9-1 | Website | The lost agents on the bell, and no worktree path after its removal. | `src/frontend/src/app.tsx`, `src/frontend/src/server/agent-records.ts`, `src/frontend/src/server/sync.ts`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/` | K-9 |
+| X9-1 | Stack | The paired checks of sprint 9. Check T1 of sprint 7 asks for the lead's checkout, because a worker without a branch now gets a worktree. | New files `src/linktest/sprint_nine_*_test.go`; in `src/linktest/sprint_seven_tools_test.go`, the arguments of check T1; the stand-in in `src/linktest/` | K-9 |
+
+No item edits the routes, the hooks of `src/server/internal/app/`, or the Link part. `RunChanged`, the settlement of `StartAgent` and the agents watch are already registered, and sprint 9 changes only what they do.
+
+### How sprint 9 is proven done
+
+The paired checks run the real server and the real client against a real PostgreSQL, with the stand-in for the harness and a real Git.
+
+| Check | Outcome | What is observed |
+|---|---|---|
+| N1 | Several workers build at once | A stand-in lead calls `start_worker` twice in one turn, without a branch. Both workers start, each in its own worktree on a branch of the form `lgtm/builder-<number>-<six characters>`, made from the lead's commit, and each answer names its branch. Each worker writes a file of the same name with different text. Each worktree holds only its own file, and the lead's checkout holds neither. |
+| N2 | Several workers build at once | A worker with `in_lead_checkout` starts in the lead's folder and shares the lead's claim. A call with both a branch and `in_lead_checkout` is refused. |
+| N3 | A finished worktree is removed | A worker that committed its work is stopped. Its worktree folder is gone, its branch holds the commit, and `Agent.worktree_path` is absent. The owner resumes it, and the stand-in receives a resume of its session in a worktree at the same path. A second worker that leaves an untracked file is stopped, and its worktree and path stay. |
+| N4 | A lost agent is named | The client is killed in the middle of a turn of a lead with two workers. After the restart all three are `failed` with "client restarted" and carry `lost_at`. Before the resume, the lead's session receives nothing. After "Resume", the lead's session receives the carry-on message, and then one notice for each worker, in order, and no notice is marked as not delivered. The clean worktrees are removed in the recovery. |
+| N5 | A lost agent is named | In the browser, the bell shows one entry for the project after the restart. Selecting it opens the lead's column. After the lead and both workers are resumed, the entry is gone. |
+| N6 | A kill of the client's process group leaves the machine able to reconnect | The client's whole process group is killed with SIGKILL while a worker runs. The agent's group ends within the supervisor's cleanup budget, the next client connects, and the agents are `failed` with "client restarted". When every process of the client and of the agent is killed at once, the next client proves the group gone by counting, and connects. When only the supervisor and the client are killed, the next client writes the line that names the agent, the start and the group, and exits. |
+| N7 | All of them, for real | On the deployed stack with the real Claude Code, the owner gives a lead a goal that needs two builders at once. Both work in their own worktrees. The owner restarts the client service in the middle of their work. The bell names the lost agents. The owner resumes the lead, which reports which workers the restart ended. |
+
+N7 is the owner's own check.
+
+### Choices of sprint 9 for the owner to confirm
+
+1. A worker works in its own worktree unless the lead asks for its checkout. The lead's checkout is the exception, not the default.
+2. The server chooses a branch for a worker without one, of the form `lgtm/<role>-<number>-<six characters>`.
+3. A worktree is removed when a start of its worker ends, and only when it holds no changed or untracked file. The removal is never forced, and no branch is ever deleted. A kept worktree stays until a later start of the same worker ends clean.
+4. A resume of a worker whose worktree was removed makes the worktree again at the same path, on its branch.
+5. An agent counts as lost in a restart when it failed with "client restarted" or "start interrupted".
+6. The bell shows lost agents for 24 hours, one entry for each project, until they are resumed. There is no action to dismiss an entry.
+7. The lead hears of its lost workers after the owner resumes it. The lead gets no tool to resume a worker in sprint 9. It starts a new worker, or the owner resumes the old one.
+8. For issue 1804, the supervisor moves into a process group of its own, and the next client may prove a group gone by counting its members. The next client never signals a group that it did not start. When the group still runs, the client names it in its output and exits, as today.
+9. One visible change: the lost agents on the bell. Its sentences are proposed copy, shown to the owner before the website is built.
 
 ## Open questions
 
@@ -1353,5 +1525,5 @@ The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint
 
 One placement waits: whether a failed command of sprint 5 after a restore shows where it happened, as its section above proposes, or on the bell as well. The proposal is built until the owner answers.
 
-The sections of sprints 6 and 7 each end with a list of choices for the owner to confirm. The items are built as proposed until the owner answers.
+The sections of sprints 6, 7 and 9 each end with a list of choices for the owner to confirm. The items are built as proposed until the owner answers.
 The fixed sentences of the new refusals and failures of sprint 5 are proposed copy and are shown to the owner before the website of sprint 5 is built.
