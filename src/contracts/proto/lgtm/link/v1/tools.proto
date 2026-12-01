@@ -92,6 +92,11 @@ message StartWorkerRequest {
   // True for a worker that works in its lead's checkout with the lead's claim. It may not be
   // combined with branch. When it is false and no branch is named, the server chooses a branch.
   bool in_lead_checkout = 8;
+  // How demanding the task is. When model_id is absent, the server chooses the model and the
+  // effort from its selection registry for the harness, the role and this complexity, among the
+  // choices of the machine's latest description. Unspecified means medium. A model_id or an
+  // effort_id that the lead names overrides the registry's choice of that part.
+  WorkerComplexity complexity = 9;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -103,6 +108,11 @@ message StartWorkerResult {
   // The branch of the worker's worktree, whether the lead named it or the server chose it.
   // Absent for a worker in the lead's checkout.
   optional string branch = 3;
+  // The model the worker starts with, whether the lead named it or the registry chose it. Empty
+  // for the adapter's default.
+  string model_id = 4;
+  // The effort the worker starts with. Empty for the adapter's default.
+  string effort_id = 5;
 }
 
 // MessageWorkerRequest sends a message to one of the caller's workers.
@@ -196,6 +206,18 @@ enum WorkerRole {
   WORKER_ROLE_TEST_WRITER = 2;
   // The worker reviews.
   WORKER_ROLE_REVIEWER = 3;
+}
+
+// WorkerComplexity is how demanding a worker's task is. The server's selection registry turns it
+// into a model and an effort.
+enum WorkerComplexity {
+  WORKER_COMPLEXITY_UNSPECIFIED = 0;
+  // A small, mechanical task.
+  WORKER_COMPLEXITY_LOW = 1;
+  // An ordinary task.
+  WORKER_COMPLEXITY_MEDIUM = 2;
+  // A hard task: design, a subtle fault, or a review that must find what others missed.
+  WORKER_COMPLEXITY_HIGH = 3;
 }
 
 // WorkerState is the server's state of a worker.

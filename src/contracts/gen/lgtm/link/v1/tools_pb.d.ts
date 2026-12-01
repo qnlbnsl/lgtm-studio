@@ -253,6 +253,16 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: bool in_lead_checkout = 8;
    */
   inLeadCheckout: boolean;
+
+  /**
+   * How demanding the task is. When model_id is absent, the server chooses the model and the
+   * effort from its selection registry for the harness, the role and this complexity, among the
+   * choices of the machine's latest description. Unspecified means medium. A model_id or an
+   * effort_id that the lead names overrides the registry's choice of that part.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 9;
+   */
+  complexity: WorkerComplexity;
 };
 
 /**
@@ -288,6 +298,21 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: optional string branch = 3;
    */
   branch?: string | undefined;
+
+  /**
+   * The model the worker starts with, whether the lead named it or the registry chose it. Empty
+   * for the adapter's default.
+   *
+   * @generated from field: string model_id = 4;
+   */
+  modelId: string;
+
+  /**
+   * The effort the worker starts with. Empty for the adapter's default.
+   *
+   * @generated from field: string effort_id = 5;
+   */
+  effortId: string;
 };
 
 /**
@@ -639,6 +664,45 @@ export enum WorkerRole {
  * Describes the enum lgtm.link.v1.WorkerRole.
  */
 export declare const WorkerRoleSchema: GenEnum<WorkerRole>;
+
+/**
+ * WorkerComplexity is how demanding a worker's task is. The server's selection registry turns it
+ * into a model and an effort.
+ *
+ * @generated from enum lgtm.link.v1.WorkerComplexity
+ */
+export enum WorkerComplexity {
+  /**
+   * @generated from enum value: WORKER_COMPLEXITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A small, mechanical task.
+   *
+   * @generated from enum value: WORKER_COMPLEXITY_LOW = 1;
+   */
+  LOW = 1,
+
+  /**
+   * An ordinary task.
+   *
+   * @generated from enum value: WORKER_COMPLEXITY_MEDIUM = 2;
+   */
+  MEDIUM = 2,
+
+  /**
+   * A hard task: design, a subtle fault, or a review that must find what others missed.
+   *
+   * @generated from enum value: WORKER_COMPLEXITY_HIGH = 3;
+   */
+  HIGH = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.WorkerComplexity.
+ */
+export declare const WorkerComplexitySchema: GenEnum<WorkerComplexity>;
 
 /**
  * WorkerState is the server's state of a worker.

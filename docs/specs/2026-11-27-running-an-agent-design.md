@@ -1665,6 +1665,18 @@ These gaps were found on the walk through the day. None blocks it. Each belongs 
 
 The open issues of tests that failed once (1823, 1838 to 1840, 1843 and 1848) do not touch the day, and they stay with the tests they name.
 
+
+### The selection registry, added on 2026-12-01
+
+The owner decided on 2026-12-01 that a lead launches every agent through one tool, with every detail in the call: which harness, which role, how demanding the task is, an optional model override, and the starting prompt. The tool is `start_worker`, and the server holds a registry that turns the complexity into a model and an effort.
+
+- `StartWorkerRequest` gains `WorkerComplexity complexity = 9`, with the values low, medium and high. Unspecified means medium.
+- When the lead names no model, the server chooses the model and the effort from the registry, by harness, role and complexity. It chooses only among the choices of the machine's latest description. When no entry of the registry is available on the machine, the adapter's default is used.
+- A model or an effort that the lead names overrides the registry's choice of that part.
+- `StartWorkerResult` gains `string model_id = 4` and `string effort_id = 5`: what the worker starts with, empty for the adapter's default.
+- The registry ships as a file of the server, one ordered list of model and effort choices for each harness, role and complexity. Changing it from the website belongs to the later part on harness settings.
+- Revision 4 is amended in place, because nothing has shipped.
+
 ## Open questions
 
 1. Does the self-contained adapter work with the installed Claude Code and its sign-in, when the client runs as a service? The plan of the runner checks it first.

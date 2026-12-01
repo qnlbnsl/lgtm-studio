@@ -152,6 +152,63 @@ func (WorkerRole) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{1}
 }
 
+// WorkerComplexity is how demanding a worker's task is. The server's selection registry turns it
+// into a model and an effort.
+type WorkerComplexity int32
+
+const (
+	WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED WorkerComplexity = 0
+	// A small, mechanical task.
+	WorkerComplexity_WORKER_COMPLEXITY_LOW WorkerComplexity = 1
+	// An ordinary task.
+	WorkerComplexity_WORKER_COMPLEXITY_MEDIUM WorkerComplexity = 2
+	// A hard task: design, a subtle fault, or a review that must find what others missed.
+	WorkerComplexity_WORKER_COMPLEXITY_HIGH WorkerComplexity = 3
+)
+
+// Enum value maps for WorkerComplexity.
+var (
+	WorkerComplexity_name = map[int32]string{
+		0: "WORKER_COMPLEXITY_UNSPECIFIED",
+		1: "WORKER_COMPLEXITY_LOW",
+		2: "WORKER_COMPLEXITY_MEDIUM",
+		3: "WORKER_COMPLEXITY_HIGH",
+	}
+	WorkerComplexity_value = map[string]int32{
+		"WORKER_COMPLEXITY_UNSPECIFIED": 0,
+		"WORKER_COMPLEXITY_LOW":         1,
+		"WORKER_COMPLEXITY_MEDIUM":      2,
+		"WORKER_COMPLEXITY_HIGH":        3,
+	}
+)
+
+func (x WorkerComplexity) Enum() *WorkerComplexity {
+	p := new(WorkerComplexity)
+	*p = x
+	return p
+}
+
+func (x WorkerComplexity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WorkerComplexity) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[2].Descriptor()
+}
+
+func (WorkerComplexity) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[2]
+}
+
+func (x WorkerComplexity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WorkerComplexity.Descriptor instead.
+func (WorkerComplexity) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{2}
+}
+
 // WorkerState is the server's state of a worker.
 type WorkerState int32
 
@@ -200,11 +257,11 @@ func (x WorkerState) String() string {
 }
 
 func (WorkerState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_tools_proto_enumTypes[2].Descriptor()
+	return file_lgtm_link_v1_tools_proto_enumTypes[3].Descriptor()
 }
 
 func (WorkerState) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_tools_proto_enumTypes[2]
+	return &file_lgtm_link_v1_tools_proto_enumTypes[3]
 }
 
 func (x WorkerState) Number() protoreflect.EnumNumber {
@@ -213,7 +270,7 @@ func (x WorkerState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkerState.Descriptor instead.
 func (WorkerState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{3}
 }
 
 // ToolRefusalKind is the fixed reason the server refused a tool call.
@@ -292,11 +349,11 @@ func (x ToolRefusalKind) String() string {
 }
 
 func (ToolRefusalKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_link_v1_tools_proto_enumTypes[3].Descriptor()
+	return file_lgtm_link_v1_tools_proto_enumTypes[4].Descriptor()
 }
 
 func (ToolRefusalKind) Type() protoreflect.EnumType {
-	return &file_lgtm_link_v1_tools_proto_enumTypes[3]
+	return &file_lgtm_link_v1_tools_proto_enumTypes[4]
 }
 
 func (x ToolRefusalKind) Number() protoreflect.EnumNumber {
@@ -305,7 +362,7 @@ func (x ToolRefusalKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolRefusalKind.Descriptor instead.
 func (ToolRefusalKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{4}
 }
 
 // CallToolRequest is one call of one tool by one agent.
@@ -659,8 +716,13 @@ type StartWorkerRequest struct {
 	// True for a worker that works in its lead's checkout with the lead's claim. It may not be
 	// combined with branch. When it is false and no branch is named, the server chooses a branch.
 	InLeadCheckout bool `protobuf:"varint,8,opt,name=in_lead_checkout,json=inLeadCheckout,proto3" json:"in_lead_checkout,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// How demanding the task is. When model_id is absent, the server chooses the model and the
+	// effort from its selection registry for the harness, the role and this complexity, among the
+	// choices of the machine's latest description. Unspecified means medium. A model_id or an
+	// effort_id that the lead names overrides the registry's choice of that part.
+	Complexity    WorkerComplexity `protobuf:"varint,9,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartWorkerRequest) Reset() {
@@ -749,6 +811,13 @@ func (x *StartWorkerRequest) GetInLeadCheckout() bool {
 	return false
 }
 
+func (x *StartWorkerRequest) GetComplexity() WorkerComplexity {
+	if x != nil {
+		return x.Complexity
+	}
+	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+}
+
 // StartWorkerResult names the worker that the server stored and is starting.
 type StartWorkerResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -758,7 +827,12 @@ type StartWorkerResult struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// The branch of the worker's worktree, whether the lead named it or the server chose it.
 	// Absent for a worker in the lead's checkout.
-	Branch        *string `protobuf:"bytes,3,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	Branch *string `protobuf:"bytes,3,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	// The model the worker starts with, whether the lead named it or the registry chose it. Empty
+	// for the adapter's default.
+	ModelId string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// The effort the worker starts with. Empty for the adapter's default.
+	EffortId      string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -810,6 +884,20 @@ func (x *StartWorkerResult) GetName() string {
 func (x *StartWorkerResult) GetBranch() string {
 	if x != nil && x.Branch != nil {
 		return *x.Branch
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetEffortId() string {
+	if x != nil {
+		return x.EffortId
 	}
 	return ""
 }
@@ -1395,7 +1483,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"stopWorker\x12D\n" +
 	"\flist_workers\x18\x0e \x01(\v2\x1f.lgtm.link.v1.ListWorkersResultH\x00R\vlistWorkers\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\x83\x03\n" +
+	"\x06result\"\xc3\x03\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x18\n" +
@@ -1404,16 +1492,21 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\teffort_id\x18\x05 \x01(\tH\x01R\beffortId\x88\x01\x01\x12M\n" +
 	"\x10permission_level\x18\x06 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01\x12\x1b\n" +
 	"\x06branch\x18\a \x01(\tH\x03R\x06branch\x88\x01\x01\x12(\n" +
-	"\x10in_lead_checkout\x18\b \x01(\bR\x0einLeadCheckoutB\v\n" +
+	"\x10in_lead_checkout\x18\b \x01(\bR\x0einLeadCheckout\x12>\n" +
+	"\n" +
+	"complexity\x18\t \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
+	"complexityB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
 	"\x11_permission_levelB\t\n" +
-	"\a_branch\"l\n" +
+	"\a_branch\"\xa4\x01\n" +
 	"\x11StartWorkerResult\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
-	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01B\t\n" +
+	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x19\n" +
+	"\bmodel_id\x18\x04 \x01(\tR\amodelId\x12\x1b\n" +
+	"\teffort_id\x18\x05 \x01(\tR\beffortIdB\t\n" +
 	"\a_branch\"G\n" +
 	"\x14MessageWorkerRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
@@ -1460,7 +1553,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x17WORKER_ROLE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13WORKER_ROLE_BUILDER\x10\x01\x12\x1b\n" +
 	"\x17WORKER_ROLE_TEST_WRITER\x10\x02\x12\x18\n" +
-	"\x14WORKER_ROLE_REVIEWER\x10\x03*\xaa\x01\n" +
+	"\x14WORKER_ROLE_REVIEWER\x10\x03*\x8a\x01\n" +
+	"\x10WorkerComplexity\x12!\n" +
+	"\x1dWORKER_COMPLEXITY_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15WORKER_COMPLEXITY_LOW\x10\x01\x12\x1c\n" +
+	"\x18WORKER_COMPLEXITY_MEDIUM\x10\x02\x12\x1a\n" +
+	"\x16WORKER_COMPLEXITY_HIGH\x10\x03*\xaa\x01\n" +
 	"\vWorkerState\x12\x1c\n" +
 	"\x18WORKER_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15WORKER_STATE_STARTING\x10\x01\x12\x18\n" +
@@ -1496,54 +1594,56 @@ func file_lgtm_link_v1_tools_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_tools_proto_rawDescData
 }
 
-var file_lgtm_link_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_lgtm_link_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_lgtm_link_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(MessageWorkerDelivery)(0),   // 0: lgtm.link.v1.MessageWorkerDelivery
 	(WorkerRole)(0),              // 1: lgtm.link.v1.WorkerRole
-	(WorkerState)(0),             // 2: lgtm.link.v1.WorkerState
-	(ToolRefusalKind)(0),         // 3: lgtm.link.v1.ToolRefusalKind
-	(*CallToolRequest)(nil),      // 4: lgtm.link.v1.CallToolRequest
-	(*CallToolResponse)(nil),     // 5: lgtm.link.v1.CallToolResponse
-	(*StartWorkerRequest)(nil),   // 6: lgtm.link.v1.StartWorkerRequest
-	(*StartWorkerResult)(nil),    // 7: lgtm.link.v1.StartWorkerResult
-	(*MessageWorkerRequest)(nil), // 8: lgtm.link.v1.MessageWorkerRequest
-	(*MessageWorkerResult)(nil),  // 9: lgtm.link.v1.MessageWorkerResult
-	(*ReadWorkerRequest)(nil),    // 10: lgtm.link.v1.ReadWorkerRequest
-	(*ReadWorkerResult)(nil),     // 11: lgtm.link.v1.ReadWorkerResult
-	(*StopWorkerRequest)(nil),    // 12: lgtm.link.v1.StopWorkerRequest
-	(*StopWorkerResult)(nil),     // 13: lgtm.link.v1.StopWorkerResult
-	(*ListWorkersRequest)(nil),   // 14: lgtm.link.v1.ListWorkersRequest
-	(*ListWorkersResult)(nil),    // 15: lgtm.link.v1.ListWorkersResult
-	(*WorkerSummary)(nil),        // 16: lgtm.link.v1.WorkerSummary
-	(*ToolRefusal)(nil),          // 17: lgtm.link.v1.ToolRefusal
-	(PermissionLevel)(0),         // 18: lgtm.link.v1.PermissionLevel
+	(WorkerComplexity)(0),        // 2: lgtm.link.v1.WorkerComplexity
+	(WorkerState)(0),             // 3: lgtm.link.v1.WorkerState
+	(ToolRefusalKind)(0),         // 4: lgtm.link.v1.ToolRefusalKind
+	(*CallToolRequest)(nil),      // 5: lgtm.link.v1.CallToolRequest
+	(*CallToolResponse)(nil),     // 6: lgtm.link.v1.CallToolResponse
+	(*StartWorkerRequest)(nil),   // 7: lgtm.link.v1.StartWorkerRequest
+	(*StartWorkerResult)(nil),    // 8: lgtm.link.v1.StartWorkerResult
+	(*MessageWorkerRequest)(nil), // 9: lgtm.link.v1.MessageWorkerRequest
+	(*MessageWorkerResult)(nil),  // 10: lgtm.link.v1.MessageWorkerResult
+	(*ReadWorkerRequest)(nil),    // 11: lgtm.link.v1.ReadWorkerRequest
+	(*ReadWorkerResult)(nil),     // 12: lgtm.link.v1.ReadWorkerResult
+	(*StopWorkerRequest)(nil),    // 13: lgtm.link.v1.StopWorkerRequest
+	(*StopWorkerResult)(nil),     // 14: lgtm.link.v1.StopWorkerResult
+	(*ListWorkersRequest)(nil),   // 15: lgtm.link.v1.ListWorkersRequest
+	(*ListWorkersResult)(nil),    // 16: lgtm.link.v1.ListWorkersResult
+	(*WorkerSummary)(nil),        // 17: lgtm.link.v1.WorkerSummary
+	(*ToolRefusal)(nil),          // 18: lgtm.link.v1.ToolRefusal
+	(PermissionLevel)(0),         // 19: lgtm.link.v1.PermissionLevel
 }
 var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
-	6,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
-	8,  // 1: lgtm.link.v1.CallToolRequest.message_worker:type_name -> lgtm.link.v1.MessageWorkerRequest
-	10, // 2: lgtm.link.v1.CallToolRequest.read_worker:type_name -> lgtm.link.v1.ReadWorkerRequest
-	12, // 3: lgtm.link.v1.CallToolRequest.stop_worker:type_name -> lgtm.link.v1.StopWorkerRequest
-	14, // 4: lgtm.link.v1.CallToolRequest.list_workers:type_name -> lgtm.link.v1.ListWorkersRequest
-	7,  // 5: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
-	9,  // 6: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
-	11, // 7: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
-	13, // 8: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
-	15, // 9: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
-	17, // 10: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
+	7,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
+	9,  // 1: lgtm.link.v1.CallToolRequest.message_worker:type_name -> lgtm.link.v1.MessageWorkerRequest
+	11, // 2: lgtm.link.v1.CallToolRequest.read_worker:type_name -> lgtm.link.v1.ReadWorkerRequest
+	13, // 3: lgtm.link.v1.CallToolRequest.stop_worker:type_name -> lgtm.link.v1.StopWorkerRequest
+	15, // 4: lgtm.link.v1.CallToolRequest.list_workers:type_name -> lgtm.link.v1.ListWorkersRequest
+	8,  // 5: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
+	10, // 6: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
+	12, // 7: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
+	14, // 8: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
+	16, // 9: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
+	18, // 10: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
 	1,  // 11: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
-	18, // 12: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
-	0,  // 13: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	2,  // 14: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
-	16, // 15: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
-	1,  // 16: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
-	2,  // 17: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
-	3,  // 18: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	19, // 12: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	2,  // 13: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	0,  // 14: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	3,  // 15: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
+	17, // 16: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	1,  // 17: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
+	3,  // 18: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
+	4,  // 19: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }
@@ -1575,7 +1675,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_tools_proto_rawDesc), len(file_lgtm_link_v1_tools_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,

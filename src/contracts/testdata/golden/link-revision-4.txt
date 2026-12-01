@@ -62,10 +62,13 @@ message lgtm.link.v1.StartWorkerRequest
   6 permission_level lgtm.link.v1.PermissionLevel optional
   7 branch string optional
   8 in_lead_checkout bool
+  9 complexity lgtm.link.v1.WorkerComplexity
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
   3 branch string optional
+  4 model_id string
+  5 effort_id string
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string
@@ -102,6 +105,11 @@ enum lgtm.link.v1.WorkerRole
   1 WORKER_ROLE_BUILDER
   2 WORKER_ROLE_TEST_WRITER
   3 WORKER_ROLE_REVIEWER
+enum lgtm.link.v1.WorkerComplexity
+  0 WORKER_COMPLEXITY_UNSPECIFIED
+  1 WORKER_COMPLEXITY_LOW
+  2 WORKER_COMPLEXITY_MEDIUM
+  3 WORKER_COMPLEXITY_HIGH
 enum lgtm.link.v1.WorkerState
   0 WORKER_STATE_UNSPECIFIED
   1 WORKER_STATE_STARTING
