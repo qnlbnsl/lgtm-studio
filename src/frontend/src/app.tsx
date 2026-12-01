@@ -21,7 +21,7 @@ import './dialogs';
 import { ThreadView, samplePageThread } from './thread';
 import { Home, AllProjects } from './screens/home';
 import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage } from './screens/project';
-import { ChatTab } from './screens/chat';
+import { ChatTab, RealAgentThread } from './screens/chat';
 import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
 import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView } from './screens/mission';
 import { seedDefine, homeTab } from './define';
@@ -39,7 +39,7 @@ import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
 import * as server from './server/sync';
-import { projectAwaitingJoin } from './server/agent-records';
+import { projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
 import { Usage, seedUsage } from './screens/usage';
 import { emptyWorkflow } from './screens/workflow';
 import { emptyMocks } from './screens/mocks';
@@ -106,11 +106,15 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
           const inProject = route.parts[0] === 'p' && route.parts[1] === p.id;
           const onLead = inProject && route.parts[2] === 'conversation' && (!route.parts[3] || route.parts[3] === lead.id);
           return <div key={p.id}>
-            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!)} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
               <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              {s.server.agentMode && projectWorkers(s, p).map((worker) => <TreeRow key={worker.id} kind="agent" depth={2}
+                to={routeForAgent(s, worker)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id}
+                icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name}
+                state={workerStateWord(worker)} tone={worker.state === 'failed' ? 'error' : null} />)}
               {teamsOf(s, p.id).map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
@@ -472,7 +476,62 @@ const realView = (tab: string, rest: string[]) => {
   const view = REAL_VIEWS[tab];
   return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
 };
-const REAL_TABS = ['end-result', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
+const REAL_TABS = ['end-result', 'center', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
+
+function RealProjectShell({ s, lead, path, home, tabrow, flush, children }: {
+  s: State; lead: Agent; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
+}) {
+  const scope = server.captureSession();
+  const narrow = useMedia('(max-width: 1100px)');
+  const pane = s.ui.mcPane || (home ? 'talk' : 'doc');
+  const talk = narrow ? pane === 'talk' : !!s.prefs.panelOpen;
+  const side = !narrow || pane === 'doc';
+  const both = talk && side;
+  const previousPath = useRef(path);
+  const root = useRef<HTMLDivElement>(null);
+  const cols = useRef<HTMLDivElement>(null);
+  const talkEl = useRef<HTMLElement>(null);
+  const [widths, setWidths] = useState({ talk: 520, all: 1200 });
+  useEffect(() => {
+    if (narrow && previousPath.current !== path) showView();
+    previousPath.current = path;
+    const row = root.current?.querySelector<HTMLElement>(':scope > .tabrow');
+    const tab = row?.querySelector('.tab[aria-selected="true"]');
+    if (!row || !tab) return;
+    const bounds = tab.getBoundingClientRect();
+    const left = row.querySelector('.tab-start')?.getBoundingClientRect().right ?? row.getBoundingClientRect().left;
+    const right = row.getBoundingClientRect().right;
+    if (bounds.right > right - 16) row.scrollLeft += bounds.right - right + 16;
+    else if (bounds.left < left + 10) row.scrollLeft += bounds.left - left - 10;
+  }, [path, narrow]);
+  useLayoutEffect(() => {
+    const all = cols.current; const column = talkEl.current;
+    if (!both || !all || !column || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setWidths((old) => {
+      const talk = column.offsetWidth; const width = all.offsetWidth;
+      return old.talk === talk && old.all === width ? old : { talk, all: width };
+    });
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(all);
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [both]);
+  return <div ref={root} class={cx('mc', narrow && 'narrow')}>
+    {tabrow}
+    <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
+      {talk && <section ref={talkEl} class="mc-talk" aria-label={lead.name}>
+        {scope && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />}
+        {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
+          value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
+      </section>}
+      {side && <div class="mc-pane no-list">
+        <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>
+      </div>}
+    </div>
+  </div>;
+}
+
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
   const tab = route.parts[2] || homeTab(s, project); const lead = leadOf(s, project);
@@ -484,6 +543,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
   const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', chat: 'conversation', mocks: 'design' } as Record<string, string>)[tab];
   const p3 = route.parts[3]; const q = route.query.toString();
+  const chatAgent = tab === 'conversation' ? agentOf(s, p3 || lead.id) : null;
+  const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
   const moved = real ? null : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
     : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
     : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
@@ -499,25 +560,24 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || 'Sprint';
     if (tab === 'task') return byId(s.tasks, p3)?.label || 'Task';
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : 'Team'; }
-    if (tab === 'conversation') return (p3 && agentOf(s, p3)?.name) || tx('app.project_view.project_lead');
+    if (tab === 'conversation') return chatName || tx('app.project_view.project_lead');
     if (tab === 'status') return p3 === 'review' ? 'Reviews' : 'Status';
     if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || 'Settings';
     if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || 'Design';
     return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
-  useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name]);
+  useEffect(() => { document.title = `${pageName()} · ${project.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [route.path, project.name, chatName]);
+  const narrow = useMedia('(max-width: 1180px)');
   // An address that is moving shows nothing for the one frame before it moves.
   if (moved) return null;
-  const chatAgent = tab === 'conversation' ? agentOf(s, route.parts[3] || lead.id) : null;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
-  const narrow = useMedia('(max-width: 1180px)');
   const open = answerableRequests(s, { project: project.id }).length;
   const tabs: TabItem[] = [
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
-    !live.on && homeTab(s, project) === 'center' && { id: 'center', label: 'Command center', icon: 'layout-dashboard', short: true },
+    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: !real },
     (live.on || homeTab(s, project) !== 'end-result') && { id: 'board', label: 'Board' },
     !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: 'End result' },
     // The mock has a view for the questions of a project. The live website does not have it yet.
@@ -557,9 +617,20 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const wantPanel = docked && s.prefs.panelOpen && !(narrow && s.ui?.panelAuto !== true);
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
+  if (realPage && tab === 'conversation') return <div class="workspace">
+    <div class="view">
+      <div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+        <Tabs tabs={tabs} current={null} base={`/p/${project.id}/`} />
+      </div>
+      <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
+        <ChatTab s={s} project={project} agentId={p3 || lead.id} route={route} />
+      </div>
+    </div>
+  </div>;
   let body: ComponentChildren;
   if (real) body = realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
+    : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title={tx('app.project_view.this_page_does_not_exist')}>
@@ -625,13 +696,25 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <TerminalPanel s={s} place={project} onClose={() => { if (tab === 'terminal') go(`/p/${project.id}/board`); }} />
   </div>;
   const focus = !!s.ui.focus && (tab === 'board' || tab === 'design' && p3 === 'architecture');
+  if (real) {
+    const home = current === 'end-result' && homeTab(s, project) === 'end-result';
+    return <div class="workspace"><div class="view">
+      <RealProjectShell s={s} lead={lead} path={route.path} home={home} flush={fill} tabrow={<div class="tabrow" role="tablist"
+        aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+        <TalkToggle s={s} home={home} locked={false} />
+        <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
+      </div>}>
+        {body}
+      </RealProjectShell>
+    </div></div>;
+  }
   if (!live.on) {
     // Another agent's thread takes the lead's place in the conversation's column, from its address or from "Open thread".
-    const named = !real && tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
-    const otherAgent = named || (real ? null : side);
+    const named = tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
+    const otherAgent = named || side;
     const back = () => { act.closeSidePanel(); if (named) { if (history.length > 1) history.back(); else go(`/p/${project.id}/${homeTab(s, project)}`); } };
     // Git, Files, the message board and Questions have a list of their own. It sits on the far right, and it can be hidden.
-    const hasList = !real && (['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0));
+    const hasList = ['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0);
     return <div class="workspace">
       <div class="view">
         <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>

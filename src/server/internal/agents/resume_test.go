@@ -14,7 +14,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -38,7 +37,7 @@ func TestResumeStartAndCleanup(t *testing.T) {
 
 	lead := f.lead(t, f.connected, "starting", true)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.ApplyAgentStarted(ctx, tx, lead.machine, lead.started(lead.runOrNew(t)))
+		return f.service.ApplyAgentStarted(ctx, tx, lead.machine, lead.started(recordsID(t)))
 	})
 	firstRun := storetest.Scalar[string](t, f.observer, "SELECT run_id FROM agents WHERE id = $1", lead.agent)
 	f.turnEnd(t, lead, firstRun, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
@@ -61,11 +60,13 @@ func TestResumeStartAndCleanup(t *testing.T) {
 	if newStart == lead.start || reply.GetTurn() != 4 {
 		t.Fatalf("The resume returned start %q and turn %d, want a new start and turn 4.", newStart, reply.GetTurn())
 	}
-	f.requireLead(t, lead, "starting", "", 0, "", false, true, 4)
+	resumed := lead
+	resumed.start = newStart
+	f.requireLead(t, resumed, "starting", "", 0, "", false, true, 4)
 	f.requireNote(t, lead, 3, 1, 3, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED)
 	f.requireUserItem(t, lead, 4, 4, followUp)
 	f.requireResumeHold(t, lead, newStart, true)
-	command := f.agentCommands(t, lead, link.CommandStartAgent)
+	command := f.resumeStarts(t, lead.machine)
 	if len(command) != 1 || command[0].GetStartAgent().GetResumeSessionId() != "scripted-session" ||
 		command[0].GetStartAgent().GetGoal() != followUp {
 		t.Fatal("The resume did not queue the saved session and the owner's message.")
@@ -82,8 +83,6 @@ func TestResumeStartAndCleanup(t *testing.T) {
 	})
 	f.requireResumeHold(t, lead, newStart, true)
 
-	resumed := lead
-	resumed.start = newStart
 	resumed.run = recordsID(t)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStartFailed(ctx, tx, lead.machine, &linkv1.AgentStartFailed{
@@ -98,7 +97,7 @@ func TestResumeStartAndCleanup(t *testing.T) {
 	if err != nil || reply.GetTurn() != 7 {
 		t.Fatalf("The resume after a missing session did not open turn 7: %v", err)
 	}
-	commands := f.agentCommands(t, lead, link.CommandStartAgent)
+	commands := f.resumeStarts(t, lead.machine)
 	if len(commands) != 2 || commands[1].GetStartAgent().ResumeSessionId != nil ||
 		commands[1].GetStartAgent().GetGoal() != initialRecordsGoal {
 		t.Fatal("A missing session did not restart with the original goal.")
@@ -118,11 +117,19 @@ func TestResumeStartAndCleanup(t *testing.T) {
 	f.requireLead(t, resumed, "idle", resumed.run, 0, "", false, true, 7)
 }
 
-func (lead reportLead) runOrNew(t *testing.T) string {
-	if lead.run != "" {
-		return lead.run
+func (f *actionsFixture) resumeStarts(t *testing.T, machine string) []*linkv1.Command {
+	t.Helper()
+	payloads := storetest.Rows[[]byte](t, f.observer, `
+SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'start_agent' ORDER BY seq`, machine)
+	commands := make([]*linkv1.Command, 0, len(payloads))
+	for _, payload := range payloads {
+		command := new(linkv1.Command)
+		if err := proto.Unmarshal(payload, command); err != nil {
+			t.Fatal(err)
+		}
+		commands = append(commands, command)
 	}
-	return recordsID(t)
+	return commands
 }
 
 func (f *actionsFixture) signedInChoice(t *testing.T, lead reportLead) {
@@ -186,6 +193,6 @@ func (f resumeCommandFixture) EnqueueCommand(ctx context.Context, tx *store.Tx, 
 	_, err = tx.Exec(ctx, `
 INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
 VALUES ($1, $2, 'start_agent', $3, transaction_timestamp(),
-    transaction_timestamp() + $4 * interval '1 microsecond')`, id, machine, payload, ttl.Microseconds())
+    transaction_timestamp() + $4::bigint * interval '1 microsecond')`, id, machine, payload, ttl.Microseconds())
 	return id, err
 }

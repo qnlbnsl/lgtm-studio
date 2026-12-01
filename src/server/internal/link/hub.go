@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"sync"
 )
@@ -12,6 +13,7 @@ var ErrSuperseded = errors.New("A newer connection of this machine replaced this
 type Hub struct {
 	mu       sync.Mutex
 	machines map[string]*hubMachine
+	tokens   map[[sha256.Size]byte]*Handle
 }
 
 type hubMachine struct {
@@ -37,10 +39,12 @@ type Handle struct {
 	firstFramePending    bool
 	started, finished    bool
 	watchedBeforeWelcome bool
+	tokenHash            [sha256.Size]byte
+	hasToken             bool
 }
 
 func NewHub() *Hub {
-	return &Hub{machines: make(map[string]*hubMachine)}
+	return &Hub{machines: make(map[string]*hubMachine), tokens: make(map[[sha256.Size]byte]*Handle)}
 }
 
 func (h *Hub) Track(machineID, streamID string, ctx context.Context, cancel context.CancelCauseFunc) *Handle {
@@ -123,6 +127,7 @@ func (h *Hub) Admit(handle *Handle, commit func() (int64, bool, error)) error {
 	if unknown {
 		if m.current != nil {
 			m.current.cancel(errDatabaseUnavailable)
+			h.revokeToken(m.current)
 		}
 		m.current = nil
 		return errDatabaseUnavailable
@@ -135,6 +140,7 @@ func (h *Hub) Admit(handle *Handle, commit func() (int64, bool, error)) error {
 	}
 	if m.current != nil && m.current != handle {
 		m.current.cancel(ErrSuperseded)
+		h.revokeToken(m.current)
 	}
 	m.generation = generation
 	_, tracked := m.handles[handle]
@@ -146,6 +152,11 @@ func (h *Hub) Admit(handle *Handle, commit func() (int64, bool, error)) error {
 }
 
 func (h *Hub) BeginWelcome(handle *Handle) error {
+	return h.beginWelcome(handle, "")
+}
+
+// beginWelcome publishes the credential immediately before the write that can reveal it.
+func (h *Hub) beginWelcome(handle *Handle, token string) error {
 	leave, err := h.enter(handle.ctx, handle)
 	if err != nil {
 		return err
@@ -160,7 +171,30 @@ func (h *Hub) BeginWelcome(handle *Handle) error {
 		return ErrNotCurrent
 	}
 	handle.started = true
+	if token != "" {
+		handle.tokenHash = sha256.Sum256([]byte(token))
+		handle.hasToken = true
+		h.tokens[handle.tokenHash] = handle
+	}
 	return nil
+}
+
+// revokeToken forgets a credential while the caller holds the hub mutex.
+func (h *Hub) revokeToken(handle *Handle) {
+	if handle.hasToken {
+		delete(h.tokens, handle.tokenHash)
+		handle.hasToken = false
+	}
+}
+
+func (h *Hub) connectionForToken(hash [sha256.Size]byte) *Handle {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	handle := h.tokens[hash]
+	if handle == nil || handle.machine.current != handle || handle.machine.removed || handle.ctx.Err() != nil {
+		return nil
+	}
+	return handle
 }
 
 func (h *Hub) FinishWelcome(handle *Handle) {
@@ -190,6 +224,7 @@ func (h *Hub) Unregister(handle *Handle) {
 	if m.current == handle {
 		m.current = nil
 	}
+	h.revokeToken(handle)
 	h.forgetIdle(handle.machineID, m)
 }
 
@@ -254,6 +289,9 @@ func (h *Hub) EndRemoved(machineID string) {
 	defer h.mu.Unlock()
 	if m := h.machines[machineID]; m != nil {
 		m.removed = true
+		if m.current != nil {
+			h.revokeToken(m.current)
+		}
 		m.cancelRemoved()
 	}
 }

@@ -4,7 +4,6 @@ package link
 import (
 	"context"
 	"crypto/ed25519"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -15,8 +14,6 @@ import (
 
 // Service handles machine joins and streams.
 type Service struct {
-	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
-	linkv1connect.UnimplementedLinkServiceHandler
 	store        *store.Store
 	tokens       *machines.Tokens
 	serverKey    ed25519.PublicKey

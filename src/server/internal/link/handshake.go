@@ -21,7 +21,7 @@ import (
 const (
 	HandshakeTimeout     = 10 * time.Second
 	LinkRefusalKey       = "Lgtm-Link-Refusal"
-	LinkRevision         = 3
+	LinkRevision         = 4
 	lookupTimeout        = 15 * time.Second
 	openQueueSize        = 16
 	terminalWriteTimeout = 2 * time.Second
@@ -29,7 +29,7 @@ const (
 
 var (
 	errHandshakeDeadline = errors.New("The machine did not answer in time.")
-	errLinkRevision      = errors.New("The server speaks revision 3 of the link.")
+	errLinkRevision      = errors.New("The server speaks revision 4 of the link.")
 	errMachineSignature  = errors.New("The machine's signature did not verify.")
 	errLinkStopping      = errors.New("The server is stopping.")
 	errLinkFinished      = errors.New("The link stream finished.")
@@ -260,7 +260,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
 		LinkRevision: LinkRevision,
 	}
-	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.BeginWelcome(h.handle) }, func() error {
+	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.beginWelcome(h.handle, admitted.ConnectionToken) }, func() error {
 		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})
 	})
 	if err != nil {

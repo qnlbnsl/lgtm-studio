@@ -306,6 +306,9 @@ const (
 	descriptionLimit    = 32768
 	adapterVersionLimit = 128
 	heldStartsLimit     = 64
+	worktreePathLimit   = 8192
+	toolPreviewLimit    = 2048
+	toolOutputLimit     = 1 << 20
 )
 
 // describedHarness names the harnesses whose adapter the runner can describe and start.
@@ -313,7 +316,7 @@ func describedHarness(name string) bool {
 	return name == "claude" || name == "codex"
 }
 
-// validAgentReport checks the shape of the reports that Sprint 5 adds.
+// validAgentReport checks the shape of the reports that Sprint 5 and revision 4 add.
 func validAgentReport(event *linkv1.Event) bool {
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_AgentStarted:
@@ -326,7 +329,8 @@ func validAgentReport(event *linkv1.Event) bool {
 			validOptionalReportString(started.CheckedOutBranch, branchLimit) &&
 			validOptionalReportString(started.ModelId, choiceIDLimit) &&
 			validOptionalReportString(started.EffortId, choiceIDLimit) &&
-			validOptionalReportString(started.ModeId, choiceIDLimit)
+			validOptionalReportString(started.ModeId, choiceIDLimit) &&
+			validOptionalReportString(started.WorktreePath, worktreePathLimit)
 	case *linkv1.Event_AgentStartFailed:
 		if report == nil {
 			return false
@@ -357,6 +361,15 @@ func validAgentReport(event *linkv1.Event) bool {
 		return report != nil && report.RepositoryMade != nil && validRepositoryMade(report.RepositoryMade)
 	case *linkv1.Event_AgentStarts:
 		return report != nil && report.AgentStarts != nil && validHeldStarts(report.AgentStarts.GetStarts())
+	case *linkv1.Event_MessageDelivered:
+		if report == nil {
+			return false
+		}
+		delivered := report.MessageDelivered
+		return delivered != nil && validAgentIdentity(delivered.GetAgentId(), delivered.GetStartId(), delivered.GetRunId()) &&
+			delivered.GetItem() != 0 && delivered.GetItem() <= 1<<63-1 &&
+			delivered.GetOutcome() >= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED &&
+			delivered.GetOutcome() <= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD
 	default:
 		return false
 	}
@@ -375,6 +388,9 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}
@@ -383,7 +399,9 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 
 func validEndReason(reason linkv1.AgentReportReason) bool {
 	switch reason {
-	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
@@ -417,7 +435,18 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 		return tool != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS &&
 			validReportString(tool.GetTitle(), toolTitleLimit) &&
 			tool.GetRevision() >= 1 && tool.GetRevision() <= 1<<63-1 &&
-			tool.GetStatus() >= linkv1.ToolStatus_TOOL_STATUS_PENDING && tool.GetStatus() <= linkv1.ToolStatus_TOOL_STATUS_FAILED
+			tool.GetStatus() >= linkv1.ToolStatus_TOOL_STATUS_PENDING && tool.GetStatus() <= linkv1.ToolStatus_TOOL_STATUS_FAILED &&
+			tool.GetKind() >= linkv1.ToolKind_TOOL_KIND_READ && tool.GetKind() <= linkv1.ToolKind_TOOL_KIND_OTHER &&
+			validReportString(tool.GetPreview(), toolPreviewLimit) && tool.GetOutputBytes() <= toolOutputLimit
+	case *linkv1.ThreadOutput_ToolOutput:
+		if part == nil {
+			return false
+		}
+		piece := part.ToolOutput
+		text := piece.GetText()
+		return piece != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOL_OUTPUT &&
+			text != "" && validReportString(text, textPieceLimit) &&
+			uint64(piece.GetPosition())+uint64(len(text)) <= toolOutputLimit
 	case *linkv1.ThreadOutput_Note:
 		if part == nil {
 			return false

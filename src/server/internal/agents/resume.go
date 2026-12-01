@@ -1,0 +1,216 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const (
+	resumeStartTTL = 5 * time.Minute
+	carryOnMessage = "LGTM Studio resumed this conversation after it ended. Continue the work where it stopped."
+)
+
+var (
+	errResumeMachineRemoved = store.NewDomainError("The machine was removed.")
+	errResumeAgentLive      = store.NewDomainError("The agent has not ended.")
+	errResumeCleaningUp     = store.NewDomainError("The agent's earlier start is still being cleaned up.")
+	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
+	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
+	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+)
+
+// ResumeAgent starts a final agent again and stores the turn that opens the new start.
+func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.ResumeAgentRequest]) (*connect.Response[webv1.ResumeAgentResponse], error) {
+	agentID, message := req.Msg.GetAgentId(), req.Msg.GetText()
+	if err := validateActionAgent(ctx, agentID); err != nil {
+		return nil, err
+	}
+	if len(message) > messageTextLimit || !utf8.ValidString(message) || strings.ContainsRune(message, 0) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errMessageInvalid)
+	}
+	if strings.TrimSpace(message) == "" {
+		message = ""
+	}
+	keys := req.Header().Values(store.RequestKeyHeader)
+	if len(keys) != 1 || keys[0] == "" {
+		return nil, agentActionWriteError(store.ErrInvalidRequestKey)
+	}
+
+	const version = 1
+	receipt := store.Request{
+		Key: keys[0], Caller: actionOwner, Procedure: lgtmv1connect.AgentServiceResumeAgentProcedure,
+		ReceiptSafe: true, FingerprintVersion: version,
+		Fingerprints: map[int16][]byte{version: []byte(agentID + "\x00" + message)},
+	}
+	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		turn, err := s.resumeAgent(ctx, tx, agentID, message)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&webv1.ResumeAgentResponse{Turn: uint64(turn)})
+	})
+	if err != nil {
+		return nil, resumeWriteError(err)
+	}
+	response := new(webv1.ResumeAgentResponse)
+	if err := proto.Unmarshal(reply, response); err != nil {
+		return nil, agentActionWriteError(errActionInternal)
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, message string) (int64, error) {
+	var machineID string
+	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errActionNoAgent
+	}
+	if err != nil {
+		return 0, err
+	}
+	machine, err := s.registry.Lock(ctx, tx, machineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return 0, errResumeMachineRemoved
+	}
+	if err != nil {
+		return 0, err
+	}
+	held, err := s.actionMachineHeld(ctx, tx, machine)
+	if err != nil {
+		return 0, err
+	}
+	if !held {
+		return 0, errActionOffline
+	}
+
+	var lead resumeLead
+	if err := tx.QueryRow(ctx, `
+SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
+       harness, model_id, effort_id, permission_level, last_turn, project_id
+FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
+		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
+		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID); err != nil {
+		return 0, err
+	}
+	if lead.state != "stopped" && lead.state != "failed" {
+		return 0, errResumeAgentLive
+	}
+	if lead.holdsFolder {
+		return 0, errResumeCleaningUp
+	}
+
+	var folderID, originalGoal string
+	start := &linkv1.StartAgent{
+		AgentId: agentID, Harness: lead.harness, ModelId: lead.modelID, EffortId: lead.effortID,
+		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
+	}
+	if err := tx.QueryRow(ctx, `
+SELECT f.id, f.resolved_path, f.first_commit, p.goal
+FROM projects p JOIN repository_folders f
+    ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
+WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
+		Scan(&folderID, &start.ResolvedPath, &start.FirstCommit, &originalGoal); err != nil {
+		return 0, err
+	}
+	own, other, err := projects.FolderHolds(ctx, tx, folderID, agentID)
+	if err != nil {
+		return 0, err
+	}
+	if own {
+		return 0, errResumeCleaningUp
+	}
+	if other {
+		return 0, errResumeFolderHeld
+	}
+	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
+	if err != nil {
+		return 0, err
+	}
+	if !description.GetSignedIn() {
+		return 0, errResumeSignedOut
+	}
+
+	origin := ownerMessage
+	if message == "" {
+		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
+	}
+	start.Goal = message
+	if lead.resumeOpensNewSession() {
+		start.Goal = originalGoal
+		if message != "" {
+			start.Goal += "\n\n" + message
+		}
+	} else {
+		start.ResumeSessionId = lead.sessionID
+		if message == "" {
+			start.Goal = carryOnMessage
+		}
+	}
+	if !validMessageText(start.Goal) {
+		return 0, errMessageInvalid
+	}
+	if message == "" {
+		message = carryOnMessage
+	}
+
+	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
+	startID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, resumeStartTTL)
+	if errors.Is(err, link.ErrAgentStartsNotReady) {
+		return 0, errResumeNotReady
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := projects.ReserveLeadFolder(ctx, tx, folderID, agentID, startID); err != nil {
+		return 0, err
+	}
+	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
+		return 0, err
+	}
+
+	var turn, revision int64
+	err = tx.QueryRow(ctx, `
+UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL, session_id = NULL, mode_id = NULL,
+    failure_reason = NULL, failure_before_start = false, holds_folder = true,
+    created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
+    start_turn = last_item_number + 1, last_turn = last_item_number + 1,
+    last_item_number = last_item_number + 1, thread_revision = thread_revision + 1,
+    state_thread_revision = thread_revision + 1
+WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID).Scan(&turn, &revision)
+	if err != nil {
+		return 0, err
+	}
+	if err := insertMessageItem(ctx, tx, agentID, startID, turn, turn, revision, origin, message); err != nil {
+		return 0, err
+	}
+	return turn, recordLeadReference(tx, false, "agents", "", agentID)
+}
+
+func resumeWriteError(err error) error {
+	switch {
+	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
+		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, errResumeNotReady):
+		return connect.NewError(connect.CodeUnavailable, err)
+	case errors.Is(err, errMessageInvalid):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	default:
+		return agentActionWriteError(err)
+	}
+}

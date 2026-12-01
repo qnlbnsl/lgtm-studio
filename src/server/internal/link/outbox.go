@@ -75,6 +75,11 @@ VALUES ($1, $2, $3, $4, $5, $6)`, id, machineID, kind, payload, createdAt, expir
 	if err != nil {
 		return "", err
 	}
+	if start := clean.GetStartAgent(); len(start.GetInstructionsSha256()) != 0 {
+		if err := recordStartInstructions(ctx, tx, machineID, id, start); err != nil {
+			return "", err
+		}
+	}
 	if kind == "scan_harnesses" || kind == "restart" {
 		tag, err := tx.Exec(ctx, `
 UPDATE link_commands SET failed_request_until = NULL
@@ -92,6 +97,16 @@ WHERE machine_id = $1 AND action = $2 AND failed_request_until IS NOT NULL`, mac
 		return "", err
 	}
 	return id, nil
+}
+
+func recordStartInstructions(ctx context.Context, tx *store.Tx, machineID, startID string, start *linkv1.StartAgent) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO link_start_instructions (machine_id, agent_id, start_id, instructions_sha256)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (machine_id, agent_id) DO UPDATE
+SET start_id = EXCLUDED.start_id, instructions_sha256 = EXCLUDED.instructions_sha256`,
+		machineID, start.AgentId, startID, start.InstructionsSha256)
+	return err
 }
 
 // commandAction rebuilds the payload from declared action fields.

@@ -15,6 +15,7 @@ const (
 	CommandLookAtFolder    CommandKind = "look_at_folder"
 	CommandStartAgent      CommandKind = "start_agent"
 	CommandPrompt          CommandKind = "prompt"
+	CommandSteer           CommandKind = "steer"
 	CommandCancelTurn      CommandKind = "cancel_turn"
 	CommandStopAgent       CommandKind = "stop_agent"
 	CommandDescribeHarness CommandKind = "describe_harness"
@@ -28,6 +29,7 @@ const (
 	ReportAgentStarted     ReportKind = "agent_started"
 	ReportAgentStartFailed ReportKind = "agent_start_failed"
 	ReportThreadOutput     ReportKind = "thread_output"
+	ReportMessageDelivered ReportKind = "message_delivered"
 	ReportTurnEnded        ReportKind = "turn_ended"
 	ReportAgentEnded       ReportKind = "agent_ended"
 	ReportHarnessDescribed ReportKind = "harness_described"
@@ -80,6 +82,9 @@ type RunChange struct {
 	FirstEventNumber                uint64
 }
 
+type StartInstructionsHandler func(context.Context, *store.Tx, string, *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error)
+type CallToolHandler func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+
 // PartHooks run inside the Link write with its context and transaction.
 // An error aborts the write, and a later attempt may call the hook again.
 // Hooks may write part records, record feed changes, and enqueue for the locked machine.
@@ -93,6 +98,9 @@ type PartHooks struct {
 	// AllowAgentStart is the single provider of cleanup readiness for a machine.
 	AllowAgentStart    func(context.Context, *store.Tx, string) (bool, error)
 	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
+	// Unary hooks receive the authenticated machine identifier after Link checks the start and run.
+	GetStartInstructions StartInstructionsHandler
+	CallTool             CallToolHandler
 }
 
 var (
@@ -123,7 +131,7 @@ var (
 // requiredSettlement names the new settlements whose absent owner fails the write even before the seal.
 func requiredSettlement(kind CommandKind) bool {
 	switch kind {
-	case CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
+	case CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
 		CommandMakeRepository:
 		return true
 	default:
@@ -134,7 +142,7 @@ func requiredSettlement(kind CommandKind) bool {
 // requiredReport names the new ordinary reports whose absent owner fails the write even before the seal.
 func requiredReport(kind ReportKind) bool {
 	switch kind {
-	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportTurnEnded, ReportAgentEnded,
+	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportMessageDelivered, ReportTurnEnded, ReportAgentEnded,
 		ReportHarnessDescribed, ReportRepositoryMade:
 		return true
 	default:
@@ -147,6 +155,10 @@ func requiredReport(kind ReportKind) bool {
 func (s *State) RegisterPart(hooks PartHooks) error {
 	if s.sealed {
 		return errPartsSealed
+	}
+	if (hooks.GetStartInstructions != nil && s.getStartInstructions != nil) ||
+		(hooks.CallTool != nil && s.callTool != nil) {
+		return errDuplicatePartRoute
 	}
 	for kind := range hooks.CommandSettled {
 		if _, exists := s.commandSettled[kind]; exists {
@@ -167,6 +179,12 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 	}
 	maps.Copy(s.commandSettled, hooks.CommandSettled)
 	maps.Copy(s.reportApplied, hooks.ReportApplied)
+	if hooks.GetStartInstructions != nil {
+		s.getStartInstructions = hooks.GetStartInstructions
+	}
+	if hooks.CallTool != nil {
+		s.callTool = hooks.CallTool
+	}
 	s.lifecycleHooks = append(s.lifecycleHooks, PartHooks{
 		// The block keeps its own routes so that the seal can tell which part registered them.
 		CommandSettled:     maps.Clone(hooks.CommandSettled),

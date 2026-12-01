@@ -4,6 +4,7 @@ import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
 import type { Project } from '@lgtm/api/projects';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
+import { t } from '../texts';
 import type { Agent as DisplayAgent, Project as DisplayProject, State } from '../types';
 import { captureSession, followWatch, machineWatchReady, workspaceWatchReady, type SessionScope, type WatchFeed } from './sync';
 
@@ -59,9 +60,39 @@ const displayStates: Partial<Record<AgentState, string>> = {
   [AgentState.FAILED]: 'failed',
 };
 
-function displayLead(agent: Agent): DisplayAgent {
+type WorkerRole = 'builder' | 'test-writer' | 'reviewer';
+const workerRoles: Partial<Record<AgentRole, WorkerRole>> = {
+  [AgentRole.BUILDER]: 'builder',
+  [AgentRole.TEST_WRITER]: 'test-writer',
+  [AgentRole.REVIEWER]: 'reviewer',
+};
+
+interface DisplayWorker extends DisplayAgent {
+  role: WorkerRole;
+  startedByAgentId: string;
+  branch?: string;
+}
+
+export function projectWorkers(s: State, project: DisplayProject): DisplayWorker[] {
+  return s.agents.filter((agent): agent is DisplayWorker => agent.project === project.id && agent.startedByAgentId === project.lead);
+}
+
+const stateWords: Record<string, string> = {
+  starting: t('mission.state_word.starting'),
+  working: t('mission.state_word.working'),
+  idle: t('mission.state_word.idle'),
+  stopping: t('mission.state_word.stopping'),
+  stopped: t('mission.state_word.stopped'),
+  failed: t('server.agent_records.failed'),
+};
+
+export function workerStateWord(worker: DisplayWorker): string {
+  return stateWords[worker.state] ?? t('server.agent_records.unknown');
+}
+
+function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   return {
-    id: agent.id, project: agent.projectId, team: null, role: 'project-lead', name: agent.name,
+    id: agent.id, project: agent.projectId, team: null, role, name: agent.name,
     harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
     model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
     state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: 0, turns: 0, tokens: 0,
@@ -70,13 +101,27 @@ function displayLead(agent: Agent): DisplayAgent {
   };
 }
 
-/** Replaces related display records together so a visible project always has its lead and repository. */
+/** Replaces related display records together so a visible agent always has its project, lead and repository. */
 export function projectAgentRecords(s: State): void {
   const records = currentRecords();
   if (!records) return;
   const repos = new Map(s.repos.map((repo) => [repo.id, repo]));
   const projects: DisplayProject[] = [];
-  const leads: DisplayAgent[] = [];
+  const agents: DisplayAgent[] = [];
+  const workersByLead = new Map<string, DisplayWorker[]>();
+  for (const record of records.agents.values()) {
+    const role = workerRoles[record.role];
+    const startedByAgentId = record.startedByAgentId;
+    if (!role || !startedByAgentId) continue;
+    const worker: DisplayWorker = {
+      ...displayAgent(record, role), role, startedByAgentId, task: record.task ?? null,
+      ...(record.branch && { branch: record.branch }),
+    };
+    if (record.stopping && record.state !== AgentState.STOPPED && record.state !== AgentState.FAILED) worker.state = 'stopping';
+    const siblings = workersByLead.get(startedByAgentId);
+    if (siblings) siblings.push(worker);
+    else workersByLead.set(startedByAgentId, [worker]);
+  }
   for (const project of records.projects.values()) {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
@@ -87,10 +132,13 @@ export function projectAgentRecords(s: State): void {
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: '', phase: '', createdAt: 0,
     });
-    leads.push(displayLead(lead));
+    agents.push(displayAgent(lead, 'project-lead'));
+    for (const worker of workersByLead.get(lead.id) ?? []) {
+      if (worker.project === project.id) agents.push(worker);
+    }
   }
   s.projects = projects;
-  s.agents = leads;
+  s.agents = agents;
 }
 
 function usesSlot(agent: Agent): boolean {

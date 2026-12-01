@@ -10,7 +10,7 @@ import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, plural, useNow, update, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf,
+  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
@@ -18,6 +18,7 @@ import { workflowOf, agentGroups, lastFullRun } from './workflow';
 import type { Agent, Id, Project, Repo, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { t } from '../texts';
+import { projectWorkers, workerStateWord } from '../server/agent-records';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -292,6 +293,36 @@ function Grid({ s, k, all, parts }: { s: State; k: Keys; all: Named[]; parts: Re
 }
 
 export function ProjectCenter({ s, project: p }: { s: State; project: Project }) {
+  return s.server.agentMode ? <WorkerCenter s={s} project={p} /> : <SampleProjectCenter s={s} project={p} />;
+}
+
+function WorkerCenter({ s, project }: { s: State; project: Project }) {
+  const workers = projectWorkers(s, project);
+  return <div class="cc" data-main>
+    <div class="cc-grid">
+      <Widget title={t('center.workers.workers')} n={workers.length} wide>
+        {workers.length === 0 ? <None>{t('center.workers.no_workers')}</None> : <ul class="cc-rows">
+          {workers.map((worker) => <li key={worker.id}>
+            <a class="cc-row col" href={href(routeForAgent(s, worker))} style="align-items:stretch;gap:4px;padding-block:var(--space-2)">
+              <span class="row" style="flex-wrap:wrap;column-gap:8px">
+                <Avatar agent={worker} size="sm" status={false} />
+                <strong class="grow truncate" title={worker.name}>{worker.name}</strong>
+                <span class="muted">{roleLabel(worker)}</span>
+                <span class={worker.state === 'failed' ? 'error-text' : 'muted'}>{workerStateWord(worker)}</span>
+              </span>
+              {worker.task && <span class="what truncate" title={worker.task}>{worker.task}</span>}
+              {worker.branch && <span class="row muted" style="gap:6px"><Icon name="git-branch" size={13} />
+                <span class="mono truncate" title={worker.branch}>{worker.branch}</span>
+              </span>}
+            </a>
+          </li>)}
+        </ul>}
+      </Widget>
+    </div>
+  </div>;
+}
+
+function SampleProjectCenter({ s, project: p }: { s: State; project: Project }) {
   const now = useNow(); const f = facts(s, p, now); const w: PW = { s, p, f, now };
   return <Grid s={s} k={PROJECT_KEYS} all={PROJECT_WIDGETS} parts={{
     needs: <NeedsYou {...w} />, phase: <Phase {...w} />, working: <Working {...w} />, checks: <Checks {...w} />,

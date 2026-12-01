@@ -458,7 +458,11 @@ func (p pairedConversation) commandCount(t *testing.T, action string) int {
 
 func testPairedSecondMessage(t *testing.T) {
 	requirePostgres(t)
-	const goal = "paired replay goal"
+	const (
+		goal        = "paired replay goal"
+		busyMessage = "paired busy message"
+		busyAnswer  = "paired busy answer"
+	)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{Goal: goal},
 		pairedConversationScript(f, goal, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
@@ -468,6 +472,8 @@ func testPairedSecondMessage(t *testing.T) {
 				script.step("mark_file", marker("second-prompt-read"))
 				script.step("wait_file", marker("second-answer-release"))
 				pairedFinish(script, pairedSecondAnswer)
+				pairedPrompt(script, busyMessage)
+				pairedFinish(script, busyAnswer)
 			}))
 	p.idle(t)
 	p.threadWatch(t)
@@ -475,8 +481,10 @@ func testPairedSecondMessage(t *testing.T) {
 	accepted := p.send(t, key, pairedSecondMessage)
 	p.mark(t, "second-prompt-read")
 	p.working(t, accepted.GetTurn())
-	_, err := p.message(t, newPairedID(), "paired busy message")
-	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition, "The agent is already answering.", "The third message")
+	third, err := p.message(t, newPairedID(), busyMessage)
+	if err != nil || third.GetTurn() != accepted.GetTurn() {
+		t.Fatalf("The third message did not join the running turn (%s).", connect.CodeOf(err))
+	}
 	p.release(t, "second-answer-release")
 	p.idle(t)
 
@@ -484,22 +492,29 @@ func testPairedSecondMessage(t *testing.T) {
 	if err != nil || !proto.Equal(replay, accepted) {
 		t.Fatalf("The keyed replay did not return the original turn (%s).", connect.CodeOf(err))
 	}
-	if p.commandCount(t, "start_agent") != 1 || p.commandCount(t, "prompt") != 1 {
-		t.Fatal("The accepted goal and message produced an extra durable prompt command.")
+	if p.commandCount(t, "start_agent") != 1 || p.commandCount(t, "prompt") != 1 || p.commandCount(t, "steer") != 1 {
+		t.Fatal("The goal and two messages did not produce one start, one prompt and one steering command.")
 	}
 	prompts := f.delivered("prompt", p.agent)
 	if len(prompts) != 1 || prompts[0].startID != p.start || prompts[0].turn != accepted.GetTurn() {
 		t.Fatal("The relay did not deliver exactly the accepted second prompt.")
 	}
-	p.requirePromptAttempts(t, 1, accepted.GetTurn())
 	items := f.thread(t, p.agent)
-	if len(items) != 4 {
-		t.Fatal("The stored conversation did not contain exactly two user messages and two answers.")
+	if len(items) != 6 {
+		t.Fatal("The stored conversation did not contain exactly three user messages and three answers.")
 	}
 	requirePairedThreadText(t, items[0], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, 1, goal)
 	requirePairedThreadText(t, items[1], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, pairedImmediateAnswer)
 	requirePairedThreadText(t, items[2], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, accepted.GetTurn(), pairedSecondMessage)
-	requirePairedThreadText(t, items[3], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, accepted.GetTurn(), pairedSecondAnswer)
+	// The stand-in does not advertise steering, so the waiting message begins the next turn.
+	thirdTurn := items[3].GetNumber()
+	requirePairedThreadText(t, items[3], webv1.ThreadItemKind_THREAD_ITEM_KIND_USER, thirdTurn, busyMessage)
+	if items[3].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+		t.Fatal("The waiting message was not marked as having begun its own turn.")
+	}
+	requirePairedThreadText(t, items[4], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, accepted.GetTurn(), pairedSecondAnswer)
+	requirePairedThreadText(t, items[5], webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, thirdTurn, busyAnswer)
+	p.requirePromptAttempts(t, 1, accepted.GetTurn(), thirdTurn)
 }
 
 func (p pairedConversation) cancel(t *testing.T, turn uint64) error {

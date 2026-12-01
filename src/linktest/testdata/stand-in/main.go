@@ -3,8 +3,11 @@
 // The scripted agent of the client plays one fixed sequence of frames. The stand-in instead
 // behaves like an adapter: it answers each request when it arrives, runs one turn at a time, takes
 // a steering message into the running turn, resumes or loads a saved session, and reports tool
-// calls with long output. Its single argument is a JSON file that describes one start. Every frame
-// it receives is appended to a journal file, so a check can read what the harness was asked.
+// calls with long output. From sprint 7 it also starts the tool servers of the Model Context
+// Protocol (MCP) that the opening request names, asks the client's permission for a tool as Claude
+// Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. Its single
+// argument is a JSON file that describes one start. Every frame it receives is appended to a
+// journal file, so a check can read what the harness was asked.
 package main
 
 import (
@@ -33,6 +36,10 @@ type config struct {
 	SignedOut bool `json:"signed_out"`
 	// Steering advertises the steering method.
 	Steering bool `json:"steering"`
+	// AskTools asks the client's permission before every MCP tool call, as Claude Code does in
+	// its plan mode. Without it the stand-in asks only when the opening request's options carry
+	// no rule that allows the tool.
+	AskTools bool `json:"ask_tools"`
 	// Resume advertises session/resume, and Load advertises session/load.
 	Resume bool `json:"resume"`
 	Load   bool `json:"load"`
@@ -70,6 +77,47 @@ type action struct {
 	Tools int `json:"tools,omitempty"`
 	// Exit ends the process with this status.
 	Exit *int `json:"exit,omitempty"`
+	// Call calls one tool of an MCP server that the opening request named.
+	Call *call `json:"call,omitempty"`
+	// Where writes the marker file Marks+Where with the folder and the Git branch and commit that
+	// the stand-in sees, as JSON.
+	Where string `json:"where,omitempty"`
+	// Stall keeps the turn running and writes nothing until the turn is cancelled or the input
+	// closes.
+	Stall bool `json:"stall,omitempty"`
+}
+
+// call is one call of an MCP tool.
+type call struct {
+	// Server is the name of the MCP server, lgtm by default.
+	Server string `json:"server,omitempty"`
+	// Tool is the tool's name on its server, such as start_worker.
+	Tool string `json:"tool"`
+	// Arguments are the tool's arguments. ArgumentsFile instead names a marker file that holds
+	// them; the call waits until that file exists, so a check can fill in an identifier that it
+	// learns later.
+	Arguments     map[string]any `json:"arguments,omitempty"`
+	ArgumentsFile string         `json:"arguments_file,omitempty"`
+	// Result names a marker file to which the call's record is written as JSON.
+	Result string `json:"result,omitempty"`
+}
+
+// callRecord is what a call did, as the Result file holds it.
+type callRecord struct {
+	// Given is true when the opening request named the server.
+	Given bool `json:"given"`
+	// Status is connected or failed: whether the server answered its MCP handshake.
+	Status string `json:"status,omitempty"`
+	// Asked is true when the stand-in asked the client's permission. Permission is the option
+	// that the client selected, or cancelled.
+	Asked      bool   `json:"asked"`
+	Permission string `json:"permission,omitempty"`
+	// Arguments are the arguments that were sent.
+	Arguments map[string]any `json:"arguments,omitempty"`
+	// Result is the MCP result of tools/call. Error is the JSON-RPC error, or the stand-in's
+	// sentence when no answer came.
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  json.RawMessage `json:"error,omitempty"`
 }
 
 // tool is one tool call in the shape of the pinned adapter for a client without a terminal.
@@ -91,6 +139,8 @@ type frame struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  json.RawMessage `json:"error,omitempty"`
 }
 
 // turn is the state of the running turn. The stand-in's mutex guards it.
@@ -120,12 +170,29 @@ type standIn struct {
 	prompts  int
 	turns    chan *turn
 	finished sync.WaitGroup
+
+	// servers are the MCP servers of the opening request, and allowed holds its rules that allow
+	// tools without asking.
+	servers []mcpServer
+	allowed []string
+	// clients are the MCP servers by name, connected at the first prompt.
+	clients   map[string]*mcpClient
+	connected bool
+	// requests counts the stand-in's own requests to the client, and waiting holds their answers.
+	requests int
+	calls    int
+	waiting  map[string]chan frame
 }
 
 func main() {
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "Use stand-in with one configuration file.")
 		os.Exit(2)
+	}
+	if os.Args[1] == echoServerArgument {
+		// The control of the stand-in uses the stand-in itself as a small tool server.
+		serveEcho(os.Stdin, os.Stdout)
+		return
 	}
 	if err := run(os.Args[1], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -150,6 +217,7 @@ func run(path string, input io.Reader, output io.Writer) error {
 		}
 		defer s.journal.Close()
 	}
+	s.waiting = make(map[string]chan frame)
 	s.finished.Add(1)
 	go s.playTurns()
 
@@ -171,6 +239,7 @@ func run(path string, input io.Reader, output io.Writer) error {
 			}
 			s.mu.Unlock()
 			s.finished.Wait()
+			s.closeClients()
 			return nil
 		}
 	}
@@ -191,7 +260,14 @@ func (s *standIn) handle(line []byte) error {
 		return errors.New("The input is not a valid protocol frame.")
 	}
 	if message.Method == "" {
-		// A response to a request of the stand-in. The stand-in sends none that it waits for.
+		// A response to a request of the stand-in, such as a permission request.
+		s.mu.Lock()
+		answer, ok := s.waiting[string(message.ID)]
+		delete(s.waiting, string(message.ID))
+		s.mu.Unlock()
+		if ok {
+			answer <- message
+		}
 		return nil
 	}
 	switch message.Method {
@@ -259,9 +335,10 @@ func (s *standIn) initialize(id json.RawMessage) error {
 // open answers session/new, session/resume and session/load.
 func (s *standIn) open(message frame, fresh bool) error {
 	var params struct {
-		SessionID string          `json:"sessionId"`
-		CWD       string          `json:"cwd"`
-		Meta      json.RawMessage `json:"_meta"`
+		SessionID  string          `json:"sessionId"`
+		CWD        string          `json:"cwd"`
+		Meta       json.RawMessage `json:"_meta"`
+		MCPServers []mcpServer     `json:"mcpServers"`
 	}
 	_ = json.Unmarshal(message.Params, &params)
 	session := s.cfg.SessionID
@@ -275,6 +352,7 @@ func (s *standIn) open(message frame, fresh bool) error {
 	}
 	s.mu.Lock()
 	s.session, s.cwd, s.reports = session, params.CWD, asksForStartReport(params.Meta)
+	s.servers, s.allowed = params.MCPServers, allowRules(params.Meta)
 	s.mu.Unlock()
 	if message.Method == "session/load" {
 		// A load replays the saved conversation before it answers.
@@ -350,6 +428,8 @@ func (s *standIn) prompt(message frame) error {
 	s.prompts++
 	reports, cwd := s.reports, s.cwd
 	s.mu.Unlock()
+	// Claude Code connects its MCP servers when its session begins, and its start report lists them.
+	s.connectServers(cwd)
 	if reports {
 		if err := s.startReport(params.SessionID, cwd); err != nil {
 			return err
@@ -475,6 +555,18 @@ func (s *standIn) step(current *turn, step action) bool {
 		}
 	case step.Exit != nil:
 		os.Exit(*step.Exit)
+	case step.Call != nil:
+		return s.callTool(current, *step.Call)
+	case step.Where != "":
+		s.mu.Lock()
+		cwd := s.cwd
+		s.mu.Unlock()
+		if data, err := json.Marshal(gitWhere(cwd)); err == nil {
+			_ = os.WriteFile(s.cfg.Marks+step.Where, data, 0o600)
+		}
+	case step.Stall:
+		s.await(current, func() bool { return false })
+		return false
 	}
 	return true
 }
@@ -577,12 +669,24 @@ func (s *standIn) update(session string, update object) error {
 		{"params", object{{"sessionId", session}, {"update", update}}}})
 }
 
-// startReport sends the adapter's start report for a clean session in its working directory.
+// startReport sends the adapter's start report for a session in its working directory. It lists
+// each MCP server of the opening request with its status, as Claude Code does, and no plugin or
+// skill.
 func (s *standIn) startReport(session, cwd string) error {
+	servers := []any{}
+	s.mu.Lock()
+	for _, server := range s.servers {
+		status := "failed"
+		if client := s.clients[server.Name]; client != nil {
+			status = client.status
+		}
+		servers = append(servers, object{{"name", server.Name}, {"status", status}})
+	}
+	s.mu.Unlock()
 	return s.write(object{{"jsonrpc", "2.0"}, {"method", "_claude/sdkMessage"}, {"params", object{
 		{"sessionId", session},
 		{"message", object{{"type", "system"}, {"subtype", "init"}, {"cwd", cwd},
-			{"mcp_servers", []any{}}, {"plugins", []any{}}, {"skills", []string{}}}},
+			{"mcp_servers", servers}, {"plugins", []any{}}, {"skills", []string{}}}},
 	}}})
 }
 

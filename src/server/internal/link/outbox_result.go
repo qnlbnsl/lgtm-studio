@@ -103,7 +103,7 @@ const (
 
 func (cause settlementCause) deferForAgentStarts(kind CommandKind) bool {
 	switch kind {
-	case CommandStartAgent, CommandPrompt, CommandCancelTurn, CommandMakeRepository:
+	case CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandMakeRepository:
 		return cause == admissionRepairSettlement
 	default:
 		return false

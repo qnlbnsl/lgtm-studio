@@ -1,16 +1,20 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
 import { live } from '../lib';
 import { compact, busy, watchThread } from '../live/chat';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
-import { Icon, cx, href, useMedia, ago, useNow } from '../lib';
+import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
   openRequests, PERMISSION_MODES, roleLabel,
   taskPath,
 } from '../data';
 import * as act from '../actions';
-import { ThreadView, samplePageThread } from '../thread';
-import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar } from '../ui';
+import { ThreadView, samplePageThread, type ThreadRow } from '../thread';
+import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
+import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
+import { captureSession, type SessionScope } from '../server/sync';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 
@@ -84,14 +88,29 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
   </aside>;
 }
 
-export function ChatTab({ s, project, agentId, route }: { s: State; project: Project; agentId: Id; route: Route }) {
-  const a = agentOf(s, agentId); const wide = useMedia('(min-width: 1500px)'); const now = useNow();
-  useEffect(() => watchThread(agentId), [agentId]);
-  if (!a || a.project !== project.id) return <div class="page">
+type ChatTabProps = { s: State; project: Project; agentId: Id; route: Route };
+
+export function ChatTab(props: ChatTabProps) {
+  const { s, project, agentId } = props;
+  if (!s.server.agentMode) return <SampleChatTab {...props} />;
+  const agent = agentOf(s, agentId);
+  if (!agent || agent.project !== project.id) return <AgentOutsideProject project={project} />;
+  const scope = captureSession();
+  return scope && <div class="chat"><RealAgentThread key={agent.id} s={s} agent={agent} scope={scope} project={project} /></div>;
+}
+
+function AgentOutsideProject({ project }: { project: Project }) {
+  return <div class="page">
     <Empty title={tx('chat.chat_tab.this_agent_is_not_in_this')}>
       <a class="link" href={href(`/p/${project.id}/conversation`)}>{tx('chat.chat_tab.open_the_project_lead')}</a>
     </Empty>
   </div>;
+}
+
+function SampleChatTab({ s, project, agentId, route }: ChatTabProps) {
+  const a = agentOf(s, agentId); const wide = useMedia('(min-width: 1500px)'); const now = useNow();
+  useEffect(() => watchThread(agentId), [agentId]);
+  if (!a || a.project !== project.id) return <AgentOutsideProject project={project} />;
   const st = agentStatus(s, a); const t = a.team && teamOf(s, a.team);
   const scope = a.role === 'project-lead' ? openRequests(s, { project: project.id }) : [];
   return <div class="chat">
@@ -121,4 +140,200 @@ export function ChatTab({ s, project, agentId, route }: { s: State; project: Pro
     </div>
     {wide && <Aside s={s} project={project} a={a} />}
   </div>;
+}
+
+const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
+  [AgentFailureReason.ADAPTER_MISSING]: tx('mission.lead_failure.adapter_missing'),
+  [AgentFailureReason.SIGNED_OUT]: tx('mission.lead_failure.signed_out'),
+  [AgentFailureReason.CHOICE_REFUSED]: tx('mission.lead_failure.choice_refused'),
+  [AgentFailureReason.START_TIMED_OUT]: tx('mission.lead_failure.start_timed_out'),
+  [AgentFailureReason.START_NOT_DELIVERED]: tx('mission.lead_failure.start_not_delivered'),
+  [AgentFailureReason.START_INTERRUPTED]: tx('mission.lead_failure.start_interrupted'),
+  [AgentFailureReason.FOLDER_MISSING]: tx('mission.lead_failure.folder_missing'),
+  [AgentFailureReason.FOLDER_CHANGED]: tx('mission.lead_failure.folder_changed'),
+  [AgentFailureReason.PROCESS_ENDED]: tx('mission.lead_failure.process_ended'),
+  [AgentFailureReason.CANCEL_IGNORED]: tx('mission.lead_failure.cancel_ignored'),
+  [AgentFailureReason.CLIENT_RESTARTED]: tx('mission.lead_failure.client_restarted'),
+  [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: tx('mission.lead_failure.machine_did_not_answer'),
+  [AgentFailureReason.MACHINE_REMOVED]: tx('mission.lead_failure.machine_removed'),
+  [AgentFailureReason.HISTORY_RESTORED]: tx('mission.lead_failure.history_restored'),
+  [AgentFailureReason.PROCESS_NOT_REPORTED]: tx('mission.lead_failure.process_not_reported'),
+  [AgentFailureReason.SESSION_MISSING]: tx('mission.lead_failure.session_missing'),
+  [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
+  [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
+};
+const agentFailure = (record: AgentRecord): string => (record.failure && AGENT_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
+
+// The composer distinguishes a failure before start from one after start.
+const SHOWN_STATE: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: 'starting', [AgentState.WORKING]: 'working', [AgentState.IDLE]: 'idle', [AgentState.STOPPED]: 'stopped',
+};
+const STATE_WORD: Partial<Record<AgentState, string>> = {
+  [AgentState.STARTING]: tx('mission.state_word.starting'), [AgentState.WORKING]: tx('mission.state_word.working'), [AgentState.IDLE]: tx('mission.state_word.idle'),
+  [AgentState.STOPPED]: tx('mission.state_word.stopped'), [AgentState.FAILED]: tx('mission.state_word.failed'),
+};
+const isFinal = (record: AgentRecord) => record.state === AgentState.STOPPED || record.state === AgentState.FAILED;
+
+function shownAgent(agent: Agent, record: AgentRecord | undefined): Agent {
+  if (!record) return { ...agent, state: 'unknown', failure: null };
+  const failed = record.state === AgentState.FAILED;
+  return {
+    ...agent,
+    state: failed ? (record.failure?.beforeStart ? 'failed' : 'stopped') : SHOWN_STATE[record.state] ?? 'unknown',
+    failure: failed ? { reason: agentFailure(record) } : null,
+  };
+}
+function stateWord(record: AgentRecord | undefined, agent: Agent): string | null {
+  if (!record) return null;
+  if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
+  if (record.state === AgentState.FAILED && agent.role !== 'project-lead') return tx('server.agent_records.failed');
+  return STATE_WORD[record.state] ?? null;
+}
+
+const threadNoteText: Partial<Record<ThreadNoteKind, string>> = {
+  [ThreadNoteKind.CANCELLED]: tx('mission.lead_note_text.cancelled'),
+  [ThreadNoteKind.REFUSED]: tx('mission.lead_note_text.refused'),
+  [ThreadNoteKind.NO_USAGE_LEFT]: tx('mission.lead_note_text.no_usage_left'),
+  [ThreadNoteKind.SIGNED_OUT]: tx('mission.lead_note_text.signed_out'),
+  [ThreadNoteKind.TURN_FAILED]: tx('mission.lead_note_text.turn_failed'),
+  [ThreadNoteKind.PERMISSION_REFUSED]: tx('mission.lead_note_text.permission_refused'),
+  [ThreadNoteKind.AGENT_STOPPED]: tx('mission.lead_note_text.agent_stopped'),
+  [ThreadNoteKind.AGENT_STOPPED_DURING_TURN]: tx('mission.lead_note_text.agent_stopped_during_turn'),
+  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: tx('mission.lead_note_text.message_not_delivered'),
+  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: tx('mission.lead_note_text.cancellation_not_delivered'),
+  [ThreadNoteKind.OUTPUT_MISSING]: tx('mission.lead_note_text.output_missing'),
+  [ThreadNoteKind.CLIENT_RESTARTED]: tx('mission.lead_note_text.client_restarted'),
+  [ThreadNoteKind.HISTORY_RESTORED]: tx('mission.lead_note_text.history_restored'),
+  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
+  [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
+  [ThreadNoteKind.AGENT_RESUMED]: tx('mission.lead_note_text.agent_resumed'),
+};
+
+const threadToolStatus: Partial<Record<ToolStatus, string>> = {
+  [ToolStatus.PENDING]: tx('mission.lead_tool_status.pending'),
+  [ToolStatus.IN_PROGRESS]: tx('mission.lead_tool_status.in_progress'),
+  [ToolStatus.COMPLETED]: tx('mission.lead_tool_status.completed'),
+  [ToolStatus.FAILED]: tx('mission.lead_tool_status.failed'),
+};
+
+// The watch supplies item order. The two uncertain actions move next to their own
+// message or reply when it is present. A note without a visible target stays in order.
+function placeThreadNotes(items: readonly AgentItem[]): readonly AgentItem[] {
+  const messages = new Map<bigint, bigint>();
+  const replies = new Map<bigint, bigint>();
+  for (const item of items) {
+    if (item.kind === ThreadItemKind.USER) messages.set(item.turn, item.number);
+    if (item.kind === ThreadItemKind.AGENT || item.kind === ThreadItemKind.TOOLS) replies.set(item.turn, item.number);
+  }
+
+  const notesAfter = new Map<bigint, AgentItem[]>();
+  const rows: AgentItem[] = [];
+  for (const item of items) {
+    const note = item.content.case === 'note' ? item.content.value.kind : undefined;
+    const target = note === ThreadNoteKind.HISTORY_RESTORED ? messages.get(item.turn)
+      : note === ThreadNoteKind.CANCELLATION_UNCONFIRMED ? replies.get(item.turn) ?? messages.get(item.turn)
+        : undefined;
+    if (target === undefined) rows.push(item);
+    else {
+      const notes = notesAfter.get(target);
+      if (notes) notes.push(item);
+      else notesAfter.set(target, [item]);
+    }
+  }
+  return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
+}
+
+function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): ThreadRow[] {
+  const rows: ThreadRow[] = [];
+  if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
+  let lastDay: string | null = null;
+  for (const item of placeThreadNotes(view.items)) {
+    const { content } = item;
+    const key = String(item.number);
+    const ts = item.beganAt ? timestampMs(item.beganAt) : undefined;
+    let row: ThreadRow | null = null;
+    if (content.case === 'tool') {
+      row = {
+        kind: 'tool', key, order: Number(item.number), title: content.value.title,
+        status: threadToolStatus[content.value.status], errored: content.value.status === ToolStatus.FAILED,
+        tool: { item: item.number, details: content.value },
+      };
+    } else if (content.case === 'note') {
+      const sentence = threadNoteText[content.value.kind];
+      if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
+    } else if (content.case === 'text') {
+      if (item.kind !== ThreadItemKind.USER) {
+        row = { kind: 'agent', key, speaker: agent.id, agent, name: agent.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
+      } else if (item.origin === MessageOrigin.NOTICE) {
+        row = noticeRow(key, content.value);
+      } else if (item.origin === MessageOrigin.AGENT) {
+        const origin = agentOf(s, item.originAgentId);
+        const sender = origin?.project === agent.project ? origin : undefined;
+        const name = sender?.name ?? tx('chat.real_thread.another_agent');
+        row = { kind: 'peer', key, speaker: 'sender:' + (item.originAgentId ?? ''), agent: sender,
+          name, label: name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
+      } else {
+        row = { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts };
+      }
+    }
+    if (!row) continue;
+    const day = ts === undefined ? null : dayLabel(ts, now);
+    if (day && day !== lastDay) rows.push({ kind: 'day', key: 'd' + key, label: day });
+    if (day) lastDay = day;
+    rows.push(row);
+  }
+  if (view.eligibleAgent?.state === AgentState.WORKING) {
+    rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent, name: agent.name });
+  }
+  return rows;
+}
+
+function noticeRow(key: string, text: string): ThreadRow {
+  // The contract puts the answer after the first empty line. Keep the later paragraphs together.
+  const divider = /\r?\n\r?\n/.exec(text);
+  if (!divider) return { kind: 'note', key, text };
+  const summary = text.slice(0, divider.index);
+  const answer = text.slice(divider.index + divider[0].length);
+  if (!answer.trim()) return { kind: 'note', key, text: summary };
+  return { kind: 'request', key, body: <details>
+    <summary class="muted" style="cursor:pointer;overflow-wrap:anywhere">{summary}</summary>
+    <div class="mc-prose"><Rich mode="inert" text={answer} /></div>
+  </details> };
+}
+
+export function RealAgentThread({ s, agent, scope, project }: { s: State; agent: Agent; scope: SessionScope; project?: Project }) {
+  const thread = useMemo(() => followLeadThread(scope, agent.id), [scope, agent.id]);
+  useEffect(() => () => thread.close(), [thread]);
+  const view = thread.read();
+  const now = useNow();
+  const actions = useRealLeadActions(scope, agent.id, view);
+  const shown = shownAgent(agent, view.eligibleAgent);
+  const word = stateWord(view.eligibleAgent, agent);
+  const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
+  const status = word && <span class="muted">{word}</span>;
+  const menu = actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+    { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
+  ]} />;
+  const content = <>
+    {project ? <header class="chat-head">
+      <Avatar agent={shown} size="lg" status={false} />
+      <div class="col grow">
+        <div class="row" style="gap:8px"><h1 class="truncate" title={agent.name}>{agent.name}</h1><span class="muted truncate">{project.name}</span></div>
+        {status}
+      </div>
+      {menu}
+    </header> : <div class="panel-head">
+      <Avatar agent={shown} size="sm" status={false} />
+      <span class="who truncate">{agent.name}</span>
+      <span class="what truncate grow">{status}</span>
+      {menu}
+    </div>}
+    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, view, shown, now)} resetKey={agent.id} history={thread}
+      label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
+      empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
+      <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
+    </div>}
+  </>;
+  return project ? <section class="chat-main" aria-label={agent.name}>{content}</section> : content;
 }

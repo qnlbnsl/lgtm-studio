@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -66,22 +67,30 @@ func requireLeadChoice(ctx context.Context, tx *store.Tx, lead *webv1.Agent) err
 	if !leadHarness(lead.GetHarness()) {
 		return projects.ErrLeadChoiceUnavailable
 	}
-	var data []byte
-	err := tx.QueryRow(ctx, `
-SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND present`,
-		lead.GetClientId(), lead.GetHarness()).Scan(&data)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return projects.ErrLeadChoiceUnavailable
-	}
+	description, err := readLeadHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness())
 	if err != nil {
 		return err
 	}
-	var choice webv1.HarnessChoice
-	if err := proto.Unmarshal(data, &choice); err != nil {
-		return projects.ErrLeadChoiceUnavailable
-	}
-	if !supportsLeadSelection(lead.GetHarness(), choice.GetDescription(), lead.GetModelId(), lead.GetEffortId()) {
+	if !supportsLeadSelection(lead.GetHarness(), description, lead.GetModelId(), lead.GetEffortId()) {
 		return projects.ErrLeadChoiceUnavailable
 	}
 	return nil
+}
+
+func readLeadHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness string) (*webv1.HarnessDescription, error) {
+	var data []byte
+	err := q.QueryRow(ctx, `
+SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $2 AND present`,
+		machineID, harness).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var choice webv1.HarnessChoice
+	if err := proto.Unmarshal(data, &choice); err != nil {
+		return nil, nil
+	}
+	return choice.GetDescription(), nil
 }

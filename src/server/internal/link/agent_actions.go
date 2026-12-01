@@ -1,6 +1,8 @@
 package link
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"math"
 	"path"
 	"strings"
@@ -22,14 +24,19 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		start := action.StartAgent
 		return string(CommandStartAgent), &linkv1.Command{
 			Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
-				AgentId:         start.AgentId,
-				Harness:         start.Harness,
-				ResolvedPath:    start.ResolvedPath,
-				FirstCommit:     copyOptionalString(start.FirstCommit),
-				PermissionLevel: start.PermissionLevel,
-				ModelId:         copyOptionalString(start.ModelId),
-				EffortId:        copyOptionalString(start.EffortId),
-				Goal:            start.Goal,
+				AgentId:            start.AgentId,
+				Harness:            start.Harness,
+				ResolvedPath:       start.ResolvedPath,
+				FirstCommit:        copyOptionalString(start.FirstCommit),
+				PermissionLevel:    start.PermissionLevel,
+				ModelId:            copyOptionalString(start.ModelId),
+				EffortId:           copyOptionalString(start.EffortId),
+				Goal:               start.Goal,
+				ResumeSessionId:    copyOptionalString(start.ResumeSessionId),
+				OffersTools:        start.OffersTools,
+				InstructionsSha256: bytes.Clone(start.InstructionsSha256),
+				WorktreeBranch:     copyOptionalString(start.WorktreeBranch),
+				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -44,6 +51,20 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		return string(CommandPrompt), &linkv1.Command{
 			Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 				AgentId: prompt.AgentId, StartId: prompt.StartId, Turn: prompt.Turn, Text: prompt.Text,
+			}},
+		}, nil
+	case *linkv1.Command_Steer:
+		if action == nil || action.Steer == nil {
+			break
+		}
+		steer := action.Steer
+		if !validAgentTarget(steer.AgentId, steer.StartId) || !validCommandTurn(steer.Turn) ||
+			!validCommandTurn(steer.Item) || !validReportText(steer.Text, agentTextLimit) || strings.TrimSpace(steer.Text) == "" {
+			break
+		}
+		return string(CommandSteer), &linkv1.Command{
+			Action: &linkv1.Command_Steer{Steer: &linkv1.Steer{
+				AgentId: steer.AgentId, StartId: steer.StartId, Turn: steer.Turn, Item: steer.Item, Text: steer.Text,
 			}},
 		}, nil
 	case *linkv1.Command_CancelTurn:
@@ -103,9 +124,33 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
 		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
+		validOptionalReportText(start.ResumeSessionId, 256) &&
+		(len(start.InstructionsSha256) == 0 || len(start.InstructionsSha256) == sha256.Size) &&
+		(start.WorktreeBranch == nil || validWorktreeBranch(*start.WorktreeBranch)) &&
+		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
 		validReportText(start.Goal, agentTextLimit) && strings.TrimSpace(start.Goal) != ""
+}
+
+// validWorktreeBranch checks Git's branch name rules without running a command.
+func validWorktreeBranch(branch string) bool {
+	if !validRequiredReportText(branch, 255) || branch == "HEAD" ||
+		strings.HasPrefix(branch, "-") || strings.HasSuffix(branch, ".") ||
+		strings.Contains(branch, "..") || strings.Contains(branch, "@{") {
+		return false
+	}
+	for _, char := range branch {
+		if char <= ' ' || char == 0x7f || strings.ContainsRune("~^:?*[\\", char) {
+			return false
+		}
+	}
+	for component := range strings.SplitSeq(branch, "/") {
+		if component == "" || strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 func validAgentTarget(agentID, startID string) bool {

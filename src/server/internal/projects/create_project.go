@@ -195,13 +195,14 @@ type projectFolder struct {
 
 func selectProjectFolder(ctx context.Context, tx *store.Tx, machineID, repositoryID string) (projectFolder, error) {
 	var folder projectFolder
-	var holder *string
+	var held bool
 	err := tx.QueryRow(ctx, `
-SELECT id, resolved_path, first_commit, held_by_agent_id
-FROM repository_folders
-WHERE machine_id = $1 AND repository_id = $2
-ORDER BY id COLLATE "C"
-LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folder.firstCommit, &holder)
+SELECT f.id, f.resolved_path, f.first_commit, f.held_by_agent_id IS NOT NULL
+    OR EXISTS (SELECT FROM folder_holds WHERE folder_id = f.id)
+FROM repository_folders f
+WHERE f.machine_id = $1 AND f.repository_id = $2
+ORDER BY f.id COLLATE "C"
+LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folder.firstCommit, &held)
 	if err == pgx.ErrNoRows {
 		return projectFolder{}, errProjectFolderUnusable
 	}
@@ -214,7 +215,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 		!validOptionalProjectText(folder.firstCommit, 128) {
 		return projectFolder{}, errProjectFolderUnusable
 	}
-	if holder != nil {
+	if held {
 		return projectFolder{}, errProjectFolderHeld
 	}
 	return folder, nil
@@ -235,15 +236,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		id, msg.RepositoryId, folder.id, msg.ClientId, leadID, nameFromProjectGoal(msg.Goal), msg.Goal)
 	if err != nil {
 		return nil, err
-	}
-	tag, err := tx.Exec(ctx, `
-UPDATE repository_folders SET held_by_agent_id = $2
-WHERE id = $1 AND held_by_agent_id IS NULL`, folder.id, leadID)
-	if err != nil {
-		return nil, err
-	}
-	if tag.RowsAffected() != 1 {
-		return nil, errProjectFolderHeld
 	}
 	lead := &webv1.Agent{
 		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: "Project lead",
@@ -267,6 +259,9 @@ WHERE id = $1 AND held_by_agent_id IS NULL`, folder.id, leadID)
 		return nil, errProjectStartNotReady
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := ReserveLeadFolder(ctx, tx, folder.id, leadID, startID); err != nil {
 		return nil, err
 	}
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {

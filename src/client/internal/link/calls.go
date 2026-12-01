@@ -1,0 +1,269 @@
+package link
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+)
+
+// linkTokenHeader carries the connection token of the machine's current stream on a call beside
+// the stream.
+const linkTokenHeader = "Lgtm-Link-Token"
+
+// Limits of the calls beside the stream, from revision 4.
+const (
+	instructionsLimit = 32768
+	toolCallBudget    = 30 * time.Second
+	callRetryFirst    = 250 * time.Millisecond
+	callRetryMost     = 2 * time.Second
+)
+
+var (
+	// ErrCallRefused says that the server gave a final answer to a call beside the stream, or that
+	// the client would not send it. The error also holds the server's error, whose code
+	// connect.CodeOf reads.
+	ErrCallRefused = errors.New("link: the call was refused")
+	// ErrCallUnavailable says that no current stream or no answer came before the call's time
+	// ran out.
+	ErrCallUnavailable = errors.New("link: the server could not be reached for the call")
+)
+
+// newCallLinkClient makes the client of the calls beside the stream for one run. Tests replace it.
+var newCallLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
+	httpClient, err := transport.NewHTTPClient(server.Address, server.CertificateKeySHA256)
+	if err != nil {
+		return nil, nil, err
+	}
+	client := linkv1connect.NewLinkServiceClient(httpClient, server.Address,
+		connect.WithReadMaxBytes(linkMessageLimit), connect.WithSendMaxBytes(linkMessageLimit))
+	return client, httpClient.CloseIdleConnections, nil
+}
+
+// Calls is the caller of the calls beside the stream, GetStartInstructions and CallTool. The
+// process makes one with NewCalls, gives it to Run through RunOptions.Calls, and gives it to the
+// runner. A call presents the connection token of the machine's current stream. It waits while
+// the machine has no current stream, and tries again on `unavailable` and after `unauthenticated`.
+// Calls is safe for concurrent use.
+type Calls struct {
+	mu      sync.Mutex
+	client  linkv1connect.LinkServiceClient
+	runID   string
+	filter  *OutgoingFilter
+	token   string
+	changed chan struct{}
+	// toolBudget bounds the tries of one CallTool. Tests shorten it.
+	toolBudget time.Duration
+}
+
+// NewCalls returns a caller with no run bound. Its calls wait until Run binds a stream.
+func NewCalls() *Calls {
+	return &Calls{changed: make(chan struct{}), toolBudget: toolCallBudget}
+}
+
+// bindRun gives the caller the client, the run and the filter of one Run. The returned function
+// unbinds them.
+func (c *Calls) bindRun(server enroll.Server, runID string, filter *OutgoingFilter) func() {
+	if c == nil {
+		return func() {}
+	}
+	client, retire, err := newCallLinkClient(server)
+	if err != nil {
+		// Every call waits and then reports the server unavailable, as during an outage.
+		client, retire = nil, nil
+	}
+	c.mu.Lock()
+	c.client, c.runID, c.filter, c.token = client, runID, filter, ""
+	c.wakeLocked()
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.client, c.token = nil, ""
+		c.wakeLocked()
+		c.mu.Unlock()
+		if retire != nil {
+			retire()
+		}
+	}
+}
+
+// setToken records the connection token of a stream that became current. An empty token, of a
+// machine that waits for approval, opens no call.
+func (c *Calls) setToken(token string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token != token {
+		c.token = token
+		c.wakeLocked()
+	}
+}
+
+// dropToken forgets a token whose stream ended, or that the server refused.
+func (c *Calls) dropToken(token string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if token != "" && c.token == token {
+		c.token = ""
+		c.wakeLocked()
+	}
+}
+
+func (c *Calls) wakeLocked() {
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+// GetStartInstructions returns the composed role instructions of one start. It tries until ctx
+// ends; the runner bounds it by the start's 120 seconds. Checking the text's SHA-256 is the
+// runner's work.
+func (c *Calls) GetStartInstructions(ctx context.Context, agentID, startID string) (string, error) {
+	request := &linkv1.GetStartInstructionsRequest{AgentId: agentID, StartId: startID}
+	if !validLinkCommandID(agentID) || !validLinkCommandID(startID) {
+		return "", fmt.Errorf("%w: the agent or the start is not a canonical identifier", ErrCallRefused)
+	}
+	response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetStartInstructionsRequest]) (*connect.Response[linkv1.GetStartInstructionsResponse], error) {
+		return client.GetStartInstructions(ctx, request)
+	})
+	if err != nil {
+		return "", err
+	}
+	text := response.GetText()
+	if len(text) > instructionsLimit || !utf8.ValidString(text) {
+		return "", fmt.Errorf("%w: the instructions break their limit", ErrCallRefused)
+	}
+	return text, nil
+}
+
+// CallTool runs one tool call through the server. It fills an empty run identifier with this run's
+// and an empty call identifier with a new version 7 UUID, which every try keeps. It tries for at
+// most 30 seconds, or until ctx ends. A tool's own refusal is a reply and not an error.
+func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	if c == nil || request == nil {
+		return nil, fmt.Errorf("%w: no call", ErrCallRefused)
+	}
+	request = proto.CloneOf(request)
+	if request.GetCallId() == "" {
+		request.CallId = newRunIdentity(0).id
+	}
+	if request.GetRunId() == "" {
+		c.mu.Lock()
+		request.RunId = c.runID
+		c.mu.Unlock()
+	}
+	if !validLinkCommandID(request.GetAgentId()) || !validLinkCommandID(request.GetStartId()) ||
+		!validLinkCommandID(request.GetCallId()) || request.GetTool() == nil {
+		return nil, fmt.Errorf("%w: the call breaks a value rule", ErrCallRefused)
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.toolBudget)
+	defer cancel()
+	response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
+		return client.CallTool(ctx, request)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if response.GetResult() == nil {
+		return nil, fmt.Errorf("%w: the reply holds no result", ErrCallRefused)
+	}
+	return response, nil
+}
+
+// call sends one request with the current token until a final answer or the end of ctx.
+func call[Req, Res any, Message interface {
+	*Req
+	proto.Message
+}](ctx context.Context, c *Calls, message Message,
+	send func(context.Context, linkv1connect.LinkServiceClient, *connect.Request[Req]) (*connect.Response[Res], error),
+) (*Res, error) {
+	var zero *Res
+	if c == nil {
+		return zero, fmt.Errorf("%w: no caller", ErrCallRefused)
+	}
+	if proto.Size(message) > linkMessageLimit {
+		return zero, fmt.Errorf("%w: the call is larger than a message of the link", ErrCallRefused)
+	}
+	if err := c.screen(message); err != nil {
+		return zero, err
+	}
+	delay := callRetryFirst
+	var last error
+	for {
+		c.mu.Lock()
+		client, token, changed := c.client, c.token, c.changed
+		c.mu.Unlock()
+		if client == nil || token == "" {
+			// No current stream: wait for the next Welcome.
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return zero, errors.Join(ErrCallUnavailable, last, ctx.Err())
+			}
+		}
+		request := connect.NewRequest((*Req)(message))
+		request.Header().Set(linkTokenHeader, token)
+		response, err := send(ctx, client, request)
+		if err == nil {
+			return response.Msg, nil
+		}
+		if ctx.Err() != nil {
+			return zero, errors.Join(ErrCallUnavailable, err, ctx.Err())
+		}
+		last = err
+		switch connect.CodeOf(err) {
+		case connect.CodeUnauthenticated:
+			// The token is not the current stream's. Wait for the next Welcome.
+			c.dropToken(token)
+			continue
+		case connect.CodeUnavailable:
+		default:
+			return zero, fmt.Errorf("%w: %w", ErrCallRefused, err)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-changed:
+			timer.Stop()
+		case <-ctx.Done():
+			timer.Stop()
+			return zero, errors.Join(ErrCallUnavailable, last, ctx.Err())
+		}
+		delay = min(2*delay, callRetryMost)
+	}
+}
+
+// screen refuses a call that holds a value the outgoing filter knows as a secret. A tool call
+// carries an agent's words to the server, and the filter keeps secrets on the machine.
+func (c *Calls) screen(message proto.Message) error {
+	c.mu.Lock()
+	filter := c.filter
+	c.mu.Unlock()
+	if filter == nil {
+		return nil
+	}
+	if err := filter.Refresh(); err != nil {
+		return fmt.Errorf("%w: the filter could not be read: %w", ErrCallRefused, err)
+	}
+	unlock := filter.lockSecrets()
+	defer unlock()
+	if !filter.reportTextSafe(message.ProtoReflect()) {
+		return fmt.Errorf("%w: the call holds a known secret", ErrCallRefused)
+	}
+	return nil
+}

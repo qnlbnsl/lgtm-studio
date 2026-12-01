@@ -28,8 +28,10 @@ type State struct {
 
 	failedRequestLifetime time.Duration
 
-	commandSettled map[CommandKind]func(context.Context, *store.Tx, Settlement) error
-	reportApplied  map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
+	commandSettled       map[CommandKind]func(context.Context, *store.Tx, Settlement) error
+	reportApplied        map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
+	getStartInstructions StartInstructionsHandler
+	callTool             CallToolHandler
 	// lifecycleHooks holds one block per registration in order, with the routes that block registered.
 	lifecycleHooks []PartHooks
 	// sealed freezes registration after the startup check of the owner set.

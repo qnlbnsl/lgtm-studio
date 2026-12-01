@@ -48,7 +48,7 @@ func sprint5ReportCases() map[string]*linkv1.Event {
 	tool, note := proto.CloneOf(text), proto.CloneOf(text)
 	tool.GetThreadOutput().Kind = linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS
 	tool.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
-		Title: "Read a file", Revision: math.MaxInt64, Status: linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS,
+		Title: "Read a file", Revision: math.MaxInt64, Status: linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS, Kind: linkv1.ToolKind_TOOL_KIND_READ,
 	}}
 	note.GetThreadOutput().Kind = linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE
 	note.GetThreadOutput().Part = &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{
@@ -140,7 +140,7 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 			e.GetAgentStartFailed().Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED
 		}},
 		{"start reason in end", "agent end", func(e *linkv1.Event) {
-			e.GetAgentEnded().Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
+			e.GetAgentEnded().Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED
 		}},
 		{"undefined end reason", "agent end", func(e *linkv1.Event) { e.GetAgentEnded().Reason = 99 }},
 		{"missing item", "text", func(e *linkv1.Event) { e.GetThreadOutput().ItemId = "" }},

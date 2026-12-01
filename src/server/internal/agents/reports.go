@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 		return err
 	}
 	if lead.final() {
-		// Turn 1 already has a saved user item. The run lets late output match it.
+		// The opening turn already has a saved user item. The run lets late output match it.
 		_, err := tx.Exec(ctx, "UPDATE agents SET run_id = $2 WHERE id = $1", report.AgentId, report.RunId)
 		return err
 	}
@@ -74,7 +75,7 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 
 	_, err = tx.Exec(ctx, `
 UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
-    started_at = clock_timestamp(), state = 'working', active_turn = 1,
+    started_at = clock_timestamp(), state = 'working', active_turn = start_turn,
     state_thread_revision = thread_revision
 WHERE id = $1`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId)
 	if err != nil {
@@ -144,6 +145,9 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 		return err
 	}
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
+		return err
+	}
+	if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
 		return err
 	}
 	if intent != nil {
@@ -221,6 +225,11 @@ ORDER BY id`, change.MachineID, change.RunID)
 func finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
+		if beforeStart {
+			if err := tx.QueryRow(ctx, "SELECT start_turn FROM agents WHERE id = $1", agentID).Scan(&turn); err != nil {
+				return err
+			}
+		}
 		if err := appendLeadNote(ctx, tx, agentID, turn, note, refresh); err != nil {
 			return err
 		}
@@ -287,6 +296,8 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		return "folder_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED:
 		return "process_ended"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
+		return "session_missing"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:
@@ -296,6 +307,10 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 
 func leadEndReason(reason linkv1.AgentReportReason) string {
 	switch reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
+		return "adapter_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED:
+		return "folder_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
 		return "signed_out"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED:

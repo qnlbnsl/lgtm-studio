@@ -1,0 +1,193 @@
+package link
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const (
+	linkTokenHeader   = "Lgtm-Link-Token"
+	unaryLinkLimit    = 64 << 10
+	instructionsLimit = 32 << 10
+)
+
+var errUnauthenticatedLink = store.NewDomainError("The call requires the current connection token.")
+
+// GetStartInstructions returns instructions for a current start, including before AgentStarted.
+func (s *Service) GetStartInstructions(ctx context.Context, req *connect.Request[linkv1.GetStartInstructionsRequest]) (*connect.Response[linkv1.GetStartInstructionsResponse], error) {
+	msg := req.Msg
+	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
+		validAgentTarget(msg.GetAgentId(), msg.GetStartId()) && proto.Size(msg) <= unaryLinkLimit,
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.GetStartInstructionsResponse, error) {
+			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			if !currentUnaryStart(agentState) || (run != "" && run != admittedRun) {
+				return nil, wrongUnaryStart()
+			}
+			var hash []byte
+			err = tx.QueryRow(ctx, `
+SELECT instructions_sha256 FROM link_start_instructions
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, msg.GetAgentId(), msg.GetStartId()).Scan(&hash)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("The current start has no instructions."))
+			}
+			if err != nil {
+				return nil, err
+			}
+			if state.getStartInstructions == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for start instructions."))
+			}
+			reply, err := state.getStartInstructions(ctx, tx, machineID, msg)
+			if err != nil {
+				return nil, err
+			}
+			actual := sha256.Sum256([]byte(reply.GetText()))
+			if reply == nil || !validReportText(reply.GetText(), instructionsLimit) || !bytes.Equal(actual[:], hash) {
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The stored start instructions do not match the command."))
+			}
+			return reply, nil
+		})
+}
+
+// CallTool routes a typed tool request from the authenticated producer of a current start.
+func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
+	msg := req.Msg
+	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validCallTool(msg),
+		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
+			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			if !currentUnaryStart(agentState) || msg.GetRunId() != admittedRun || (run != "" && run != admittedRun) {
+				return nil, wrongUnaryStart()
+			}
+			if run == "" {
+				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))
+			}
+			if state.callTool == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
+			}
+			reply, err := state.callTool(ctx, tx, machineID, msg)
+			if err == nil && reply.GetResult() == nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
+			}
+			return reply, err
+		})
+}
+
+func validCallTool(msg *linkv1.CallToolRequest) bool {
+	if !validReportAgent(msg.GetAgentId(), msg.GetStartId(), msg.GetRunId()) ||
+		!runUUID.MatchString(msg.GetCallId()) || proto.Size(msg) > unaryLinkLimit {
+		return false
+	}
+	// The answering part interprets values chosen by the agent and can return a typed refusal.
+	switch tool := msg.GetTool().(type) {
+	case *linkv1.CallToolRequest_StartWorker:
+		return tool != nil && tool.StartWorker != nil
+	case *linkv1.CallToolRequest_MessageWorker:
+		return tool != nil && tool.MessageWorker != nil
+	case *linkv1.CallToolRequest_ReadWorker:
+		return tool != nil && tool.ReadWorker != nil
+	case *linkv1.CallToolRequest_StopWorker:
+		return tool != nil && tool.StopWorker != nil
+	case *linkv1.CallToolRequest_ListWorkers:
+		return tool != nil && tool.ListWorkers != nil
+	default:
+		return false
+	}
+}
+
+func serveUnaryLink[Reply any, Message interface {
+	*Reply
+	proto.Message
+}](ctx context.Context, s *Service, tokens []string, valid bool,
+	call func(context.Context, *store.Tx, *State, string, string) (Message, error),
+) (*connect.Response[Reply], error) {
+	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	hub, state := s.streaming.hub, s.streaming.state
+	hash := sha256.Sum256([]byte(tokens[0]))
+	handle := hub.connectionForToken(hash)
+	if handle == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	if !valid {
+		return nil, connect.NewError(connect.CodeInvalidArgument, ErrInvalidMessage)
+	}
+
+	var reply Message
+	var refusal *connect.Error
+	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := state.registry.Lock(ctx, tx, handle.machineID)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return errUnauthenticatedLink
+		}
+		if err != nil {
+			return err
+		}
+		var admittedRun string
+		err = tx.QueryRow(ctx, `
+SELECT m.admitted_run_id FROM link_machines m
+JOIN link_connections c USING (machine_id)
+WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID).Scan(&admittedRun)
+		if errors.Is(err, pgx.ErrNoRows) || machine.Approval != machines.ApprovalApproved || hub.connectionForToken(hash) != handle {
+			return errUnauthenticatedLink
+		}
+		if err != nil {
+			return err
+		}
+		reply, err = call(ctx, tx, state, handle.machineID, admittedRun)
+		if err == nil && proto.Size(reply) > unaryLinkLimit {
+			err = connect.NewError(connect.CodeResourceExhausted, errors.New("The link reply is too large."))
+		}
+		// Store removes foreign error details. Retain the part's explicit RPC refusal across rollback.
+		errors.As(err, &refusal)
+		return err
+	})
+	switch {
+	case err == nil:
+		return connect.NewResponse((*Reply)(reply)), nil
+	case refusal != nil:
+		return nil, refusal
+	case errors.Is(err, errUnauthenticatedLink):
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	case errors.Is(err, context.Canceled):
+		return nil, connect.NewError(connect.CodeCanceled, context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded)
+	default:
+		return nil, connect.NewError(connect.CodeUnavailable, errDatabaseUnavailable)
+	}
+}
+
+func readUnaryStart(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (state, run string, err error) {
+	err = tx.QueryRow(ctx, `
+SELECT state, COALESCE(run_id, '') FROM agents
+WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startID).Scan(&state, &run)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return state, run, err
+}
+
+func currentUnaryStart(state string) bool {
+	return state == "starting" || state == "working" || state == "idle"
+}
+
+func wrongUnaryStart() error {
+	return connect.NewError(connect.CodeFailedPrecondition, errors.New("The call does not name a current start and run of this machine."))
+}

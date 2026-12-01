@@ -31,6 +31,13 @@ type runnerTurn struct {
 	numbered chan struct{}
 	err      error
 	cancel   *cancelDelivery
+
+	// replied records that the adapter answered the turn's prompt.
+	replied bool
+	// steering counts the steering calls into this turn that have no report yet. The turn's
+	// terminal report waits for them, so that a steered message is numbered inside its turn.
+	steering  int
+	steerIdle chan struct{}
 }
 
 type cancelDelivery struct {
@@ -87,6 +94,15 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 	reply, err := r.writePrompt(ctx, l, t, l.session, text, canStart)
 	r.mu.Lock()
 	partial := t.partial
+	// A checkout that was replaced since the last turn refuses the prompt before its first byte.
+	// The agent then ends with that reason, which closes issue 1815.
+	changed := err != nil && !t.writing && errors.Is(err, acpFolderChanged)
+	if changed && l.endReason == 0 && !l.interrupted {
+		r.signalEndLocked(l, reasonChanged, true)
+		if !l.preparing {
+			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+		}
+	}
 	if err == nil {
 		r.watchTurnLocked(l, t, reply)
 	} else if !t.withheld {
@@ -103,6 +119,8 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 		return actionDone, nil
 	case partial:
 		return actionDone, waitRelease(ctx, job)
+	case changed && job != nil:
+		return actionFailed, waitRelease(ctx, job)
 	case errors.Is(err, errPromptExpired):
 		return actionExpired, nil
 	default:
@@ -188,6 +206,9 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.TurnOutcome) {
 	l.turnReports.Go(func() {
 		outcome, ok := <-reply
+		if ok {
+			r.waitSteers(t)
+		}
 		select {
 		case <-l.startNumber:
 		case <-l.startAbort:
@@ -198,8 +219,8 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 		if !ok {
 			r.mu.Lock()
 			r.finishTurnLocked(t, errRunnerReport)
-			if l.endReason == 0 && l.session.turnFailure() != nil {
-				r.signalEndLocked(l, reasonOther, true)
+			if failure := l.session.turnFailure(); l.endReason == 0 && failure != nil {
+				r.signalEndLocked(l, turnEndReason(failure), true)
 				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
 			}
 			r.mu.Unlock()
@@ -207,6 +228,20 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 		}
 		_ = r.publishTerminal(l, t, outcome)
 	})
+}
+
+// turnEndReason names why a later turn ends its agent. A turn whose start report names another
+// folder ends it with folder changed, and one that lists a server, plugin or skill that is not
+// built in ends it with adapter missing. Every other failure is other.
+func turnEndReason(failure error) linkv1.AgentReportReason {
+	switch {
+	case errors.Is(failure, acpFolderChanged):
+		return reasonChanged
+	case errors.Is(failure, acpAdapterMissing):
+		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING
+	default:
+		return reasonOther
+	}
 }
 
 func (r *Runner) finishTurnLocked(t *runnerTurn, err error) {
@@ -265,6 +300,19 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 	if request.Turn < l.latest {
 		r.mu.Unlock()
 		return actionDone, nil
+	}
+	if request.Turn > l.latest {
+		// The server can make a waiting message its own turn before the runner began that turn.
+		// The message is then withheld, and the cancellation is done once it has its place.
+		if placed := r.cancelWaitingMessageLocked(l, request.Turn); placed != nil {
+			r.mu.Unlock()
+			select {
+			case <-placed:
+				return actionDone, nil
+			case <-ctx.Done():
+				return actionFailed, ctx.Err()
+			}
+		}
 	}
 
 	t := l.turn

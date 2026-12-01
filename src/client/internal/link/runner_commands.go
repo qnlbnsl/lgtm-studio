@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"strings"
@@ -21,6 +22,7 @@ const (
 	resolvedPathLimit  = 8192
 	commandTextLimit   = 32768
 	repositoryNameMax  = 128
+	worktreeBranchMax  = 255
 	repositoryRecheck  = "before-repository-root-recheck"
 	repositoryCreated  = "after-repository-created"
 	creationGraceAfter = 5 * time.Second
@@ -51,6 +53,7 @@ const (
 	runnerStop
 	runnerDescribe
 	runnerRepository
+	runnerSteer
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -77,7 +80,7 @@ func (h *commandHandler) setRunnerCommands(opts runnerCommandOptions) { h.runner
 
 func (h *commandHandler) runnerCompletions() <-chan runnerCompletion { return h.runnerDone }
 
-// runnerCommandKind checks the shape of a Sprint 5 action. It returns zero for other actions.
+// runnerCommandKind checks the shape of a Sprint 5 action, and of Steer from revision 4. It returns zero for other actions.
 func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 	switch action := msg.GetAction().(type) {
 	case *linkv1.Command_StartAgent:
@@ -88,7 +91,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			!optionalCommandString(start.EffortId, choiceIDLimit) ||
 			start.GetPermissionLevel() < linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
 			start.GetPermissionLevel() > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
-			!commandMessage(start.GetGoal()) {
+			!commandMessage(start.GetGoal()) || !validRevisionFourStart(start) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerStart, nil
@@ -99,6 +102,13 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerPrompt, nil
+	case *linkv1.Command_Steer:
+		steer := action.Steer
+		if action == nil || steer == nil || !validLinkCommandID(steer.GetAgentId()) || !validLinkCommandID(steer.GetStartId()) ||
+			steer.GetTurn() == 0 || steer.GetItem() == 0 || !commandMessage(steer.GetText()) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSteer, nil
 	case *linkv1.Command_CancelTurn:
 		cancel := action.CancelTurn
 		if action == nil || cancel == nil || !validLinkCommandID(cancel.GetAgentId()) || !validLinkCommandID(cancel.GetStartId()) ||
@@ -129,6 +139,16 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 	}
 }
 
+// validRevisionFourStart checks the fields that revision 4 adds to StartAgent. The runner judges
+// the branch by Git's rules, and fails a start whose worktree it cannot make.
+func validRevisionFourStart(start *linkv1.StartAgent) bool {
+	hash := start.GetInstructionsSha256()
+	return optionalCommandString(start.ResumeSessionId, sessionIDLimit) &&
+		(len(hash) == 0 || len(hash) == sha256.Size) &&
+		optionalCommandString(start.WorktreeBranch, worktreeBranchMax) &&
+		(start.SharedClaimAgentId == nil || validLinkCommandID(start.GetSharedClaimAgentId()))
+}
+
 func commandString(value string, limit int) bool {
 	return value != "" && validReportString(value, limit)
 }
@@ -148,9 +168,18 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 	var keys []string
 	switch action := msg.GetAction().(type) {
 	case *linkv1.Command_StartAgent:
-		keys = []string{action.StartAgent.GetAgentId()}
+		start := action.StartAgent
+		keys = []string{start.GetAgentId()}
+		if start.ResumeSessionId != nil {
+			keys = append(keys, start.GetResumeSessionId())
+		}
+		if start.SharedClaimAgentId != nil {
+			keys = append(keys, start.GetSharedClaimAgentId())
+		}
 	case *linkv1.Command_Prompt:
 		keys = []string{action.Prompt.GetAgentId(), action.Prompt.GetStartId()}
+	case *linkv1.Command_Steer:
+		keys = []string{action.Steer.GetAgentId(), action.Steer.GetStartId()}
 	case *linkv1.Command_CancelTurn:
 		keys = []string{action.CancelTurn.GetAgentId(), action.CancelTurn.GetStartId()}
 	case *linkv1.Command_StopAgent:
@@ -180,7 +209,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	work := &runnerWork{attempt: attempt, kind: kind}
 	switch kind {
-	case runnerStart, runnerPrompt, runnerCancel, runnerStop:
+	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}

@@ -247,6 +247,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validThreadOutput(report.ThreadOutput) {
 			return ReportThreadOutput
 		}
+	case *linkv1.Event_MessageDelivered:
+		if report != nil && validMessageDelivered(report.MessageDelivered) {
+			return ReportMessageDelivered
+		}
 	case *linkv1.Event_TurnEnded:
 		if report != nil && validTurnEnded(report.TurnEnded) {
 			return ReportTurnEnded
@@ -277,7 +281,8 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 		validOptionalReportText(report.CheckedOutBranch, 1024) &&
 		validOptionalReportText(report.ModelId, 128) &&
 		validOptionalReportText(report.EffortId, 128) &&
-		validOptionalReportText(report.ModeId, 128)
+		validOptionalReportText(report.ModeId, 128) &&
+		(report.WorktreePath == nil || validResolvedPath(*report.WorktreePath))
 }
 
 func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
@@ -293,6 +298,9 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:
@@ -306,7 +314,9 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 		return false
 	}
 	switch report.Reason {
-	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
@@ -317,6 +327,15 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 		return false
 	}
 }
+
+func validMessageDelivered(report *linkv1.MessageDelivered) bool {
+	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		validCommandTurn(report.Item) &&
+		report.Outcome >= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED &&
+		report.Outcome <= linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD
+}
+
+const toolOutputLimit = 1 << 20
 
 func validThreadOutput(report *linkv1.ThreadOutput) bool {
 	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
@@ -332,11 +351,17 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS &&
 			part != nil && part.Tool != nil && validReportText(part.Tool.Title, 512) &&
 			part.Tool.Revision > 0 && part.Tool.Revision <= math.MaxInt64 &&
-			part.Tool.Status >= linkv1.ToolStatus_TOOL_STATUS_PENDING && part.Tool.Status <= linkv1.ToolStatus_TOOL_STATUS_FAILED
+			part.Tool.Status >= linkv1.ToolStatus_TOOL_STATUS_PENDING && part.Tool.Status <= linkv1.ToolStatus_TOOL_STATUS_FAILED &&
+			part.Tool.Kind >= linkv1.ToolKind_TOOL_KIND_UNSPECIFIED && part.Tool.Kind <= linkv1.ToolKind_TOOL_KIND_OTHER &&
+			validReportText(part.Tool.Preview, 2<<10) && part.Tool.OutputBytes <= toolOutputLimit
 	case *linkv1.ThreadOutput_Note:
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
 			part != nil && part.Note != nil && part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
 			validOptionalReportText(part.Note.Subject, 1024)
+	case *linkv1.ThreadOutput_ToolOutput:
+		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOL_OUTPUT &&
+			part != nil && part.ToolOutput != nil && validRequiredReportText(part.ToolOutput.Text, 16<<10) &&
+			uint64(part.ToolOutput.Position)+uint64(len(part.ToolOutput.Text)) <= toolOutputLimit
 	default:
 		return false
 	}

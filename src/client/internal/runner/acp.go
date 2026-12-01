@@ -79,6 +79,13 @@ type acpSession struct {
 	// harness names the adapter's harness. Empty means Claude Code.
 	harness string
 
+	// capabilities are read once from the answer to initialize.
+	capabilities acpCapabilities
+	// steering is the one steering call that waits for its answer. It is guarded by mu.
+	steering *acpSteerCall
+	// messages orders the steered messages of the session's lead. It is guarded by Runner.mu.
+	messages steerLane
+
 	// The control count covers the reader, lookahead and replies still in use.
 	controlCredit acpControlCredit
 	creditReport  func(int)
@@ -170,6 +177,17 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 		AgentInfo       struct {
 			Version string `json:"version"`
 		} `json:"agentInfo"`
+		AgentCapabilities struct {
+			LoadSession         bool `json:"loadSession"`
+			SessionCapabilities struct {
+				Resume json.RawMessage `json:"resume"`
+			} `json:"sessionCapabilities"`
+		} `json:"agentCapabilities"`
+		Meta struct {
+			Steering struct {
+				Supported bool `json:"supported"`
+			} `json:"steering"`
+		} `json:"_meta"`
 	}
 	capabilities := map[string]any{"_meta": map[string]any{"jetbrains": map[string]any{"air": map[string]any{
 		"version": 1, "capabilities": []string{"sessionFailure"},
@@ -183,6 +201,12 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 		return nil, acpSetupFailed
 	}
 	s.version = init.AgentInfo.Version
+	resume := init.AgentCapabilities.SessionCapabilities.Resume
+	s.capabilities = acpCapabilities{
+		Steering: init.Meta.Steering.Supported,
+		Resume:   len(resume) != 0 && string(resume) != "null" && string(resume) != "false",
+		Load:     init.AgentCapabilities.LoadSession,
+	}
 
 	var opened struct {
 		ID     string      `json:"sessionId"`

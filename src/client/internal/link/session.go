@@ -51,6 +51,9 @@ type RunOptions struct {
 	StoreOptions StoreOptions
 	// ReconnectDelays sets the retry intervals in order. An empty slice uses the production defaults.
 	ReconnectDelays []time.Duration
+	// Calls, when present, is the caller of the calls beside the stream that the runner uses. Run
+	// gives it the connection token of each current stream.
+	Calls *Calls
 }
 
 type RunOutcome uint8
@@ -132,6 +135,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		ctx: ctx, cancel: cancel, opts: opts, logger: logger, store: store,
 		announcement: newRunIdentity(store.Next()),
 	}
+	defer opts.Calls.bindRun(opts.Server, r.announcement.id, opts.Filter)()
 	r.reports = newReporterWithEventAppend(opts.Settings, opts.Version, opts.ScanOptions, r.appendEvent, logger, runReportProbes)
 	r.commands = newCommandHandler(store, r.reports.scanHarnesses, r.queueResult, nil, logger)
 	r.commands.filter = opts.Filter
@@ -314,12 +318,15 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		}
 		return errInvalidWelcome
 	}
-	r.opts.Filter.AddSecrets(s.welcome.GetConnectionToken())
+	token := s.welcome.GetConnectionToken()
+	r.opts.Filter.AddSecrets(token)
 	welcomed()
+	r.opts.Calls.setToken(token)
 
 	live := &liveSession{run: r}
 	r.live = live
 	restart, err := live.serve(ctx, s, retire, bounds)
+	r.opts.Calls.dropToken(token)
 	r.commands.setSession(nil)
 	r.live = nil
 

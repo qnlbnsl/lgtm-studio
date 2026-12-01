@@ -43,3 +43,15 @@ func defaultLeadMode(harness string) string {
 	}
 	return "auto"
 }
+
+type resumeLead struct {
+	state, harness, failureReason, projectID string
+	sessionID, modelID, effortID             *string
+	permission                               webv1.PermissionLevel
+	holdsFolder, beforeStart                 bool
+	lastTurn                                 int64
+}
+
+func (lead resumeLead) resumeOpensNewSession() bool {
+	return lead.sessionID == nil || lead.beforeStart || lead.failureReason == "session_missing"
+}

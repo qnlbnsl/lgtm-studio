@@ -348,6 +348,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		f.omitKey(&started.ModelId, 128)
 		f.omitKey(&started.EffortId, 128)
 		f.omitKey(&started.ModeId, 128)
+		f.omitKey(&started.WorktreePath, 8192)
 	case *linkv1.Event_AgentStartFailed:
 		if report.AgentStartFailed == nil {
 			return nil, errInvalidReport
@@ -365,20 +366,21 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 		if tool := output.GetTool(); tool != nil {
 			tool.Title = f.toolTitle(tool.Title)
+			tool.Preview = f.displayText(tool.GetPreview(), 2048)
 		}
 		if note := output.GetNote(); note != nil {
 			note.Subject = optionalDisplay(f.displayText(note.GetSubject(), 1024))
 		}
 		// The sender retries this candidate from its uncommitted input. The
 		// final append must not change its byte count or its position.
-		if f.containsSecret(output.GetText().GetText()) {
+		if f.containsSecret(output.GetText().GetText()) || f.containsSecret(output.GetToolOutput().GetText()) {
 			return nil, errStaleOutputFilter
 		}
 	case *linkv1.Event_HarnessDescribed:
 		if described := report.HarnessDescribed; described != nil {
 			f.screenDescription(described)
 		}
-	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts:
+	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered:
 		// Their strings are exact correlations. The final check refuses a match.
 	default:
 		return nil, errInvalidReport
