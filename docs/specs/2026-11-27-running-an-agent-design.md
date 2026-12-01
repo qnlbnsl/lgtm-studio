@@ -1,10 +1,10 @@
-# Running an agent in the Go rewrite: the sprints of wave 2, and the first two in detail
+# Running an agent in the Go rewrite: the sprints of wave 2, and the first four in detail
 
 This document is a design.
 It cuts the first unit of wave 2, running an agent, into seven sprints of slowly rising difficulty.
-It designs the first two of them in enough detail to plan and build them: a repository on a machine, and the first agent.
-Each later sprint gets a section of its own in this document before it is planned.
-Nothing in it is built yet.
+It designs sprints 4 to 7 in enough detail to build them: a repository on a machine, the first agent, resuming an interrupted day, and a lead with its own team of workers.
+Each later sprint gets a section of its own in this document before it is built.
+Sprints 4 and 5 are built. Sprints 6 and 7 are not.
 
 It follows the foundation design, `docs/specs/2026-11-25-go-rewrite-foundation-design.md`.
 The rules of that document's section "Rules that every later part follows" are called rule 1 to rule 11 here.
@@ -14,6 +14,7 @@ The first three drafts were each reviewed twice on 2026-11-27, and every review 
 The reviews are in `.plans/designs/running-an-agent/`.
 The build loop allows three review rounds, so this draft holds the repairs of the third round and was not reviewed again.
 The plan of each sprint is reviewed on its own, and the closing lists "For the plans" of both reviews of the third round go into those plans.
+The sections of sprints 6 and 7 were added on 2026-11-30 and were not reviewed.
 
 ## What exists before this design
 
@@ -51,6 +52,9 @@ The tab "Chat" exists only in the mode of the old engine, and this design does n
 | 2026-11-27 | The owner approved the seventeen refusal sentences that the contract of sprint 4 fixes, as the text that the "Add repository" dialog shows when the server refuses a folder. Each states what happened and gives no instruction. The list is in the plan `go-s4-web-repositories`, in the table of website text. |
 | 2026-11-28 | The owner approved the five visible changes of sprint 5 that its section "The website in sprint 5" lists. |
 | 2026-11-28 | The server is the authority on a machine's saved history. The status "Out of sync" of the decision of 2026-11-27 above leaves the website. The design is `docs/specs/2026-11-28-server-authority-on-history-design.md`. |
+| 2026-11-30 | The sprints are reordered by what is needed to build LGTM Studio from inside LGTM Studio. Sprint 6 resumes an interrupted day. Sprint 7 lets a lead run its own team of workers. Sprint 8 adds Codex. Sprint 9 adds a worktree for every worker and a notice of an agent lost in a client restart. Sprint 10 makes the Go stack the everyday service. Compaction, context usage and model changes leave sprint 6. |
+| 2026-11-30 | The checks of a sprint are a few end-to-end checks for each visible outcome, and unit tests for new code. |
+| 2026-11-30 | Work items are built straight from the design, without separate plans or plan reviews. Each builder writes the tests its item needs first, and one reviewer of the other vendor checks the result. |
 
 ## The sprints
 
@@ -58,18 +62,19 @@ The tab "Chat" exists only in the mode of the old engine, and this design does n
 |---|---|---|
 | 4 | A repository on a machine. With a real server, the website shows real repositories and no sample project. Link revision 2. | The owner adds a repository on a machine from the website. |
 | 5 | The first agent, on Claude Code. It starts through "New project", answers the goal, takes further messages while it is idle, and can be cancelled and stopped. A new repository by name. Link revision 3. | The lead's column shows a real agent that answers. |
-| 6 | A conversation in full. A message steers a running turn, and the design says what the client holds when a harness cannot be steered. "Resume" loads the saved conversation. The thread shows the details of tool calls, plans and long output, and it loads older items in pages. The owner can compact the context. | The owner interrupts a running agent with a new instruction, and the agent follows it. |
-| 7 | Permissions. A request of the agent reaches the owner, and the answer goes back. The level of a living agent can change. | An agent asks before a change, and the owner answers on the website. |
-| 8 | Survival. The conversation continues after an orderly restart of the client and after a crash of the client, or the thread says plainly what was lost. | The owner restarts the client in the middle of a conversation, and the conversation continues. The owner kills the client, and the thread names what was lost. |
-| 9 | Every harness. Codex, Cursor and Gemini beside Claude Code, each with its own proof of steering and its own table of the five levels. A change of model and effort while the agent lives. The sign-in that the server holds in OpenBao, hands to each machine encrypted to the machine's key, and takes back when it is renewed. | The owner signs in once on the website, and an agent starts on a machine that never saw that sign-in. After the sign-in is renewed on one machine, an agent starts on another. The owner changes a model. |
-| 10 | Repositories in full. A clone and a branch for each project, a machine chosen by the server, and a machine that the owner declares gone for good. | Two agents work in separate clones of one repository. The owner declares a machine gone, and its agent starts again on another machine with a report that holds a fact of the old conversation and the last pushed commit. |
+| 6 | Resume an interrupted day. A message steers a running turn. "Resume" continues the saved conversation. Each tool call shows its kind and a preview, and long output opens in full. Older items load in pages. An end names its real reason. A failed start can be resumed once its account is ready. Link revision 4, shared with sprint 7. | The owner stops a lead in the middle of its work, presses "Resume", and the lead carries on in the same conversation. A message sent while the lead works changes what it does. |
+| 7 | A lead runs its own team of workers. LGTM Studio's own tools let a lead start, message, read and stop a worker, with no harness approval. The lead hears when a worker finishes, stops or stalls. Role instructions reach each agent at its start, and files replace them. Link revision 4, shared with sprint 6. | A lead starts a builder and a reviewer. Both appear under the project with their own threads, and the lead reports their results after it heard that they finished. |
+| 8 | Codex beside Claude Code. | An agent runs on Codex. |
+| 9 | A worktree for every worker, and a notice of an agent lost in a client restart. | Two workers of one lead work in separate worktrees. An agent that a client restart ended is named to the owner and to its lead. |
+| 10 | The Go stack becomes the everyday service. | The owner builds LGTM Studio from inside LGTM Studio on the Go server and client. |
 
-The owner changed the order on 2026-11-29.
-The sign-in that the server holds is built for Claude Code right after sprint 6, as its own step before sprint 7.
-Sprint 9 keeps Codex, Cursor and Gemini, and it gives each of them the same sign-in.
-A sprint of penetration testing follows sprint 10, once, before anything ships.
+The owner reordered sprints 6 to 10 on 2026-11-30, by what is needed to build LGTM Studio from inside LGTM Studio.
+Sprints 6 and 7 are built side by side.
+Compaction, context usage and a change of model and effort left sprint 6.
+The earlier order of 2026-11-27 and 2026-11-29 is in the history of this file.
+A sprint of penetration testing follows the move into LGTM Studio, once, before anything ships.
 
-These come after sprint 10, each with a design of its own: teams, and with them a message from one agent that steers another; tasks and the build loop; memories; the secrets of tools; terminals; files and images attached to a message; the agent of a repository; following a repository by its remote; the views Files and Git; and the investigation agent.
+These come after sprint 10, each with a design of its own: a permission request that the owner answers on the website, and a change of the level of a living agent; compaction, context usage, and a change of model and effort; Cursor and Gemini; the sign-in that the server holds, unless the owner places it earlier; a conversation that survives a restart of the client without "Resume"; a clone for each project, a machine chosen by the server, and a machine that the owner declares gone; tasks and the build loop; memories; the secrets of tools; terminals; files and images attached to a message; the agent of a repository; following a repository by its remote; the views Files and Git; and the investigation agent.
 
 ## Rules that every sprint of this document follows
 
@@ -791,11 +796,485 @@ It can write slowly, answer at once, pause before it reads, ask for a permission
 | A21 | The owner removes a machine with a working lead. The lead is `failed`, and the client ends the process when it learns of the removal. |
 | A22 | On the deployed stack, with a real machine and the real Claude Code, the owner creates a project with "New project" for a repository that was added in the browser. The lead's column shows the goal and a growing answer of the real session. The owner sends a second message, cancels a reply, reloads the same address and sees the same content, and stops the idle lead from the column's menu. |
 
+## Sprints 6 and 7 share one contract
+
+The owner decided on 2026-11-30 that sprint 6 resumes an interrupted day and sprint 7 lets a lead run its own team of workers.
+Both sprints are built side by side.
+They therefore share one link revision, revision 4, and one change of the website's contract.
+The Contract team writes both, and they are reviewed and frozen before any code of either sprint.
+The website's contract is the public interface of the server, in the package `lgtm.v1`. This document names its changes in each sprint's section.
+
+Revision 4 follows the steps of revision 2.
+A server of sprint 6 speaks revision 4 only, and so does a client of sprint 6.
+Revision 3 reserved the numbers 24 to 31 of both envelopes for sprint 6, and 32 to 39 for sprint 7. Revision 4 uses them in that way.
+Nothing has shipped, so revision 4 brings no handling of an older server or client.
+
+### Two calls beside the stream
+
+Revision 4 adds the first two calls beside the stream, which `link.proto` has foreseen since revision 1.
+Each is a unary call of `LinkService`. Each presents the connection token of the machine's current stream in the header `Lgtm-Link-Token`.
+
+| Call | Sprint | What it does |
+|---|---|---|
+| `GetStartInstructions` | 7 | Takes an agent and a start. Returns the composed role instructions of that start. |
+| `CallTool` | 7 | Takes an agent, a start, a run, a call identifier and one typed request of LGTM Studio's tools. Returns one typed result or a refusal. |
+
+The server answers a call beside the stream only while the token belongs to the machine's current stream, and only for an agent of that machine whose current start and run the call names.
+A call that names a start whose `AgentStarted` the server has not yet applied gets `unavailable`, and the client tries again.
+A call beside the stream is not a command. The history rule of 2026-11-28 does not touch it, and no outcome of the link's ledger applies to it.
+A request and a reply are each at most 64 kibibytes, like every message of the link.
+
+Both calls are declared in revision 4 so that the Contract team writes the link once.
+Sprint 6 builds the server's routing of both calls and the client's caller, with no tool behind them. Sprint 7 adds the tools and the instructions.
+
+## Sprint 6: resume an interrupted day
+
+### What the owner sees at the end of sprint 6
+
+- While the lead answers, the owner writes a message and sends it. The message enters the running turn, and the lead's next steps follow it. The answer does not stop and begin again.
+- The owner stops a lead, or the client restarts under it. The lead's column offers "Resume". The owner presses it, with or without a message in the box. The lead continues the same conversation and knows what it did before.
+- A lead that failed before its start, for example because Claude Code was signed out on the machine, can be resumed once the machine's description says that the harness is signed in. It then starts with its original goal.
+- Each tool call in the thread shows its kind, such as a read, an edit or a command, and a preview of a few lines. A tool call whose output is longer than its preview has an action that opens the whole output.
+- When the owner scrolls to the top of a long thread, older items load in pages.
+- An agent that ended names its real reason, also when its folder changed or its adapter went missing. This closes issue 1815.
+
+### How a message steers a running turn
+
+This answers open question 3.
+
+The pinned adapter of Claude Code advertises steering in its answer to `initialize`, under `_meta.steering.supported`.
+It offers the method `_session/steering`, which puts a message into the running turn instead of queuing a new turn.
+With the option `idleBehavior` set to `promptRequired`, the adapter answers that a prompt is required when no turn runs, and it leaves the message unwritten.
+The scout of 2026-11-27 read this in the adapter's code and did not call it. The builder of item C6-1 calls it once on the pinned version before writing the code.
+
+The server keeps one rule: **a message to a working agent belongs to its active turn until the client says otherwise.**
+
+1. `SendMessage` to a `working` agent stores the message as a `user` item of the active turn, and stores the command `Steer` with the agent, the start, the turn, the number of the message's item, and the text. The agent stays `working`.
+2. The runner receives `Steer`. When the named turn still runs and the harness offers steering, it calls the steering method. When the adapter answers that the message entered the turn, the runner reports `MessageDelivered` with the outcome "steered".
+3. When the named turn has ended, or the adapter answers that a prompt is required, the runner writes the message as an ordinary prompt. The message's item then begins a new turn, whose number is the number of that item. The runner reports `MessageDelivered` with the outcome "began a turn" before any output of the new turn.
+   When several messages wait in this way, the runner writes them one after another, each as its own turn, in the order of their items.
+4. **A harness that offers no steering** holds the message in the runner until the running turn ends, and then writes it as an ordinary prompt, as in step 3. Several held messages are written one after another, each as its own turn. Claude Code offers steering. Codex advertises it too. The rule is there for a harness of a later sprint that does not.
+5. A cancellation never drops a message. A message that waits for the end of a cancelled turn begins the next turn.
+6. When the agent ends before a message was written, the runner reports `MessageDelivered` with the outcome "withheld". The server adds the note that the message did not reach the agent.
+
+The runner sends `TurnEnded` of a turn before `MessageDelivered` of a message that began the next turn, because all reports of one agent leave through one ordered sender.
+When the server applies `TurnEnded` of the active turn while a message of that turn has no `MessageDelivered` yet, that message will begin the next turn.
+The server then keeps the agent `working`, makes the oldest such message's item the active turn, and moves that item into its own turn in the same write.
+The lead's column therefore never shows the lead as idle while a message waits to be written.
+
+An agent holds at most eight messages without `MessageDelivered`. A ninth is refused.
+
+**`Steer`** expires after 2 minutes.
+
+| Outcome | What the server does |
+|---|---|
+| Done | Nothing. `MessageDelivered` was applied before. |
+| Failed, expired, unsupported | The message gets the note that it did not reach the agent. When the message was the active turn of its own, the agent becomes `idle`. |
+| Interrupted | Nothing. The run has changed by then, and the agent is failed. |
+| Timed out | The message gets the same note. When it was the active turn of its own, the agent is failed with "machine did not answer", and a stop is asked. |
+
+`SendMessage` is still refused while the agent starts, while it is stopping, when it is final and while the machine is not connected.
+It is no longer refused while a turn runs.
+
+### How "Resume" continues the saved conversation
+
+A resume is a new start of the same agent.
+It reuses the machinery of sprint 5: the stored command `StartAgent`, the reservation of the folder, the guard, the held-start report and the eight-minute rule.
+
+`StartAgent` gains an optional session identifier to resume.
+With it, the runner resumes that session instead of opening a new one, and the field that held the goal holds the message that opens the first turn of this start.
+The pinned adapter advertises both `session/resume` and `session/load`.
+The runner uses `session/resume` when the adapter advertises it, because it replays nothing.
+Otherwise it uses `session/load` and discards every update that arrives before the load returns, because the server already holds the thread.
+An adapter that offers neither fails the start with the reason "other".
+An adapter that cannot find the session fails the start with the new reason "session missing".
+The runner then sets the mode, the model and the effort, writes the message, and reports `AgentStarted` with the session's identifier, within the 120 seconds of sprint 5.
+
+**`ResumeAgent`** is a new call of `AgentService`. It takes an agent and an optional message.
+In one write under the lock of the machine it stores a new start, the command `StartAgent`, a note that the agent was resumed, and the message as a `user` item.
+That item begins the first turn of the new start.
+When the owner sent no message, the server stores a fixed carry-on message in its place, with the origin "LGTM Studio". Its text is proposed in the list at the end of this section.
+The agent becomes `starting`. Its failure and its stop are cleared, and it belongs to no run until `AgentStarted` of the new start is applied.
+
+| What the agent was | What the new start does |
+|---|---|
+| `stopped`, or `failed` after its start | It resumes the saved session. |
+| `failed` before its start | It opens a new session. The message is the original goal, followed by the owner's message when there is one. |
+| `failed` with "session missing" | It opens a new session with the original goal and the owner's message. The thread holds the earlier conversation, and the new session does not. |
+
+`ResumeAgent` refuses an agent that is not final, an agent whose machine was removed, and a machine that is not connected.
+It refuses while the folder is held, by this agent's earlier start or by another lead.
+It refuses while the machine's description of the harness does not say "signed in". This is how a failed start waits until its account is ready.
+The website receives whether an agent can be resumed as a field of the agent, so the button is off while it cannot.
+
+`stopped` and `failed` stay final for every report and every outcome, as in sprint 5. Only `ResumeAgent` moves an agent out of them.
+A report of an earlier start changes nothing, because a resume is refused until the earlier start's cleanup was applied.
+
+### The reservation of a folder from sprint 6
+
+Sprint 5 kept the lead that holds a folder on the folder's row.
+Sprint 6 moves the reservation into a table of holds: one row for each start that holds a folder.
+A folder is free when it has no hold.
+A resume adds a hold for its new start. The client's report `AgentEnded` or `AgentStartFailed` of a start removes the hold of that start.
+Sprint 7 adds holds of workers to the same table, and the rule stays the same.
+
+### Tool calls with their kind, a preview and the whole output
+
+ACP gives each tool call a kind, its content and its raw output.
+The runner turns them into three things.
+
+- **A kind**, one of read, edit, delete, move, search, execute, think, fetch and other.
+- **A preview** of at most 2 kibibytes of masked text. For a command it is the command line and the last 8 lines of output. For an edit it is the path and the first 12 lines of the change. For any other kind it is the place or the query and the first 8 lines of the content.
+- **The whole output**, at most 1 mebibyte for each tool call, after the filter. A change is sent as a unified diff. The runner sends it in pieces of at most 16 kibibytes, each with its position, in the same way as the text of an agent. It sends every piece before the tool's final status. An output that is longer is cut, and the tool call says so.
+
+The server stores the whole output apart from the thread item.
+The thread item carries the kind, the preview, the size of the whole output and whether it was cut.
+The website reads the whole output with the new call `GetToolOutput`, only when the owner opens it.
+
+### Older items in pages
+
+`WatchThread` keeps its window of sprint 5: the newest 500 items and at most 2 mebibytes.
+The new call `ListThreadItems` takes an agent and an item number, and returns the items before that number, at most 200 items and at most 1 mebibyte, and whether still older items exist.
+Its items are the stored items. A later change of one of them arrives on the watch only when the item is inside the watch's window, so the website keeps a page as it was read. A tool call of an older page that is still running is unlikely, and the website reads it again when the owner opens it.
+
+### Link revision 4 in sprint 6
+
+| Change | What it carries |
+|---|---|
+| Command `Steer` | The agent, the start, the turn, the number of the message's item, and the text of at most 32 kibibytes. |
+| Event `MessageDelivered` | The agent, the start, the run, the number of the message's item, and one of three outcomes: steered into its turn, began a turn, withheld. |
+| `StartAgent` gains the session to resume | An optional session identifier of at most 256 bytes. |
+| `OutputTool` gains the details | The kind, the preview, the size of the whole output, and whether it was cut. |
+| `ThreadOutput` gains a fourth part | A piece of a tool call's whole output: its position and at most 16 kibibytes of text. |
+| `AgentReportReason` | An end may use the reasons "folder changed" and "adapter missing". This is issue 1815. The new reason "session missing" fails a start. |
+| `LinkService` | The two calls beside the stream, as declared above. |
+
+### The public interface in sprint 6
+
+| Change | What it does |
+|---|---|
+| `SendMessage` | Accepted while a turn runs. Its reply names the turn the message joined. |
+| `ResumeAgent`, new | Takes an agent and an optional message. Returns the turn that the message begins. It carries a request key. |
+| `ListThreadItems`, new | Takes an agent and an item number. Returns a page of older items. |
+| `GetToolOutput`, new | Takes an agent and an item number. Returns the whole output of that tool call, and whether it was cut. |
+| `Agent` gains | Whether it can be resumed, and whether a resume opens a new session. |
+| `ThreadItem` gains | For a message, its origin (the owner, or LGTM Studio for the carry-on message) and its delivery (sent, steered, began a turn, not delivered). |
+| `ThreadTool` gains | The kind, the preview, the size of the whole output, and whether it was cut. |
+| `AgentFailureReason` gains | Session missing. Folder changed and adapter missing become possible after the start. |
+| `ThreadNoteKind` gains | The agent was resumed. |
+
+Every new call that changes something carries a request key and uses the store's receipt, as in sprint 5.
+The numbers of new enum values are the next free ones when the contract is written, because other work adds values meanwhile.
+
+### The server in sprint 6
+
+- **The Link part** speaks revision 4. It delivers `Steer`'s outcome and the reports `MessageDelivered` and the new output part to the Agents part. It accepts the two new end reasons in `validAgentEnded`. It serves the two calls beside the stream: it checks the token, the machine, the agent, the start and the run, and hands the call to a part that registered for it. In sprint 6 no part registers, and each call is answered `unimplemented`.
+- **The Agents part** steers. It gains the Go function `DeliverMessage`, which takes an agent, an origin and a text, and stores and sends a message by the rules above: as `Prompt` to an idle agent, as `Steer` to a working one. `SendMessage` calls it. Sprint 7 calls it for messages of agents and for notices.
+- **The Agents part** resumes. It serves `ResumeAgent`, applies `AgentStarted` and `AgentStartFailed` of a resume, and computes whether an agent can be resumed.
+- **The Agents part** stores tool details and whole outputs, and serves `ListThreadItems` and `GetToolOutput`.
+- **The Projects part** keeps the table of holds, and gives the Agents part the Go functions to add a hold, to remove the hold of a start, and to ask whether a folder is held.
+
+### The client in sprint 6
+
+- **The link** speaks revision 4, numbers `MessageDelivered` and the new output part, and offers the runner a caller for the calls beside the stream.
+- **The runner** reads whether the adapter offers steering, resume and load at `initialize`. It handles `Steer` by the rules above.
+- **The runner** resumes a session, and reports "session missing" when the adapter cannot find it.
+- **The runner** maps a tool call's kind, content and raw output to the kind, the preview and the whole output.
+- **The runner** ends an agent with "folder changed" when its folder was replaced during a later turn, and with "adapter missing" when its adapter is gone.
+
+### The website in sprint 6
+
+- The message box of the lead's column stays on while the lead works. Send calls `SendMessage`. A message that has not reached the agent shows the existing note.
+- "Resume" on the stopped and the failed composer calls `ResumeAgent` with the text of the box. It is off while the agent cannot be resumed and while the machine is offline. The sentence "Resume continues from its last turn" becomes true.
+- A tool call shows its kind and its preview where the thread component already draws a tool call's details. An action opens the whole output in a panel, which calls `GetToolOutput`.
+- When the top of the thread comes into view and older items exist, the website calls `ListThreadItems` and puts the page above, keeping the place of the owner's reading.
+- The texts of the lead's column gain the sentences for "session missing", the resumed note, and the two end reasons of issue 1815.
+
+### Work items of sprint 6
+
+The owner decided on 2026-11-30 that these items are built straight from this design, without separate plans or plan reviews.
+Each builder writes the few tests its item needs first, and one reviewer of the other vendor checks the result.
+"Starts after" names the only items an item waits for. Every other item of sprints 6 and 7 runs side by side.
+
+| Item | Team | What it builds | Files it may edit | Starts after |
+|---|---|---|---|---|
+| K-1 | Contract | Link revision 4 and the public interface of sprints 6 and 7, with the freeze of revision 4. | `src/contracts/` | Nothing |
+| S-L | Server | The link at revision 4, for both sprints: the new command and reports delivered to their parts, the two end reasons, and the two calls beside the stream with a registration for parts. | `src/server/internal/link/` | K-1 |
+| S6-1 | Server | Steering, `DeliverMessage`, `SendMessage` during a turn, and the end of a turn while messages wait. | `src/server/internal/agents/`: `actions.go`, `settlement.go`, the applying of `TurnEnded` in `reports.go`, a new `steer.go`, `migrations/0002_steering.sql` | K-1 |
+| S6-2 | Server | `ResumeAgent`, the reports of a resumed start, and the table of holds. | `src/server/internal/agents/`: a new `resume.go`, `reports.go`, `lead.go`, `models.go`, `migrations/0003_resume.sql`. `src/server/internal/projects/`: a new `holds.go`, `lead_lifecycle.go`, `create_project.go`, `migrations/0003_holds.sql` | K-1, and S6-1 for `reports.go` |
+| S6-3 | Server | Tool details, whole outputs, `ListThreadItems` and `GetToolOutput`. | `src/server/internal/agents/`: `output.go`, `thread.go`, a new `pages.go`, `migrations/0004_tool_output.sql` | K-1 |
+| C-L | Client | The link at revision 4, for both sprints, with the caller for the calls beside the stream. | `src/client/internal/link/` | K-1 |
+| C6-1 | Client | Steering in the runner, the capabilities read at `initialize`, and the two end reasons of issue 1815. | `src/client/internal/runner/`: `turn.go`, a new `steer.go`, the reading of `initialize` in `acp.go` | K-1 |
+| C6-2 | Client | Resume in the runner. | `src/client/internal/runner/`: a new `acp_resume.go`, the opening of a session in `acp.go`, `runner.go` | C6-1, for `acp.go` |
+| C6-3 | Client | Tool details and whole outputs in the runner. | `src/client/internal/runner/`: `output.go`, a new `tool_details.go` | K-1 |
+| W6-1 | Website | Sending during a turn, "Resume", and the new sentences. | `src/frontend/src/project-lead.tsx`, `src/frontend/src/server/agent-actions.ts`, `src/frontend/src/server/agent-copy.ts`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/` | K-1 |
+| W6-2 | Website | Kinds, previews, the panel of the whole output, and older pages. | `src/frontend/src/thread.tsx`, `src/frontend/src/server/agent-thread.ts`, a new `src/frontend/src/tool-output.tsx`, new files in `src/frontend/e2e/` | K-1 |
+| X6-1 | Stack | The stand-in for the harness learns steering, resume, load and long tool output. The paired checks of sprint 6. | New files `src/linktest/sprint_six_*_test.go`, the stand-in in `src/linktest/` | K-1 |
+
+Some items share a file and are ordered on purpose: S6-1 changes `reports.go` before S6-2; S6-2 changes `models.go` before S7-1; W6-1 changes `en.json` before W7-1.
+
+### How sprint 6 is proven done
+
+The owner's rule of 2026-11-30 holds: a few end-to-end checks for each visible outcome, and unit tests for new code.
+The paired checks run the real server and the real client against a real PostgreSQL, with the stand-in for the harness.
+
+| Check | Outcome | What is observed |
+|---|---|---|
+| M1 | A message steers a running turn | The stand-in writes slowly. A message sent during the turn reaches it through the steering method, within the same turn. The thread shows the message inside that turn, the turn ends once, and the lead is `idle` afterwards. |
+| M2 | A message steers a running turn | A message sent as the turn ends begins a new turn and is answered. A stand-in without steering receives a message as the next prompt after its turn. In both, no message is lost or written twice. |
+| M3 | Resume continues the conversation | The owner stops an idle lead and resumes it with a message. The stand-in receives a resume of the saved session in the same folder, then the message. The thread shows the resumed note and the answer. |
+| M4 | Resume continues the conversation | The client is killed in the middle of a turn. After its restart the lead is `failed` with "client restarted". "Resume" with an empty box writes the carry-on message into the same session. |
+| M5 | A failed start resumes once its account is ready | The stand-in is described as signed out, and the start fails. `ResumeAgent` is refused. After a scan describes it as signed in, the resume opens a new session with the original goal. A stand-in that cannot find a session fails the resume with "session missing", and the next resume opens a new session. |
+| M6 | A tool call shows its kind, a preview and its whole output | The stand-in reports a command with 300 kibibytes of output that holds a planted secret. The thread shows the kind and the preview. `GetToolOutput` returns every byte in order, and the secret is absent. |
+| M7 | Older items load in pages | A thread of 1,300 items. In the browser, the owner scrolls to the top until no older item is left, and every item appears once and in order. |
+| M8 | An end names its real reason | The stand-in's folder is replaced during a later turn. The lead is `failed` with "folder changed", and the column shows its sentence. |
+| M9 | All of them, for real | On the deployed stack with the real Claude Code, the owner sends a message to a working lead and sees it change the lead's work. The owner stops the lead, resumes it, and asks about a fact of the goal, which the lead still knows. The owner opens the whole output of a long command. |
+
+M9 is the owner's own check, as A22 was.
+
+### Choices of sprint 6 for the owner to confirm
+
+1. The carry-on message that "Resume" sends with an empty box. Proposed text: "LGTM Studio resumed this conversation after it ended. Continue the work where it stopped."
+2. A lead whose saved session is missing opens a new session with its original goal, without a report of the earlier conversation. A report built from the thread comes later.
+3. "Resume" is the owner's action. Nothing resumes an agent by itself in sprint 6. Sprint 9 adds a notice of an agent lost in a client restart.
+4. A message that waits for the end of a cancelled turn begins the next turn. A cancellation never drops it.
+5. At most eight messages of one agent may wait for delivery. The ninth is refused with the sentence "Earlier messages have not reached the agent yet."
+6. A preview is at most 2 kibibytes: a command with its last 8 lines, an edit with its first 12 lines, anything else with its first 8 lines. A whole output is kept up to 1 mebibyte for each tool call.
+7. A page of older items holds at most 200 items and 1 mebibyte.
+8. Five visible changes: the message box stays on while the lead works; "Resume" works; a tool call shows its kind and preview; a panel shows its whole output; older items load at the top. The new sentences are proposed copy, shown to the owner before the website is built.
+9. The sign-in that the server holds for Claude Code was placed right after sprint 6 by the order of 2026-11-29. The order of 2026-11-30 does not name it. Nothing in sprints 6 and 7 depends on it, and this design leaves its place to the owner.
+
+## Sprint 7: a lead runs its own team of workers
+
+### What the owner sees at the end of sprint 7
+
+- The owner gives a lead a goal that needs a builder and a reviewer. The lead starts both with LGTM Studio's own tools. No harness asks for approval of those tools.
+- Each worker appears under its project in the tree and in the project's command center, with its role, its state and its task.
+- The owner opens a worker's thread, reads it, and writes to the worker. The worker answers in the same way as a lead.
+- A worker that was given a branch works in a worktree of its own on that branch. A worker without a branch works in its lead's folder.
+- When a worker finishes a turn, stops, fails or stalls, the lead hears of it in its own thread, without asking. The owner sees the same notice in the lead's thread.
+- Each agent starts with the instructions of its role: lead, builder, test writer or reviewer. A file on the server replaces the shipped instructions of a role.
+
+### LGTM Studio's tools for an agent
+
+| Tool | What it takes | What it returns |
+|---|---|---|
+| `start_worker` | A role (builder, test writer or reviewer), a task of at most 32 kibibytes, a harness, and optionally a model, an effort, a permission level and a branch. | The worker's identifier and name. |
+| `message_worker` | A worker and a text of at most 32 kibibytes. | Whether the message steered a running turn or began a turn. |
+| `read_worker` | A worker. | Its state, its active turn, its failure, its branch and folder, and its last answer: the text of its last finished turn, at most 16 kibibytes, and whether it was cut. |
+| `stop_worker` | A worker. | That the stop is asked. |
+| `list_workers` | Nothing. | Each worker of the caller: its identifier, name, role and state. |
+
+In sprint 7 only a lead has these tools. A worker has none.
+The server checks every call against the records, not against the caller's words.
+
+- The caller is a lead, and it is `working`, because a tool is called inside a turn.
+- A worker that a call names was started by the caller.
+- A worker runs on the lead's machine, in the lead's repository. The machine's limit of agents counts workers.
+- A worker's permission level is at most the lead's. Without a choice it is "Automatic review", or the lead's level when that is narrower. This is the ceiling of the old engine.
+- The harness of sprint 7 is Claude Code. A model and an effort must be in the machine's latest description, as for `CreateProject`.
+- A branch follows Git's rules for a branch name and is at most 255 bytes. A branch that a living worker's worktree already holds is refused.
+- Each call carries a call identifier that the client makes. The server keeps a receipt for it, so a call repeated after a lost reply returns the first reply and starts no second worker.
+
+A refusal returns one sentence that the server chooses. The agent reads it.
+
+A worker is named after its role and a number within its project, such as "Builder 1" or "Reviewer 2". No agent gets a person's name.
+
+### How the tools reach the agent: a tool server that the client runs beside each agent
+
+Two ways were weighed.
+In the first, the client runs a small tool server beside each agent, and relays each call to the server over the machine's link.
+In the second, the server offers the tools itself, over the network, to every agent.
+**This design takes the first.**
+
+The old engine took the first way on one computer.
+Its own program served the tools over the Model Context Protocol (MCP), as a server that the harness started as a child process with standard input and output.
+That child reached the engine through a local socket with a token of the agent. See `docs/features.md`, section 1, "LGTM Studio's tools over MCP" and "A token for every agent".
+
+The reasons for the first way:
+
+1. **Every harness can use it.** ACP requires every agent to accept an MCP server that runs as a child process. A server reached over the network is an optional capability of ACP. Claude Code and Codex offer it today, and a later harness may not.
+2. **The agent needs no way to the server.** The client already holds the server's pinned key and certificate. A harness that called the server itself would have to trust the server's certificate, which its system's list of authorities does not hold.
+3. **No token of an agent travels or works elsewhere.** A token that the server gave an agent would work from any computer that read it. The relay accepts a call only through the client's local socket, and the server accepts it only on the machine's current link, for an agent and a start of that machine.
+4. **The server keeps one channel to each machine.** The machine dials, the server never dials, and the link's proof of the machine covers every tool call.
+
+The cost of the first way: a tool call fails while the link is down. It would fail with the server away in the second way too.
+
+**How it works.**
+
+- The client's program gains a third role, `tools`, beside the client and the guard.
+- When the server offers tools to a start, `StartAgent` says so. The runner then gives the session one MCP server named `lgtm`: the client's own program in the role `tools`, with the address of a local socket in the client's state folder and a secret made for that start.
+- The secret travels in the adapter's environment. The list of MCP servers names it by reference, because Claude Code passes that list on its command line, which any process of the same user can read. The old engine learned this in its issue 240.
+- The tool process speaks MCP to the harness. For each call it sends the request with its secret to the client over the socket.
+- The client finds the agent and the start of that secret, and sends `CallTool` to the server beside the stream. It returns the server's reply to the tool process.
+- A call that gets `unavailable` is tried again for up to 30 seconds. After that the tool returns an error to the agent.
+
+**No harness approval.** The runner gives Claude Code the rule that allows every tool of the MCP server `lgtm`, for that session only, through the session's options.
+Claude Code still asks in its plan mode. The runner therefore answers a permission request with "allow once" when the adapter marks the tool as one of the server `lgtm` that the runner itself supplied. A title or a tool name alone never grants it.
+Every other permission request is refused, as in sprint 5.
+
+The same user runs the client and every agent, by the decision of 2026-11-25.
+An agent can therefore read another agent's secret and call the tools in its name.
+This is recorded on the owner's list of security work, and it does not stop the build, by the decision of 2026-11-02.
+
+### How the lead hears of its workers without asking
+
+The server watches each worker's records.
+In the write that applies one of these changes, it stores a notice in the lead's thread:
+
+| Change of the worker | Notice |
+|---|---|
+| A turn ends as finished | The worker finished its turn. The notice holds the first 4 kibibytes of the worker's last answer, and says whether more exists. |
+| A turn ends in another way | The worker's turn ended, with the way it ended. |
+| The worker is `stopped` or `failed` | The worker stopped, or failed with its reason. |
+| The worker is `working` and has stored no output for 10 minutes | The worker has written nothing for 10 minutes. This happens once in each turn. The Agents part's sweep notices it. |
+
+A notice is a message to the lead with the origin "notice", and it names the worker.
+The server sends it with `DeliverMessage` of sprint 6. To a working lead it steers the turn. To an idle lead it begins a turn.
+A notice for a lead that starts or stops waits, and the server sends it once the lead is `working` or `idle`.
+A notice for a final lead is stored and sent after the lead is resumed.
+The text of a notice is the server's own and fixed, with the worker's name and role. Only the worker's last answer comes from a harness, and it passed the client's filter.
+
+### Role instructions at the start of each agent
+
+The server ships four files of instructions: lead, builder, test writer and reviewer.
+They are adapted from the old engine's files, which `docs/roles.md` describes. The text of the lead's file lists LGTM Studio's tools.
+A file of the same name in a folder that the server's settings name replaces the shipped file of that role.
+A replacing file must be a regular file of at most 24 kibibytes of UTF-8 text. A missing, unsafe or oversized file falls back to the shipped one, and the server logs one fixed line for an unsafe or oversized file.
+The composed instructions are at most 32 kibibytes.
+
+The server composes the instructions when it stores a start: for `CreateProject`, for a worker, and for a resume.
+It stores the text with the start, and puts its SHA-256 into `StartAgent`.
+The runner fetches the text with `GetStartInstructions`, and checks the hash. A start whose instructions cannot be fetched or do not match within the start's 120 seconds fails with the new reason "instructions missing".
+The instructions travel beside the command because `StartAgent` already carries a goal of up to 32 kibibytes and a path of up to 8 kibibytes, and its budget is 48 kibibytes.
+
+The runner gives the instructions to Claude Code as an addition to the session's system prompt, through the session's options, on a new session and on a resume.
+They then survive a compaction and do not show as a message of the owner.
+The builder of item C7-1 checks on the pinned adapter that it passes this option. If it does not, the runner puts them before the first message of each start in a marked block, as the old engine did.
+
+### A worker's folder
+
+| The lead's call | Where the worker runs | What holds a folder |
+|---|---|---|
+| No branch | In the lead's folder. | The worker's start holds the lead's folder, beside the lead. |
+| A branch | In a new worktree on that branch. | The worktree is the worker's alone. The lead's folder gets no hold. |
+
+**A worker without a branch** shares the lead's checkout. `StartAgent` names the lead as the agent whose claim the start may share.
+The runner then accepts the start in a checkout that the lead holds, and refuses it for any other claim.
+A new project is refused while any start holds the folder.
+A lead that is resumed shares its folder with its own living workers. It is still refused while another lead holds the folder.
+
+**A worker with a branch** gets a worktree.
+`StartAgent` carries the branch. The runner makes the worktree in the client's workspace, in a folder named after the agent.
+When the branch exists and no other worktree holds it, the worktree checks it out. When it does not exist, the runner creates it from the commit that the lead's checkout holds at that moment.
+`AgentStarted` reports the worktree's resolved path, and the server stores it with the worker.
+A resume of that worker runs in the stored worktree.
+A worktree stays after its worker ends. Removing finished worktrees belongs to sprint 9.
+
+### Link revision 4 in sprint 7
+
+| Change | What it carries |
+|---|---|
+| `StartAgent` gains | Whether the start offers LGTM Studio's tools; the SHA-256 of the start's instructions; an optional branch for a worktree; an optional agent whose claim the start may share. |
+| `AgentStarted` gains | The resolved path of a worktree that the start made. |
+| `AgentReportReason` gains | Instructions missing, and worktree refused. |
+| A new file `tools.proto` | The typed requests and results of the five tools, and the fixed refusal kinds, used by `CallTool`. |
+| `LinkService` | `GetStartInstructions` and `CallTool`, declared with sprint 6. |
+
+`StartAgent` stays within its budget: the new fields add less than 400 bytes.
+
+### The public interface in sprint 7
+
+The owner does not start workers from the website in sprint 7. Every existing call of `AgentService` works for a worker as it does for a lead: `WatchThread`, `SendMessage`, `CancelReply`, `StopAgent` and `ResumeAgent`.
+
+| Change | What it does |
+|---|---|
+| `AgentRole` gains | Builder, test writer and reviewer. |
+| `Agent` gains | The agent that started it; its task; its branch; the resolved path of its worktree. |
+| `ThreadItem` gains | The origins "agent" and "notice", and the agent that a message came from or that a notice is about. |
+| `AgentFailureReason` gains | Instructions missing, and worktree refused. |
+
+The comments of `AgentService` that say "lead" say "agent" from sprint 7.
+
+### The server in sprint 7
+
+- **The Agents part** holds workers: their role, the agent that started them, their task, their branch and their worktree. It gains the Go function `StartWorker`, which stores the worker, its first item, its start, its hold and the command `StartAgent` in one write under the lock of the machine. It calls a registered function in the write of each change of a worker, for the notices.
+- **A new part, Teams,** in `src/server/internal/teams/`, owns the tools, the notices and the role instructions. It registers for `CallTool` and `GetStartInstructions` with the Link part.
+- **The Projects part** stores the instructions' hash in the lead's `StartAgent` of `CreateProject`.
+
+### The client in sprint 7
+
+- **The program** gains the role `tools`.
+- **The runner** listens on the local socket of the tools, keeps the secret of each start, and relays calls with the caller of sprint 6.
+- **The runner** supplies the MCP server `lgtm` and the rule that allows its tools when `StartAgent` offers tools, and answers the matching permission requests.
+- **The runner** fetches and checks the instructions, and supplies them to the session.
+- **The runner** makes a worktree for a branch, and shares a claim with the named lead.
+
+### The website in sprint 7
+
+- The tree shows each worker under its project, after the lead, with its state.
+- The project's command center lists the workers with their role, state, task and branch.
+- A worker opens on the existing page of an agent's thread, with the existing composer. The owner can send, stop a reply, stop the worker and resume it.
+- The lead's thread shows a notice as one line that names the worker and what happened. A notice with an answer opens to show it.
+- A message from an agent shows its sender.
+
+### Work items of sprint 7
+
+| Item | Team | What it builds | Files it may edit | Starts after |
+|---|---|---|---|---|
+| S7-1 | Server | Workers in the Agents part: their fields, `StartWorker`, the registered function for changes, and the count against the machine's limit. | `src/server/internal/agents/`: a new `workers.go`, `models.go`, `collection_watch.go`, `migrations/0005_workers.sql` | K-1, and S6-2 for `models.go` |
+| S7-2 | Server | The Teams part's tools: the five tools, the checks, the receipts of calls, and the part's wiring into the server. | A new `src/server/internal/teams/` without `notices.go`, `stall.go` and `roles/`; `src/server/internal/app/` | S7-1, S-L |
+| S7-3 | Server | Notices: the changes of workers, the stall, and their delivery. | `src/server/internal/teams/`: `notices.go`, `stall.go`; `src/server/internal/agents/sweep.go` | S7-1, S6-1 |
+| S7-4 | Server | Role instructions: the four shipped files, the replacing folder, the composition, `GetStartInstructions`, and the hash in every `StartAgent`. | `src/server/internal/teams/roles/`; `src/server/internal/projects/create_project.go`; the composing of `StartAgent` in `src/server/internal/agents/resume.go` | K-1, and S6-2 for both shared files |
+| C7-1 | Client | The role `tools`, the local socket, the relay, the MCP server in the session, the approval of its tools, and the instructions in the session's options. | `src/client/cmd/lgtm-client/`; `src/client/internal/runner/`: a new `tools.go`, a new `tools_socket.go`, the session's options in `acp.go` | C-L, and C6-2 for `acp.go` |
+| C7-2 | Client | Fetching and checking the instructions at the start, worktrees, and a shared claim. | `src/client/internal/runner/`: a new `instructions.go`, a new `worktree.go`, `claims.go` | C-L |
+| W7-1 | Website | Workers in the tree, in the command center and on the page of an agent's thread; notices and senders in a thread. | `src/frontend/src/app.tsx`, `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/chat.tsx`, `src/frontend/src/server/agent-records.ts`, `src/frontend/src/server/sync.ts`, `src/frontend/src/texts/en.json`, new files in `src/frontend/e2e/` | K-1, and W6-1 for `en.json` |
+| X7-1 | Stack | The stand-in learns to call the MCP server it is given, to report a branch's worktree, and to stall. The paired checks of sprint 7. | New files `src/linktest/sprint_seven_*_test.go`, the stand-in in `src/linktest/` | K-1, and X6-1 for the stand-in |
+
+The shared files are ordered on purpose. S6-2 lands before S7-1 and S7-4. C6-2 lands before C7-1. W6-1 lands before W7-1. X6-1 lands before X7-1.
+S7-3 calls `DeliverMessage` of S6-1, which is the one place where sprint 7 waits for the code of sprint 6.
+
+### How sprint 7 is proven done
+
+| Check | Outcome | What is observed |
+|---|---|---|
+| T1 | A lead starts a worker with LGTM Studio's tools | A stand-in lead calls `start_worker` through the real tool process. A worker stand-in starts in the lead's folder, with the task as its first message, the builder's instructions in its session, and the chosen model, effort and level. No permission request reaches the runner's refusal. The worker appears in `WatchAgents` with its role and its lead. |
+| T2 | A worker with a branch works in its own worktree | `start_worker` with a new branch starts the worker in a worktree on that branch, made from the lead's commit. `AgentStarted` reports the path. A second worker with the same branch is refused while the first lives. |
+| T3 | The lead hears of its workers without asking | A worker finishes while the lead works: the notice steers the lead's turn. A worker finishes while the lead is idle: the notice begins a turn. `read_worker` returns the same last answer. |
+| T4 | The lead hears of its workers without asking | A worker stand-in that stops writing gets one notice after 10 minutes on the server's clock, and no second one in that turn. A worker that is stopped with `stop_worker` gets the notice that it stopped. |
+| T5 | The server enforces the tools' rules | A lead cannot act on another lead's worker. A level above the lead's is refused. A call with the secret of an ended start, and a call on a link that is not current, are refused. A repeated call identifier returns the first reply, and only one worker exists. A worker's session has no MCP server `lgtm`. |
+| T6 | A role file replaces the shipped instructions | A builder file in the replacing folder reaches the next builder's session. An oversized file and a link in its place fall back to the shipped text. |
+| T7 | The owner sees and talks to each worker | In the browser, each worker appears under its project in the tree and in the command center. The owner opens a worker's thread, sends a message, and the answer appears. |
+| T8 | All of them, for real | On the deployed stack with the real Claude Code, the owner gives a lead a goal that asks for one builder on a new branch and one reviewer. Both appear and work. The lead reports their results after it heard that they finished. |
+
+T8 is the owner's own check.
+
+### Room for sprints 8 to 10
+
+- **Sprint 8, Codex.** The tool server is a child process with standard input and output, which every harness of ACP accepts. Sprint 8 checks how Codex's adapter receives it and how Codex allows its tools. Codex advertises steering, and the runner's rule for a harness without steering stays for any harness that lacks it.
+- **Sprint 9, a worktree per worker.** Every worker gets a worktree, with or without a branch from its lead, and finished worktrees are removed. The table of holds and the shared claim of sprint 7 remain for a worker that reads the lead's checkout. **A notice of an agent lost in a client restart** uses the notices of sprint 7 for a lead, and the bell for the owner.
+- **Sprint 10, the everyday service.** The tools, the notices and the role files are what the owner needs to build LGTM Studio from inside it. Sprint 10 adds no part of this design.
+
+### Choices of sprint 7 for the owner to confirm
+
+1. The tool server runs beside each agent, started by the harness from the client's program, and relays to the server over the link. The server offers no tool server over the network.
+2. Only a lead has LGTM Studio's tools in sprint 7. A worker has none, and talks to its lead only through its answers and the notices.
+3. Five tools: `start_worker`, `message_worker`, `read_worker`, `stop_worker` and `list_workers`.
+4. A worker runs on its lead's machine and in its lead's repository.
+5. A worker's level is at most its lead's, and "Automatic review" when the lead names none.
+6. A notice of a finished turn carries the first 4 kibibytes of the worker's answer.
+7. A worker stalls after 10 minutes without output in a turn, and the lead hears of it once in that turn. The stall watch of the old engine also woke the worker; sprint 7 does not.
+8. The role files live in a folder that the server's settings name. A role file replaces the shipped file whole. Composed instructions are at most 32 kibibytes.
+9. Instructions reach Claude Code as an addition to its system prompt, and not as part of the first message.
+10. A worker without a branch shares its lead's checkout. A worktree stays after its worker ends, until sprint 9.
+11. Workers are named "Builder 1", "Test writer 1", "Reviewer 1", counted within a project.
+12. Five visible changes: workers in the tree; workers in the command center; a worker's thread with a composer; notices in the lead's thread; the sender of a message from an agent. The sentences are proposed copy, shown to the owner before the website is built.
+
 ## Open questions
 
 1. Does the self-contained adapter work with the installed Claude Code and its sign-in, when the client runs as a service? The plan of the runner checks it first.
 2. What becomes of a result that waits for an event when the client lost its buffer? The plan of the link for sprint 4 answers it before the contract is frozen.
-3. Sprint 6 must settle how a message steers a running turn. Claude Code and Codex offer a steering call of their own beside the ordinary prompt. Cursor offers none, and a second prompt cancels its running turn.
+3. Answered on 2026-11-30 by the section of sprint 6: a message to a working agent is steered into its turn through the adapter's steering method, and the runner holds it until the turn ends when a harness offers no steering.
 4. The foundation design asks whether Claude Code applies its sandbox when it is driven through ACP. The design of the secrets of tools answers it.
 
 ## What waits for the owner
@@ -803,4 +1282,6 @@ It can write slowly, answer at once, pause before it reads, ask for a permission
 The owner approved the five visible changes of sprint 5 on 2026-11-28, so sprint 5 is planned.
 
 One placement waits: whether a failed command of sprint 5 after a restore shows where it happened, as its section above proposes, or on the bell as well. The proposal is built until the owner answers.
+
+The sections of sprints 6 and 7 each end with a list of choices for the owner to confirm. The items are built as proposed until the owner answers.
 The fixed sentences of the new refusals and failures of sprint 5 are proposed copy and are shown to the owner before the website of sprint 5 is built.

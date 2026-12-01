@@ -4,7 +4,7 @@ kind: epic
 status: active
 parked: false
 ship_branch: master
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # LGTM Studio runs on a Go server and a Go client
@@ -117,13 +117,16 @@ The owner approved it on 2026-11-27, and decided that this unit is cut into spri
 |---|---|---|
 | 4. A repository on a machine | The owner adds a repository on a machine from the website. With the real server, the website shows no sample project. | Contract, Server, Client, Website, Stack |
 | 5. The first agent | "New project" starts a project lead on Claude Code. The lead's column shows a real agent that answers. | Contract, Server, Client, Website, Stack |
-| 6. A conversation in full | The owner interrupts a running agent with a new instruction, and the agent follows it. | Not planned yet |
-| 7. Permissions | An agent asks before a change, and the owner answers on the website. | Not planned yet |
-| 8. Survival | A conversation continues after a restart of the client, or the thread names what was lost. | Not planned yet |
-| 9. Every harness | An agent starts on each harness, with a sign-in that the server holds. | Not planned yet |
-| 10. Repositories in full | Two agents work in separate clones of one repository. | Not planned yet |
+| 6. Resume an interrupted day | The owner stops a lead in the middle of its work, presses "Resume", and the lead carries on in the same conversation. A message sent while the lead works changes what it does. | Contract, Server, Client, Website, Stack |
+| 7. A lead runs its own team | A lead starts a builder and a reviewer with LGTM Studio's own tools. Both appear under the project with their own threads, and the lead hears when they finish. | Contract, Server, Client, Website, Stack |
+| 8. Codex | An agent runs on Codex. | Not designed yet |
+| 9. A worktree for every worker | Two workers of one lead work in separate worktrees. An agent that a client restart ended is named to the owner and to its lead. | Not designed yet |
+| 10. The everyday service | The owner builds LGTM Studio from inside LGTM Studio on the Go server and client. | Not designed yet |
 
-Sprints 6 to 10 each get a section in that design before they are planned.
+The owner reordered sprints 6 to 10 on 2026-11-30, by what is needed to build LGTM Studio from inside LGTM Studio.
+Sprints 6 and 7 share link revision 4 and are built side by side. Their sections in that design name the work items, the files each item may edit, and the few items that wait for another.
+The owner decided on the same day that these items are built straight from the design, without separate plans or plan reviews, and with one review by the other vendor.
+Sprints 8 to 10 each get a section in that design before they are built.
 Wave 3 of the foundation design gets its sprints later.
 
 ### The teams, and what each may edit
@@ -298,4 +301,5 @@ The orchestrator reads the usage meter of each vendor at the start of each sprin
 - 2026-11-25: the owner decided that this build follows the build loop.
 - 2026-11-25: the orchestrator cut wave 1 into three sprints.
 - 2026-11-26: the owner confirmed the four sprints and the teams, and told the orchestrator to start.
+- 2026-11-30: the owner reordered sprints 6 to 10 by what is needed to build LGTM Studio from inside LGTM Studio, and decided that their work items are built from the design without separate plans.
 - Not decided: whether each builder works in a Git worktree of its own. On 2026-11-25 the owner told the planning session to start none. Phase 4 needs an answer, because builders that share one checkout collide.
