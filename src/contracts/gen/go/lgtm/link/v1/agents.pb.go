@@ -852,8 +852,13 @@ type StartAgent struct {
 	// The agent whose claim on the saved checkout this start may share, such as the lead of a
 	// worker without a branch. Absent when the start shares no claim.
 	SharedClaimAgentId *string `protobuf:"bytes,13,opt,name=shared_claim_agent_id,json=sharedClaimAgentId,proto3,oneof" json:"shared_claim_agent_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The thread item number that opens this start's first turn: 1 for a new agent, and on a
+	// resume the number of the item that holds the opening message. The runner numbers this
+	// start's first turn with it, so its output, turn end, cancellation and steering name the
+	// same turn as the server.
+	OpeningTurn   uint64 `protobuf:"varint,14,opt,name=opening_turn,json=openingTurn,proto3" json:"opening_turn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -975,6 +980,13 @@ func (x *StartAgent) GetSharedClaimAgentId() string {
 		return *x.SharedClaimAgentId
 	}
 	return ""
+}
+
+func (x *StartAgent) GetOpeningTurn() uint64 {
+	if x != nil {
+		return x.OpeningTurn
+	}
+	return 0
 }
 
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.
@@ -2639,7 +2651,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
-	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\"\x89\x05\n" +
+	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\"\xac\x05\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -2655,7 +2667,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	" \x01(\bR\voffersTools\x12/\n" +
 	"\x13instructions_sha256\x18\v \x01(\fR\x12instructionsSha256\x12,\n" +
 	"\x0fworktree_branch\x18\f \x01(\tH\x04R\x0eworktreeBranch\x88\x01\x01\x126\n" +
-	"\x15shared_claim_agent_id\x18\r \x01(\tH\x05R\x12sharedClaimAgentId\x88\x01\x01B\x0f\n" +
+	"\x15shared_claim_agent_id\x18\r \x01(\tH\x05R\x12sharedClaimAgentId\x88\x01\x01\x12!\n" +
+	"\fopening_turn\x18\x0e \x01(\x04R\vopeningTurnB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

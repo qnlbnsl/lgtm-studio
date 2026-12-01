@@ -19,6 +19,7 @@ message lgtm.link.v1.StartAgent
   11 instructions_sha256 bytes
   12 worktree_branch string optional
   13 shared_claim_agent_id string optional
+  14 opening_turn uint64
 message lgtm.link.v1.Prompt
   1 agent_id string
   2 start_id string

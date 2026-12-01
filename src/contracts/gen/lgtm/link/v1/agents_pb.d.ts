@@ -252,6 +252,16 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: optional string shared_claim_agent_id = 13;
    */
   sharedClaimAgentId?: string | undefined;
+
+  /**
+   * The thread item number that opens this start's first turn: 1 for a new agent, and on a
+   * resume the number of the item that holds the opening message. The runner numbers this
+   * start's first turn with it, so its output, turn end, cancellation and steering name the
+   * same turn as the server.
+   *
+   * @generated from field: uint64 opening_turn = 14;
+   */
+  openingTurn: bigint;
 };
 
 /**
