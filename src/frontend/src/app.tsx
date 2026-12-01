@@ -40,6 +40,7 @@ import { Login, FirstRun, seedAuth } from './screens/auth';
 import { Connect } from './screens/connect';
 import * as server from './server/sync';
 import { projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
+import { RealHarnesses, agentRunsLine } from './harnesses';
 import { Usage, seedUsage } from './screens/usage';
 import { emptyWorkflow } from './screens/workflow';
 import { emptyMocks } from './screens/mocks';
@@ -110,10 +111,10 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} title={s.server.agentMode ? tx('app.project_tree.project_lead') + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
               {s.server.agentMode && projectWorkers(s, p).map((worker) => <TreeRow key={worker.id} kind="agent" depth={2}
                 to={routeForAgent(s, worker)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id}
-                icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name}
+                icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
                 state={workerStateWord(worker)} tone={worker.state === 'failed' ? 'error' : null} />)}
               {teamsOf(s, p.id).map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
@@ -833,7 +834,7 @@ function App() {
   else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
   else if (top === 'projects') content = <AllProjects s={s} />;
   else if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
-    <div class="svc-page">{top === 'machines' ? <Machines s={s} /> : top === 'notifications' ? <Notifications s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
+    <div class="svc-page">{top === 'machines' ? <Machines s={s} /> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
   </SettingsShell>;
   else if (top === 'machines') content = <Machines s={s} />;
   else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;

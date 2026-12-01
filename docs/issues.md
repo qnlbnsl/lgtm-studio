@@ -7625,6 +7625,8 @@ The link is frozen when the plans `go-s3-server-machines` and `go-s3-client-link
 9. A lost reply to `Join` cannot be recovered after the token expired.
 10. Nothing tells the client to give up a stream that went silent.
 
+Item 8 was repaired on 2026-12-01 in the client, without a change of the contract. When a call beside the stream waits for a token on a stream that was approved after its Welcome, the client sends its queued results, closes that stream, and dials again at once. The next Welcome carries the token, as `link.proto` says. A machine that is approved while no call waits keeps its stream. The paired case `TestSprintFiveHeldStarts/OldInventoryLostWelcome/WaitingApproval` still expects the lead's AgentStarted on the replaced stream, so it stays red until the case follows the new stream.
+
 ## 1644. Small findings of the reviews of the built client
 
 Found on 2026-11-26, by the reviews after the build of the plan `go-s1-client-local`. The reports are `post-build-a.md` and `post-build-b.md` in `.plans/plans/go-s1-client-local/attack/`. The two major findings, both gaps in tests, went back to the test writer on the same day. These minor ones are open.
@@ -9252,3 +9254,22 @@ Found on 2026-11-30 in the whole-tree Go run of wave 1 of sprint 6. State: open.
 What happened: `TestScanNeverUsesShell`, `TestScanTimesOut`, `TestScanDoesNotWaitForGrandchild`, `TestScanSharesOneBudget` and `TestScanReportsFailureAndNoVersion` reported their planted harness in a folder below `/tmp` as an untrusted folder. The same package passed right after, alone, through the test pool and with the race detector.
 What must hold: the scan's tests pass whatever else runs on the computer at the same time.
 Where: `src/client/internal/harness`, the trust check of each folder from the executable up to the root, which reads `/tmp` and its parents while other tests change them.
+On 2026-12-01 the same fault showed in the paired checks of `src/linktest/`: under load, the client's scan listed Claude Code without a version, the fixture's probe never ran, and the client never scans again, so `waitForInventory` timed out (`command_fixture_test.go:107`). The scan records one failed probe and does not say why: a failed exec, the three-second budget, or the trust walk. A first step is to log the probe's problem; a repair is likely a retry of a failed probe.
+
+## 1849. On a phone, the real End result page of a project stays behind the lead's column
+
+Found on 2026-12-01 in the browser suite. State: open.
+What happens: `agent-views.spec.ts`, "the real repository Projects widget links only to its own End results", fails on the phone project only. After a link opens a project's End result, the page shows the region "View lead" and no complementary "End result" with the project's goal. The page shows no button to show or hide the lead's conversation, so the check's helper cannot switch to the view.
+What must hold: on a phone, a link to a project's End result shows the End result, and the lead's conversation can be shown and hidden.
+Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` and `TalkToggle`), changed by W7-1 and W8-1 on 2026-11-30 and 2026-12-01.
+
+## 1850. A Codex session's tools and approvals depend on the owner's own Codex configuration
+
+Found on 2026-12-01 by the builder of sprint 8's client item. State: open.
+What happens:
+1. A tool server named `lgtm` in the owner's Codex configuration wins over the one the runner names, because the Codex adapter skips a requested server whose name the configuration already defines. The lead then has no LGTM Studio tools, or reaches another program under that name. The runner still allows only the five tools on a server called `lgtm`.
+2. In the mode "Automatic review", Codex may decide some approvals itself without asking the client. Which approvals reach the client in that mode is not verified with a real Codex.
+3. The tool server's secret travels in the session request, because Codex starts a tool server with an empty environment. Whether the Codex app-server logs that request is not verified.
+4. A Codex lead gets no role instructions yet.
+What must hold: a Codex session gets exactly LGTM Studio's tools and its role instructions, and no secret reaches a log.
+Where: `src/client/internal/runner/acp.go` and the Codex parts of the runner. Items 1 and 3 meet the decision on a private Codex folder, which waits for the sign-in that the server holds.

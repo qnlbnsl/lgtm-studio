@@ -33,7 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// Stack item 1 proves the joint revision 3 cutover. The private launcher
+// Stack item 1 proves the joint cutover, now at link revision 4. The private launcher
 // deploy/test/checks-s5.sh runs TestSprintFiveCutoverAdmission against its
 // owned stack and keeps the emitted record. The paired suite runs the same
 // steps against a fixture server with PostgreSQL.
@@ -43,8 +43,8 @@ const (
 	cutoverOriginVariable = "LGTM_S5_ORIGIN"
 	cutoverCommitVariable = "LGTM_S5_CANDIDATE_COMMIT"
 	cutoverPassword       = "LGTM_WEB_PASSWORD"
-	cutoverRevision       = 3
-	cutoverRefusalMessage = "The server speaks revision 3 of the link."
+	cutoverRevision       = linkRevision
+	cutoverRefusalMessage = "The server speaks revision 4 of the link."
 	cutoverRefusalReason  = "link_revision_mismatch"
 )
 
@@ -403,8 +403,8 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 }
 
 // TestSprintFiveCutoverAdmission runs the revision boundary of the joint
-// cutover: a signed revision 2 peer gets the refusal after proof, and the real
-// client gets a revision 3 Welcome, replays a retained report and only then
+// cutover: a signed revision 3 peer gets the refusal after proof, and the real
+// client gets a revision 4 Welcome, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
 	shape := readCutoverShape(t)
@@ -469,8 +469,8 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 		t.Fatal("The enrolled client saved another signing key than the server's.")
 	}
 
-	refusal := signedOldRevisionExchange(t, target.link, serverKey, opts, id, 2, 1)
-	requireRevisionRefusal(t, refusal, 2)
+	refusal := signedOldRevisionExchange(t, target.link, serverKey, opts, id, cutoverRevision-1, 1)
+	requireRevisionRefusal(t, refusal, cutoverRevision-1)
 	record.Refusal.Code, record.Refusal.Reason, record.Refusal.Message = refusal.code, refusal.reason, refusal.message
 
 	phase.Store(1)
@@ -479,7 +479,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	firstInventory := freshInventoryAbove(t, first, 0, "held")
 	if trace := first.observe(); !trace.welcomed || first.observeSprintFive().welcomeRevision != cutoverRevision ||
 		trace.hello.revision != cutoverRevision || len(trace.acks) != 0 {
-		t.Fatal("The first leg was not an authenticated revision 3 Open and Welcome with every report held.")
+		t.Fatal("The first leg was not an authenticated revision 4 Open and Welcome with every report held.")
 	}
 	retained := first.observe().events
 	r.blockNew.Store(true)
@@ -503,7 +503,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	replay := second.observe()
 	if !replay.welcomed || second.observeSprintFive().welcomeRevision != cutoverRevision ||
 		replay.hello.revision != cutoverRevision || replay.hello.machineID != id {
-		t.Fatal("The reconnect was not an authenticated revision 3 Open and Welcome for the fixture machine.")
+		t.Fatal("The reconnect was not an authenticated revision 4 Open and Welcome for the fixture machine.")
 	}
 	if replay.lastEventNumber != firstInventory {
 		t.Fatalf("The reconnect Hello named the retained cutoff %d, want the last held event %d.",

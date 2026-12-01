@@ -512,6 +512,8 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 				return nil, false
 			}
 		case "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ":
+		case toolsSecretVariable:
+			// The secret of a start with tools, which its tool server reads.
 		default:
 			if !strings.HasPrefix(key, "LC_") {
 				continue

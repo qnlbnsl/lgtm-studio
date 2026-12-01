@@ -10,6 +10,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // CommandLink provides command admission and machine presence for Agents.
@@ -29,6 +30,8 @@ type Limits struct {
 	Turn  time.Duration
 	Stop  time.Duration
 	Sweep time.Duration
+	// Stall is how long a working worker may store no output in a turn before its lead hears of it.
+	Stall time.Duration
 }
 
 // Service owns lead, thread, and harness choice records.
@@ -43,6 +46,10 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// workerChanges hears every change of a worker, for the lead's notices.
+	workerChanges WorkerChangeFunc
+	// roles composes the role instructions of each start. Without it a start carries none.
+	roles *roles.Library
 }
 
 // NewService creates the Agents service for one server with an optional set of limits.
@@ -54,6 +61,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Turn = cmp.Or(configured.Turn, turnCommandTTL)
 	configured.Stop = cmp.Or(configured.Stop, stopCommandTTL)
 	configured.Sweep = cmp.Or(configured.Sweep, agentSweepInterval)
+	configured.Stall = cmp.Or(configured.Stall, workerStallAfter)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
 		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,

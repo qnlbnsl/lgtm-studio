@@ -80,6 +80,8 @@ type acpSession struct {
 
 	// harness names the adapter's harness. Empty means Claude Code.
 	harness string
+	// setup holds the session's options. It does not change after the session opens.
+	setup acpSessionSetup
 
 	// capabilities are read once from the answer to initialize.
 	capabilities acpCapabilities
@@ -155,14 +157,41 @@ func openSession(ctx context.Context, process *guardProcess, directory *os.File)
 	return openHarnessSession(ctx, process, directory, "", "")
 }
 
+// acpSessionSetup holds what a start gives its session when it opens.
+type acpSessionSetup struct {
+	// Harness names the adapter's harness. Empty means Claude Code.
+	Harness string
+	// ResumeID names a saved session, which the session continues instead of opening a new one.
+	ResumeID string
+	// Instructions are the start's role instructions, an addition to Claude Code's system prompt.
+	Instructions string
+	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
+	Tools *acpToolServer
+}
+
+// acpToolServer is the tool server that the harness starts as a child process.
+type acpToolServer struct {
+	Command string
+	Args    []string
+	// Secret is the start's secret. Only a Codex session carries its value, because Codex starts
+	// a tool server with an empty environment and does not expand a reference.
+	Secret string
+}
+
 // openHarnessSession opens the session of the named harness. Empty means Claude Code. A nonempty
 // resumeID names a saved session, which the session continues instead of opening a new one.
 func openHarnessSession(ctx context.Context, process *guardProcess, directory *os.File, harness, resumeID string) (*acpSession, error) {
+	return openSessionWithSetup(ctx, process, directory, acpSessionSetup{Harness: harness, ResumeID: resumeID})
+}
+
+// openSessionWithSetup opens a session with the start's options.
+func openSessionWithSetup(ctx context.Context, process *guardProcess, directory *os.File, setup acpSessionSetup) (*acpSession, error) {
+	harness, resumeID := setup.Harness, setup.ResumeID
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
 	}
 	s := &acpSession{
-		process: process, dir: directory, harness: harness,
+		process: process, dir: directory, harness: harness, setup: setup,
 		writer: make(chan struct{}, 1), done: make(chan struct{}), drained: make(chan struct{}),
 	}
 	go s.read()
@@ -192,9 +221,15 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 			} `json:"steering"`
 		} `json:"_meta"`
 	}
-	capabilities := map[string]any{"_meta": map[string]any{"jetbrains": map[string]any{"air": map[string]any{
-		"version": 1, "capabilities": []string{"sessionFailure"},
-	}}}}
+	// terminal_output_delta gives a command's output a channel of its own, which toolMeta reads.
+	// Without it, the pinned Codex adapter sends an AIR client no output of a shell command, and the
+	// pinned Claude Code adapter sends the command's description and a Markdown console block.
+	capabilities := map[string]any{"_meta": map[string]any{
+		"terminal_output_delta": true,
+		"jetbrains": map[string]any{"air": map[string]any{
+			"version": 1, "capabilities": []string{"sessionFailure"},
+		}},
+	}}
 	if err := s.call(ctx, "initialize", map[string]any{
 		"protocolVersion": 1, "clientCapabilities": capabilities,
 	}, &init, nil); err != nil {
@@ -220,7 +255,7 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 			return nil, err
 		}
 		opened.ID = resumeID
-	} else if err := s.call(ctx, "session/new", harnessNewSessionParams(harness, directory.Name()), &opened, s.checkDirectory); err != nil {
+	} else if err := s.call(ctx, "session/new", s.sessionParams(directory.Name()), &opened, s.checkDirectory); err != nil {
 		return nil, err
 	}
 	if !acpIdentifier(opened.ID, 256) {
@@ -252,6 +287,52 @@ func acpNewSessionParams(directory string) any {
 			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}},
 		}},
 	}
+}
+
+// sessionParams returns the parameters of session/new, session/resume and session/load.
+//
+// A Claude Code session of a start with tools gets the MCP server lgtm and the rule that allows
+// its tools, for this session only. The server names the secret by reference, and the adapter's
+// environment holds it. The role instructions are an addition to Claude Code's system prompt, so
+// that they survive a compaction and do not show as a message of the owner. The pinned adapter
+// 0.113.0 reads `_meta.systemPrompt.append` on a new session and on a resume.
+//
+// A Codex session of a start with tools gets the same server lgtm, with the secret's value. The
+// pinned Codex adapter 2.12.1 copies the server's environment into Codex's configuration as it is
+// (prepareMcpServer), and Codex 0.172.0 starts the tool server with an empty environment beside a
+// short fixed list (rmcp-client/src/utils.rs, create_env_for_mcp_server), so a reference would
+// arrive unexpanded. The list travels over the adapter's standard input and over the pipe of Codex's
+// app-server, never on a command line. Codex asks to approve each call of the server's tools, and
+// allowsTool answers. Codex gets no role instructions yet.
+func (s *acpSession) sessionParams(directory string) any {
+	if s.harness == codexHarness {
+		params := harnessNewSessionParams(s.harness, directory).(map[string]any)
+		if tools := s.setup.Tools; tools != nil {
+			params["mcpServers"] = []any{map[string]any{
+				"name":    toolsServerName,
+				"command": tools.Command,
+				"args":    append([]string{}, tools.Args...),
+				"env":     []map[string]string{{"name": toolsSecretVariable, "value": tools.Secret}},
+			}}
+		}
+		return params
+	}
+	params := acpNewSessionParams(directory).(map[string]any)
+	meta := params["_meta"].(map[string]any)
+	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if tools := s.setup.Tools; tools != nil {
+		params["mcpServers"] = []any{map[string]any{
+			"name":    toolsServerName,
+			"command": tools.Command,
+			"args":    append([]string{}, tools.Args...),
+			"env":     []map[string]string{{"name": toolsSecretVariable, "value": "${" + toolsSecretVariable + "}"}},
+		}}
+		options["allowedTools"] = []string{toolsAllowRule}
+	}
+	if s.setup.Instructions != "" {
+		meta["systemPrompt"] = map[string]string{"append": s.setup.Instructions}
+	}
+	return params
 }
 
 func acpDirectoryMatches(directory *os.File) bool {

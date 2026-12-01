@@ -478,11 +478,22 @@ func (f *OutgoingFilter) screenDescription(report *linkv1.HarnessDescribed) {
 		model.Efforts = f.screenOptions(model.Efforts)
 		return false
 	})
+	required := describedDefaultMode(report.GetHarness())
 	if description.SignedIn && !slices.ContainsFunc(description.Modes, func(mode *linkv1.HarnessOption) bool {
-		return mode.GetId() == "auto"
+		return mode.GetId() == required
 	}) {
 		report.Result = &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER}
 	}
+}
+
+// describedDefaultMode is the mode of the level "Automatic review" on a described harness. A new
+// lead without a saved level gets it, so a signed-in description must offer it. The Codex adapter
+// offers no mode auto.
+func describedDefaultMode(harness string) string {
+	if harness == "codex" {
+		return "agent"
+	}
+	return "auto"
 }
 
 func (f *OutgoingFilter) screenOptions(options []*linkv1.HarnessOption) []*linkv1.HarnessOption {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -96,8 +97,14 @@ func TestSprint6Steering(t *testing.T) {
 		report := f.reports.block(steerDelivered(2, deliveryBeganTurn))
 		late := f.steer(t, 1, 2, "Late message.")
 		f.waitAttempt(t, report)
-		if f.wire(t, runnerStart).promptBytes.Load() != baseline {
-			t.Fatal("the message was written before the report that it began a turn")
+		// Review of the sprint 6 integration, finding 1: a message began a turn only once it was
+		// written, and the new turn's output still waits for that report.
+		if f.wire(t, runnerStart).promptBytes.Load() == baseline {
+			t.Fatal("the runner reported that the message began a turn before it wrote the message")
+		}
+		late.pending(t)
+		if steerCount(f.reports.snapshot(), steerOutput(2)) != 0 {
+			t.Fatal("the new turn's output was numbered before the report that its message began it")
 		}
 		f.reports.unblock()
 		late.require(t, runnerDone)
@@ -163,6 +170,80 @@ func TestSprint6Steering(t *testing.T) {
 			t.Fatal("the message of an ended agent was not reported as withheld")
 		}
 		f.noMarker(t, dir, "forbidden-read")
+	})
+
+	// Review of the sprint 6 integration, finding 1: a stop between the end of the running turn and
+	// the write of a waiting message withholds the message, and it never began a turn.
+	t.Run("a stop before the write withholds a message that would begin a turn", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
+			reply(acpFields{"stopReason": "end_turn"}).
+			turn("Never written.").mark("forbidden-read").wait("stay"), false)
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+		f.marker(t, dir, "first-read")
+		baseline := f.wire(t, runnerStart).promptBytes.Load()
+		gate := f.gate("before-prompt-write", runnerAgent, runnerStart, 2)
+		held := f.steer(t, 1, 2, "Never written.")
+		f.release(t, dir, "first-reply")
+		f.waitGate(t, gate)
+		f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+		gate.open()
+		held.require(t, runnerDone)
+		f.ended(t, runnerAgent, runnerStart, runnerRun, runnerStop)
+		rows := f.reports.snapshot()
+		if steerCount(rows, steerDelivered(2, deliveryWithheld)) != 1 || steerCount(rows, steerDelivered(2, deliveryBeganTurn)) != 0 {
+			t.Fatal("a message that the stop kept from the agent was not reported as withheld alone")
+		}
+		if f.wire(t, runnerStart).promptBytes.Load() != baseline {
+			t.Fatal("the runner wrote a message after the agent was stopped")
+		}
+		f.noMarker(t, dir, "forbidden-read")
+	})
+
+	// Review of the sprint 6 integration, finding 1: a Steer that expires while its message waits for
+	// the running turn writes nothing and reports nothing, and the server's note stands.
+	t.Run("an expired message is not written after the running turn", func(t *testing.T) {
+		f := newRunnerFixture(t, build, 1)
+		dir := f.repo(t, "lead")
+		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
+			reply(acpFields{"stopReason": "end_turn"}).
+			turn(runnerNext).mark("next-read").reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+		f.marker(t, dir, "first-read")
+		baseline := f.wire(t, runnerStart).promptBytes.Load()
+		// The first check of the deadline passes, while the message waits for the running turn.
+		// Every later check finds the Steer expired.
+		var checks atomic.Int32
+		admitted := make(chan struct{})
+		held := f.admit(t, &linkv1.Command{Id: "steer-2", Action: &linkv1.Command_Steer{
+			Steer: &linkv1.Steer{AgentId: runnerAgent, StartId: runnerStart, Turn: 1, Item: 2, Text: "Too late."},
+		}}, func() bool {
+			if checks.Add(1) == 1 {
+				close(admitted)
+				return true
+			}
+			return false
+		})
+		select {
+		case <-admitted:
+		case <-f.ctx.Done():
+			t.Fatal("the Steer never checked its deadline")
+		}
+		held.pending(t)
+		f.release(t, dir, "first-reply")
+		held.require(t, linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED)
+		f.turnEnded(t, runnerStart, 1, runnerFinished)
+		if steerCount(f.reports.snapshot(), steerIsDelivered) != 0 {
+			t.Fatal("an expired message was reported as delivered or withheld")
+		}
+		if f.wire(t, runnerStart).promptBytes.Load() != baseline {
+			t.Fatal("the runner wrote a message whose Steer had expired")
+		}
+		// The lead stays usable: the next turn runs.
+		f.prompt(t, runnerStart, 3, runnerNext).require(t, runnerDone)
+		f.marker(t, dir, "next-read")
+		f.turnEnded(t, runnerStart, 3, runnerFinished)
 	})
 }
 

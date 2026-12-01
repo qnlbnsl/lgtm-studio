@@ -19,6 +19,7 @@ import type { Agent, Id, Project, Repo, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { t } from '../texts';
 import { projectWorkers, workerStateWord } from '../server/agent-records';
+import { agentRunsLine, harnessName } from '../harnesses';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -308,6 +309,7 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
                 <Avatar agent={worker} size="sm" status={false} />
                 <strong class="grow truncate" title={worker.name}>{worker.name}</strong>
                 <span class="muted">{roleLabel(worker)}</span>
+                <span class="muted" title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span>
                 <span class={worker.state === 'failed' ? 'error-text' : 'muted'}>{workerStateWord(worker)}</span>
               </span>
               {worker.task && <span class="what truncate" title={worker.task}>{worker.task}</span>}

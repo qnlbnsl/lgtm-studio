@@ -79,6 +79,9 @@ var (
 	errInvalidFrame     = errors.New("link: invalid response frame")
 	errSilentStream     = errors.New("link: the server stopped responding")
 	errReceiveQueueFull = errors.New("link: too many pending response frames")
+	// errTokenRenewal ends a stream that was approved after its Welcome, because a call beside
+	// the stream needs the token that only a later Welcome carries (link.proto, Open).
+	errTokenRenewal = errors.New("link: the stream ended to receive a connection token")
 )
 
 var newRunLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
@@ -240,6 +243,7 @@ func (r *clientRun) startRunner() error {
 	}
 	if r.opts.Calls != nil {
 		runtime.Instructions = startInstructions{r.opts.Calls}
+		runtime.Tools = r.opts.Calls
 	}
 	r.runner, err = r.opts.NewRunner(r.ctx, runtime)
 	if err != nil || r.runner == nil {
@@ -343,6 +347,8 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 		}
 	case isRevisionRefusal(err):
 		// The supervisor returns the verified refusal to Run.
+	case errors.Is(err, errTokenRenewal):
+		// Nothing failed. The supervisor dials again at once, and the next Welcome holds a token.
 	case restart:
 		r.restart = true
 		r.cancel()
@@ -648,6 +654,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	var fresh *approvedReports
 	var cancelReports context.CancelFunc
 	replaceOnApproval := false
+	// renewing ends a stream that was approved after a Welcome without a token, once a call
+	// beside the stream waits for one. It closes the request side as a restart does, sends
+	// what is queued first, and then the client dials again instead of restarting.
+	renewing := false
 	reportFailed := make(chan error, 1)
 	var sendErr error
 	var timingMu sync.Mutex
@@ -683,6 +693,13 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			l.run.stopLocal(local.err)
 		} else if isRevisionRefusal(err) {
 			l.run.store.fenceWrites()
+		}
+		if renewing && restart {
+			// The stream ended for a token. The client dials again and does not restart.
+			restart = false
+			if !localFault && !isRevisionRefusal(err) {
+				err = errTokenRenewal
+			}
 		}
 		if fresh != nil {
 			l.run.retireApprovedReports(fresh)
@@ -841,6 +858,15 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	close(ready)
 	var restartDeadline <-chan time.Time
 	requestClosed := false
+	tokenWanted := l.run.opts.Calls.tokenWanted()
+	beginRenewal := func() {
+		if restartDeadline != nil || sendErr != nil || !l.approved() || s.welcome.GetConnectionToken() != "" ||
+			!l.run.opts.Calls.waitingForToken() {
+			return
+		}
+		renewing = true
+		restartDeadline = time.After(restartSendBudget)
+	}
 
 	// held makes a paused retained row eligible for another try. warned records that its pause
 	// has the one fixed warning. It resets only when a row advances or the stream ends.
@@ -895,7 +921,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			if replaceOnApproval {
 				return errStream
 			}
-			freshReports()
+			// The next stream sends the fresh reports when this one ends for a token.
+			if beginRenewal(); !renewing {
+				freshReports()
+			}
 		}
 		if wasApproved && !l.approved() && cancelReports != nil {
 			cancelReports()
@@ -939,6 +968,8 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			}
 		case <-l.run.store.Changed():
 			haveEvents = true
+		case <-tokenWanted:
+			beginRenewal()
 		case err := <-reportFailed:
 			return false, storeFault{err}
 		case completion := <-l.run.commands.completions():

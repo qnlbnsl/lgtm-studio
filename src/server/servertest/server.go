@@ -41,6 +41,8 @@ type Options struct {
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
+	// RolesFolder names the folder whose role files replace the shipped role instructions.
+	RolesFolder string
 }
 
 // LinkSeams lets tests observe link phases.
@@ -107,6 +109,9 @@ func Start(t testing.TB, options Options) *Server {
 		"LGTM_ALLOW_PRIVATE_STACK":     "false",
 		"LGTM_OPENBAO_ADDR":            vaultAddr,
 		"LGTM_OPENBAO_CREDENTIAL_FILE": credentialFile,
+	}
+	if options.RolesFolder != "" {
+		env["LGTM_ROLES_FOLDER"] = options.RolesFolder
 	}
 	cfg, err := config.Load(func(name string) (string, bool) {
 		value, ok := env[name]

@@ -61,14 +61,17 @@ func testSprintSevenNoticeSteers(t *testing.T) {
 	workerStart, _ := f.startAgentOf(t, worker.GetId())
 	f.release(t, workerStart, "go")
 
-	notice := f.notices(t, lead, worker.GetId(), "the notice of the finished worker")[0]
-	if notice.GetTurn() != 1 || notice.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED {
+	f.notices(t, lead, worker.GetId(), "the notice of the finished worker")
+	// A notice is stored as sent. It shows as steered only after the runner reports
+	// MessageDelivered, so its delivery is read once the lead's turn has ended.
+	f.idle(t, lead)
+	notices := sprintSevenNotices(f.thread(t, lead), worker.GetId())
+	if len(notices) != 1 || notices[0].GetTurn() != 1 || notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED {
 		t.Fatal("The notice of the finished worker did not steer the working lead's turn.")
 	}
-	if !strings.Contains(notice.GetText(), sprintSevenAnswer) {
+	if !strings.Contains(notices[0].GetText(), sprintSevenAnswer) {
 		t.Fatal("The notice of the finished worker did not hold the worker's answer.")
 	}
-	f.idle(t, lead)
 	steers := sprintSixCalls(f.journal(t, leadStart), "_session/steering")
 	if len(steers) != 1 || !strings.Contains(steers[0].text(t), sprintSevenAnswer) {
 		t.Fatal("The notice did not reach the lead's stand-in once through the steering method.")

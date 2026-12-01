@@ -25,6 +25,9 @@ const (
 	toolPlaceRead = toolPlaceLimit + utf8.UTFMax
 	toolPathRead  = 1024
 	toolKindRead  = 32
+	// toolNameRead bounds the server and the tool of an MCP call. A longer name is cut, and a cut
+	// name never equals a name that the runner approves.
+	toolNameRead = 64
 	// A change is held while it is read, so that its unified diff can name
 	// the lines of each side. A longer change is sent line by line.
 	toolDiffHold = 8 << 10
@@ -98,6 +101,14 @@ type toolFrame struct {
 	id, status, kind          string
 	location, input, diffPath string
 	query, command            string
+	// chunk says that the frame carries a piece of a command's output on the terminal channel.
+	// Such a piece continues a call and never begins one.
+	chunk bool
+	// start says that the frame is a tool_call, which begins a call. mcp is the pinned Codex
+	// adapter's mark _meta.is_mcp_tool_call, and server and tool are the call's rawInput.server and
+	// rawInput.tool. Together they name a call of an MCP tool, which codexCalls remembers.
+	start, mcp   bool
+	server, tool string
 }
 
 func (f *toolFrame) details() *toolDetails {
@@ -125,7 +136,7 @@ type toolBegin struct {
 }
 
 func (f *toolFrame) begin(d *acpDecoder) *toolBegin {
-	begin := &toolBegin{id: f.id, update: d.update == "tool_call_update", status: f.status}
+	begin := &toolBegin{id: f.id, update: d.update == "tool_call_update" || f.chunk, status: f.status}
 	if details := f.details(); details != nil {
 		begin.details = *details
 	}
@@ -146,10 +157,16 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 	}
 	frame := &sink.frame
 	if d.update != "tool_call" && d.update != "tool_call_update" {
-		// The pinned Claude Code adapter writes toolCallId before sessionUpdate. The identifier
-		// is kept for the rest of the frame, which the record resets, so that output of a
-		// tool update that names itself later reaches its call.
-		if d.update != "" || key != "toolCallId" {
+		// The pinned Claude Code adapter writes _meta and toolCallId before sessionUpdate. The
+		// identifier is kept for the rest of the frame, which the record resets, so that output
+		// of a tool update that names itself later reaches its call.
+		if d.update != "" {
+			return false, nil
+		}
+		if key == "_meta" {
+			return true, d.toolMeta(frame, sink, depth)
+		}
+		if key != "toolCallId" {
 			return false, nil
 		}
 		if next, err := d.peek(); err != nil || next != '"' {
@@ -158,6 +175,9 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 		value, err := d.boundedString(256, false)
 		frame.id = value
 		return true, err
+	}
+	if d.update == "tool_call" {
+		frame.start = true
 	}
 	next, err := d.peek()
 	if err != nil {
@@ -178,6 +198,8 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 		}
 		frame.seen = true
 		return true, err
+	case "_meta":
+		return true, d.toolMeta(frame, sink, depth)
 	case "kind", "rawInput", "locations", "content", "rawOutput":
 	default:
 		return false, nil
@@ -206,6 +228,64 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 		return true, err
 	}
 	return true, d.recordNull()
+}
+
+// toolMeta reads the terminal channel in the _meta of a tool update, and the pinned Codex
+// adapter's mark of an MCP tool call, is_mcp_tool_call. The runner declares
+// _meta.terminal_output_delta, so both pinned adapters send a command's output there as pieces
+// that are appended in order: Codex 2.12.1 streams them, and Claude Code 0.113.0 sends the whole
+// output in one piece. A piece under terminal_output is read the same way. The adapters name the
+// call in terminal_id. Claude Code writes _meta before toolCallId and terminal_id before data,
+// so terminal_id names the call when no toolCallId came before it. Every other key is skipped.
+func (d *acpDecoder) toolMeta(frame *toolFrame, sink *outputSink, depth int) error {
+	d.skipRecording = true
+	err := acpReadFields(d, depth, func(key string) (bool, error) {
+		if key == "is_mcp_tool_call" {
+			// The only JSON value that begins with t is true.
+			next, err := d.peek()
+			if err != nil {
+				return true, err
+			}
+			frame.mcp = next == 't'
+			return true, d.value(depth + 1)
+		}
+		if key != "terminal_output_delta" && key != "terminal_output" {
+			return false, nil
+		}
+		text := toolText{d: d, sink: sink, joined: true}
+		err := acpReadFields(d, depth+1, func(key string) (bool, error) {
+			switch key {
+			case "terminal_id":
+				if frame.id != "" {
+					return false, nil
+				}
+				if next, err := d.peek(); err != nil || next != '"' {
+					return false, err
+				}
+				value, err := d.boundedString(256, false)
+				frame.id = value
+				return true, err
+			case "data":
+				if frame.id == "" {
+					// A piece that names no call cannot reach one.
+					return false, nil
+				}
+				frame.chunk = true
+				return true, text.stringField(depth + 2)
+			}
+			return false, nil
+		})
+		if err == nil {
+			err = text.end()
+		}
+		d.beforeRefill = nil
+		return true, err
+	})
+	d.skipRecording = false
+	if err != nil {
+		return err
+	}
+	return d.recordNull()
 }
 
 // toolString reads a string up to the limit and skips any other value.
@@ -237,6 +317,10 @@ func (d *acpDecoder) toolInput(frame *toolFrame, depth int) error {
 			return true, d.toolString(&frame.input, toolPlaceRead, depth+1)
 		case "pattern", "query", "url":
 			return true, d.toolString(&frame.query, toolPlaceRead, depth+1)
+		case "server":
+			return true, d.toolString(&frame.server, toolNameRead, depth+1)
+		case "tool":
+			return true, d.toolString(&frame.tool, toolNameRead, depth+1)
 		}
 		return false, nil
 	})
@@ -393,6 +477,9 @@ type toolText struct {
 	lineStart bool
 	// hunks, when set, gives every prefixed line a hunk header of its own.
 	hunks *toolHunks
+	// joined says that the next frame continues the text, as the pieces of the terminal channel
+	// do, so the text ends without a newline of its own.
+	joined bool
 }
 
 // toolHunks numbers the one-line hunks of a change that is sent line by line. The runner cannot
@@ -528,8 +615,10 @@ func (w *toolText) end() error {
 		return nil
 	}
 	w.prefix = 0
-	if err := w.separate(); err != nil {
-		return err
+	if !w.joined {
+		if err := w.separate(); err != nil {
+			return err
+		}
 	}
 	if err := w.deliver(); err != nil {
 		return err

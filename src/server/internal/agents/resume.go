@@ -16,8 +16,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 const (
@@ -74,6 +74,12 @@ func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.Re
 	return connect.NewResponse(response), nil
 }
 
+// SetRoles installs the role instructions before the service starts serving. A resumed start then
+// carries the hash of instructions composed again for the agent's role.
+func (s *Service) SetRoles(library *roles.Library) {
+	s.roles = library
+}
+
 func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, message string) (int64, error) {
 	var machineID string
 	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
@@ -119,24 +125,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		AgentId: agentID, Harness: lead.harness, ModelId: lead.modelID, EffortId: lead.effortID,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
-	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, p.goal
-FROM projects p JOIN repository_folders f
-    ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
-WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
-		Scan(&folderID, &start.ResolvedPath, &start.FirstCommit, &originalGoal); err != nil {
-		return 0, err
-	}
-	own, other, err := projects.FolderHolds(ctx, tx, folderID, agentID)
+	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
+	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
 	if err != nil {
 		return 0, err
 	}
-	if own {
-		return 0, errResumeCleaningUp
-	}
-	if other {
-		return 0, errResumeFolderHeld
-	}
+	folderID, originalGoal = folder.id, folder.goal
+	// Only a lead has LGTM Studio's tools in sprint 7, also after a resume.
+	start.OffersTools = !folder.worker
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
 	if err != nil {
 		return 0, err
@@ -179,6 +175,13 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
 	}
 	start.OpeningTurn = uint64(lastItem + 1)
 
+	instructions, err := s.composeResumeInstructions(ctx, tx, agentID)
+	if err != nil {
+		return 0, err
+	}
+	if s.roles != nil {
+		start.InstructionsSha256 = instructions.Hash()
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, resumeStartTTL)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -187,7 +190,12 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).
 	if err != nil {
 		return 0, err
 	}
-	if err := projects.ReserveLeadFolder(ctx, tx, folderID, agentID, startID); err != nil {
+	if s.roles != nil {
+		if err := instructions.Save(ctx, tx, machineID, agentID, startID); err != nil {
+			return 0, err
+		}
+	}
+	if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
 		return 0, err
 	}
 	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
@@ -215,10 +223,32 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID).Scan(&tu
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
 }
 
+// composeResumeInstructions composes the instructions of the agent's role again, from the files
+// as they are now. The role is that of the agent's latest stored instructions; an agent without
+// stored instructions is a lead, the only role that a start without instructions had.
+func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, agentID string) (roles.Instructions, error) {
+	if s.roles == nil {
+		return roles.Instructions{}, nil
+	}
+	role, found, err := roles.RoleOf(ctx, tx, agentID)
+	if err != nil {
+		return roles.Instructions{}, err
+	}
+	if !found {
+		role = webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD
+	}
+	var name string
+	if err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1", agentID).Scan(&name); err != nil {
+		return roles.Instructions{}, err
+	}
+	return s.roles.Compose(role, name)
+}
+
 func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
-		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut):
+		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
+		errors.Is(err, errResumeBranchHeld):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errResumeNotReady):
 		return connect.NewError(connect.CodeUnavailable, err)

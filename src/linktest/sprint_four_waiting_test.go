@@ -94,7 +94,7 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 	receive(t, atFinalAck, "the consumed waiting folder event to reach the acknowledgement barrier")
 	trace := leg.observe()
 	if !trace.welcomed || trace.mark != 0 || trace.approval != linkv1.Approval_APPROVAL_WAITING ||
-		trace.hello.machineID != id || trace.hello.revision != 3 || trace.hello.runID == "" || trace.hello.first != 3 ||
+		trace.hello.machineID != id || trace.hello.revision != linkRevision || trace.hello.runID == "" || trace.hello.first != 3 ||
 		!slices.Equal(trace.events, []uint64{1, 2}) || len(trace.commands) != 0 ||
 		len(trace.reports) != 2 || trace.reports[1].folder != (folderReport{2, operation, command}) ||
 		mark(t, db, id) != 2 {

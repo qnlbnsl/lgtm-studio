@@ -1,0 +1,97 @@
+// Package teams is the Teams part of the server. It owns LGTM Studio's tools for an agent, the
+// notices that tell a lead about its workers, and the role instructions of every start.
+//
+// The tools reach the server through the call CallTool beside the link's stream. The Link part
+// checks the token, the machine, the agent, the start and the run, and holds the machine's lock in
+// the write that calls this part. The Agents part keeps the records of workers.
+package teams
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+)
+
+//go:embed migrations/*.sql
+var embeddedMigrations embed.FS
+
+// Migrations provides the embedded schema of the Teams part to the store.
+func Migrations() store.Migrations {
+	files, err := fs.Sub(embeddedMigrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return store.Migrations{Part: "teams", Files: files}
+}
+
+// Workers is what the tools need from the Agents part. Every method runs in the caller's write,
+// which holds the machine's lock. A rule that the agent broke returns an *agents.WorkerRefusal.
+type Workers interface {
+	CheckCaller(ctx context.Context, tx *store.Tx, machineID, agentID string) error
+	StartWorker(ctx context.Context, tx *store.Tx, machineID string, request agents.WorkerStart) (agents.StartedWorker, error)
+	MessageWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) (agents.DeliveredMessage, error)
+	ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error)
+	LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error)
+	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error
+	ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error)
+}
+
+// Part is the Teams part.
+type Part struct {
+	workers Workers
+}
+
+// New makes the Teams part over the Agents part.
+func New(service *agents.Service) *Part {
+	return NewWithWorkers(agentWorkers{service})
+}
+
+// NewWithWorkers makes the Teams part over any record of workers. Tests use it.
+func NewWithWorkers(workers Workers) *Part {
+	return &Part{workers: workers}
+}
+
+// Register installs the part's answers to the two calls beside the stream: CallTool, and
+// GetStartInstructions, which the role instructions answer.
+func (p *Part) Register(state *link.State) error {
+	return state.RegisterPart(link.PartHooks{
+		CallTool:             p.CallTool,
+		GetStartInstructions: roles.GetStartInstructions,
+	})
+}
+
+// agentWorkers adapts the Agents part to Workers.
+type agentWorkers struct{ service *agents.Service }
+
+func (a agentWorkers) CheckCaller(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
+	return agents.CheckToolCaller(ctx, tx, machineID, agentID)
+}
+
+func (a agentWorkers) StartWorker(ctx context.Context, tx *store.Tx, machineID string, request agents.WorkerStart) (agents.StartedWorker, error) {
+	return a.service.StartWorker(ctx, tx, machineID, request)
+}
+
+func (a agentWorkers) MessageWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) (agents.DeliveredMessage, error) {
+	return a.service.MessageWorker(ctx, tx, machineID, leadID, workerID, text)
+}
+
+func (a agentWorkers) ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error) {
+	return agents.WorkerOf(ctx, tx, leadID, workerID)
+}
+
+func (a agentWorkers) LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error) {
+	return agents.LastAnswer(ctx, tx, workerID, limit)
+}
+
+func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error {
+	return a.service.StopWorker(ctx, tx, machineID, leadID, workerID)
+}
+
+func (a agentWorkers) ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error) {
+	return agents.ListWorkers(ctx, tx, leadID)
+}

@@ -38,7 +38,7 @@ func (s *acpSession) reopen(ctx context.Context, harness, directory, resume stri
 	default:
 		return acpSetupFailed
 	}
-	params, ok := harnessNewSessionParams(harness, directory).(map[string]any)
+	params, ok := s.sessionParams(directory).(map[string]any)
 	if !ok {
 		return acpSetupFailed
 	}

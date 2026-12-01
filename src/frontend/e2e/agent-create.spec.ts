@@ -985,7 +985,7 @@ creationTest('the sign-in sentence stays visible while the replacement choice sn
   await visit(page, rig);
   const { peer } = rig;
   await openProject(page);
-  const noSubscription = 'No signed-in subscription is available for the project lead.';
+  const noSubscription = 'No harness is signed in on this machine.';
   await publishChoice(page, peer, signedOutChoice());
   await feedback(page, noSubscription);
 

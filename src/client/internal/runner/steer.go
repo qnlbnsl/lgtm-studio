@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -284,7 +285,7 @@ func (r *Runner) runSteer(ctx context.Context, l *lead, m *steerMessage, canStar
 			}
 			continue
 		}
-		return r.beginMessageTurn(ctx, l, m)
+		return r.beginMessageTurn(ctx, l, m, canStart)
 	}
 }
 
@@ -351,37 +352,78 @@ func (r *Runner) waitSteers(t *runnerTurn) {
 	}
 }
 
-// beginMessageTurn writes a message as an ordinary prompt. Its item begins a new turn, and the
-// report that says so is numbered after the previous turn's terminal report and before any output.
-func (r *Runner) beginMessageTurn(ctx context.Context, l *lead, m *steerMessage) (linkv1.CommandOutcome, error) {
-	announced := make(chan struct{})
+// beginMessageTurn writes a message as an ordinary prompt. Its item begins a new turn. The report
+// that says so follows the write, because BEGAN_TURN names a message that the agent received. It is
+// numbered after the previous turn's terminal report and before any output of the new turn.
+// Runner.mu is held, and the running turn has its terminal report.
+func (r *Runner) beginMessageTurn(ctx context.Context, l *lead, m *steerMessage, canStart func() bool) (linkv1.CommandOutcome, error) {
+	if !allowed(canStart) {
+		// The server gives an expired message its note, so the runner neither writes nor reports it.
+		r.placeMessageLocked(l, m)
+		r.mu.Unlock()
+		return actionExpired, nil
+	}
 	t := newRunnerTurn(m.item)
-	t.previous = announced
+	t.previous = l.turn.numbered
+	t.message, t.delivered = m, make(chan struct{})
 	l.turn, l.latest = t, t.number
-	r.placeMessageLocked(l, m)
+	r.mu.Unlock()
+	// The prompt checks the deadline again just before its first byte.
+	return r.runPrompt(ctx, l, t, m.text, canStart)
+}
+
+// announceMessage reports how the message that begins turn t reached the agent once its write
+// ended, and then lets the turn's output, its terminal report and the next message go on. A
+// written message began the turn. A message that the agent's end, a stop or the cancellation of
+// its own turn kept from the agent was withheld. An expired or failed write reports nothing, and
+// the server gives the message its note from the command's outcome.
+func (r *Runner) announceMessage(ctx context.Context, l *lead, t *runnerTurn, err error, partial bool, job *releaseJob) (linkv1.CommandOutcome, error) {
+	var delivery linkv1.MessageDeliveryOutcome
+	r.mu.Lock()
+	switch {
+	case err == nil:
+		delivery = linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN
+	case ctx.Err() != nil || errors.Is(err, errPromptExpired):
+	case partial || l.endReason != 0 || l.interrupted || t.withheld:
+		delivery = linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD
+	}
 	r.mu.Unlock()
 
-	_, err := r.reportMessage(ctx, l, m.item, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
-	if err != nil {
-		r.mu.Lock()
-		if l.endReason == 0 {
-			r.signalEndLocked(l, reasonOther, true)
-			if !l.preparing {
-				r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
-			}
+	result, reportErr := actionFailed, error(nil)
+	switch {
+	case delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_UNSPECIFIED:
+		result, reportErr = r.reportMessage(ctx, l, t.number, delivery)
+	case errors.Is(err, errPromptExpired):
+		result = actionExpired
+	}
+	r.mu.Lock()
+	if reportErr != nil && err == nil && l.endReason == 0 {
+		// The agent received a message that the server cannot learn of, so the agent ends.
+		r.signalEndLocked(l, reasonOther, true)
+		if !l.preparing {
+			r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
 		}
-		r.finishTurnLocked(t, err)
-		r.mu.Unlock()
-		close(announced)
-		return actionFailed, err
 	}
-	close(announced)
-	outcome, err := r.runPrompt(ctx, l, t, m.text, nil)
-	if outcome == actionDone || err != nil {
-		return outcome, err
+	r.settleMessageLocked(l, t)
+	r.mu.Unlock()
+	if partial && reportErr == nil {
+		return actionDone, waitRelease(ctx, job)
 	}
-	// MessageDelivered was buffered, so the command is done. The write's own failure ends the turn.
-	return actionDone, nil
+	return result, reportErr
+}
+
+// settleMessageLocked gives the message that begins turn t its place and releases the turn's
+// output. It does nothing for a turn without a message and for a settled one.
+func (r *Runner) settleMessageLocked(l *lead, t *runnerTurn) {
+	if t.message == nil {
+		return
+	}
+	r.placeMessageLocked(l, t.message)
+	select {
+	case <-t.delivered:
+	default:
+		close(t.delivered)
+	}
 }
 
 func (r *Runner) reportMessage(ctx context.Context, l *lead, item uint64, outcome linkv1.MessageDeliveryOutcome) (linkv1.CommandOutcome, error) {

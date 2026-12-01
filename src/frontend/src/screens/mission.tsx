@@ -13,6 +13,7 @@ import { ThreadView, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
 import { followLeadThread, type LeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
+import { agentRunsLine } from '../harnesses';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, UiState } from '../types';
 import { t as tx } from '../texts';
@@ -415,13 +416,14 @@ function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: Sess
   const record = view.eligibleAgent;
   const shown = shownLead(lead, record);
   const word = stateWord(record);
+  const runs = agentRunsLine(s, shown);
   // The composer reads the lead from the state it is given, so it sees the shown lead.
   const composerState: State = { ...s, agents: s.agents.map((a) => (a.id === lead.id ? shown : a)) };
   return <>
     <div class="panel-head">
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{lead.name}</span>
-      <span class="what truncate grow">{word && <span class="muted">{word}</span>}</span>
+      <span class="what truncate grow" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>
       {actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
         { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
       ]} />}

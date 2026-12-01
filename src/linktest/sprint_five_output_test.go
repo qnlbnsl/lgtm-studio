@@ -746,6 +746,28 @@ func (p *sprintFiveOutputTap) Join(ctx context.Context, call *connect.Request[li
 	return connect.NewResponse(reply.Msg), nil
 }
 
+// GetStartInstructions and CallTool pass the calls beside the stream through, with the
+// connection token, so that a start of sprint 7 fetches its role instructions here too.
+func (p *sprintFiveOutputTap) GetStartInstructions(ctx context.Context, call *connect.Request[linkv1.GetStartInstructionsRequest]) (*connect.Response[linkv1.GetStartInstructionsResponse], error) {
+	forward := connect.NewRequest(call.Msg)
+	forward.Header().Set(sprintSevenTokenHeader, call.Header().Get(sprintSevenTokenHeader))
+	reply, err := p.upstream.GetStartInstructions(ctx, forward)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(reply.Msg), nil
+}
+
+func (p *sprintFiveOutputTap) CallTool(ctx context.Context, call *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
+	forward := connect.NewRequest(call.Msg)
+	forward.Header().Set(sprintSevenTokenHeader, call.Header().Get(sprintSevenTokenHeader))
+	reply, err := p.upstream.CallTool(ctx, forward)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(reply.Msg), nil
+}
+
 func (p *sprintFiveOutputTap) Open(ctx context.Context, downstream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 	p.mu.Lock()
 	p.legs++
@@ -1504,7 +1526,7 @@ func (f *sprintFiveOutputFixture) beforeReply(_ context.Context, frame *linkv1.O
 		return true
 	}
 	f.starts = append(f.starts, command.GetId())
-	if os.WriteFile(path, f.scenario(command.GetId()), 0o600) != nil {
+	if os.WriteFile(path, sprintFiveStartScript(f.scenario(command.GetId()), command.GetStartAgent(), f.opts), 0o600) != nil {
 		f.writeErr = true
 		return false
 	}

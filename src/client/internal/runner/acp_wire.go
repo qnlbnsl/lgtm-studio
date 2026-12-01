@@ -637,6 +637,16 @@ type acpPermission struct {
 	session string
 	option  string
 	title   string
+	// allow is the option of kind allow_once, and server the MCP server that the adapter of
+	// Claude Code marks the tool with. Only the tools of the runner's own server lgtm are allowed.
+	allow  string
+	server string
+	// The pinned Codex adapter marks an approval of an MCP tool with _meta.is_mcp_tool_approval.
+	// callID is the toolCallId of its toolCall, and serverName the rawInput.serverName of a
+	// request that names no call. codexCalls decides with them.
+	mcpApproval bool
+	callID      string
+	serverName  string
 }
 
 func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
@@ -649,12 +659,51 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 				return false, nil
 			}
 			return true, p.readOptions(d)
-		case "toolCall":
-			if pending == nil || !pending.proved || pending.output == nil {
+		case "_meta":
+			if pending == nil || !pending.proved {
 				return false, nil
 			}
 			return true, acpReadFields(d, 2, func(key string) (bool, error) {
-				if key != "title" {
+				if key != "is_mcp_tool_approval" {
+					return false, nil
+				}
+				// The only JSON value that begins with t is true.
+				next, err := d.peek()
+				if err != nil {
+					return true, err
+				}
+				p.mcpApproval = next == 't'
+				return true, d.value(3)
+			})
+		case "toolCall":
+			if pending == nil || !pending.proved {
+				return false, nil
+			}
+			return true, acpReadFields(d, 2, func(key string) (bool, error) {
+				switch key {
+				case "_meta":
+					return true, p.readToolMark(d)
+				case "toolCallId":
+					if next, err := d.peek(); err != nil || next != '"' {
+						return false, err
+					}
+					id, err := d.boundedString(256, false)
+					p.callID = id
+					return true, err
+				case "rawInput":
+					return true, acpReadFields(d, 3, func(key string) (bool, error) {
+						if key != "serverName" {
+							return false, nil
+						}
+						if next, err := d.peek(); err != nil || next != '"' {
+							return false, err
+						}
+						name, err := d.boundedString(toolNameRead, false)
+						p.serverName = name
+						return true, err
+					})
+				}
+				if key != "title" || pending.output == nil {
 					return false, nil
 				}
 				if next, err := d.peek(); err != nil || next != '"' {
@@ -675,7 +724,7 @@ func (p *acpPermission) readOptions(d *acpDecoder) error {
 		return d.value(2)
 	}
 	return acpReadArray(d, func() error {
-		if p.option != "" {
+		if p.option != "" && p.allow != "" {
 			return d.value(3)
 		}
 		var id, kind string
@@ -691,8 +740,11 @@ func (p *acpPermission) readOptions(d *acpDecoder) error {
 				return false, nil
 			}
 		})
-		if kind == "reject_once" {
+		if kind == "reject_once" && p.option == "" {
 			p.option = id
+		}
+		if kind == "allow_once" && p.allow == "" {
+			p.allow = id
 		}
 		return err
 	})
@@ -794,8 +846,12 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		s.mu.Unlock()
 
 		outcome := map[string]string{"outcome": "cancelled"}
-		if !cancelled && request.option != "" {
-			outcome = map[string]string{"outcome": "selected", "optionId": request.option}
+		option := request.option
+		if s.allowsTool(pending, request) {
+			option = request.allow
+		}
+		if !cancelled && option != "" {
+			outcome = map[string]string{"outcome": "selected", "optionId": option}
 		}
 		note = active && !unproved
 		return s.write(ctx, map[string]any{

@@ -728,7 +728,9 @@ func testSprintSevenStandInAsked(t *testing.T, standIn string) {
 				ToolCall struct {
 					Meta struct {
 						ClaudeCode struct {
-							ToolName string `json:"toolName"`
+							MCPServer struct {
+								Name string `json:"name"`
+							} `json:"mcpServer"`
 						} `json:"claudeCode"`
 					} `json:"_meta"`
 				} `json:"toolCall"`
@@ -739,7 +741,7 @@ func testSprintSevenStandInAsked(t *testing.T, standIn string) {
 			} `json:"params"`
 		}
 		if json.Unmarshal(request, &asked) != nil || asked.Method != "session/request_permission" ||
-			asked.Params.ToolCall.Meta.ClaudeCode.ToolName != "mcp__lgtm__echo" ||
+			asked.Params.ToolCall.Meta.ClaudeCode.MCPServer.Name != "lgtm" ||
 			!slices.ContainsFunc(asked.Params.Options, func(option struct {
 				Kind     string `json:"kind"`
 				OptionID string `json:"optionId"`

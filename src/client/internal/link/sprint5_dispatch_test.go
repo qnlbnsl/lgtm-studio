@@ -188,7 +188,14 @@ func TestSprint5DispatchReceipts(t *testing.T) {
 	t.Run("declines", testSprint5CommandDeclines)
 	t.Run("outer frame cap", func(t *testing.T) { synctest.Test(t, testSprint5OversizeFrame) })
 	t.Run("unsafe checkout", func(t *testing.T) { synctest.Test(t, testSprint5UnsafeCheckout) })
-	t.Run("initial goal cancellation", func(t *testing.T) { synctest.Test(t, testSprint5InitialCancellation) })
+	t.Run("initial goal cancellation", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testSprint5InitialCancellation(t, 0) })
+	})
+	// Review of sprint 6 integration, finding 6: a resumed start opens with a later turn, and the
+	// cancellation of that turn still commits its receipt after the start's receipt.
+	t.Run("initial goal cancellation of a resumed start", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testSprint5InitialCancellation(t, 7) })
+	})
 	t.Run("occupied background slots", func(t *testing.T) { synctest.Test(t, testSprint5OccupiedCommands) })
 	for _, name := range []string{"expired before publication", "root moved before publication", "ambiguous publication"} {
 		t.Run(name, func(t *testing.T) {
@@ -624,13 +631,16 @@ func testSprint5UnsafeCheckout(t *testing.T) {
 	checkSprint5Diagnostics(t, f)
 }
 
-func testSprint5InitialCancellation(t *testing.T) {
+// testSprint5InitialCancellation cancels the opening turn of a start before its goal. An opening
+// turn of zero leaves StartAgent.opening_turn empty, which names turn 1.
+func testSprint5InitialCancellation(t *testing.T, opening uint64) {
 	f := newSprint5Peer(t)
 	store := mustCreate(t, f.opts.Folder, StoreOptions{})
 	f.configure(t, store)
 	actions := sprint5Commands("/fixture/repo")
 	start, cancel := actions[0], actions[2]
-	cancel.GetCancelTurn().Turn = 1
+	start.GetStartAgent().OpeningTurn = opening
+	cancel.GetCancelTurn().Turn = max(opening, 1)
 	entered, canceled, finishStart := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	f.run.commands.setRunnerCommands(runnerCommandOptions{
 		admit: func(cmd *linkv1.Command, _ func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {

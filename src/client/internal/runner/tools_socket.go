@@ -1,0 +1,394 @@
+package runner
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+// ToolCaller is the caller of LinkService.CallTool that the link offers the runner. It fills the
+// run identifier, keeps the call identifier across its tries, and tries again on `unavailable`
+// for up to 30 seconds. A tool's own refusal is a reply and not an error.
+type ToolCaller interface {
+	CallTool(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+}
+
+const (
+	// toolsSocketName is the runner's socket of the tools, in the runner's private folder.
+	toolsSocketName = "tools.sock"
+	// toolsFrameLimit bounds one message on the socket. A request of the link is at most 64
+	// kibibytes, and its JSON escaping can grow it several times.
+	toolsFrameLimit = 1 << 20
+	// toolsRelayBudget is how long a call tries to reach the server. After it, the tool returns an
+	// error to the agent.
+	toolsRelayBudget = 30 * time.Second
+	// toolsReplySlack is the time that a reply may take beyond the budget of the link's tries.
+	toolsReplySlack = 15 * time.Second
+	// toolsRequestLimit bounds the reading of one request on the client's side.
+	toolsRequestLimit = 10 * time.Second
+	// toolsConnections bounds the calls that the client relays at the same time.
+	toolsConnections = 64
+	// toolsSecretBytes is the size of a start's secret before its hexadecimal encoding.
+	toolsSecretBytes = 32
+)
+
+// Sentences that the agent reads when a call does not reach a result.
+var (
+	errToolsUnreachable = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
+	errToolsNoAnswer    = errors.New("LGTM Studio's server did not answer the call within 30 seconds.")
+	errToolsRefused     = errors.New("LGTM Studio's server refused the call.")
+	errToolsEnded       = errors.New("This agent's start has ended, so its tools no longer work.")
+	errToolsNoLink      = errors.New("The LGTM Studio client has no link for tools.")
+)
+
+type toolKey [sha256.Size]byte
+
+func keyOfSecret(secret string) toolKey { return sha256.Sum256([]byte(secret)) }
+
+// toolRelay is the runner's socket of the tools and the secrets of the starts that it serves.
+type toolRelay struct {
+	// mu guards the socket's opening.
+	mu       sync.Mutex
+	listener net.Listener
+	path     string
+	slots    chan struct{}
+
+	// grants maps the key of a start's secret to its start. Runner.mu guards it.
+	grants map[toolKey]string
+}
+
+type toolSocketRequest struct {
+	Secret string          `json:"secret"`
+	Call   json.RawMessage `json:"call"`
+}
+
+type toolSocketReply struct {
+	Response json.RawMessage `json:"response,omitempty"`
+	Error    string          `json:"error,omitempty"`
+}
+
+func validToolsSocket(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 1024
+}
+
+func validToolsSecret(secret string) bool {
+	if len(secret) != 2*toolsSecretBytes {
+		return false
+	}
+	_, err := hex.DecodeString(secret)
+	return err == nil
+}
+
+// grantTools makes the secret of a start with tools. It returns the MCP server that the start's
+// session receives and the environment of its adapter, which holds the secret. It opens the
+// runner's socket at the first start with tools. Runner.mu must not be held.
+func (r *Runner) grantTools(l *lead) (*acpToolServer, []string, error) {
+	path, err := r.openToolSocket()
+	if err != nil {
+		return nil, nil, acpSetupFailed
+	}
+	var raw [toolsSecretBytes]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return nil, nil, acpSetupFailed
+	}
+	secret := hex.EncodeToString(raw[:])
+	command := r.opts.HelperExecutable
+	if command == "" {
+		if command, err = os.Executable(); err != nil {
+			return nil, nil, acpSetupFailed
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closing || l.endReason != 0 || l.interrupted {
+		return nil, nil, errRunnerStopping
+	}
+	if r.tools.grants == nil {
+		r.tools.grants = make(map[toolKey]string)
+	}
+	key := keyOfSecret(secret)
+	r.tools.grants[key] = l.id
+	l.toolKey, l.tools = key, true
+	return &acpToolServer{Command: command, Args: []string{ToolsRole, path}, Secret: secret}, toolsEnvironment(r.opts.Env, secret), nil
+}
+
+// revokeToolsLocked forgets the secret of a start that ends. Runner.mu must be held.
+func (r *Runner) revokeToolsLocked(l *lead) {
+	if l.tools {
+		delete(r.tools.grants, l.toolKey)
+		l.tools = false
+	}
+}
+
+// toolsEnvironment returns the adapter's environment with the secret of the start. A nil base
+// means the client's own environment, as for the guard.
+func toolsEnvironment(base []string, secret string) []string {
+	if base == nil {
+		base = os.Environ()
+	}
+	env := make([]string, 0, len(base)+1)
+	for _, entry := range base {
+		if len(entry) > len(toolsSecretVariable) && entry[:len(toolsSecretVariable)+1] == toolsSecretVariable+"=" {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, toolsSecretVariable+"="+secret)
+}
+
+// openToolSocket listens on the runner's socket once and serves it until the runner stops.
+func (r *Runner) openToolSocket() (string, error) {
+	r.tools.mu.Lock()
+	defer r.tools.mu.Unlock()
+	if r.tools.listener != nil {
+		return r.tools.path, nil
+	}
+	path := filepath.Join(r.dir, toolsSocketName)
+	// A socket of an earlier run of this client is stale: the state folder has one client.
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return "", errGuardJournal
+		}
+		if err := os.Remove(path); err != nil {
+			return "", err
+		}
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	if r.closing {
+		r.mu.Unlock()
+		_ = listener.Close()
+		return "", errRunnerStopping
+	}
+	r.tools.listener, r.tools.path = listener, path
+	r.tools.slots = make(chan struct{}, toolsConnections)
+	r.workers.Go(func() { r.serveTools(listener) })
+	r.mu.Unlock()
+	return path, nil
+}
+
+func (r *Runner) serveTools(listener net.Listener) {
+	stop := context.AfterFunc(r.ctx, func() { _ = listener.Close() })
+	defer stop()
+	defer listener.Close()
+	var calls sync.WaitGroup
+	defer calls.Wait()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if r.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		select {
+		case r.tools.slots <- struct{}{}:
+		default:
+			_ = conn.Close()
+			continue
+		}
+		calls.Go(func() {
+			defer func() { <-r.tools.slots }()
+			r.serveToolCall(conn)
+		})
+	}
+}
+
+// serveToolCall reads one request from a tool server, relays it and writes the reply.
+func (r *Runner) serveToolCall(conn net.Conn) {
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(r.ctx, toolsRelayBudget+toolsReplySlack)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+	_ = conn.SetReadDeadline(time.Now().Add(toolsRequestLimit))
+	line, err := readBoundedLine(bufio.NewReaderSize(conn, 64<<10), toolsFrameLimit)
+	if err != nil && len(line) == 0 {
+		return
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	reply := toolSocketReply{}
+	var request toolSocketRequest
+	call := &linkv1.CallToolRequest{}
+	if json.Unmarshal(line, &request) != nil || protojson.Unmarshal(request.Call, call) != nil {
+		reply.Error = "The tool call could not be read."
+	} else if response, err := r.relayTool(ctx, request.Secret, call); err != nil {
+		reply.Error = err.Error()
+	} else if data, err := protojson.Marshal(response); err != nil {
+		reply.Error = errToolsRefused.Error()
+	} else {
+		reply.Response = data
+	}
+	data, err := json.Marshal(reply)
+	if err != nil {
+		return
+	}
+	_, _ = conn.Write(append(data, '\n'))
+}
+
+// relayTool sends one call of a start's tool server to the server. The start, its agent and its
+// run come from the secret, never from the call.
+func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	if !validToolsSecret(secret) {
+		return nil, errToolsEnded
+	}
+	key := keyOfSecret(secret)
+	r.mu.Lock()
+	start, granted := r.tools.grants[key]
+	l := r.leads[start]
+	live := granted && l != nil && l.tools && l.toolKey == key && l.endReason == 0 && !l.interrupted && !r.closing
+	var agent, run string
+	if live {
+		agent, run = l.agent, l.run
+	}
+	r.mu.Unlock()
+	if !live {
+		return nil, errToolsEnded
+	}
+	if r.opts.Tools == nil {
+		return nil, errToolsNoLink
+	}
+	request := &linkv1.CallToolRequest{AgentId: agent, StartId: start, RunId: run, CallId: call.GetCallId()}
+	switch tool := call.GetTool().(type) {
+	case *linkv1.CallToolRequest_StartWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_MessageWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ReadWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_StopWorker:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ListWorkers:
+		request.Tool = tool
+	default:
+		return nil, errToolsRefused
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolsRelayBudget)
+	defer cancel()
+	response, err := r.opts.Tools.CallTool(ctx, request)
+	switch {
+	case err == nil && response.GetResult() != nil:
+		return response, nil
+	case err == nil:
+		return nil, errToolsRefused
+	case ctx.Err() != nil:
+		return nil, errToolsNoAnswer
+	default:
+		return nil, cmp.Or(toolRelayError(err), errToolsRefused)
+	}
+}
+
+// toolRelayError keeps a link error that says the server could not be reached. The link's caller
+// ends its tries with its own deadline of 30 seconds.
+func toolRelayError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || connect.CodeOf(err) == connect.CodeUnavailable {
+		return errToolsNoAnswer
+	}
+	return nil
+}
+
+// dialToolRelay sends one call to the client and waits for its reply. A connection that fails
+// before the reply is tried again with the same call identifier until the budget ends, so that a
+// repeated call that already reached the server returns its first reply.
+func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	encoded, err := protojson.Marshal(call)
+	if err != nil {
+		return nil, errToolsRefused
+	}
+	frame, err := json.Marshal(toolSocketRequest{Secret: secret, Call: encoded})
+	if err != nil {
+		return nil, errToolsRefused
+	}
+	frame = append(frame, '\n')
+	deadline := time.Now().Add(toolsRelayBudget)
+	delay := 100 * time.Millisecond
+	for {
+		reply, sent, err := toolRelayOnce(ctx, socket, frame)
+		if err == nil {
+			if reply.Error != "" {
+				return nil, errors.New(reply.Error)
+			}
+			response := &linkv1.CallToolResponse{}
+			if protojson.Unmarshal(reply.Response, response) != nil || response.GetResult() == nil {
+				return nil, errToolsRefused
+			}
+			return response, nil
+		}
+		if ctx.Err() != nil || time.Now().Add(delay).After(deadline) {
+			if sent {
+				return nil, errToolsNoAnswer
+			}
+			return nil, errToolsUnreachable
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, errToolsUnreachable
+		case <-timer.C:
+		}
+		delay = min(2*delay, 2*time.Second)
+	}
+}
+
+// toolRelayOnce makes one connection. sent says that the request was written.
+func toolRelayOnce(ctx context.Context, socket string, frame []byte) (toolSocketReply, bool, error) {
+	var dialer net.Dialer
+	dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	conn, err := dialer.DialContext(dialCtx, "unix", socket)
+	cancel()
+	if err != nil {
+		return toolSocketReply{}, false, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+	_ = conn.SetDeadline(time.Now().Add(toolsRelayBudget + toolsReplySlack))
+	if _, err := conn.Write(frame); err != nil {
+		return toolSocketReply{}, false, err
+	}
+	line, err := readBoundedLine(bufio.NewReaderSize(conn, 64<<10), toolsFrameLimit)
+	if len(line) == 0 {
+		if err == nil {
+			err = errToolsRefused
+		}
+		return toolSocketReply{}, true, err
+	}
+	var reply toolSocketReply
+	if json.Unmarshal(line, &reply) != nil {
+		return toolSocketReply{}, true, fmt.Errorf("runner: the client's reply could not be read")
+	}
+	return reply, true, nil
+}
+
+// newToolCallID returns a version 7 UUID for one call. Every try of the call keeps it.
+func newToolCallID() string {
+	var id [16]byte
+	millis := uint64(time.Now().UnixMilli())
+	binary.BigEndian.PutUint32(id[:4], uint32(millis>>16))
+	binary.BigEndian.PutUint16(id[4:6], uint16(millis))
+	_, _ = rand.Read(id[6:])
+	id[6] = 0x70 | id[6]&0x0f
+	id[8] = 0x80 | id[8]&0x3f
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}

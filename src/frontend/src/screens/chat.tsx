@@ -15,6 +15,7 @@ import { NoticeAnswer, ThreadView, samplePageThread, type ThreadRow } from '../t
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
 import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
 import { captureSession, type SessionScope } from '../server/sync';
+import { agentRunsLine } from '../harnesses';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
 
@@ -310,7 +311,8 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const shown = shownAgent(agent, view.eligibleAgent);
   const word = stateWord(view.eligibleAgent, agent);
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
-  const status = word && <span class="muted">{word}</span>;
+  const runs = agentRunsLine(s, shown);
+  const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   const menu = actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
     { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
   ]} />;

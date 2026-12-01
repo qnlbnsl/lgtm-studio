@@ -35,6 +35,8 @@ import (
 const (
 	commitLock    = 377113
 	unknownMarker = "unused report field marker"
+	// linkRevision is the one link revision that both programs speak.
+	linkRevision = 4
 )
 
 type ackGate struct {
@@ -486,7 +488,7 @@ func testRevisionOneRefusal(t *testing.T) {
 
 // TestLinkRevisionTwoRefusal sends a valid revision 2 Hello and a signed
 // Proof after the Challenge verified, and requires the revision refusal with
-// no change to admission or event state. A revision 3 control is admitted.
+// no change to admission or event state. A revision 4 control is admitted.
 func TestLinkRevisionTwoRefusal(t *testing.T) {
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
@@ -512,10 +514,10 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 	defer stream.CloseRequest()
 	defer stream.CloseResponse()
 	if welcome := authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, id, priorMark+1); welcome.GetLastEventNumber() != priorMark {
-		t.Fatalf("The revision 3 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
+		t.Fatalf("The revision 4 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
 	}
 	if !scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
-		t.Fatal("The revision 3 control was not admitted with its run.")
+		t.Fatal("The revision 4 control was not admitted with its run.")
 	}
 }
 
@@ -524,13 +526,13 @@ func authenticateScriptedLink(t *testing.T, stream *connect.BidiStreamForClient[
 ) *linkv1.Welcome {
 	t.Helper()
 	hello := &linkv1.Hello{
-		MachineId: id, LinkRevision: 3, RunId: newPairedID(), FirstEventNumber: firstEventNumber,
+		MachineId: id, LinkRevision: linkRevision, RunId: newPairedID(), FirstEventNumber: firstEventNumber,
 		AcknowledgedEventNumber: firstEventNumber - 1, LastEventNumber: firstEventNumber - 1,
 	}
 	submitScriptedHello(t, stream, serverKey, opts, hello)
 	frame, err := stream.Receive()
-	if err != nil || frame.GetWelcome().GetLinkRevision() != 3 {
-		t.Fatalf("The scripted peer did not receive a revision 3 Welcome (%s).", connect.CodeOf(err))
+	if err != nil || frame.GetWelcome().GetLinkRevision() != linkRevision {
+		t.Fatalf("The scripted peer did not receive a revision %d Welcome (%s).", linkRevision, connect.CodeOf(err))
 	}
 	return frame.GetWelcome()
 }

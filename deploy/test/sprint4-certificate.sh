@@ -5,7 +5,7 @@ set -u -o pipefail
 umask 077
 export LC_ALL=C
 
-certificate_link_revision=3
+certificate_link_revision=4
 
 # Each phase records an independently observed listener, the leaf seen by a
 # fresh handshake, the client result, and that phase's relay observation window.

@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 const (
@@ -52,6 +53,12 @@ var ErrLeadChoiceUnavailable = store.NewDomainError("The selected agent choice i
 // SetAgentLifecycle installs the Agents dependency before the service starts serving.
 func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 	s.agents = lifecycle
+}
+
+// SetRoles installs the role instructions before the service starts serving. The lead's start
+// then carries the hash of its composed instructions, and the text is stored with the start.
+func (s *Service) SetRoles(library *roles.Library) {
+	s.roles = library
 }
 
 type agentStartReadiness interface {
@@ -249,19 +256,34 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		}
 		return nil, err
 	}
-	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
+	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
 		Goal: msg.Goal, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,
-	}}}
+		// A lead has LGTM Studio's tools, so the runner gives its session the tool server.
+		OffersTools: true,
+	}
+	var instructions roles.Instructions
+	if s.roles != nil {
+		if instructions, err = s.roles.Compose(lead.Role, lead.Name); err != nil {
+			return nil, err
+		}
+		start.InstructionsSha256 = instructions.Hash()
+	}
+	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		return nil, errProjectStartNotReady
 	}
 	if err != nil {
 		return nil, err
+	}
+	if s.roles != nil {
+		if err := instructions.Save(ctx, tx, msg.ClientId, leadID, startID); err != nil {
+			return nil, err
+		}
 	}
 	if err := ReserveLeadFolder(ctx, tx, folder.id, leadID, startID); err != nil {
 		return nil, err

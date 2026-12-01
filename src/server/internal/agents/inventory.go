@@ -75,7 +75,7 @@ ORDER BY id`, machineID)
 			if lead.ActiveTurn != nil {
 				note, turn = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, *lead.ActiveTurn
 			}
-			if err := finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note); err != nil {
+			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note); err != nil {
 				return err
 			}
 		case "failed", "stopped":

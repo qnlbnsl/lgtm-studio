@@ -36,6 +36,11 @@ type runnerTurn struct {
 
 	// replied records that the adapter answered the turn's prompt.
 	replied bool
+	// message is the message of a Steer that begins this turn, or nil. delivered is closed once
+	// its MessageDelivered was buffered, or once no report will follow. The turn's output and its
+	// terminal report wait for it, so that they follow the report that the message began the turn.
+	message   *steerMessage
+	delivered chan struct{}
 	// steering counts the steering calls into this turn that have no report yet. The turn's
 	// terminal report waits for them, so that a steered message is numbered inside its turn.
 	steering  int
@@ -90,6 +95,9 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 	select {
 	case <-ctx.Done():
 		r.finishUnwritten(l, t, ctx.Err())
+		r.mu.Lock()
+		r.settleMessageLocked(l, t)
+		r.mu.Unlock()
 		return actionFailed, ctx.Err()
 	case <-t.previous:
 	}
@@ -116,6 +124,9 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 	}
 	r.mu.Unlock()
 
+	if t.message != nil {
+		return r.announceMessage(ctx, l, t, err, partial, job)
+	}
 	switch {
 	case err == nil:
 		return actionDone, nil
@@ -153,6 +164,15 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 				return false, errRunnerReport
 			case <-ctx.Done():
 				return false, ctx.Err()
+			}
+			if t.delivered != nil {
+				select {
+				case <-t.delivered:
+				case <-l.startAbort:
+					return false, errRunnerReport
+				case <-ctx.Done():
+					return false, ctx.Err()
+				}
 			}
 			number, err := r.opts.Emit(ctx, event)
 			return number > 0, err
@@ -210,6 +230,12 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 		outcome, ok := <-reply
 		if ok {
 			r.waitSteers(t)
+		}
+		if ok && t.delivered != nil {
+			select {
+			case <-t.delivered:
+			case <-r.ctx.Done():
+			}
 		}
 		select {
 		case <-l.startNumber:
@@ -362,6 +388,14 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 		case <-t.previous:
 		case <-r.ctx.Done():
 			return actionFailed, r.ctx.Err()
+		}
+		if t.delivered != nil {
+			// The withheld message is reported before the end of its turn.
+			select {
+			case <-t.delivered:
+			case <-r.ctx.Done():
+				return actionFailed, r.ctx.Err()
+			}
 		}
 		return actionDone, r.publishTerminal(l, t, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
 	case t.cancel != nil:

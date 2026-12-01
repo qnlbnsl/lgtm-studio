@@ -22,6 +22,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 )
 
@@ -119,6 +121,9 @@ type Limits struct {
 	AgentStop time.Duration
 	// AgentSweep is the interval of the agent sweep (production thirty seconds).
 	AgentSweep time.Duration
+	// WorkerStall is how long a working worker may store no output in a turn before its lead hears
+	// of it (production ten minutes).
+	WorkerStall time.Duration
 }
 
 // Start checks the prerequisites in order and returns a listening server, or a *StartupError.
@@ -198,7 +203,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations())
 	cancelMigration()
 	if err != nil {
 		return nil, st.unreconciled(st.interrupted(migration, lineMigrate))
@@ -278,8 +283,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Turn:  seams.Limits.AgentTurn,
 		Stop:  seams.Limits.AgentStop,
 		Sweep: seams.Limits.AgentSweep,
+		Stall: seams.Limits.WorkerStall,
 	})
 	projectService.SetAgentLifecycle(agentService)
+	// A lead hears of every change of its workers in a notice, stored in the write of the change.
+	teams.RegisterNotices(agentService)
+	// Every start of a lead or a worker carries the hash of its composed role instructions.
+	library := roles.New(cfg.RolesFolder, log)
+	projectService.SetRoles(library)
+	agentService.SetRoles(library)
 
 	// The owners register in Agents-then-Projects order and are sealed before Link workers or traffic.
 	agentSeams := agentAppSeamsFrom(st.ctx)
@@ -292,6 +304,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	if err := registerProjectHooks(state, projectService); err != nil {
+		return nil, []string{err.Error()}
+	}
+	// The Teams part answers the two calls beside the stream: the tools and the role instructions.
+	if err := teams.New(agentService).Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
 	if err := state.SealSprintFiveParts(); err != nil {

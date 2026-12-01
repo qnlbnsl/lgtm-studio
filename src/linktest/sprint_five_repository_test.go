@@ -648,7 +648,7 @@ func (f *itemSevenFixture) writeDescribe(t *testing.T, scenario []byte) {
 
 // writeStartScript runs on the relay's reader. A failure is checked by the scenario.
 func (f *itemSevenFixture) writeStartScript(id string, start *linkv1.StartAgent) {
-	scenario := itemSevenStartScenario(start, f.session, f.marker(id, "goal-read"), f.marker(id, "release"), f.marker(id, "never"))
+	scenario := sprintFiveStartScript(itemSevenStartScenario(start, f.session, f.marker(id, "goal-read"), f.marker(id, "release"), f.marker(id, "never")), start, f.opts)
 	path := filepath.Join(f.scripts, id+".json")
 	if os.WriteFile(path+".next", scenario, 0o600) != nil || os.Rename(path+".next", path) != nil {
 		f.scriptFailed.Store(true)
@@ -974,7 +974,7 @@ func itemSevenStartScenario(start *linkv1.StartAgent, session itemSevenSession, 
 	var script itemSevenScript
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
-	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
+	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath(), start))
 	script.reply(map[string]any{"sessionId": itemSevenSessionID, "configOptions": session.config(session.modes[0].id, model, effort, session.efforts)})
 	set := func(configID, value string) {
 		script.expect("session/set_config_option", map[string]string{"sessionId": itemSevenSessionID, "configId": configID, "value": value})
@@ -1422,7 +1422,7 @@ func testItemSevenStartScriptControl(t *testing.T) {
 	}
 	d := startItemSevenDriver(t, agent, scenario, checkout)
 	d.call("initialize", map[string]int{"protocolVersion": 1})
-	opened := d.call("session/new", sprintFiveSessionNew(checkout))
+	opened := d.call("session/new", sprintFiveSessionNew(checkout, start))
 	if config, _ := itemSevenCategory(itemSevenConfigOf(t, opened), "model"); config.CurrentValue != itemSevenDefaultModel {
 		t.Fatal("The start session did not open on the default model.")
 	}

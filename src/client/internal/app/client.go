@@ -238,7 +238,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
-		options.Workspace, options.Instructions = runtime.Workspace, runtime.Instructions
+		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
 		return runner.New(ctx, options)
 	}
 	return nil

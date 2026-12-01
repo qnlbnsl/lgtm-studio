@@ -159,6 +159,9 @@ type outputSink struct {
 	// frame holds the tool details of the frame being decoded. Only the
 	// decoding goroutine uses it.
 	frame toolFrame
+	// calls are the turn's calls of the server lgtm on Codex. Only the decoding goroutine uses
+	// it, which also reads the turn's permission requests.
+	calls codexCalls
 }
 
 func (s *outputSink) Acquire(_ context.Context, size int) error {
@@ -186,6 +189,7 @@ func (s *outputSink) Record(record json.RawMessage) error {
 
 func (s *outputSink) recordWithTitles(record json.RawMessage, titles acpVisibleTitles) error {
 	details := s.frame.details()
+	s.calls.observe(&s.frame)
 	s.frame = toolFrame{}
 	return s.request(outputRequest{kind: outputRecord, bytes: record, titles: titles, details: details})
 }
@@ -785,6 +789,8 @@ type toolOutput struct {
 	revision uint64
 	last     uint64
 	terminal bool
+	// status is the status of the last revision, which an update without a status keeps.
+	status linkv1.ToolStatus
 	// The details of revision 4: the kind, the size of the whole output sent
 	// so far, whether it was cut, and the preview while the call runs.
 	kind    linkv1.ToolKind
@@ -822,19 +828,25 @@ func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitle
 			return nil
 		}
 		record := frame.Params.Update.toolRecord
+		update := frame.Params.Update.Kind == "tool_call_update"
 		status := outputToolStatus(record.Status)
 		if status == linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED {
-			s.reportToolDiagnostic(omittedToolDiagnostic)
-			return nil
+			// An update without a status keeps the call's status. Both pinned adapters send
+			// one for each piece of terminal output, and such an update without a title changes
+			// nothing that a revision shows.
+			if !update || record.Status != "" {
+				s.reportToolDiagnostic(omittedToolDiagnostic)
+				return nil
+			}
+			if titles.tool == nil && record.Title == nil {
+				return nil
+			}
 		}
 		if record.ID == "" || s.opts.Filter.SafeKey != nil && !s.opts.Filter.SafeKey(record.ID) {
 			return nil
 		}
 		key := sha256.Sum256([]byte(record.ID))
-		visible := &visibleOutput{
-			toolKey: key, status: status,
-			update: frame.Params.Update.Kind == "tool_call_update",
-		}
+		visible := &visibleOutput{toolKey: key, status: status, update: update}
 		if titles.tool != nil {
 			visible.title, visible.hasTitle = string(titles.tool), true
 		} else if record.Title != nil {
@@ -879,6 +891,10 @@ func (s *outputSender) sendTool(visible *visibleOutput) (bool, error) {
 func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused bool, err error) {
 	key := visible.toolKey
 	current, exists := s.tools[key]
+	if visible.status == linkv1.ToolStatus_TOOL_STATUS_UNSPECIFIED && exists {
+		// An update without a status keeps the status of the call.
+		visible.status = current.status
+	}
 	terminal := visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
 		visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED
 	reserved := 0
@@ -944,7 +960,7 @@ func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused b
 	s.toolSeq++
 	s.tools[key] = toolOutput{
 		item: current.item, title: strings.Clone(title), revision: current.revision + 1,
-		last: s.toolSeq, terminal: terminal,
+		last: s.toolSeq, terminal: terminal, status: visible.status,
 		kind: kind, bytes: current.bytes, cut: current.cut, preview: preview,
 	}
 	s.toolCapacity = max(s.toolCapacity, len(s.tools))

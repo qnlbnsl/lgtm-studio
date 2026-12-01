@@ -18,14 +18,14 @@
     "fresh_report_number": "count"
   },
   "fixed": {
-    "link_revision": 3,
+    "link_revision": 4,
     "refusal": {
       "code": "failed_precondition",
       "reason": "link_revision_mismatch",
-      "message": "The server speaks revision 3 of the link."
+      "message": "The server speaks revision 4 of the link."
     },
     "welcome": {
-      "link_revision": 3
+      "link_revision": 4
     }
   },
   "above": {
@@ -33,14 +33,14 @@
   },
   "example": {
     "candidate_commit": "1111111111111111111111111111111111111111",
-    "link_revision": 3,
+    "link_revision": 4,
     "refusal": {
       "code": "failed_precondition",
       "reason": "link_revision_mismatch",
-      "message": "The server speaks revision 3 of the link."
+      "message": "The server speaks revision 4 of the link."
     },
     "welcome": {
-      "link_revision": 3,
+      "link_revision": 4,
       "last_event_number": 0
     },
     "retained_cutoff": 3,

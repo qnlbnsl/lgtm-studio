@@ -145,7 +145,7 @@ func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHi
 		}
 		// Store the script before the actual offer can reach the client.
 		scenario := newSprintFiveScenario(t, dir, command.GetResolvedPath(), command.GetGoal())
-		if os.WriteFile(filepath.Join(f.scripts, id+".json"), scenario.encode(t), 0o600) != nil {
+		if os.WriteFile(filepath.Join(f.scripts, id+".json"), sprintFiveStartScript(scenario.encode(t), command, f.opts), 0o600) != nil {
 			f.scriptError.Store(true)
 		}
 	}
@@ -655,7 +655,11 @@ func testHeldStartsWaitingApproval(t *testing.T) {
 	f.requireRefused(t, repository, connect.CodeUnavailable, heldStartsGate)
 	openFresh()
 	f.ready(t, leg)
-	f.live(t, f.startProject(t, repository))
+	// The Welcome of this stream had no connection token. The start's call for its instructions needs one,
+	// so the client opens a new stream after its approval (issue 1643, item 8), and the start runs there.
+	reply := f.startProject(t, repository)
+	f.nextLeg(t)
+	f.live(t, reply)
 }
 
 func testHeldStartsUnknown(t *testing.T, queued bool) {

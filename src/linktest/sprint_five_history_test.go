@@ -141,7 +141,7 @@ func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *hi
 		dir := filepath.Join(f.marks, id)
 		marker := lifecycleMarkerPath(dir)
 		if os.Mkdir(dir, 0o700) != nil || writeLifecycleFile(filepath.Join(f.scripts, id+".json"),
-			historyScript(start, marker)) != nil {
+			sprintFiveStartScript(historyScript(start, marker), start, f.opts)) != nil {
 			f.scriptError.Store(true)
 		}
 	}

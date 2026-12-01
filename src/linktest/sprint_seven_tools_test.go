@@ -246,7 +246,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "read_worker", ArgumentsFile: "worker", Result: "read"}),
 				sevenCall(sprintSevenCall{Tool: "stop_worker", ArgumentsFile: "worker", Result: "stop"}),
-				sevenCall(sprintSevenCall{Tool: "message_worker", ArgumentsFile: "message", Result: "message"}),
+				sevenCall(sprintSevenCall{Tool: "message_worker", ArgumentsFile: "message", Result: "messaged"}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "above", Arguments: sprintSevenStartArguments("builder", "a task above the lead's level",
 					map[string]any{"permission_level": "automatic_review"})}),
 				sevenText("the second lead is done"),
@@ -270,7 +270,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 	}
 	f.writeArguments(t, otherStart, "worker", map[string]any{"worker_id": worker.GetId()})
 	f.writeArguments(t, otherStart, "message", map[string]any{"worker_id": worker.GetId(), "text": "a message from another lead"})
-	for _, name := range []string{"read", "stop", "message"} {
+	for _, name := range []string{"read", "stop", "messaged"} {
 		record := f.record(t, otherStart, name)
 		requireSprintSevenGiven(t, record)
 		if !record.refused() {
@@ -293,7 +293,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 		t.Fatal("Another lead's call changed the first lead's worker.")
 	}
 	if slices.ContainsFunc(f.thread(t, worker.GetId()), func(item *webv1.ThreadItem) bool {
-		return item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT
+		return item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT && item.GetOriginAgentId() == other
 	}) {
 		t.Fatal("Another lead's message reached the first lead's worker.")
 	}

@@ -30,6 +30,8 @@ type Runtime struct {
 	// Workspace and Instructions are the link's values for the Options of the same names.
 	Workspace    string
 	Instructions StartInstructions
+	// Tools is the link's value for Options.Tools.
+	Tools ToolCaller
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -58,6 +60,9 @@ type Options struct {
 	// Instructions is the link's caller of GetStartInstructions. A start with an instructions hash
 	// fails with instructions missing while it is nil.
 	Instructions StartInstructions
+	// Tools is the link's caller of CallTool. The runner relays the calls of a start's tool
+	// server through it. A call fails while it is nil.
+	Tools ToolCaller
 	// Workspace is the client's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
@@ -104,6 +109,7 @@ type Runner struct {
 	mu      sync.Mutex
 	leads   map[string]*lead
 	claims  checkoutClaims
+	tools   toolRelay
 	closing bool
 	workers sync.WaitGroup
 	done    chan struct{}
@@ -134,6 +140,9 @@ type lead struct {
 	latest         uint64
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
+	// tools says that the start's secret is granted, and toolKey is its key. Runner.mu guards both.
+	tools        bool
+	toolKey      toolKey
 	turnReports  sync.WaitGroup
 	promptWrites sync.WaitGroup
 }
@@ -501,6 +510,28 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		return nil, sessionChoices{}, err
 	}
 
+	// A start that the server offers tools to gets the MCP server lgtm. A Claude Code adapter
+	// gets the start's secret in its environment, and its session names it by reference. A Codex
+	// session names the secret's value, so the Codex adapter's environment does not hold it.
+	// Codex gets no role instructions yet.
+	r.mu.Lock()
+	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	r.mu.Unlock()
+	env := r.opts.Env
+	if request.GetHarness() == codexHarness {
+		setup.Instructions = ""
+	}
+	if request.GetOffersTools() {
+		var granted []string
+		setup.Tools, granted, err = r.grantTools(l)
+		if err != nil {
+			return nil, sessionChoices{}, err
+		}
+		if request.GetHarness() != codexHarness {
+			env = granted
+		}
+	}
+
 	r.mu.Lock()
 	if l.endReason != 0 || l.interrupted || r.closing {
 		r.mu.Unlock()
@@ -510,7 +541,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	l.spawnAttempted, l.spawnCancel = true, cancelSpawn
 	r.mu.Unlock()
 	process, err := r.opts.StartGuard(spawnCtx, guardSpec{
-		Helper: r.opts.HelperExecutable, Launch: launch, Directory: l.checkout.Dir, Env: r.opts.Env,
+		Helper: r.opts.HelperExecutable, Launch: launch, Directory: l.checkout.Dir, Env: env,
 		JournalPath: r.journalPath(l.id), StartupLimit: r.opts.GuardStartupLimit,
 	})
 	cancelSpawn()
@@ -534,7 +565,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if r.opts.Refresh != nil && r.opts.Refresh() != nil {
 		return nil, sessionChoices{}, acpSetupFailed
 	}
-	session, err := openHarnessSession(ctx, process, l.checkout.Dir, request.GetHarness(), request.GetResumeSessionId())
+	session, err := openSessionWithSetup(ctx, process, l.checkout.Dir, setup)
 	if err != nil {
 		return nil, sessionChoices{}, err
 	}
@@ -674,6 +705,8 @@ func (r *Runner) signalEndLocked(l *lead, reason linkv1.AgentReportReason, halt 
 	if l.endReason == 0 {
 		l.endReason = reason
 	}
+	// A tool call of an ending start is refused.
+	r.revokeToolsLocked(l)
 	if halt {
 		r.haltReadLocked(l)
 	}

@@ -37,7 +37,7 @@ func (f pairedScript) attempt(t *testing.T, run string, first uint64) *connect.B
 	t.Helper()
 	stream := openPairedStream(t, f.server.Link())
 	submitScriptedHello(t, stream, f.server.SigningPublicKey, f.opts, &linkv1.Hello{
-		MachineId: f.id, LinkRevision: 3, RunId: run, FirstEventNumber: first,
+		MachineId: f.id, LinkRevision: linkRevision, RunId: run, FirstEventNumber: first,
 		AcknowledgedEventNumber: 0, LastEventNumber: first - 1,
 	})
 	return stream
@@ -57,8 +57,8 @@ SELECT EXISTS (
 func requirePairedWelcome(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], mark uint64) {
 	t.Helper()
 	welcome := receivePairedFrame(t, stream).GetWelcome()
-	if welcome.GetLinkRevision() != 3 || welcome.GetLastEventNumber() != mark {
-		t.Fatalf("The paired peer did not receive revision 3 Welcome at mark %d.", mark)
+	if welcome.GetLinkRevision() != linkRevision || welcome.GetLastEventNumber() != mark {
+		t.Fatalf("The paired peer did not receive revision %d Welcome at mark %d.", linkRevision, mark)
 	}
 }
 

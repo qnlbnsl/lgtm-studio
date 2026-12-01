@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -16,6 +17,9 @@ import (
 const (
 	agentSweepInterval = 30 * time.Second
 	stopCommandTTL     = 2 * time.Minute
+	// workerStallAfter is how long a working worker may store no output in a turn before its lead
+	// hears of it.
+	workerStallAfter = 10 * time.Minute
 )
 
 var errAgentSweep = errors.New("The agent sweep could not finish.")
@@ -50,7 +54,14 @@ WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
     AND created_at <= COALESCE($1::timestamptz, statement_timestamp()) - interval '8 minutes'
 UNION
 SELECT machine_id FROM agent_stop_intents WHERE command_id IS NULL
-ORDER BY machine_id`, now)
+UNION
+SELECT a.machine_id FROM agents a
+WHERE `+stalledWorkerCondition+`
+    AND `+stallSince+` <= COALESCE($1::timestamptz, statement_timestamp()) - $2::bigint * interval '1 microsecond'
+UNION
+SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
+WHERE l.state IN ('working', 'idle')
+ORDER BY machine_id`, now, s.limits.Stall.Microseconds())
 		if err != nil {
 			return err
 		}
@@ -111,8 +122,156 @@ ORDER BY id`, machineID, checkedAt)
 				return err
 			}
 		}
-		return s.queueHeldStops(ctx, tx, machine)
+		if err := s.queueHeldStops(ctx, tx, machine); err != nil {
+			return err
+		}
+		held, err := s.actionMachineHeld(ctx, tx, machine)
+		if err != nil || !held {
+			return err
+		}
+		if err := s.noticeStalledWorkers(ctx, tx, machineID, checkedAt); err != nil {
+			return err
+		}
+		return s.sendWaitingNotices(ctx, tx, machineID, "")
 	})
+}
+
+// stalledWorkerCondition selects a working worker, aliased a, whose stall in its active turn the
+// lead has not yet heard of.
+const stalledWorkerCondition = `a.started_by_agent_id IS NOT NULL AND a.state = 'working' AND a.active_turn IS NOT NULL
+    AND a.stalled_turn IS DISTINCT FROM a.active_turn`
+
+// stallSince is the moment from which a worker's silence counts: its last stored output, the
+// beginning of its active turn, or the beginning of its run, whichever is latest.
+const stallSince = `GREATEST(a.last_output_at, a.started_at,
+    (SELECT i.began_at FROM thread_items i WHERE i.agent_id = a.id AND i.number = a.active_turn))`
+
+type stalledWorker struct {
+	AgentID string
+	Turn    int64
+}
+
+// noticeStalledWorkers records each stalled worker of the machine once in its turn, and passes the
+// stall to the registered function in this write.
+func (s *Service) noticeStalledWorkers(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
+	rows, err := tx.Query(ctx, `
+SELECT a.id, a.active_turn FROM agents a
+WHERE a.machine_id = $1 AND `+stalledWorkerCondition+`
+    AND `+stallSince+` <= $2::timestamptz - $3::bigint * interval '1 microsecond'
+ORDER BY a.id`, machineID, checkedAt, s.limits.Stall.Microseconds())
+	if err != nil {
+		return err
+	}
+	stalled, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stalledWorker])
+	if err != nil {
+		return err
+	}
+	for _, worker := range stalled {
+		if _, err := tx.Exec(ctx, "UPDATE agents SET stalled_turn = $2 WHERE id = $1", worker.AgentID, worker.Turn); err != nil {
+			return err
+		}
+		if err := s.workerChanged(ctx, tx, worker.AgentID, WorkerChange{Kind: WorkerStalled, Turn: worker.Turn}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WorkerStall returns how long a working worker may store no output in a turn before its lead
+// hears of it.
+func (s *Service) WorkerStall() time.Duration {
+	return s.limits.Stall
+}
+
+// SendNotice stores a notice about a worker as a message to its lead, in the caller's write, which
+// holds the lock of the machine. The lead receives it at once when it is working or idle and its
+// machine is connected. Otherwise the notice waits, and the server sends it once the lead is
+// working or idle: after its start, after a turn, after a resume, after the machine connects, or
+// at the next sweep. Notices to one lead leave in the order they were stored.
+func (s *Service) SendNotice(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) error {
+	if !validMessageText(text) || !leadReportID.MatchString(leadID) || !leadReportID.MatchString(workerID) {
+		return errMessageInvalid
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES ($1, $2, $3, $4)`,
+		machineID, leadID, workerID, text); err != nil {
+		return err
+	}
+	return s.sendWaitingNotices(ctx, tx, machineID, leadID)
+}
+
+type waitingNotice struct {
+	ID       int64
+	LeadID   string
+	WorkerID string
+	Text     string
+}
+
+// sendWaitingNotices delivers the waiting notices of one lead, or of every lead of the machine when
+// leadID is empty, in order. A lead that cannot receive a notice keeps it and every later one.
+// The caller's write holds the lock of the machine.
+func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT id, lead_id, worker_id, text FROM agent_waiting_notices
+WHERE machine_id = $1 AND ($2 = '' OR lead_id = $2)
+ORDER BY id`, machineID, leadID)
+	if err != nil {
+		return err
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[waitingNotice])
+	if err != nil || len(waiting) == 0 {
+		return err
+	}
+	machine, err := s.registry.Get(ctx, tx, machineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	held, err := s.actionMachineHeld(ctx, tx, machine)
+	if err != nil || !held {
+		return err
+	}
+	blocked := make(map[string]bool)
+	for _, notice := range waiting {
+		if blocked[notice.LeadID] {
+			continue
+		}
+		origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE, AgentID: notice.WorkerID}
+		delivered, err := s.DeliverMessage(ctx, tx, machineID, notice.LeadID, origin, notice.Text)
+		switch {
+		case noticeWaits(err):
+			blocked[notice.LeadID] = true
+			continue
+		case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
+			// No lead can ever receive it, so it is dropped.
+		case err != nil:
+			return err
+		case delivered.Turn == delivered.Item:
+			// A notice to an idle lead began a turn of its own, which the server knows at once.
+			if _, err := tx.Exec(ctx, `
+UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
+				notice.LeadID, int64(delivered.Item)); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
+// refusals comes before DeliverMessage writes anything, so the write continues.
+func noticeWaits(err error) bool {
+	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal} {
+		if errors.Is(err, wait) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) queueHeldStops(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
@@ -139,7 +298,11 @@ func (s *Service) StreamAdmitted(ctx context.Context, tx *store.Tx, admission li
 	if !admission.Ready {
 		return nil
 	}
-	return s.queueApprovedStops(ctx, tx, admission.MachineID)
+	if err := s.queueApprovedStops(ctx, tx, admission.MachineID); err != nil {
+		return err
+	}
+	// Notices that waited while the machine was away leave once it can receive commands.
+	return s.sendWaitingNotices(ctx, tx, admission.MachineID, "")
 }
 
 func (s *Service) queueApprovedStops(ctx context.Context, tx *store.Tx, machineID string) error {

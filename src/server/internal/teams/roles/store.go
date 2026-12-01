@@ -1,0 +1,73 @@
+package roles
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+//go:embed migrations/*.sql
+var embeddedMigrations embed.FS
+
+// Migrations provides the embedded schema of the role instructions to the store.
+// Its table refers to the agents table, so the store applies it after the Agents part.
+func Migrations() store.Migrations {
+	files, err := fs.Sub(embeddedMigrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return store.Migrations{Part: "roles", Files: files}
+}
+
+// Save stores the instructions as those of the agent's start, in the write that stores the start.
+// It replaces the instructions of the agent's earlier start.
+func (i Instructions) Save(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error {
+	if _, ok := fileName(i.Role); !ok || startID == "" || len(i.Text) > MaxInstructionsBytes {
+		return errInvalidComposition
+	}
+	_, err := tx.Exec(ctx, `
+INSERT INTO role_instructions (agent_id, machine_id, start_id, role, text)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (agent_id) DO UPDATE
+SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id, role = EXCLUDED.role, text = EXCLUDED.text`,
+		agentID, machineID, startID, int32(i.Role), i.Text)
+	return err
+}
+
+// RoleOf returns the role of the agent's latest stored instructions, or false when none exist.
+func RoleOf(ctx context.Context, tx *store.Tx, agentID string) (webv1.AgentRole, bool, error) {
+	var role int32
+	err := tx.QueryRow(ctx, "SELECT role FROM role_instructions WHERE agent_id = $1", agentID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return webv1.AgentRole_AGENT_ROLE_UNSPECIFIED, false, nil
+	}
+	if err != nil {
+		return webv1.AgentRole_AGENT_ROLE_UNSPECIFIED, false, err
+	}
+	return webv1.AgentRole(role), true, nil
+}
+
+// GetStartInstructions answers the call beside the stream for the Link part. Link has checked
+// the token, the machine, and that the start is the agent's current one, and it checks the
+// returned text against the hash of the start's command.
+func GetStartInstructions(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error) {
+	var text string
+	err := tx.QueryRow(ctx, `
+SELECT text FROM role_instructions
+WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3`, req.GetAgentId(), req.GetStartId(), machineID).Scan(&text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("The start has no stored role instructions."))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.GetStartInstructionsResponse{Text: text}, nil
+}

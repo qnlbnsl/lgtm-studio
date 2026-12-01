@@ -33,10 +33,20 @@ func RemoveFolderHold(ctx context.Context, tx *store.Tx, agentID, startID string
 
 // ReserveLeadFolder records the exact start and maintains the legacy lead holder for existing readers.
 func ReserveLeadFolder(ctx context.Context, tx *store.Tx, folderID, agentID, startID string) error {
+	return ReserveLeadFolderBeside(ctx, tx, folderID, agentID, startID, nil)
+}
+
+// ReserveLeadFolderBeside reserves a folder for a lead's start while the named agents, the lead's
+// own workers, may still hold it. Any other hold refuses the reservation.
+func ReserveLeadFolderBeside(ctx context.Context, tx *store.Tx, folderID, agentID, startID string, beside []string) error {
+	if beside == nil {
+		beside = []string{}
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE repository_folders f SET held_by_agent_id = $2
 WHERE f.id = $1 AND f.held_by_agent_id IS NULL
-    AND NOT EXISTS (SELECT FROM folder_holds WHERE folder_id = f.id)`, folderID, agentID)
+    AND NOT EXISTS (SELECT FROM folder_holds WHERE folder_id = f.id AND agent_id <> ALL ($3::text[]))`,
+		folderID, agentID, beside)
 	if err != nil {
 		return err
 	}

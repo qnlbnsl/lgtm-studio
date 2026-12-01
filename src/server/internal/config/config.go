@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,6 +25,9 @@ type Config struct {
 	AllowPrivateStack     bool
 	OpenBaoAddr           string
 	OpenBaoCredentialFile string
+	// RolesFolder names the folder whose role files replace the shipped role instructions.
+	// Empty means that every role uses its shipped file.
+	RolesFolder string
 }
 
 // Load reads the settings and builds the database configuration. It leaves the
@@ -46,6 +50,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Password:              value("LGTM_WEB_PASSWORD"),
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
+		RolesFolder:           value("LGTM_ROLES_FOLDER"),
+	}
+	if cfg.RolesFolder != "" && (!filepath.IsAbs(cfg.RolesFolder) || strings.ContainsRune(cfg.RolesFolder, 0)) {
+		return cfg, errors.New("LGTM_ROLES_FOLDER must be an absolute path")
 	}
 	if cfg.PublicURL == "" {
 		host, port, err := net.SplitHostPort(cfg.ListenAddr)

@@ -276,9 +276,9 @@ s5_driver() (
                     <<<"$certificate_observation" >/dev/null 2>&1 ||
                 { s4_fail 'The private Sprint 5 certificate proof did not pass.'; exit 1; }
             printf '%s\n' \
-                'The initial trusted key received an authenticated revision 3 Welcome.' \
+                'The initial trusted key received an authenticated revision 4 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
-                'The restored trusted key received an authenticated revision 3 Welcome.'
+                'The restored trusted key received an authenticated revision 4 Welcome.'
             test_name=$(jq -er '.test' "$cutover_shape" 2>/dev/null) &&
                 receipt_prefix=$(jq -er '.output_prefix' "$cutover_shape" 2>/dev/null) || exit 1
             required=("$test_name")

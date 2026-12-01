@@ -80,19 +80,26 @@ func (s *standIn) connectServers(cwd string) {
 	s.clients = make(map[string]*mcpClient, len(servers))
 	s.mu.Unlock()
 	for _, server := range servers {
-		client := startMCP(server, cwd, s.cfg.Marks)
+		client := startMCP(server, cwd, s.cfg.Marks, s.cfg.Codex)
 		s.mu.Lock()
 		s.clients[server.Name] = client
 		s.mu.Unlock()
 	}
 }
 
-func startMCP(server mcpServer, cwd, marks string) *mcpClient {
+func startMCP(server mcpServer, cwd, marks string, codex bool) *mcpClient {
 	client := &mcpClient{status: "failed", done: make(chan struct{}), waiting: make(map[int]chan mcpReply)}
 	env := os.Environ()
+	if codex {
+		env = codexBaseEnvironment()
+	}
 	given := make([]string, 0, len(server.Env))
 	for _, entry := range server.Env {
 		value := entry.Name + "=" + os.Expand(entry.Value, os.Getenv)
+		if codex {
+			// Codex takes each value as it is.
+			value = entry.Name + "=" + entry.Value
+		}
 		env = append(env, value)
 		given = append(given, value)
 	}
@@ -274,8 +281,13 @@ func (s *standIn) callTool(current *turn, c call) bool {
 	if client.status != "connected" {
 		return true
 	}
+	if s.cfg.Codex {
+		return s.callCodexTool(current, c, server, client, id, arguments, &record)
+	}
 	name := "mcp__" + server + "__" + c.Tool
 	meta := object{{"claudeCode", object{{"toolName", name}}}}
+	// The pinned adapter marks a permission request for a tool of an MCP server with that server.
+	permission := object{{"claudeCode", object{{"mcpServer", object{{"name", server}, {"source", "dynamic"}}}}}}
 	if !s.locked(current, func(session string) error {
 		return s.update(session, object{{"sessionUpdate", "tool_call"}, {"toolCallId", id}, {"title", name},
 			{"kind", "other"}, {"status", "pending"}, {"rawInput", arguments}, {"_meta", meta}})
@@ -284,7 +296,7 @@ func (s *standIn) callTool(current *turn, c call) bool {
 	}
 	if s.cfg.AskTools || !s.allows(server, name) {
 		record.Asked = true
-		answer, running := s.ask(current, id, name, arguments, meta)
+		answer, running := s.ask(current, id, name, arguments, permission)
 		record.Permission = answer
 		if answer != "allow" && answer != "allow_always" {
 			if !running {

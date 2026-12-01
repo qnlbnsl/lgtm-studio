@@ -57,7 +57,8 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 		!validOptionalLeadReportText(report.CheckedOutBranch, 1024) ||
 		!validOptionalLeadReportText(report.ModelId, 128) ||
 		!validOptionalLeadReportText(report.EffortId, 128) ||
-		!validOptionalLeadReportText(report.ModeId, 128) {
+		!validOptionalLeadReportText(report.ModeId, 128) ||
+		!validOptionalLeadReportText(report.WorktreePath, 8192) {
 		return nil
 	}
 	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
@@ -76,15 +77,22 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 	_, err = tx.Exec(ctx, `
 UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
     started_at = clock_timestamp(), state = 'working', active_turn = start_turn,
-    state_thread_revision = thread_revision
-WHERE id = $1`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId)
+    state_thread_revision = thread_revision,
+    -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
+    worktree_path = CASE WHEN branch IS NULL THEN NULL ELSE coalesce($7, worktree_path) END
+WHERE id = $1`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
+		report.WorktreePath)
 	if err != nil {
 		return err
 	}
 	if err := s.projects.RecordLeadBranch(ctx, tx, report.AgentId, report.CheckedOutBranch); err != nil {
 		return err
 	}
-	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId)
+	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId); err != nil {
+		return err
+	}
+	// A lead that was starting or resumed receives the notices about its workers that waited.
+	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
 }
 
 // ApplyAgentStartFailed releases an exact start for which no start report has applied.
@@ -118,7 +126,20 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
-	return continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder)
+	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		// The answer of this turn becomes the agent's last answer.
+		if _, err := tx.Exec(ctx, "UPDATE agents SET last_answer_turn = $2 WHERE id = $1", report.AgentId, *lead.activeTurn); err != nil {
+			return err
+		}
+	}
+	if err := s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder); err != nil {
+		return err
+	}
+	if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
+		return err
+	}
+	// A lead whose turn ended may now receive notices that waited for its earlier messages.
+	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.
@@ -185,7 +206,7 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
-	return finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note)
+	return s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note)
 }
 
 // RunChanged fails live leads bound to older producers and preserves their holds for cleanup.
@@ -211,7 +232,7 @@ ORDER BY id`, change.MachineID, change.RunID)
 		return err
 	}
 	for _, lead := range leads {
-		if err := finishLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
+		if err := s.finishLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
 			webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED); err != nil {
 			return err
 		}
@@ -225,7 +246,7 @@ ORDER BY id`, change.MachineID, change.RunID)
 	return s.queueApprovedStops(ctx, tx, change.MachineID)
 }
 
-func finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
+func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
 	if state == "failed" || state == "stopped" {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
@@ -249,7 +270,13 @@ WHERE id = $1`, agentID, state, reason, beforeStart, held)
 	if err != nil {
 		return err
 	}
-	return recordLeadReference(tx, refresh, "agents", "", agentID)
+	if err := recordLeadReference(tx, refresh, "agents", "", agentID); err != nil {
+		return err
+	}
+	if state != "failed" && state != "stopped" {
+		return nil
+	}
+	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
 }
 
 func appendLeadNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, refresh bool) error {

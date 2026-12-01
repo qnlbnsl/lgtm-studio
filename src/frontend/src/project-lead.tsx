@@ -8,6 +8,7 @@ import { loadProjectLeadChoices, loadSetup } from './live/board';
 import { PermissionLevel, type HarnessChoice } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
 import { currentChoices } from './server/agent-records';
+import { LEAD_HARNESSES } from './harnesses';
 import type { SessionScope } from './server/sync';
 import type { Id, State } from './types';
 import { t } from './texts';
@@ -25,7 +26,7 @@ export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | 
 
 export function realLeadChoiceOptions(scope: SessionScope, machineId: string): readonly HarnessChoice[] {
   return currentChoices(scope)?.filter((choice) =>
-    choice.clientId === machineId && (choice.harness === 'claude' || choice.harness === 'codex') &&
+    choice.clientId === machineId && LEAD_HARNESSES.includes(choice.harness) &&
     choice.result.case === 'description' && choice.result.value.signedIn,
   ) ?? [];
 }

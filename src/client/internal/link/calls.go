@@ -62,13 +62,36 @@ type Calls struct {
 	filter  *OutgoingFilter
 	token   string
 	changed chan struct{}
+	// waiters counts the calls that wait for a token, and wanted tells the run's stream that a
+	// call started to wait. A machine approved on its live stream has no token until its next
+	// Welcome, so that stream ends itself when a call needs one.
+	waiters int
+	wanted  chan struct{}
 	// toolBudget bounds the tries of one CallTool. Tests shorten it.
 	toolBudget time.Duration
 }
 
 // NewCalls returns a caller with no run bound. Its calls wait until Run binds a stream.
 func NewCalls() *Calls {
-	return &Calls{changed: make(chan struct{}), toolBudget: toolCallBudget}
+	return &Calls{changed: make(chan struct{}), wanted: make(chan struct{}, 1), toolBudget: toolCallBudget}
+}
+
+// tokenWanted fires after a call started to wait for a token. It is nil on a nil caller.
+func (c *Calls) tokenWanted() <-chan struct{} {
+	if c == nil {
+		return nil
+	}
+	return c.wanted
+}
+
+// waitingForToken says whether a call waits for a token now.
+func (c *Calls) waitingForToken() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.waiters > 0
 }
 
 // bindRun gives the caller the client, the run and the filter of one Run. The returned function
@@ -206,15 +229,28 @@ func call[Req, Res any, Message interface {
 	for {
 		c.mu.Lock()
 		client, token, changed := c.client, c.token, c.changed
+		waiting := client == nil || token == ""
+		if waiting {
+			c.waiters++
+		}
 		c.mu.Unlock()
-		if client == nil || token == "" {
-			// No current stream: wait for the next Welcome.
+		if waiting {
+			// No token: wait for the next Welcome.
+			select {
+			case c.wanted <- struct{}{}:
+			default:
+			}
 			select {
 			case <-changed:
-				continue
 			case <-ctx.Done():
+			}
+			c.mu.Lock()
+			c.waiters--
+			c.mu.Unlock()
+			if ctx.Err() != nil {
 				return zero, errors.Join(ErrCallUnavailable, last, ctx.Err())
 			}
+			continue
 		}
 		request := connect.NewRequest((*Req)(message))
 		request.Header().Set(linkTokenHeader, token)

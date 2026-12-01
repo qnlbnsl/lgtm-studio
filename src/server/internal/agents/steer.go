@@ -212,7 +212,7 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 	}
 	if lead.activeTurn != nil && *lead.activeTurn == item {
 		// The server expected this message to begin a turn, and no such turn will run.
-		return continueAfterTurn(ctx, tx, report.AgentId, report.StartId, item, lead.holdsFolder)
+		return s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, item, lead.holdsFolder)
 	}
 	return nil
 }
@@ -250,7 +250,7 @@ func (s *Service) settleSteer(ctx context.Context, tx *store.Tx, machineID strin
 	if outcome == link.OutcomeTimedOut {
 		return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
 	}
-	return continueAfterTurn(ctx, tx, target.agentID, target.startID, item, lead.holdsFolder)
+	return s.continueAfterTurn(ctx, tx, target.agentID, target.startID, item, lead.holdsFolder)
 }
 
 // settleWaitingMessage ends the wait of one message, saves its delivery and returns its turn.
@@ -310,13 +310,13 @@ func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) 
 // continueAfterTurn ends the active turn of a live agent. The oldest message that still waits
 // becomes the next active turn, so the agent never shows idle while a message waits.
 // Without one the agent becomes idle.
-func continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, held bool) error {
+func (s *Service) continueAfterTurn(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, held bool) error {
 	var next int64
 	err := tx.QueryRow(ctx, `
 SELECT item FROM agent_waiting_messages WHERE agent_id = $1 AND start_id = $2 AND item <> $3
 ORDER BY item LIMIT 1`, agentID, startID, ended).Scan(&next)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
+		return s.finishLeadState(ctx, tx, agentID, "idle", "", false, held, ended, webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED)
 	}
 	if err != nil {
 		return err

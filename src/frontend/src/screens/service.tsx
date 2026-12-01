@@ -29,6 +29,7 @@ import type { Agent, DialogState, Harness, HarnessRecipe, Id, Loose, Machine, Ms
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
+import { harnessName, machineHarnessLine, machineHarnesses } from '../harnesses';
 
 interface ScreenProps { s: State }
 interface DialogProps { s: State; d: DialogState }
@@ -225,7 +226,12 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
         <b>{HARNESSES[h.id]?.name || h.id}</b>
         <span class="muted">{h.installed ? tx('service.machine_detail.installed_signed_in_signed_in', { signed_in: String(h.signedIn) }) : tx('service.machine_detail.not_installed')}</span>
-      </li>) : repositoryMode ? reportedInstallations(m).map(([h, version]) => <li key={h}>
+      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h);
+        return <li key={h}>
+          <Icon name={line.icon} size={14} class={line.tone} />
+          <b>{harnessName(h)}</b>
+          <span class="muted">{line.text}</span>
+        </li>; }) : repositoryMode ? reportedInstallations(m).map(([h, version]) => <li key={h}>
         <Icon name="circle-check" size={14} class="success-text" />
         <b>{HARNESSES[h]?.name || h}</b>
         <span class="muted">{version}</span>
@@ -379,7 +385,7 @@ export function Machines({ s }: ScreenProps) {
             </td>
             <td class="mono muted c-wide">{live.on ? s.machineDetails?.port ?? '' : m.address}</td>
             <td class="c-wide">
-              {live.on ? (s.machineDetails?.harnesses || []).filter((h: Loose) => h.installed).map((h: Loose) => <span key={h.id} class="tag" style="margin-right:4px">{HARNESSES[h.id]?.name || h.id}</span>) : s.server.repositoryMode ? reportedInstallations(m).map(([h]) => <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]?.name || h}</span>) : <>
+              {live.on ? (s.machineDetails?.harnesses || []).filter((h: Loose) => h.installed).map((h: Loose) => <span key={h.id} class="tag" style="margin-right:4px">{HARNESSES[h.id]?.name || h.id}</span>) : s.server.agentMode ? machineHarnesses(m).map((h) => <span key={h} class="tag" style="margin-right:4px">{harnessName(h)}</span>) : s.server.repositoryMode ? reportedInstallations(m).map(([h]) => <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]?.name || h}</span>) : <>
               {Object.keys(HARNESSES).map((h) => m.harnesses?.[h] ? <span key={h} class="tag" style="margin-right:4px">{HARNESSES[h]!.name}</span> : null)}
               {m.harnesses && !m.harnesses.codex && <span class="warn-text" style="font-size:var(--text-sm)">{tx('service.machines.codex_missing')}</span>}
               {!m.harnesses && <span class="muted">{tx('service.machines.scanning')}</span>}

@@ -61,10 +61,11 @@ const (
 type runnerWork struct {
 	attempt commandAttempt
 	kind    runnerKind
-	// startID and turn name the target of a cancellation.
+	// startID and turn name the target of a cancellation. The turn of a start is its opening
+	// turn, which StartAgent.opening_turn names and which is 1 when the field is empty.
 	startID string
 	turn    uint64
-	// waiting holds completed cancellations of this start's first turn. Their receipts
+	// waiting holds completed cancellations of this start's opening turn. Their receipts
 	// commit after the start's receipt.
 	waiting []runnerCompletion
 }
@@ -224,6 +225,9 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		}
 		if cancel := msg.GetCancelTurn(); cancel != nil {
 			work.startID, work.turn = cancel.GetStartId(), cancel.GetTurn()
+		}
+		if start := msg.GetStartAgent(); start != nil {
+			work.turn = max(start.GetOpeningTurn(), 1)
 		}
 		h.work[attempt.id] = work
 		go h.runAdmitted(ctx, attempt.id, run)
@@ -448,9 +452,10 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 	if completion.err != nil {
 		return completion.err
 	}
-	if work.kind == runnerCancel && work.turn == 1 {
-		// The interrupted start commits its receipt before the cancellation of its goal.
-		if start := h.work[work.startID]; start != nil && start.kind == runnerStart {
+	if work.kind == runnerCancel {
+		// The interrupted start commits its receipt before the cancellation of its goal. A resumed
+		// start opens with a later turn than 1.
+		if start := h.work[work.startID]; start != nil && start.kind == runnerStart && start.turn == work.turn {
 			start.waiting = append(start.waiting, completion)
 			return nil
 		}

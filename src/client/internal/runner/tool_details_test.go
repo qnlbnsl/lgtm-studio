@@ -113,13 +113,20 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 			output.WriteString("the token is " + secret + " and must not leave\n")
 		}
 	}
-	// The frames keep the field order of the pinned Claude Code adapter's renderer: _meta and
-	// toolCallId come before sessionUpdate.
-	script := toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"}},"toolCallId":"call-1","sessionUpdate":"tool_call",`+
-		`"name":"Bash","rawInput":{"command":"make test","description":"Run the tests"},"status":"pending",`+
-		`"title":"Run the tests","kind":"execute","content":[]`) +
-		toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"}},"toolCallId":"call-1","sessionUpdate":"tool_call_update",`+
-			`"status":"completed",`+textContent(output.String()))
+	// Review of the sprint 6 integration, finding 3: the frames are those of the pinned Claude Code
+	// adapter 0.113.0 for a Bash call under the declaration of TestSprint6TerminalDeclaration, in
+	// the adapter's field order (renderer.ts, toolCall and result). The start shows a terminal and
+	// keeps the description in _meta.jetbrains.air.commandTitle. The result sends the output on the
+	// terminal channel in an update of its own, without a status, before the update that ends the
+	// call. No Markdown fence and no description reach the whole output.
+	script := toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"},"jetbrains":{"air":{"version":1,`+
+		`"commandTitle":"Run the tests"}},"terminal_info":{"terminal_id":"call-1"}},"toolCallId":"call-1",`+
+		`"sessionUpdate":"tool_call","name":"Bash","rawInput":{"command":"make test","description":"Run the tests"},`+
+		`"status":"pending","title":"make test","kind":"execute","content":[{"type":"terminal","terminalId":"call-1"}]`) +
+		toolUpdateFrame(`"_meta":{"terminal_output_delta":{"terminal_id":"call-1","data":`+outputJSON(output.String())+
+			`}},"toolCallId":"call-1","sessionUpdate":"tool_call_update"`) +
+		toolUpdateFrame(`"_meta":{"claudeCode":{"toolName":"Bash"},"terminal_exit":{"terminal_id":"call-1","exit_code":0,`+
+			`"signal":null}},"toolCallId":"call-1","sessionUpdate":"tool_call_update","status":"completed"`)
 	revisions, whole := toolRows(t, runToolFrames(t, secret, script))
 
 	want := strings.ReplaceAll(output.String(), secret, "[redacted]")
@@ -132,8 +139,8 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 	if len(revisions) != 2 {
 		t.Fatalf("the command has %d revisions, want 2", len(revisions))
 	}
-	// The title differs from the command line, and the frame that ends the call names neither, so
-	// the preview keeps the command line that the first frame named.
+	// The frame that ends the call names no command line, so the preview keeps the command line
+	// that the first frame named.
 	first, last := revisions[0], revisions[1]
 	if first.GetKind() != linkv1.ToolKind_TOOL_KIND_EXECUTE || first.GetPreview() != "make test" || first.GetOutputBytes() != 0 {
 		t.Errorf("the first revision has the kind %s, the preview %q and %d bytes", first.GetKind(), first.GetPreview(), first.GetOutputBytes())
@@ -144,6 +151,75 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 		last.GetOutputBytes() != uint64(len(want)) || last.GetOutputCut() || last.GetPreview() != wantPreview {
 		t.Errorf("the last revision has the status %s, the kind %s, %d bytes, cut %v and the preview %q",
 			last.GetStatus(), last.GetKind(), last.GetOutputBytes(), last.GetOutputCut(), last.GetPreview())
+	}
+}
+
+// TestSprint6CodexCommandOutput is review finding 2 of the sprint 6 integration: the whole output of
+// a shell command of the pinned Codex adapter 2.12.1. Under the declaration of
+// TestSprint6TerminalDeclaration the adapter follows AIR's tool call contract and streams the
+// output as pieces on the terminal channel, in updates without a status (AcpToolCallRenderer.ts,
+// CommandReporter.ts). The frames keep the adapter's field order: sessionUpdate first and _meta
+// last, and data before terminal_id. The start report leaves out name, which the command's source
+// decides.
+func TestSprint6CodexCommandOutput(t *testing.T) {
+	pieces := []string{"go: downloading a v1\ngo: downloading b v1\ncompiling 3 packages\n", "ok  \tpkg/a\t0.4s\nok  \tpk", "g/b\t1.2s\n", "",
+		"--- FAIL: TestC (0.00s)\n    c_test.go:9: wrong\n", "FAIL\tpkg/c\t0.1s\n", "exit status 1"}
+	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-7","kind":"execute","title":"go test ./...",` +
+		`"status":"in_progress","content":[{"type":"terminal","terminalId":"call-7"}],` +
+		`"rawInput":{"command":"go test ./...","cwd":"/work"},"_meta":{"terminal_info":{"cwd":"/work","terminal_id":"call-7"}}`)
+	for _, piece := range pieces {
+		script += toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-7",` +
+			`"_meta":{"terminal_output_delta":{"data":` + outputJSON(piece) + `,"terminal_id":"call-7"}}`)
+	}
+	script += toolUpdateFrame(`"sessionUpdate":"tool_call_update","toolCallId":"call-7","status":"failed",` +
+		`"_meta":{"terminal_exit":{"exit_code":1,"signal":null,"terminal_id":"call-7"}}`)
+	revisions, whole := toolRows(t, runToolFrames(t, "", script))
+
+	want := strings.Join(pieces, "")
+	if whole != want {
+		t.Fatalf("the whole output is %q, want the %d bytes that the command printed", whole, len(want))
+	}
+	if len(revisions) != 2 {
+		t.Fatalf("the command has %d revisions, want 2", len(revisions))
+	}
+	first, last := revisions[0], revisions[1]
+	if first.GetKind() != linkv1.ToolKind_TOOL_KIND_EXECUTE || first.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS ||
+		first.GetPreview() != "go test ./..." {
+		t.Errorf("the first revision has the kind %s, the status %s and the preview %q", first.GetKind(), first.GetStatus(), first.GetPreview())
+	}
+	lines := strings.Split(want, "\n")
+	wantPreview := "go test ./...\n" + strings.Join(lines[len(lines)-8:], "\n")
+	if last.GetStatus() != linkv1.ToolStatus_TOOL_STATUS_FAILED || last.GetOutputBytes() != uint64(len(want)) ||
+		last.GetOutputCut() || last.GetPreview() != wantPreview {
+		t.Errorf("the last revision has the status %s, %d bytes, cut %v and the preview %q",
+			last.GetStatus(), last.GetOutputBytes(), last.GetOutputCut(), last.GetPreview())
+	}
+}
+
+// acpTerminalCapabilities is the clientCapabilities of initialize that the replays of
+// TestSprint6CommandWholeOutput and TestSprint6CodexCommandOutput assume. JetBrains AIR's
+// extension with sessionFailure makes both pinned adapters follow AIR's tool call contract.
+// terminal_output_delta gives a command's output a channel of its own: without it, Codex 2.12.1
+// sends an AIR client no output of a shell command at all, and Claude Code 0.113.0 sends the
+// command's description and a Markdown console block as content.
+var acpTerminalCapabilities = acpFields{"_meta": acpFields{
+	"terminal_output_delta": true,
+	"jetbrains":             acpFields{"air": acpFields{"version": 1, "capabilities": []string{"sessionFailure"}}},
+}}
+
+// TestSprint6TerminalDeclaration checks that the runner declares acpTerminalCapabilities to both
+// harnesses, so that the replayed frames are the ones that the pinned adapters send.
+func TestSprint6TerminalDeclaration(t *testing.T) {
+	build := buildACPFixture(t)
+	for _, harness := range []string{"", codexHarness} {
+		f := build.start(t, acpScript{}.
+			expect("initialize", acpFields{"protocolVersion": 1, "clientCapabilities": acpTerminalCapabilities}).
+			reply(acpFields{"protocolVersion": 1, "agentInfo": acpFields{"name": "scripted-agent", "version": "fixture"}}).
+			expect("session/new", nil).reply(acpFields{"sessionId": acpFixtureSession}))
+		session, err := openHarnessSession(f.ctx, f.guard, f.dir, harness, "")
+		if err != nil || session == nil {
+			t.Fatalf("the runner did not declare the terminal channel to the harness %q", harness)
+		}
 	}
 }
 

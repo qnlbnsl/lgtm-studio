@@ -6,6 +6,7 @@ package linktest
 // marked skip until the parts it waits for land in the joint revision 3 candidate.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -151,8 +152,11 @@ const (
 
 // sprintFiveSessionNew holds the parameters of session/new that the client sends
 // for a clean session in the checkout (decision 38). The drivers send the same.
-func sprintFiveSessionNew(checkout string) map[string]any {
-	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": map[string]any{"claudeCode": map[string]any{
+//
+// Since sprint 7, a start may carry the hash of its role instructions. The runner then adds the
+// instructions to Claude Code's system prompt, so the parameters for such a start carry them too.
+func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[string]any {
+	meta := map[string]any{"claudeCode": map[string]any{
 		"options": map[string]any{
 			"settingSources": []any{}, "strictMcpConfig": true,
 			"settings": map[string]any{
@@ -161,7 +165,110 @@ func sprintFiveSessionNew(checkout string) map[string]any {
 			},
 		},
 		"emitRawSDKMessages": []any{map[string]any{"type": "system", "subtype": "init"}},
-	}}}
+	}}
+	for _, start := range starts {
+		if digest := start.GetInstructionsSha256(); len(digest) != 0 {
+			meta["systemPrompt"] = map[string]any{"append": sprintFiveInstructions(digest)}
+		}
+	}
+	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": meta}
+}
+
+// sprintFiveLeadName is the name that CreateProject gives every lead.
+const sprintFiveLeadName = "Project lead"
+
+// sprintFiveUnmatchedInstructions is the expected text when no shipped role file composes the
+// start's hash. No runner sends it, so the scripted agent refuses the session.
+const sprintFiveUnmatchedInstructions = "No shipped role file composes the instructions hash of this start."
+
+// sprintFiveShippedRoles holds the server's shipped role files, read once.
+var sprintFiveShippedRoles = sync.OnceValue(func() [][]byte {
+	folder := filepath.Join("..", "server", "internal", "teams", "roles", "shipped")
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil
+	}
+	var bodies [][]byte
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if body, err := os.ReadFile(filepath.Join(folder, entry.Name())); err == nil {
+			bodies = append(bodies, body)
+		}
+	}
+	return bodies
+})
+
+// sprintFiveInstructions returns the role instructions whose SHA-256 is the start's. As
+// sprintSevenInstructions does, it finds the text by its hash: the server composes one fixed line
+// that names the agent, then the role's file, and the scripted agent must know the text before
+// the session opens.
+func sprintFiveInstructions(digest []byte) string {
+	for _, body := range sprintFiveShippedRoles() {
+		text := "LGTM Studio calls you " + sprintFiveLeadName + ".\n\n" + string(body)
+		if sum := sha256.Sum256([]byte(text)); bytes.Equal(sum[:], digest) {
+			return text
+		}
+	}
+	return sprintFiveUnmatchedInstructions
+}
+
+// sprintFiveStartScript returns a start's script whose session/new expectation is what the
+// runner of the client of opts sends for that start. The scenarios that are built from a
+// checkout alone then expect what sprint 7 adds: the start's role instructions, and for a start
+// that the server offers tools to, the tool server lgtm with the rule that allows its tools. The
+// tool server is the client's helper with the socket in the runner's state folder, and the
+// adapter receives the start's secret through the environment. A script without a session/new
+// expectation is unchanged.
+func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clienttest.Options) []byte {
+	if len(start.GetInstructionsSha256()) == 0 && !start.GetOffersTools() {
+		return script
+	}
+	var scenario map[string]json.RawMessage
+	var steps []map[string]json.RawMessage
+	if json.Unmarshal(script, &scenario) != nil || json.Unmarshal(scenario["steps"], &steps) != nil {
+		return script
+	}
+	for _, step := range steps {
+		var method string
+		var params struct {
+			CWD string `json:"cwd"`
+		}
+		if json.Unmarshal(step["expect_method"], &method) != nil || method != "session/new" ||
+			json.Unmarshal(step["expect_params"], &params) != nil {
+			continue
+		}
+		want := sprintFiveSessionNew(params.CWD, start)
+		if start.GetOffersTools() {
+			var helper string
+			if opts.Runner != nil {
+				helper = opts.Runner.HelperExecutable
+			}
+			want["mcpServers"] = []any{map[string]any{
+				"name": "lgtm", "command": helper,
+				"args": []any{"tools", filepath.Join(opts.StateDir, "runner", "tools.sock")},
+				"env":  []any{map[string]any{"name": "LGTM_TOOLS_SECRET", "value": "${LGTM_TOOLS_SECRET}"}},
+			}}
+			options := want["_meta"].(map[string]any)["claudeCode"].(map[string]any)["options"].(map[string]any)
+			options["allowedTools"] = []any{"mcp__lgtm"}
+		}
+		expected, err := json.Marshal(want)
+		if err != nil {
+			return script
+		}
+		step["expect_params"] = expected
+	}
+	encoded, err := json.Marshal(steps)
+	if err != nil {
+		return script
+	}
+	scenario["steps"] = encoded
+	updated, err := json.Marshal(scenario)
+	if err != nil {
+		return script
+	}
+	return updated
 }
 
 // requireSprintFiveStartReport checks the start report that the scripted agent
@@ -206,7 +313,7 @@ func lifecycleScript(start *linkv1.StartAgent, marker func(string) string, failS
 	script := new(itemSevenScript)
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
-	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
+	script.expect("session/new", sprintFiveSessionNew(start.GetResolvedPath(), start))
 	script.step("spawn_child", marker("child.json"))
 	script.step("mark_file", marker("session-open"))
 	if failSession {
@@ -376,7 +483,7 @@ func (d *lifecycleDriver) call(method string, params any) itemSevenFrame {
 func (d *lifecycleDriver) handshake(start *linkv1.StartAgent) {
 	d.t.Helper()
 	d.call("initialize", map[string]int{"protocolVersion": 1})
-	d.call("session/new", sprintFiveSessionNew(start.GetResolvedPath()))
+	d.call("session/new", sprintFiveSessionNew(start.GetResolvedPath(), start))
 	d.call("session/set_config_option", map[string]string{
 		"sessionId": itemSevenSessionID, "configId": "mode", "value": itemSevenPermissionMode(start.GetPermissionLevel())})
 	d.write("session/prompt", map[string]any{"sessionId": itemSevenSessionID,
@@ -1620,7 +1727,7 @@ func (f *lifecycleFixture) writeScript(id string, start *linkv1.StartAgent) {
 		return
 	}
 	f.written[id] = true
-	if writeLifecycleFile(filepath.Join(f.scripts, id+".json"), f.scenario(id, start)) != nil {
+	if writeLifecycleFile(filepath.Join(f.scripts, id+".json"), sprintFiveStartScript(f.scenario(id, start), start, f.opts)) != nil {
 		f.scriptFailed = true
 	}
 }

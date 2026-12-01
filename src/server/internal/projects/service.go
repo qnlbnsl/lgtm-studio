@@ -10,6 +10,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // CommandLink provides command admission and connection presence for Projects.
@@ -35,6 +36,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// roles composes the role instructions of each start. Without it a start carries none.
+	roles *roles.Library
 }
 
 // NewService creates a Projects service for one server with an optional set of limits.

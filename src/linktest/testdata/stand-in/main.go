@@ -5,7 +5,8 @@
 // a steering message into the running turn, resumes or loads a saved session, and reports tool
 // calls with long output. From sprint 7 it also starts the tool servers of the Model Context
 // Protocol (MCP) that the opening request names, asks the client's permission for a tool as Claude
-// Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. Its single
+// Code does, calls LGTM Studio's tools, reports the Git worktree it runs in, and stalls. From
+// sprint 8 it can play the pinned Codex adapter 2.12.1 instead (see codex.go). Its single
 // argument is a JSON file that describes one start. Every frame it receives is appended to a
 // journal file, so a check can read what the harness was asked. Its reply to each prompt is
 // appended too, marked as sent, before the reply leaves.
@@ -41,6 +42,9 @@ type config struct {
 	// its plan mode. Without it the stand-in asks only when the opening request's options carry
 	// no rule that allows the tool.
 	AskTools bool `json:"ask_tools"`
+	// Codex plays the pinned Codex adapter 2.12.1: it starts a tool server as Codex 0.172.0 does,
+	// and reports a call of an MCP tool and asks to approve it in the adapter's frames.
+	Codex bool `json:"codex"`
 	// Resume advertises session/resume, and Load advertises session/load.
 	Resume bool `json:"resume"`
 	Load   bool `json:"load"`

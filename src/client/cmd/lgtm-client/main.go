@@ -45,6 +45,11 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		case "run":
 			return app.Run(ctx, opts)
 		}
+	case 2:
+		if args[0] == runner.ToolsRole {
+			// The harness starts the tool server of one start with the runner's socket.
+			return runner.ToolsMain(ctx, args[1], stdin, stdout, os.Getenv)
+		}
 	case 3:
 		if args[0] == "join" {
 			token := args[2]

@@ -34,16 +34,24 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        a.session_id IS NULL OR a.failure_before_start OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
        (SELECT c.result FROM harness_choices AS c
         WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
-       EXISTS (
+       -- A worker with a branch runs in its own worktree. Any other agent shares the folder only
+       -- with its group: a lead with its own workers, a worker with its lead and their workers.
+       (a.branch IS NOT NULL OR EXISTS (
            SELECT 1 FROM projects AS p JOIN repository_folders AS f
                ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
-           WHERE p.id = a.project_id AND p.machine_id = a.machine_id AND f.held_by_agent_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM folder_holds AS h WHERE h.folder_id = f.id)
-       ) AND NOT EXISTS (
+           WHERE p.id = a.project_id AND p.machine_id = a.machine_id
+             AND (f.held_by_agent_id IS NULL OR f.held_by_agent_id = a.started_by_agent_id)
+             AND NOT EXISTS (
+                 SELECT 1 FROM folder_holds AS h LEFT JOIN agents AS ha ON ha.id = h.agent_id
+                 WHERE h.folder_id = f.id AND (h.agent_id = a.id
+                     OR coalesce(ha.started_by_agent_id, h.agent_id) <> coalesce(a.started_by_agent_id, a.id))
+             )
+       )) AND NOT EXISTS (
            SELECT 1 FROM link_connections AS c WHERE c.machine_id = a.machine_id AND NOT c.agent_starts_received
        ) AND NOT EXISTS (
            SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
-       )
+       ),
+       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path
 FROM agents AS a`
 
 const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
@@ -107,8 +115,8 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 }
 
 func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
-	agent := &webv1.Agent{Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD}
-	var state string
+	agent := new(webv1.Agent)
+	var state, role string
 	var failure *string
 	var beforeStart bool
 	var started, lastOutput *time.Time
@@ -117,10 +125,12 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
-		&opensNewSession, &choice, &folderFree)
+		&opensNewSession, &choice, &folderFree,
+		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath)
 	if err != nil {
 		return nil, err
 	}
+	agent.Role = agentRoles[role]
 	if state == "stopped" || state == "failed" {
 		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
 		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
@@ -178,10 +188,12 @@ WHERE p.folder_id = $1 AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER
 		folderID, agentID)
 }
 
-// recordLeadFolderNeighbours finds the folder of a lead's project and saves its final neighbours.
+// recordLeadFolderNeighbours finds the folder of an agent's project and saves its final neighbours.
 func recordLeadFolderNeighbours(ctx context.Context, tx *store.Tx, agentID string) error {
 	var folderID string
-	err := tx.QueryRow(ctx, "SELECT folder_id FROM projects WHERE lead_agent_id = $1", agentID).Scan(&folderID)
+	err := tx.QueryRow(ctx, `
+SELECT p.folder_id FROM agents AS a JOIN projects AS p ON p.id = a.project_id AND p.machine_id = a.machine_id
+WHERE a.id = $1`, agentID).Scan(&folderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

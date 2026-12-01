@@ -90,7 +90,7 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 	case link.CommandPrompt:
 		switch outcome {
 		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
-			return finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
+			return s.finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
 				webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)
 		case link.OutcomeTimedOut:
 			return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
@@ -147,7 +147,7 @@ func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID s
 }
 
 func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64) error {
-	if err := finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
+	if err := s.finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
 		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED); err != nil || !held {
 		return err
 	}
