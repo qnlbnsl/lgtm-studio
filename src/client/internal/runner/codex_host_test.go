@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,8 +22,11 @@ func TestCodexPinsCarryCodeModeHost(t *testing.T) {
 		if !ok {
 			t.Fatalf("no Codex pin for %s/%s", platform.OS, platform.Arch)
 		}
-		host := pins.Codex.Companion
-		if host == nil || host.Stored != codexHostName || host.URL == "" || host.Asset == "" || host.Member == "" ||
+		if len(pins.Codex.Companions) == 0 {
+			t.Fatalf("the Codex pin for %s/%s has no companions", platform.OS, platform.Arch)
+		}
+		host := pins.Codex.Companions[0]
+		if host.Stored != codexHostName || host.URL == "" || host.Asset == "" || host.Member == "" ||
 			host.MemberSize <= 0 || host.ArchiveSHA256 == ([32]byte{}) || host.MemberSHA256 == ([32]byte{}) {
 			t.Fatalf("the Codex pin for %s/%s has no complete code-mode host", platform.OS, platform.Arch)
 		}
@@ -40,7 +44,7 @@ func TestCodexHostInstalledBesideCodex(t *testing.T) {
 		})
 	})
 	contents := map[string][]byte{"node": []byte("#!/bin/sh\n"), "script": []byte("export {};\n"),
-		"codex": []byte("#!/bin/sh\n"), "host": []byte("#!/bin/sh\nexit 0\n")}
+		"codex": []byte("#!/bin/sh\n"), "host": []byte("#!/bin/sh\nexit 0\n"), "bwrap": []byte("#!/bin/sh\nexit 1\n")}
 	archives := map[string][]byte{}
 	part := func(asset, member, stored, key string) adapterPart {
 		archives[asset] = makeAdapterFixtureArchive(t, asset, []adapterFixtureMember{{name: member, data: contents[key]}})
@@ -51,12 +55,13 @@ func TestCodexHostInstalledBesideCodex(t *testing.T) {
 		}
 	}
 	host := part("host.tar.gz", "codex-code-mode-host-target", codexHostName, "host")
+	bwrap := part("bwrap.tar.gz", "bwrap-target", codexBwrapName, "bwrap")
 	pins := codexPins{
 		Script: part("codex-acp.tgz", "package/dist/index.js", codexScriptName, "script"),
 		Node:   part("node.tar.gz", "node-v1/bin/node", codexNodeName, "node"),
 		Codex:  part("codex.tar.gz", "codex-target", codexBinaryName, "codex"),
 	}
-	pins.Codex.Companion = &host
+	pins.Codex.Companions = []adapterPart{host, bwrap}
 	hooks := adapterCacheHooks{openArchive: func(_ context.Context, asset string) (io.ReadCloser, error) {
 		data, ok := archives[asset]
 		if !ok {
@@ -70,13 +75,45 @@ func TestCodexHostInstalledBesideCodex(t *testing.T) {
 		t.Fatal("the description did not install Codex with its code-mode host")
 	}
 	beside := filepath.Join(filepath.Dir(launch.CodexOverride), codexHostName)
-	if launch.Members[beside] != sha256.Sum256(contents["host"]) || len(launch.Members) != 4 || !validGuardLaunch(launch) {
-		t.Fatal("the code-mode host is not a verified member beside the pinned Codex")
+	besideBwrap := filepath.Join(filepath.Dir(launch.CodexOverride), codexBwrapName)
+	if launch.Members[beside] != sha256.Sum256(contents["host"]) || launch.Members[besideBwrap] != sha256.Sum256(contents["bwrap"]) ||
+		len(launch.Members) != 5 || !validGuardLaunch(launch) {
+		t.Fatal("the code-mode host and bubblewrap are not verified members beside the pinned Codex")
 	}
 	if data, err := os.ReadFile(beside); err != nil || !bytes.Equal(data, contents["host"]) {
 		t.Fatal("the code-mode host was not stored beside the pinned Codex")
 	}
 	if again, err := resolve(t.Context(), false); err != nil || again.Members[beside] != launch.Members[beside] {
 		t.Fatal("a start did not resolve the installed code-mode host")
+	}
+}
+
+// Issue 1854: Codex's Linux sandbox needs bubblewrap. Codex uses a bwrap from the search path, and
+// otherwise the one beside its own program, so the Codex entry on Linux holds the bwrap of the
+// Codex release. macOS uses Seatbelt and gets none.
+func TestCodexEntryCarriesBubblewrapOnLinux(t *testing.T) {
+	want := map[string]string{
+		"amd64": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
+		"arm64": "f5065eb8b9ddd9c89cac0ce79ed1aafab5841c7d9c3e73674c94724d6bf8f7c0",
+	}
+	for _, platform := range []adapterPlatform{
+		{OS: "linux", Arch: "amd64", GNU: true}, {OS: "linux", Arch: "arm64", GNU: true}, {OS: "darwin", Arch: "arm64"},
+	} {
+		pins, ok := codexPinsForPlatform(platform)
+		if !ok {
+			t.Fatalf("no Codex pin for %s/%s", platform.OS, platform.Arch)
+		}
+		var found []string
+		for _, member := range (&adapterCache{part: &pins.Codex}).members() {
+			if member.storedName() == "bwrap" {
+				found = append(found, fmt.Sprintf("%x", member.digest))
+			}
+		}
+		switch {
+		case platform.OS == "darwin" && len(found) != 0:
+			t.Fatal("the Codex entry for macOS holds a bubblewrap")
+		case platform.OS == "linux" && (len(found) != 1 || found[0] != want[platform.Arch]):
+			t.Fatalf("the Codex entry for linux/%s does not hold the pinned bubblewrap", platform.Arch)
+		}
 	}
 }

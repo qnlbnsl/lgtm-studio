@@ -160,8 +160,8 @@ func (m adapterMember) storedName() string {
 func (c *adapterCache) members() []adapterMember {
 	if c.part != nil {
 		members := []adapterMember{partMember(c.part)}
-		if c.part.Companion != nil {
-			members = append(members, partMember(c.part.Companion))
+		for i := range c.part.Companions {
+			members = append(members, partMember(&c.part.Companions[i]))
 		}
 		return members
 	}
@@ -313,21 +313,15 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 	}()
 
 	members := c.members()
-	if c.part != nil && c.part.Companion != nil {
-		// The part's own archive holds only its member; the companion's archive holds the other.
+	if c.part != nil && len(c.part.Companions) > 0 {
+		// The part's own archive holds only its member; each companion's archive holds one more.
 		if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members[:1]); err != nil {
 			return err
 		}
-		companion, err := os.CreateTemp(c.root, adapterDownloadPrefix)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = companion.Close()
-			_ = os.Remove(companion.Name())
-		}()
-		if err := c.installArchive(ctx, companion, staging, c.part.Companion.Asset, c.part.Companion.ArchiveSHA256, members[1:]); err != nil {
-			return err
+		for i, companion := range c.part.Companions {
+			if err := c.installCompanion(ctx, staging, companion, members[i+1:i+2]); err != nil {
+				return err
+			}
 		}
 	} else if err := c.installArchive(ctx, download, staging, c.asset(), c.archiveDigest(), members); err != nil {
 		return err
@@ -354,6 +348,19 @@ func (c *adapterCache) install(ctx context.Context, entry string) (result error)
 }
 
 // installArchive fetches one archive into file and extracts the given members into staging.
+// installCompanion downloads one companion's archive into a file of its own and stores its member.
+func (c *adapterCache) installCompanion(ctx context.Context, staging string, companion adapterPart, members []adapterMember) error {
+	file, err := os.CreateTemp(c.root, adapterDownloadPrefix)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+	}()
+	return c.installArchive(ctx, file, staging, companion.Asset, companion.ArchiveSHA256, members)
+}
+
 func (c *adapterCache) installArchive(ctx context.Context, file *os.File, staging, asset string, digest [32]byte, members []adapterMember) error {
 	size, err := c.fetch(ctx, file, asset, digest)
 	if err != nil {

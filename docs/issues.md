@@ -9258,13 +9258,6 @@ What happened: the first Claude Code lead of a new project failed before its sta
 What must hold: a lead on an unchanged checkout starts.
 Where: the folder checks of a start in `src/client/internal/folders/reserved.go` and `src/client/internal/runner/` (`OpenReserved`, `checkDirectory` and the uses of `reasonChanged`).
 
-## 1854. A Codex agent at a sandboxed level cannot run a shell command on a machine without bubblewrap
-
-Found on 2026-12-01 by check E7 of sprint 10. State: open.
-What happens: a Codex worker at "Automatic review" wrote a file, and its next shell command failed with "The sandbox launcher exited with code 101 because bubblewrap was unavailable". On Linux, Codex's sandbox runs commands through bubblewrap. A Codex package ships its own copy as `codex-resources/bwrap` beside `codex`. The client installs no copy, and the machine has none on its search path. A Codex agent at "Full access" runs commands without the sandbox, and its commands worked.
-What must hold: a Codex agent runs shell commands at every level that allows them.
-Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go`. The client could store Codex's bubblewrap beside `codex`, as it stores `codex-code-mode-host` since the repair of issue 1852, or the guide could require bubblewrap on a Linux machine. The isolation work after the move uses bubblewrap as well.
-
 ## 1855. A Codex agent reads the owner's own global Codex instructions and skills
 
 Found on 2026-12-01 by check E7 of sprint 10. State: open.
@@ -9272,3 +9265,9 @@ What happens: two Codex workers, one under a Codex lead and one under a Claude C
 What must hold: an agent of LGTM Studio follows its role instructions, and the owner's global harness files apply only as the owner chooses.
 Where: the Codex session configuration in `src/client/internal/runner/harness_profile.go`, and the feature of 2026-12-01 on guardrail files and harness settings, global and per project, which is planned after the move.
 
+## 1856. A Codex agent has no `rg`, which a Codex package puts on its search path
+
+Found on 2026-12-01 by check E7 of sprint 10. State: open.
+What happens: a Codex worker listed files with `rg`, and the command failed with "command not found: rg". The worker then used `find`, and its task still worked. A Codex package ships ripgrep as `codex-path/rg`, and Codex's own install adds that folder to the search path. The client pins only `codex`, its two companion programs, Node and the adapter script, and the machine has no `rg`.
+What must hold: a Codex agent finds the tools that Codex's own install gives it.
+Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go` and the agent's environment in `harness_profile.go`. The client could pin ripgrep from the Codex release and put its folder on the agent's search path, or the guide could list `rg` as a requirement of a machine.

@@ -307,6 +307,18 @@ with every lead at "Full access":
   `codex` and the level "Full access" to `start_worker`. The builder wrote its
   file and ran `git status`, and the lead committed and pushed the branch.
 
+The client now installs the bubblewrap of the Codex release beside Codex on
+Linux (issue 1854, closed). Codex runs a bubblewrap from the search path when
+the machine has one, and otherwise this copy. macOS uses Seatbelt and needs
+none. A third run on 2026-12-01 checked the repair on a machine without
+bubblewrap:
+
+- **A Claude Code lead at "Full access" with a Codex builder at "Automatic
+  review".** The builder wrote its file, ran `git status --short` inside
+  Codex's sandbox and answered with its output. The builder's call of `rg`
+  failed, because the client does not install the `rg` of a Codex package
+  (issue 1856), and the builder used `find` instead.
+
 A Codex agent reads the owner's own global Codex instructions and skills
 (issue 1855). The server accepts a Codex builder once the selection registry's
 change of the worker rules is in place; before it, the server refused every

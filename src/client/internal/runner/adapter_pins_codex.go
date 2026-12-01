@@ -24,6 +24,12 @@ const (
 	// its own program and runs every tool call through it, so it is stored in the entry of Codex
 	// (issue 1852).
 	codexHostName = "codex-code-mode-host"
+	// codexBwrapName is the bubblewrap that the Codex release builds for its Linux sandbox. Codex
+	// 0.172.0 runs a bwrap from the search path when there is one, and otherwise the bundled one,
+	// which it also looks for beside its own program (codex-rs/linux-sandbox/src/launcher.rs
+	// lines 149 to 161 and src/bundled_bwrap.rs line 134). So a Codex agent below Full access can
+	// run shell commands on a Linux machine without bubblewrap (issue 1854). macOS uses Seatbelt.
+	codexBwrapName = "bwrap"
 )
 
 // codexPinRow is one archive of a part. An empty suffix means every platform.
@@ -78,6 +84,20 @@ var codexHostRows = []codexPinRow{
 		"0694f0e5c606a0015786cb94fb527b9526b4d892574cf5ba0e6bc7618cbc0d9d", 70_103_536},
 }
 
+// The bubblewrap of the Codex release is a static musl program, so it also runs on a GNU host.
+var codexBwrapRows = []codexPinRow{
+	{"linux-amd64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/bwrap-x86_64-unknown-linux-musl.tar.gz",
+		"e3968d3fdca4d9e078c118a52b2d0d76c7b55a03fc012cc210c544e9e60561d8",
+		"bwrap-x86_64-unknown-linux-musl",
+		"512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425", 492_984},
+	{"linux-arm64",
+		"https://github.com/openai/codex/releases/download/rust-v" + codexRelease + "/bwrap-aarch64-unknown-linux-musl.tar.gz",
+		"930aa531c655619af55ba6ea0323bb739ffeb33a2fafd509c5b9a1706718b305",
+		"bwrap-aarch64-unknown-linux-musl",
+		"f5065eb8b9ddd9c89cac0ce79ed1aafab5841c7d9c3e73674c94724d6bf8f7c0", 529_304},
+}
+
 var codexNodeRows = []codexPinRow{
 	{"linux-amd64",
 		"https://nodejs.org/dist/v" + codexNodeRelease + "/node-v" + codexNodeRelease + "-linux-x64.tar.gz",
@@ -104,9 +124,10 @@ type adapterPart struct {
 	Member, Stored      string
 	MemberSHA256        [32]byte
 	MemberSize          int64
-	// Companion is a second archive whose one member is stored in the same entry, beside this
-	// part's member. Its URL, asset, digests, member and stored name are used; its version is not.
-	Companion *adapterPart
+	// Companions are further archives whose one member each is stored in the same entry, beside
+	// this part's member. Their URLs, assets, digests, members and stored names are used; their
+	// versions are not.
+	Companions []adapterPart
 }
 
 // codexPins are the three parts of a Codex launch: the script, Node and Codex.
@@ -177,15 +198,30 @@ func codexPinsForPlatform(platform adapterPlatform) (codexPins, bool) {
 			return codexPins{}, false
 		}
 	}
-	for _, row := range codexHostRows {
-		if row.platform == name {
-			host, ok := row.part("codex-code-mode-host-"+codexRelease, codexHostName)
-			if !ok {
-				return codexPins{}, false
+	for _, companion := range []struct {
+		rows     []codexPinRow
+		version  string
+		stored   string
+		required bool
+	}{
+		{codexHostRows, "codex-code-mode-host-" + codexRelease, codexHostName, true},
+		{codexBwrapRows, "bwrap-" + codexRelease, codexBwrapName, platform.OS == "linux"},
+	} {
+		found := false
+		for _, row := range companion.rows {
+			if row.platform == name {
+				part, ok := row.part(companion.version, companion.stored)
+				if !ok {
+					return codexPins{}, false
+				}
+				pins.Codex.Companions = append(pins.Codex.Companions, part)
+				found = true
+				break
 			}
-			pins.Codex.Companion = &host
-			return pins, true
+		}
+		if !found && companion.required {
+			return codexPins{}, false
 		}
 	}
-	return codexPins{}, false
+	return pins, true
 }

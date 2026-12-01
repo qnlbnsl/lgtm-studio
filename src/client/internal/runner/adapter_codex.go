@@ -22,8 +22,10 @@ func newCodexPartsResolver(root string, pins codexPins, ok bool, hooks adapterCa
 	for _, part := range []adapterPart{pins.Node, pins.Script, pins.Codex} {
 		part := part
 		open := func(ctx context.Context, asset string) (io.ReadCloser, error) {
-			if part.Companion != nil && asset == part.Companion.Asset {
-				return adapterFetch(ctx, part.Companion.URL)
+			for _, companion := range part.Companions {
+				if asset == companion.Asset {
+					return adapterFetch(ctx, companion.URL)
+				}
 			}
 			return adapterFetch(ctx, part.URL)
 		}
