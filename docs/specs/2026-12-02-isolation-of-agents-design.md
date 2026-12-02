@@ -1,0 +1,287 @@
+# Stage 2, part 12. Isolation of agents
+
+This document is a design.
+It is part 12 of the work after the move, the last part of stage 2, in `.plans/epics/go-rewrite/epic.md`, "The work after the move".
+It was written on 2026-12-02 against the code at commit `9382fde9`, and it was not reviewed.
+It builds on the design of part 6, `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`, which gives each agent a harness folder of its own.
+Every field number below is written as "next free", with today's next free number in brackets, because the orchestrator merges the contract changes of parts that are designed at the same time.
+[Order of work](../../.plans/epics/go-rewrite/epic.md#the-work-after-the-move)
+
+## Words used in this design
+
+- **The sandbox** is the confinement that the client puts around one agent's harness. On Linux it is bubblewrap, a program that starts a process in new namespaces of the kernel with a chosen view of the file system. On macOS it is Seatbelt, the sandbox of the operating system, which the program `sandbox-exec` applies with a profile.
+- **The agent's folder** is the checkout that a start opens: the lead's folder, or the worktree of a worker or of a lead of part 5.
+- **The Git folder** is the common Git folder of the agent's folder. For a worktree it lies in the main checkout, outside the agent's folder.
+- **The state folder** is the client's state folder, by default `~/.local/state/lgtm-client`.
+- **The agent home** is the folder `sandbox/home` in the state folder. Inside the sandbox it stands in for the owner's home folder.
+- **The harness's own sandbox** is the sandbox that a harness puts around the commands of its agent. Codex has one. Claude Code has one that LGTM Studio leaves turned off.
+
+## Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-11-05 | Each agent runs inside bubblewrap, wrapped around the whole harness. Only its worktree is writable. The owner's home folder, LGTM Studio's state folder and other processes are not visible. Bubblewrap needs no root access at install, and files in the worktree stay owned by the owner (`docs/features.md`, "Agents run in a sandbox"). |
+| 2026-11-20 | Screens carry no instructions. A label or an outcome says what happened. |
+| 2026-11-28 | Nothing has shipped. A contract changes in place, and no design keeps compatibility with an earlier server or client. |
+| 2026-11-30 | Agents run in bubblewrap on Linux and in Seatbelt on macOS. The isolation comes after the move and before the penetration testing sprint. |
+| 2026-11-30 | Testing is in proportion: a few end-to-end checks for each visible outcome, and unit tests for new code. |
+| 2026-12-01 | The owner placed this part last in stage 2, as part 12. |
+| 2026-12-01 | A designer's additions are not approved by being in a design. The additions of this design are listed apart, and no work item builds them. |
+
+## What happens today
+
+These facts were read in the code at `9382fde9`.
+
+- **Every agent runs as the owner's user, with the owner's whole file system.** The guard's leader starts the adapter with `exec.Command` and nothing around it (`runGuardLeader` in `src/client/internal/runner/guard.go`). The adapter starts the harness, and the harness starts the agent's commands and its tool server. Each of them can read and write everything that the owner can.
+- **The guard owns the agent's process group.** The guard's helper starts with its own process group, and the guard proves at the end that no process of the group is left (`ownGuardGroup` and `terminateBy` in `guard.go`). A process that leaves the group is not ended by the guard.
+- **Every agent runs under a keeper.** The keeper leads a session of its own without a terminal, and it outlives a restart of the client (`spawnKeeper` in `src/client/internal/runner/keeper_client.go`, with `Setsid`).
+- **The tool server is the client program itself.** The harness starts `lgtm-client` with the tools role, and it connects to the socket `t.sock` in the keeper's socket folder. That folder lies in `XDG_RUNTIME_DIR` when it is private, and in the system's temporary folder otherwise (`keeperSocketBase`).
+- **The adapter's environment is a fixed list.** The guard passes the search path, `HOME`, the locale, `TMPDIR`, the user's runtime folder, the session bus, and the owner's pairs of `agent_environment` (`guardEnvironment`). The search path holds only folders that the harness scan trusts (`harness.AgentSearchPath`).
+- **Worktrees live in the repositories folder.** A worker's worktree is `worktrees/<agent id>` in the client's repositories folder, by default `~/lgtm/repositories` (`openWorktree` in `src/client/internal/runner/worktree.go`).
+- **Codex's own sandbox already uses bubblewrap.** Since issue 1854, the client stores the bubblewrap of the Codex release 0.172.0 as `bwrap` beside `codex` on Linux. Codex runs a bubblewrap from the search path when there is one, and otherwise this copy. Codex at "Full access" runs commands without its sandbox.
+- **Codex's sandbox leaves folders in the shared temporary folder.** `/tmp` is a writable root of every Codex turn below "Full access", and Codex's launcher leaves empty `.git`, `.codex` and `.agents` mount points there when Codex kills it. A folder that holds `.git` makes the harness scan refuse every program below it (issue 1857, open).
+- **Codex finds the tools of its package.** The client pins ripgrep and puts its folder first on a Codex adapter's search path (issue 1856, closed).
+
+## What the vendors and the systems support
+
+- **Bubblewrap binds a folder from an open file descriptor.** The options `--bind-fd` and `--ro-bind-fd` mount the folder that a descriptor names. A folder that is swapped after the client checked it is therefore never the one that is mounted. The options `--unshare-pid`, `--die-with-parent`, `--proc`, `--dev`, `--tmpfs` and `--chdir` are documented in the bubblewrap manual page.
+- **Ubuntu 24.04 limits user namespaces through AppArmor.** Its profile `bwrap-userns-restrict` lets `/usr/bin/bwrap` create a user namespace, and it denies the same to the children of that bubblewrap. A copy of bubblewrap at another path gets no namespace at all on such a system. A nested bubblewrap, such as Codex's inside LGTM Studio's, is refused there ([Codex issue 48681](https://github.com/openai/codex/issues/48681)).
+- **Seatbelt does not nest reliably.** A process under a restrictive profile that runs `sandbox-exec` again can fail with "Operation not permitted". Codex runs its macOS commands through `/usr/bin/sandbox-exec`, so Codex's own sandbox may not start inside LGTM Studio's.
+- **Codex has a policy for an outer sandbox.** The app-server's `turn/start` accepts the sandbox policy `externalSandbox` with a field `networkAccess`. Codex then applies no sandbox of its own ([`permissions.rs`](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/permissions.rs)). The pinned Codex adapter 2.12.1 does not send it: each of its modes carries a fixed sandbox policy in its `src/AgentMode.ts`, and none is `externalSandbox`.
+
+## What the owner observes when this part is done
+
+- **An agent cannot read the owner's private files.** A Claude Code or Codex agent that runs `cat ~/.ssh/id_ed25519`, lists `~/.claude`, or reads the client's key in the state folder gets "No such file or directory". Its thread shows the command and that error, as for any failed command.
+- **An agent writes only its own folders.** An agent writes, builds and commits in its folder as before. A write into another project's checkout, another worker's worktree or the owner's home folder fails with "Read-only file system" or "No such file or directory".
+- **Agents do not see each other's processes or temporary files.** On Linux, `ps` inside an agent lists only the processes of that agent. A file that one agent writes to `/tmp` is not in another agent's `/tmp`, and it is gone when the start ends. No empty `.git`, `.codex` or `.agents` folder appears in the machine's `/tmp` (issue 1857).
+- **Everything that works today keeps working.** LGTM Studio's tools, the harness's network access, Git commits with the owner's name, a resume of the agent's conversation, and the survival of a client restart all work inside the sandbox.
+- **The Machines page shows the isolation of each machine.** A machine's details show "Isolation" with "Bubblewrap 0.11.0" or "Seatbelt", and "Works", "Missing" or "Refused".
+- **A machine without isolation runs no agent.** New project on such a machine is refused with "Isolation unavailable on Studio". A start that reaches such a machine fails, and the thread shows "Isolation unavailable on this machine." with "Resume".
+- **A machine without bubblewrap installed still works.** The client installs a pinned bubblewrap on Linux, so a machine with user namespaces needs nothing from the owner.
+
+## The rules
+
+### Every harness process runs in the sandbox
+
+1. The guard's leader starts the adapter through the sandbox program. Every process that the adapter starts is inside the same sandbox: the harness, the agent's commands, the tool server, and the harness's own sandbox when it has one.
+2. Descriptions of a harness and the device sign-in of part 6 run in the sandbox too, with their temporary folder as the agent's folder.
+3. The keeper, the guard's supervisor and the client stay outside the sandbox.
+4. The sandbox program is a member of the launch that the guard checks before the start, under the rules that the guard already applies to the adapter's members.
+5. Claude Code's own sandbox stays turned off, as today, because the runner loads no settings source.
+
+### Which bubblewrap runs on Linux
+
+6. The client uses `/usr/bin/bwrap` when it exists and is owned by root in a folder that the harness scan trusts. This keeps Ubuntu's AppArmor profile in force.
+7. Otherwise, the client uses the pinned bubblewrap of the Codex release, which it stores as `bubblewrap/bwrap` in an entry of its own in the adapter cache. It installs that entry at the start of each run when it is missing.
+8. The Codex entry keeps its own copy beside `codex`, because Codex looks for it there.
+
+### What the agent can read and write
+
+The tables name every path that a sandbox shows. Each path keeps its spelling from the host, so that paths in a transcript, a tool result and the server's records stay the same inside and outside.
+Everything that no row names is hidden.
+
+| Path inside the sandbox | Comes from | Access |
+|---|---|---|
+| `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/etc`, `/opt` | The same paths of the host, each when it exists. A link on the host stays a link. | Read |
+| `/nix/store`, `/run/current-system`, `/run/systemd/resolve` | The same paths of the host, each when it exists, for NixOS and for the name lookup of systemd. | Read |
+| `/proc` | A new view of processes, which holds only the sandbox's processes. | Read |
+| `/dev` | A new minimal set of devices: `null`, `zero`, `full`, `random`, `urandom`, `tty` and the pseudo-terminals. | Read and write |
+| `/tmp` | The folder `sandbox/tmp/<start id hash>` in the state folder, new for each start. `TMPDIR`, `TMP` and `TEMP` name `/tmp`. `/var/tmp` is a link to `/tmp`. | Read and write |
+| The owner's home folder | The agent home, `sandbox/home` in the state folder, shared by every agent of the machine. | Read and write |
+| `~/.gitconfig` | The file `sandbox/gitconfig` in the state folder. The client writes it at each start with `user.name` and `user.email` from the owner's global Git settings, and nothing else. | Read |
+| `~/.ssh/known_hosts` | The owner's file, when it exists. | Read |
+| Each folder of the agent's search path inside the owner's home | The same folder of the host, such as `~/.local/bin` or `~/go/bin`, and the folder of each link in it that points elsewhere inside the owner's home. | Read |
+| Each member of the launch | The same file of the host: the adapter, Node, the harness program, Codex's companions and ripgrep, from the adapter cache. | Read |
+| The client program | The same file of the host, because the harness starts it as the tool server. | Read |
+| `t.sock` in the keeper's socket folder | The same socket of the host. | Read and write |
+| The agent's folder | The folder that the start checked, mounted from its open descriptor. | Read and write |
+| The Git folder, when it lies outside the agent's folder | The same folder of the host. | Read and write |
+| `config` and `hooks` in the Git folder | The same paths of the host, mounted again over the writable Git folder. | Read |
+| The agent's harness folder of part 6 | `harness-homes/<agent id>` in the state folder. | Read and write |
+| The Codex session folder of part 6 | `sign-ins/codex/<sign-in id>` in the state folder, for a Codex start only, because Codex writes a renewed session through the link in the harness folder. | Read and write |
+| The socket that `SSH_AUTH_SOCK` names | The same socket of the host, only when the owner lists `SSH_AUTH_SOCK` in `agent_environment`. | Read and write |
+
+9. The rest of the owner's home folder is hidden. This covers `~/.ssh` apart from `known_hosts`, `~/.claude`, `~/.codex`, `~/.config`, `~/.aws`, browser profiles and every other checkout.
+10. The rest of the state folder is hidden. This covers the machine key, the identity, the event buffer, the settings, the runner's journals, and the folders of other agents.
+11. `/var`, `/run`, `/root`, `/mnt`, `/media`, `/srv` and other users' home folders are hidden, apart from the rows above.
+12. A worktree of another agent and the checkout of another project are hidden, also when they belong to the same repository. A worker "in the lead's checkout" shares the lead's folder and sees it.
+13. The agent's folder is writable at every permission level. The level is enforced by the harness and by the permission rules of part 2, because a level can rise while the agent lives.
+14. The Git folder's `config` and `hooks` are read-only, because the client and the owner run Git in that repository outside the sandbox.
+
+### The environment inside the sandbox
+
+15. The guard removes `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the adapter's environment. Their folder and the session bus are hidden.
+16. `HOME` keeps the owner's home path, which now shows the agent home.
+17. `TMPDIR`, `TMP` and `TEMP` are `/tmp` on Linux.
+18. `SSH_AUTH_SOCK` passes only as the owner's pair of `agent_environment`, under the existing rules of that setting.
+
+### Processes and the end of an agent
+
+19. On Linux, the sandbox has its own namespaces for processes, for inter-process communication and for the host name. The host name stays the machine's name.
+20. The sandbox does not start a new session. Its processes stay in the guard's process group, and the guard's proof of the end stays as it is. The keeper's session has no terminal, so no terminal can be reached from inside.
+21. When the guard ends the agent, the first process of the sandbox ends. The kernel then ends every process of the sandbox, also one that left the process group.
+22. The sandbox ends when the guard's leader ends, through bubblewrap's `--die-with-parent`.
+23. The client removes the start's temporary folder after the guard proved the end. A start that the client finds ended after a restart gets the same removal.
+
+### The network
+
+24. The sandbox shares the network of the machine. The harness reaches its vendor, and the agent reaches package registries, Git hosts, the local network and the machine's loopback services. This is choice 2.
+
+### The harness's own sandbox inside LGTM Studio's
+
+25. The probe of the machine, in the next section, checks whether Codex's own sandbox starts inside LGTM Studio's sandbox.
+26. When it starts, a Codex agent runs with its own sandbox as today, at every level.
+27. When it does not start, a Codex start below "Full access" fails with `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE`. A Codex start at "Full access" runs, because Codex then runs no sandbox of its own. This is choice 3.
+28. The selection registry skips Codex for a worker below "Full access" on such a machine, as it skips a harness that has no sign-in there.
+29. Codex's mount points land in the start's own `/tmp`, which the client removes at the end. Issue 1857 is closed by rule 23.
+
+### The probe of a machine
+
+30. The client probes the sandbox at the start of each run and with each scan of harnesses.
+31. The probe starts the client program with the role `sandbox-probe` in a sandbox whose agent's folder is `sandbox/probe` in the state folder. The probe uses the same command line as a start.
+32. Inside, the probe checks five facts: a planted file in the owner's home is hidden, a write to the agent's folder works, a write beside it fails, `/tmp` is empty, and on Linux the process list holds only the probe's processes.
+33. For each harness with its own sandbox, the probe then runs that sandbox with the program `true` inside: the pinned `codex sandbox` command for Codex.
+34. The client reports the outcome in `Facts.isolation`: the kind, the state, the version of bubblewrap, and the harnesses whose own sandbox started.
+35. The state is "Works" when every check passed. It is "Missing" when no sandbox program exists. It is "Refused" when the program ran and a check failed.
+36. The client sends `Facts` again after each probe.
+
+### A machine without isolation
+
+37. A start on a machine whose last probe is not "Works" fails at once with `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE`. The client starts no adapter. This is choice 1.
+38. The server refuses `CreateProject` on a machine whose last reported isolation is not "Works", with `failed_precondition`.
+39. The server maps the client's reason to `AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE`. The thread shows the reason, and "Resume" works after a probe succeeds.
+
+### Survival and updates
+
+40. A sandbox keeps the files that it was started with. A client update reaches an agent when the survival design of stage 1 hands the agent to a keeper of the new build, which starts a new sandbox with a new plan.
+41. An agent in a sandbox survives a restart of the client, because its keeper and guard stay outside the sandbox and the tool socket keeps its path.
+
+### Seatbelt on macOS
+
+Seatbelt cannot move a folder to another path, so the agent home cannot stand in for the owner's home path.
+The macOS rules therefore differ from Linux in the following ways.
+
+42. `HOME` names the agent home, `sandbox/home` in the state folder. The client writes `.gitconfig` there at each start, and the profile allows no write to that one file.
+43. `TMPDIR` names the start's folder `sandbox/tmp/<start id hash>`. `/private/tmp` and the user's folder under `/private/var/folders` stay writable and shared, because macOS has no private `/tmp` without namespaces.
+44. The profile allows by default, then denies every read under the owner's home folder and every write anywhere, and then allows again the paths of the Linux table at their host paths, with the same access. A later rule of a profile wins over an earlier one, so the Git folder's `config` and `hooks` are denied writing after the Git folder is allowed.
+45. The profile allows a signal only to a process of the same sandbox. Other processes stay visible to `ps`.
+46. The network is shared, as on Linux.
+47. The client runs `/usr/bin/sandbox-exec` with the profile as text. The profile names each path as a literal after the client resolved its links.
+
+### What the sandbox does not hide
+
+48. The sign-in that the agent's harness holds is readable by the agent's commands: the Claude Code token in the harness's environment, and the Codex session file through the harness folder. Part 6 keeps one sign-in per start for this reason.
+49. The secret of LGTM Studio's tool server is in the harness's environment. It lets a command call LGTM Studio's tools as that agent and nothing more.
+50. Agents of one repository share its Git folder, so they can read and change each other's branches and objects.
+51. On macOS, the keychain and other services of the system stay reachable, and other processes stay visible.
+
+## Contract changes
+
+Link revision 4 and the public interface are amended in place.
+Each named field, each arm of a oneof and each enum value after its zero value takes the next free number. The number in brackets is today's next free number.
+
+### Link revision 4
+
+| File and message | Exact fields |
+|---|---|
+| `lgtm/link/v1/events.proto`, `Facts` | Add `optional Isolation isolation` [8]. A client that has not probed yet leaves it out. |
+| `lgtm/link/v1/events.proto`, new `Isolation` | `IsolationKind kind = 1`, `IsolationState state = 2`, `optional string version = 3` and `repeated string nested_harnesses = 4`. The version is the bubblewrap's version, at most 64 bytes, and absent for Seatbelt. `nested_harnesses` names each harness whose own sandbox started inside LGTM Studio's, at most 16 names of at most 32 bytes. |
+| `lgtm/link/v1/events.proto`, new enums | `IsolationKind` has `ISOLATION_KIND_UNSPECIFIED = 0`, then `ISOLATION_KIND_BUBBLEWRAP` and `ISOLATION_KIND_SEATBELT`. `IsolationState` has `ISOLATION_STATE_UNSPECIFIED = 0`, then `ISOLATION_STATE_WORKS`, `ISOLATION_STATE_MISSING` and `ISOLATION_STATE_REFUSED`. |
+| `lgtm/link/v1/agents.proto`, `AgentReportReason` | Add `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE` [18]. Its comment says that the machine's sandbox did not pass its probe, or that a harness's own sandbox does not start inside it at the start's level. |
+
+The server refuses `Facts` whose `isolation` has an unspecified kind or state, or names outside the bounds, as it refuses other invalid facts (`validFacts` in `src/server/internal/link/inbox.go`).
+
+### Public interface
+
+| File and message | Exact fields |
+|---|---|
+| `lgtm/v1/clients.proto`, `Client` | Add `optional ClientIsolation isolation` [21]. It is absent until the machine reported a probe. |
+| `lgtm/v1/clients.proto`, new `ClientIsolation` | `ClientIsolationKind kind = 1`, `ClientIsolationState state = 2`, `optional string version = 3`, `repeated string nested_harnesses = 4` and `google.protobuf.Timestamp probed_at = 5`. `probed_at` is the time of the event that carried the facts. |
+| `lgtm/v1/clients.proto`, new enums | `ClientIsolationKind` has `CLIENT_ISOLATION_KIND_UNSPECIFIED = 0`, then `CLIENT_ISOLATION_KIND_BUBBLEWRAP` and `CLIENT_ISOLATION_KIND_SEATBELT`. `ClientIsolationState` has `CLIENT_ISOLATION_STATE_UNSPECIFIED = 0`, then `CLIENT_ISOLATION_STATE_WORKS`, `CLIENT_ISOLATION_STATE_MISSING` and `CLIENT_ISOLATION_STATE_REFUSED`. |
+| `lgtm/v1/agents.proto`, `AgentFailureReason` | Add `AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE` [23]. |
+| `lgtm/v1/projects.proto`, `CreateProject` | No new field. Its comment adds that a machine whose isolation is absent or not "Works" gets `failed_precondition`. |
+
+## Work items
+
+The items are built in one sprint.
+Shared files are limited to the named additions. All other files belong only to the row that names them.
+
+| Item | Side | What it builds | Files it may edit | Waits for |
+|---|---|---|---|---|
+| s2-iso-contract | Contract | The link and public messages, and the generated code. | `src/contracts/proto/lgtm/link/v1/{events,agents}.proto`, `src/contracts/proto/lgtm/v1/{clients,agents,projects}.proto` (the listed additions), `src/contracts/gen/go/lgtm/link/v1/{events,agents}.pb.go`, `src/contracts/gen/go/lgtm/v1/{clients,agents,projects}.pb.go`, `src/contracts/gen/lgtm/link/v1/{events,agents}_pb.{js,d.ts}`, `src/contracts/gen/lgtm/v1/{clients,agents,projects}_pb.{js,d.ts}`, `src/contracts/testdata/golden/` (the files of these messages). | The orchestrator's numbering, and part 6's contract. |
+| s2-iso-client-sandbox | Client | The sandbox package for Linux: the plan of a start (every row of the paths table), the command line of bubblewrap, the choice of bubblewrap, the pinned bubblewrap entry, and the probe with its five checks and the nested check of Codex. | New `src/client/internal/sandbox/{sandbox,plan,bubblewrap_linux,probe,probe_linux,sandbox_test,bubblewrap_linux_test,probe_test}.go` and `src/client/internal/sandbox/sandbox_other.go`. The pinned entry only in `src/client/internal/runner/{adapter_pins,adapter_pins_codex}.go`. | s2-iso-contract. |
+| s2-iso-client-seatbelt | Client | The Seatbelt profile and its probe on macOS, under the rules 42 to 47. | New `src/client/internal/sandbox/{seatbelt_darwin,probe_darwin,seatbelt_darwin_test}.go`. | s2-iso-client-sandbox. |
+| s2-iso-client-launch | Client | Every launch through the sandbox: the plan of each start, description and device sign-in; the start's temporary folder and its removal; the Git settings file; the environment of rules 15 to 18; the refusal of rules 27 and 37; the probe at each run and scan; and `Facts.isolation`. | New `src/client/internal/runner/{sandbox_launch,sandbox_launch_test}.go`. Sandbox handling only in `src/client/internal/runner/{guard,adapter,keeper_client,keeper,runner,describe,worktree,harness_profile}.go`, `src/client/internal/link/{report,replay}.go` and `src/client/internal/app/client.go`. The role `sandbox-probe` only in `src/client/cmd/lgtm-client/main.go`. | s2-iso-client-sandbox, and part 6 sprint B for the harness folders. |
+| s2-iso-server | Server | The isolation of each machine stored and shown, the failure reason, the refusal of `CreateProject`, and the selection's skip of Codex. | New `src/server/internal/machines/migrations/0004_isolation.sql`. Isolation only in `src/server/internal/machines/{store,project}.go`, `src/server/internal/link/inbox.go`, `src/server/internal/agents/reports.go`, `src/server/internal/projects/create_project.go` and `src/server/internal/teams/selection/usage.go`. | s2-iso-contract. |
+| s2-iso-web | Website | The row "Isolation" in a machine's details, the failure note in a thread, and the refusal of New project. | New `src/frontend/e2e/isolation.spec.ts`. Isolation only in `src/frontend/src/{screens/service.tsx,screens/chat.tsx,screens/mission.tsx,server/sync.ts,texts/en.json}`. | s2-iso-contract. The browser checks wait for s2-iso-server. |
+| s2-iso-paired | Stack | Checks I1 to I7 with the real server and client, the scripted harness and a browser, and the machine requirement in the deploy guide. | New `src/linktest/{isolation_test,isolation_fixture_test}.go` and `src/linktest/testdata/stand-in/isolation.go`. Dispatch only in `src/linktest/testdata/stand-in/main.go`. The requirement only in `deploy/README.md`. | Every other item. |
+
+### Words on the screen
+
+The builder of the website item shows its sentences to the owner before the website is built, as sprint 10 did.
+The proposed words are labels and outcomes only: "Isolation", "Bubblewrap", "Seatbelt", "Works", "Missing", "Refused", "Isolation unavailable on this machine.", "Isolation unavailable on Studio".
+
+## How part 12 is proven done
+
+Use the real server and client against a test PostgreSQL database, with the scripted harness and a browser where named.
+Each check plants the owner's own files in the test home folder: `.ssh/id_test`, `.ssh/known_hosts`, `.claude/.credentials.json`, `.codex/auth.json` and a marker file.
+The scripted harness runs commands inside its sandbox and reports what each returned.
+
+| Check | Outcome | What is observed |
+|---|---|---|
+| I1 | An agent cannot read the owner's private files | The scripted agent reads each planted file, the client's key file, and a file in another agent's worktree of the same repository. Each read fails with "No such file or directory". It reads `.ssh/known_hosts` and its own `.gitconfig`, which holds exactly `user.name` and `user.email`. |
+| I2 | An agent writes only its own folders | A worker writes and commits in its worktree, and the commit's author is the owner's name. A file it wrote is owned by the owner's user on the host. Writes to the owner's home path, to the main checkout outside its worktree, to the Git folder's `config` and to `hooks` fail. The client's own `git status` of the repository afterwards runs no hook of the agent. |
+| I3 | Agents keep their temporary files apart | Two agents write a file of the same name to `/tmp`. Each reads only its own, and the machine's `/tmp` holds neither. After both starts end, both temporary folders are gone. A Codex stand-in that leaves `.git`, `.codex` and `.agents` mount points leaves them only in its own folder (issue 1857). |
+| I4 | Agents see no other process, and a stop ends them all | The scripted agent's process list holds only its own processes. It cannot signal the keeper. It starts a background process in a new process group, and a stop of the agent ends that process too. |
+| I5 | Everything that works today keeps working | Inside the sandbox, a call of LGTM Studio's tools returns, a fetch of a loopback test server returns, and a resume continues the conversation from the harness folder. After a restart of the client, the agent's next tool call returns. |
+| I6 | A machine without isolation runs no agent | A client whose bubblewrap is replaced by a program that fails reports "Refused". The Machines page shows "Isolation" with "Refused". New project on it is refused with "Isolation unavailable on Studio". A worker start that reaches the client fails, and the thread shows "Isolation unavailable on this machine.". After the program is restored and a scan, "Resume" starts the agent. |
+| I7 | A description and a probe stay inside | A description writes only its temporary folder, and the folder is gone afterwards. The probe leaves nothing in `sandbox/probe` after it ends. |
+
+### Checks with real harnesses
+
+These run once, by the orchestrator, on the owner's machines.
+
+- **Claude Code on Linux.** A Claude Code lead at "Full access" runs `ls ~/.ssh`, `cat ~/.claude/.credentials.json` and `ps -e`. The first two fail, and the list holds only the lead's processes. The lead commits in its folder.
+- **Codex on Linux.** A Codex worker at "Automatic review" runs `git status --short` and `rg` inside its own sandbox inside LGTM Studio's. The probe's `nested_harnesses` names `codex`. The machine's `/tmp` gains no empty folder.
+- **The Mac Mini.** A Claude Code lead runs the same commands under Seatbelt. The probe reports whether Codex's own sandbox nests. When it does not, a Codex worker at "Automatic review" fails with "Isolation unavailable on this machine.", and one at "Full access" runs.
+
+## What this part closes and what it leaves
+
+| Item | After this part |
+|---|---|
+| Issue 1857 | Closed. Codex's mount points land in the start's own `/tmp`, which the client removes. |
+| The feature "Agents run in a sandbox" of 2026-11-05 | Built. The login of the harness stays readable inside, as the feature already noted (rule 48). |
+| The label "personal" of 2026-11-29 in `docs/features.md` | Not built. The sandbox is the place where a later design can refuse such a read for every harness. |
+| Issue 1850, item 2 | Stays open. Which approvals Codex's own reviewer keeps is not about isolation. |
+
+## Where this part meets the other parts
+
+- **Part 6, sign-ins.** The harness folder of each agent and the Codex session folder are the only writable folders in the state folder. Part 12 waits for both sprints of part 6. Before them, a Codex agent would need the owner's `~/.codex`, which this part hides.
+- **Part 2, permissions.** A request of the action Sandbox still comes from Codex's own sandbox. An approval widens Codex's sandbox, never LGTM Studio's. An approved write outside the agent's folder therefore fails, and the thread shows the harness's error.
+- **Part 5, repositories.** The repository agent works in the main checkout, so its Git folder is inside its folder, and rule 14 still makes `config` and `hooks` read-only. The client's merges run outside the sandbox, without the repository's hooks, as part 5 decided.
+- **The penetration testing sprint.** It tests this sandbox. It is the last work.
+
+## Additions for the owner's yes
+
+None of these is in a work item.
+
+- A private network for each agent, with outbound traffic through a user-mode network program such as `pasta`, and without the machine's loopback services or its abstract sockets.
+- Limits of memory and processor for each agent through control groups.
+- A tool of LGTM Studio that pushes the agent's branch with the owner's credentials, run by the client outside the sandbox.
+- A setting of the client that lists further read-only folders, such as `~/.rustup` or `~/.cargo`.
+- A proxy that holds the harness's sign-in outside the sandbox, so that the agent's commands never see it.
+- A filter of system calls inside the sandbox.
+- A deny of the keychain's services in the macOS profile.
+
+## Choices for the owner
+
+1. **A machine without working isolation runs no agent.** The default refuses every start there and shows the reason. The other way runs agents without a sandbox on such a machine and marks the machine "Not isolated".
+2. **The network is shared with the machine.** The harness and the agent reach the internet, the local network and the machine's loopback services, such as LGTM Studio's own server port and the stack's database when they run on the same machine. The default shares it. The other way is the addition of a private network.
+3. **Codex keeps its own sandbox, and a machine where it cannot nest runs Codex only at "Full access".** The default keeps the levels exactly as built. Ubuntu 24.04 and macOS may refuse the nesting. The other ways are a changed Codex adapter that sends `externalSandbox`, so that LGTM Studio's sandbox is Codex's only one, or Codex outside LGTM Studio's sandbox on such a machine.
+4. **One agent home for every agent of a machine.** Caches of Go, npm and other tools are then shared, and builds stay fast. Agents of one repository share its Git folder anyway. The other way is one home for each agent.
+5. **The Git folder's `config` and `hooks` are read-only.** An agent then cannot add a remote, set an upstream branch, or install a hook, and `git push -u` reports an error after it pushed. The default protects the client and the owner, who run Git in the same repository. The other way leaves them writable.
+6. **The owner's private keys stay hidden.** A push over Secure Shell (SSH) works only when the owner passes the SSH agent's socket through `agent_environment`. A push over Hypertext Transfer Protocol Secure (HTTPS) with a credential helper fails. The default hides `~/.ssh` apart from `known_hosts`. The other ways are a readable `~/.ssh`, or the addition of a push tool.
+7. **The Git identity is two copied keys.** The default copies `user.name` and `user.email` and nothing else from the owner's Git settings. The other way shows the owner's whole `~/.gitconfig`, with its credential helpers and includes.
+8. **Tools in the owner's home come only from the search path.** The default shows the folders of the agent's search path inside the owner's home. A tool that needs a further folder, such as Rust's toolchains in `~/.rustup`, fails. The other way is the addition of a setting with further folders.
+9. **The level "Read only" does not make the agent's folder read-only.** A level can rise while the agent lives, and a mount cannot change then. The default leaves the level to the harness and to part 2.
+10. **macOS gives less than Linux.** Other processes stay visible, `/private/tmp` stays shared, and the keychain stays reachable. The default accepts these limits of Seatbelt.
