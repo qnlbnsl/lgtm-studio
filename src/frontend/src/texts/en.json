@@ -2591,6 +2591,7 @@
   "service.machine_detail.lgtm_studio": "LGTM Studio",
   "service.machine_detail.limit_at_once": "{limit} at once",
   "service.machine_detail.n_of_pa_running": "{n} of {pa} running",
+  "service.machine_detail.name": "Name",
   "service.machine_detail.name_is_connected_lgtm_studio_is": "{name} is connected. LGTM Studio is scanning it for harnesses and repositories.",
   "service.machine_detail.name_stopped_answering_at_clock": "{name} stopped answering at {clock}.",
   "service.machine_detail.name_stopped_answering_at_clock_its": "{name} stopped answering at {clock}. Its agents are paused, and they start again when it reconnects. On {name}, run {code}.",

@@ -2253,15 +2253,6 @@ Found on 2026-11-27, in the review of item 3 of the plan `go-s4-client-folders` 
 Where: `stopForStore` in `src/client/internal/link/session.go`, `validateReplay` and `validateReplayBatch` in `src/client/internal/link/replay.go`, and the unit file of the client's service for the restart limit.
 State: narrowed on 2026-12-02 (s1-fix-b10). An unsafe `client.db` now ends the client with the code `store_unsafe` and a line that names the required owner and mode 0600; `TestRunNamesAnUnsafeStoreFile` in `src/client/internal/link/stop_diagnostics_test.go` failed before. Point 2 is done: comments at `replayRange`, `validateReplayBatch`, the skip of `settleScan` in `Run` and the fence of `updateContext` say that their overlap is intended. Open: the service still restarts without end. `deploy/lgtm-client.service` sets `StartLimitIntervalSec=0` and `Restart=on-failure`, and `deploy/test/installer.sh` checks both lines, so a limit, or an exit status the unit does not restart on, is the owner's decision with the stack team.
 
-## 1713. A long machine name pushes the machine detail off a phone screen
-
-Found on 2026-11-28 in a dry run of the deployed repository check, with a machine whose name was 53 characters long.
-On a phone, the Machines table becomes as wide as the machine's name, and the detail below the row takes the same width.
-The paths of the watched folders then run past the right edge of the screen, although they wrap when the name is short.
-On a desktop the same name pushes the last columns of the table out of view.
-What must hold: a long name wraps or is shortened inside the screen's width, so that the detail stays readable. The form is a visible change.
-Where: the Machines table and `MachineDetail` in `src/frontend/src/screens/service.tsx`.
-
 ## 1715. No rule says what a machine shows when its event numbers are used up
 
 Found on 2026-11-28 in the fold of the plan `go-hist-contract`.
@@ -2332,14 +2323,6 @@ It does not block the build. The owner sees the proposed statements on the page 
 
 Partly fixed on 2026-12-02 (s1-fix-b13). The new package `src/server/internal/publicerr` holds the five sentences and one mapping, `publicerr.Of`, and every part of the server now uses it: agents, projects, machines, link, board, reviews, requests, usage, connections, and the constants in `src/server/internal/api/session_check.go`. The two database sentences are now statements: "The database was busy, and the request was rolled back." and "The server cannot reach its database." `TestNoOtherPartWritesTheSentences` in `src/server/internal/publicerr/publicerr_test.go` fails when a part writes one of the five sentences, or one of the two old instructions, again.
 What stays open for the owner: the sentence "Sign in to continue.", which about a dozen places of the server and the website's tests use. These sentences at HEAD instruct the person in the same way: "The change feed is unavailable, try again." in `src/server/internal/store/read_feed.go`, "The watch authorization check is unavailable, try again." in `src/server/internal/watch/watch.go`, "The server could not issue a session, retry sign-in." in `src/server/internal/api/session_check.go`, and the four refusals of Join in `src/server/internal/machines/join.go` that end with "Make a new one." or "Make a new token."
-
-## 1775. One workspace test of the website can fail in the whole browser suite
-
-Found on 2026-11-28. `machine slots count unreleased leads` in `src/frontend/e2e/agent-workspace.spec.ts` failed once at desktop width in a run of the whole browser suite on a busy host. It passed ten times in a row when it ran alone, and in a run of its file beside the creation spec.
-
-What must hold: the case does not depend on timing that a busy host breaks.
-Where: `src/frontend/e2e/agent-workspace.spec.ts`.
-It does not block the build.
 
 ## 1783. The reserved checkout's Git metadata is not tied from start to release
 

@@ -58,6 +58,11 @@
 
 /* ---- machines ------------------------------------------------------------- */
 .svc-machines b { font-weight: var(--weight-strong); }
+/* A long machine name is shortened in the table, so the row and its detail keep the screen's width (issue 1713).
+   The name's track has no minimum, so the column can give up width, and it still has its natural width when there
+   is room. The full name is in the title and in the detail. */
+.svc-machines .svc-name { display: grid; grid-auto-flow: column; grid-template-columns: auto auto minmax(0, max-content); justify-content: start; align-items: center; gap: 8px; }
+.svc-machines .svc-full-name { overflow-wrap: anywhere; }
 .svc-machines tr.off > td { color: var(--color-muted); }
 .svc-machines tr.off b { color: var(--color-text); }
 .svc-machines .svc-acts { width: 40px; text-align: right; }

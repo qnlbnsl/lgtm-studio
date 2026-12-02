@@ -502,7 +502,8 @@ async function approveInBothOrders(
         await expect(dialog).toBeVisible();
         const sendWatch = async () => {
           machines.send(savedMachine(watchedApproval));
-          await expect(browser.getByText(watchedApproval.name, { exact: true })).toBeVisible();
+          // An open detail repeats the name, so the table's name is the first match.
+          await expect(browser.getByText(watchedApproval.name, { exact: true }).first()).toBeVisible();
         };
         if (order === 'watch first') {
           await sendWatch();
@@ -539,7 +540,7 @@ watchTest('issue 1689 point 1: completing the open approval leaves machine recor
 watchTest('issue 1689 point 2: the approved row opens in both arrival orders', async ({ page, rig }) => {
   await approveInBothOrders(page, rig, async (browser, beforeWatch) => {
     if (beforeWatch) return;
-    const row = browser.getByRole('row').filter({ has: browser.getByText(watchedApproval.name, { exact: true }) });
+    const row = browser.getByRole('row').filter({ has: browser.getByRole('button', { name: 'Actions for ' + watchedApproval.name, exact: true }) });
     await expect.soft(row).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
   });
 });

@@ -17339,6 +17339,23 @@ State: closed on 2026-12-02 as fixed (s1-fix-b15).
 Point 1: `src/contracts/proto/lgtm/v1/common.proto` now says that a caller that falls behind during a half-written message gets a closed connection, and that a closed connection is also a signal to open the call again. Its generated files were regenerated.
 `TestRepositoryWatchLagEndingsWithTheRealWriter` in `src/server/internal/projects/watch_lag_endings_test.go` covers both endings with the writer of net/http. A watch that falls behind while it loads a record ends with aborted and the fixed sentence. A watch that falls behind while a frame of 1 MiB is half written ends with a closed connection. After either ending, a reopened watch receives the complete list.
 
+## 1713. A long machine name pushes the machine detail off a phone screen
+
+Found on 2026-11-28 in a dry run of the deployed repository check, with a machine whose name was 53 characters long.
+On a phone, the Machines table becomes as wide as the machine's name, and the detail below the row takes the same width.
+The paths of the watched folders then run past the right edge of the screen, although they wrap when the name is short.
+On a desktop the same name pushes the last columns of the table out of view.
+What must hold: a long name wraps or is shortened inside the screen's width, so that the detail stays readable. The form is a visible change.
+Where: the Machines table and `MachineDetail` in `src/frontend/src/screens/service.tsx`.
+
+State: closed on 2026-12-02 as fixed (s1-fix-web6).
+The name cell of the Machines table is a grid whose name track is `minmax(0, max-content)`, so the column gives up width when the screen is narrow and keeps its natural width when there is room.
+The name in the table ends with an ellipsis when it does not fit, and its title holds the full name.
+The detail's list under "This machine" has a new first line, Name, with the full name, which wraps at any character.
+A machine without a connection time no longer puts a stray "0" into that list, which had pushed every later term into the wrong column.
+The check is `src/frontend/e2e/machine-long-name.spec.ts`, on desktop and phone. Before the fix, the table scrolled sideways by 213 pixels on desktop and by 286 pixels on the phone; after it, the table, the detail, the full name and the watched folder all stay inside the screen.
+The changes are in `src/frontend/src/screens/service.tsx`, `src/frontend/src/css/service.css` and the text catalog. Two locators of `src/frontend/e2e/repository-watch.spec.ts` now allow the repeated name in an open detail.
+
 ## 1714. A machine raises its own event mark through the numbers it reports in Hello
 
 Found on 2026-11-28 while designing the rule that the server is the authority on a machine's history.
@@ -17483,6 +17500,22 @@ What must hold: no journal read or write runs while a numbering callback can wai
 Where: `src/client/internal/runner/runner.go`; `src/client/internal/runner/turn.go`.
 It does not block the build.
 State: closed on 2026-12-02 as fixed by stating the bound (s1-fix-b11). The comment of `saveJournal` in `src/client/internal/runner/runner.go` states it: the lease wait is bounded by `guardLeaseWait`, and the journal's read or write is bounded by the disk of the client's state folder, which also holds `client.db`. The link saves a command's receipt there before admission and numbers every report there inside the gate where `CommitRelease` and `WithInventory` take the lock, so a stalled disk stalls admission and numbering with or without the lock. Moving the journal out of the lock would split the durable half of a start's exclusion from its lookup. A comment has no failing test.
+
+## 1775. One workspace test of the website can fail in the whole browser suite
+
+Found on 2026-11-28. `machine slots count unreleased leads` in `src/frontend/e2e/agent-workspace.spec.ts` failed once at desktop width in a run of the whole browser suite on a busy host. It passed ten times in a row when it ran alone, and in a run of its file beside the creation spec.
+
+What must hold: the case does not depend on timing that a busy host breaks.
+Where: `src/frontend/e2e/agent-workspace.spec.ts`.
+It does not block the build.
+
+State: closed on 2026-12-02; the cause is outside the case (s1-fix-web6).
+The failure came from a run of the whole browser suite on 2026-11-28, on the host's own network. The suite has run in a network namespace that holds only loopback since 2026-12-01.
+On the host's network, test containers add and remove interfaces many times a minute. Chromium then drops every open connection, and the website opens every watch again. This was proven for another spec on 2026-12-01.
+This case is exposed to that drop by design: the fixture answers only the first attempt of each watch, and the case requires that the machines watch is never opened again.
+Ending the Agents watch once in the middle of the case, as a dropped connection does, made it fail on both widths at the step that expects "3 of 7".
+With Chromium's processor slowed twenty times, the case passed on both widths, and none of its steps waits on a deadline of the product.
+The output of the one failed run was not kept, so this cause is the likely one, not a proven one. If the case fails again inside the namespace, the issue opens again.
 
 ## 1776. Two paths of the fresh inventory in the link have no test
 

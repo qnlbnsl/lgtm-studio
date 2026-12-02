@@ -215,6 +215,8 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
     <div>
       <h3>{tx('service.machine_detail.this_machine')}</h3>
       <dl class="dl">
+        <dt>{tx('service.machine_detail.name')}</dt>
+        <dd class="svc-full-name">{m.name}</dd>
         <dt>{tx('service.machine_detail.workspace')}</dt>
         <dd class="mono">{live.on ? details?.workspace : m.workspace}</dd>
         <dt>{tx('service.machine_detail.system')}</dt>
@@ -224,7 +226,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           {!live.on && m.version}
           {!live.on && !repositoryMode && m.version !== s.settings.version ? <> <span class="warn-text">{tx('service.machine_detail.older_than_the_service_version', { version: s.settings.version })}</span></> : ''}
         </dd>
-        {m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
+        {!!m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
         <dt>{tx('service.machine_detail.agent_limit')}</dt>
         <dd>
           {repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
@@ -378,12 +380,12 @@ export function Machines({ s }: ScreenProps) {
         return <>
           <tr key={m.id} class={cx('click', off && 's-warn', off && 'off')} aria-expanded={open} onClick={() => act.toggleExpanded(k)}>
             <td class="state-cell">
-              <span class="row" style="gap:8px">
+              <span class="svc-name">
                 <button type="button" class={cx('svc-twist', open && 'open')} aria-expanded={open} aria-label={open ? tx('service.machines.hide_details_for_name', { name: m.name }) : tx('service.machines.show_details_for_name', { name: m.name })} onClick={(e) => { e.stopPropagation(); act.toggleExpanded(k); }}>
                   <Icon name="chevron-right" size={13} />
                 </button>
                 <Icon name="server" size={14} class="faint" />
-                <b>{m.name}</b>
+                <b class="truncate" title={m.name}>{m.name}</b>
                 {m.here && !live.on && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
             </td>
