@@ -71,6 +71,8 @@ type KeeperFrame struct {
 	//	*KeeperFrame_HandOver
 	//	*KeeperFrame_HandedOver
 	//	*KeeperFrame_GroupGone
+	//	*KeeperFrame_Checkpoint
+	//	*KeeperFrame_CheckpointPassed
 	Frame         isKeeperFrame_Frame `protobuf_oneof:"frame"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -248,6 +250,24 @@ func (x *KeeperFrame) GetGroupGone() *GroupGone {
 	return nil
 }
 
+func (x *KeeperFrame) GetCheckpoint() *Checkpoint {
+	if x != nil {
+		if x, ok := x.Frame.(*KeeperFrame_Checkpoint); ok {
+			return x.Checkpoint
+		}
+	}
+	return nil
+}
+
+func (x *KeeperFrame) GetCheckpointPassed() *CheckpointPassed {
+	if x != nil {
+		if x, ok := x.Frame.(*KeeperFrame_CheckpointPassed); ok {
+			return x.CheckpointPassed
+		}
+	}
+	return nil
+}
+
 type isKeeperFrame_Frame interface {
 	isKeeperFrame_Frame()
 }
@@ -327,6 +347,17 @@ type KeeperFrame_GroupGone struct {
 	GroupGone *GroupGone `protobuf:"bytes,21,opt,name=group_gone,json=groupGone,proto3,oneof"`
 }
 
+type KeeperFrame_Checkpoint struct {
+	// The keeper's runner reached a checkpoint. Only a keeper whose client runs with checkpoints,
+	// which only tests do, sends it.
+	Checkpoint *Checkpoint `protobuf:"bytes,22,opt,name=checkpoint,proto3,oneof"`
+}
+
+type KeeperFrame_CheckpointPassed struct {
+	// The client lets a checkpoint pass, or refuses it.
+	CheckpointPassed *CheckpointPassed `protobuf:"bytes,23,opt,name=checkpoint_passed,json=checkpointPassed,proto3,oneof"`
+}
+
 func (*KeeperFrame_Attach) isKeeperFrame_Frame() {}
 
 func (*KeeperFrame_Attached) isKeeperFrame_Frame() {}
@@ -356,6 +387,10 @@ func (*KeeperFrame_HandOver) isKeeperFrame_Frame() {}
 func (*KeeperFrame_HandedOver) isKeeperFrame_Frame() {}
 
 func (*KeeperFrame_GroupGone) isKeeperFrame_Frame() {}
+
+func (*KeeperFrame_Checkpoint) isKeeperFrame_Frame() {}
+
+func (*KeeperFrame_CheckpointPassed) isKeeperFrame_Frame() {}
 
 // Attach is the client's first frame. The keeper refuses a wrong secret by closing the socket.
 type Attach struct {
@@ -1639,11 +1674,151 @@ func (*EndNow) Descriptor() ([]byte, []int) {
 	return file_lgtm_keeper_v1_keeper_proto_rawDescGZIP(), []int{18}
 }
 
+// Checkpoint names a step of the keeper's runner that a test can observe or hold. The keeper's
+// runner waits at the step until the client answers with CheckpointPassed. A keeper without a
+// client holds the checkpoint and sends it to the next client that attaches.
+type Checkpoint struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The keeper's number of the checkpoint, unique within the keeper.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The name of the step, such as before-prompt-write.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The agent of the step.
+	AgentId string `protobuf:"bytes,3,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The start of the step.
+	StartId string `protobuf:"bytes,4,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// The number that the step carries, such as a turn's number, or 0.
+	Number        uint64 `protobuf:"varint,5,opt,name=number,proto3" json:"number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Checkpoint) Reset() {
+	*x = Checkpoint{}
+	mi := &file_lgtm_keeper_v1_keeper_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Checkpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Checkpoint) ProtoMessage() {}
+
+func (x *Checkpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_keeper_v1_keeper_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Checkpoint.ProtoReflect.Descriptor instead.
+func (*Checkpoint) Descriptor() ([]byte, []int) {
+	return file_lgtm_keeper_v1_keeper_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *Checkpoint) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Checkpoint) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *Checkpoint) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *Checkpoint) GetNumber() uint64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+// CheckpointPassed answers one Checkpoint.
+type CheckpointPassed struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The number of the checkpoint.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// True when the client refused the step. The keeper's runner then ends the step as a refused
+	// checkpoint ends it in the client.
+	Refused       bool `protobuf:"varint,2,opt,name=refused,proto3" json:"refused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckpointPassed) Reset() {
+	*x = CheckpointPassed{}
+	mi := &file_lgtm_keeper_v1_keeper_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckpointPassed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckpointPassed) ProtoMessage() {}
+
+func (x *CheckpointPassed) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_keeper_v1_keeper_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckpointPassed.ProtoReflect.Descriptor instead.
+func (*CheckpointPassed) Descriptor() ([]byte, []int) {
+	return file_lgtm_keeper_v1_keeper_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CheckpointPassed) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *CheckpointPassed) GetRefused() bool {
+	if x != nil {
+		return x.Refused
+	}
+	return false
+}
+
 var File_lgtm_keeper_v1_keeper_proto protoreflect.FileDescriptor
 
 const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/keeper/v1/keeper.proto\x12\x0elgtm.keeper.v1\x1a\x19lgtm/link/v1/agents.proto\x1a\x1blgtm/link/v1/commands.proto\x1a\x17lgtm/link/v1/link.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tools.proto\x1a\x18lgtm/link/v1/usage.proto\"\xb7\a\n" +
+	"\x1blgtm/keeper/v1/keeper.proto\x12\x0elgtm.keeper.v1\x1a\x19lgtm/link/v1/agents.proto\x1a\x1blgtm/link/v1/commands.proto\x1a\x17lgtm/link/v1/link.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tools.proto\x1a\x18lgtm/link/v1/usage.proto\"\xc6\b\n" +
 	"\vKeeperFrame\x120\n" +
 	"\x06attach\x18\x01 \x01(\v2\x16.lgtm.keeper.v1.AttachH\x00R\x06attach\x126\n" +
 	"\battached\x18\x02 \x01(\v2\x18.lgtm.keeper.v1.AttachedH\x00R\battached\x121\n" +
@@ -1663,7 +1838,11 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\vhanded_over\x18\x14 \x01(\v2\x1a.lgtm.keeper.v1.HandedOverH\x00R\n" +
 	"handedOver\x12:\n" +
 	"\n" +
-	"group_gone\x18\x15 \x01(\v2\x19.lgtm.keeper.v1.GroupGoneH\x00R\tgroupGoneB\a\n" +
+	"group_gone\x18\x15 \x01(\v2\x19.lgtm.keeper.v1.GroupGoneH\x00R\tgroupGone\x12<\n" +
+	"\n" +
+	"checkpoint\x18\x16 \x01(\v2\x1a.lgtm.keeper.v1.CheckpointH\x00R\n" +
+	"checkpoint\x12O\n" +
+	"\x11checkpoint_passed\x18\x17 \x01(\v2 .lgtm.keeper.v1.CheckpointPassedH\x00R\x10checkpointPassedB\a\n" +
 	"\x05frame\"\x81\x02\n" +
 	"\x06Attach\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x16\n" +
@@ -1745,7 +1924,17 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\tGroupGone\x127\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12%\n" +
 	"\x0ebefore_started\x18\x02 \x01(\bR\rbeforeStarted\"\b\n" +
-	"\x06EndNowBMZKgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1;keeperv1b\x06proto3"
+	"\x06EndNow\"~\n" +
+	"\n" +
+	"Checkpoint\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
+	"\bagent_id\x18\x03 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x04 \x01(\tR\astartId\x12\x16\n" +
+	"\x06number\x18\x05 \x01(\x04R\x06number\"<\n" +
+	"\x10CheckpointPassed\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x18\n" +
+	"\arefused\x18\x02 \x01(\bR\arefusedBMZKgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1;keeperv1b\x06proto3"
 
 var (
 	file_lgtm_keeper_v1_keeper_proto_rawDescOnce sync.Once
@@ -1759,7 +1948,7 @@ func file_lgtm_keeper_v1_keeper_proto_rawDescGZIP() []byte {
 	return file_lgtm_keeper_v1_keeper_proto_rawDescData
 }
 
-var file_lgtm_keeper_v1_keeper_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_lgtm_keeper_v1_keeper_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_lgtm_keeper_v1_keeper_proto_goTypes = []any{
 	(*KeeperFrame)(nil),                     // 0: lgtm.keeper.v1.KeeperFrame
 	(*Attach)(nil),                          // 1: lgtm.keeper.v1.Attach
@@ -1780,24 +1969,26 @@ var file_lgtm_keeper_v1_keeper_proto_goTypes = []any{
 	(*HandedOver)(nil),                      // 16: lgtm.keeper.v1.HandedOver
 	(*GroupGone)(nil),                       // 17: lgtm.keeper.v1.GroupGone
 	(*EndNow)(nil),                          // 18: lgtm.keeper.v1.EndNow
-	(v1.CommandOutcome)(0),                  // 19: lgtm.link.v1.CommandOutcome
-	(*v1.Prompt)(nil),                       // 20: lgtm.link.v1.Prompt
-	(*v1.Steer)(nil),                        // 21: lgtm.link.v1.Steer
-	(*v1.CancelTurn)(nil),                   // 22: lgtm.link.v1.CancelTurn
-	(*v1.StopAgent)(nil),                    // 23: lgtm.link.v1.StopAgent
-	(*v1.AnswerRequest)(nil),                // 24: lgtm.link.v1.AnswerRequest
-	(*v1.SetLevel)(nil),                     // 25: lgtm.link.v1.SetLevel
-	(*v1.AgentStarted)(nil),                 // 26: lgtm.link.v1.AgentStarted
-	(*v1.ThreadOutput)(nil),                 // 27: lgtm.link.v1.ThreadOutput
-	(*v1.TurnEnded)(nil),                    // 28: lgtm.link.v1.TurnEnded
-	(*v1.MessageDelivered)(nil),             // 29: lgtm.link.v1.MessageDelivered
-	(*v1.RequestAsked)(nil),                 // 30: lgtm.link.v1.RequestAsked
-	(*v1.RequestClosed)(nil),                // 31: lgtm.link.v1.RequestClosed
-	(*v1.AccountUsageObserved)(nil),         // 32: lgtm.link.v1.AccountUsageObserved
-	(*v1.CallToolRequest)(nil),              // 33: lgtm.link.v1.CallToolRequest
-	(*v1.CallToolResponse)(nil),             // 34: lgtm.link.v1.CallToolResponse
-	(*v1.GetStartInstructionsResponse)(nil), // 35: lgtm.link.v1.GetStartInstructionsResponse
-	(v1.AgentReportReason)(0),               // 36: lgtm.link.v1.AgentReportReason
+	(*Checkpoint)(nil),                      // 19: lgtm.keeper.v1.Checkpoint
+	(*CheckpointPassed)(nil),                // 20: lgtm.keeper.v1.CheckpointPassed
+	(v1.CommandOutcome)(0),                  // 21: lgtm.link.v1.CommandOutcome
+	(*v1.Prompt)(nil),                       // 22: lgtm.link.v1.Prompt
+	(*v1.Steer)(nil),                        // 23: lgtm.link.v1.Steer
+	(*v1.CancelTurn)(nil),                   // 24: lgtm.link.v1.CancelTurn
+	(*v1.StopAgent)(nil),                    // 25: lgtm.link.v1.StopAgent
+	(*v1.AnswerRequest)(nil),                // 26: lgtm.link.v1.AnswerRequest
+	(*v1.SetLevel)(nil),                     // 27: lgtm.link.v1.SetLevel
+	(*v1.AgentStarted)(nil),                 // 28: lgtm.link.v1.AgentStarted
+	(*v1.ThreadOutput)(nil),                 // 29: lgtm.link.v1.ThreadOutput
+	(*v1.TurnEnded)(nil),                    // 30: lgtm.link.v1.TurnEnded
+	(*v1.MessageDelivered)(nil),             // 31: lgtm.link.v1.MessageDelivered
+	(*v1.RequestAsked)(nil),                 // 32: lgtm.link.v1.RequestAsked
+	(*v1.RequestClosed)(nil),                // 33: lgtm.link.v1.RequestClosed
+	(*v1.AccountUsageObserved)(nil),         // 34: lgtm.link.v1.AccountUsageObserved
+	(*v1.CallToolRequest)(nil),              // 35: lgtm.link.v1.CallToolRequest
+	(*v1.CallToolResponse)(nil),             // 36: lgtm.link.v1.CallToolResponse
+	(*v1.GetStartInstructionsResponse)(nil), // 37: lgtm.link.v1.GetStartInstructionsResponse
+	(v1.AgentReportReason)(0),               // 38: lgtm.link.v1.AgentReportReason
 }
 var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	1,  // 0: lgtm.keeper.v1.KeeperFrame.attach:type_name -> lgtm.keeper.v1.Attach
@@ -1815,34 +2006,36 @@ var file_lgtm_keeper_v1_keeper_proto_depIdxs = []int32{
 	15, // 12: lgtm.keeper.v1.KeeperFrame.hand_over:type_name -> lgtm.keeper.v1.HandOver
 	16, // 13: lgtm.keeper.v1.KeeperFrame.handed_over:type_name -> lgtm.keeper.v1.HandedOver
 	17, // 14: lgtm.keeper.v1.KeeperFrame.group_gone:type_name -> lgtm.keeper.v1.GroupGone
-	14, // 15: lgtm.keeper.v1.Attach.secrets:type_name -> lgtm.keeper.v1.FilterSecrets
-	3,  // 16: lgtm.keeper.v1.Attached.commands:type_name -> lgtm.keeper.v1.TakenCommand
-	19, // 17: lgtm.keeper.v1.TakenCommand.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	20, // 18: lgtm.keeper.v1.AgentCommand.prompt:type_name -> lgtm.link.v1.Prompt
-	21, // 19: lgtm.keeper.v1.AgentCommand.steer:type_name -> lgtm.link.v1.Steer
-	22, // 20: lgtm.keeper.v1.AgentCommand.cancel_turn:type_name -> lgtm.link.v1.CancelTurn
-	23, // 21: lgtm.keeper.v1.AgentCommand.stop_agent:type_name -> lgtm.link.v1.StopAgent
-	24, // 22: lgtm.keeper.v1.AgentCommand.answer_request:type_name -> lgtm.link.v1.AnswerRequest
-	25, // 23: lgtm.keeper.v1.AgentCommand.set_level:type_name -> lgtm.link.v1.SetLevel
-	19, // 24: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	26, // 25: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
-	27, // 26: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
-	28, // 27: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
-	29, // 28: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	30, // 29: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
-	31, // 30: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
-	32, // 31: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
-	33, // 32: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
-	34, // 33: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
-	10, // 34: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
-	35, // 35: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
-	13, // 36: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
-	36, // 37: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	19, // 15: lgtm.keeper.v1.KeeperFrame.checkpoint:type_name -> lgtm.keeper.v1.Checkpoint
+	20, // 16: lgtm.keeper.v1.KeeperFrame.checkpoint_passed:type_name -> lgtm.keeper.v1.CheckpointPassed
+	14, // 17: lgtm.keeper.v1.Attach.secrets:type_name -> lgtm.keeper.v1.FilterSecrets
+	3,  // 18: lgtm.keeper.v1.Attached.commands:type_name -> lgtm.keeper.v1.TakenCommand
+	21, // 19: lgtm.keeper.v1.TakenCommand.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	22, // 20: lgtm.keeper.v1.AgentCommand.prompt:type_name -> lgtm.link.v1.Prompt
+	23, // 21: lgtm.keeper.v1.AgentCommand.steer:type_name -> lgtm.link.v1.Steer
+	24, // 22: lgtm.keeper.v1.AgentCommand.cancel_turn:type_name -> lgtm.link.v1.CancelTurn
+	25, // 23: lgtm.keeper.v1.AgentCommand.stop_agent:type_name -> lgtm.link.v1.StopAgent
+	26, // 24: lgtm.keeper.v1.AgentCommand.answer_request:type_name -> lgtm.link.v1.AnswerRequest
+	27, // 25: lgtm.keeper.v1.AgentCommand.set_level:type_name -> lgtm.link.v1.SetLevel
+	21, // 26: lgtm.keeper.v1.CommandDone.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	28, // 27: lgtm.keeper.v1.Report.agent_started:type_name -> lgtm.link.v1.AgentStarted
+	29, // 28: lgtm.keeper.v1.Report.thread_output:type_name -> lgtm.link.v1.ThreadOutput
+	30, // 29: lgtm.keeper.v1.Report.turn_ended:type_name -> lgtm.link.v1.TurnEnded
+	31, // 30: lgtm.keeper.v1.Report.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
+	32, // 31: lgtm.keeper.v1.Report.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	33, // 32: lgtm.keeper.v1.Report.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	34, // 33: lgtm.keeper.v1.Report.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	35, // 34: lgtm.keeper.v1.ToolCall.request:type_name -> lgtm.link.v1.CallToolRequest
+	36, // 35: lgtm.keeper.v1.ToolAnswer.response:type_name -> lgtm.link.v1.CallToolResponse
+	10, // 36: lgtm.keeper.v1.ToolAnswer.unavailable:type_name -> lgtm.keeper.v1.ToolUnavailable
+	37, // 37: lgtm.keeper.v1.Instructions.response:type_name -> lgtm.link.v1.GetStartInstructionsResponse
+	13, // 38: lgtm.keeper.v1.Instructions.unavailable:type_name -> lgtm.keeper.v1.InstructionsUnavailable
+	38, // 39: lgtm.keeper.v1.GroupGone.reason:type_name -> lgtm.link.v1.AgentReportReason
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_keeper_v1_keeper_proto_init() }
@@ -1866,6 +2059,8 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 		(*KeeperFrame_HandOver)(nil),
 		(*KeeperFrame_HandedOver)(nil),
 		(*KeeperFrame_GroupGone)(nil),
+		(*KeeperFrame_Checkpoint)(nil),
+		(*KeeperFrame_CheckpointPassed)(nil),
 	}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_keeper_v1_keeper_proto_msgTypes[3].OneofWrappers = []any{}
@@ -1900,7 +2095,7 @@ func file_lgtm_keeper_v1_keeper_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_keeper_v1_keeper_proto_rawDesc), len(file_lgtm_keeper_v1_keeper_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

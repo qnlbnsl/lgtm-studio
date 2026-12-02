@@ -14,6 +14,8 @@ message lgtm.keeper.v1.KeeperFrame
   19 hand_over lgtm.keeper.v1.HandOver oneof=frame
   20 handed_over lgtm.keeper.v1.HandedOver oneof=frame
   21 group_gone lgtm.keeper.v1.GroupGone oneof=frame
+  22 checkpoint lgtm.keeper.v1.Checkpoint oneof=frame
+  23 checkpoint_passed lgtm.keeper.v1.CheckpointPassed oneof=frame
 message lgtm.keeper.v1.Attach
   1 protocol_version uint32
   2 secret bytes
@@ -77,3 +79,12 @@ message lgtm.keeper.v1.GroupGone
   1 reason lgtm.link.v1.AgentReportReason
   2 before_started bool
 message lgtm.keeper.v1.EndNow
+message lgtm.keeper.v1.Checkpoint
+  1 id uint64
+  2 name string
+  3 agent_id string
+  4 start_id string
+  5 number uint64
+message lgtm.keeper.v1.CheckpointPassed
+  1 id uint64
+  2 refused bool

@@ -801,6 +801,8 @@ type visibleOutput struct {
 	hasTitle bool
 	status   linkv1.ToolStatus
 	note     bool
+	// noteKind is the kind of a note. Unspecified is the note "permission refused".
+	noteKind linkv1.OutputNoteKind
 	toolKey  [sha256.Size]byte
 	update   bool
 	credit   int
@@ -847,6 +849,13 @@ func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitle
 			note.title = *frame.Params.Tool.Title
 		}
 		return note
+	case acpModeSetBackMethod:
+		// The runner set back a mode above the agent's level, which the title names (level.go).
+		note := &visibleOutput{item: newOutputItem(), note: true, noteKind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK}
+		if titles.permission != nil {
+			note.title = string(titles.permission)
+		}
+		return note
 	case "session/update":
 		if frame.Params.Update.Kind != "tool_call" && frame.Params.Update.Kind != "tool_call_update" {
 			return nil
@@ -887,6 +896,9 @@ func (s *outputSender) sendVisible() (bool, error) {
 		event := s.outputEvent(visible.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE)
 		subject := s.display(visible.title, outputSubjectLimit)
 		note := &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED}
+		if visible.noteKind != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_UNSPECIFIED {
+			note.Kind = visible.noteKind
+		}
 		if subject != "" {
 			note.Subject = proto.String(subject)
 		}

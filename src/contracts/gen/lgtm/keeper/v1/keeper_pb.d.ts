@@ -174,6 +174,23 @@ export declare type KeeperFrame = Message<"lgtm.keeper.v1.KeeperFrame"> & {
      */
     value: GroupGone;
     case: "groupGone";
+  } | {
+    /**
+     * The keeper's runner reached a checkpoint. Only a keeper whose client runs with checkpoints,
+     * which only tests do, sends it.
+     *
+     * @generated from field: lgtm.keeper.v1.Checkpoint checkpoint = 22;
+     */
+    value: Checkpoint;
+    case: "checkpoint";
+  } | {
+    /**
+     * The client lets a checkpoint pass, or refuses it.
+     *
+     * @generated from field: lgtm.keeper.v1.CheckpointPassed checkpoint_passed = 23;
+     */
+    value: CheckpointPassed;
+    case: "checkpointPassed";
   } | { case: undefined; value?: undefined };
 };
 
@@ -792,4 +809,82 @@ export declare type EndNow = Message<"lgtm.keeper.v1.EndNow"> & {
  * Use `create(EndNowSchema)` to create a new message.
  */
 export declare const EndNowSchema: GenMessage<EndNow>;
+
+/**
+ * Checkpoint names a step of the keeper's runner that a test can observe or hold. The keeper's
+ * runner waits at the step until the client answers with CheckpointPassed. A keeper without a
+ * client holds the checkpoint and sends it to the next client that attaches.
+ *
+ * @generated from message lgtm.keeper.v1.Checkpoint
+ */
+export declare type Checkpoint = Message<"lgtm.keeper.v1.Checkpoint"> & {
+  /**
+   * The keeper's number of the checkpoint, unique within the keeper.
+   *
+   * @generated from field: uint64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * The name of the step, such as before-prompt-write.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The agent of the step.
+   *
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * The start of the step.
+   *
+   * @generated from field: string start_id = 4;
+   */
+  startId: string;
+
+  /**
+   * The number that the step carries, such as a turn's number, or 0.
+   *
+   * @generated from field: uint64 number = 5;
+   */
+  number: bigint;
+};
+
+/**
+ * Describes the message lgtm.keeper.v1.Checkpoint.
+ * Use `create(CheckpointSchema)` to create a new message.
+ */
+export declare const CheckpointSchema: GenMessage<Checkpoint>;
+
+/**
+ * CheckpointPassed answers one Checkpoint.
+ *
+ * @generated from message lgtm.keeper.v1.CheckpointPassed
+ */
+export declare type CheckpointPassed = Message<"lgtm.keeper.v1.CheckpointPassed"> & {
+  /**
+   * The number of the checkpoint.
+   *
+   * @generated from field: uint64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * True when the client refused the step. The keeper's runner then ends the step as a refused
+   * checkpoint ends it in the client.
+   *
+   * @generated from field: bool refused = 2;
+   */
+  refused: boolean;
+};
+
+/**
+ * Describes the message lgtm.keeper.v1.CheckpointPassed.
+ * Use `create(CheckpointPassedSchema)` to create a new message.
+ */
+export declare const CheckpointPassedSchema: GenMessage<CheckpointPassed>;
 

@@ -96,6 +96,8 @@ type acpSession struct {
 
 	// requests are the permission requests that wait for the owner (requests.go).
 	requests acpRequests
+	// levels is the agent's level and the mode option that carries it (level.go).
+	levels acpLevels
 
 	// turnUsage holds the token counts of each ended turn until its terminal report takes them
 	// (usage.go). It is guarded by mu.
@@ -556,6 +558,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	}
 	choices := sessionChoices{ModeID: mode}
 	s.requests.setLevel(start.GetPermissionLevel())
+	s.levels.configure(start.GetPermissionLevel(), actualMode)
 	if s.safeKey(model.Current) {
 		choices.ModelID = model.Current
 	}

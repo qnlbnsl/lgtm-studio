@@ -28,6 +28,10 @@ const (
 	DecisionReplay
 	DecisionInterrupted
 	DecisionExpired
+	// DecisionAdopted runs an earlier process's command of an agent again, through the keeper that
+	// this process attached. Its expiry is not checked here: only the keeper knows whether it took
+	// the command, and a recorded result comes before every rule of expiry.
+	DecisionAdopted
 )
 
 const (
@@ -231,9 +235,13 @@ func writeReceiptSeals(tx *bolt.Tx, seals []receiptSeal) error {
 	return nil
 }
 
-// Begin records a new command before returning DecisionRun.
+// Begin records a new command before returning DecisionRun. It reports an adopted command as
+// DecisionRun; the command handler tells the two apart through begin.
 func (s *Store) Begin(c Command, now time.Time) (Decision, []byte, error) {
 	decision, result, err := s.begin(c, now)
+	if decision == DecisionAdopted {
+		decision = DecisionRun
+	}
 	return decision, result.replayBytes(decision), err
 }
 
@@ -256,7 +264,7 @@ func (s *Store) begin(c Command, now time.Time) (Decision, savedResult, error) {
 			return 0, savedResult{}, err
 		}
 		if adopted {
-			return DecisionRun, savedResult{}, nil
+			return DecisionAdopted, savedResult{}, nil
 		}
 	}
 	if err != nil || decision != 0 {

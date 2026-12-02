@@ -71,6 +71,11 @@ message KeeperFrame {
     HandedOver handed_over = 20;
     // The keeper says that the agent's process group is gone.
     GroupGone group_gone = 21;
+    // The keeper's runner reached a checkpoint. Only a keeper whose client runs with checkpoints,
+    // which only tests do, sends it.
+    Checkpoint checkpoint = 22;
+    // The client lets a checkpoint pass, or refuses it.
+    CheckpointPassed checkpoint_passed = 23;
   }
 }
 
@@ -253,3 +258,28 @@ message GroupGone {
 
 // EndNow ends the agent at once, as a stop does, and the keeper writes the proof. It never changes.
 message EndNow {}
+
+// Checkpoint names a step of the keeper's runner that a test can observe or hold. The keeper's
+// runner waits at the step until the client answers with CheckpointPassed. A keeper without a
+// client holds the checkpoint and sends it to the next client that attaches.
+message Checkpoint {
+  // The keeper's number of the checkpoint, unique within the keeper.
+  uint64 id = 1;
+  // The name of the step, such as before-prompt-write.
+  string name = 2;
+  // The agent of the step.
+  string agent_id = 3;
+  // The start of the step.
+  string start_id = 4;
+  // The number that the step carries, such as a turn's number, or 0.
+  uint64 number = 5;
+}
+
+// CheckpointPassed answers one Checkpoint.
+message CheckpointPassed {
+  // The number of the checkpoint.
+  uint64 id = 1;
+  // True when the client refused the step. The keeper's runner then ends the step as a refused
+  // checkpoint ends it in the client.
+  bool refused = 2;
+}

@@ -273,6 +273,15 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		}
 		h.coalesceRunner(attempt)
 		return false, nil
+	case DecisionAdopted:
+		// Only a command of an agent is adopted. It skips the expiry check: the runner hands it to
+		// the keeper, which answers with its own outcome when it took the command, and the runner
+		// applies the expiry only when the keeper never took it.
+		if kind == 0 {
+			return false, ErrStoreDamaged
+		}
+		unlock()
+		return false, h.startRunner(ctx, attempt, msg, kind, clock, admission, cmd.ExpiresAt)
 	case DecisionRun:
 		if isScan {
 			h.active = &activeScan{attempt: attempt}

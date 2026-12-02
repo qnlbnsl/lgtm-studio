@@ -90,6 +90,10 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	if method == "session/update" {
 		if session == id {
 			s.tapRateLimit(reader, id)
+			// An update of the session's mode sets back a mode above the agent's level (level.go).
+			if handled, err := s.readModeUpdate(ctx, reader, pending); handled {
+				return err
+			}
 		}
 		if pending == nil || pending.turn == nil || session != "" && session != id {
 			return skipACPLine(reader)
@@ -116,6 +120,10 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	}
 	if method == acpElicitationMethod {
 		return s.readElicitation(ctx, reader, pending)
+	}
+	// The answer to a change of the mode is read beside the pending request (level.go).
+	if handled, err := s.readLevelReply(ctx, reader, method); handled {
+		return err
 	}
 
 	if pending.needsProof() && pending.output == nil {

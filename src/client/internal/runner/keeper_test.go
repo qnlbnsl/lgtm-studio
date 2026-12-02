@@ -73,6 +73,8 @@ type keeperFixture struct {
 	launch adapterLaunch
 	// clientWait is the keepers' wait without any client. Zero means the product's hour.
 	clientWait time.Duration
+	// checkpoint is the clients' checkpoint callback, or nil.
+	checkpoint func(context.Context, string, string, string, uint64) error
 }
 
 func newKeeperFixture(t *testing.T, script acpScript) *keeperFixture {
@@ -101,9 +103,10 @@ func (f *keeperFixture) open(t *testing.T, run string) (*Runner, context.CancelF
 	r, err := New(ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
 		Limit: 4, HelperExecutable: f.build.helper, RunID: run, Keepers: true, KeeperClientWait: f.clientWait,
-		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
-		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
-		Emit:   f.buffer.emit,
+		Checkpoint: f.checkpoint,
+		Filter:     outputFixtureOptions(&outputEventRecorder{}).Filter,
+		Launch:     func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
+		Emit:       f.buffer.emit,
 	})
 	if err != nil {
 		cancel()

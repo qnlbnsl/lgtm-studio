@@ -296,17 +296,19 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 	case linkv1.RequestAction_REQUEST_ACTION_READ, linkv1.RequestAction_REQUEST_ACTION_EDIT:
 		asked.Subject = &linkv1.PermissionAsked_Files{Files: s.requestFiles(p, call)}
 	case linkv1.RequestAction_REQUEST_ACTION_FETCH:
+		// A Fetch whose host cannot be read, such as Claude Code's web search that names only a
+		// query, is reported without a subject. The owner is asked, and no rule for a host
+		// answers it.
 		host := p.input.host
 		if host == "" {
 			if parsed, err := url.Parse(p.input.url); err == nil {
 				host = parsed.Hostname()
 			}
 		}
-		if host == "" || len(host) > requestHostLimit {
-			return nil, nil
+		if host != "" && len(host) <= requestHostLimit {
+			host, _ = s.requestDisplay(host, requestHostLimit)
+			asked.Subject = &linkv1.PermissionAsked_Host{Host: host}
 		}
-		host, _ = s.requestDisplay(host, requestHostLimit)
-		asked.Subject = &linkv1.PermissionAsked_Host{Host: host}
 	case linkv1.RequestAction_REQUEST_ACTION_TOOL:
 		asked.Subject = &linkv1.PermissionAsked_Tool{Tool: s.requestTool(p, call, asked.Title)}
 	case linkv1.RequestAction_REQUEST_ACTION_MODE:

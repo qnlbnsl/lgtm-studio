@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -32,6 +33,8 @@ type Runtime struct {
 	Instructions StartInstructions
 	// Tools is the link's value for Options.Tools.
 	Tools ToolCaller
+	// KeeperTaken is the link's value for Options.KeeperTaken.
+	KeeperTaken KeeperTakenStore
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -51,6 +54,9 @@ type Options struct {
 	// Emit tries one append. It calls CommitRelease for cleanup reports.
 	Emit           func(context.Context, *linkv1.Event) (uint64, error)
 	SpaceAvailable func() <-chan struct{}
+	// KeeperTaken keeps the keeper's sequence of each report that Emit numbered, in the same
+	// write. Without it, the client keeps the sequence in a file beside the start's journal.
+	KeeperTaken    KeeperTakenStore
 	Checkpoint     func(context.Context, string, string, string, uint64) error
 	NewCancelTimer func(time.Duration) (<-chan time.Time, func())
 
@@ -294,6 +300,8 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		}), nil
 	case *linkv1.Command_AnswerRequest:
 		return r.admitAnswer(cmd.GetAnswerRequest(), canStart)
+	case *linkv1.Command_SetLevel:
+		return r.admitSetLevel(cmd.GetSetLevel(), canStart)
 	default:
 		return nil, errRunnerCommand
 	}
@@ -313,8 +321,31 @@ func validKeptCommand(cmd *linkv1.Command) bool {
 	case *linkv1.Command_AnswerRequest:
 		return validTarget(action.AnswerRequest.GetAgentId(), action.AnswerRequest.GetStartId()) &&
 			action.AnswerRequest.GetRequest() != 0 && action.AnswerRequest.GetAnswer() != nil
+	case *linkv1.Command_SetLevel:
+		return validTarget(action.SetLevel.GetAgentId(), action.SetLevel.GetStartId()) && validLevel(action.SetLevel.GetLevel())
 	}
 	return false
+}
+
+// KeptCommandStart returns the start of a command that a keeper runs, or "". The link writes it
+// into the command's receipt before it admits the command, so that a later process can hand the
+// command to the same keeper again. It follows validKeptCommand, so a command of an agent that the
+// keeper runs is never missing from the link's list.
+func KeptCommandStart(cmd *linkv1.Command) string {
+	if !validKeptCommand(cmd) {
+		return ""
+	}
+	message := cmd.ProtoReflect()
+	field := message.WhichOneof(message.Descriptor().Oneofs().ByName("action"))
+	if field == nil || field.Message() == nil {
+		return ""
+	}
+	action := message.Get(field).Message()
+	start := action.Descriptor().Fields().ByName("start_id")
+	if start == nil || start.Kind() != protoreflect.StringKind || start.IsList() {
+		return ""
+	}
+	return action.Get(start).String()
 }
 
 func validTarget(agent, start string) bool {
@@ -1107,6 +1138,15 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 			})
 			continue
 		}
+		if l.kept && l.keeper != nil && (l.keeper.heldEnd || l.keeper.end != nil) {
+			// The agent's group is gone, and its keeper holds the agent's reports and its end for
+			// this process, which numbers them after this inventory. The start lives on until its
+			// end is numbered, so the server adopts it and then applies the end with its reason.
+			starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
+				AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: true, Kept: true,
+			})
+			continue
+		}
 		path := r.journalPath(l.id)
 		if l.record.kept() {
 			// The guard that the keeper's runner started proves whether the group lives.
@@ -1157,7 +1197,15 @@ func (r *Runner) EndAgents(ctx context.Context) error {
 	r.mu.Lock()
 	var keepers []guardJournal
 	for _, l := range r.leads {
-		if l.keeper == nil || !l.keeper.alive() {
+		if l.keeper == nil {
+			continue
+		}
+		if l.endReason == 0 {
+			// The removal ends the agent as a stop does. The mark also keeps a handover that is
+			// under way from starting a keeper of the current build for it.
+			l.endReason, l.beforeStart = reasonStopped, l.preparing
+		}
+		if !l.keeper.alive() {
 			continue
 		}
 		// EndNow ends the agent as a stop does, and it also tells the keeper that the client took
@@ -1194,6 +1242,15 @@ func (r *Runner) Recover(ctx context.Context) error {
 	var releases []pending
 	var kept []*lead
 	heldAgents := make(map[string]bool)
+	// The first pass attaches every kept start and claims its folder. Only the second pass seals
+	// the other starts, and a sealing removes a clean worktree of its start. The journals come in
+	// the order of their hashed names, so a lead whose start ends here could otherwise remove its
+	// worktree before the kept worker that works in it holds its claim.
+	type unkept struct {
+		path  string
+		ended linkv1.AgentReportReason
+	}
+	var rest []unkept
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
@@ -1213,6 +1270,10 @@ func (r *Runner) Recover(ctx context.Context) error {
 				continue
 			}
 		}
+		rest = append(rest, unkept{path, ended})
+	}
+	for _, entry := range rest {
+		path, ended := entry.path, entry.ended
 		if err := recoverGuard(ctx, path, nil); err != nil {
 			// An earlier agent that still runs is named, so the client can say which one.
 			var running *EarlierAgentRunning

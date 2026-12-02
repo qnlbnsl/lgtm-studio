@@ -9246,9 +9246,23 @@ What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-clie
 What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
 Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
 
-## 1865. Runner checkpoints inside a keeper never reach a test
+## 1867. An agent ends when it prints a sign-in value in the seconds after the sign-in changed
 
-Found on 2026-12-02 by item s1-lt2. State: open.
-What happens: since the keeper (s1-surv-C1), the runner of an agent's session runs inside the keeper process. The keeper builds its inner runner with `New(k.ctx, Options{...})` in `src/client/internal/runner/keeper.go` and passes no `Checkpoint`. A test that holds `before-prompt-write`, `before-startup-teardown`, `output-accepted`, `output-backpressured` or `before-agent-started-buffered` therefore never sees the checkpoint: it times out, or the held step runs at once. `TestSprintFiveConversation`, `TestSprintFiveHistoryEffects/LostPromptResult`, `TestSprintFiveTermination/StartupFailureWithChild` and probably `TestSprintFiveOutputFilter/Rotation` fail on it.
-What must hold: a test can hold a step of a runner inside a keeper, as it could before the keeper.
-Where: `keeper.go`, and a way for the keeper to pass checkpoints to a test, such as a keeper frame or a file hold like the client subprocess's.
+Found on 2026-12-02 by item s1-fix-token-leak. State: open.
+What happens: the client sends its list of secrets to the keepers every five seconds, and only when the list changed (`refreshKeeperSecrets` in `src/client/internal/runner/keeper_client.go`). The link's filter learns a new sign-in value at its next read. A keeper that has not yet received the value sends it unmasked in a report. The link's final check refuses the report with "Agent output must be screened again." `emitTaken` turns that refusal into `errRunnerReport`, and `takeReport` ends the agent with the reason "other". The value does not leave the machine. `TestSprintFiveOutputFilter/Rotation` times out waiting for the held suffix in the durable buffer for this reason: it changes the sign-in, and the agent prints the new values a moment later.
+What must hold: a report that the keeper screened with an older list is screened again with the current list, and the agent goes on.
+Where: `takeReport` and `emitTaken` in `src/client/internal/runner/keeper_client.go`, the keeper's filter in `src/client/internal/runner/keeper_filter.go`, and the final check of `ThreadOutput` in `filterReport` in `src/client/internal/link/filter.go`.
+
+## 1868. The keeper's list of secrets can outgrow one keeper frame
+
+Found on 2026-12-02 by item s1-fix-token-leak. State: open.
+What happens: the client sends the whole list of secrets in one `Attach` or `FilterSecrets` frame, and a keeper frame holds at most 64 kibibytes (`keeperFrameLimit`). The list holds six forms of each sign-in value: the value, its hexadecimal form and four Base64 forms, about 8.3 times the value's length. The link's filter never forgets a value, so the list grows with every change of a sign-in. A value of 1,500 bytes, the size of a signed web token, takes about 12,500 bytes of the list. A frame above the limit is not written: an attach then fails, and a connection to a keeper that has run for a while closes.
+What must hold: the client can always give a keeper its whole list of secrets.
+Where: `filterSecrets`, `attachKeeper` and `sendSecrets` in `src/client/internal/runner/keeper_client.go`, `writeKeeperFrame` in `src/client/internal/runner/keeper_frames.go`, and `FilterSecrets` in `src/contracts/proto/lgtm/keeper/v1/`.
+
+## 1869. `TestCodexToolsPermission` fails in a loaded run of the runner package
+
+Found on 2026-12-02 by the orchestrator. State: open.
+What happens: in a run of the whole runner package under the race detector, with eight packages at a time and a load average of 30 to 40, `TestCodexToolsPermission` failed on commits 770126c2 and 653e23e3 with "the command did not complete with COMMAND_OUTCOME_DONE at the required boundary". Alone on the same commits, it passed both times.
+What must hold: the test passes under the load of a full run, or it states the bound that it needs.
+Where: `src/client/internal/runner/codex_tools_test.go` and the waits of its permission flow.

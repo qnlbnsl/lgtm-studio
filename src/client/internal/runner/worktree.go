@@ -113,8 +113,11 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 		return "", worktreeFailure(ctx)
 	}
 
+	// The error of each Git command below lands in err, so a failed command refuses the start. A
+	// show-ref error other than "no result" refuses it as well.
 	ref := "refs/heads/" + branch
-	switch _, err := worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref); {
+	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
+	switch {
 	case err == nil:
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
 	case errors.Is(err, errWorktreeNoResult):
@@ -141,6 +144,11 @@ const maxWorktreeStartPoint = 255
 // full, or, without a start point, the commit that the checkout holds. A start point that is
 // neither, or names nothing in the checkout, is errWorktreeRefused. A start point is never read
 // as a remote branch, a tag or an expression of Git.
+//
+// A branch is read with show-ref, which accepts only the exact reference refs/heads/<point>.
+// rev-parse would also try refs/refs/heads/<point> and refs/tags/refs/heads/<point>. A full commit
+// name has the length of the repository's object format, because Git reads 40 characters in a
+// SHA-256 repository as an abbreviated name.
 func worktreeStartCommit(ctx context.Context, git, dir string, startPoint *string) (string, error) {
 	if startPoint == nil {
 		return worktreeGitOutput(ctx, git, dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
@@ -152,9 +160,17 @@ func worktreeStartCommit(ctx context.Context, git, dir string, startPoint *strin
 	var name string
 	switch {
 	case fullCommitName(point):
+		format, err := worktreeGitOutput(ctx, git, dir, "rev-parse", "--show-object-format")
+		if err != nil || len(point) != objectNameLength(format) {
+			return "", worktreeFailure(ctx)
+		}
 		name = point
 	case validWorktreeBranch(ctx, git, point):
-		name = "refs/heads/" + point
+		object, err := worktreeGitOutput(ctx, git, dir, "show-ref", "--verify", "--hash", "refs/heads/"+point)
+		if err != nil || !fullCommitName(object) {
+			return "", worktreeFailure(ctx)
+		}
+		name = object
 	default:
 		return "", worktreeFailure(ctx)
 	}
@@ -176,6 +192,18 @@ func fullCommitName(name string) bool {
 		}
 	}
 	return true
+}
+
+// objectNameLength is the length of a full object name in the object format that Git names, or 0
+// for a format that the runner does not know.
+func objectNameLength(format string) int {
+	switch format {
+	case "sha1":
+		return 40
+	case "sha256":
+		return 64
+	}
+	return 0
 }
 
 // worktreeRemoveLimit bounds the removal of one worktree. A removal that takes longer is
@@ -210,6 +238,11 @@ func removeAtRelease(workspace, agentID, path string, reason linkv1.AgentReportR
 // stays while another start still claims it, such as a worker that works in its lead's worktree
 // beside the lead. mu guards claims, and releaseWorktree takes it only to read and mark the
 // claims, never while Git runs.
+//
+// A worktree that stayed loses its mark at once. The mark of a removed worktree stays until
+// commitRelease retires the start's claim. Otherwise a worker that opened the folder before the
+// removal could join it through the releasing start's claim, which lasts until then, and start in
+// a deleted folder.
 func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
 	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED {
 		return false
@@ -223,12 +256,13 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 	if !free {
 		return false
 	}
-	defer func() {
+	removed := removeAtRelease(workspace, agentID, path, reason)
+	if !removed {
 		mu.Lock()
 		claims.endRemoval(startID)
 		mu.Unlock()
-	}()
-	return removeAtRelease(workspace, agentID, path, reason)
+	}
+	return removed
 }
 
 // removeWorktree removes agentID's worktree at path and reports whether it is gone.

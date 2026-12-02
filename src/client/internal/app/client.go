@@ -208,7 +208,9 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 // fixtureKeeperClientWait is how long a keeper of a scripted test client waits without a client.
 const fixtureKeeperClientWait = 2 * time.Minute
 
-func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
+// runnerOptions holds the runner's options that every client shares: its limits, its environment
+// and the output filter of the link, which the keepers of its agents apply too.
+func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) runner.Options {
 	filter := linkOptions.Filter
 	settings := runner.Options{
 		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
@@ -227,13 +229,15 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		GuardStartupLimit: opts.GuardStartupLimit,
 		// Every agent runs in a keeper, which outlives this process. The client's end detaches.
 		Keepers: true,
+		// The keepers mask every value that the link's filter masks: the sign-in values that its
+		// source reads, the machine key and each connection token, also one that rotated (issue 1866).
+		Secrets: filter.Secrets,
 	}
-	if signIn := runnerSignInSource(opts); signIn != nil {
-		settings.Secrets = func() []string {
-			values, _ := signIn()
-			return secretForms(values...)
-		}
-	}
+	return settings
+}
+
+func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
+	settings := runnerOptions(linkOptions, opts, stateDir)
 	if fixture := opts.Runner; fixture != nil {
 		settings.HelperExecutable = fixture.HelperExecutable
 		settings.Launch = runner.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
@@ -258,6 +262,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
+		options.KeeperTaken = runtime.KeeperTaken
 		return runner.New(ctx, options)
 	}
 	return nil

@@ -53,6 +53,9 @@ type keeperHandoff struct {
 	ClientWait time.Duration `json:",omitempty"`
 	// SocketDir is the short private folder of the keeper's sockets, made by the client.
 	SocketDir string
+	// Checkpoints says that the client runs with checkpoints, which only tests do. The keeper then
+	// relays the checkpoints that only its own runner reaches.
+	Checkpoints bool `json:",omitempty"`
 }
 
 const (
@@ -149,6 +152,10 @@ type keeper struct {
 	acknowledged bool
 	changed      chan struct{}
 
+	// settledAt is the sequence of the last report before each command's outcome. Attached names an
+	// outcome only when the client took every report up to it.
+	settledAt map[string]uint64
+
 	// The handover to a keeper of the client's current build. handing says that a client asked for
 	// it. inputClosed says that the keeper closed the adapter's input at an idle moment, with the
 	// session handSession. forced says that the adapter did not end in time and was stopped.
@@ -161,6 +168,11 @@ type keeper struct {
 	// requests is the highest request number of the start: from the journal, or from a reported
 	// RequestAsked of this keeper's session.
 	requests uint64
+
+	// The checkpoints of the keeper's runner that wait for a client's CheckpointPassed, in order.
+	checkpoints     map[uint64]*keeperWait[*keeperv1.CheckpointPassed]
+	checkpointOrder []uint64
+	checkpointID    uint64
 }
 
 // keeperWait is one question of the keeper that waits for the client's answer.
@@ -299,6 +311,7 @@ func (k *keeper) run() int {
 		},
 		Filter: k.filter.outputFilter(), RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
 		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
+		Checkpoint:  k.innerCheckpoint(),
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		keeperCheckout: &folders.Reserved{
 			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
@@ -473,7 +486,7 @@ func (k *keeper) serve(raw net.Conn) {
 		ProtocolVersion: keeperProtocolVersion, KeeperProgramSha256: k.program,
 		AgentId: k.request.GetAgentId(), StartId: k.handoff.StartID, SessionId: session,
 		Idle:     idle && len(k.tools) == 0 && k.guidance == nil,
-		Commands: k.attachedCommandsLocked(),
+		Commands: k.attachedCommandsLocked(attach.GetReportsTaken()),
 	}
 	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
 	for _, report := range k.reports {
@@ -481,6 +494,9 @@ func (k *keeper) serve(raw net.Conn) {
 	}
 	for _, id := range k.toolOrder {
 		conn.push(k.tools[id].frame)
+	}
+	for _, id := range k.checkpointOrder {
+		conn.push(k.checkpoints[id].frame)
 	}
 	if k.guidance != nil {
 		conn.push(k.guidance.frame)
@@ -528,6 +544,8 @@ func (k *keeper) serve(raw net.Conn) {
 			k.endNow()
 		case *keeperv1.KeeperFrame_HandOver:
 			k.handOver()
+		case *keeperv1.KeeperFrame_CheckpointPassed:
+			k.passCheckpoint(f.CheckpointPassed)
 		}
 	}
 }
@@ -552,15 +570,28 @@ func (k *keeper) innerState() (*string, bool) {
 	return session, idle
 }
 
-// attachedCommandsLocked names the newest commands that fit into one Attached frame.
-func (k *keeper) attachedCommandsLocked() []*keeperv1.TakenCommand {
+// attachedCommandsLocked names the newest commands that fit into one Attached frame, as copies. A
+// command's outcome is named only when the client took every report before it: taken is the
+// client's last report. Otherwise the command is named as running, and the client hands it again.
+// The keeper then answers with CommandDone behind the reports that it pushes at the attach, so a
+// result still follows the events before it.
+func (k *keeper) attachedCommandsLocked(taken uint64) []*keeperv1.TakenCommand {
 	size := 0
 	first := len(k.commands)
 	for first > 0 && size+proto.Size(k.commands[first-1])+8 <= keeperAttachedBudget {
 		first--
 		size += proto.Size(k.commands[first]) + 8
 	}
-	return append([]*keeperv1.TakenCommand(nil), k.commands[first:]...)
+	named := make([]*keeperv1.TakenCommand, 0, len(k.commands)-first)
+	for _, command := range k.commands[first:] {
+		copied := &keeperv1.TakenCommand{CommandId: command.GetCommandId()}
+		if command.Outcome != nil && k.settledAt[command.GetCommandId()] <= taken {
+			outcome := command.GetOutcome()
+			copied.Outcome = &outcome
+		}
+		named = append(named, copied)
+	}
+	return named
 }
 
 // dropReportsLocked forgets the reports that a client wrote into its buffer.
@@ -623,12 +654,16 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 // ended tells the client how the agent ended, after the proof that its group is gone. An adapter
 // that exited after the keeper closed its input for a handover saved its session, and the keeper
 // names it. Any other end after that close is a failed handover: the agent ends with "client
-// updated".
+// updated". An end that a client or a signal asked for while the input was closed comes first: the
+// agent was stopped, and no keeper resumes it.
 func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	k.mu.Lock()
 	closed, forced, session := k.inputClosed, k.forced, k.handSession
+	stopped := k.ending && !forced
 	k.mu.Unlock()
 	switch {
+	case closed && stopped:
+		k.groupGone(reasonStopped, false)
 	case closed && !forced && reason == reasonExited && session != "" && k.saveRequests() == nil:
 		k.handedOver(session)
 	case closed:
@@ -793,6 +828,8 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 		k.mu.Unlock()
 	case *keeperv1.AgentCommand_AnswerRequest:
 		cmd.Action = &linkv1.Command_AnswerRequest{AnswerRequest: c.AnswerRequest}
+	case *keeperv1.AgentCommand_SetLevel:
+		cmd.Action = &linkv1.Command_SetLevel{SetLevel: c.SetLevel}
 	}
 	run, err := k.inner.Admit(cmd, nil)
 	if err != nil || run == nil {
@@ -809,6 +846,10 @@ func (k *keeper) settle(taken *keeperv1.TakenCommand, outcome linkv1.CommandOutc
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	taken.Outcome = &outcome
+	if k.settledAt == nil {
+		k.settledAt = make(map[string]uint64)
+	}
+	k.settledAt[taken.GetCommandId()] = k.sequence
 	if k.conn != nil {
 		k.conn.push(commandDone(taken.GetCommandId(), outcome))
 	}
@@ -827,17 +868,20 @@ func (k *keeper) CallTool(ctx context.Context, request *linkv1.CallToolRequest) 
 	if !acpIdentifier(id, 128) {
 		id = newToolCallID()
 	}
+	call := proto.Clone(request).(*linkv1.CallToolRequest)
+	call.CallId = id
+	frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolCall{
+		ToolCall: &keeperv1.ToolCall{CallId: id, Request: call},
+	}}
+	// A frame above the limit would never reach a client, so the call is refused at once, as the
+	// link refuses a call larger than one of its messages. The agent reads the sentence.
+	if proto.Size(frame) > keeperFrameLimit {
+		return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, errToolsTooLarge), nil
+	}
 	k.mu.Lock()
 	wait := k.tools[id]
 	if wait == nil {
-		call := proto.Clone(request).(*linkv1.CallToolRequest)
-		call.CallId = id
-		wait = &keeperWait[*keeperv1.ToolAnswer]{
-			frame: &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolCall{
-				ToolCall: &keeperv1.ToolCall{CallId: id, Request: call},
-			}},
-			done: make(chan struct{}),
-		}
+		wait = &keeperWait[*keeperv1.ToolAnswer]{frame: frame, done: make(chan struct{})}
 		k.tools[id] = wait
 		k.toolOrder = append(k.toolOrder, id)
 		if k.conn != nil {
@@ -915,6 +959,88 @@ func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartIns
 	return nil, connect.NewError(connect.CodeUnavailable, errInstructionsMissing)
 }
 
+// keeperCheckpoints are the checkpoints that only the keeper's runner reaches. The client reaches
+// the others of a kept start itself, so the keeper does not relay them twice.
+var keeperCheckpoints = map[string]bool{
+	"before-prompt-write": true, "before-startup-teardown": true, "stop-latched": true,
+}
+
+var errKeeperCheckpoint = errors.New("runner: the client refused a checkpoint of the keeper")
+
+// innerCheckpoint returns the checkpoint of the keeper's runner: nil unless the client runs with
+// checkpoints.
+func (k *keeper) innerCheckpoint() func(context.Context, string, string, string, uint64) error {
+	if !k.handoff.Checkpoints {
+		return nil
+	}
+	return k.checkpoint
+}
+
+// checkpoint relays one checkpoint of the keeper's runner to the client and waits for its answer.
+// The keeper holds the checkpoint while no client is attached, as it holds a tool call.
+func (k *keeper) checkpoint(ctx context.Context, name, agent, start string, number uint64) error {
+	if !keeperCheckpoints[name] {
+		return nil
+	}
+	k.mu.Lock()
+	if k.checkpoints == nil {
+		k.checkpoints = make(map[uint64]*keeperWait[*keeperv1.CheckpointPassed])
+	}
+	k.checkpointID++
+	id := k.checkpointID
+	wait := &keeperWait[*keeperv1.CheckpointPassed]{
+		frame: &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Checkpoint{Checkpoint: &keeperv1.Checkpoint{
+			Id: id, Name: name, AgentId: agent, StartId: start, Number: number,
+		}}},
+		done: make(chan struct{}),
+	}
+	k.checkpoints[id] = wait
+	k.checkpointOrder = append(k.checkpointOrder, id)
+	if k.conn != nil {
+		k.conn.push(wait.frame)
+	}
+	k.mu.Unlock()
+	select {
+	case <-wait.done:
+	case <-ctx.Done():
+		k.forgetCheckpoint(id)
+		return ctx.Err()
+	case <-k.ctx.Done():
+		k.forgetCheckpoint(id)
+		return k.ctx.Err()
+	}
+	if wait.answer.GetRefused() {
+		return errKeeperCheckpoint
+	}
+	return nil
+}
+
+// forgetCheckpoint removes a checkpoint, and reports the one it removed or nil.
+func (k *keeper) forgetCheckpoint(id uint64) *keeperWait[*keeperv1.CheckpointPassed] {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	wait := k.checkpoints[id]
+	if wait == nil {
+		return nil
+	}
+	delete(k.checkpoints, id)
+	for i, other := range k.checkpointOrder {
+		if other == id {
+			k.checkpointOrder = append(k.checkpointOrder[:i:i], k.checkpointOrder[i+1:]...)
+			break
+		}
+	}
+	return wait
+}
+
+// passCheckpoint takes a client's answer to a checkpoint. A second answer changes nothing.
+func (k *keeper) passCheckpoint(passed *keeperv1.CheckpointPassed) {
+	if wait := k.forgetCheckpoint(passed.GetId()); wait != nil {
+		wait.answer = passed
+		close(wait.done)
+	}
+}
+
 func (k *keeper) answerInstructions(answer *keeperv1.Instructions) {
 	k.mu.Lock()
 	wait := k.guidance
@@ -961,7 +1087,14 @@ func (c *keeperConn) write() {
 		c.queue = nil
 		c.mu.Unlock()
 		for _, frame := range frames {
-			if writeKeeperFrame(c.raw, frame) != nil {
+			err := writeKeeperFrame(c.raw, frame)
+			if errors.Is(err, errKeeperFrame) {
+				// A frame that cannot be encoded within the limit never went out. It is dropped, and
+				// the connection keeps the frames behind it: one frame must never cut a keeper off
+				// from its client. Each sender bounds the frames that an agent's data can grow.
+				continue
+			}
+			if err != nil {
 				return
 			}
 		}

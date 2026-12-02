@@ -94,6 +94,10 @@ func (s *Store) appendAtNext(ctx context.Context, prepare func(uint64) ([]byte, 
 		if err := tx.Bucket(eventsBucket).Put(key[:], payload); err != nil {
 			return err
 		}
+		// A report of a keeper carries the keeper's sequence, which goes into the same write.
+		if err := putKeeperTaken(ctx, tx); err != nil {
+			return err
+		}
 		return tx.Bucket(metaBucket).Put(nextKey, next[:])
 	}); err != nil {
 		return 0, err

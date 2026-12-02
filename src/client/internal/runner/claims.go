@@ -11,8 +11,9 @@ import (
 // checkoutClaims is accessed under lifecycle ownership. The owner keeps each claimed directory open.
 type checkoutClaims struct {
 	byStart map[string]checkoutClaim
-	// removing holds, by start, the folder that the release of that start is removing. No start
-	// claims or shares that folder until the removal ends.
+	// removing holds, by start, the folder that the release of that start is removing or removed.
+	// No start claims or shares that folder until the mark goes: at the end of a removal that left
+	// the folder, or when commitRelease retires the start's claim.
 	removing map[string]removalClaim
 }
 
@@ -87,8 +88,8 @@ func (c *checkoutClaims) shares(heldStartID, agentID, sharedAgentID string) bool
 // 1 the runner never removes a worktree that another start still claims, such as a lead's
 // worktree in which a worker of the lead works. The answer is no when a start other than startID
 // claims the same physical folder, by its path or an alias. Otherwise the folder is marked as
-// being removed: no start claims or shares it until endRemoval, so no start can join the folder
-// while Git removes it.
+// being removed: no start claims or shares it until endRemoval or commitRelease, so no start can
+// join the folder while Git removes it, or after Git removed it.
 func (c *checkoutClaims) beginRemoval(startID, path string) bool {
 	removal := removalClaim{path: path}
 	if info, err := os.Lstat(path); err == nil {
@@ -111,7 +112,7 @@ func (c *checkoutClaims) beginRemoval(startID, path string) bool {
 	return true
 }
 
-// endRemoval ends the removal that beginRemoval marked for startID.
+// endRemoval ends the removal that beginRemoval marked for startID, for a folder that stayed.
 func (c *checkoutClaims) endRemoval(startID string) {
 	delete(c.removing, startID)
 }

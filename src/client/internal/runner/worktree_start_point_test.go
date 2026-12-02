@@ -106,8 +106,12 @@ func TestStage1WorktreeClaimedByAnotherStart(t *testing.T) {
 		t.Fatal("the lead's clean worktree must go once no other start claims it")
 	}
 	requireFolder(t, path, false)
+	// The mark of a removed worktree stays until the lead's release is numbered.
+	if _, err := claims.commitRelease("lead-start", func() (uint64, error) { return 2, nil }); err != nil {
+		t.Fatal("number the release of the lead's start")
+	}
 	if len(claims.removing) != 0 {
-		t.Fatal("the end of a removal must clear its mark")
+		t.Fatal("the numbered release must clear the mark of its removal")
 	}
 }
 
@@ -150,8 +154,18 @@ func TestStage1WorktreeRemovalMark(t *testing.T) {
 	if claims.claimFor("worker-2-start", "worker-2", "lead", alias, open(alias)) != changed {
 		t.Fatal("no start may join a folder while it is being removed")
 	}
-	if claims.beginRemoval("other-start", path) {
+	// A start that claims nothing, such as one recovered from the journal, finds the folder held
+	// only by the mark of the first removal.
+	var marked checkoutClaims
+	if !marked.beginRemoval("lead-start", path) {
+		t.Fatal("a folder that no start claims may be removed")
+	}
+	if marked.beginRemoval("other-start", path) {
 		t.Fatal("a second removal of the same folder must wait for the first")
+	}
+	marked.endRemoval("lead-start")
+	if !marked.beginRemoval("other-start", path) {
+		t.Fatal("a removal may begin once the first removal ended")
 	}
 	claims.endRemoval("lead-start")
 	if !claims.shares("lead-start", "worker-2", "lead") ||

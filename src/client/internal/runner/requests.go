@@ -368,15 +368,20 @@ func (r *Runner) admitAnswer(request *linkv1.AnswerRequest, canStart func() bool
 	}
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		r.mu.Lock()
-		if !allowed(canStart) {
-			r.mu.Unlock()
-			return actionExpired, nil
-		}
+		expired := !allowed(canStart)
 		var session *acpSession
 		if l := r.leads[request.GetStartId()]; l != nil && l.agent == request.GetAgentId() && l.endReason == 0 {
 			session = l.session
 		}
 		r.mu.Unlock()
+		if expired {
+			// The server closes the request as not delivered, and refuses every later answer. The
+			// request is denied, so that the adapter does not wait for ever.
+			if session != nil {
+				_, _ = session.answerRequest(ctx, deniedAnswer(request))
+			}
+			return actionExpired, nil
+		}
 		if session == nil {
 			return actionFailed, nil
 		}
@@ -385,4 +390,13 @@ func (r *Runner) admitAnswer(request *linkv1.AnswerRequest, canStart func() bool
 		}
 		return actionDone, nil
 	}), nil
+}
+
+// deniedAnswer is the answer that the runner gives a request whose AnswerRequest expired: a denial
+// once. A request to change the mode then keeps the mode, and a harness's form is declined.
+func deniedAnswer(request *linkv1.AnswerRequest) *linkv1.AnswerRequest {
+	return &linkv1.AnswerRequest{
+		AgentId: request.GetAgentId(), StartId: request.GetStartId(), Request: request.GetRequest(),
+		Answer: &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_DENY},
+	}
 }

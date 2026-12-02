@@ -103,6 +103,22 @@ func (f *OutgoingFilter) ContainsSecret(text string) bool {
 	return text != "" && (f.screeningError() != nil || f.containsSecret(text))
 }
 
+// Secrets lists every spelling that the filter masks, after a read of its source. The list holds
+// the values that the filter learned earlier too, such as a connection token that rotated. The
+// keeper of an agent masks the same list, because an agent's output is filtered inside its keeper.
+func (f *OutgoingFilter) Secrets() []string {
+	unlock := f.lockSecrets()
+	defer unlock()
+	if f == nil {
+		return nil
+	}
+	values := make([]string, 0, len(f.secrets))
+	for secret := range f.secrets {
+		values = append(values, secret)
+	}
+	return values
+}
+
 // WithTextMask refreshes and classifies all strings in one record together.
 // The callback emits under the registration lock after a successful refresh.
 func (f *OutgoingFilter) WithTextMask(screen func(mask func(string) string)) {

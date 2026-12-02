@@ -24,7 +24,7 @@ import (
 
 // ToolCaller is the caller of LinkService.CallTool that the link offers the runner. It fills the
 // run identifier, keeps the call identifier across its tries, and tries again on `unavailable`
-// for up to 30 seconds. A tool's own refusal is a reply and not an error.
+// for up to 10 minutes. A tool's own refusal is a reply and not an error.
 type ToolCaller interface {
 	CallTool(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 }
@@ -54,8 +54,10 @@ const (
 // Sentences that the agent reads when a call does not reach a result.
 var (
 	errToolsUnreachable = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
-	errToolsNoAnswer    = errors.New("LGTM Studio's server did not answer the call within 30 seconds.")
+	errToolsNoAnswer    = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
 	errToolsRefused     = errors.New("LGTM Studio's server refused the call.")
+	errToolsTooLarge    = errors.New("The call is larger than the 64-kibibyte limit of LGTM Studio's link, so it did not run.")
+	errToolsReplyLarge  = errors.New("The call ran, but its reply is larger than the 64-kibibyte limit of LGTM Studio's link, so it cannot be shown.")
 	errToolsEnded       = errors.New("This agent's start has ended, so its tools no longer work.")
 	errToolsNoLink      = errors.New("The LGTM Studio client has no link for tools.")
 )
@@ -322,7 +324,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
 		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts,
-		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject:
+		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
@@ -351,12 +354,34 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 }
 
 // toolRelayError keeps a link error that says the server could not be reached. The link's caller
-// ends its tries with its own deadline of 30 seconds.
+// ends its tries with its own deadline of 10 minutes.
 func toolRelayError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || connect.CodeOf(err) == connect.CodeUnavailable {
 		return errToolsNoAnswer
 	}
 	return nil
+}
+
+// toolsRefusal is a refusal of the client in the shape of the server's refusal, so that the agent
+// reads its sentence on every path of a call.
+func toolsRefusal(kind linkv1.ToolRefusalKind, sentence error) *linkv1.CallToolResponse {
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+		Kind: kind, Sentence: sentence.Error(),
+	}}}
+}
+
+// toolCallBegan returns the time in a call identifier of version 7, which the tool server makes
+// when the call begins and every try keeps. It reports false for an identifier of another shape.
+func toolCallBegan(id string) (time.Time, bool) {
+	if len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' {
+		return time.Time{}, false
+	}
+	raw, err := hex.DecodeString(id[:8] + id[9:13] + id[14:18] + id[19:23] + id[24:])
+	if err != nil || len(raw) != 16 || raw[6]>>4 != 7 {
+		return time.Time{}, false
+	}
+	millis := int64(binary.BigEndian.Uint64(append([]byte{0, 0}, raw[:6]...)))
+	return time.UnixMilli(millis), true
 }
 
 // dialToolRelay sends one call to the client and waits for its reply. A connection that fails

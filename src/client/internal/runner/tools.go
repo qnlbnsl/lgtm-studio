@@ -382,6 +382,12 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		return nil, "The arguments must be an object whose values are text, in_lead_checkout is true or false, " +
 			"and fallback_harnesses is a list of text."
 	}
+	// json.Unmarshal drops a key that the struct does not name and matches keys without regard to
+	// case. The schema declares a closed object, so a key that it does not list is refused, as the
+	// board's tools refuse it.
+	if refusal := undeclaredToolArgument(name, raw); refusal != "" {
+		return nil, refusal
+	}
 	text := func(value *string) string {
 		if value == nil {
 			return ""
@@ -448,6 +454,35 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 	}
 	return request, ""
+}
+
+// undeclaredToolArgument returns the refusal of the first argument, in sorted order, that the
+// schema of the tool name does not list by its exact name. It returns nothing for a tool without
+// a schema, which toolRequest refuses as a tool that does not exist, and for arguments that are no
+// object, which json.Unmarshal refuses.
+func undeclaredToolArgument(name string, raw json.RawMessage) string {
+	var properties map[string]any
+	for _, definition := range toolDefinitions() {
+		if definition["name"] == name {
+			schema, _ := definition["inputSchema"].(map[string]any)
+			properties, _ = schema["properties"].(map[string]any)
+		}
+	}
+	var arguments map[string]json.RawMessage
+	if properties == nil || json.Unmarshal(raw, &arguments) != nil {
+		return ""
+	}
+	keys := make([]string, 0, len(arguments))
+	for key := range arguments {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if _, offered := properties[key]; !offered {
+			return fmt.Sprintf("The tool %s has no argument %s.", name, strings.ToValidUTF8(truncateUTF8(key, 128), ""))
+		}
+	}
+	return ""
 }
 
 func truncateUTF8(text string, limit int) string {

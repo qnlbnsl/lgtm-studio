@@ -37,6 +37,9 @@ const (
 	keeperEndLimit = acpCleanupLimit + 10*time.Second
 	// keeperSecretsInterval is how often the client checks the filter's secrets for a change.
 	keeperSecretsInterval = 5 * time.Second
+	// keeperToolMargin is how much earlier than the keeper the client gives up a tool call, so that
+	// its answer reaches the keeper while the keeper still waits.
+	keeperToolMargin = 5 * time.Second
 )
 
 var (
@@ -79,6 +82,11 @@ type keeperLink struct {
 	handover chan struct{}
 	resuming bool
 	handed   *string
+	// heldEnd says that the keeper had let go of the lease when this client attached it in its
+	// recovery: its agent's group was gone, and the keeper held the end for a client.
+	heldEnd bool
+	// takenKey names the keeper in the link's store of taken reports, or is empty without one.
+	takenKey string
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
@@ -95,7 +103,8 @@ func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) 
 }
 
 // send hands one command to the keeper and returns the channel of its outcome. A command that the
-// keeper named with an outcome when the client attached is answered with it at once.
+// keeper named with an outcome when the client attached is answered with it at once: the keeper
+// names an outcome only when this client took every report before it.
 func (k *keeperLink) send(command *keeperv1.AgentCommand) <-chan linkv1.CommandOutcome {
 	answer := make(chan linkv1.CommandOutcome, 1)
 	k.mu.Lock()
@@ -117,6 +126,25 @@ func (k *keeperLink) settle(done *keeperv1.CommandDone) {
 		delete(k.waits, done.GetCommandId())
 		answer <- done.GetOutcome()
 	}
+}
+
+// took reports whether the keeper took a command: it named the command when the client attached,
+// or this client handed the command to it. Such a command is answered with the keeper's outcome.
+func (k *keeperLink) took(id string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, answered := k.outcomes[id]; answered {
+		return true
+	}
+	if _, waiting := k.waits[id]; waiting {
+		return true
+	}
+	for _, command := range k.attached.GetCommands() {
+		if command.GetCommandId() == id {
+			return true
+		}
+	}
+	return false
 }
 
 // endNow asks the keeper to end the agent at once.
@@ -229,16 +257,61 @@ func (r *Runner) takenPath(start string) string {
 	return strings.TrimSuffix(r.journalPath(start), ".json") + ".taken"
 }
 
-func (r *Runner) readTaken(start string) uint64 {
-	data, err := os.ReadFile(r.takenPath(start))
-	if err != nil {
-		return 0
+// readTaken returns the keeper's sequence of the last report that the client numbered for the
+// keeper of a record. The link's history file holds it in the same write as the report. The file
+// beside the journal follows it, and it alone serves a runner without the link's store.
+func (r *Runner) readTaken(record guardJournal) uint64 {
+	var taken uint64
+	if data, err := os.ReadFile(r.takenPath(record.StartID)); err == nil {
+		if value, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64); err == nil {
+			taken = value
+		}
 	}
-	taken, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil {
-		return 0
+	if r.opts.KeeperTaken != nil && record.KeeperSecret != "" {
+		if stored, err := r.opts.KeeperTaken.KeeperTaken(keeperTakenKey(record)); err == nil {
+			taken = max(taken, stored)
+		}
 	}
 	return taken
+}
+
+// KeeperTakenStore keeps, for each keeper, the keeper's sequence of the last report that the
+// client numbered. The link's store writes it in the same write as the report, which carries it in
+// its context (KeeperTakenOf). A client that dies between the report and any later write therefore
+// never takes a report twice.
+type KeeperTakenStore interface {
+	// KeeperTaken returns the sequence stored under a keeper's key, or 0.
+	KeeperTaken(key string) (uint64, error)
+	// ForgetKeeperTaken removes a keeper's sequence after its start's release.
+	ForgetKeeperTaken(key string) error
+}
+
+type keeperTakenContext struct{}
+
+// keeperTakenMark names the keeper's report that an event of a kept start numbers.
+type keeperTakenMark struct {
+	key      string
+	sequence uint64
+}
+
+// WithKeeperTaken marks the context of an event that numbers the report of a keeper: the keeper's
+// key and the report's sequence.
+func WithKeeperTaken(ctx context.Context, key string, sequence uint64) context.Context {
+	return context.WithValue(ctx, keeperTakenContext{}, keeperTakenMark{key: key, sequence: sequence})
+}
+
+// KeeperTakenOf returns the keeper's key and the sequence of the report that an event numbers,
+// when the event is a report of a keeper.
+func KeeperTakenOf(ctx context.Context) (string, uint64, bool) {
+	mark, ok := ctx.Value(keeperTakenContext{}).(keeperTakenMark)
+	return mark.key, mark.sequence, ok && mark.key != ""
+}
+
+// keeperTakenKey names one keeper of a start: a keeper of the current build after a handover
+// numbers its reports from one, under a key of its own.
+func keeperTakenKey(record guardJournal) string {
+	sum := sha256.Sum256([]byte("keeper-taken\x00" + record.StartID + "\x00" + record.KeeperSecret))
+	return hex.EncodeToString(sum[:16])
 }
 
 func (r *Runner) writeTaken(start string, taken uint64) error {
@@ -295,7 +368,7 @@ func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportR
 	if ended == 0 {
 		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED}
 	}
-	return releaseEvidence{Reason: ended, BeforeStart: record.kept() && r.readTaken(record.StartID) == 0}
+	return releaseEvidence{Reason: ended, BeforeStart: record.kept() && r.readTaken(record) == 0}
 }
 
 // keeperInnerJournal is the journal of the guard that a keeper's runner started.
@@ -380,6 +453,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		Launch: launch, Env: r.opts.Env, RunID: l.run, Workspace: r.opts.Workspace,
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn,
 		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
+		Checkpoints: r.opts.Checkpoint != nil,
 	}
 	data, err := json.Marshal(handoff)
 	if err != nil || len(data) > keeperHandoffLimit {
@@ -458,7 +532,7 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	if err != nil {
 		return nil, errKeeperLost
 	}
-	taken := r.readTaken(record.StartID)
+	taken := r.readTaken(record)
 	secrets, sum := r.filterSecrets()
 	attach := &keeperv1.Attach{
 		ProtocolVersion: keeperProtocolVersion, Secret: secret, ClientRunId: r.opts.RunID,
@@ -491,6 +565,9 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	_ = raw.SetDeadline(time.Time{})
 	link := newKeeperLink(newKeeperConn(raw), attached, taken)
 	link.secrets = sum
+	if r.opts.KeeperTaken != nil {
+		link.takenKey = keeperTakenKey(record)
+	}
 	go link.conn.write()
 	return link, nil
 }
@@ -628,8 +705,25 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 			r.keeperGone(l, link, f.GroupGone)
 		case *keeperv1.KeeperFrame_HandedOver:
 			r.handedOver(l, link, f.HandedOver)
+		case *keeperv1.KeeperFrame_Checkpoint:
+			r.workers.Go(func() { r.passKeeperCheckpoint(l, link, f.Checkpoint) })
 		}
 	}
+}
+
+// passKeeperCheckpoint gives a checkpoint of the keeper's runner to the client's own checkpoint,
+// and answers the keeper once it returns. A checkpoint that names another start is refused.
+func (r *Runner) passKeeperCheckpoint(l *lead, link *keeperLink, checkpoint *keeperv1.Checkpoint) {
+	r.mu.Lock()
+	agent, start := l.agent, l.id
+	r.mu.Unlock()
+	refused := checkpoint.GetAgentId() != agent || checkpoint.GetStartId() != start
+	if !refused && r.opts.Checkpoint != nil {
+		refused = r.opts.Checkpoint(r.ctx, checkpoint.GetName(), agent, start, checkpoint.GetNumber()) != nil
+	}
+	link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_CheckpointPassed{
+		CheckpointPassed: &keeperv1.CheckpointPassed{Id: checkpoint.GetId(), Refused: refused},
+	}})
 }
 
 // takeReport numbers one report of the keeper with the client's run, and then records and confirms
@@ -654,9 +748,10 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	if event != nil {
 		event.HappenedAt = timestamppb.Now()
 		var err error
+		mark := keeperTakenMark{key: link.takenKey, sequence: report.GetSequence()}
 		if event.GetAgentStarted() != nil {
-			err = r.takeStarted(l, event)
-		} else if _, err = r.emitTaken(l, event); err == nil {
+			err = r.takeStarted(l, event, mark)
+		} else if _, err = r.emitTaken(l, event, mark); err == nil {
 			if text := event.GetThreadOutput().GetText(); text != nil {
 				l.textTaken += uint64(len(text.GetText()))
 				err = r.checkpoint(r.ctx, "output-accepted", l, l.textTaken)
@@ -691,15 +786,20 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 }
 
 // emitTaken numbers one report of a keeper. A full buffer holds it until there is space, and the
-// client's reader then stands still: the keeper keeps its later reports.
-func (r *Runner) emitTaken(l *lead, event *linkv1.Event) (uint64, error) {
+// client's reader then stands still: the keeper keeps its later reports. The mark names the
+// keeper's report, whose sequence the link writes in the same write as the event.
+func (r *Runner) emitTaken(l *lead, event *linkv1.Event, mark keeperTakenMark) (uint64, error) {
+	ctx := r.ctx
+	if mark.key != "" {
+		ctx = WithKeeperTaken(r.ctx, mark.key, mark.sequence)
+	}
 	parked := false
 	for r.ctx.Err() == nil {
 		var ready <-chan struct{}
 		if r.opts.SpaceAvailable != nil {
 			ready = r.opts.SpaceAvailable()
 		}
-		number, err := r.opts.Emit(r.ctx, event)
+		number, err := r.opts.Emit(ctx, event)
 		switch {
 		case err != nil:
 			return 0, errRunnerReport
@@ -723,18 +823,18 @@ func (r *Runner) emitTaken(l *lead, event *linkv1.Event) (uint64, error) {
 }
 
 // takeStarted numbers the AgentStarted of a start, which ends the start's command.
-func (r *Runner) takeStarted(l *lead, event *linkv1.Event) error {
+func (r *Runner) takeStarted(l *lead, event *linkv1.Event, mark keeperTakenMark) error {
 	r.mu.Lock()
 	preparing := l.preparing
 	r.mu.Unlock()
 	if !preparing {
-		_, err := r.emitTaken(l, event)
+		_, err := r.emitTaken(l, event, mark)
 		return err
 	}
 	err := r.checkpoint(r.ctx, "before-agent-started-buffered", l, 0)
 	var number uint64
 	if err == nil {
-		number, err = r.emitTaken(l, event)
+		number, err = r.emitTaken(l, event, mark)
 	}
 	if number > 0 {
 		close(l.startNumber)
@@ -816,31 +916,65 @@ func (r *Runner) keeperLost(l *lead, link *keeperLink) {
 }
 
 // answerKeeperTool relays one tool call of a keeper to the server, with the client's run.
+//
+// The call ends when the keeper stops waiting for it: toolsRelayBudget after the call began, which
+// its identifier records. A client that took the call late, after a restart, therefore never runs
+// it after the agent read that it did not run. A final refusal of the link reaches the agent as a
+// refusal with its sentence, as on the path without a keeper; only a server that stayed away is
+// answered as unavailable. A client that stops answers nothing, and the keeper keeps the call for
+// the next client.
 func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.ToolCall) {
+	defer func() {
+		link.mu.Lock()
+		link.tools--
+		link.mu.Unlock()
+		r.mu.Lock()
+		r.handOverLocked(l, link)
+		r.mu.Unlock()
+	}()
 	answer := &keeperv1.ToolAnswer{CallId: call.GetCallId()}
 	request := proto.Clone(call.GetRequest()).(*linkv1.CallToolRequest)
 	r.mu.Lock()
 	request.AgentId, request.StartId, request.RunId, request.CallId = l.agent, l.id, l.run, call.GetCallId()
 	r.mu.Unlock()
+	now := time.Now()
+	deadline := now.Add(toolsRelayBudget)
+	if began, ok := toolCallBegan(call.GetCallId()); ok && began.Before(now) {
+		if end := began.Add(toolsRelayBudget - keeperToolMargin); end.Before(deadline) {
+			deadline = end
+		}
+	}
 	var response *linkv1.CallToolResponse
 	var err error
-	if r.opts.Tools != nil {
-		ctx, cancel := context.WithTimeout(r.ctx, toolsRelayBudget)
+	switch {
+	case r.opts.Tools == nil:
+		err = errToolsNoLink
+	case !now.Before(deadline):
+		err = context.DeadlineExceeded
+	default:
+		ctx, cancel := context.WithDeadline(r.ctx, deadline)
 		response, err = r.opts.Tools.CallTool(ctx, request)
 		cancel()
 	}
-	if r.opts.Tools == nil || err != nil {
-		answer.Answer = &keeperv1.ToolAnswer_Unavailable{Unavailable: &keeperv1.ToolUnavailable{}}
-	} else {
+	switch {
+	case err == nil:
 		answer.Answer = &keeperv1.ToolAnswer_Response{Response: response}
+	case r.ctx.Err() != nil:
+		return
+	case errors.Is(err, errToolsNoLink):
+		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errToolsNoLink)}
+	case toolRelayError(err) != nil:
+		answer.Answer = &keeperv1.ToolAnswer_Unavailable{Unavailable: &keeperv1.ToolUnavailable{}}
+	default:
+		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errToolsRefused)}
 	}
-	link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolAnswer{ToolAnswer: answer}})
-	link.mu.Lock()
-	link.tools--
-	link.mu.Unlock()
-	r.mu.Lock()
-	r.handOverLocked(l, link)
-	r.mu.Unlock()
+	frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolAnswer{ToolAnswer: answer}}
+	if proto.Size(frame) > keeperFrameLimit {
+		// A reply of the link's full size does not fit with the frame around it. The keeper would
+		// never receive it, so the agent reads that the call ran.
+		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errToolsReplyLarge)}
+	}
+	link.conn.push(frame)
 }
 
 // answerKeeperInstructions fetches the start's instructions once for its keeper.
@@ -881,6 +1015,8 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		stop = true
 	case *linkv1.Command_AnswerRequest:
 		start, command.Command = action.AnswerRequest.GetStartId(), &keeperv1.AgentCommand_AnswerRequest{AnswerRequest: action.AnswerRequest}
+	case *linkv1.Command_SetLevel:
+		start, command.Command = action.SetLevel.GetStartId(), &keeperv1.AgentCommand_SetLevel{SetLevel: action.SetLevel}
 	default:
 		return nil, false
 	}
@@ -917,7 +1053,17 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 			return actionDone, r.waitLeadRelease(ctx, l)
 		}), true
 	}
-	if !allowed(canStart) {
+	// A command that the keeper took is answered with the keeper's outcome, even past its expiry:
+	// a recorded result comes before every rule of expiry.
+	if !link.took(cmd.GetId()) && !allowed(canStart) {
+		if answer := cmd.GetAnswerRequest(); answer != nil {
+			// The server closes the request as not delivered and refuses every later answer. The
+			// keeper denies it, so that the adapter does not wait for ever. The denial has a command
+			// identifier of its own, so the expired command is never answered with its outcome.
+			link.send(&keeperv1.AgentCommand{CommandId: cmd.GetId() + "/expired", Command: &keeperv1.AgentCommand_AnswerRequest{
+				AnswerRequest: deniedAnswer(answer),
+			}})
+		}
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionExpired, nil }), true
 	}
 	if stop && l.endReason == 0 {
@@ -944,6 +1090,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		if stop && outcome == actionDone {
 			return actionDone, r.waitLeadRelease(ctx, l)
 		}
+		// A keeper that resumes the session after a handover applies the level of the saved request.
+		if level := cmd.GetSetLevel(); level != nil && outcome == actionDone && r.keepStartLevel(start, level.GetLevel()) != nil {
+			return actionFailed, nil
+		}
 		return outcome, nil
 	}), true
 }
@@ -961,6 +1111,8 @@ func agentOf(cmd *linkv1.Command) string {
 		return action.StopAgent.GetAgentId()
 	case *linkv1.Command_AnswerRequest:
 		return action.AnswerRequest.GetAgentId()
+	case *linkv1.Command_SetLevel:
+		return action.SetLevel.GetAgentId()
 	}
 	return ""
 }
@@ -969,12 +1121,16 @@ func agentOf(cmd *linkv1.Command) string {
 // attached is ended through its process, and the record then takes the path of an ended start. A
 // keeper of another protocol version was sent EndNow, and its start ends with "client updated",
 // which the second result names.
+//
+// A keeper whose agent ended while no client was attached has let go of the lease, but it lives on
+// and holds the agent's reports and its end, with the reason, or the session of a handover. The
+// client attaches it as well, so those arrive once and the start ends with its real reason.
 func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead, linkv1.AgentReportReason) {
 	if !record.kept() || record.Phase != guardKept || record.GroupGone || len(record.ReleaseReason) != 0 {
 		return nil, 0
 	}
 	held, err := keeperLeaseHeld(r.journalPath(record.StartID))
-	if err != nil || !held {
+	if err != nil || !held && (bootChanged(record) || keeperProcessGone(record)) {
 		return nil, 0
 	}
 	link, err := r.attachKeeper(ctx, record)
@@ -985,7 +1141,7 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 		endKeeperProcess(record)
 		return nil, 0
 	}
-	link.older = r.olderKeeper(link.attached)
+	link.older, link.heldEnd = r.olderKeeper(link.attached), !held
 	l := newLead(record.AgentID, record.StartID, r.opts.RunID)
 	l.record, l.held, l.keeper, l.kept, l.worktree = record, true, link, true, record.Worktree
 	l.startNumber = make(chan struct{})
@@ -1062,6 +1218,9 @@ func (r *Runner) removeKeeperFiles(record guardJournal) {
 	}
 	_ = os.Remove(r.takenPath(record.StartID))
 	_ = os.Remove(r.startPath(record.StartID))
+	if r.opts.KeeperTaken != nil && record.KeeperSecret != "" {
+		_ = r.opts.KeeperTaken.ForgetKeeperTaken(keeperTakenKey(record))
+	}
 }
 
 // keeperSocketBase is the folder that holds the keepers' socket folders: the user's runtime
@@ -1198,13 +1357,26 @@ func (r *Runner) handedOver(l *lead, link *keeperLink, handed *keeperv1.HandedOv
 // reports nothing. A handover that fails ends the agent with "client updated", and the server
 // resumes it by itself.
 func (r *Runner) resumeHandover(l *lead, old *keeperLink) {
-	link, err := r.respawnKeeper(l, old)
+	r.mu.Lock()
+	ending := l.endReason != 0
+	r.mu.Unlock()
+	link, err := (*keeperLink)(nil), errRunnerStopping
+	if !ending {
+		// An agent that was stopped during its handover, for example by the removal of the
+		// machine, is not resumed.
+		link, err = r.respawnKeeper(l, old)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err == nil {
 		link.handover, link.resuming = old.handover, true
 		l.keeper = link
 		if r.closing {
+			if l.endReason != 0 {
+				// The agent was stopped while its new keeper started, and the client ends now. SIGTERM
+				// ends the agent as a stop does, so no keeper keeps it.
+				endKeeperProcess(l.record)
+			}
 			// The client ends. The new keeper keeps the agent for the next client.
 			link.conn.close()
 			return
@@ -1271,9 +1443,12 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The new keeper numbers its reports from one.
+	// The new keeper numbers its reports from one, under a key of its own.
 	if err := r.writeTaken(l.id, 0); err != nil {
 		return nil, err
+	}
+	if r.opts.KeeperTaken != nil && record.KeeperSecret != "" {
+		_ = r.opts.KeeperTaken.ForgetKeeperTaken(keeperTakenKey(record))
 	}
 	launch, err := r.resolveLaunch(ctx, l, request)
 	if err != nil {

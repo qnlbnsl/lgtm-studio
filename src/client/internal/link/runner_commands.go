@@ -55,6 +55,7 @@ const (
 	runnerRepository
 	runnerSteer
 	runnerAnswer
+	runnerSetLevel
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -129,6 +130,14 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerAnswer, nil
+	case *linkv1.Command_SetLevel:
+		level := action.SetLevel
+		if action == nil || level == nil || !validLinkCommandID(level.GetAgentId()) || !validLinkCommandID(level.GetStartId()) ||
+			level.GetLevel() < linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
+			level.GetLevel() > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS {
+			return 0, ErrInvalidCommand
+		}
+		return runnerSetLevel, nil
 	case *linkv1.Command_DescribeHarness:
 		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) {
 			return 0, ErrInvalidCommand
@@ -246,6 +255,8 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		keys = []string{action.StopAgent.GetAgentId(), action.StopAgent.GetStartId()}
 	case *linkv1.Command_AnswerRequest:
 		keys = []string{action.AnswerRequest.GetAgentId(), action.AnswerRequest.GetStartId()}
+	case *linkv1.Command_SetLevel:
+		keys = []string{action.SetLevel.GetAgentId(), action.SetLevel.GetStartId()}
 	case *linkv1.Command_MakeRepository:
 		keys = []string{action.MakeRepository.GetOperationId()}
 	}
@@ -271,7 +282,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	work := &runnerWork{attempt: attempt, kind: kind}
 	switch kind {
-	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer:
+	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer, runnerSetLevel:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}

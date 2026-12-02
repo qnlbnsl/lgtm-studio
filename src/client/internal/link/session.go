@@ -250,7 +250,7 @@ func (r *clientRun) startRunner() error {
 	}
 	runtime := runner.Runtime{
 		RunID: r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
-		Workspace: root,
+		Workspace: root, KeeperTaken: r.store,
 	}
 	if r.opts.Calls != nil {
 		runtime.Instructions = startInstructions{r.opts.Calls}
@@ -334,19 +334,10 @@ func (r *clientRun) admitAgentCommand(cmd *linkv1.Command, canStart func() bool)
 	return r.runner.Admit(cmd, canStart)
 }
 
-// agentCommandStart returns the start of a command that a keeper runs, or "".
+// agentCommandStart returns the start of a command that a keeper runs, or "". The runner names
+// it, so that every command that a keeper runs, such as AnswerRequest, has its start written.
 func agentCommandStart(cmd *linkv1.Command) string {
-	switch action := cmd.GetAction().(type) {
-	case *linkv1.Command_Prompt:
-		return action.Prompt.GetStartId()
-	case *linkv1.Command_Steer:
-		return action.Steer.GetStartId()
-	case *linkv1.Command_CancelTurn:
-		return action.CancelTurn.GetStartId()
-	case *linkv1.Command_StopAgent:
-		return action.StopAgent.GetStartId()
-	}
-	return ""
+	return runner.KeptCommandStart(cmd)
 }
 
 // emitKept numbers a report of the runner. A report of a start whose keeper this process attached
