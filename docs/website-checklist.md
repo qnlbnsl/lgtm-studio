@@ -30,23 +30,23 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
 | Ticked | 59 |
-| After the move: the sign-in that the server holds | 12 |
-| After the move: permissions | 18 |
-| After the move: repositories in full | 11 |
-| After the move: conversation extras | 4 |
-| After the move: the rest of the website | 83 |
-| After the move: guardrail files and harness settings | 5 |
-| After the move, in all | 133 |
-| After sprint 10, with tasks and the build loop | 26 |
-| After sprint 10, with teams | 16 |
-| After sprint 10, with terminals | 10 |
-| After sprint 10, with the agent of a repository | 3 |
-| After sprint 10, with memories | 1 |
+| **Stage 1, retire Herdr** | |
+| 1. Full survival of a restart | 0 |
+| 2. Permissions | 18 |
+| 3. Teams, tasks and the build loop | 43 |
+| 4. Usage of each account | 6 |
+| 5. Repositories in full | 14 |
+| **Stage 2, the product** | |
+| 6. The sign-in that the server holds | 12 |
+| 7. Cursor and Gemini | 0 |
+| 8. Conversation extras | 4 |
+| 9. The rest of the website | 87 |
+| 10. Guardrail files and harness settings | 5 |
 | Later, by the owner's decision of 2026-12-01 | 2 |
 | Old engine only | 8 |
 | Total | 258 |
 
-No line waits for full survival, the testing client or isolation.
+Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -156,17 +156,17 @@ No line waits for full survival, the testing client or isolation.
 - [ ] See account identity, machine, sign-in state, limits, and agents using the account.
       Where: Settings → Harnesses → Accounts. When: After the move: the sign-in that the server holds. Since sprint 8 (commit 9cba192e), the sign-in state of each harness on each machine is real.
 - [ ] See usage totals and estimated application programming interface prices by time period.
-      Where: Usage. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 - [ ] See account usage shares and limit reset times.
-      Where: Usage → Accounts. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage → Accounts. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 - [ ] Drill into usage by project, stage, account, or agent.
-      Where: Usage → Breakdown. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage → Breakdown. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 - [ ] Inspect a usage finding, its cause, and the breakdown behind it.
-      Where: Usage → Findings. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage → Findings. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 - [ ] Apply a proposed usage guardrail to one repository or all repositories.
-      Where: Usage → Findings → Guardrail. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage → Findings → Guardrail. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 - [ ] Dismiss, list, or reopen handled usage findings.
-      Where: Usage → Findings. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
+      Where: Usage → Findings. When: After the move: usage of each account. Placed by the order of 2026-12-01.
 
 ## Repositories
 
@@ -177,15 +177,15 @@ No line waits for full survival, the testing client or isolation.
 - [x] Add a repository folder on an online machine after seeing what the machine found in it.
       Where: Add repository, Add to a machine. When: sprint 4, real since 2026-11-28.
 - [ ] Set up a tracked repository on a machine and get a repository agent.
-      Where: Repository setup. When: after sprint 10, with the agent of a repository.
+      Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01.
 - [ ] Stop tracking a repository that has yet to be set up.
       Where: Repository setup. When: After the move: repositories in full.
 - [ ] Talk to the repository agent beside the main checkout’s views.
-      Where: Repository agent. When: after sprint 10, with the agent of a repository.
+      Where: Repository agent. When: After the move: repositories in full. Placed by the order of 2026-12-01.
 - [ ] See projects, open requests, checkouts, and base-branch activity for a repository.
       Where: Repository → Command center. When: After the move: repositories in full, kept by the owner's decision of 2026-12-01.
 - [ ] See the repository plan and start a project from an open goal.
-      Where: Repository → Command center → Plan. When: after sprint 10, with the agent of a repository.
+      Where: Repository → Command center → Plan. When: After the move: repositories in full. Placed by the order of 2026-12-01.
 - [ ] See repository trends for merged sprints, full runs, and usage by project.
       Where: Repository → Command center. When: After the move: repositories in full, kept by the owner's decision of 2026-12-01.
 
@@ -206,15 +206,15 @@ No line waits for full survival, the testing client or isolation.
 - [ ] See the project get a name, branch, worktree, and initial reply.
       Where: End result, Project lead. When: sprint 5 for the name and the first reply. The sprint 5 part is real since 2026-11-29. After the move: repositories in full, for a branch and a worktree of the project's own.
 - [ ] Discuss the goal and see the lead turn replies into a draft with questions, statements, and next steps.
-      Where: End result, Project lead. When: after sprint 10, with tasks and the build loop.
+      Where: End result, Project lead. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Agree to the draft and continue to design or planning.
-      Where: End result. When: after sprint 10, with tasks and the build loop.
+      Where: End result. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See open requests and active agents with links to their work.
       Where: Project → Command center. When: sprint 7 for the active agents. Since 2026-12-01 (sprint 7, commits 0fad1de1 and 9cba192e), the Command center of a real project lists the lead's workers, and each one opens the worker's page. The lead is reached through its column and the sidebar. After the move: permissions, for open requests.
 - [ ] See phase progress, active sprints, and completed-task throughput.
-      Where: Project → Command center. When: after sprint 10, with tasks and the build loop.
+      Where: Project → Command center. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See checks, usage, and recent commits.
-      Where: Project → Command center. When: after sprint 10, with tasks and the build loop.
+      Where: Project → Command center. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [x] Hide, reorder, resize, and restore the project or repository command-center widgets.
       Where: Command center → Widgets. When: works in the browser, needs no server.
 
@@ -223,7 +223,7 @@ No line waits for full survival, the testing client or isolation.
 - [x] Show, hide, or resize the conversation, and switch between it and the selected view on narrow screens.
       Where: Project lead, Repository agent. When: works in the browser, needs no server.
 - [ ] Switch between the project lead and another team lead, or return from another agent’s conversation.
-      Where: Project lead, Agent thread. When: after sprint 10, with teams.
+      Where: Project lead, Agent thread. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See messages, attributed replies, collapsed activity and tool output, request cards, and work in progress.
       Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output. The sprint 5 part is real since 2026-11-29. Since 2026-11-29 a real lead also folds a run of tool calls into one line, and shows day headings, a clock on each message and the working mark. Since 2026-11-30, one component draws the lead's column and Chat, the fold counts errored calls, and every tool call in flight reaches the website, not only eight. Since 2026-12-01 (sprint 6, commits 0a85fca9 and fb78e60c), a tool call shows its kind and a preview, and opening it fetches the whole output. After the move: permissions, for request cards.
 - [x] Open oversized tool output and jump to the latest conversation activity.
@@ -241,7 +241,7 @@ No line waits for full survival, the testing client or isolation.
 - [x] Keep a text draft while switching conversations or reloading.
       Where: Message composer. When: works in the browser, needs no server.
 - [ ] Add or remove task and file references for a message.
-      Where: Message composer → Add a task or a file. When: after sprint 10, with tasks and the build loop.
+      Where: Message composer → Add a task or a file. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Attach files or images, choose an original or smaller image, and open a sent image.
       Where: Message composer, Agent thread. When: After the move: conversation extras.
 - [ ] Change the conversation’s subscription, model, and effort and see context usage.
@@ -251,7 +251,7 @@ No line waits for full survival, the testing client or isolation.
 - [x] Stop an agent or resume a stopped agent.
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
 - [ ] Read a worker’s conversation and go to its lead when direct replies are disabled.
-      Where: Agent thread. When: after sprint 10, with teams. Since sprint 7 (commits 0fad1de1 and 9cba192e), the owner reads a worker's conversation and messages the worker directly, so direct replies are never disabled.
+      Where: Agent thread. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Open the standalone Chat view and see the agent’s task, configuration, or peers.
       Where: Chat. When: old engine only, no place in the rewrite yet.
 - [ ] Compact an agent’s conversation context.
@@ -285,11 +285,11 @@ No line waits for full survival, the testing client or isolation.
 ## Teams and other agents
 
 - [ ] See teams, their branch and lead, and their agents and assignments.
-      Where: Team. When: after sprint 10, with teams.
+      Where: Team. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See an agent’s current work, team, tasks, uncommitted changes, and commits.
-      Where: Agent conversation → Working on, Team, Tasks. When: after sprint 10, with teams. Since sprint 9 (commit d3870dca), the Command center shows each worker's task and branch.
+      Where: Agent conversation → Working on, Team, Tasks. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See working, waiting, and idle agents and open their conversations from the activity list.
-      Where: Status → Overview → Agents. When: after sprint 10, with teams. Since sprint 7 (commits 0fad1de1 and 9cba192e), the Command center lists the workers with their state and opens each one's conversation. Status itself is not connected to the Go server.
+      Where: Status → Overview → Agents. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [x] Open Git or the terminal from another agent’s actions menu.
       Where: Agent thread → Agent actions. When: works in the browser, needs no server.
 - [x] See the workers that a lead started, under the project in the sidebar and in the Command center, with their role, harness, state, task and branch.
@@ -306,57 +306,57 @@ No line waits for full survival, the testing client or isolation.
 ## Tasks and the board
 
 - [ ] See sprints as a board, sortable table, or dependency roadmap.
-      Where: Project or repository → Board. When: after sprint 10, with tasks and the build loop.
+      Where: Project or repository → Board. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Filter sprints by text and epic or by repository project.
-      Where: Board. When: after sprint 10, with tasks and the build loop.
+      Where: Board. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See sprint priority, phase, team, task progress, and lane requirements.
-      Where: Board. When: after sprint 10, with tasks and the build loop.
+      Where: Board. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Reorder sprint cards or move them between lanes when requirements allow.
-      Where: Board. When: after sprint 10, with tasks and the build loop.
+      Where: Board. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [x] Put the board in focus mode to use the full window.
       Where: Board. When: works in the browser, needs no server.
 - [ ] See a sprint’s goal, team, dependencies, linked statements, and evidence.
-      Where: Sprint → About this sprint. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → About this sprint. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See and act on outstanding requests attached to a sprint.
-      Where: Sprint → Requests. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → Requests. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Move a sprint from its detail page and confirm any override of unmet requirements or team shutdown.
-      Where: Sprint. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Read the sprint plan and jump from a task to its part of the plan.
-      Where: Sprint → Plan, Tasks. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → Plan, Tasks. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See task status, assignment, and points.
-      Where: Sprint → Tasks. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Add a task to an open sprint.
-      Where: Sprint → Tasks. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Read a task’s work and handoff history and open its changed files or related commits.
-      Where: Sprint → Tasks → Task. When: after sprint 10, with tasks and the build loop.
+      Where: Sprint → Tasks → Task. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 
 ## End result and statements
 
 - [ ] See the goal, draft or agreement state, numbered statements, exclusions, and next steps.
-      Where: End result. When: after sprint 10, with tasks and the build loop.
+      Where: End result. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Inspect a statement’s previous wording, delivery status, evidence, and related questions when available.
-      Where: End result → Statements. When: after sprint 10, with tasks and the build loop.
+      Where: End result → Statements. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Reply to the lead about a specific statement.
-      Where: End result → Statements, Project lead. When: after sprint 10, with tasks and the build loop.
+      Where: End result → Statements, Project lead. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See active teams for the end result and follow their work.
-      Where: End result → Teams. When: after sprint 10, with teams.
+      Where: End result → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Open the finished-page or pull-request shortcut from the Hand over phase.
-      Where: Status → Overview → Hand over. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Overview → Hand over. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See the finished-page deliverables, evidence, open items, and pull request.
       Where: Status → Hand over → Finished page. When: old engine only, no place in the rewrite yet.
 
 ## Status, Actions, and workflows
 
 - [ ] See build-loop phases, timing, and outputs for each phase.
-      Where: Status → Overview. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Overview. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See current checks, workflow gates, and fix sprints with their reasons and progress.
-      Where: Status → Overview. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Overview. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See a stuck statement and decide whether to keep, change, or drop it.
-      Where: Status → Overview, Reviews. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Overview, Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Choose a plan or product review and see its verdict and reviewer scores across rounds.
-      Where: Status → Reviews. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See the findings in a review round, their points and outcomes, and references to statements or evidence.
-      Where: Status → Reviews. When: after sprint 10, with tasks and the build loop.
+      Where: Status → Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See the failed-full-run indicator and filter or select past runs by action.
       Where: Actions. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Run a check, build, or full test action and see it progress.
@@ -476,42 +476,42 @@ No line waits for full survival, the testing client or isolation.
 ## Terminals
 
 - [ ] Open or close a terminal beside the project or repository, or choose a repository or machine elsewhere.
-      Where: Navigation → Terminal, Open a terminal in. When: after sprint 10, with terminals.
+      Where: Navigation → Terminal, Open a terminal in. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Create, switch, rename, or close terminal sessions in available worktrees.
-      Where: Terminal → Terminal sessions. When: after sprint 10, with terminals.
+      Where: Terminal → Terminal sessions. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] See the shell prompt, directory, branch, running command, and output.
-      Where: Terminal. When: after sprint 10, with terminals.
+      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Run sample shell, file, Git, harness, and test commands and interrupt a running command.
-      Where: Terminal. When: after sprint 10, with terminals.
+      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Use command history, completion, clipboard input, and phone keys.
-      Where: Terminal → Extra keys. When: after sprint 10, with terminals.
+      Where: Terminal → Extra keys. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Open and edit a sample file in the simulated terminal editor.
-      Where: Terminal. When: after sprint 10, with terminals.
+      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Paste a command from an agent’s message into the project terminal.
-      Where: Project lead, Agent thread, Terminal. When: after sprint 10, with terminals.
+      Where: Project lead, Agent thread, Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Change terminal text size, copy output, or clear scrollback.
-      Where: Terminal. When: after sprint 10, with terminals.
+      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Watch a read-only session, take it over, or reconnect a lost session.
-      Where: Terminal. When: after sprint 10, with terminals.
+      Where: Terminal. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 
 ## Messages and posts
 
 - [ ] Browse lead and team channels and direct messages, including unread, private, and waiting indicators.
-      Where: Status → Message board → Channels. When: after sprint 10, with teams.
+      Where: Status → Message board → Channels. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See posts across channels that are still waiting for a reply.
-      Where: Message board → Waiting for a reply. When: after sprint 10, with teams.
+      Where: Message board → Waiting for a reply. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See channel membership and open a member’s conversation.
-      Where: Message board → Channel. When: after sprint 10, with teams.
+      Where: Message board → Channel. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Search posts and filter by kind or author.
-      Where: Message board. When: after sprint 10, with teams.
+      Where: Message board. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Read a post’s recipients, status, and linked task or request, or open its author’s conversation.
-      Where: Message board → Post. When: after sprint 10, with teams.
+      Where: Message board → Post. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Write a post, select a kind and recipients, and say whether it needs a reply.
-      Where: Message board → Post. When: after sprint 10, with teams.
+      Where: Message board → Post. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Open a post’s thread, write a reply, and follow direct links to posts.
-      Where: Message board → Thread. When: after sprint 10, with teams.
+      Where: Message board → Thread. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Mark a post answered or reopen a manually closed post.
-      Where: Message board → Post. When: after sprint 10, with teams.
+      Where: Message board → Post. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 
 ## The architecture map
 
@@ -525,7 +525,7 @@ No line waits for full survival, the testing client or isolation.
 ## Memories
 
 - [ ] See a sample memory-file edit in the lead’s tool output.
-      Where: Project lead → Tool output. When: after sprint 10, with memories.
+      Where: Project lead → Tool output. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 
 ## Project and service settings
 
@@ -540,7 +540,7 @@ No line waits for full survival, the testing client or isolation.
 - [ ] Set a public address behind a secure proxy or see port-forwarding instructions.
       Where: Settings → Remote access. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Set the project terminal preference for the service.
-      Where: Settings → Remote access. When: after sprint 10, with terminals.
+      Where: Settings → Remote access. When: After the move: the rest of the website. Placed by the order of 2026-12-01.
 - [ ] Enable stall detection and set when assigned work, workers, or leads count as stalled.
       Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Set automatic nudges and the number of stalls before replacing a worker.
@@ -574,11 +574,11 @@ No line waits for full survival, the testing client or isolation.
 - [ ] Set the project’s agent permission mode.
       Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own.
 - [ ] Set when the lead may plan or start work, and see or withdraw an existing grant.
-      Where: Project Settings → Agents → Permissions. When: after sprint 10, with tasks and the build loop.
+      Where: Project Settings → Agents → Permissions. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Delete a team after its agents stop and its tasks move away.
-      Where: Project Settings → Agents → Teams. When: after sprint 10, with teams.
+      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Set team-specific need-to-know message visibility.
-      Where: Project Settings → Agents → Teams. When: after sprint 10, with teams.
+      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Archive a project or restore it to the active list.
       Where: Project Settings → General → Archive and delete, All projects. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Delete an archived project and its associated work from the visible lists.

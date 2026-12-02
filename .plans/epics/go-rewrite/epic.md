@@ -132,20 +132,34 @@ Wave 3 of the foundation design gets its sprints later.
 
 ### The work after the move
 
-The owner decided on 2026-11-30 that the work after sprint 10 comes in this order, each part built around the core that sprints 6 to 10 deliver:
+The owner decided on 2026-11-30 the parts of the work after sprint 10, and on 2026-12-01 that they are ordered around an intermediate goal: all development of LGTM Studio moves into LGTM Studio, and LGTM Studio can do enough that Herdr and Herdr Synapse are retired.
+The orchestrator ordered the parts on 2026-12-01 at the owner's request.
+A part is a feature area with one design of its own, built in one or more sprints.
 
-1. The server holds every sign-in of a harness, and clients receive it.
-2. Permissions.
-3. Full survival of a restart.
-4. Cursor and Gemini as harnesses.
-5. Repositories in full.
-6. Extras of a conversation.
-7. The rest of the website.
-8. The testing client.
-9. Isolation of agents, with bubblewrap on Linux and Seatbelt on macOS.
-10. Managing the guardrail files and the harness settings, added by the owner on 2026-12-01. See "Guardrail files and harness settings" in `docs/features.md`.
+#### Stage 1: retire Herdr and Herdr Synapse
 
-A sprint of penetration testing is the very last work, after the move into LGTM Studio.
+Each part replaces something that Herdr or Herdr Synapse does for the work today.
+The owner starts working in LGTM Studio when sprint 10 is done, and stage 1 is built from inside LGTM Studio as far as it can be; Herdr stays as a fallback until stage 1 ends.
+
+1. **Full survival of a restart.** An update or a restart of the server, the client or the machine no longer ends an agent. LGTM Studio is updated while it builds itself, and Herdr's panes survive such a restart today.
+2. **Permissions.** An agent's request for permission waits on the website, the owner answers it there, and standing rules answer later requests. This replaces approving prompts in Herdr's panes.
+3. **Teams, tasks and the build loop.** A lead plans on a board, workers claim tasks, agents post and message each other, and the build loop runs as the overridable default workflow, with cross-vendor reviews chosen through the selection registry. This replaces the board of Herdr Synapse.
+4. **Usage of each account.** The client reads each account's remaining usage, the registry skips a harness that is nearly out, the website shows the usage, and the bell warns before a limit. This replaces the orchestrator's watch of the harnesses' status lines.
+5. **Repositories in full, with the agent of a repository.** Several projects run on one repository at once, and an agent of the repository coordinates them, as an orchestrator with sub-orchestrators does in Herdr today.
+
+When stage 1 is done, Herdr and Herdr Synapse are retired, the Herdr plugin leaves the core as decided earlier, and the old engine's service on port 8787 is stopped.
+
+#### Stage 2: the product
+
+6. **The server holds every sign-in of a harness**, and clients receive it. Each agent gets a harness folder of its own, so that the owner's personal settings no longer reach it (issue 1855). It was first in the order of 2026-11-30; it moved here because one machine with its own sign-in is enough to retire Herdr.
+7. **Cursor and Gemini** as harnesses.
+8. **Extras of a conversation:** compaction, context usage, a change of model and effort, and files and images in a message.
+9. **The rest of the website**, with the lines the owner kept on 2026-12-01 and the terminals.
+10. **Guardrail files and harness settings**, global and per project, for every harness (owner, 2026-12-01; see `docs/features.md`).
+11. **The testing client.**
+12. **Isolation of agents**, with bubblewrap on Linux and Seatbelt on macOS.
+
+A sprint of penetration testing is the very last work.
 
 ### The teams, and what each may edit
 
