@@ -17,9 +17,23 @@ import (
 
 var errServerStopping = errors.New("The server is stopping.")
 
+// listRepositories reads every repository with its folders and its plan.
 func listRepositories(ctx context.Context, q machines.Querier) ([]*webv1.Repository, error) {
-	return queryRepositories(ctx, q, repositoryColumns+`
+	repositories, err := queryRepositories(ctx, q, repositoryColumns+`
 ORDER BY r.id, f.id`)
+	if err != nil {
+		return nil, err
+	}
+	return repositories, attachPlans(ctx, q, repositories)
+}
+
+// loadWatchedRepository reads one repository with its folders and its plan.
+func loadWatchedRepository(ctx context.Context, q machines.Querier, id string) (*webv1.Repository, bool, error) {
+	repository, found, err := loadRepository(ctx, q, id)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	return repository, true, attachPlans(ctx, q, []*webv1.Repository{repository})
 }
 
 // WatchRepositories streams the repository snapshot and subsequent changes for a live session.
@@ -35,7 +49,7 @@ func (s *Service) WatchRepositories(
 			return listRepositories(ctx, tx)
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Repository, bool, error) {
-			return loadRepository(ctx, tx, id)
+			return loadWatchedRepository(ctx, tx, id)
 		},
 	}
 	return serveProjectWatch(ctx, s, source, func(message watch.Message[*webv1.Repository]) error {
