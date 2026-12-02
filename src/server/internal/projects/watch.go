@@ -18,40 +18,8 @@ import (
 var errServerStopping = errors.New("The server is stopping.")
 
 func listRepositories(ctx context.Context, q machines.Querier) ([]*webv1.Repository, error) {
-	rows, err := q.Query(ctx, `
-SELECT r.id, r.name, r.main_branch, r.remote, r.first_commit, r.remote_omitted,
-       f.id, f.machine_id, f.resolved_path
-FROM repositories r LEFT JOIN repository_folders f ON f.repository_id = r.id
+	return queryRepositories(ctx, q, repositoryColumns+`
 ORDER BY r.id, f.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var repositories []*webv1.Repository
-	var current *webv1.Repository
-	for rows.Next() {
-		var repository webv1.Repository
-		var folderID, machineID, resolvedPath *string
-		err := rows.Scan(&repository.Id, &repository.Name, &repository.MainBranch, &repository.Remote,
-			&repository.FirstCommit, &repository.RemoteOmitted, &folderID, &machineID, &resolvedPath)
-		if err != nil {
-			return nil, err
-		}
-		if current == nil || current.Id != repository.Id {
-			current = &repository
-			repositories = append(repositories, current)
-		}
-		if folderID != nil {
-			current.Folders = append(current.Folders, &webv1.RepositoryFolder{
-				Id: *folderID, ClientId: *machineID, ResolvedPath: *resolvedPath,
-			})
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return repositories, nil
 }
 
 // WatchRepositories streams the repository snapshot and subsequent changes for a live session.

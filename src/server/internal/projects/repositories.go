@@ -2,6 +2,9 @@ package projects
 
 import (
 	"context"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -43,38 +46,77 @@ VALUES ($1, $2, $3, $4, $5, $6)`, id, facts.Name, facts.MainBranch, facts.Remote
 	return id, err
 }
 
+// repositoryColumns selects a repository with its set-up and its folders, one row per folder.
+const repositoryColumns = `
+SELECT r.id, r.name, r.main_branch, r.remote, r.first_commit, r.remote_omitted, r.tracked, r.clone_link,
+       s.machine_id, s.state, s.failure, s.started_at,
+       f.id, f.machine_id, f.resolved_path
+FROM repositories r
+LEFT JOIN repository_setups s ON s.repository_id = r.id
+LEFT JOIN repository_folders f ON f.repository_id = r.id`
+
 // loadRepository reads a complete repository projection from a single database snapshot.
 func loadRepository(ctx context.Context, q machines.Querier, id string) (*webv1.Repository, bool, error) {
-	rows, err := q.Query(ctx, `
-SELECT r.name, r.main_branch, r.remote, r.first_commit, r.remote_omitted,
-       f.id, f.machine_id, f.resolved_path
-FROM repositories r LEFT JOIN repository_folders f ON f.repository_id = r.id
+	repositories, err := queryRepositories(ctx, q, repositoryColumns+`
 WHERE r.id = $1
 ORDER BY f.id`, id)
-	if err != nil {
+	if err != nil || len(repositories) == 0 {
 		return nil, false, err
+	}
+	return repositories[0], true, nil
+}
+
+// queryRepositories reads the rows of repositoryColumns, ordered by repository, into projections.
+func queryRepositories(ctx context.Context, q machines.Querier, sql string, args ...any) ([]*webv1.Repository, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
-	var repository *webv1.Repository
+	var repositories []*webv1.Repository
+	var current *webv1.Repository
 	for rows.Next() {
-		if repository == nil {
-			repository = &webv1.Repository{Id: id}
-		}
+		var repository webv1.Repository
+		var setupMachine, setupState, setupFailure *string
+		var setupStarted *time.Time
 		var folderID, machineID, resolvedPath *string
-		err := rows.Scan(&repository.Name, &repository.MainBranch, &repository.Remote, &repository.FirstCommit,
-			&repository.RemoteOmitted, &folderID, &machineID, &resolvedPath)
+		err := rows.Scan(&repository.Id, &repository.Name, &repository.MainBranch, &repository.Remote,
+			&repository.FirstCommit, &repository.RemoteOmitted, &repository.Tracked, &repository.CloneLink,
+			&setupMachine, &setupState, &setupFailure, &setupStarted, &folderID, &machineID, &resolvedPath)
 		if err != nil {
-			return nil, false, err
+			return nil, err
+		}
+		if current == nil || current.Id != repository.Id {
+			current = &repository
+			if setupMachine != nil && setupState != nil && setupStarted != nil {
+				current.Setup = repositorySetup(*setupMachine, *setupState, setupFailure, *setupStarted)
+			}
+			repositories = append(repositories, current)
 		}
 		if folderID != nil {
-			repository.Folders = append(repository.Folders, &webv1.RepositoryFolder{
+			current.Folders = append(current.Folders, &webv1.RepositoryFolder{
 				Id: *folderID, ClientId: *machineID, ResolvedPath: *resolvedPath,
 			})
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return repository, repository != nil, nil
+	return repositories, nil
+}
+
+// repositorySetup translates a stored set-up into its public form.
+func repositorySetup(machineID, state string, failure *string, started time.Time) *webv1.RepositorySetup {
+	setup := &webv1.RepositorySetup{
+		ClientId: machineID, State: webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING,
+		StartedAt: timestamppb.New(started),
+	}
+	if state == setupStateFailed {
+		setup.State = webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_FAILED
+		if failure != nil {
+			setup.Failure = cloneFailureReasons[*failure]
+		}
+	}
+	return setup
 }

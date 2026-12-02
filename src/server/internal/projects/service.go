@@ -38,6 +38,8 @@ type Service struct {
 	limits        Limits
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
+	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
+	mergeNotices MergeNotices
 }
 
 // NewService creates a Projects service for one server with an optional set of limits.

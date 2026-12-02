@@ -15,6 +15,12 @@ func (s *Service) SettleRepositoryCommand(ctx context.Context, tx *store.Tx, set
 	if command.GetLookAtFolder() != nil {
 		return s.SettleCommand(ctx, tx, settlement.MachineID, command.GetId(), string(settlement.Outcome))
 	}
+	if command.GetMergeBranch() != nil {
+		return s.settleMerge(ctx, tx, settlement)
+	}
+	if command.GetReadBranchLog() != nil {
+		return s.settleBranchLog(ctx, tx, settlement)
+	}
 	creation := command.GetMakeRepository()
 	if creation == nil {
 		return nil

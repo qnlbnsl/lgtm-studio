@@ -50,15 +50,23 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Project, error) {
+	projects, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Project, error) {
 		return scanProject(row)
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Stage 1, part 5: each project carries its merge.
+	return projects, attachProjectMerges(ctx, tx, projects)
 }
 
 func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Project, bool, error) {
 	project, err := scanProject(tx.QueryRow(ctx, projectSelect+" WHERE id = $1", id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
+	}
+	if err == nil {
+		err = withProjectMerge(ctx, tx, project)
 	}
 	return project, err == nil, err
 }

@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"path"
 	"time"
 
@@ -107,6 +108,138 @@ func repositoryReportFailure(refusal linkv1.RepositoryRefusal) string {
 		return "not_readable"
 	case linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED:
 		return "repository_initialization_failed"
+	default:
+		return ""
+	}
+}
+
+// ApplyRepositoryCloned applies the report of a clone in Link's write under the authenticated
+// machine lock. A clone stores its folder on the tracked repository, clears the set-up, and starts
+// the repository's agent on the folder with the setup message. A refusal fails the set-up, and the
+// repository stays tracked. A report that names no set-up of this machine and command is consumed.
+func (s *Service) ApplyRepositoryCloned(ctx context.Context, tx *store.Tx, machineID string, cloned *linkv1.RepositoryCloned) error {
+	operationID, commandID := cloned.GetOperationId(), cloned.GetCommandId()
+	if !projectID.MatchString(operationID) || !projectID.MatchString(commandID) {
+		return nil
+	}
+	var reported *linkv1.FolderFacts
+	var failure string
+	switch result := cloned.GetResult().(type) {
+	case *linkv1.RepositoryCloned_Facts:
+		if result == nil || result.Facts == nil {
+			return nil
+		}
+		reported = result.Facts
+	case *linkv1.RepositoryCloned_Refusal:
+		if result == nil {
+			return nil
+		}
+		if failure = cloneReportFailure(result.Refusal); failure == "" {
+			return nil
+		}
+	default:
+		return nil
+	}
+
+	// Every write locks a repository before its set-up, so the repository is found and locked first.
+	var repositoryID string
+	err := tx.QueryRow(ctx, `
+SELECT repository_id FROM repository_setups WHERE operation_id = $1 AND command_id = $2 AND machine_id = $3`,
+		operationID, commandID, machineID).Scan(&repositoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT FROM repositories WHERE id = $1 FOR UPDATE", repositoryID); err != nil {
+		return err
+	}
+	// A clone whose outcome became unknown still applies its late report, as a creation does.
+	var name, root string
+	var choice setupChoice
+	var permission int32
+	err = tx.QueryRow(ctx, `
+SELECT repository_id, requested_name, expected_root, harness, model_id, effort_id, permission_level
+FROM repository_setups
+WHERE operation_id = $1 AND command_id = $2 AND machine_id = $3
+  AND (state = 'cloning' OR failure = 'unknown')
+FOR UPDATE`, operationID, commandID, machineID).Scan(&repositoryID, &name, &root,
+		&choice.harness, &choice.modelID, &choice.effortID, &permission)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	choice.permission = webv1.PermissionLevel(permission)
+	if failure != "" {
+		return failSetup(ctx, tx, repositoryID, failure)
+	}
+	facts := cloneFolderFacts(reported, name, root)
+	if facts == nil {
+		return failSetup(ctx, tx, repositoryID, "path_not_usable")
+	}
+
+	var owner string
+	err = tx.QueryRow(ctx, `
+SELECT repository_id FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2`,
+		machineID, facts.GetResolvedPath()).Scan(&owner)
+	switch {
+	case err == nil:
+		// The owner saved the path for a repository before the clone's report arrived.
+		return failSetup(ctx, tx, repositoryID, "name_exists")
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	folderID, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
+VALUES ($1, $2, $3, $4, $5)`, folderID, repositoryID, machineID, facts.GetResolvedPath(), facts.FirstCommit); err != nil {
+		return err
+	}
+	// A tracked repository learns its main branch and first commit from its first clone.
+	if _, err := tx.Exec(ctx, `
+UPDATE repositories
+SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END,
+    first_commit = COALESCE(first_commit, $3)
+WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", repositoryID); err != nil {
+		return err
+	}
+	if err := recordRepository(ctx, tx, repositoryID); err != nil {
+		return err
+	}
+	return s.startSetupAgent(ctx, tx, repositoryID, machineID, choice)
+}
+
+// cloneFolderFacts accepts the facts of a clone only for the folder that the set-up named.
+func cloneFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.FolderFacts {
+	resolved := path.Join(root, name)
+	if path.Dir(resolved) != root || facts.GetResolvedPath() != resolved || facts.GetName() != name ||
+		facts.GetMainBranch() == "" {
+		return nil
+	}
+	return translateFolderFacts(facts)
+}
+
+func cloneReportFailure(refusal linkv1.CloneRefusal) string {
+	switch refusal {
+	case linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS:
+		return "name_exists"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE:
+		return "path_not_usable"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_NOT_READABLE:
+		return "not_readable"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_CLONE_FAILED:
+		return "clone_failed"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT:
+		return "timed_out"
 	default:
 		return ""
 	}
