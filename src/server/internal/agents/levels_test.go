@@ -106,17 +106,18 @@ func TestAgentLevels(t *testing.T) {
 	f.ownerIntent(t, builder)
 	f.requireStops(t, builder, 1)
 
-	// A raising that fails keeps the old level. Only the newest command settles the level.
+	// A raising that fails keeps the old level. A replaced command that is done applies its level,
+	// because the session runs at it, and the newest request still waits.
 	requireActionReply(t, setLevel(lead.agent, levelEdit))
 	older := f.levelCommands(t)[lead.agent]
 	requireActionReply(t, setLevel(lead.agent, levelAutomatic))
 	newer := f.levelCommands(t)[lead.agent]
 	f.settleLevel(t, older, link.OutcomeDone)
-	if record := f.record(t, lead.agent); record.GetPermissionLevel() != levelAsk || record.GetRequestedLevel() != levelAutomatic {
-		t.Error("The settlement of a replaced SetLevel changed the lead's level.")
+	if record := f.record(t, lead.agent); record.GetPermissionLevel() != levelEdit || record.GetRequestedLevel() != levelAutomatic {
+		t.Error("The done settlement of a replaced SetLevel did not apply its level beside the waiting request.")
 	}
 	f.settleLevel(t, newer, link.OutcomeExpired)
-	if record := f.record(t, lead.agent); record.GetPermissionLevel() != levelAsk || record.RequestedLevel != nil {
+	if record := f.record(t, lead.agent); record.GetPermissionLevel() != levelEdit || record.RequestedLevel != nil {
 		t.Error("A failed raising did not keep the lead's old level.")
 	}
 	f.requireLevelNote(t, lead.agent, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_RAISED)
@@ -147,6 +148,71 @@ func TestAgentLevels(t *testing.T) {
 	if after := f.levelCommandCount(t); after != before {
 		t.Error("A final agent's level queued a SetLevel command.")
 	}
+}
+
+// TestReplacedLevelCommands replaces a waiting SetLevel with a newer one and lets the newer one
+// fail. The runner may have applied the replaced command, so the session may run above the level
+// that stays: the agent stops with the note "not lowered", whether the replaced command reported
+// done or never settled. When the replaced command lowered the session and reported done, a failed
+// raise keeps that lowered level without a stop.
+func TestReplacedLevelCommands(t *testing.T) {
+	f := newWorkersFixture(t, 8)
+	lead := f.leadReport
+	setLevel := func(agentID string, level webv1.PermissionLevel) *linkv1.Command {
+		t.Helper()
+		requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.setAgentLevel(ctx, tx, agentID, level)
+		}))
+		return f.levelCommands(t)[agentID]
+	}
+	worker := func(level webv1.PermissionLevel) reportLead {
+		t.Helper()
+		return f.startedWorker(t, WorkerStart{
+			LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", PermissionLevel: level,
+		})
+	}
+	requireOutcome := func(t *testing.T, agent reportLead, level webv1.PermissionLevel, note webv1.ThreadNoteKind, stops int) {
+		t.Helper()
+		if record := f.record(t, agent.agent); record.GetPermissionLevel() != level || record.RequestedLevel != nil {
+			t.Errorf("Agent %s keeps level %v and requested %v, want %v.", agent.agent, record.GetPermissionLevel(), record.RequestedLevel, level)
+		}
+		f.requireLevelNote(t, agent.agent, note)
+		f.requireStops(t, agent, stops)
+	}
+
+	t.Run("ReplacedRaiseDone", func(t *testing.T) {
+		agent := worker(levelEdit)
+		raise := setLevel(agent.agent, levelAutomatic)
+		back := setLevel(agent.agent, levelEdit)
+		f.settleLevel(t, raise, link.OutcomeDone)
+		if level := f.effectiveLevel(t, agent.agent); level != levelEdit {
+			t.Errorf("The effective level is %v while the newer request waits, want %v.", level, levelEdit)
+		}
+		f.settleLevel(t, back, link.OutcomeExpired)
+		requireOutcome(t, agent, levelEdit, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, 1)
+	})
+	t.Run("ReplacedRaiseUnsettled", func(t *testing.T) {
+		agent := worker(levelEdit)
+		setLevel(agent.agent, levelAutomatic)
+		back := setLevel(agent.agent, levelEdit)
+		f.settleLevel(t, back, link.OutcomeTimedOut)
+		requireOutcome(t, agent, levelEdit, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, 1)
+	})
+	t.Run("ReplacedLoweringDone", func(t *testing.T) {
+		agent := worker(levelAutomatic)
+		lower := setLevel(agent.agent, levelReadOnly)
+		raise := setLevel(agent.agent, levelEdit)
+		f.settleLevel(t, lower, link.OutcomeDone)
+		f.settleLevel(t, raise, link.OutcomeFailed)
+		requireOutcome(t, agent, levelReadOnly, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_RAISED, 0)
+	})
+	t.Run("ReplacedLoweringUnsettled", func(t *testing.T) {
+		agent := worker(levelAutomatic)
+		setLevel(agent.agent, levelReadOnly)
+		raise := setLevel(agent.agent, levelEdit)
+		f.settleLevel(t, raise, link.OutcomeFailed)
+		requireOutcome(t, agent, levelEdit, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, 1)
+	})
 }
 
 // TestWorkerDefaultLevel starts workers without a level. Without the settings a worker gets

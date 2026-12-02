@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -212,10 +211,15 @@ INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES 
 }
 
 type waitingNotice struct {
-	ID       int64
-	LeadID   string
+	ID     int64
+	LeadID string
+	// WorkerID is the agent that the message came from or is about, and empty for the origins
+	// owner and LGTM Studio.
 	WorkerID string
-	Text     string
+	// Origin is the origin of the message: notice for a notice about a worker, and the origin of a
+	// message that an automatic resume sends again.
+	Origin string
+	Text   string
 	// OlderRun is true while the lead is bound to a run that the machine announced before the run
 	// of its current stream: its client restarted, and the inventory has not adopted or failed it.
 	OlderRun bool
@@ -228,7 +232,7 @@ type waitingNotice struct {
 func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
 	// An older run is one that the machine announced before the run of its current stream.
 	rows, err := tx.Query(ctx, `
-SELECT n.id, n.lead_id, n.worker_id, n.text, EXISTS (
+SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, EXISTS (
     SELECT FROM agents a
     JOIN link_runs r ON r.machine_id = n.machine_id AND r.run_id = a.run_id
     JOIN link_machines m ON m.machine_id = n.machine_id
@@ -264,7 +268,7 @@ ORDER BY n.id`, machineID, leadID)
 			blocked[notice.LeadID] = true
 			continue
 		}
-		origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE, AgentID: notice.WorkerID}
+		origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
 		delivered, err := s.DeliverMessage(ctx, tx, machineID, notice.LeadID, origin, notice.Text)
 		switch {
 		case noticeWaits(err):

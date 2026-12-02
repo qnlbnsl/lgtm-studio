@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -133,8 +134,10 @@ type resumeRequest struct {
 // carriedMessage is a message that waited for its delivery when the agent ended, and that an
 // automatic resume sends again after the opening message.
 type carriedMessage struct {
-	Item int64
-	Text string
+	Item          int64
+	Text          string
+	Origin        string
+	OriginAgentID *string
 }
 
 // resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
@@ -197,7 +200,7 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
 	withoutTurn := req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
-	var carried, dropped []carriedMessage
+	var carried, resent []carriedMessage
 	start.Goal = message
 	switch {
 	case lead.resumeOpensNewSession():
@@ -213,10 +216,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		start.Goal = ""
 	case req.automatic:
 		// The resumed turn opens with the fixed message of a restart. The messages that never
-		// reported their delivery follow it in the order of their items.
+		// reported their delivery follow it in the order of their items: inside the opening
+		// message while they fit, and then each as a message of its own.
 		start.ResumeSessionId = lead.sessionID
 		message = restartMessage
-		carried, dropped, err = readCarriedMessages(ctx, tx, agentID)
+		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
 		if err != nil {
 			return 0, err
 		}
@@ -319,18 +323,19 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err := insertMessageItem(ctx, tx, agentID, startID, turn, turn, revision, origin, message); err != nil {
 		return 0, err
 	}
-	if err := settleCarriedMessages(ctx, tx, agentID, carried, dropped); err != nil {
+	if err := settleCarriedMessages(ctx, tx, machineID, agentID, carried, resent); err != nil {
 		return 0, err
 	}
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
 }
 
 // readCarriedMessages reads the messages of an agent that never reported their delivery, in the
-// order of their items. The messages that fit beside the fixed message of a restart are carried,
-// and the rest are dropped.
-func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, dropped []carriedMessage, err error) {
+// order of their items. The messages that fit beside the fixed message of a restart are carried in
+// the opening message. From the first message that does not fit on, every message is resent as a
+// message of its own, so that no message passes an earlier one.
+func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text FROM agent_waiting_messages w
+SELECT w.item, t.text, t.origin, t.origin_agent_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
 	if err != nil {
@@ -341,43 +346,32 @@ WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
 		return nil, nil, err
 	}
 	size := len(restartMessage)
-	for _, message := range waiting {
+	for i, message := range waiting {
 		size += 2 + len(message.Text)
 		if size > messageTextLimit {
-			dropped = append(dropped, message)
-			continue
+			return carried, waiting[i:], nil
 		}
 		carried = append(carried, message)
 	}
-	return carried, dropped, nil
+	return carried, nil, nil
 }
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
 // their delivery, because the resumed start sends them again. A message that did not fit into the
-// opening message is marked as not delivered with its note.
-func settleCarriedMessages(ctx context.Context, tx *store.Tx, agentID string, carried, dropped []carriedMessage) error {
-	for _, message := range carried {
+// opening message waits in the queue of notices with its origin, in the order of its item. The
+// server sends it as a message of its own once the resumed agent can receive it, which is first
+// when AgentStarted is applied.
+func settleCarriedMessages(ctx context.Context, tx *store.Tx, machineID, agentID string, carried, resent []carriedMessage) error {
+	for _, message := range slices.Concat(carried, resent) {
 		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2",
 			agentID, message.Item); err != nil {
 			return err
 		}
 	}
-	for _, message := range dropped {
-		var startID string
-		err := tx.QueryRow(ctx, "SELECT start_id FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2",
-			agentID, message.Item).Scan(&startID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		turn, found, err := settleWaitingMessage(ctx, tx, agentID, startID, message.Item, "not_delivered")
-		if err != nil || !found {
-			return err
-		}
-		if err := appendLeadNote(ctx, tx, agentID, turn,
-			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, false); err != nil {
+	for _, message := range resent {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text) VALUES ($1, $2, $3, $4, $5)`,
+			machineID, agentID, message.OriginAgentID, message.Origin, message.Text); err != nil {
 			return err
 		}
 	}

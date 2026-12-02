@@ -43,16 +43,33 @@ type levelAgent struct {
 	startID    *string
 	permission webv1.PermissionLevel
 	requested  *webv1.PermissionLevel
+	// ceiling is the highest mode that a replaced SetLevel may have given the session. It is nil
+	// while no request replaced another one.
+	ceiling *webv1.PermissionLevel
+	// commandID is the newest SetLevel, and previousID the one that it replaced.
+	commandID  *string
+	previousID *string
 	activeTurn *int64
 	lastTurn   int64
 }
 
-const levelAgentColumns = `id, state, start_id, permission_level, requested_level, active_turn, last_turn`
+const levelAgentColumns = `id, state, start_id, permission_level, requested_level, level_ceiling, level_command_id,
+    level_previous_command_id, active_turn, last_turn`
 
 func scanLevelAgent(row pgx.Row) (levelAgent, error) {
 	var agent levelAgent
-	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.activeTurn, &agent.lastTurn)
+	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.ceiling,
+		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn)
 	return agent, err
+}
+
+// highest is the highest mode that the session may run at: the applied level, or a level that a
+// replaced SetLevel may have set.
+func (a levelAgent) highest() webv1.PermissionLevel {
+	if a.ceiling != nil && *a.ceiling > a.permission {
+		return *a.ceiling
+	}
+	return a.permission
 }
 
 // living reports whether the agent has a start whose session the command SetLevel can reach.
@@ -210,7 +227,8 @@ func (s *Service) changeLevel(ctx context.Context, tx *store.Tx, machineID strin
 	refresh := link.UseFeedRefresh(ctx)
 	if !agent.living() {
 		if _, err := tx.Exec(ctx, `
-UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL WHERE id = $1`,
+UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL,
+    level_ceiling = NULL, level_previous_command_id = NULL WHERE id = $1`,
 			agent.id, int32(level)); err != nil {
 			return err
 		}
@@ -228,17 +246,30 @@ UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_i
 	if err != nil {
 		return err
 	}
+	// A request that replaces a waiting one keeps the highest mode that the replaced command may
+	// have set, because the runner may apply it before the newer one.
+	var ceiling *int32
+	if agent.ceiling != nil {
+		ceiling = new(int32(*agent.ceiling))
+	}
+	previousID := agent.previousID
+	if agent.requested != nil {
+		ceiling, previousID = new(int32(max(agent.highest(), *agent.requested))), agent.commandID
+	}
 	if _, err := tx.Exec(ctx, `
-UPDATE agents SET requested_level = $2, level_command_id = $3 WHERE id = $1`, agent.id, int32(level), commandID); err != nil {
+UPDATE agents SET requested_level = $2, level_command_id = $3, level_ceiling = $4, level_previous_command_id = $5
+WHERE id = $1`, agent.id, int32(level), commandID, ceiling, previousID); err != nil {
 		return err
 	}
 	return recordLeadReference(tx, refresh, "agents", "", agent.id)
 }
 
-// SettleLevel applies the outcome of the command SetLevel under the lock of the machine. Only the
-// newest command of an agent settles its level. Done applies the requested level. A lowering that
-// did not complete keeps the lowered level and stops the agent. A raising that did not complete
-// keeps the old level.
+// SettleLevel applies the outcome of the command SetLevel under the lock of the machine. The newest
+// command of an agent settles its level. Done applies the requested level. A command that did not
+// complete keeps the lower of the requested and the applied level. It stops the agent with the note
+// "not lowered" when the session may run above that level, also through a replaced command that
+// the runner may have applied; otherwise the note says that the raise did not complete. A replaced
+// command that is done only applies its level, while the newest request still waits.
 func (s *Service) SettleLevel(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
 	command := settlement.Command.GetSetLevel()
 	if command == nil || settlement.Outcome == link.OutcomeRemoved {
@@ -246,30 +277,36 @@ func (s *Service) SettleLevel(ctx context.Context, tx *store.Tx, settlement link
 	}
 	machineID := settlement.MachineID
 	agent, err := scanLevelAgent(tx.QueryRow(ctx, `SELECT `+levelAgentColumns+` FROM agents
-WHERE id = $1 AND machine_id = $2 AND level_command_id = $3 FOR UPDATE`,
-		command.GetAgentId(), machineID, settlement.Command.GetId()))
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND level_command_id IS NOT NULL FOR UPDATE`,
+		command.GetAgentId(), machineID, command.GetStartId()))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if agent.requested == nil {
+	if agent.requested == nil || agent.commandID == nil {
 		return nil
+	}
+	refresh := link.UseFeedRefresh(ctx)
+	if *agent.commandID != settlement.Command.GetId() {
+		return settleReplacedLevel(ctx, tx, agent, settlement, refresh)
 	}
 	requested := *agent.requested
 	note := webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_CHANGED
 	applied, stop := requested, false
 	if settlement.Outcome != link.OutcomeDone {
-		if requested < agent.permission {
+		applied = min(requested, agent.permission)
+		if agent.highest() > applied {
+			// The session may still run at a higher mode than the level that stays.
 			note, stop = webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, agent.living()
 		} else {
-			note, applied = webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_RAISED, agent.permission
+			note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_RAISED
 		}
 	}
-	refresh := link.UseFeedRefresh(ctx)
 	if _, err := tx.Exec(ctx, `
-UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL WHERE id = $1`,
+UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL,
+    level_ceiling = NULL, level_previous_command_id = NULL WHERE id = $1`,
 		agent.id, int32(applied)); err != nil {
 		return err
 	}
@@ -290,11 +327,38 @@ UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_i
 	return s.stopAgent(ctx, tx, machine, actionLead{agentID: agent.id, startID: agent.startID, state: agent.state, activeTurn: agent.activeTurn})
 }
 
+// settleReplacedLevel applies a done SetLevel that a newer request replaced. The runner applies an
+// agent's commands in the order the server sends them, so the session now runs at the replaced
+// command's level, and the newest request still waits. When the done command is the one that the
+// newest request replaced, every older command has settled, and the session's mode is known again.
+// Any other outcome of a replaced command changes nothing: the ceiling already counts its level.
+func settleReplacedLevel(ctx context.Context, tx *store.Tx, agent levelAgent, settlement link.Settlement, refresh bool) error {
+	level := webv1.PermissionLevel(webv1.PermissionLevel_value[settlement.Command.GetSetLevel().GetLevel().String()])
+	if settlement.Outcome != link.OutcomeDone || !validPermissionLevel(level) {
+		return nil
+	}
+	previous := agent.previousID != nil && *agent.previousID == settlement.Command.GetId()
+	if _, err := tx.Exec(ctx, `
+UPDATE agents SET permission_level = $2,
+    level_ceiling = CASE WHEN $3 THEN NULL ELSE level_ceiling END,
+    level_previous_command_id = CASE WHEN $3 THEN NULL ELSE level_previous_command_id END
+WHERE id = $1`, agent.id, int32(level), previous); err != nil {
+		return err
+	}
+	if level != agent.permission {
+		if err := appendLeadNote(ctx, tx, agent.id, agent.noteTurn(), webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_CHANGED, refresh); err != nil {
+			return err
+		}
+	}
+	return recordLeadReference(tx, refresh, "agents", "", agent.id)
+}
+
 // storeRequestedLevel makes a level that waits for SetLevel the stored level of an agent whose
 // start ended, so that its next start uses it. The settlement of the command then changes nothing.
 func storeRequestedLevel(ctx context.Context, tx *store.Tx, agentID string) error {
 	tag, err := tx.Exec(ctx, `
-UPDATE agents SET permission_level = requested_level, requested_level = NULL, level_command_id = NULL
+UPDATE agents SET permission_level = requested_level, requested_level = NULL, level_command_id = NULL,
+    level_ceiling = NULL, level_previous_command_id = NULL
 WHERE id = $1 AND requested_level IS NOT NULL`, agentID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
