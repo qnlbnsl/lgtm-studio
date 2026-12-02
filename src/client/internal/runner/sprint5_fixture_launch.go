@@ -13,6 +13,10 @@ import (
 // ScriptedLaunch returns the launch of the scripted agent for Options.Launch in tests. A start
 // runs adapter with the scenario scripts/<start-id>.json, and the guard checks the adapter
 // against digest before it executes.
+//
+// A regular file scripts/claude or scripts/codex is a copy of the scripted agent with the same
+// digest. The first becomes the companion of Claude Code and the second the verified Codex program,
+// so that a description, a start's account check and a Codex relay read the account (usage.go).
 func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
 	return func(_ context.Context, start string, request *linkv1.StartAgent) (adapterLaunch, error) {
 		if !filepath.IsAbs(scripts) {
@@ -24,10 +28,21 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 		} else if request.GetHarness() == codexHarness {
 			harness = codexHarness
 		}
-		return adapterLaunch{
+		launch := adapterLaunch{
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
 			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
-		}, nil
+		}
+		for _, name := range []string{adapterCompanionName, codexHarness} {
+			path := filepath.Join(scripts, name)
+			if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			launch.Members[path] = digest
+			if name == codexHarness {
+				launch.CodexOverride = path
+			}
+		}
+		return launch, nil
 	}
 }
 

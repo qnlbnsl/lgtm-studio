@@ -9280,3 +9280,17 @@ Found on 2026-12-02 by item s1-surv-X2. State: open.
 What happens: in one of three runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` under load, the Steer stayed open for the whole wait, and the restarted client then did not stop on SIGTERM. Alone, the case passed.
 What must hold: a command that a keeper took before a restart settles once after the restart, and the client stops on SIGTERM.
 Where: the keeper's settlement of taken commands (`settledAt` in `src/client/internal/runner/keeper.go`) and the client's attach.
+
+## 1875. A client's shutdown waits on a guard's lease while a start's release recovers its guard
+
+Found on 2026-12-02 by item s1-usage-paired. State: open.
+What happens: when a check ended right after a refused tool call, while the lead's turn was still ending, the client did not exit within the fixture's limit in two of three runs. A goroutine dump showed `Runner.Shutdown` waiting for a worker that was in `startReleaseLocked`, then `sealRelease`, then `recoverGuard` (`guard_journal.go:319`), waiting for a guard's lease. "Timed out waiting for the client to exit and release its state" also appeared in the permission and output-filter checks of the same pool.
+What must hold: a client's shutdown ends within its bound while a start's release recovers its guard.
+Where: `Runner.Shutdown` and the release path in `src/client/internal/runner/`, and `recoverGuard` in `guard_journal.go`.
+
+## 1875. A client's shutdown waits on a guard's lease while a start's release recovers its guard
+
+Found on 2026-12-02 by item s1-usage-paired. State: open.
+What happens: when a check ended right after a refused tool call, while the lead's turn was still ending, the client did not exit within the fixture's limit in two of three runs. A goroutine dump showed `Runner.Shutdown` waiting for a worker that was in `startReleaseLocked`, then `sealRelease`, then `recoverGuard` (`guard_journal.go:319`), waiting for a guard's lease. "Timed out waiting for the client to exit and release its state" also appeared in the permission and output-filter checks of the same pool.
+What must hold: a client's shutdown ends within its bound while a start's release recovers its guard.
+Where: `Runner.Shutdown` and the release path in `src/client/internal/runner/`, and `recoverGuard` in `guard_journal.go`.

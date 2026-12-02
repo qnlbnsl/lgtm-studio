@@ -108,7 +108,33 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
-	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true)
+	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true); err != nil {
+		return err
+	}
+	if reason == "account_changed" {
+		return s.describeAfterAccountChanged(ctx, tx, machineID, report.AgentId)
+	}
+	return nil
+}
+
+// describeAfterAccountChanged asks the machine to describe the agent's harness again, after a start
+// found another account than the one it expected. The new description binds the account that is
+// now signed in (docs/specs/2026-12-01-account-usage-design.md, "Rules for reading usage and
+// choosing a worker"). A harness that the machine no longer reports is left alone.
+func (s *Service) describeAfterAccountChanged(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
+	var harness string
+	err := tx.QueryRow(ctx, `
+SELECT a.harness FROM agents AS a
+WHERE a.id = $1 AND a.machine_id = $2 AND EXISTS (
+    SELECT FROM harness_choices AS c WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present)`,
+		agentID, machineID).Scan(&harness)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !leadHarness(harness)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.requestHarnessDescription(ctx, tx, machineID, harness)
 }
 
 // ApplyTurnEnded closes only the active turn of the bound producer. When a message still waits,

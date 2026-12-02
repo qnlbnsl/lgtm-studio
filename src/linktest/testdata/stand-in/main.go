@@ -218,6 +218,9 @@ type standIn struct {
 }
 
 func main() {
+	if usageMain(os.Args) { // The roles of the checks of account usage (usage.go).
+		return
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "Use stand-in with one configuration file.")
 		os.Exit(2)
