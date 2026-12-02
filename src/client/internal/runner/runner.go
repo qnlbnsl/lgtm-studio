@@ -921,7 +921,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 				path = ownWorktreePath(r.opts.Workspace, l.agent)
 			}
 			r.mu.Unlock()
-			evidence.WorktreeRemoved = removeAtRelease(r.opts.Workspace, l.agent, path, evidence.Reason)
+			evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
 		}
 	}
 	record.Phase, record.GroupGone = guardCleanupPending, true

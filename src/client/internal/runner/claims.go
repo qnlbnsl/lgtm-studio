@@ -11,6 +11,19 @@ import (
 // checkoutClaims is accessed under lifecycle ownership. The owner keeps each claimed directory open.
 type checkoutClaims struct {
 	byStart map[string]checkoutClaim
+	// removing holds, by start, the folder that the release of that start is removing. No start
+	// claims or shares that folder until the removal ends.
+	removing map[string]removalClaim
+}
+
+// removalClaim names the folder of a removal by its path and, when it could be read, its identity.
+type removalClaim struct {
+	path string
+	info os.FileInfo
+}
+
+func (r removalClaim) holds(path string, info os.FileInfo) bool {
+	return r.path == path || r.info != nil && info != nil && os.SameFile(r.info, info)
 }
 
 // checkoutClaim is the claim of one start. From revision 4 a claim belongs to a group: the agent
@@ -41,6 +54,11 @@ func (c *checkoutClaims) claimFor(startID, agentID, sharedAgentID, path string, 
 	if _, exists := c.byStart[startID]; exists {
 		return changed
 	}
+	for _, removal := range c.removing {
+		if removal.holds(path, info) {
+			return changed
+		}
+	}
 	group := claimGroup(agentID, sharedAgentID)
 	for _, held := range c.byStart {
 		if (held.path == path || os.SameFile(held.info, info)) && !sharesClaim(held, agentID, group) {
@@ -56,10 +74,46 @@ func (c *checkoutClaims) claimFor(startID, agentID, sharedAgentID, path string, 
 
 // shares reports whether the claim held by heldStartID may be shared by a start of agentID that
 // names sharedAgentID. A start that holds no claim here, such as one recovered from the journal
-// after a restart, is never shared.
+// after a restart, is never shared, and neither is a claim whose folder its release is removing.
 func (c *checkoutClaims) shares(heldStartID, agentID, sharedAgentID string) bool {
 	held, ok := c.byStart[heldStartID]
+	if _, removing := c.removing[heldStartID]; removing {
+		return false
+	}
 	return ok && sharesClaim(held, agentID, claimGroup(agentID, sharedAgentID))
+}
+
+// beginRemoval reports whether the release of startID may remove the folder at path. From stage
+// 1 the runner never removes a worktree that another start still claims, such as a lead's
+// worktree in which a worker of the lead works. The answer is no when a start other than startID
+// claims the same physical folder, by its path or an alias. Otherwise the folder is marked as
+// being removed: no start claims or shares it until endRemoval, so no start can join the folder
+// while Git removes it.
+func (c *checkoutClaims) beginRemoval(startID, path string) bool {
+	removal := removalClaim{path: path}
+	if info, err := os.Lstat(path); err == nil {
+		removal.info = info
+	}
+	for held, claim := range c.byStart {
+		if held != startID && removal.holds(claim.path, claim.info) {
+			return false
+		}
+	}
+	for held, other := range c.removing {
+		if held != startID && other.holds(path, removal.info) {
+			return false
+		}
+	}
+	if c.removing == nil {
+		c.removing = make(map[string]removalClaim)
+	}
+	c.removing[startID] = removal
+	return true
+}
+
+// endRemoval ends the removal that beginRemoval marked for startID.
+func (c *checkoutClaims) endRemoval(startID string) {
+	delete(c.removing, startID)
 }
 
 // claimGroup is the agent whose claim a start holds: the named agent when it shares one, and
@@ -88,5 +142,6 @@ func (c *checkoutClaims) commitRelease(startID string, appendRelease func() (uin
 		return 0, errors.New("The checkout release was not numbered.")
 	}
 	delete(c.byStart, startID)
+	delete(c.removing, startID)
 	return number, nil
 }

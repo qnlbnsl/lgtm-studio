@@ -43,7 +43,7 @@ func openWorktree(ctx context.Context, workspace, agentID string, request *linkv
 	if lead == nil {
 		return nil, reason
 	}
-	path, err := makeWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), lead)
+	path, err := makeWorktreeFrom(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead)
 	_ = lead.Dir.Close()
 	if err != nil {
 		return nil, startupReason(err)
@@ -59,15 +59,24 @@ func openWorktree(ctx context.Context, workspace, agentID string, request *linkv
 	return checkout, reason
 }
 
-// makeWorktree makes the worktree of branch for agentID and returns its resolved path.
-//
-// When the branch exists and no other worktree holds it, the worktree checks it out. When it does
-// not exist, the worktree creates it from the commit that the lead's checkout holds now. Git
-// itself refuses a branch that another worktree, or the lead's checkout, holds. An unborn lead
-// has no commit to start from and is refused. A folder of the agent that already holds a
-// worktree of the same repository on the same branch, left by an earlier start of the agent, is
-// used again. Any other folder at that place is refused.
+// makeWorktree makes the worktree of branch for agentID from the commit that the lead's checkout
+// holds, as makeWorktreeFrom does without a start point.
 func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *folders.Reserved) (string, error) {
+	return makeWorktreeFrom(ctx, workspace, agentID, branch, nil, lead)
+}
+
+// makeWorktreeFrom makes the worktree of branch for agentID and returns its resolved path.
+//
+// When the branch exists and no other worktree holds it, the worktree checks it out, and
+// startPoint is ignored. When it does not exist, the worktree creates it from the commit that
+// startPoint names, or, without a start point, from the commit that the lead's checkout holds
+// now. From stage 1 a project's lead starts its branch from the head of its merge target this
+// way. A start point is a local branch of the checkout, or a full commit name; anything else, and
+// a start point that names nothing in the checkout, is refused. Git itself refuses a branch that
+// another worktree, or the lead's checkout, holds. An unborn lead is refused. A folder of the
+// agent that already holds a worktree of the same repository on the same branch, left by an
+// earlier start of the agent, is used again. Any other folder at that place is refused.
+func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved) (string, error) {
 	git := worktreeGit()
 	if git == "" || lead == nil || lead.Unborn || !validWorktreeFolderName(agentID) ||
 		!filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace || !validWorktreeBranch(ctx, git, branch) {
@@ -110,7 +119,7 @@ func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
 	case errors.Is(err, errWorktreeNoResult):
 		var commit string
-		commit, err = worktreeGitOutput(ctx, git, lead.Path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
 			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "-b", branch, target, commit)
 		}
@@ -122,6 +131,51 @@ func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *
 		return "", worktreeFailure(ctx)
 	}
 	return target, nil
+}
+
+// maxWorktreeStartPoint bounds StartAgent.worktree_start_point.
+const maxWorktreeStartPoint = 255
+
+// worktreeStartCommit returns the commit from which a new worktree branch starts in the checkout
+// at dir: the head of the local branch that startPoint names, the commit that startPoint names in
+// full, or, without a start point, the commit that the checkout holds. A start point that is
+// neither, or names nothing in the checkout, is errWorktreeRefused. A start point is never read
+// as a remote branch, a tag or an expression of Git.
+func worktreeStartCommit(ctx context.Context, git, dir string, startPoint *string) (string, error) {
+	if startPoint == nil {
+		return worktreeGitOutput(ctx, git, dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	}
+	point := *startPoint
+	if len(point) > maxWorktreeStartPoint {
+		return "", worktreeFailure(ctx)
+	}
+	var name string
+	switch {
+	case fullCommitName(point):
+		name = point
+	case validWorktreeBranch(ctx, git, point):
+		name = "refs/heads/" + point
+	default:
+		return "", worktreeFailure(ctx)
+	}
+	commit, err := worktreeGitOutput(ctx, git, dir, "rev-parse", "--verify", "--quiet", name+"^{commit}")
+	if err != nil {
+		return "", worktreeFailure(ctx)
+	}
+	return commit, nil
+}
+
+// fullCommitName accepts the full hexadecimal name of an object in SHA-1 or SHA-256, in lower case.
+func fullCommitName(name string) bool {
+	if len(name) != 40 && len(name) != 64 {
+		return false
+	}
+	for _, c := range name {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // worktreeRemoveLimit bounds the removal of one worktree. A removal that takes longer is
@@ -149,6 +203,32 @@ func removeAtRelease(workspace, agentID, path string, reason linkv1.AgentReportR
 		return false
 	}
 	return removeWorktree(workspace, agentID, path)
+}
+
+// releaseWorktree removes the worktree of agentID at path at the release of startID that ended
+// with reason, as removeAtRelease does, and reports whether it is gone. From stage 1 the worktree
+// stays while another start still claims it, such as a worker that works in its lead's worktree
+// beside the lead. mu guards claims, and releaseWorktree takes it only to read and mark the
+// claims, never while Git runs.
+func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
+	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED {
+		return false
+	}
+	if own := ownWorktreePath(workspace, agentID); own == "" || path != own {
+		return false
+	}
+	mu.Lock()
+	free := claims.beginRemoval(startID, path)
+	mu.Unlock()
+	if !free {
+		return false
+	}
+	defer func() {
+		mu.Lock()
+		claims.endRemoval(startID)
+		mu.Unlock()
+	}()
+	return removeAtRelease(workspace, agentID, path, reason)
 }
 
 // removeWorktree removes agentID's worktree at path and reports whether it is gone.
