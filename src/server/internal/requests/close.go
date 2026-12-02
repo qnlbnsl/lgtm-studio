@@ -1,0 +1,119 @@
+package requests
+
+import (
+	"context"
+	"math"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// closeWhere closes every open request that the condition selects with the outcome. The condition
+// names its arguments from $2, because $1 is the outcome. No command follows, because the runner
+// no longer holds such a request.
+func (s *Service) closeWhere(ctx context.Context, tx *store.Tx, refresh bool, outcome webv1.RequestOutcome, condition string, args ...any) error {
+	rows, err := tx.Query(ctx, `
+UPDATE requests SET open = false, outcome = $1, closed_at = transaction_timestamp()
+WHERE open AND `+condition+` RETURNING id`, append([]any{int16(outcome)}, args...)...)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := recordRequest(ctx, tx, refresh, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ApplyRequestClosed closes a request that the adapter withdrew. A request that is no longer open
+// stays as it is.
+func (s *Service) ApplyRequestClosed(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	closed := event.GetRequestClosed()
+	if closed == nil || closed.GetRequest() > math.MaxInt64 {
+		return nil
+	}
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN,
+		`machine_id = $2 AND agent_id = $3 AND start_id = $4 AND number = $5`,
+		machineID, closed.GetAgentId(), closed.GetStartId(), int64(closed.GetRequest()))
+}
+
+// TurnEnded closes the open requests of the start's turn as "turn ended". The Agents part calls it
+// in the write that applies TurnEnded.
+func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_TURN_ENDED,
+		`agent_id = $2 AND start_id = $3 AND turn = $4`, agentID, startID, turn)
+}
+
+// StartEnded closes every open request of an agent's start. A start that a restart of the client
+// ended closes them as "client restarted", and any other end as "agent ended". The Agents part
+// calls it in every write that makes an agent failed or stopped.
+func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error {
+	outcome := webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED
+	if reason == clientRestarted {
+		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED
+	}
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, `agent_id = $2 AND start_id = $3`, agentID, startID)
+}
+
+// StartAdopted keeps open the requests of a kept start that its keeper still holds, and closes the
+// start's other open requests as "client restarted".
+func (s *Service) StartAdopted(ctx context.Context, tx *store.Tx, agentID, startID string, open []uint64) error {
+	kept := make([]int64, 0, len(open))
+	for _, number := range open {
+		if number <= math.MaxInt64 {
+			kept = append(kept, int64(number))
+		}
+	}
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED,
+		`agent_id = $2 AND start_id = $3 AND NOT number = ANY($4::bigint[])`, agentID, startID, kept)
+}
+
+// RemoveMachine closes the open requests of a removed machine as "agent ended". The Link part
+// calls it in the write that removes the machine.
+func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED,
+		`machine_id = $2`, machineID)
+}
+
+// Waiting reports whether the agent has an open request. The stall sweep skips a worker that waits.
+func (s *Service) Waiting(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	var waiting bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM requests WHERE agent_id = $1 AND open)`, agentID).Scan(&waiting)
+	return waiting, err
+}
+
+// SettleAnswer applies the outcome of the command AnswerRequest. A command that was not done
+// leaves its request closed as "not delivered", unless the request closed without an answer. The
+// outcome "removed" changes nothing, because the removal of the machine closes its requests.
+func (s *Service) SettleAnswer(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	if settlement.Command.GetAnswerRequest() == nil || settlement.Outcome == link.OutcomeDone ||
+		settlement.Outcome == link.OutcomeRemoved {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+UPDATE requests SET outcome = $3
+WHERE command_id = $1 AND machine_id = $2 AND NOT open AND answer IS NOT NULL RETURNING id`,
+		settlement.Command.GetId(), settlement.MachineID, int16(webv1.RequestOutcome_REQUEST_OUTCOME_NOT_DELIVERED))
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := recordRequest(ctx, tx, link.UseFeedRefresh(ctx), id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -135,7 +135,7 @@ UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id
 			return nil
 		}
 	case "note":
-		if !item.applyPermissionNote(ctx, report.GetNote().Subject) {
+		if !item.applyNote(ctx, report.GetNote()) {
 			return nil
 		}
 	}
@@ -173,7 +173,7 @@ func validOutputKind(report *linkv1.ThreadOutput) string {
 		}
 	case linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE:
 		note := report.GetNote()
-		if note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+		if threadNoteKind(note.GetKind()) != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED &&
 			validOutputText(note.GetSubject(), maxNoteSubject) {
 			return "note"
 		}
@@ -248,15 +248,31 @@ SELECT output FROM thread_tool_outputs WHERE agent_id = $1 AND item_number = $2`
 	return false, end > len(output) || output[offset:end] != value, nil
 }
 
-func (item *savedOutput) applyPermissionNote(ctx context.Context, subject *string) bool {
+// threadNoteKind returns the thread's note for a note of the runner: "permission refused", or
+// "mode set back" when the runner set back a mode above the agent's level. Any other kind has no
+// note.
+func threadNoteKind(kind linkv1.OutputNoteKind) webv1.ThreadNoteKind {
+	switch kind {
+	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED:
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED
+	case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK:
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_MODE_SET_BACK
+	default:
+		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED
+	}
+}
+
+// applyNote saves a note of the runner once. A repeated note of the same item changes nothing.
+func (item *savedOutput) applyNote(ctx context.Context, note *linkv1.OutputNote) bool {
+	subject := note.Subject
 	if item.noteKind != nil {
 		if (item.noteSubject == nil) != (subject == nil) ||
 			(item.noteSubject != nil && subject != nil && *item.noteSubject != *subject) {
-			slog.WarnContext(ctx, "A permission refusal conflicts with the saved note.")
+			slog.WarnContext(ctx, "A note of the runner conflicts with the saved note.")
 		}
 		return false
 	}
-	kind := int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED)
+	kind := int32(threadNoteKind(note.GetKind()))
 	item.noteKind, item.noteSubject = &kind, subject
 	return true
 }

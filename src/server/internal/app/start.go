@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -208,7 +209,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations())
 	cancelMigration()
 	if err != nil {
 		return nil, st.unreconciled(st.interrupted(migration, lineMigrate))
@@ -358,6 +359,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err != nil {
 		return nil, []string{err.Error()}
 	}
+	// The Requests part holds the requests that agents wait on, their rules and the permission
+	// settings, stage 1, part 2.
+	requestService := requests.NewService(s, sessions, registry, state, follower, st.life)
+	if err := registerRequestHooks(state, requestService, agentService); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -401,6 +408,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Usage:       usageService,
 		Work:        workService,
 		Connections: connectionService,
+		Requests:    requestService,
 		Streams:     true,
 	})
 

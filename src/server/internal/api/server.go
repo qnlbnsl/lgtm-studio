@@ -34,6 +34,9 @@ type Options struct {
 	Connections lgtmv1connect.ConnectionServiceHandler
 	// Usage is the limits and token usage of each account. GetServer lists it when it is mounted.
 	Usage lgtmv1connect.UsageServiceHandler
+	// Requests is the requests that agents wait on, their answers and the permission settings.
+	// GetServer lists it when it is mounted.
+	Requests lgtmv1connect.RequestServiceHandler
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
@@ -162,6 +165,11 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.UsageServiceGetUsageProcedure:          true,
 	lgtmv1connect.UsageServiceListUsageFindingsProcedure: true,
 	lgtmv1connect.UsageServiceActOnUsageFindingProcedure: true,
+
+	lgtmv1connect.RequestServiceWatchRequestsProcedure:           true,
+	lgtmv1connect.RequestServiceAnswerRequestProcedure:           true,
+	lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure: true,
+	lgtmv1connect.RequestServiceSetPermissionSettingsProcedure:   true,
 
 	lgtmv1connect.StreamServiceOpenStreamsProcedure: true,
 	lgtmv1connect.StreamServiceStartStreamProcedure: true,
@@ -323,6 +331,15 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.UsageServiceGetUsageProcedure,
 			lgtmv1connect.UsageServiceListUsageFindingsProcedure,
 			lgtmv1connect.UsageServiceActOnUsageFindingProcedure)
+	}
+	if options.Requests != nil {
+		_, handler := lgtmv1connect.NewRequestServiceHandler(redactingRequestService{options.Requests},
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.RequestServiceWatchRequestsProcedure,
+			lgtmv1connect.RequestServiceAnswerRequestProcedure,
+			lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure,
+			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure)
 	}
 	if options.Work != nil {
 		// A task and a post carry long text, so the calls that write them read more.
@@ -528,6 +545,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.WorkServiceWatchSprintsProcedure] != nil {
 			services = append(services, lgtmv1connect.WorkServiceName)
 		}
+		if r.web[lgtmv1connect.RequestServiceWatchRequestsProcedure] != nil {
+			services = append(services, lgtmv1connect.RequestServiceName)
+		}
 		if r.web[lgtmv1connect.StreamServiceOpenStreamsProcedure] != nil {
 			services = append(services, lgtmv1connect.StreamServiceName)
 		}
@@ -594,4 +614,24 @@ func (s redactingUsageService) WatchAccountUsage(ctx context.Context, req *conne
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.UsageServiceHandler.WatchAccountUsage(ctx, req, stream)
+}
+
+// redactingRequestService refuses a malformed watch request with the fixed sentence, as the unary
+// calls do through their interceptor.
+type redactingRequestService struct {
+	lgtmv1connect.RequestServiceHandler
+}
+
+func (s redactingRequestService) WatchRequests(ctx context.Context, req *connect.Request[lgtmv1.WatchRequestsRequest], stream *connect.ServerStream[lgtmv1.WatchRequestsResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.RequestServiceHandler.WatchRequests(ctx, req, stream)
+}
+
+func (s redactingRequestService) WatchPermissionSettings(ctx context.Context, req *connect.Request[lgtmv1.WatchPermissionSettingsRequest], stream *connect.ServerStream[lgtmv1.WatchPermissionSettingsResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.RequestServiceHandler.WatchPermissionSettings(ctx, req, stream)
 }
