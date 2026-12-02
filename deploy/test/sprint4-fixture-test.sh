@@ -76,6 +76,11 @@ if [[ -z $real_docker ]] || ! "$real_docker" info >/dev/null 2>&1 ||
     printf '%s\n' 'The fixture tests require Docker Compose, jq, Python 3, Git and sha256sum.' >&2
     exit 2
 fi
+# The tests act only on their own disposable checkouts. No Git directory, work tree, index or
+# configuration override of the caller reaches a Git call of this script (issue 1720).
+git_variables=$(git rev-parse --local-env-vars) || exit 2
+# Git prints one environment variable name per line.
+unset $git_variables
 
 work=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$work"' EXIT

@@ -14,6 +14,11 @@ offline_only() {
     return 125
 }
 
+# Every Go stand-in answers the launcher's version probe from the case's go-version file.
+go_version_probe='if [[ $# == 2 && $1 == env && $2 == GOVERSION && ${GOTOOLCHAIN:-} == local && $PWD == / ]]; then
+    exec cat -- "$case_dir/go-version"
+fi'
+
 run_launcher_case() (
     local variant=$1 resource=${2:-volume}
     local mode=candidate real_open=no
@@ -35,9 +40,25 @@ run_launcher_case() (
     export -f offline_only
     export case_dir
     export PATH="$case_dir/bin:$PATH"
+    # The launcher compares the installed Go with the candidate's go.mod before it starts a stack.
+    case $variant in
+        go-old) printf '%s\n' go1.25.9 ;;
+        *) printf '%s\n' go1.26.0 ;;
+    esac >"$case_dir/go-version" || return 1
+    printf '%s\n' '#!/bin/bash' "$go_version_probe" 'offline_only' >"$case_dir/bin/go" || return 1
+
+    local launcher=$test_dir/checks-s5.sh
+    if [[ $variant == receipt-above ]]; then
+        # A copy of the launcher reads a shared shape with one more ordering pair.
+        launcher=$case_dir/tree/deploy/test/checks-s5.sh
+        mkdir -p -- "$case_dir/tree/deploy/test" "$case_dir/tree/src/linktest/testdata" &&
+            cp -- "$test_dir/checks-s5.sh" "$launcher" &&
+            jq '.above.retained_cutoff = ["welcome.last_event_number"]' "$cutover_shape" \
+                >"$case_dir/tree/src/linktest/testdata/s5-cutover-receipt.json" || return 1
+    fi
 
     source "$test_dir/sprint4-fixture.sh" || return 1
-    source "$test_dir/checks-s5.sh" || return 1
+    source "$launcher" || return 1
 
     local candidate=1111111111111111111111111111111111111111
     local other_commit=2222222222222222222222222222222222222222
@@ -65,6 +86,7 @@ run_launcher_case() (
         mkdir -p -- "$s4_state" "$s4_candidate" || return 1
         s4_paths=$(s4_path_identity "$s4_dir" "$s4_state") || return 1
         printf '%s\n' "$candidate" >"$s4_candidate/HEAD"
+        printf '%s\n' 'module example.com/candidate' '' 'go 1.26.0' >"$s4_candidate/go.mod"
         if [[ $variant != missing-owner ]]; then
             printf '%s\n' "volume ${s4_project}_pgdata owned-volume" >"$s4_dir/objects"
         fi
@@ -141,6 +163,9 @@ run_launcher_case() (
             if [[ $variant == receipt-* ]] && receipt_matches "$candidate"; then
                 printf '%s\n' receipt-before-cleanup >>"$case_dir/events"
             fi
+            if [[ $variant == receipt-* ]] && staged_matches "$candidate"; then
+                printf '%s\n' staged-before-cleanup >>"$case_dir/events"
+            fi
             s4_record cleanup volume "${s4_project}_pgdata" "$volume" || return 1
             if [[ -f $case_dir/running ]]; then
                 s4_record cleanup container "${s4_project}-web-1" owned-listener || return 1
@@ -159,7 +184,7 @@ run_launcher_case() (
         case "$*" in
             "volume rm ${s4_project}_pgdata")
                 # The teardown of this case fails after the driver wrote its receipt.
-                [[ $resource != teardown-failed ]] || return 1
+                [[ $resource != teardown-failed* ]] || return 1
                 rm -- "$case_dir/volume"
                 ;;
             'container rm -f owned-listener') rm -- "$case_dir/running" ;;
@@ -250,6 +275,22 @@ run_launcher_case() (
     s5_launch "$candidate" "$mode" >"$case_dir/log" 2>&1 || status=$?
     [[ ! -e $case_dir/external ]] || return 1
     case $variant in
+        go-old)
+            # Issue 1805: an installed Go older than the candidate's go.mod is named before any start.
+            ((status != 0)) &&
+                grep -Fxq 'The installed Go 1.25.9 is older than Go 1.26.0, which the candidate go.mod names.' \
+                    "$case_dir/log" &&
+                ! grep -Eq '^(start|discover|driver|restart)$' "$case_dir/events" &&
+                [[ ! -s $case_dir/requests && ! -e $case_dir/volume ]]
+            ;;
+        receipt-step)
+            # Issue 1805: a refused certificate collection names its step and no value of the run.
+            ((status != 0)) && [[ -f $case_dir/certificate-entered && ! -e $case_dir/go-entered ]] &&
+                grep -Fxq 'The certificate proof stopped at the step relay.' "$case_dir/log" &&
+                grep -Fxq 'The private Sprint 5 certificate proof did not pass.' "$case_dir/log" &&
+                ! grep -Fq -- "$planted_value" "$case_dir/log" &&
+                [[ -z $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print -quit) ]]
+            ;;
         valid-owner)
             case $resource in
                 before-discovery)
@@ -347,7 +388,7 @@ run_launcher_case() (
             [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && ! -e $case_dir/fixture ]] &&
                 ! grep -Fq -- "$planted_value" "$case_dir/log" || return 1
             if [[ $variant == receipt-retained ]]; then
-                ((status == 0)) && grep -Fxq receipt-before-cleanup "$case_dir/events" && receipt_matches "$candidate"
+                ((status == 0)) && staged_before_teardown && receipt_matches "$candidate"
             else
                 ((status != 0)) && [[ ! -e $case_dir/completion ]] &&
                     [[ -z $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print -quit) ]]
@@ -403,8 +444,9 @@ prepare_driver_records() {
     } >"$case_dir/go-events" || return 1
 
     # This stand-in emits records only for the intended test in the selected checkout.
-    cat >"$case_dir/bin/go" <<'SH'
-#!/bin/bash
+    {
+        printf '%s\n' '#!/bin/bash' "$go_version_probe"
+        cat <<'SH'
 set -u
 name=$(<"$case_dir/expected-test")
 if [[ $# != 9 || $1 != test || $2 != -mod=readonly || $3 != -count=1 ||
@@ -420,6 +462,7 @@ fi
 # Exit successfully after delivering the records so the parser must validate them.
 exec cat -- "$case_dir/go-events"
 SH
+    } >"$case_dir/bin/go"
 }
 
 prepare_cutover_records() {
@@ -457,6 +500,8 @@ prepare_cutover_records() {
         refused-rotated-joined) certificate_change='.rotated.join.status = 0' ;;
         refused-forwarded-count) certificate_change='.rotated.forwarded_requests = 1' ;;
         refused-forwarded-relay) certificate_change='.rotated.relay = [.initial.relay[0]]' ;;
+        # The copied shape of this case also orders the retained cutoff above the Welcome mark.
+        above) admission_change='.welcome.last_event_number = 50' ;;
     esac
     if [[ -n $admission_change ]]; then
         jq -c "$admission_change" "$case_dir/admission.json" >"$case_dir/bad-admission.json" &&
@@ -488,16 +533,40 @@ off_loopback_certificate_pin() {
         $certificate_observation == "$(<"$case_dir/certificate.json")" ]] || { offline_only; return; }
 }
 SH
+    if [[ $outcome == step ]]; then
+        # The collection stops at its relay step, and its error output also holds a value.
+        cat >>"$case_dir/certificate.sh" <<'SH' || return 1
+certificate_live_on_fixture() {
+    : >"$case_dir/certificate-entered"
+    printf '%s\n' 'docker: token synthetic-receipt-value' 'The certificate proof stopped at the step relay.' >&2
+    return 1
+}
+SH
+    fi
     prepare_receipt_variant "$commit" "$outcome" || return 1
     prepare_driver_records "$commit" cutover && finish_receipt_variant "$outcome"
 }
 
 receipt_matches() {
-    local dir=$LGTM_S5_RECEIPT_DIR/$1
-    [[ -d $dir && ! -L $dir && -f $dir/cutover.json && ! -L $dir/cutover.json ]] &&
-        [[ $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print) == "$dir/cutover.json" ]] &&
+    receipt_named "$1" cutover.json
+}
+
+# Issue 1799: the driver keeps its record under a staging name until the teardown passed.
+staged_matches() {
+    receipt_named "$1" cutover.json.staged
+}
+
+receipt_named() {
+    local dir=$LGTM_S5_RECEIPT_DIR/$1 name=$2
+    [[ -d $dir && ! -L $dir && -f $dir/$name && ! -L $dir/$name ]] &&
+        [[ $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print) == "$dir/$name" ]] &&
         jq -es --slurpfile expected "$case_dir/expected-receipt.json" \
-            '. == $expected' "$dir/cutover.json" >/dev/null 2>&1
+            '. == $expected' "$dir/$name" >/dev/null 2>&1
+}
+
+# When the teardown began, the record was staged and no receipt read as a pass.
+staged_before_teardown() {
+    grep -Fxq staged-before-cleanup "$case_dir/events" && ! grep -Fxq receipt-before-cleanup "$case_dir/events"
 }
 
 verify_owned_lifecycle() {
@@ -890,6 +959,13 @@ prepare_receipt_variant() {
                 [[ -f $LGTM_S5_RECEIPT_DIR/$commit/cutover.json ]] || return 1
             ;;
         fresh) export LGTM_S5_RECEIPT_DIR=$LGTM_S5_RECEIPT_DIR/base ;;
+        open-mask)
+            # Issue 1801: two missing folders above the commit folder, and an interpreter
+            # that runs under an open mask.
+            export LGTM_S5_RECEIPT_DIR=$LGTM_S5_RECEIPT_DIR/above/base
+            printf '%s\n' '#!/bin/bash' 'umask 000' "exec $(printf '%q' "$(type -P python3)") \"\$@\"" \
+                >"$case_dir/bin/python3" && chmod 0700 "$case_dir/bin/python3" || return 1
+            ;;
         open-base) chmod 0755 -- "$LGTM_S5_RECEIPT_DIR" || return 1 ;;
         open-commit) mkdir -m 0750 -- "$LGTM_S5_RECEIPT_DIR/$commit" || return 1 ;;
         durable) install_durability_probe || return 1 ;;
@@ -947,6 +1023,7 @@ install_durability_probe() {
     cat >"$case_dir/durability-probe.py" <<'PY' || return 1
 import os
 import runpy
+import stat
 import sys
 
 synced = set()
@@ -957,20 +1034,35 @@ def identity(info):
     return info.st_dev, info.st_ino, info.st_size
 
 
+moved = []
+
+
+def note(line):
+    with open(log, "a") as record:
+        record.write(line + "\n")
+
+
 def wrap_sync(real):
     def sync(fd):
         real(fd)
-        synced.add(identity(os.fstat(fd)))
+        info = os.fstat(fd)
+        synced.add(identity(info))
+        # Issue 1801: the folder is flushed after the rename to cutover.json.
+        if moved and stat.S_ISDIR(info.st_mode):
+            moved.clear()
+            note("folder-synced")
     return sync
 
 
 def wrap_move(real):
     def move(source, destination, *args, **kwargs):
-        if os.path.basename(os.fspath(destination)) == "cutover.json":
-            state = "synced" if identity(os.stat(source)) in synced else "unsynced"
-            with open(log, "a") as record:
-                record.write(state + "\n")
-        return real(source, destination, *args, **kwargs)
+        final = os.path.basename(os.fspath(destination)) == "cutover.json"
+        if final:
+            note("synced" if identity(os.stat(source)) in synced else "unsynced")
+        result = real(source, destination, *args, **kwargs)
+        if final:
+            moved.append(destination)
+        return result
     return move
 
 
@@ -1021,19 +1113,20 @@ check_receipt_variant() {
             if [[ -e $file || -L $file ]]; then
                 ((status == 0)) && receipt_matches "$candidate" &&
                     private_to_owner "$base" dir && private_to_owner "$base/$candidate" dir &&
-                    private_to_owner "$file" file
+                    private_to_owner "$file" file || return 1
+                [[ $resource != open-mask ]] || private_to_owner "${base%/*}" dir
             else
                 # A launcher may refuse a folder that is open to others instead of closing it.
-                [[ $resource != fresh ]] && ((status != 0)) && [[ ! -e $case_dir/completion ]] &&
-                    [[ -z $(find "$base" ! -type d -print -quit) ]]
+                [[ $resource != fresh && $resource != open-mask ]] && ((status != 0)) &&
+                    [[ ! -e $case_dir/completion ]] && [[ -z $(find "$base" ! -type d -print -quit) ]]
             fi
             ;;
         receipt-durable)
-            ((status == 0)) && receipt_matches "$candidate" &&
-                [[ -f $case_dir/durability && $(<"$case_dir/durability") == synced ]]
+            ((status == 0)) && receipt_matches "$candidate" && [[ -f $case_dir/durability &&
+                $(<"$case_dir/durability") == $'synced\nfolder-synced' ]]
             ;;
         receipt-shape)
-            ((status == 0)) && grep -Fxq receipt-before-cleanup "$case_dir/events" && receipt_matches "$candidate"
+            ((status == 0)) && staged_before_teardown && receipt_matches "$candidate"
             ;;
     esac
 }
@@ -1086,6 +1179,23 @@ assert_receipt_privacy() {
         run_launcher_case receipt-modes open-commit || :
     check receipt-durable 'The receipt file is flushed to disk with its full content before it is renamed into place.' \
         run_launcher_case receipt-durable durable || :
+}
+
+# The cases below cover issues 1799, 1800, 1801 and 1805.
+assert_receipt_after_teardown() {
+    ASSERTIONS+=(receipt-final receipt-clear-refused receipt-above go-version certificate-step)
+    check receipt-final 'The receipt holds a staging name until the teardown has passed.' \
+        run_launcher_case receipt-retained staged || :
+    check receipt-clear-refused 'A refused removal of the receipt at the end of a failed run is named.' \
+        run_launcher_case receipt-revoked teardown-failed-open || :
+    check receipt-above 'The launcher reads the ordering pairs of the record from the shared shape.' \
+        run_launcher_case receipt-above copied-shape || :
+    check receipt-modes 'Folders that the launcher creates above the receipt base are closed to others.' \
+        run_launcher_case receipt-modes open-mask || :
+    check go-version 'An installed Go older than the candidate go.mod is named before the stack starts.' \
+        run_launcher_case go-old || :
+    check certificate-step 'A refused certificate collection names its step without a value of the run.' \
+        run_launcher_case receipt-step || :
 }
 
 shape_readers() {
@@ -1182,11 +1292,15 @@ fail_after_receipt() {
     case $resource in
         completion-missing) rm -- "$completion" ;;
         signal-HUP|signal-INT|signal-TERM)
-            if receipt_matches "$candidate"; then
+            if staged_matches "$candidate"; then
                 printf '%s\n' receipt-before-signal >>"$case_dir/events"
             fi
             # The launcher receives the signal while its run is still going.
             kill -s "${resource#signal-}" "$BASHPID"
+            ;;
+        teardown-failed-open)
+            # The commit folder becomes writable by its group, so the clear refuses it.
+            chmod g+w -- "$LGTM_S5_RECEIPT_DIR/$candidate"
             ;;
         teardown-failed|stale-selection) ;;
         *) return 1 ;;
@@ -1196,13 +1310,19 @@ fail_after_receipt() {
 # This runs at the end of run_launcher_case for the receipt-revoked variant.
 check_revoked_receipt() {
     local -A signal_status=([HUP]=129 [INT]=130 [TERM]=143)
-    [[ -z $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print -quit) ]] || return 1
+    if [[ $resource == teardown-failed-open ]]; then
+        # Issue 1800: the refusal is named, and no file under the final name remains.
+        [[ -z $(find "$LGTM_S5_RECEIPT_DIR" -name cutover.json -print -quit) ]] || return 1
+    else
+        [[ -z $(find "$LGTM_S5_RECEIPT_DIR" ! -type d -print -quit) ]] || return 1
+    fi
     if [[ $resource == stale-selection ]]; then
         # Only the clear at the start of the cutover can remove the earlier receipt here.
         ((status != 0)) &&
             grep -Fxq 'The private Sprint 5 stack could not be verified.' "$case_dir/log" &&
             grep -Fxq select "$case_dir/events" &&
-            ! grep -Eq '^(start|discover|driver|restart|receipt-before-cleanup)$' "$case_dir/events" &&
+            ! grep -Eq '^(start|discover|driver|restart|receipt-before-cleanup|staged-before-cleanup)$' \
+                "$case_dir/events" &&
             [[ ! -e $case_dir/go-entered && ! -e $case_dir/fixture ]]
         return
     fi
@@ -1210,13 +1330,18 @@ check_revoked_receipt() {
     [[ -f $case_dir/go-entered && -f $case_dir/certificate-entered && -f $case_dir/completion &&
         $(<"$case_dir/completion") == "$candidate" ]] &&
         grep -Fxq 'Executed and passed TestSprintFiveCutoverAdmission' "$case_dir/log" &&
-        grep -Fxq receipt-before-cleanup "$case_dir/events" &&
+        staged_before_teardown &&
         grep -Fxq cleanup "$case_dir/events" &&
         ! grep -Fq -- "$planted_value" "$case_dir/log" || return 1
     case $resource in
         teardown-failed)
             ((status == 1)) &&
                 grep -Fxq 'The private Sprint 5 stack could not be cleaned up.' "$case_dir/log"
+            ;;
+        teardown-failed-open)
+            ((status == 1)) &&
+                grep -Fxq 'The private Sprint 5 stack could not be cleaned up.' "$case_dir/log" &&
+                grep -Fxq 'The private Sprint 5 cutover receipt could not be removed.' "$case_dir/log"
             ;;
         completion-missing)
             ((status == 1)) &&
@@ -1488,6 +1613,7 @@ case "$#" in
         assert_receipt_revoke
         assert_receipt_signal
         assert_certificate_collector
+        assert_receipt_after_teardown
         ;;
     1)
         case "$1" in
@@ -1505,6 +1631,7 @@ case "$#" in
             --receipt-revoke) assert_receipt_revoke ;;
             --receipt-signal) assert_receipt_signal ;;
             --certificate-collector) assert_certificate_collector ;;
+            --receipt-after-teardown) assert_receipt_after_teardown ;;
             --client-environment)
                 original_path=$PATH
                 for script in checks.sh checks-s4.sh; do

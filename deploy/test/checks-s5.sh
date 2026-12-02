@@ -84,7 +84,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
+
+STAGED, FINAL = "cutover.json.staged", "cutover.json"
 
 
 class Refused(Exception):
@@ -115,6 +118,12 @@ def check_fields(record, fields):
 
 def count(value):
     return type(value) is int and 0 <= value < (1 << 63)
+
+
+def field(record, path):
+    for name in path.split("."):
+        record = record[name]
+    return record
 
 
 def observed_welcome(phase, revision):
@@ -151,10 +160,12 @@ def validated_record(commit, shape):
     require(admission["refusal"] == fixed["refusal"], "refusal")
     require(count(welcome["link_revision"]) and welcome["link_revision"] == fixed["welcome"]["link_revision"],
             "welcome-revision")
-    mark = welcome["last_event_number"]
-    cutoff, fresh = admission["retained_cutoff"], admission["fresh_report_number"]
-    require(count(mark) and count(fresh) and fresh > mark, "report-below-mark")
-    require(count(cutoff) and fresh > cutoff, "report-at-cutoff")
+    # The ordering pairs come from the shared shape, whose refusals give each pair one sentence.
+    for name, lowers in shape["above"].items():
+        value = field(admission, name)
+        for lower in lowers:
+            bound = field(admission, lower)
+            require(count(value) and count(bound) and value > bound, "report-below-mark")
 
     with os.fdopen(4) as evidence:
         certificate = json.load(evidence, object_pairs_hook=unique_fields)
@@ -174,7 +185,7 @@ def validated_record(commit, shape):
     return admission
 
 
-def open_receipt_directory(path, create, parent=None):
+def open_receipt_directory(path, create, private, parent=None):
     if create:
         try:
             os.mkdir(path, mode=0o700, dir_fd=parent)
@@ -184,7 +195,7 @@ def open_receipt_directory(path, create, parent=None):
     try:
         info = os.fstat(directory)
         # Clearing a stale receipt is also safe in a read-only-to-others directory.
-        disallowed = 0o077 if create else 0o022
+        disallowed = 0o077 if private else 0o022
         require(info.st_uid == os.geteuid() and not (info.st_mode & disallowed))
     except (OSError, Refused):
         os.close(directory)
@@ -192,32 +203,74 @@ def open_receipt_directory(path, create, parent=None):
     return directory
 
 
+def private_file(fd):
+    info = os.fstat(fd)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+
+
+def flush_directory():
+    directory = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def make_private_parents(path):
+    # Each folder created above the base is closed to others whatever the caller's mask.
+    missing = []
+    while not os.path.lexists(path):
+        missing.append(path)
+        path = path.parent
+    for folder in reversed(missing):
+        try:
+            os.mkdir(folder, mode=0o700)
+        except FileExistsError:
+            pass
+
+
+# The driver keeps the record under a staging name. Only the end of a run whose
+# teardown passed renames it to the final name, so a run that never finished
+# leaves nothing that reads as a pass.
 def save_receipt(record):
     temporary = "cutover-" + secrets.token_hex(16) + ".tmp"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "w") as output:
+            private_file(output.fileno())
             json.dump(record, output, indent=2)
             output.write("\n")
             output.flush()
             os.fsync(output.fileno())
-        os.replace(temporary, "cutover.json")
+        os.replace(temporary, STAGED)
+        flush_directory()
     finally:
         Path(temporary).unlink(missing_ok=True)
 
 
-def update_receipt(commit, fixture_dir, record):
+def promote_receipt():
+    staged = os.open(STAGED, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        private_file(staged)
+        os.fsync(staged)
+    finally:
+        os.close(staged)
+    os.replace(STAGED, FINAL)
+    flush_directory()
+
+
+def update_receipt(action, commit, fixture_dir, record):
     base = Path(os.environ.get("LGTM_S5_RECEIPT_DIR") or
                 Path.home() / ".local/state/lgtm-studio/sprint5-receipts")
-    create = record is not None
+    create = action == "write"
     try:
         if create:
             destination = (base / commit).resolve()
             require(Path(fixture_dir).resolve() not in (destination, *destination.parents))
-            base.parent.mkdir(parents=True, exist_ok=True)
-        base_fd = open_receipt_directory(base, create)
+            make_private_parents(base.parent)
+        base_fd = open_receipt_directory(base, create, action != "clear")
         try:
-            commit_fd = open_receipt_directory(commit, create, base_fd)
+            commit_fd = open_receipt_directory(commit, create, action != "clear", base_fd)
         finally:
             os.close(base_fd)
         try:
@@ -227,10 +280,13 @@ def update_receipt(commit, fixture_dir, record):
             os.close(commit_fd)
         if create:
             save_receipt(record)
+        elif action == "promote":
+            promote_receipt()
         else:
-            Path("cutover.json").unlink(missing_ok=True)
+            for name in (FINAL, STAGED):
+                Path(name).unlink(missing_ok=True)
     except FileNotFoundError:
-        if create:
+        if action != "clear":
             raise
 
 
@@ -238,14 +294,14 @@ action, commit, fixture_dir, shape_path = sys.argv[1:]
 refusals = {}
 try:
     require(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit))
-    if action == "clear":
-        update_receipt(commit, fixture_dir, None)
+    if action in ("clear", "promote"):
+        update_receipt(action, commit, fixture_dir, None)
     else:
         require(action == "write")
         with open(shape_path) as shape_file:
             shape = json.load(shape_file)
         refusals = shape["refusals"]
-        update_receipt(commit, fixture_dir, validated_record(commit, shape))
+        update_receipt(action, commit, fixture_dir, validated_record(commit, shape))
 except Refused as error:
     if error.args[0] in refusals:
         print(refusals[error.args[0]])
@@ -259,6 +315,32 @@ PY
     }
 }
 
+# This runs inside the driver's subshell and ends it.
+s5_certificate_refused() {
+    printf '%s\n' "$1" >&2
+    s4_fail 'The private Sprint 5 certificate proof did not pass.'
+    exit 1
+}
+
+# The driver runs Go with GOTOOLCHAIN=local, which refuses a module that names a newer Go.
+s5_go_current() {
+    local required installed part
+    local -a need have
+    required=$(awk '$1 == "go" && NF == 2 {print $2; exit}' "$s4_candidate/go.mod" 2>/dev/null) &&
+        installed=$(cd / && GOTOOLCHAIN=local GOFLAGS='' GOWORK=off go env GOVERSION 2>/dev/null) &&
+        [[ $required =~ ^[0-9]+(\.[0-9]+){0,2}$ && $installed =~ ^go([0-9]+(\.[0-9]+){0,2}) ]] ||
+        { s4_fail 'The installed Go version could not be compared with the candidate go.mod.'; return 1; }
+    installed=${BASH_REMATCH[1]}
+    IFS=. read -ra need <<<"$required"
+    IFS=. read -ra have <<<"$installed"
+    for part in 0 1 2; do
+        ((10#${have[part]:-0} == 10#${need[part]:-0})) && continue
+        ((10#${have[part]:-0} > 10#${need[part]:-0})) && return 0
+        s4_fail "The installed Go $installed is older than Go $required, which the candidate go.mod names."
+        return 1
+    done
+}
+
 s5_driver() (
     local mode=$1 completion=$2 test_name admission_records certificate_observation='' certificate_reason=''
     local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/linktest/testdata/s5-cutover-receipt.json receipt_prefix=''
@@ -268,13 +350,21 @@ s5_driver() (
 
     case $mode in
         cutover)
-            source "$s4_candidate/deploy/test/sprint4-certificate.sh" >/dev/null 2>&1 &&
-                s5_owned running &&
-                certificate_observation=$(certificate_live_on_fixture 2>/dev/null) &&
-                off_loopback_certificate_pin >/dev/null 2>&1 &&
-                jq -e --arg commit "$s5_commit" '.candidate_commit == $commit' \
-                    <<<"$certificate_observation" >/dev/null 2>&1 ||
-                { s4_fail 'The private Sprint 5 certificate proof did not pass.'; exit 1; }
+            # Each refused step is named. The error output of the proof stays in the owned
+            # fixture folder, and only its fixed step sentences are shown.
+            source "$s4_candidate/deploy/test/sprint4-certificate.sh" >/dev/null 2>&1 ||
+                s5_certificate_refused 'The certificate proof of the candidate could not be loaded.'
+            s5_owned running ||
+                s5_certificate_refused 'The private Sprint 5 stack changed before the certificate proof.'
+            certificate_observation=$(certificate_live_on_fixture 2>"$s4_dir/certificate-errors") ||
+                s5_certificate_refused "$(grep -Ex 'The certificate proof stopped at the step [a-z]+\.' \
+                    "$s4_dir/certificate-errors" 2>/dev/null ||
+                    printf '%s\n' 'The certificate proof stopped before it named a step.')"
+            off_loopback_certificate_pin >/dev/null 2>&1 ||
+                s5_certificate_refused "${certificate_reason:-The certificate observation was refused.}"
+            jq -e --arg commit "$s5_commit" '.candidate_commit == $commit' \
+                <<<"$certificate_observation" >/dev/null 2>&1 ||
+                s5_certificate_refused 'The certificate observation names another candidate commit.'
             printf '%s\n' \
                 'The initial trusted key received an authenticated revision 4 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
@@ -349,8 +439,13 @@ s5_finish() {
         s4_fail 'The private Sprint 5 stack could not be cleaned up.' || :
         status=1
     fi
-    if ((status != 0)) && [[ $mode == cutover ]]; then
-        s5_cutover_receipt clear || :
+    if ((status == 0)) && [[ $mode == cutover ]] && ! s5_cutover_receipt promote; then
+        s4_fail 'The private Sprint 5 cutover receipt could not be put in place.' || :
+        status=1
+    fi
+    if ((status != 0)) && [[ $mode == cutover ]] && ! s5_cutover_receipt clear; then
+        s4_fail 'The private Sprint 5 cutover receipt could not be removed.' || :
+        status=1
     fi
     exit "$status"
 }
@@ -369,6 +464,7 @@ s5_launch() (
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
+    s5_go_current || return 1
     s5_fixture_action start ||
         { s4_fail 'The private Sprint 5 stack could not be started.'; return 1; }
     s5_owned running &&

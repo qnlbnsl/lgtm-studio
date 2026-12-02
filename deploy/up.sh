@@ -29,9 +29,13 @@ if [[ $state != /* ]]; then
     exit 1
 fi
 
-# The vault route uses fixed web port settings for every Compose call.
+# The vault route uses fixed web port settings for every Compose call. The full route reads the
+# resolved Compose model with jq, so a missing jq is named before the settings are read.
 if ((until_vault)); then
     export LGTM_WEB_PORT=8787 LGTM_WEB_HTTPS_PORT=8788
+elif ! command -v jq >/dev/null 2>&1; then
+    printf '%s\n' 'The launcher needs the jq command, which is not installed.' >&2
+    exit 1
 fi
 
 # With -f, Compose reads deploy/.env and takes the project name from it, whatever folder the

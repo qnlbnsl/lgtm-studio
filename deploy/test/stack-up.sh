@@ -531,6 +531,30 @@ up_refuses_equal_web_ports() {
     LGTM_WEB_HTTPS_PORT=$web_port run_up && refused_equal_ports
 }
 
+# The launcher runs with a search path that holds every command of this host except jq.
+up_names_a_missing_jq() {
+    setup || return 1
+    local folder=$web_folder/no-jq dir file wrapper=$web_folder/up-without-jq
+    local -a dirs
+    mkdir -- "$folder" || return 1
+    IFS=: read -ra dirs <<<"$PATH"
+    for dir in "${dirs[@]}"; do
+        [[ $dir == /* && -d $dir ]] || continue
+        for file in "$dir"/*; do
+            [[ -x $file && ! -d $file && ${file##*/} != jq && ! -e $folder/${file##*/} ]] || continue
+            ln -s -- "$file" "$folder/${file##*/}" || return 1
+        done
+    done
+    [[ ! -e $folder/jq ]] || return 1
+    printf '#!%s\nPATH=%q exec %q "$@"\n' "$BASH" "$folder" "$web_root/deploy/up.sh" >"$wrapper" &&
+        chmod +x -- "$wrapper" || return 1
+    launcher=$wrapper
+    run_up && ((rc == 1)) && [[ -z $(phase_lines) ]] &&
+        [[ $(last_line) == 'The launcher needs the jq command, which is not installed.' ]] &&
+        ! grep -Fq "$settings_error" "$output" && ! address_lines &&
+        has_no_container postgres && has_no_container openbao && has_no_container server && has_no_container web
+}
+
 up_is_idempotent() {
     needs_real_server && setup && safe_model && run_up && ((rc == 0)) || return 1
     local server_before web_before
@@ -607,47 +631,11 @@ up_keeps_the_password_out_of_its_output() {
         ! grep -q '^phase ' "$output" && [[ $(<"$output") != *"$marker"* && ! -s $WEB_TEST_COMPOSE_CALLS ]]
 }
 
-up_uses_the_working_folder_settings_with_compose_file() {
-    setup || return 1
-    trap 'rm -rf -- "$web_folder"' EXIT
-    local deployment=$web_folder/deploy working=$web_folder/working
-    local other_project other_port other_https_port other_password expected published https_published
-    other_project=lgtm-s2w-$(web_fixture_random 4) || return 1
-    other_port=$(web_fixture_port "$web_port" "$web_https_port") &&
-        other_https_port=$(web_fixture_port "$web_port" "$web_https_port" "$other_port") || return 1
-    other_password=$(web_fixture_random 16) || return 1
-    [[ $other_project != "$web_project" && $other_password != "$web_password" ]] || return 1
-    mkdir -- "$deployment" "$working" "$web_folder/bin" || return 1
-    cp -- "$web_root"/deploy/{up.sh,stack-prepare.sh,compose.yaml,postgres-init.sql} "$deployment/" || return 1
-    (
-        umask 077
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$web_project" "$web_port" "$web_https_port" "$web_password" >"$working/.env" &&
-        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
-            "$other_project" "$other_port" "$other_https_port" "$other_password" >"$deployment/.env"
-    ) || return 1
-    launcher=$deployment/up.sh launch_dir=$working
-    export COMPOSE_FILE=../deploy/compose.yaml
-    unset COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME
-
-    export WEB_TEST_DOCKER WEB_TEST_MODEL_FILTER WEB_TEST_COMPOSE_CALLS WEB_TEST_EXPECTED_PASSWORD
-    WEB_TEST_DOCKER=$(command -v docker) || return 1
-    WEB_TEST_MODEL_FILTER=$web_folder/model.jq
-    WEB_TEST_COMPOSE_CALLS=$web_folder/compose-calls
-    WEB_TEST_EXPECTED_PASSWORD=$web_password
-    cat >"$WEB_TEST_MODEL_FILTER" <<'EOF_JQ'
-[.name, (.services.web.ports[] | select(.target == 8080) | .published),
-    (.services.web.ports[] | select(.target == 8443) | .published),
-    (.services.server.environment.LGTM_WEB_PASSWORD == env.WEB_TEST_EXPECTED_PASSWORD)] | @tsv
-EOF_JQ
-    expected=$(printf '%s\t%s\t%s\ttrue' "$web_project" "$web_port" "$web_https_port")
-    if [[ $(cd -- "$working" && dc config --format json 2>/dev/null |
-        jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) != "$expected" ]]; then
-        printf '  Direct Compose configuration did not select the working folder settings.\n' >&2
-        return 1
-    fi
-
-    # Render the real model for every call. Simulate operations that would need a Docker daemon.
+# A stand-in for Docker on the search path. It renders the real model for every Compose call with
+# that call's own options, records the result of WEB_TEST_MODEL_FILTER, and simulates the
+# operations that would need a Docker daemon.
+model_recording_docker() {
+    mkdir -p -- "$web_folder/bin" || return 1
     cat >"$web_folder/bin/docker" <<'EOF_DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -696,6 +684,49 @@ esac
 EOF_DOCKER
     chmod +x "$web_folder/bin/docker" || return 1
     export PATH=$web_folder/bin:$PATH
+}
+
+up_uses_the_working_folder_settings_with_compose_file() {
+    setup || return 1
+    trap 'rm -rf -- "$web_folder"' EXIT
+    local deployment=$web_folder/deploy working=$web_folder/working
+    local other_project other_port other_https_port other_password expected published https_published
+    other_project=lgtm-s2w-$(web_fixture_random 4) || return 1
+    other_port=$(web_fixture_port "$web_port" "$web_https_port") &&
+        other_https_port=$(web_fixture_port "$web_port" "$web_https_port" "$other_port") || return 1
+    other_password=$(web_fixture_random 16) || return 1
+    [[ $other_project != "$web_project" && $other_password != "$web_password" ]] || return 1
+    mkdir -- "$deployment" "$working" "$web_folder/bin" || return 1
+    cp -- "$web_root"/deploy/{up.sh,stack-prepare.sh,compose.yaml,postgres-init.sql} "$deployment/" || return 1
+    (
+        umask 077
+        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
+            "$web_project" "$web_port" "$web_https_port" "$web_password" >"$working/.env" &&
+        printf 'COMPOSE_PROJECT_NAME=%s\nLGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nLGTM_WEB_PASSWORD=%s\n' \
+            "$other_project" "$other_port" "$other_https_port" "$other_password" >"$deployment/.env"
+    ) || return 1
+    launcher=$deployment/up.sh launch_dir=$working
+    export COMPOSE_FILE=../deploy/compose.yaml
+    unset COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME
+
+    export WEB_TEST_DOCKER WEB_TEST_MODEL_FILTER WEB_TEST_COMPOSE_CALLS WEB_TEST_EXPECTED_PASSWORD
+    WEB_TEST_DOCKER=$(command -v docker) || return 1
+    WEB_TEST_MODEL_FILTER=$web_folder/model.jq
+    WEB_TEST_COMPOSE_CALLS=$web_folder/compose-calls
+    WEB_TEST_EXPECTED_PASSWORD=$web_password
+    cat >"$WEB_TEST_MODEL_FILTER" <<'EOF_JQ'
+[.name, (.services.web.ports[] | select(.target == 8080) | .published),
+    (.services.web.ports[] | select(.target == 8443) | .published),
+    (.services.server.environment.LGTM_WEB_PASSWORD == env.WEB_TEST_EXPECTED_PASSWORD)] | @tsv
+EOF_JQ
+    expected=$(printf '%s\t%s\t%s\ttrue' "$web_project" "$web_port" "$web_https_port")
+    if [[ $(cd -- "$working" && dc config --format json 2>/dev/null |
+        jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) != "$expected" ]]; then
+        printf '  Direct Compose configuration did not select the working folder settings.\n' >&2
+        return 1
+    fi
+
+    model_recording_docker || return 1
 
     if ! run_up || ((rc != 0)) || ! completed_phases "${full_phases[@]}"; then
         printf '  The launcher did not complete its phases with the Compose stand-in.\n' >&2
@@ -709,6 +740,33 @@ EOF_DOCKER
     fi
     [[ $published == "127.0.0.1:$web_port" && $https_published == "127.0.0.1:$web_https_port" ]] &&
         website_line && https_lines "$web_https_port"
+}
+
+# Issue 1663: with COMPOSE_FILE and COMPOSE_ENV_FILES both set, an override that names the
+# project decides it for every call, the database helper's included. Without that, the helper
+# would read the base file alone and act on its default project.
+up_keeps_one_project_with_compose_file_and_settings() {
+    setup || return 1
+    # The stand-in creates nothing in the daemon, and the fixture's cleanup would call the stand-in.
+    trap 'rm -rf -- "$web_folder"' EXIT
+    local override=$web_folder/named.yaml expected
+    printf 'name: %s\n' "$web_project" >"$override" && web_fixture_override "$override" || return 1
+    unset COMPOSE_PROJECT_NAME
+    export WEB_TEST_DOCKER WEB_TEST_MODEL_FILTER WEB_TEST_COMPOSE_CALLS WEB_TEST_EXPECTED_PASSWORD
+    WEB_TEST_DOCKER=$(command -v docker) || return 1
+    WEB_TEST_MODEL_FILTER=$web_folder/model.jq
+    WEB_TEST_COMPOSE_CALLS=$web_folder/compose-calls
+    WEB_TEST_EXPECTED_PASSWORD=$web_password
+    printf '%s\n' '[.name] | @tsv' >"$WEB_TEST_MODEL_FILTER" || return 1
+    [[ $(dc config --format json 2>/dev/null | jq -erf "$WEB_TEST_MODEL_FILTER" 2>/dev/null) == "$web_project" ]] ||
+        { printf '  Direct Compose configuration did not take the project from the override.\n' >&2; return 1; }
+    model_recording_docker || return 1
+    run_up && ((rc == 0)) && completed_phases "${full_phases[@]}" ||
+        { printf '  The launcher did not complete its phases with the Compose stand-in.\n' >&2; return 1; }
+    if [[ ! -s $WEB_TEST_COMPOSE_CALLS ]] || grep -Fvxq -- "$web_project" "$WEB_TEST_COMPOSE_CALLS"; then
+        printf '  A Compose call of the launcher or its database helper selected another project.\n' >&2
+        return 1
+    fi
 }
 
 start_up_waiting_for_state_lock() {
@@ -898,13 +956,15 @@ up_fails_when_the_root_cannot_be_copied() {
 }
 
 settings_assertions=(up_uses_the_working_folder_settings_with_compose_file
+    up_keeps_one_project_with_compose_file_and_settings
     up_cleans_up_settings_when_terminated_while_waiting_for_the_lock
     up_keeps_changed_settings_password_out_of_its_output)
 assertions=(up_until_vault_needs_no_web_settings up_until_vault_needs_no_https_settings
     up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
     up_fails_when_the_root_cannot_be_copied up_starts_everything_in_order
     up_starts_no_server_before_the_vault up_waits_for_a_slow_server up_stops_on_a_failed_server
-    up_names_a_taken_port up_refuses_equal_web_ports up_is_idempotent up_password_removal_ends_sessions up_keeps_the_password_out_of_its_output
+    up_names_a_taken_port up_refuses_equal_web_ports up_names_a_missing_jq up_is_idempotent up_password_removal_ends_sessions
+    up_keeps_the_password_out_of_its_output
     "${settings_assertions[@]}")
 
 usage() {
@@ -930,6 +990,7 @@ if [[ $stand_ins == yes ]]; then
         up_prints_the_https_address_and_copies_only_the_root up_retries_the_root_copy
         up_fails_when_the_root_cannot_be_copied up_starts_no_server_before_the_vault
         up_waits_for_a_slow_server up_stops_on_a_failed_server up_names_a_taken_port up_refuses_equal_web_ports
+        up_names_a_missing_jq
         up_keeps_the_password_out_of_its_output "${settings_assertions[@]}")
 fi
 if ((${#selected[@]})); then

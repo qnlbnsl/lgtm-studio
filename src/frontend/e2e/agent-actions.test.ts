@@ -779,3 +779,55 @@ actionTest('lead latches end after a restore without their evidence', async ({ p
     });
   });
 });
+
+actionTest('issue 1785: two guards of the lead actions', async ({ page, withPeer }) => {
+  await test.step('An agent record ahead of the shown thread opens no fresh send and no cancel', async () => {
+    await withPeer(async (peer) => {
+      await sendAgent(page, peer, idle(10n), 800n, true);
+      const window = [goal, firstAnswer];
+      await openThread(page, peer, snapshot(10n, window));
+      await bind(page);
+      await setDraft(page, 'Message for the shown record.');
+      await expect.poll(() => state(page)).toMatchObject({ canSend: true });
+
+      // The agents watch moves to a working turn that the thread has not shown yet.
+      await sendAgent(page, peer, working(3n, 11n), 801n);
+      await expect.poll(() => state(page), { message: 'Send and Cancel close while the thread lags the agent record.' })
+        .toMatchObject({ canSend: false, canCancel: false });
+      await noFresh(page, peer, peer.send.calls, 'send', undefined, 'No fresh SendMessage while the thread lags.');
+      await noFresh(page, peer, peer.cancel.calls, 'cancel', 3n, 'No fresh CancelReply while the thread lags.');
+
+      await sendThread(page, peer, saved(user(3n, 11n, 'The turn the agent record named.')), 11n);
+      await expect.poll(() => state(page), { message: 'The thread that shows the current record opens both again.' })
+        .toMatchObject({ canSend: true, cancelTurn: 3n, canCancel: true });
+    });
+  });
+
+  await test.step('A lost send whose first attempt is more than 23 hours old offers no replay and makes no call', async () => {
+    await withPeer(async (peer) => {
+      await sendAgent(page, peer, idle(10n), 800n, true);
+      await openThread(page, peer, snapshot(10n, [goal, firstAnswer]));
+      await bind(page);
+      await setDraft(page, 'A message whose reply is lost.');
+      await expect.poll(() => state(page)).toMatchObject({ canSend: true });
+      await hold(page, sendMessage, true);
+      await act(page, 'send');
+      const original = await callAt(peer.send.calls, 0, 'SendMessage whose reply is lost');
+      expect(original.commitReply({ turn: 3n })).toBe(true);
+      await expect.poll(() => heldCount(page)).toBe(1);
+      await sendThread(page, peer, saved(user(3n, 11n, 'The accepted message.')), 11n);
+      await sendAgent(page, peer, working(3n, 11n), 801n);
+      await release(page);
+      await lost(page, peer, sendMessage);
+      await expect.poll(() => state(page), { message: 'Inside the window the lost send can be replayed.' })
+        .toMatchObject({ replay: { send: true } });
+
+      const pageNow = await page.evaluate(() => Date.now());
+      await page.clock.setSystemTime(pageNow + 23 * 60 * 60 * 1000 + 60_000);
+      expect(await state(page), 'Beyond 23 hours the lost send offers no replay.').toMatchObject({ replay: { send: false } });
+      await act(page, 'replay', 'send');
+      await settle(page, peer);
+      expect(peer.send.calls, 'Beyond 23 hours a replay makes no call.').toHaveLength(1);
+    });
+  });
+});

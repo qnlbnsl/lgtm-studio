@@ -153,6 +153,9 @@ choicesTest('real choices keep option presence and the standalone permission', a
     await expect.poll(() => records(page)).toMatchObject([laptopChoice, otherHarness, withdrawn]);
     expect.soft(await options(page, first.id)).toMatchObject([withdrawn]);
     expect.soft(await resolve(page, first.id, selection), 'A withdrawn model stays unavailable when explicitly selected.').toBeUndefined();
+    // Issue 1757: the same holds when the effort is left at the harness default.
+    expect.soft(await resolve(page, first.id, { ...claude, modelId: firstModel.id }),
+      'A withdrawn model stays unavailable with the effort left at the harness default.').toBeUndefined();
     expect.soft(await resolve(page, first.id, otherSelection), 'A retained model loses a withdrawn effort.').toBeUndefined();
     expect.soft(await resolve(page, first.id, { ...claude, effortId: defaultEffort.id })).toBeUndefined();
     expect.soft(await resolve(page, first.id, { ...claude, modelId: otherModel.id })).toEqual({ ...defaultChoice, modelId: otherModel.id });

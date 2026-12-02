@@ -59,9 +59,9 @@ wait_active() {
 }
 
 # Validate the entire pinned formatter output for one recovery share before
-# extracting the token. A valid token line alone proves nothing about the file.
-read_root_token() {
-    protected_file "$response" 10002:10002 || return 1
+# extracting the token. A valid token line alone proves nothing about the file. A change of the
+# pinned OpenBao image must check this layout again.
+valid_response() {
     awk '
         NR == 1 && /^\{$/ { valid++ }
         NR == 2 && /^  "unseal_keys_b64": \[\],$/ { valid++ }
@@ -79,7 +79,11 @@ read_root_token() {
         NR == 14 && /^  "root_token": "[A-Za-z0-9._-]+"$/ { valid++ }
         NR == 15 && /^\}$/ { valid++ }
         END { exit !(NR == 15 && valid == 15) }
-    ' "$response" || return 1
+    ' "$1"
+}
+
+read_root_token() {
+    protected_file "$response" 10002:10002 && valid_response "$response" || return 1
     root_token=$(sed -n 's/^  "root_token": "\([A-Za-z0-9._-][A-Za-z0-9._-]*\)"$/\1/p' "$response")
     [ -n "$root_token" ]
 }
@@ -149,11 +153,36 @@ publish() {
     sync "${2%/*}"
 }
 
+# The response of the initialization holds the only copy of the root token. A temporary response
+# with any output stays when a later step fails or the job is killed, and the next run publishes it.
+kept_responses() {
+    for kept in /admin/.init-response.*; do
+        if exists "$kept"; then
+            printf '%s\n' "$kept"
+        fi
+    done
+}
+
+# An initialized vault without a published response takes the one complete response that a
+# failed run kept.
+recover_response() {
+    found=
+    for kept in $(kept_responses); do
+        if [ ! -L "$kept" ] && [ -f "$kept" ] && valid_response "$kept"; then
+            [ -z "$found" ] || return 1
+            found=$kept
+        fi
+    done
+    [ -n "$found" ] || return 1
+    protect "$found" 10002:10002
+    publish "$found" "$response"
+}
+
 response_temp=
 credential_temp=
 list_dir=
 cleanup() {
-    [ -z "$response_temp" ] || rm -f -- "$response_temp"
+    [ -z "$response_temp" ] || [ -s "$response_temp" ] || rm -f -- "$response_temp"
     [ -z "$credential_temp" ] || rm -f -- "$credential_temp"
     [ -z "$list_dir" ] || rm -rf -- "$list_dir"
 }
@@ -165,15 +194,26 @@ if [ "$status" = 2 ]; then
     if exists "$response" || exists "$credential"; then
         fail 'state directory is ahead of the database'
     fi
+    # A kept response of an uninitialized vault belongs to a database that is gone.
+    for kept in $(kept_responses); do
+        rm -f -- "$kept"
+    done
     response_temp=$(mktemp /admin/.init-response.XXXXXXXX)
     timeout 60 bao operator init -format=json -recovery-shares=1 -recovery-threshold=1 \
         > "$response_temp" 2>/dev/null || fail "$incomplete_message"
     protect "$response_temp" 10002:10002
     publish "$response_temp" "$response"
     response_temp=
+elif ! exists "$response"; then
+    recover_response || fail "$incomplete_message"
 fi
 
-read_root_token || fail "$incomplete_message"
+if ! read_root_token; then
+    if [ ! -L "$response" ] && [ -f "$response" ] && ! valid_response "$response"; then
+        printf '%s\n' 'The saved initialization response does not have the layout that the pinned OpenBao image writes.' >&2
+    fi
+    fail "$incomplete_message"
+fi
 wait_active
 if exists "$credential"; then
     # A repeat run brings the server's policy up to date, so a new path of a later version applies.

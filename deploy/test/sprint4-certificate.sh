@@ -532,25 +532,35 @@ certificate_live() (
         printf '%s\n' "$observation"
 )
 
+# A refused run names its step on the error output in one fixed sentence, which
+# the Sprint 5 launcher shows. The sentence holds no value of the run.
+certificate_stopped() {
+    printf 'The certificate proof stopped at the step %s.\n' "$1" >&2
+}
+
 certificate_live_on_fixture() (
     local work resource='' network_name network_id='' caddy image architecture listen_ip relay
     # The relay shares the web container's network, where the web server holds 8080 and 8443.
     local alias=fixture-relay port=9443 origin=https://fixture-relay:9443 pin
-    local client offset=0 rotated_count initial rotated restored observation
+    local client offset=0 rotated_count initial rotated restored observation step=ready
     local -a container_options
-    trap 'status=$?; certificate_close || status=1; exit "$status"' EXIT
+    trap 'status=$?; ((status == 0)) || certificate_stopped "$step"
+        certificate_close || { certificate_stopped cleanup; status=1; }
+        exit "$status"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
     sprint4_fixture_ready || return 1
+    step=inspection
     caddy=$(awk -v name="$s4_project-web-1" '$1 == "container" && $2 == name {print $3}' "$s4_dir/objects") &&
         [[ $caddy =~ ^[0-9a-f]{64}$ ]] &&
         image=$("$s4_docker" container inspect --format '{{.Image}}' "$caddy") &&
         architecture=$("$s4_docker" image inspect --format '{{.Architecture}}' "$image") || return 1
 
     work=$s4_dir/certificate
+    step=build
     mkdir -p -- "$work/bin" "$work/relay" &&
-        certificate_build &&
+        certificate_build && step=keys &&
         certificate_make_pair trusted &&
         certificate_make_pair wrong &&
         certificate_pair_on_listener trusted || return 1
@@ -558,6 +568,7 @@ certificate_live_on_fixture() (
         openssl pkey -pubin -outform DER | openssl dgst -sha256 -r) || return 1
     pin=${pin%% *}
 
+    step=network
     resource=lgtm-s4cert-$s4_run
     network_name=$resource-net
     # An image that Compose built carries its project and service labels. Clear them here,
@@ -573,6 +584,7 @@ certificate_live_on_fixture() (
             --arg id "$network_id" '.[0].NetworkSettings.Networks[$name] | select(.NetworkID == $id) | .IPAddress') &&
         [[ -n $listen_ip ]] || return 1
     # Sharing Caddy's namespace keeps its upstream Host on the deployed loopback route.
+    step=relay
     relay=$("$s4_docker" run -d --pull=never --name "$resource-relay" --network "container:$caddy" \
         "${container_options[@]}" --user "$(id -u):$(id -g)" \
         --mount "type=bind,source=$work/relay,target=/relay" --entrypoint /proof/sprint4relay "$image" \
@@ -580,17 +592,20 @@ certificate_live_on_fixture() (
         --tls-cert /relay/leaf.pem --tls-key /relay/leaf.pem) || return 1
     # Only the listener's startup is polled here. The leaf probe runs from each fresh client.
     local deadline=$((SECONDS + 20))
+    step=listener
     until certificate_socket >/dev/null 2>&1; do
         ((SECONDS < deadline)) || return 1
         sleep 0.2
     done
+    step=initial
     initial=$(certificate_phase initial trusted 1) &&
-        offset=$(jq -er '.relay | length' <<<"$initial") &&
+        offset=$(jq -er '.relay | length' <<<"$initial") && step=rotated &&
         rotated=$(certificate_phase rotated wrong 4) &&
         rotated_count=$(jq -er '.relay | length' <<<"$rotated") &&
-        offset=$((offset + rotated_count)) &&
-        restored=$(certificate_phase restored trusted 7) &&
+        offset=$((offset + rotated_count)) && step=restored &&
+        restored=$(certificate_phase restored trusted 7) && step=source &&
         s4_source_clean || return 1
+    step=record
     observation=$(jq -nc --arg candidate_commit "$s4_commit" --arg network_id "$network_id" \
         --arg caddy_id "$caddy" --argjson initial "$initial" --argjson rotated "$rotated" \
         --argjson restored "$restored" '{$candidate_commit, $network_id, $caddy_id, $initial, $rotated, $restored}') ||

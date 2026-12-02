@@ -146,11 +146,13 @@ if ! candidate_commit=$(git -C "$suite_root" rev-parse --verify 'HEAD^{commit}' 
 fi
 
 tests=(s4_owned_inspection s4_docker_refusals s4_compose_acceptance s4_compose_refusals
-    s4_curl_acceptance s4_curl_refusals s4_foreign_cleanup s4_checkout_divergence)
+    s4_curl_acceptance s4_curl_refusals s4_curl_file_refusals s4_model_refusals s4_foreign_cleanup
+    s4_checkout_divergence)
 if [[ $# == 2 && $1 == --only ]]; then
     case "$2" in
         s4_owned_inspection|s4_docker_refusals|s4_compose_acceptance|s4_compose_refusals|\
-        s4_curl_acceptance|s4_curl_refusals|s4_foreign_cleanup|s4_checkout_divergence) tests=("$2") ;;
+        s4_curl_acceptance|s4_curl_refusals|s4_curl_file_refusals|s4_model_refusals|s4_foreign_cleanup|\
+        s4_checkout_divergence) tests=("$2") ;;
         *) exit 2 ;;
     esac
 elif (($#)); then
@@ -357,6 +359,45 @@ s4_curl_refusals() {
         fail 'The fixture and the curl guard must refuse a request without the owned running binding.'
         status=1
     fi
+    return "$status"
+}
+
+# Issue 1681: a file that curl reads or writes must be inside the fixture's folder.
+s4_curl_file_refusals() {
+    plant_guard_containers || return 1
+    local status=0 target="http://127.0.0.1:$LGTM_WEB_PORT/health" outside=$S4_TEST_DIR/outside
+    forwarded curl 'fixture response' curl --silent --cookie-jar "$S4_FIXTURE_DIR/session.cookies" \
+        --cookie "$S4_FIXTURE_DIR/session.cookies" --data-binary @- "$target" </dev/null ||
+        { fail 'The curl guard must forward cookie files in the fixture and data from standard input.'; status=1; }
+    refused curl --cookie-jar "$outside" "$target" ||
+        { fail 'The curl guard must refuse a cookie jar outside the fixture.'; status=1; }
+    refused curl --cookie "$outside" "$target" ||
+        { fail 'The curl guard must refuse a cookie file outside the fixture.'; status=1; }
+    refused curl --cookie-jar "$S4_FIXTURE_DIR/../outside" "$target" ||
+        { fail 'The curl guard must refuse a cookie jar that leaves the fixture through a parent folder.'; status=1; }
+    refused curl --data-binary "@$outside" "$target" ||
+        { fail 'The curl guard must refuse a request body read from a file outside the fixture.'; status=1; }
+    [[ ! -e $outside ]] || { fail 'A refused curl call must not create a file outside the fixture.'; status=1; }
+    return "$status"
+}
+
+# Issue 1681: the model check refuses keys that reach the host beyond mounts and port bindings.
+# The resolved model holds the password, so it is only parsed and never printed.
+s4_model_refusals() {
+    local model change status=0
+    model=$(s4_model) && s4_valid_model "$s4_tree" "$s4_tag" <<<"$model" ||
+        { fail 'The model check must accept the selected candidate model.'; return 1; }
+    for change in '.services.server.privileged = true' '.services.web.devices = ["/dev/sda:/dev/sda"]' \
+        '.services.server.pid = "host"' '.services.postgres.ipc = "host"' '.services.web.network_mode = "host"' \
+        '.services.server.userns_mode = "host"' '.services.server.cap_add = ["SYS_ADMIN"]' \
+        '.services.server.security_opt = ["seccomp:unconfined"]' '.services.server.volumes_from = ["openbao"]' \
+        '.secrets = {"key": {"file": "/etc/shadow"}}' '.services.server.secrets = [{"source": "key"}]' \
+        '.configs["prepare-script"].file = "/etc/passwd"'; do
+        if jq "$change" <<<"$model" 2>/dev/null | s4_valid_model "$s4_tree" "$s4_tag"; then
+            fail "The model check must refuse the change $change."
+            status=1
+        fi
+    done
     return "$status"
 }
 

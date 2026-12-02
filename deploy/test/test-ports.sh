@@ -192,22 +192,68 @@ test_held_stack_slots() {
     printf '%d\n' "$held"
 }
 
+# Claim one stack slot under the claim lock. The first call measures the capacity in slots. A
+# slot is claimed only while the held slots, whatever their numbers, stay below that capacity, so
+# a capacity that fell since an earlier claim is respected. The function returns the busy status
+# when every slot of the capacity is held, and names any other failure. It runs in the caller's
+# shell and sets the caller's held, free and slots.
+test_claim_free_slot() {
+    local folder=$1 slot fd status
+    held=$(test_held_stack_slots "$folder") || {
+        printf 'The stack slots in %s could not be counted.\n' "$folder" >&2
+        return 1
+    }
+    if [[ -z $slots ]]; then
+        test_stack_free_subnets "$held" && free=$test_free_subnets && [[ $free =~ ^-?[0-9]+$ ]] || {
+            printf 'The free subnets of the Docker daemon are unknown, so no stack slot can be claimed.\n' >&2
+            return 1
+        }
+        if ((free < 4)); then
+            printf 'The Docker daemon has %d free subnets for test stacks, and a stack needs four.\n' "$free" >&2
+            return 1
+        fi
+        slots=$wanted
+        ((free / 4 < slots)) && slots=$((free / 4))
+    fi
+    ((held < slots)) || return "$busy"
+    # Fewer than held + 1 numbers can be held, so a free number lies at or below held.
+    for ((slot = 0; slot <= held; slot++)); do
+        exec {fd}>>"$folder/$slot" || return 1
+        status=0
+        flock --nonblock --conflict-exit-code "$busy" "$fd" || status=$?
+        if ((status == 0)); then
+            test_stack_slot_fd=$fd
+            return 0
+        fi
+        exec {fd}>&-
+        if ((status != busy)); then
+            printf 'The stack slot %s could not be locked: flock ended with status %d.\n' \
+                "$folder/$slot" "$status" >&2
+            return 1
+        fi
+    done
+    return "$busy"
+}
+
 # Hold one stack slot for the life of the calling shell, or fail after a fixed number of seconds
 # when no slot is free. Every private stack takes up to four Docker networks, and each network
 # takes a subnet from the daemon's local address pools. The slots belong to the Docker daemon,
 # not to one gate run, so that gate runs side by side share them. They keep the daemon's test
 # stacks at LGTM_TEST_STACK_SLOTS at once, five by default, and at no more than the free
-# subnets allow, measured when the claim starts. A capacity that cannot be measured refuses the
-# claim. The queries of the daemon end after LGTM_TEST_STACK_QUERY_WAIT seconds in all, sixty by
-# default. The slot files lie in LGTM_TEST_STACK_SLOT_DIR, by default a folder of this user under
-# /tmp, which every gate run of the user shares whatever its TMPDIR. A claim happens only in a
-# gate run, which names its port pool in LGTM_TEST_PORT_POOL. The lock belongs to an open
-# descriptor, so it ends with the shell and with its last child, even after a kill. A subshell
-# inherits the descriptor, so a later claim there keeps the slot. Only a busy slot makes the
-# claim wait: any other error of the lock ends the claim at once.
+# subnets allow, measured under the claim lock when the claim first holds it. One lock covers the
+# measurement and each claim, so that two claims at the same moment cannot both count one free
+# slot. It is taken without waiting, so that a signal runs the caller's trap at once. A capacity
+# that cannot be measured refuses the claim. The queries of the daemon end after
+# LGTM_TEST_STACK_QUERY_WAIT seconds in all, sixty by default. The slot files lie in
+# LGTM_TEST_STACK_SLOT_DIR, by default a folder of this user under /tmp, which every gate run of
+# the user shares whatever its TMPDIR. A claim happens only in a gate run, which names its port
+# pool in LGTM_TEST_PORT_POOL. The lock of a slot belongs to an open descriptor, so it ends with
+# the shell and with its last child, even after a kill. A subshell inherits the descriptor, so a
+# later claim there keeps the slot. Only a busy slot or a busy claim lock makes the claim wait:
+# any other error of a lock ends the claim at once.
 test_claim_stack_slot() {
     local pool=${LGTM_TEST_PORT_POOL:-} wanted=${LGTM_TEST_STACK_SLOTS:-5} wait=${LGTM_TEST_STACK_SLOT_WAIT:-1800}
-    local folder=${LGTM_TEST_STACK_SLOT_DIR:-/tmp/lgtm-test-stack-slots-$UID} daemon free held slots slot fd status
+    local folder=${LGTM_TEST_STACK_SLOT_DIR:-/tmp/lgtm-test-stack-slots-$UID} daemon free='' held slots='' lock status
     local deadline busy=75 test_query_wait=${LGTM_TEST_STACK_QUERY_WAIT:-60} test_query_deadline
     [[ -n $pool ]] || return 0
     [[ -n ${test_stack_slot_fd:-} ]] && return 0
@@ -234,37 +280,30 @@ test_claim_stack_slot() {
         printf 'The folder of stack slots %s is not a folder of this user.\n' "$folder/$daemon" >&2
         return 1
     }
-    held=$(test_held_stack_slots "$folder/$daemon") || {
-        printf 'The stack slots in %s could not be counted.\n' "$folder/$daemon" >&2
+    exec {lock}>>"$folder/$daemon/claim" || {
+        printf 'The claim lock %s could not be opened.\n' "$folder/$daemon/claim" >&2
         return 1
     }
-    test_stack_free_subnets "$held" && free=$test_free_subnets && [[ $free =~ ^-?[0-9]+$ ]] || {
-        printf 'The free subnets of the Docker daemon are unknown, so no stack slot can be claimed.\n' >&2
-        return 1
-    }
-    if ((free < 4)); then
-        printf 'The Docker daemon has %d free subnets for test stacks, and a stack needs four.\n' "$free" >&2
-        return 1
-    fi
-    slots=$wanted
-    ((free / 4 < slots)) && slots=$((free / 4))
     while :; do
-        for ((slot = 0; slot < slots; slot++)); do
-            exec {fd}>>"$folder/$daemon/$slot" || return 1
-            status=0
-            flock --nonblock --conflict-exit-code "$busy" "$fd" || status=$?
+        status=0
+        flock --nonblock --conflict-exit-code "$busy" "$lock" || status=$?
+        if ((status == 0)); then
+            test_claim_free_slot "$folder/$daemon" || status=$?
+            flock --unlock "$lock"
             if ((status == 0)); then
-                test_stack_slot_fd=$fd
+                exec {lock}>&-
                 return 0
             fi
-            exec {fd}>&-
-            if ((status != busy)); then
-                printf 'The stack slot %s could not be locked: flock ended with status %d.\n' \
-                    "$folder/$daemon/$slot" "$status" >&2
-                return 1
-            fi
-        done
+        elif ((status != busy)); then
+            printf 'The claim lock %s could not be taken: flock ended with status %d.\n' \
+                "$folder/$daemon/claim" "$status" >&2
+        fi
+        if ((status != busy)); then
+            exec {lock}>&-
+            return 1
+        fi
         if ((SECONDS >= deadline)); then
+            exec {lock}>&-
             printf 'No stack slot of the Docker daemon was free within %d seconds.\n' "$wait" >&2
             return 1
         fi

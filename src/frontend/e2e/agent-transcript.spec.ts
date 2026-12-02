@@ -998,3 +998,178 @@ transcriptTest('thread unit 4 starts a new fold closed and appends a literal tit
   await expect(openCalls.last().getByText('Completed', exact)).toBeVisible();
   await expect(openCalls.locator('summary, button'), 'Calls without detail have no caret of their own.').toHaveCount(0);
 });
+
+// Issue 1795: the rules of the shared thread view and of the lead's rows that no case above fixes.
+
+/** A tall transcript of a working lead whose last answer can grow. */
+function tallTranscript(last: string): Item[] {
+  const items: Item[] = [];
+  for (let index = 0n; index < 24n; index++) {
+    const turn = 2n * index + 1n;
+    items.push(user(turn, turn, 'Question ' + (index + 1n) + ' about the fixture.', 2n));
+    items.push(answer(turn + 1n, turn, 'Answer ' + (index + 1n) + ' explains one part of the fixture. '
+      + 'It has a second sentence so that the row takes some room. A third sentence keeps the thread tall.', 2n));
+  }
+  items.push(user(49n, 49n, 'Report on the fixture.', 3n));
+  items.push(answer(50n, 49n, last, 4n));
+  return items;
+}
+
+/** Moves the transcript to the given distance above its end, as a reader does, and lets the page see the scroll. */
+async function scrollAboveEnd(page: Page, marker: string, distance: number) {
+  await region(page).evaluate((column, { marker, distance }) => new Promise<void>((done) => {
+    const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
+      /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1
+      && (element.textContent ?? '').includes(marker))!;
+    box.addEventListener('scroll', () => requestAnimationFrame(() => done()), { once: true });
+    box.scrollTo({ top: box.scrollHeight - box.clientHeight - distance, behavior: 'instant' });
+  }), { marker, distance });
+  await frames(page);
+}
+
+/** Records the distance from the end at the first change of the column that shows the text, before any frame. */
+async function armArrival(page: Page, text: string) {
+  await region(page).evaluate((column, text) => {
+    const record = window as unknown as { transcriptArrival?: number };
+    delete record.transcriptArrival;
+    const observer = new MutationObserver(() => {
+      if (!(column.textContent ?? '').includes(text)) return;
+      observer.disconnect();
+      const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
+        /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1
+        && (element.textContent ?? '').includes(text))!;
+      record.transcriptArrival = box.scrollHeight - box.scrollTop - box.clientHeight;
+    });
+    observer.observe(column, { childList: true, characterData: true, subtree: true });
+  }, text);
+  return () => page.evaluate(() => (window as unknown as { transcriptArrival?: number }).transcriptArrival);
+}
+
+transcriptTest('issue 1795: the reader follows within 60 pixels of the end, holds beyond them, and moves without animation',
+  async ({ page, rig }) => {
+    await page.goto(rig.web);
+    const peer = await rig.freshPeer();
+    const start = 'The growing answer starts.';
+    await openProject(page, peer, working(4n, 49n));
+    await threadSnapshot(peer, 0, 4n, tallTranscript(start));
+    await expect(region(page).getByText(start, exact)).toBeVisible();
+    await atEnd(page, start, 'The transcript opens at its end.');
+    const growth = ' It adds a sentence that makes the answer longer.'.repeat(8);
+
+    await test.step('A reader 30 pixels above the end follows the growth at once', async () => {
+      await scrollAboveEnd(page, start, 30);
+      expect((await reading(page, start)).fromEnd).toBeGreaterThan(20);
+      const near = start + growth + ' Near the end.';
+      const arrival = await armArrival(page, 'Near the end.');
+      threadChange(peer, 0, answer(50n, 49n, near, 5n));
+      await expect(region(page).getByText('Near the end.', { exact: false })).toBeVisible();
+      expect(await arrival(), 'The transcript reaches the end in the change that grows it, without an animation.')
+        .toBeLessThanOrEqual(2);
+      await atEnd(page, start, 'A reader near the end follows the growth.');
+    });
+
+    await test.step('A reader 100 pixels above the end keeps their position', async () => {
+      await scrollAboveEnd(page, start, 100);
+      const away = await reading(page, start);
+      expect(away.fromEnd).toBeGreaterThan(90);
+      threadChange(peer, 0, answer(50n, 49n, start + growth + ' Near the end.' + growth + ' Above the follow distance.', 6n));
+      await expect(region(page).getByText('Above the follow distance.', { exact: false })).toBeVisible();
+      await frames(page, 8);
+      const after = await reading(page, start);
+      expect(after.height, 'The item grew below the reader.').toBeGreaterThan(away.height);
+      expect(Math.abs(after.top - away.top), 'The reader keeps their position beyond the follow distance.').toBeLessThanOrEqual(1);
+    });
+  });
+
+// The box of the transcript gets shorter with no new row and no render of the page, as when a part of the
+// column above it grows, so only the size observer can keep the reader at the end.
+transcriptTest('issue 1795: a shorter transcript box keeps the reader at the end', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const last = 'The last answer of the transcript.';
+  await openProject(page, peer, idle(4n));
+  await threadSnapshot(peer, 0, 4n, tallTranscript(last));
+  await expect(region(page).getByText(last, exact)).toBeVisible();
+  await atEnd(page, last, 'The transcript opens at its end.');
+  const before = await reading(page, last);
+  await region(page).evaluate((column, { marker, client }) => {
+    const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
+      /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1
+      && (element.textContent ?? '').includes(marker))!;
+    box.style.maxHeight = (client - 150) + 'px';
+  }, { marker: last, client: before.client });
+  // The size observer answers before the next paint, while a later render of the page would also reach the end.
+  await frames(page, 2);
+  const after = await reading(page, last);
+  expect(after.client, 'The box of the transcript is shorter.').toBeLessThan(before.client - 100);
+  expect(after.fromEnd, 'The reader stays at the end when the box gets shorter.').toBeLessThanOrEqual(2);
+});
+
+transcriptTest('issue 1795: a cancellation note follows the last reply of its turn, and the speaker head shows once per run',
+  async ({ page, rig }) => {
+    await page.goto(rig.web);
+    const peer = await rig.freshPeer();
+    const asked = 'Look at the fixture twice.';
+    const first = 'The first reply of the turn.';
+    const firstTool = 'Read fixture/transcript/once.txt';
+    const second = 'The second reply of the same turn.';
+    const lastTool = 'Read fixture/transcript/twice.txt';
+    const next = 'A message of the next turn.';
+    const nextReply = 'The reply of the next turn.';
+    await openProject(page, peer, idle(8n));
+    await threadSnapshot(peer, 0, 8n, [
+      user(5n, 5n, asked, 2n), answer(6n, 5n, first, 3n), tool(7n, 5n, firstTool, ToolStatus.COMPLETED, 4n),
+      answer(8n, 5n, second, 5n), tool(9n, 5n, lastTool, ToolStatus.COMPLETED, 6n),
+      user(10n, 10n, next, 7n), answer(11n, 10n, nextReply, 8n),
+    ]);
+    await expect(region(page).getByText(nextReply, exact)).toBeVisible();
+    threadChange(peer, 0, note(12n, 5n, ThreadNoteKind.CANCELLATION_UNCONFIRMED, 9n));
+    await expect(region(page).getByText(cancelUnconfirmed, exact)).toBeVisible();
+    await inOrder(page, [asked, first, firstTool, second, lastTool, cancelUnconfirmed, next, nextReply],
+      'The cancellation note follows the last reply or tool row of its own turn.');
+
+    // The head names the lead on the first reply after a message. A reply after a tool row of the same run has none.
+    const heads = await region(page).evaluate((column, texts) => texts.map((text) => {
+      const message = Array.from(column.querySelectorAll<HTMLElement>('.mc-msg'))
+        .find((element) => (element.querySelector('.mc-prose')?.textContent ?? '').includes(text));
+      return message ? Boolean(message.querySelector('.mc-who')) : null;
+    }), [first, second, nextReply]);
+    expect(heads, 'The speaker head shows on the first reply after each message only.').toEqual([true, false, true]);
+  });
+
+transcriptTest('issue 1795: a change of lead opens the new transcript at its end', async ({ page, rig }) => {
+  await page.goto(rig.web);
+  const peer = await rig.freshPeer();
+  const secondProject = { ...project, id: 'second-transcript-project', name: 'Second transcript project', leadAgentId: 'second-transcript-lead' };
+  const secondLead = { ...lead, id: secondProject.leadAgentId, name: 'Second transcript lead', projectId: secondProject.id };
+  const start = 'The end of the first transcript.';
+  await openProject(page, peer, idle(4n));
+  peer.projects.attempts[0]!.send({ change: { case: 'saved', value: secondProject } });
+  peer.agents.attempts[0]!.send({ change: { case: 'saved', value: { ...secondLead, state: AgentState.IDLE, threadRevision: 4n } } });
+  await threadSnapshot(peer, 0, 4n, tallTranscript(start));
+  await expect(region(page).getByText(start, exact)).toBeVisible();
+  await scrollTranscript(page, start, 'middle');
+  expect((await reading(page, start)).fromEnd, 'The reader has left the end of the first transcript.').toBeGreaterThan(200);
+
+  await page.evaluate((route) => { location.hash = route; }, '/p/' + secondProject.id + '/end-result');
+  await expect(page.getByText(secondProject.name, exact).first()).toBeVisible();
+  if (await toggle(page).getAttribute('aria-pressed') === 'false') await toggle(page).click();
+  const column = page.getByRole('region', { name: secondLead.name, ...exact });
+  await expect(column).toBeVisible();
+  await frames(page, 8);
+  // The column of a phone can open the watch more than once while it settles; the latest one is the shown one.
+  const opened = () => peer.thread.calls.findLastIndex((call) => call.body.agentId === secondLead.id);
+  await expect.poll(opened, { message: 'The second lead opens its thread watch.' }).toBeGreaterThan(0);
+  const otherEnd = 'The end of the second transcript.';
+  peer.thread.attempts[opened()]!.send({
+    change: { case: 'all', value: { threadRevision: 4n, items: tallTranscript(otherEnd), hasOlderItems: false } },
+    position: { value: feed++ },
+  });
+  await expect(column.getByText(otherEnd, exact)).toBeVisible();
+  await expect.poll(() => column.evaluate((element, marker) => {
+    const box = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))].find((candidate) =>
+      /(auto|scroll)/.test(getComputedStyle(candidate).overflowY) && candidate.scrollHeight > candidate.clientHeight + 1
+      && (candidate.textContent ?? '').includes(marker));
+    return box ? box.scrollHeight - box.scrollTop - box.clientHeight : null;
+  }, otherEnd), { message: 'The transcript of the new lead opens at its end.' }).toBeLessThanOrEqual(2);
+});

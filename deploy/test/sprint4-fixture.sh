@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Source this library in the shell that owns one private Sprint 4 stack.
 # Run the launcher and proof drivers through sprint4_fixture_run.
+# The vault-only route of the launcher, deploy/up.sh --until vault, is refused here on purpose:
+# that route sets the default web ports, and the fixture accepts only its own private ports.
+# The launcher then reports that the settings cannot be read.
 
 set +x
 s4_library_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || return 1
@@ -171,6 +174,16 @@ s4_valid_model() {
             (.source == $state or (.source | startswith($state + "/") or startswith($tree + "/deploy/")))
             and (.source | contains("/../") or endswith("/..") | not)
             else .type == "volume" and .source == "pgdata" end))
+        and ((.secrets // {}) | length == 0)
+        and ((.configs // {}) | all(.[]; (.file | type == "string" and startswith($tree + "/deploy/"))
+            and (.file | contains("/../") | not)))
+        and (.services | all(.[];
+            (.privileged // false) == false
+            and all(.devices, .secrets, .volumes_from, .pid, .ipc, .uts, .userns_mode,
+                .cgroup, .cgroup_parent; . == null)
+            and (.network_mode // "none") == "none"
+            and (((.cap_add // []) - ["CHOWN", "DAC_OVERRIDE", "FOWNER"]) | length == 0)
+            and (.security_opt == ["no-new-privileges:true"])))
     ' >/dev/null 2>&1
 }
 
@@ -654,6 +667,12 @@ s4_guard_docker() {
     esac
 }
 
+# A file that curl reads or writes must be inside the fixture's folder.
+s4_fixture_file() {
+    local path
+    [[ -n $1 ]] && path=$(realpath -m -- "$1" 2>/dev/null) && [[ $path == "$s4_dir/"* ]]
+}
+
 s4_guard_curl() {
     local arg target= prefix=http://127.0.0.1:$s4_port
     local args=("$@")
@@ -663,7 +682,17 @@ s4_guard_curl() {
         case $arg in
             "$prefix/"*) [[ -z $target ]] || return 1; target=$arg ;;
             -q|--silent|--fail|--no-buffer) ;;
-            --cookie|--cookie-jar|--noproxy|--max-time|--header|--data-binary|--write-out)
+            --cookie|--cookie-jar)
+                (($#)) && s4_fixture_file "$1" || return 1
+                shift
+                ;;
+            --data-binary)
+                # Data from standard input or literal data is accepted; a named file must be the fixture's.
+                (($#)) || return 1
+                [[ $1 != @* || $1 == @- ]] || s4_fixture_file "${1#@}" || return 1
+                shift
+                ;;
+            --noproxy|--max-time|--header|--write-out)
                 (($#)) || return 1
                 shift
                 ;;

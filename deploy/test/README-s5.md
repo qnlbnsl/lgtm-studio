@@ -31,15 +31,18 @@ The smoke checks verify this path before enrolling a client.
 
 The private stack checks run Go with `GOTOOLCHAIN=local` and `GOPROXY=off`, so
 they download nothing. The `go` program that is first on the path must
-already be the version that `go.mod` names. Check it with
-`GOTOOLCHAIN=local go version` before a run.
+already be the version that `go.mod` names. The launcher compares the two
+before it starts the stack, and it stops with both versions named when the
+installed one is older.
 
 On the private cutover host, export `LGTM_S5_RECEIPT_DIR` to select an evidence
 directory outside the disposable fixture. The default is
-`${HOME}/.local/state/lgtm-studio/sprint5-receipts`. A successful
+`${HOME}/.local/state/lgtm-studio/sprint5-receipts`. A run of
 `checks-s5.sh --cutover <candidate-commit>` writes
-`<candidate-commit>/cutover.json` there before teardown. Keep that file
-with the candidate's release evidence.
+`<candidate-commit>/cutover.json.staged` there before teardown. It renames
+that file to `<candidate-commit>/cutover.json` only after the teardown passed.
+A failed run removes both files. Keep `cutover.json` with the candidate's
+release evidence.
 
 ## Adapter preflight
 

@@ -9,11 +9,13 @@ fail() {
     exit 1
 }
 
+# Compose runs in the folder that the installer was started from, as the launcher does, so that a
+# relative COMPOSE_FILE entry and the folder's .env file name the same stack.
 compose() {
     if [[ -n ${COMPOSE_FILE:-} ]]; then
-        docker compose "$@" 2>/dev/null
+        (cd -- "$caller_dir" && docker compose "$@") 2>/dev/null
     else
-        docker compose -f "$repo/deploy/compose.yaml" "$@" 2>/dev/null
+        (cd -- "$caller_dir" && docker compose -f "$repo/deploy/compose.yaml" "$@") 2>/dev/null
     fi
 }
 
@@ -34,12 +36,14 @@ safe_absolute_path() {
     [[ $1 == /* && $1 =~ ^[a-zA-Z0-9._/+@-]+$ ]]
 }
 
+# The service's search path keeps the absolute entries that a service file can carry. An empty or
+# relative entry would name a folder relative to the service's working folder.
 service_path() {
     local entry result='' separator='' remaining=${PATH:-}:
     while [[ -n $remaining ]]; do
         entry=${remaining%%:*}
         remaining=${remaining#*:}
-        if [[ $entry =~ ^[a-zA-Z0-9._/+@-]*$ ]]; then
+        if safe_absolute_path "$entry"; then
             result+=$separator$entry
             separator=:
         fi
@@ -170,7 +174,14 @@ remove_launch_agent() {
 }
 
 launch_agent_state_dir() {
-    # Read the state setting from the XML layout written by this installer.
+    # plutil reads every layout of an agent file, binary included. Without it, read the XML layout
+    # that this installer writes.
+    local value
+    if value=$(plutil -extract EnvironmentVariables.LGTM_CLIENT_STATE_DIR raw -o - "$unit_file" 2>/dev/null) &&
+        [[ -n $value ]]; then
+        printf '%s\n' "$value"
+        return 0
+    fi
     awk '
         /<key>EnvironmentVariables<\/key>/, /<\/dict>/ {
             if ($0 ~ /^[[:blank:]]*<key>LGTM_CLIENT_STATE_DIR<\/key>[[:blank:]]*$/ && getline > 0) {
@@ -337,7 +348,8 @@ main() {
     done
 
     local repo uid os bin unit_file state_dir address tmp_bin='' tmp_unit='' tmp_settings=''
-    local launch_domain launch_target
+    local launch_domain launch_target caller_dir
+    caller_dir=$(pwd -P) || fail 'The current folder could not be read.'
     repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) ||
         fail 'The repository folder could not be found.'
     cd -- "$repo" || fail 'The repository folder could not be opened.'
@@ -365,7 +377,14 @@ main() {
     if [[ $os == Darwin ]]; then
         unit_file=$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist
     else
-        unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
+        # A relative XDG_CONFIG_HOME is invalid by the XDG Base Directory Specification, so it is ignored.
+        if safe_absolute_path "${XDG_CONFIG_HOME:-}"; then
+            unit_file=$XDG_CONFIG_HOME/systemd/user/lgtm-client.service
+        elif [[ -n ${XDG_CONFIG_HOME:-} && ${XDG_CONFIG_HOME:-} == /* ]]; then
+            fail 'XDG_CONFIG_HOME holds a character that a service file cannot carry.'
+        else
+            unit_file=$HOME/.config/systemd/user/lgtm-client.service
+        fi
     fi
     if (( remove )); then
         if [[ $os == Darwin ]]; then
@@ -385,13 +404,16 @@ main() {
             state_dir=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null) ||
                 fail 'The installed service could not be read.'
         fi
+        safe_absolute_path "$state_dir" ||
+            fail "The installed service names no absolute state folder; run install-client.sh --remove first."
         if [[ -n $requested_state && $requested_state != "$state_dir" ]]; then
-            fail 'LGTM_CLIENT_STATE_DIR names another folder than the installed service; run install-client.sh --remove first.'
+            fail "LGTM_CLIENT_STATE_DIR names another folder than the installed service, which uses $state_dir; run install-client.sh --remove first."
         fi
     else
         state_dir=${requested_state:-$HOME/.local/state/lgtm-client}
+        safe_absolute_path "$state_dir" ||
+            fail 'LGTM_CLIENT_STATE_DIR must be an absolute path of letters, digits and the characters . _ / + @ -.'
     fi
-    safe_absolute_path "$state_dir" || fail 'LGTM_CLIENT_STATE_DIR must be an absolute path.'
 
     local tool
     for tool in go docker curl jq; do

@@ -41,6 +41,7 @@ real_bash=$(command -v bash)
 real_jq=$(command -v jq)
 real_id=$(command -v id)
 real_uname=$(command -v uname)
+real_python=$(command -v python3)
 for need in "$real_jq" "$real_id" "$real_uname" "$(command -v git)" "$(command -v sha256sum)"; do
     [[ -n $need ]] || { printf 'FAIL [setup] a tool the tests need is missing\n'; exit 1; }
 done
@@ -92,12 +93,30 @@ REAL_JQ=$real_jq
 REAL_ID=$real_id
 REAL_UNAME=$real_uname
 REAL_BASH=$real_bash
+REAL_PYTHON=$real_python
 SHIM
 cat >>"$SHIMDIR/shim" <<'SHIM'
 home_unit=${HOME:-/nonexistent}/.config/systemd/user/lgtm-client.service
 case $name in
     jq)
         exec "$REAL_JQ" "$@"
+        ;;
+    plutil)
+        # Added for issue 1653: plutil -extract KEYPATH raw -o - FILE reads any layout of an agent file.
+        [[ $# == 6 && $1 == -extract && $3 == raw && $4 == -o && $5 == - ]] || exit 64
+        exec "$REAL_PYTHON" -I -c '
+import plistlib, sys
+key, path = sys.argv[1], sys.argv[2]
+with open(path, "rb") as handle:
+    value = plistlib.load(handle)
+for part in key.split("."):
+    if not isinstance(value, dict) or part not in value:
+        sys.exit(1)
+    value = value[part]
+if not isinstance(value, str):
+    sys.exit(1)
+print(value)
+' "$2" "$6"
         ;;
     id)
         if [[ ${1:-} == -u && $# -eq 1 ]]; then
@@ -134,6 +153,8 @@ case $name in
         exit 0
         ;;
     docker)
+        # Added for issue 1650: the folder that Compose runs in, on request.
+        [[ -z ${SHIM_LOG_PWD:-} ]] || printf 'docker pwd %s\n' "$PWD" >>"$CALLS_LOG"
         if [[ -n ${SHIM_DOCKER_FAIL:-} ]]; then
             printf '%s\n' "$SHIM_SECRET_MARKER" >&2
             exit 1
@@ -179,7 +200,8 @@ case $name in
         [[ -n $out ]] || exit 1
         {
             printf '#!%s\n' "$REAL_BASH"
-            printf 'CALLS_LOG=%q\nJOIN_EXIT=%q\n' "$CALLS_LOG" "${SHIM_JOIN_EXIT:-0}"
+            printf 'CALLS_LOG=%q\nJOIN_EXIT=%q\nJOIN_ECHO=%q\n' "$CALLS_LOG" "${SHIM_JOIN_EXIT:-0}" \
+                "${SHIM_JOIN_ECHO_TOKEN:-}"
             cat <<'CLIENT'
 case ${1:-} in
     version)
@@ -217,6 +239,8 @@ case ${1:-} in
         mkdir -p "$dir"
         if [[ $JOIN_EXIT != 0 ]]; then
             : >"$dir/machine.key"
+            # Added for issue 1650: a client whose refusal repeats the token it read.
+            [[ -z $JOIN_ECHO ]] || printf 'the token %s was refused\n' "$token"
             echo '{"msg":"join_refused","code":"token_used"}'
             exit "$JOIN_EXIT"
         fi
@@ -249,7 +273,18 @@ CLIENT
                 [[ -z ${SHIM_NO_USER_MANAGER:-} ]] || exit 1
                 echo 'HOME=stand-in'
                 ;;
-            '--user is-active '*) echo active ;;
+            # Added for issue 1650: a service that becomes active late, or never.
+            '--user is-active '*)
+                checks=0
+                [[ ! -f $SHIM_STATE/active-checks ]] || checks=$(<"$SHIM_STATE/active-checks")
+                checks=$((checks + 1))
+                printf '%s\n' "$checks" >"$SHIM_STATE/active-checks"
+                if [[ -n ${SHIM_NEVER_ACTIVE:-} ]] || ((checks < ${SHIM_ACTIVE_AFTER:-1})); then
+                    echo activating
+                else
+                    echo active
+                fi
+                ;;
             '--user is-enabled '*) echo enabled ;;
             '--user disable --now '*)
                 [[ -e $home_unit ]] || exit 1
@@ -278,7 +313,8 @@ CLIENT
             exit 1
         fi
         if [[ ${1:-} == print && ${2:-} == */dev.lgtmstudio.client ]]; then
-            echo 'state = running'
+            # Added for issue 1653: an agent that never runs.
+            if [[ -n ${SHIM_AGENT_NEVER_RUNNING:-} ]]; then echo 'state = waiting'; else echo 'state = running'; fi
         fi
         exit 0
         ;;
@@ -291,7 +327,7 @@ tool_names=(bash env cat mktemp mv rm mkdir rmdir chmod stat sed grep awk tr hea
     basename readlink realpath cp ln ls sha256sum od cut wc uniq tee xargs find git printf true false test
     expr touch install diff cmp dd hostname timeout seq flock whoami logname printenv groups base64 tty
     getconf nproc nohup sync mkfifo shuf)
-shim_names=(go docker systemctl loginctl launchctl uname id curl jq)
+shim_names=(go docker systemctl loginctl launchctl uname id curl jq plutil)
 
 # ---------------------------------------------------------------------------
 # One folder for each run of a scenario
@@ -1057,6 +1093,129 @@ test_macos_agent_parses() {
     end
 }
 
+# Issue 1650: the lines of the unit template are fixed, so that a change of the service is a visible
+# change of this test.
+test_unit_template_lines() {
+    begin unit_template_lines
+    local expected=$WORK/expected-template.service
+    printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
+        'Type=exec' 'ExecStart=@LGTM_CLIENT_BIN@ run' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
+        'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartSec=5' 'TimeoutStopSec=10' \
+        '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
+        'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"
+    check 'the unit template holds exactly the reviewed lines' cmp -s "$expected" "$template"
+    end
+}
+
+# Issue 1650: a client that repeats the token in its refusal does not reach the output with it.
+test_failed_join_output_is_redacted() {
+    begin failed_join_output_is_redacted
+    fresh
+    run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1 SHIM_JOIN_ECHO_TOKEN=1
+    check 'the refused join fails the run' rc_is 1
+    check "the client's refusal is printed" out_has 'join_refused'
+    check 'the token is replaced in the printed refusal' out_has 'the token [redacted] was refused'
+    check 'the output does not hold the token' out_lacks "$TOKEN"
+    end
+}
+
+# Issues 1650 and 1653: the installer waits until the service or the launch agent runs, and names a
+# service that does not start within its ten seconds.
+test_waits_for_the_service() {
+    begin waits_for_the_service
+    fresh
+    run SHIM_UNAME=Linux SHIM_ACTIVE_AFTER=3
+    check 'a service that becomes active on the third check passes' rc_is 0
+    check 'the installer checked the service three times' test "$(count_of 'systemctl --user is-active lgtm-client.service')" -eq 3
+    check 'the service sentence comes after the wait' out_has 'lgtm-client runs as the user service lgtm-client.service'
+
+    fresh
+    run SHIM_UNAME=Linux SHIM_NEVER_ACTIVE=1
+    check 'a service that never becomes active fails the run' rc_is 1
+    check 'the output names the service that did not start' \
+        out_has 'lgtm-client.service did not start; read journalctl --user -u lgtm-client.service.'
+    check 'the service sentence is not printed' out_lacks 'lgtm-client runs as the user service'
+
+    fresh
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID SHIM_AGENT_NEVER_RUNNING=1
+    check 'a launch agent that never runs fails the run' rc_is 1
+    check 'the output names the agent that did not start' out_has 'dev.lgtmstudio.client did not start'
+    check 'the agent sentence is not printed' out_lacks 'lgtm-client runs as the launch agent'
+    end
+}
+
+# Issues 1650 and 1653: an empty or relative entry of the search path names a folder relative to
+# the service's working folder, so neither reaches the unit or the launch agent.
+test_relative_path_entries_dropped() {
+    begin relative_path_entries_dropped
+    fresh
+    mkdir -p "$T/extra"
+    local path="$T/shims::$T/tools:relative/bin:.:$T/extra:"
+    run SHIM_UNAME=Linux PATH="$path"
+    check 'the Linux run succeeds' rc_is 0
+    check 'the unit path keeps only the absolute entries in order' \
+        grep -qxF "Environment=PATH=$T/shims:$T/tools:$T/extra" "$(unit)"
+    fresh
+    mkdir -p "$T/extra"
+    path="$T/shims::$T/tools:relative/bin:.:$T/extra:"
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID PATH="$path"
+    check 'the macOS run succeeds' rc_is 0
+    check 'the agent path keeps only the absolute entries in order' \
+        grep -qxF "        <string>$T/shims:$T/tools:$T/extra</string>" "$(agent)"
+    end
+}
+
+# Issue 1650: a relative XDG_CONFIG_HOME is ignored, as the base directory specification asks, and
+# an absolute one holds the unit.
+test_xdg_config_home() {
+    begin xdg_config_home
+    fresh
+    run SHIM_UNAME=Linux XDG_CONFIG_HOME=relative-config
+    check 'a run with a relative XDG_CONFIG_HOME succeeds' rc_is 0
+    check 'the unit is in the default folder of the home' test -f "$(unit)"
+    check 'no folder of the relative value is created' \
+        bash -c '[[ ! -e $1/relative-config && ! -e $2/relative-config ]]' _ "$T" "$root"
+    fresh
+    run SHIM_UNAME=Linux XDG_CONFIG_HOME="$H/config"
+    check 'a run with an absolute XDG_CONFIG_HOME succeeds' rc_is 0
+    check 'the unit is in the folder of the absolute value' test -f "$H/config/systemd/user/lgtm-client.service"
+    end
+}
+
+# Issue 1650: Compose runs in the folder that the installer was started from, as the launcher does,
+# so that a relative COMPOSE_FILE names the same files.
+test_compose_runs_in_the_caller_folder() {
+    begin compose_runs_in_the_caller_folder
+    fresh
+    run SHIM_UNAME=Linux SHIM_LOG_PWD=1 COMPOSE_FILE=stack/compose.yaml
+    check 'the run succeeds' rc_is 0
+    check 'Compose ran in the folder of the call' has_line "docker pwd $T"
+    check 'Compose never ran in another folder' bash -c '! grep -E "^docker pwd " "$1" | grep -vxF "docker pwd $2"' _ "$LOG" "$T"
+    end
+}
+
+# Issue 1653: an agent file that another tool rewrote in another layout, binary included, still
+# names the state folder of the installed client.
+test_macos_agent_in_another_layout() {
+    begin macos_agent_in_another_layout
+    fresh
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID LGTM_CLIENT_STATE_DIR="$H/client-state"
+    check 'the first install succeeds' rc_is 0
+    "$real_python" -I -c '
+import plistlib, sys
+with open(sys.argv[1], "rb") as handle:
+    agent = plistlib.load(handle)
+with open(sys.argv[1], "wb") as handle:
+    plistlib.dump(agent, handle, fmt=plistlib.FMT_BINARY)
+' "$(agent)"
+    check 'the agent file is now binary' bash -c '[[ $(head -c 6 "$1") == bplist ]]' _ "$(agent)"
+    run SHIM_UNAME=Darwin SHIM_UID=$MAC_UID
+    check 'a rerun with the binary agent file succeeds' rc_is 0
+    check 'the rerun keeps the state folder of the installed agent' \
+        grep -qxF "        <string>$H/client-state</string>" "$(agent)"
+    end
+}
+
 test_macos_remove_boots_out_agent() {
     begin macos_remove_boots_out_agent
     local gui=gui/$MAC_UID st before after m tool
@@ -1129,7 +1288,7 @@ if [[ $# == 1 && $1 == --join-transport ]]; then
     exit "$?"
 fi
 
-printf '1..27\n'
+printf '1..34\n'
 test_installs_linux_user_service
 test_asks_server_for_hosts_server_token
 test_joins_before_service_starts
@@ -1157,6 +1316,13 @@ test_installs_macos_launch_agent
 test_macos_agent_parses
 test_macos_remove_boots_out_agent
 test_refuses_unsupported_system
+test_unit_template_lines
+test_failed_join_output_is_redacted
+test_waits_for_the_service
+test_relative_path_entries_dropped
+test_xdg_config_home
+test_compose_runs_in_the_caller_folder
+test_macos_agent_in_another_layout
 
 printf '%s passed, %s failed\n' "$PASSED" "$FAILCOUNT"
 ((FAILCOUNT == 0))

@@ -412,8 +412,9 @@ credentials private throughout recovery.
 
 The systemd user unit is installed at
 `$HOME/.config/systemd/user/lgtm-client.service` by default.
-If `XDG_CONFIG_HOME` is set, the unit is installed under that directory
-at `systemd/user/lgtm-client.service`.
+If `XDG_CONFIG_HOME` is set to an absolute path, the unit is installed under
+that directory at `systemd/user/lgtm-client.service`. The installer ignores a
+relative value, as the Base Directory Specification of the X Desktop Group (XDG) asks.
 Read the client's output with `journalctl --user -u lgtm-client.service`.
 
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
@@ -556,4 +557,6 @@ docker compose -f deploy/compose.yaml port web 8443
 The first command reports the HTTP address. The second reports the HTTPS
 address. Compose reads the ports and project name from `deploy/.env` when
 they are set there. If you launched with `COMPOSE_FILE` set, keep its value
-and omit `-f deploy/compose.yaml` from both commands.
+and omit `-f deploy/compose.yaml` from both commands. Run them from the folder
+that you launched from, because Compose reads a relative `COMPOSE_FILE` entry
+and a `.env` file from the current folder.

@@ -2042,14 +2042,6 @@ Found on 2026-11-26, by the second review round of the plan `go-s3-stack-client`
 2. Two runs of the installer at the same time by one user can join twice, and both write the service file.
 3. The installer checks no owner and no mode of the parent folders of the program, of the service unit and of the launch agent.
 
-## 1647. Small findings of the review of the built vault stack
-
-Found on 2026-11-26, by the review after the build of the plan `go-s1-stack-vault`. The report is `.plans/plans/go-s1-stack-vault/attack/post-build-all.md`. Its one major finding and three minor ones are gaps in tests, and went back to the test writer on the same day. These are open.
-
-1. A failure after OpenBao is initialized and before the first start finishes loses the only copy of the root token. The install is then stuck, and the way out is to remove the state and start again.
-2. A change of a pinned image gives a diagnostic that does not name the image as the cause.
-3. The test of the proof trusts the text that the proof prints.
-
 ## 1649. Small findings of the review of the built transport of the client
 
 Found on 2026-11-26, by the review after the build of work item 1 of the plan `go-s3-client-link`. The report is `.plans/plans/go-s3-client-link/attack/post-build-a.md`. Its verdict was to ship. These minor findings are open.
@@ -2058,17 +2050,6 @@ Found on 2026-11-26, by the review after the build of work item 1 of the plan `g
 2. Two layers of defence and the case of a stolen certificate have no test.
 3. Host names are loosely bounded, and a trailing dot gives a second spelling of one host.
 4. The design says the join token carries the fingerprint of the server's certificate and that a machine presents its own certificate. The contract and the code pin the public key of the certificate, and the machine presents none. The design's sentence waits for the owner (issue 1633).
-
-## 1650. Small findings of the review of the built installer of the client on Linux
-
-Found on 2026-11-26, by the review after the build of work item 2 of the plan `go-s3-stack-client`. The report is `.plans/plans/go-s3-stack-client/attack/post-build-a.md`. Its one major finding is that the user-flow script `deploy/test/checks.sh` and its guide still use `XDG_STATE_HOME`, which went to the test writer of that script on the same day. These minor findings are open.
-
-1. No test fails when the installer never waits for the service, or prints the client's output without removing the token.
-2. No test fixes the lines of the service unit's template.
-3. `XDG_CONFIG_HOME` is not checked, and a relative value writes the unit into the checkout.
-4. The search path of the service keeps empty and relative entries.
-5. The messages about the state folder and its comparison are too coarse.
-6. A relative `COMPOSE_FILE` is read from another folder than the launcher uses.
 
 ## 1653. Small findings of the review of the built installer of the client on macOS
 
@@ -2080,11 +2061,7 @@ Found on 2026-11-26, by the review after the build of work item 3 of the plan `g
 4. The process type `Background` may slow the harnesses that the client starts.
 5. The installer does not wait for the old agent to stop before it loads the new one.
 
-## 1655. Small findings of the review of the built web stack
-
-Found on 2026-11-26, by the review after the build of work items 1, 4 and 5 of the plan `go-s2-stack-web`. The report is `.plans/plans/go-s2-stack-web/attack/post-build-b.md`. Its one major finding went to a test writer and a builder on the same day: the launcher checks the settings file quietly at the start, and a later step reads the file again and passes the error text of Compose through, so a settings file that is damaged while the launcher waits for its lock can print the password. This minor finding is open.
-
-1. The suite of the server image does not check that the server program is the only file added to the base image.
+Update of 2026-12-02 (s1-fix-deploy): finding 1 is fixed, because the search path of the agent keeps only absolute entries (`relative_path_entries_dropped` in `deploy/test/installer.sh`). Finding 3 is fixed: the installer reads the state folder with `plutil -extract` first, which reads every layout, binary included, and falls back to the XML layout that it writes (`macos_agent_in_another_layout`). The timeout of the wait for the agent now has a test (`waits_for_the_service`). Open: the check on a real Mac, the GNU-only tools of the tests, finding 4 (the process type `Background` limits the resources of the harnesses that the client starts; `Standard` is the likely choice, but it needs the check on a Mac), and finding 5, which needs the behaviour of `launchctl bootout` on a Mac.
 
 ## 1660. A machine reports the full path of a workspace that lies outside the home folder
 
@@ -2112,6 +2089,8 @@ Found on 2026-11-26 by the fourth review of the launcher `deploy/up.sh` (finding
 5. A termination signal sent to the launcher alone, while it reads a settings source that blocks, leaves the private copy on disk until the read ends.
 
 The review loop on the launcher was stopped here by the orchestrator after four reviews. A simpler rule may serve better than five more repairs: the launcher could refuse a caller's Compose overrides that it does not support, and the test scripts could use one supported way to make a private stack.
+
+Update of 2026-12-02 (s1-fix-deploy): item 1 is fixed at its cause. `deploy/stack-prepare.sh` took the base file with `-f` whenever the launcher had no snapshot, so Compose ignored `COMPOSE_FILE` and the project name of an override; it now uses the caller's `COMPOSE_FILE` as the launcher does. The case `up_keeps_one_project_with_compose_file_and_settings` in `deploy/test/stack-up.sh` failed before the change, with the database helper in the base file's project `lgtm`, and passes after it. Item 4 is fixed in `deploy/README.md`: the port lookup runs from the folder of the launch. Items 2, 3 and 5 stay open for the owner's choice of the simpler rule above.
 
 ## 1666. Ten minor findings of the review of the server program
 
@@ -2235,17 +2214,6 @@ Since 2026-11-27 the test `TestCheckoutReviewResolvedPathLimit` reaches the boun
 
 On 2026-12-02 the fixer of batch 26 found the cause of the skip on the build host: every file operation on a path of 8,192 bytes or more fails there with "file name too long", also relative to an open folder and also after a short top folder is renamed to a longer name, while 8,191 bytes work. The limit matches the path buffer of AppArmor, 8,192 bytes with its terminator; that AppArmor confines the host's containers is likely but was not checked. Git cannot run in such a folder either, because it cannot read its working folder. So no fixture can hold a checkout at the boundary on this host, and the skip is the right answer there. Whether to keep the two subtests for a machine without that limit, or to drop them in favour of `TestCheckoutReviewResolvedPathLimit`, is a decision of the owner.
 
-## 1681. Four minor findings on the private stack fixture of the tests
-
-Found on 2026-11-27, in the review of item 1 of the plan `go-s4-stack-checks` (post-1c 4, 5, 6 and 8).
-
-1. `deploy/up.sh --until vault` cannot run under the fixture, because that route sets the default port, and the refusal names the wrong cause.
-2. The fixture compares the candidate checkout before and after a build, and not the tree of the earlier revision that it also builds from.
-3. The guard in front of `curl` accepts a path outside the fixture's folder for a cookie file and for a request body.
-4. Closing the fixture removes its two image tags and leaves the build cache and untagged layers. The check of the Compose model reads mounts and bindings only.
-
-Where: `deploy/test/sprint4-fixture.sh`. None of the four lets the fixture act on a stack that it did not create.
-
 ## 1682. The Files editor keeps unsaved text outside the workspace
 
 Found on 2026-11-27, in the repair of item 1 of the plan `go-s4-web-repositories`.
@@ -2306,15 +2274,6 @@ What must hold: while the client reads the status of a checkout, the Git process
 Where: `workingTreeClean` and the status commands in `src/client/internal/folders/status.go`. One repair covers this issue and points 2 and 3 of issue 1685: Git runs on a private copy that the client filled through its own bounded reads, or inside a boundary of the operating system.
 Note (2026-12-02, s1-fix-b8): left open. The repair that this entry names is a design choice between a private copy that the client fills through its own bounded reads and Git inside a boundary of the operating system. The owner decided on 2026-11-30 that agents run in bubblewrap on Linux and in Seatbelt on macOS after the move, and that work is where this choice belongs.
 
-
-## 1692. Two gaps in the tests of the website's watches and folder requests
-
-Found on 2026-11-27, in the review of items 3 and 5 of the plan `go-s4-web-repositories` (post-3 1 and post-3 2). The review's verdict was to ship, and the code is right.
-
-1. No test queues a frame of the machine watch, switches to another signed-in session, and then lets the frame through. A change that applied such a frame to the new session would pass.
-2. No test lets a folder request start after its intent has expired. A change that sent such a request anyway would pass.
-
-Where: `src/frontend/e2e/repository-watch.spec.ts` and `src/frontend/e2e/folder-calls.spec.ts`. The test writer of item 6 of the plan, which calls the folder requests from the dialog, adds both.
 
 ## 1696. Two smaller points of the client's stop for recovery
 
@@ -2394,14 +2353,6 @@ What must hold: for each of the six new actions, a dispatched command can durabl
 Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
 It does not block the build.
 
-## 1729. No browser test observes the session cookie on a request to the agent service
-
-Found on 2026-11-28 by the review of item 1 of the plan `go-s5-web-agents`. The built client of the agent service uses the shared transport with credentials. The frozen tests of item 1 read the capability before sign-in and never observe a signed-in request to the agent service. A client that omitted credentials would pass them.
-
-What must hold: the first signed-in watch of the agent service in a browser test requires the fixture to receive the session cookie before it sends the first snapshot.
-Where: the tests of item 2 of the plan `go-s5-web-agents`; `src/frontend/src/server/api.ts`.
-It does not block the build. The task of the test writer of item 2 names it.
-
 ## 1734. Only the last folder of the path of the guard journal is checked for its owner and mode
 
 Found on 2026-11-28 by the review of item 4 of the plan `go-s5-client-runner`. The guard journal checks the owner and the mode of its own folder. It does not check the folders above it.
@@ -2438,22 +2389,6 @@ What must hold: the screening of a title sees the whole title, or the cut stays 
 Where: `src/client/internal/runner/acp_decode.go`; `src/client/internal/runner/output.go`; `src/client/internal/link/filter.go`.
 It is a security issue, so it does not block the build. It is also in the security list.
 
-## 1757. No test rejects a withdrawn model when the effort is left at the harness default
-
-Found on 2026-11-28 by the review of item 3 of the plan `go-s5-web-agents`. A model that the machine has withdrawn must stay unavailable until the person changes the selection. The built resolver rejects it with any effort. The frozen test checks the withdrawn model with an explicit effort only, so a resolver that rejects it only then would pass.
-
-What must hold: a case asks the resolver for the withdrawn model with the effort omitted and requires no result, at both widths.
-Where: `src/frontend/e2e/agent-choices.test.ts`; `src/frontend/src/project-lead.tsx`.
-It does not block the build.
-
-## 1759. A receipt of an earlier cutover run stays after a later run of the same commit fails
-
-Found on 2026-11-28 by the review of the repaired launcher of the plan `go-s5-stack-checks`. The launcher keeps the receipt of a cutover in a folder named by the commit and replaces it only after success. The record has no run identifier and no time, and nothing removes the old file when a run starts. A refused receipt also gives no reason: the validator's error output is discarded.
-
-What must hold: a failed rerun for a commit leaves no receipt that reads as a pass, and a refused receipt names the failed condition without any field value. A test shows both.
-Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
-It does not block the build. The second half of item 1 of the plan carries it, at the joint cutover.
-
 ## 1760. The folder of the cutover receipts is only partly checked as private
 
 Found on 2026-11-28 by the same review. The launcher checks the owner and the write bits of the folder of one commit. The base folder above it is created under the process mask without a check, no test asserts a mode, and the file is renamed into place without a flush to disk.
@@ -2461,14 +2396,6 @@ Found on 2026-11-28 by the same review. The launcher checks the owner and the wr
 What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
 Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
 It is a security issue, so it does not block the build. It is also in the security list.
-
-## 1761. The shape of the cutover receipt has one reader and no writer yet
-
-Found on 2026-11-28 by the same review. The launcher validates a receipt record, and its frozen test writes synthetic ones. The paired Go test that will emit the real record, and the live certificate collector, do not exist yet. A difference of one key or type would fail the first live cutover after the fixture is built.
-
-What must hold: the record shape is kept in one shared file that the paired test and the launcher assertions both read, and the host command of the review runs when the emitter lands.
-Where: `deploy/test/checks-s5.sh`; `src/linktest/`; `deploy/test/sprint4-certificate.sh`.
-It does not block the build. The joint cutover of wave 9 carries it.
 
 ## 1767. The ten-second bound of an exact cancellation starts at execution, not at admission
 
@@ -2554,14 +2481,6 @@ Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/c
 It does not block the build. It is also on the security list.
 Note (2026-12-02, s1-fix-b8): fixed for a start and its release in the same runner. `OpenReserved` keeps the Git association of the start, and `FirstCommitAtRelease` requires the same `.git` entry, Git folder and common folder. `TestReservedCheckoutGitIdentityFromStartToRelease` in `src/client/internal/folders/reserved_identity_test.go` moves a different metadata folder onto the same path, swaps an in-tree `.git` folder and swaps two linked worktrees; each case fails without the comparison, and new commits are still allowed. Still open: a checkout that the runner builds again from its guard journal after a client restart, in `reopenCheckout` and `Runner.firstCommit`, has no saved identity, so its release reads the metadata afresh as before. The guard journal and the keeper's handoff would have to carry the identity.
 
-## 1785. Two guards of the lead actions on the website have no test
-
-Found on 2026-11-29 by the same review. Every test passes when the check that the thread shows the current agent record is removed, and when the 23-hour window of a deliberate replay is removed.
-
-What must hold: one case advances the agent watch past the agent that the thread shows and requires no fresh send and no cancel; one case moves the first attempt beyond 23 hours and requires no replay and no call.
-Where: `src/frontend/e2e/agent-actions.test.ts`.
-It does not block the build. The visible texts of the real composer, which the same review found untested, are covered by the tests of item 7.
-
 ## 1786. Two sets of cases for the handoff fences of the link are missing
 
 Found on 2026-11-29 by the review of item 6 of the plan `go-s5-server-link`. The plan asks for the first-frame test to be repeated with a prior handoff. No test sends a row whose handoff marker is already stored, so the second write's checks of the first-frame wait and of the fresh inventory are reached by no case. The conditions of a qualifying result are also untested: a result from a waiting machine, an outcome outside 1 to 5, and a watermark above the bound each have to keep the stored wait. The two cases of issue 1776 are still open as well.
@@ -2585,54 +2504,6 @@ Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. W
 What must hold: the joined store errors are logged before the return, or the store stop is returned when it has a fault code.
 Where: the stop path of `src/client/internal/link/session.go`.
 It does not block the build.
-
-## 1795. Six rules of the lead transcript on the website have no test
-
-Found on 2026-11-29 by the review of item 8 of the plan `go-s5-web-agents`. The built transcript follows the reader with a tolerance of one pixel and a size observer, places a cancellation note after the last reply of its turn, resets the reader position on a change of lead, scrolls without animation and shows the speaker header by one rule. Every frozen case also passes when each of these is changed.
-
-What must hold: a case scrolls a few pixels above the end and requires the position to hold through growth; a case narrows the view at the end and requires the end to hold; a turn with two replies and a tool row has its cancellation note after the last of them; a change of lead opens the new transcript at its end; one case fixes the speaker header rule.
-Where: `src/frontend/e2e/agent-transcript.spec.ts`; `LeadRows` and `placeLeadNotes` in `src/frontend/src/screens/mission.tsx`; `.mc-lead-thread` in `src/frontend/src/css/mission.css`.
-It does not block the build.
-
-## 1799. The receipt of the cutover is visible before the run has finished
-
-Found on 2026-11-29 by the review of the launcher half of item 1 of the plan `go-s5-stack-checks`. The launcher writes the receipt as soon as the cutover test has passed, before the completion check and before the teardown. A launcher that is killed without a chance to clean up, or a computer that loses power at that moment, leaves a receipt that reads as a pass for a run that never finished. The record carries no run identifier and no time.
-
-What must hold: a receipt under its final name exists only after the teardown has passed. The smallest form keeps the file under a staging name and renames it at the end of a clean run.
-Where: `s5_cutover_receipt`, the driver and `s5_finish` in `deploy/test/checks-s5.sh`; `deploy/test/README-s5.md`.
-It does not block the build.
-
-## 1800. A refused removal of the cutover receipt is silent
-
-Found on 2026-11-29 by the same review. When the launcher cannot open the receipt folders at the end of a failed run, it leaves the file and prints nothing. A folder that became writable by its group during the run is enough.
-
-What must hold: a refusal of the receipt path at the end of a run is named by one fixed sentence, the exit status stays 1, and no receipt that reads as a pass remains without that sentence.
-Where: `s5_finish` and `s5_cutover_receipt clear` in `deploy/test/checks-s5.sh`.
-It does not block the build.
-
-## 1801. Smaller gaps of the cutover receipt
-
-Found on 2026-11-29 by the same review. The launcher reads the shared shape file only in part: the ordering pairs under `above` are written a second time in the launcher. No assertion fixes the mode of the receipt file. The folder is not flushed after the rename. The folders above the receipt base are created under the caller's mask.
-
-What must hold: the launcher reads the ordering pairs from the shared file, or the file says that the pairs are documentation. The receipt file is closed to others whatever the folder mode, with an assertion. The folder is flushed after the rename.
-Where: `s5_cutover_receipt` in `deploy/test/checks-s5.sh`; `src/linktest/testdata/s5-cutover-receipt.json`; `receipt-modes` in `deploy/test/checks-s5-assertions-test.sh`.
-It does not block the build.
-
-## 1805. A failed cutover run does not say which step refused
-
-Found on 2026-11-29 on the first live run of `deploy/test/checks-s5.sh --cutover`. The driver discards the error output of the certificate proof and of the Go commands it starts. Two different faults therefore read the same, as "The private Sprint 5 certificate proof did not pass.": helper containers that inherited the Compose labels of the web image, and an installed Go program older than the version `go.mod` names, which the driver's `GOTOOLCHAIN=local` refuses. Each took a traced run on a private stack to find. The synthetic assertions cannot see either fault, because they replace Docker and Go with stand-ins.
-
-What must hold: a refused cutover run names the step that refused, without a password, a token or a key in its output. The launcher checks the installed Go version before it starts a stack and says so in one sentence when it is too old.
-Where: `s5_driver` in `deploy/test/checks-s5.sh`; `certificate_live_on_fixture` and `certificate_build` in `deploy/test/sprint4-certificate.sh`; `deploy/test/checks-s5-assertions-test.sh`.
-It does not block the build. The guide `deploy/test/README-s5.md` names the Go requirement since 2026-11-29.
-
-## 1809. The stack launcher names the settings file when the jq command is missing
-
-Found on 2026-11-29 by the orchestrator when it read the repair of issue 1808. The full launcher now reads the resolved web ports with `jq`. When `jq` is not installed, the preflight fails, and the launcher says that the settings cannot be read. The settings are not the cause.
-
-What must hold: a launcher that lacks `jq` says so in one sentence before its first phase, with a test beside `up_refuses_equal_web_ports`.
-Where: `preflight` in `deploy/up.sh`; `deploy/test/stack-up.sh`.
-It does not block the build. The guide `deploy/README.md` lists `jq` among the needs of the host, and the client installer already needs it.
 
 ## 1811. On macOS, a sign-in to Claude Code made in a remote shell is not seen by the client's background service
 
@@ -2680,12 +2551,6 @@ Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run al
 
 What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 It blocks the gate, so it blocks the close of sprint 5.
-
-## 1825. A stack slot claim can exceed a capacity that fell since an earlier claim
-
-Found on 2026-11-30 during the repair of the re-review of the stack repair. The claim in `deploy/test/test-ports.sh` measures the daemon's free subnets when it starts and allows the slot files numbered below that limit. It does not count the slots that other claims hold at higher numbers. A claim made while the capacity was larger can hold slot 4, and a later claim that measures room for one stack can still take slot 0. The daemon then carries more test stacks than the later measurement allows.
-What must hold: a claim succeeds only while the number of held slots stays below the capacity it measured, whatever their numbers.
-Where: `test_claim_stack_slot` in `deploy/test/test-ports.sh`. A simple count of held slots in the wait loop still lets two claims pass at the same moment, so the repair needs one lock around the measurement and the claim.
 
 ## 1827. On macOS, a pending join to the agent's group can follow the proof that the group is gone
 
