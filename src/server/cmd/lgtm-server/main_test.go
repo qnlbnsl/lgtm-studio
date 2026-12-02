@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
@@ -44,16 +45,12 @@ func lookupMap(env map[string]string) func(string) (string, bool) {
 	}
 }
 
+// loopbackAddress holds a loopback port for the whole test. The server command binds it with its own listener,
+// and a connection to it is refused while nothing listens, so it also serves as a closed port.
 func loopbackAddress(t *testing.T) (address, port string) {
 	t.Helper()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("Could not reserve a loopback command port.")
-	}
-	address = listener.Addr().String()
-	port = strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	_ = listener.Close()
-	return address, port
+	held := porttest.Hold(t)
+	return held.Address(), strconv.Itoa(held.Number())
 }
 
 func removalSettings(t *testing.T, cfg *pgxpool.Config) map[string]string {

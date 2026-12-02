@@ -23802,3 +23802,58 @@ What must hold: a case with a second hook in the same write that records the sam
 Where: `src/server/internal/projects/sprint_five_removal_test.go`; `src/server/internal/projects/removal.go`.
 It does not block the build.
 State: closed on 2026-12-02 as fixed (s1-fix-b19): the case `SharedRefreshOnce` of `TestSprintFiveProjectRemoval` in `src/server/internal/projects/sprint_five_removal_test.go` lets an earlier part record the repository refresh in the same write and requires one refresh; the case `InspectionAndAttachmentUnstamped` closes an open inspection and an open attachment without Link commands and requires no retention time, as the plan keeps their earlier stamping. They fail when the refresh is recorded without the once-per-write guard and when every kind is stamped.
+
+## 1712. A paired test bounds the server's wait by the test's own clock
+
+Found on 2026-11-28 in the second review of the paired tests of sprint 4 (`attack/post-build-p4.md` of the plan `go-s4-server-projects`, post-p4 2).
+The case `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery` requires the refusal within 28 seconds of the accepted row, while the server waits 25 seconds.
+The test reads its clock after it has received the refusal. A test process that is held for more than three seconds at that moment fails the case, although the server is right.
+The reviewer needed a pause of six seconds to show it. The bound stays, because it is what catches a server that waits 30 seconds.
+What would close it: a clock that the test controls inside the server's wait, which is a change to the program and not to the test.
+Where: the timing assertion of that case in `src/linktest/sprint_four_settlement_test.go`, and the wait of `src/server/internal/projects`.
+State: closed on 2026-12-02 as fixed (s1-fix-b27): the case now sets the server's folder wait to 4 seconds through `app.Limits.FolderWait`, which is the clock in the server's wait that this issue asked for, and the exact length of that wait is proven by `servertest.TestLimitsFolderWait`. The upper bound of `testPairedUndeliveredFolder` in `src/linktest/sprint_four_settlement_test.go` is now the short wait plus a margin of 15 seconds, the new constant `pairedFolderWaitMargin`, which stays below the production wait of 25 seconds, so a server that ignores the setting still fails. With a pause of 6 seconds before the test reads its clock, the old bound failed and the new one passed.
+
+## 1719. A test of the machine records fails under load because it waits 20 milliseconds for a lock
+
+Found on 2026-11-28 in a run of the whole test gate while eleven workers used the computer.
+
+`TestKeyedCallsReplay/lock_timeout_can_be_retried` in `src/server/internal/machines/records_test.go` installs a trigger that sets a lock timeout of 20 milliseconds. After the test releases its lock, the repeated call can still time out when the computer is busy, and the test then reports that the database was busy.
+The test passed three times out of three when it ran alone, and in the run of the server's packages alone. The code under test is not at fault.
+
+What must hold: the repeated call of the test does not depend on a wait of 20 milliseconds on a busy computer.
+Where: the fixture trigger of that test.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b27): the cause was the lock timeout of 20 milliseconds that the trigger set for the whole transaction, which also covered the feed lock that every write takes at commit. The trigger in `TestKeyedCallsReplay/lock timeout can be retried` in `src/server/internal/machines/records_test.go` now raises the error of a lock timeout at once while the fixture lock is held, and sets no lock timeout. With another writer holding the feed lock for 300 milliseconds during the retry, the old trigger failed with the message of this issue and the new one passed.
+
+## 1771. The shutdown test of the link streams can fail when the host is busy
+
+Found on 2026-11-28 during a whole-server run beside other test runs. `TestShutdownEndsLinkStreams` reported that the fixture application did not start. The same test passed five times in a row on the same code when it ran alone. The fixture gives the application a short time to start.
+
+What must hold: the test waits for the start of the fixture application on a signal or on a bound that holds on a busy host.
+Where: `src/server/internal/app/link_stream_test.go`.
+It does not block the build.
+State: closed on 2026-12-02 as stale (s1-fix-b27): `servertest.Start` starts the application with the production budgets of 10 seconds for admission, 5 minutes for the migration and 2 minutes for the prerequisites, so no short start bound remains. Its only fast start failure under load was the lost port of issue 1831, which the fixture's held port has closed since 2026-11-30.
+
+## 1833. Tests of the server still reserve a port and close it before use
+
+Found on 2026-11-30 by the repair of issue 1831. State: closed.
+Several tests outside the test support folders reserve a loopback port, close it, and use it later. A test process beside them can take the port in between.
+`testAddress` in `src/server/internal/app/start_test.go` gives the listen address of every application that `appConfig` starts. The application binds it only after the database, the migration and the vault are ready. This is the failure of issue 1831, for the tests of `src/server/internal/app/` that do not use `servertest`.
+`loopbackAddress` in `src/server/cmd/lgtm-server/main_test.go` gives the listen address of the server command, which runs as a process of its own.
+Other tests reserve a port only to have one that refuses: `loopbackAddress` in `main_test.go` for a closed port and a closed PostgreSQL port, `testAddress` in `start_test.go` for a closed OpenBao address, and similar helpers in `src/server/cmd/lgtm-server/join_token_test.go`, `src/server/internal/vault/vault_test.go` and `src/server/internal/store/pool_test.go`. If another process listens on that port, the expected refusal does not come.
+What must hold: no test of the server uses a port that it closed before use, or a note beside the test shows that the window is harmless.
+Where: the files above. The hold of issue 1831 in `src/server/servertest/port.go`, with the `Listen` seam of `app.LinkSeams`, fits the listen addresses. A held port that never listens fits the cases that need a refusal.
+State: closed on 2026-12-02 as fixed (s1-fix-b27): the new package `src/server/internal/porttest` holds a loopback port bound and never listening for the whole test, and `servertest` now uses it in place of its own copy. `testAddress` in `src/server/internal/app/start_test.go`, `loopbackAddress` in `src/server/cmd/lgtm-server/main_test.go`, and the refusing ports in `join_token_test.go`, `src/server/internal/vault/vault_test.go` and `src/server/internal/store/pool_test.go` take a held port. A program under test binds it with a plain listener on Linux, and a connection to it is refused while nothing listens. `TestHeldPortStaysTaken` in `src/server/internal/porttest/porttest_test.go` requires that another socket cannot bind the held port; it fails for a port that is reserved and closed.
+
+## 1837. Two more tests check a text end that the output filter can hold
+
+Found on 2026-11-30 by the examination of issue 1836. State: closed.
+The output filter holds the end of a text while that end could begin a registered secret, until the agent writes on or the turn ends. The connection token and the machine key are registered secrets, and their first character is random.
+These tests check a text end while the agent waits for the test. They fail at once when a secret begins with the last character of that text.
+- `TestSprintFiveConversation/GrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` expects the update "first" at line 298. A secret begins with "t" by a chance of about 3.5 percent in a run. The text comes from the scenario of `writeSprintFiveA1Scenario` in `src/linktest/sprint_five_fixture_test.go`.
+- `TestSprintFiveOutput/AppliedAckLost` in `src/linktest/sprint_five_output_test.go` expects the committed text "retained answer before the restart, " at line 1982. Only a raw machine key can begin with its final space, by a chance of one in 256.
+The evidence, from a scratch copy: a server that made every connection token begin with "t" made `GrowingAnswer` fail. A client that drew its machine key until the key began with a space made `AppliedAckLost` fail in two runs of two.
+A wider probe gave the filter one secret that begins with each printable character and ran all of `src/linktest/` once. Only these two tests, the two of issue 1836 and the cases `StartWithRetainedEvidence/Live` and `/TimedOut` failed. Those two cases are the first message of issue 1835, which found the same cause and repaired them.
+What must hold: no test checks a text end that a registered secret can begin while the agent waits. The repair of issue 1836 shows one way: the text ends with an emoji, which only a raw key could begin with, by a chance of one in 2^32. The repair of issue 1835 shows another: the test takes the text that the client sent.
+Where: the lines above, and the frozen scenario of `writeSprintFiveA1Scenario`.
+State: closed on 2026-12-02 as fixed (s1-fix-b27), in the tests only. `testPairedGrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` takes the first update as a non-empty beginning of "first", as the repair of issue 1835 did, and still requires the whole answer "first second" in the same item. The first text of `sprintFiveOutputAckScenario` in `src/linktest/sprint_five_output_test.go`, the new constant `sprintFiveOutputAckFirst`, ends in the emoji of the repair of issue 1836. With a server that made every connection token begin with "t", `GrowingAnswer` failed at HEAD and passed with the repair.

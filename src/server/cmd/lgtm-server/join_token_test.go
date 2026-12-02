@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
-	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -141,14 +141,8 @@ func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
 	server := startJoinTokenServer(t)
 	env := server.Environment()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("The test could not reserve a loopback port.")
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal("The test could not close the loopback port.")
-	}
+	// The held port never listens, so PostgreSQL is unreachable at it for the whole test.
+	port := porttest.Hold(t).Number()
 	env["LGTM_POSTGRES_HOST"] = "127.0.0.1"
 	env["LGTM_POSTGRES_PORT"] = strconv.Itoa(port)
 

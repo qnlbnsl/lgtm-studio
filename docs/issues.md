@@ -2628,15 +2628,6 @@ The routes behave as the plan says today.
 2. The tests count that a write deadline is set and cleared, and do not check its length. A case should require the deadline to lie within the shared send budget. Closed on 2026-11-28: `TestProjectRouterWatchWriteDeadlineWithinSendBudget`.
 3. A message above the 32-kibibyte limit is refused only after the transport has read the rest of it. A signed-in sender that pauses after the limit delays the refusal. What must hold: the refusal can be returned before the sender has finished the body. This is hardening, and it does not block the build.
 
-## 1712. A paired test bounds the server's wait by the test's own clock
-
-Found on 2026-11-28 in the second review of the paired tests of sprint 4 (`attack/post-build-p4.md` of the plan `go-s4-server-projects`, post-p4 2).
-The case `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery` requires the refusal within 28 seconds of the accepted row, while the server waits 25 seconds.
-The test reads its clock after it has received the refusal. A test process that is held for more than three seconds at that moment fails the case, although the server is right.
-The reviewer needed a pause of six seconds to show it. The bound stays, because it is what catches a server that waits 30 seconds.
-What would close it: a clock that the test controls inside the server's wait, which is a change to the program and not to the test.
-Where: the timing assertion of that case in `src/linktest/sprint_four_settlement_test.go`, and the wait of `src/server/internal/projects`.
-
 ## 1713. A long machine name pushes the machine detail off a phone screen
 
 Found on 2026-11-28 in a dry run of the deployed repository check, with a machine whose name was 53 characters long.
@@ -2676,17 +2667,6 @@ What must hold: a lead starts only in the folder that was attached, or the start
 Where: the identity of a folder that the client saves at attachment in `src/client/internal/folders/`, and its comparison at the start in `src/client/internal/runner/`.
 It does not block the build of sprint 5.
 
-## 1719. A test of the machine records fails under load because it waits 20 milliseconds for a lock
-
-Found on 2026-11-28 in a run of the whole test gate while eleven workers used the computer.
-
-`TestKeyedCallsReplay/lock_timeout_can_be_retried` in `src/server/internal/machines/records_test.go` installs a trigger that sets a lock timeout of 20 milliseconds. After the test releases its lock, the repeated call can still time out when the computer is busy, and the test then reports that the database was busy.
-The test passed three times out of three when it ran alone, and in the run of the server's packages alone. The code under test is not at fault.
-
-What must hold: the repeated call of the test does not depend on a wait of 20 milliseconds on a busy computer.
-Where: the fixture trigger of that test.
-It does not block the build.
-
 ## 1720. A test fixture that runs Git follows Git settings of the environment and can write to the developer's checkout
 
 Found on 2026-11-28. A whole-tree test run was started with the Git directory of a scratch copy in its environment. A fixture that makes a repository for a test then wrote a commit named "Fixture" onto the working branch and the setting `core.worktree` into the shared checkout. The branch and the setting were restored the same quarter of an hour, nothing was pushed, and no work was lost.
@@ -2694,6 +2674,7 @@ Found on 2026-11-28. A whole-tree test run was started with the Git directory of
 What must hold: a fixture that runs Git clears the Git variables it inherits (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the shared configuration overrides) and works only inside its own temporary folder, so that no environment can turn a test into a write to a real repository.
 Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/linktest/` and `deploy/test/`.
 It does not block the build.
+Note (2026-12-02, s1-fix-b27): left open, because the fixtures that still inherit Git variables are all in `src/linktest/`, which that task could not change for this issue. The client's own Git calls in `src/client/internal/folders/` and `src/client/internal/runner/worktree.go` already drop every inherited `GIT_` variable, and the client's test fixtures give Git a fixed environment. `deploy/test/sprint4-fixture.sh` clears the variables that `git rev-parse --local-env-vars` names. Five fixtures in `src/linktest/` still pass the whole environment to Git: `sprint_four_projects_test.go` line 69, `sprint_five_repository_test.go` line 779, `sprint_five_output_test.go` line 2395, `sprint_seven_fixture_test.go` line 449 and `sprint_nine_fixture_test.go` line 235. `deployedCheckoutHead` in `sprint_five_deployed_test.go` already drops them, and its loop is the pattern to copy. The `git -C` calls of `deploy/test/sprint4-fixture-test.sh` also run with the caller's variables.
 
 ## 1724. The adapter reports a sign-in as valid when it has expired
 
@@ -2937,14 +2918,6 @@ Found on 2026-11-28 by the same review. The plan names the test `TestServerLinkR
 What must hold: the composed test exists and shows that one machine write of the real application stays inside the publication bound of the feed.
 Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-s5-server-link/plan.md`.
 It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
-
-## 1771. The shutdown test of the link streams can fail when the host is busy
-
-Found on 2026-11-28 during a whole-server run beside other test runs. `TestShutdownEndsLinkStreams` reported that the fixture application did not start. The same test passed five times in a row on the same code when it ran alone. The fixture gives the application a short time to start.
-
-What must hold: the test waits for the start of the fixture application on a signal or on a bound that holds on a busy host.
-Where: `src/server/internal/app/link_stream_test.go`.
-It does not block the build.
 
 ## 1772. Five sentences for database outcomes exist in four copies, and three server sentences instruct the person
 
@@ -3209,28 +3182,6 @@ What happens: the guard starts the agent in a new process group inside the sessi
 What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
 Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.
 Finding of 2026-12-02: since stage 1, part 1, every agent runs in a keeper that leads a session of its own, and the supervisor and the group of that agent start inside it. That session holds only the keeper, the supervisor and the agent's group, so no process of the client or of another agent can name the group in `setpgid`. Only a process of the same agent that left its group can still join it, and such a process already outlives the teardown, as issue 1597 records. Closing that gap needs the sandbox that the owner planned for after the move.
-
-## 1833. Tests of the server still reserve a port and close it before use
-
-Found on 2026-11-30 by the repair of issue 1831. State: open, not examined.
-Several tests outside the test support folders reserve a loopback port, close it, and use it later. A test process beside them can take the port in between.
-`testAddress` in `src/server/internal/app/start_test.go` gives the listen address of every application that `appConfig` starts. The application binds it only after the database, the migration and the vault are ready. This is the failure of issue 1831, for the tests of `src/server/internal/app/` that do not use `servertest`.
-`loopbackAddress` in `src/server/cmd/lgtm-server/main_test.go` gives the listen address of the server command, which runs as a process of its own.
-Other tests reserve a port only to have one that refuses: `loopbackAddress` in `main_test.go` for a closed port and a closed PostgreSQL port, `testAddress` in `start_test.go` for a closed OpenBao address, and similar helpers in `src/server/cmd/lgtm-server/join_token_test.go`, `src/server/internal/vault/vault_test.go` and `src/server/internal/store/pool_test.go`. If another process listens on that port, the expected refusal does not come.
-What must hold: no test of the server uses a port that it closed before use, or a note beside the test shows that the window is harmless.
-Where: the files above. The hold of issue 1831 in `src/server/servertest/port.go`, with the `Listen` seam of `app.LinkSeams`, fits the listen addresses. A held port that never listens fits the cases that need a refusal.
-
-## 1837. Two more tests check a text end that the output filter can hold
-
-Found on 2026-11-30 by the examination of issue 1836. State: open, not repaired.
-The output filter holds the end of a text while that end could begin a registered secret, until the agent writes on or the turn ends. The connection token and the machine key are registered secrets, and their first character is random.
-These tests check a text end while the agent waits for the test. They fail at once when a secret begins with the last character of that text.
-- `TestSprintFiveConversation/GrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` expects the update "first" at line 298. A secret begins with "t" by a chance of about 3.5 percent in a run. The text comes from the scenario of `writeSprintFiveA1Scenario` in `src/linktest/sprint_five_fixture_test.go`.
-- `TestSprintFiveOutput/AppliedAckLost` in `src/linktest/sprint_five_output_test.go` expects the committed text "retained answer before the restart, " at line 1982. Only a raw machine key can begin with its final space, by a chance of one in 256.
-The evidence, from a scratch copy: a server that made every connection token begin with "t" made `GrowingAnswer` fail. A client that drew its machine key until the key began with a space made `AppliedAckLost` fail in two runs of two.
-A wider probe gave the filter one secret that begins with each printable character and ran all of `src/linktest/` once. Only these two tests, the two of issue 1836 and the cases `StartWithRetainedEvidence/Live` and `/TimedOut` failed. Those two cases are the first message of issue 1835, which found the same cause and repaired them.
-What must hold: no test checks a text end that a registered secret can begin while the agent waits. The repair of issue 1836 shows one way: the text ends with an emoji, which only a raw key could begin with, by a chance of one in 2^32. The repair of issue 1835 shows another: the test takes the text that the client sent.
-Where: the lines above, and the frozen scenario of `writeSprintFiveA1Scenario`.
 
 ## 1838. The admission test of a lost commit reply failed once in the pool
 

@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/vaulttest"
 )
@@ -76,7 +77,7 @@ type Server struct {
 	configurePostgres func(*pgxpool.Config)
 	gitHubAPI         string
 	app               *app.Server
-	port              *portHold
+	port              *porttest.Port
 }
 
 // clientTimeout bounds one request from the fixture's website client. It is a bound for a stuck request, not a
@@ -98,8 +99,8 @@ func Start(t testing.TB, options Options) *Server {
 	}
 	vaultAddr, credentialFile := vaulttest.Start(t, fixtureSeed(t))
 	// Registered before the stop below, so the port is released after the application stops.
-	port := holdLoopbackPort(t)
-	listen := port.addr
+	port := porttest.Hold(t)
+	listen := port.Address()
 
 	env := map[string]string{
 		"LGTM_WEB_PASSWORD":            options.Password,
@@ -205,7 +206,7 @@ func (s *Server) launch(t testing.TB) {
 		BeforeEventCommit: s.linkSeams.BeforeEventCommit,
 		BeforeCommandSend: s.linkSeams.BeforeCommandSend,
 		Limits:            s.limits,
-		Listen:            s.port.listen,
+		Listen:            s.port.Listen,
 		GitHubAPI:         s.gitHubAPI,
 	}
 	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, seams)

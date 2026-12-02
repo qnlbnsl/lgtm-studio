@@ -513,13 +513,17 @@ func TestKeyedCallsReplay(t *testing.T) {
 	t.Run("lock timeout can be retried", func(t *testing.T) {
 		f := newRecordsFixture(t)
 		m := f.create(t, 0x41, "blocked.example.test", false)
-		// The advisory lock stays held until the request returns. The trigger supplies a short
-		// database lock timeout so this check needs no ordering assumption about client and server timers.
+		// The advisory lock stays held until the request returns. While it is held, the trigger
+		// raises the error of a lock timeout at once, so this check needs no ordering assumption
+		// about client and server timers. The trigger sets no lock timeout of the transaction, so a
+		// retry that waits on another lock, such as the feed lock at commit on a busy host, still
+		// waits as long as the product allows.
 		recordFixtureSQL(t, f, `
 CREATE FUNCTION records_wait_for_lock() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-	PERFORM set_config('lock_timeout', '20ms', true);
-	PERFORM pg_advisory_xact_lock(304201);
+	IF NOT pg_try_advisory_xact_lock(304201) THEN
+		RAISE EXCEPTION 'The fixture lock is held.' USING ERRCODE = 'lock_not_available';
+	END IF;
 	RETURN NEW;
 END;
 $$;

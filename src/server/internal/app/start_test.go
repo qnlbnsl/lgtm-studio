@@ -29,6 +29,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
@@ -79,15 +80,11 @@ func testBudgets() phaseBudgets {
 	}
 }
 
+// testAddress holds a loopback port for the whole test. The application binds it with its own listener,
+// and a connection to it is refused while nothing listens, so it also serves as a refusing address.
 func testAddress(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("Could not reserve a loopback fixture port.")
-	}
-	addr := listener.Addr().String()
-	_ = listener.Close()
-	return addr
+	return porttest.Hold(t).Address()
 }
 
 func appConfig(t *testing.T) (config.Config, *pgx.Conn) {

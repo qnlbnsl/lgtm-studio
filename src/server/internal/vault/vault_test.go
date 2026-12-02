@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -491,14 +491,8 @@ func TestOpenBaoLeaseAndFailures(t *testing.T) {
 	t.Run("redirects", testVaultRedirects)
 	t.Run("transport_refusal", func(t *testing.T) {
 		s := newVaultStore(t)
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal("The fixture could not allocate a loopback address.")
-		}
-		address := "http://" + listener.Addr().String()
-		if err := listener.Close(); err != nil {
-			t.Fatal("The fixture could not close its loopback listener.")
-		}
+		// The held port never listens, so OpenBao refuses at it for the whole test.
+		address := "http://" + porttest.Hold(t).Address()
 		identity, err := vault.LoadLinkIdentity(t.Context(), s, openClient(t, address, credentialFile(t, credentials, 0o400)), true)
 		assertVaultFailure(t, identity, err)
 	})

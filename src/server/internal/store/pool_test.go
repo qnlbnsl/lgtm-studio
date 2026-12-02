@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -348,12 +349,8 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 	})
 
 	t.Run("refused connection returns no store", func(t *testing.T) {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := listener.Addr().(*net.TCPAddr).Port
-		_ = listener.Close()
+		// The held port never listens, so PostgreSQL refuses at it for the whole test.
+		port := porttest.Hold(t).Number()
 		refused := cfg.Copy()
 		refused.ConnConfig.Host = "127.0.0.1"
 		refused.ConnConfig.Port = uint16(port)

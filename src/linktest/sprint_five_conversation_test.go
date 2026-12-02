@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -300,7 +301,18 @@ func testPairedGrowingAnswer(t *testing.T) {
 	firstCommit := itemSevenCommit(t, checkout)
 	p.release(t, "release-first")
 	p.mark(t, "first-released")
-	first := nextPairedAnswer(t, watch, 1, "first")
+	// The output filter holds the end of a text while that end could begin a registered secret, until the agent
+	// writes on or the turn ends. The connection token and the machine key are registered secrets whose first
+	// character is random, so the first update holds a non-empty beginning of "first" (issue 1837). The held end
+	// arrives with the second text, which the check of the whole answer below covers.
+	if !watch.Receive() {
+		t.Fatal("The open thread watch did not deliver the next answer update.")
+	}
+	first := watch.Msg().GetSaved()
+	if shown := first.GetText(); shown == "" || !strings.HasPrefix("first", shown) {
+		t.Fatal("The first answer update did not hold a beginning of the first text.")
+	}
+	requirePairedThreadText(t, first, webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, 1, first.GetText())
 	p.release(t, "release-second")
 	p.mark(t, "second-released")
 	second := nextPairedAnswer(t, watch, 1, "first second")

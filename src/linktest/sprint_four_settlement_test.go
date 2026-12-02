@@ -89,6 +89,13 @@ func testPairedAliases(t *testing.T) {
 // pairedShortFolderWait stands in for the folder wait of 25 seconds in production.
 const pairedShortFolderWait = 4 * time.Second
 
+// pairedFolderWaitMargin bounds how late the test may read its clock after the short folder wait ends. The test
+// reads its clock after it receives the refusal, so a test process held at that moment adds to the measured wait.
+// The margin keeps the bound below the production wait of 25 seconds, so a server that ignores the short wait still
+// fails the case. The exact length of the wait is the server's own deadline, which servertest.TestLimitsFolderWait
+// proves for a short wait and the projects service tests prove for the production wait.
+const pairedFolderWaitMargin = 15 * time.Second
+
 // testPairedUndeliveredFolder proves the folder wait and late delivery of an expired command. In production the
 // command lives 20 seconds and the call waits 25, so the command has expired when the call answers. The case keeps
 // that order with a short folder wait and a command that the database ages to expire one second after the cut.
@@ -132,7 +139,7 @@ func testPairedUndeliveredFolder(t *testing.T) {
 	}
 	requireAddRefusal(t, finishAdd(t, call), connect.CodeDeadlineExceeded, "The machine did not answer the folder request.")
 	answered := time.Now()
-	if answered.Sub(started) < pairedShortFolderWait || answered.Sub(accepted) >= pairedShortFolderWait+3*time.Second || !answered.After(expiry) {
+	if answered.Sub(started) < pairedShortFolderWait || answered.Sub(accepted) >= pairedShortFolderWait+pairedFolderWaitMargin || !answered.After(expiry) {
 		t.Fatalf("The server answered %v after the call began and %v after observed acceptance, want a %v wait and an expired command.",
 			answered.Sub(started), answered.Sub(accepted), pairedShortFolderWait)
 	}

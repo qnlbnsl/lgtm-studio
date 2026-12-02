@@ -242,9 +242,15 @@ func (s *sprintFiveScenario) encode(t *testing.T) []byte {
 
 // The four lead scenarios. The direct controls drive the same bytes.
 
+// sprintFiveOutputAckFirst is the first text of the acknowledgement scenario, which the agent writes before it waits
+// for the test. It ends in an emoji, which only a raw key can begin with, by a chance of 2^-32, so that the output
+// filter does not hold its end while the agent waits (issue 1837). A final space was held whenever a raw machine key
+// began with a space.
+const sprintFiveOutputAckFirst = "retained answer before the restart, \U0001F600"
+
 func sprintFiveOutputAckScenario(t *testing.T, marks, checkout string) *sprintFiveScenario {
 	s := newSprintFiveScenario(t, marks, checkout, "paired output goal")
-	s.text(t, "retained answer before the restart, ")
+	s.text(t, sprintFiveOutputAckFirst)
 	s.mark(t, "first-written")
 	s.wait(t, "release-second")
 	s.text(t, "and the answer after it")
@@ -1980,7 +1986,7 @@ func testSprintFiveOutputAppliedAckLost(t *testing.T) {
 	repository := f.addCheckout(t, root)
 	marks := f.marks
 	scenario := func(string) []byte { return sprintFiveOutputAckScenario(t, marks, root).encode(t) }
-	first, second := "retained answer before the restart, ", "and the answer after it"
+	first, second := sprintFiveOutputAckFirst, "and the answer after it"
 
 	var agentID atomic.Value
 	agentID.Store("")
