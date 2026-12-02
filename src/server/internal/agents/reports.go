@@ -335,8 +335,9 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 // failure of a restart, "client restarted", "start interrupted", "machine restarted" or "client
 // updated", marks the time of the loss, which a resume clears. A failure that resumes by itself
 // also marks the agent to be resumed: with a turn when a turn was active, a message waited or the
-// start never began, and without a turn otherwise. Its waiting messages then stay, so that the
-// automatic resume sends them again.
+// start never began, and without a turn otherwise. A resume without a turn that never began is
+// marked without a turn again, because its agent was idle in its saved session. Its waiting
+// messages then stay, so that the automatic resume sends them again.
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
@@ -364,7 +365,7 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
         THEN transaction_timestamp() ELSE lost_at END,
     resume_mark = CASE
         WHEN NOT $6 THEN NULL
-        WHEN active_turn IS NULL AND NOT $4 AND session_id IS NOT NULL
+        WHEN active_turn IS NULL AND (NOT $4 OR start_without_turn) AND session_id IS NOT NULL
             AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1) THEN 'without_turn'
         ELSE 'with_turn'
     END

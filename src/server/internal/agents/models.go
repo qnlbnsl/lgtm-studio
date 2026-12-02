@@ -54,6 +54,10 @@ type resumeLead struct {
 	lastTurn int64
 }
 
+// resumeOpensNewSession reports whether a resume starts a new session with the original goal: when
+// no session is saved, or the saved one is gone. A first start that failed before it began has no
+// session. A resumed start that failed before it began still names its saved session, which the
+// next resume continues (review conform2 of full survival, finding m1).
 func (lead resumeLead) resumeOpensNewSession() bool {
-	return lead.sessionID == nil || lead.beforeStart || lead.failureReason == "session_missing"
+	return lead.sessionID == nil || lead.failureReason == "session_missing"
 }

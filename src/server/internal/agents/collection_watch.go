@@ -32,7 +32,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
            WHERE stop.machine_id = a.machine_id AND stop.agent_id = a.id AND stop.start_id = a.start_id
              AND NOT stop.unknown_start AND stop.owner_requested_by IS NOT NULL
        ),
-       a.session_id IS NULL OR a.failure_before_start OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
+       a.session_id IS NULL OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
        (SELECT c.result FROM harness_choices AS c
         WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
        -- An agent with a branch, a worker or the lead of a work project, runs in its own worktree,
