@@ -143,7 +143,7 @@ func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.An
 	refresh := link.UseFeedRefresh(ctx)
 	var made *rule
 	if option != nil {
-		r := ruleFromMatch(option.GetMatch(), outcome == webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED)
+		r := ruleFromMatch(option.GetMatch(), msg.GetDecision() == webv1.RequestDecision_REQUEST_DECISION_ALLOW)
 		if r.id, err = s.storeRule(ctx, tx, request, r); err != nil {
 			return nil, err
 		}
@@ -187,7 +187,8 @@ func (s *Service) machineHeld(ctx context.Context, tx *store.Tx, machine machine
 //   - A Mode request takes one of its choices, never one that allows a mode above the agent's
 //     effective level, or a decision to deny.
 //   - A question takes one answer for each question, within its options.
-//   - A rule option is taken only with a decision, and only among the request's options.
+//   - A rule option is taken only with a decision, and only among the request's options. The
+//     request then closes as allowed or denied by the rule that the answer makes.
 func judgeAnswer(request stored, msg *webv1.AnswerRequestRequest, level webv1.PermissionLevel) (
 	webv1.RequestOutcome, *webv1.RequestAnswer, *linkv1.AnswerRequest, *webv1.RuleOption, error,
 ) {
@@ -247,9 +248,16 @@ func judgeAnswer(request stored, msg *webv1.AnswerRequestRequest, level webv1.Pe
 				return 0, nil, nil, nil, errNotOffered
 			}
 		}
+		// The contract's ALLOWED and DENIED are the owner's answers once. An answer "always for this
+		// project" stores a rule, and its request closes by that rule, answered by the owner (issue 1887).
 		outcome := webv1.RequestOutcome_REQUEST_OUTCOME_DENIED
-		if allow {
+		switch {
+		case allow && option != nil:
+			outcome = webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE
+		case allow:
 			outcome = webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED
+		case option != nil:
+			outcome = webv1.RequestOutcome_REQUEST_OUTCOME_DENIED_BY_RULE
 		}
 		return outcome, decisionAnswer(owner, allow), decisionReply(allow), option, nil
 	default:

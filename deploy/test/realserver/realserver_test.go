@@ -1,0 +1,620 @@
+package realserver
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
+)
+
+const (
+	// password is the website password of the server. The spec reads it from LGTM_REAL_SERVER_PASSWORD.
+	password = "real server browser password"
+	// machineName is the name with which the owner approved the machine.
+	machineName = "Browser machine"
+	// adapterVersion and defaultModel are what the stand-in reports, as in the paired checks.
+	adapterVersion = "fixture-1.0"
+	defaultModel   = "standard"
+	// settle bounds each wait of the set-up. The host may be loaded by other tests.
+	settle = 90 * time.Second
+	// specLimit bounds one run of Playwright.
+	specLimit = 12 * time.Minute
+)
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	usePrivateTempFolder()
+	os.Exit(m.Run())
+}
+
+// usePrivateTempFolder moves the temporary folders of this process out of the shared temporary
+// folder, as TestMain of src/linktest does. The client's scan runs a scripted harness only when no
+// folder above it holds a .git entry and no other account can write those folders, and other
+// programs leave such entries in the shared /tmp. The user's runtime folder, or else the user's
+// cache folder, is written by this user only. Its short name also keeps the client's socket paths
+// below the limit of 107 bytes.
+func usePrivateTempFolder() {
+	parents := []string{os.Getenv("XDG_RUNTIME_DIR")}
+	if cache, err := os.UserCacheDir(); err == nil {
+		parents = append(parents, cache)
+	}
+	for _, parent := range parents {
+		if info, err := os.Stat(parent); filepath.IsAbs(parent) && err == nil && info.IsDir() {
+			_ = os.Setenv("TMPDIR", parent)
+			_ = os.Setenv("GOTMPDIR", parent)
+			return
+		}
+	}
+}
+
+// TestRealServerBrowser runs each spec of LGTM_REAL_SERVER_SPECS against a stack of its own. Each
+// spec waits for the stand-in, the client and the server, so one run takes a minute or more.
+func TestRealServerBrowser(t *testing.T) {
+	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
+		t.Skip("Run deploy/test/browser-real-server.sh, which starts this test inside deploy/test/with-postgres.sh.")
+	}
+	site, specs := os.Getenv("LGTM_REAL_SERVER_SITE"), strings.Fields(os.Getenv("LGTM_REAL_SERVER_SPECS"))
+	if site == "" || len(specs) == 0 {
+		t.Skip("Run deploy/test/browser-real-server.sh, which builds the website and names the specs.")
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal("Could not find the root of the repository.")
+	}
+	built := buildTools(t, root)
+	for _, spec := range specs {
+		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
+			s := startStack(t, built, site)
+			s.runSpec(t, root, spec)
+		})
+	}
+}
+
+// tools are the programs that every stack shares: the real client as the helper of its agents, and
+// the stand-in as their adapter.
+type tools struct {
+	helper, standIn string
+	digest          [32]byte
+}
+
+// buildTools builds the client and the stand-in from their sources, as the paired checks do.
+func buildTools(t *testing.T, root string) tools {
+	t.Helper()
+	dir := t.TempDir()
+	built := tools{helper: filepath.Join(dir, "lgtm-client"), standIn: filepath.Join(dir, "stand-in")}
+	for _, target := range []struct{ output, source string }{
+		{built.helper, "./src/client/cmd/lgtm-client"}, {built.standIn, "./src/linktest/testdata/stand-in"},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", target.output, target.source)
+		build.Dir = root
+		build.Env = append(os.Environ(), "GOPROXY=off")
+		output, err := build.CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("Could not build %s: %v. %s", target.source, err, output)
+		}
+	}
+	body, err := os.ReadFile(built.standIn)
+	if err != nil {
+		t.Fatal("Could not read the stand-in for its digest.")
+	}
+	built.digest = sha256.Sum256(body)
+	return built
+}
+
+// stack is one server, its database, one approved machine with a repository, and the website.
+type stack struct {
+	server    *servertest.Server
+	page      lgtmv1connect.ClientServiceClient
+	projects  lgtmv1connect.ProjectServiceClient
+	agents    lgtmv1connect.AgentServiceClient
+	machineID string
+	scripts   string
+	markers   string
+	socket    string
+	port      int
+	logs      []string
+
+	mu     sync.Mutex
+	plan   map[string]any
+	starts []string
+}
+
+func startStack(t *testing.T, built tools, site string) *stack {
+	t.Helper()
+	logs := t.TempDir()
+	serverLog := openLog(t, filepath.Join(logs, "server.log"))
+	clientLog := openLog(t, filepath.Join(logs, "client.log"))
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}}
+	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
+	s.page = s.server.Clients(t)
+	signedIn := *s.server.HTTPClient
+	signedIn.Timeout = 35 * time.Second
+	s.projects = lgtmv1connect.NewProjectServiceClient(&signedIn, s.server.URL)
+	s.agents = lgtmv1connect.NewAgentServiceClient(&signedIn, s.server.URL)
+	address, err := url.Parse(s.server.URL)
+	if err != nil {
+		t.Fatal("The server's address is not an address.")
+	}
+	s.port, err = strconv.Atoi(address.Port())
+	if err != nil || slices.Contains([]int{8787, 8788, 8443}, s.port) {
+		t.Fatalf("The server listens on %q, which is not a free test port.", address.Host)
+	}
+
+	home := privateFolder(t, "c")
+	s.scripts, s.markers = filepath.Join(home, "scripts"), filepath.Join(home, "markers")
+	for _, dir := range []string{"bin", "scripts", "markers", "repositories"} {
+		if os.Mkdir(filepath.Join(home, dir), 0o700) != nil {
+			t.Fatal("Could not create a folder of the client's home.")
+		}
+	}
+	// The client's scan runs claude --version from the PATH that it is given, which holds only
+	// this probe, so no real harness starts.
+	probe := "#!/bin/sh\nprintf '%s\\n' '1.0.0 (Claude Code)'\n"
+	if os.WriteFile(filepath.Join(home, "bin", "claude"), []byte(probe), 0o700) != nil {
+		t.Fatal("Could not install the version probe of the harness.")
+	}
+	s.writeScript(t, "describe.json", s.config("describe"))
+	// A copy of the stand-in plays the companion of Claude Code, through which the client reads the
+	// account and its limits from usage-claude.json.
+	standIn, err := os.ReadFile(built.standIn)
+	if err != nil || os.WriteFile(filepath.Join(s.scripts, "claude"), standIn, 0o700) != nil {
+		t.Fatal("Could not install the companion of the harness.")
+	}
+	s.writeScript(t, "usage-claude.json", map[string]any{"email": "owner@example.test", "organization": "organization-fixture",
+		"usage": map[string]any{"rate_limits_available": true, "rate_limits": map[string]any{}}})
+	signIn := filepath.Join(home, "sign-in.json")
+	if os.WriteFile(signIn, []byte("{\"fixture\":\"signed-in\"}\n"), 0o600) != nil {
+		t.Fatal("Could not write the synthetic sign-in file.")
+	}
+
+	opts := clienttest.Options{
+		StateDir: filepath.Join(home, "state"),
+		Version:  "0.0.0-realserver",
+		Stderr:   clientLog,
+		Getenv: func(name string) string {
+			switch name {
+			case "HOME":
+				return home
+			case "PATH":
+				return filepath.Join(home, "bin")
+			}
+			return ""
+		},
+		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
+	}
+	token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	if err != nil {
+		t.Fatal("Could not issue an enrollment token.")
+	}
+	joining, cancelJoin := context.WithTimeout(t.Context(), settle)
+	err = clienttest.Join(joining, opts, s.server.URL, token.Msg.GetToken())
+	cancelJoin()
+	if err != nil {
+		t.Fatalf("The client did not join the server: %v. See %s.", err, clientLog.Name())
+	}
+	s.machineID = readMachineID(t, opts.StateDir)
+	settings, _ := json.Marshal(map[string]any{"version": 1, "repositories_folder": filepath.Join(home, "repositories"), "agent_limit": 4})
+	if os.WriteFile(filepath.Join(opts.StateDir, "settings.json"), settings, 0o600) != nil {
+		t.Fatal("Could not write the client's settings.")
+	}
+	opts.Runner = &clienttest.RunnerFixture{
+		HelperExecutable: built.helper, AdapterPath: built.standIn, AdapterSHA256: built.digest,
+		ScriptDirectory: s.scripts, SignInPath: signIn, BufferBytes: 1 << 20, Checkpoint: s.checkpoint,
+	}
+	if _, err := s.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: s.machineID, Name: machineName})); err != nil {
+		t.Fatal("The server did not approve the machine.")
+	}
+	s.runClient(t, opts)
+	s.waitFor(t, "the machine to come online", func(ctx context.Context) bool {
+		watch, err := s.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
+		if err != nil {
+			return false
+		}
+		defer watch.Close()
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetClients(), func(client *webv1.Client) bool {
+			return client.GetId() == s.machineID && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
+		})
+	})
+	s.addRepository(t)
+	s.waitFor(t, "a signed-in description of Claude Code", func(ctx context.Context) bool {
+		watch, err := s.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
+		if err != nil {
+			return false
+		}
+		defer watch.Close()
+		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
+			return choice.GetClientId() == s.machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
+		})
+	})
+	s.serveWebsite(t, site)
+	return s
+}
+
+func openLog(t *testing.T, path string) *os.File {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal("Could not open a log file of the stack.")
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	return file
+}
+
+// privateFolder makes a folder with a short name in the private temporary folder.
+func privateFolder(t *testing.T, prefix string) string {
+	t.Helper()
+	created, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		t.Fatal("Could not create a disposable folder.")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(created) })
+	resolved, err := filepath.EvalSymlinks(created)
+	if err != nil {
+		t.Fatal("Could not resolve a disposable folder.")
+	}
+	return resolved
+}
+
+func readMachineID(t *testing.T, stateDir string) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(stateDir, "identity.json"))
+	var identity struct {
+		MachineID string `json:"machineId"`
+	}
+	if err != nil || json.Unmarshal(body, &identity) != nil || identity.MachineID == "" {
+		t.Fatal("Could not read the machine's identity.")
+	}
+	return identity.MachineID
+}
+
+// runClient runs the client until the test ends, and then ends the agents that it left in keepers.
+func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	done := make(chan int, 1)
+	go func() { done <- clienttest.Run(ctx, opts) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(settle):
+			t.Error("The client did not stop.")
+		}
+		if clienttest.EndAgents(opts.StateDir) != 0 {
+			t.Error("Could not end the agents that the client left in keepers.")
+		}
+	})
+}
+
+// addRepository adds a disposable Git checkout of the machine as a repository.
+func (s *stack) addRepository(t *testing.T) {
+	t.Helper()
+	checkout := filepath.Join(privateFolder(t, "r"), "browser-repository")
+	if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
+		os.WriteFile(filepath.Join(checkout, "src", "tracked"), []byte("fixture\n"), 0o600) != nil {
+		t.Fatal("Could not create the disposable checkout.")
+	}
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "HOME=" + checkout, "PATH=" + os.Getenv("PATH")}
+	for _, args := range [][]string{
+		{"init", "--initial-branch=main"}, {"add", "."},
+		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "Fixture"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir, cmd.Env = checkout, env
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("Could not prepare the disposable checkout: %v. %s", err, output)
+		}
+	}
+	s.waitFor(t, "the machine to add the repository", func(ctx context.Context) bool {
+		req := connect.NewRequest(&webv1.AddRepositoryRequest{ClientId: s.machineID, Path: checkout})
+		req.Header().Set("Lgtm-Request-Key", requestKey())
+		reply, err := s.projects.AddRepository(ctx, req)
+		if connect.CodeOf(err) == connect.CodeUnavailable {
+			return false
+		}
+		if err != nil || reply.Msg.GetRepository().GetId() == "" {
+			t.Fatalf("The server refused the repository (%s: %v).", connect.CodeOf(err), err)
+		}
+		return true
+	})
+}
+
+// waitFor polls a condition with a fresh context for each attempt.
+func (s *stack) waitFor(t *testing.T, what string, condition func(context.Context) bool) {
+	t.Helper()
+	deadline := time.Now().Add(settle)
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ok := condition(ctx)
+		cancel()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) || t.Context().Err() != nil {
+			s.showLogs(t)
+			t.Fatalf("Timed out waiting for %s.", what)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// showLogs writes the end of each log of the stack into the test's output.
+func (s *stack) showLogs(t *testing.T) {
+	t.Helper()
+	for _, path := range s.logs {
+		body, _ := os.ReadFile(path)
+		lines := strings.Split(strings.TrimSpace(string(body)), "\n")
+		t.Logf("The last lines of %s:\n%s", filepath.Base(path), strings.Join(lines[max(0, len(lines)-40):], "\n"))
+	}
+}
+
+// requestKey is a fresh request key in the shape of a UUID of version 7.
+func requestKey() string {
+	var id [16]byte
+	binary.BigEndian.PutUint64(id[:8], uint64(time.Now().UnixMilli())<<16)
+	_, _ = rand.Read(id[6:])
+	id[6] = 0x70 | id[6]&0x0f
+	id[8] = 0x80 | id[8]&0x3f
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+// The stand-in's configuration.
+
+// claudeModes are Claude Code's five modes, one for each permission level.
+var claudeModes = [][2]string{{"plan", "Plan"}, {"default", "Default"}, {"acceptEdits", "Accept edits"},
+	{"auto", "Auto"}, {"bypassPermissions", "Bypass permissions"}}
+
+func selectOption(id, name, category, current string, values [][2]string) map[string]any {
+	options := make([]map[string]string, 0, len(values))
+	for _, value := range values {
+		options = append(options, map[string]string{"value": value[0], "name": value[1]})
+	}
+	return map[string]any{"id": id, "name": name, "category": category, "type": "select", "currentValue": current, "options": options}
+}
+
+// config is the stand-in's configuration of a start: a signed-in Claude Code with all five modes,
+// which answers each prompt, and then the fields of the spec's plan.
+func (s *stack) config(id string) map[string]any {
+	session := "browser-session-" + id
+	config := map[string]any{
+		"version": adapterVersion, "journal": filepath.Join(s.markers, id+"-journal"), "marks": filepath.Join(s.markers, id+"-"),
+		"steering": true, "resume": true, "load": true, "session_id": session, "sessions": []string{session},
+		"options": []map[string]any{
+			selectOption("mode", "Mode", "mode", "default", claudeModes),
+			selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Standard"}, {"fixture-model", "Fixture model"}}),
+			selectOption("effort", "Effort", "thought_level", "low", [][2]string{{"low", "Low"}, {"high", "High"}}),
+		},
+	}
+	if id == "describe" {
+		config["journal"] = ""
+		return config
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, value := range s.plan {
+		config[key] = value
+	}
+	return config
+}
+
+// writeScript replaces a file of the scripts folder at once.
+func (s *stack) writeScript(t *testing.T, name string, value any) {
+	t.Helper()
+	if err := writeJSON(filepath.Join(s.scripts, name), value); err != nil {
+		t.Fatalf("Could not write %s of the stand-in.", name)
+	}
+}
+
+func writeJSON(path string, value any) error {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".next", body, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".next", path)
+}
+
+// checkpoint writes the stand-in's configuration of a start before the client spawns the guard
+// that runs it. A start that runs again keeps its configuration.
+func (s *stack) checkpoint(_ context.Context, name, _, start string, _ uint64) error {
+	if name != "before-guard-spawn" || start == "" || strings.ContainsAny(start, `/\`) {
+		return nil
+	}
+	path := filepath.Join(s.scripts, start+".json")
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	if err := writeJSON(path, s.config(start)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.starts = append(s.starts, start)
+	s.mu.Unlock()
+	return nil
+}
+
+// The website and the controls of the spec.
+
+// serveWebsite serves on a Unix socket what the stack's web server serves: the server's calls,
+// passed on over cleartext HTTP/2, and the built website as static files. Under /.harness/ it
+// serves the controls of the spec.
+func (s *stack) serveWebsite(t *testing.T, site string) {
+	t.Helper()
+	target, err := url.Parse(s.server.URL)
+	if err != nil {
+		t.Fatal("The server's address is not an address.")
+	}
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host
+		},
+		Transport:     &http.Transport{Protocols: &protocols, Proxy: nil},
+		FlushInterval: -1,
+	}
+	files := http.FileServer(http.Dir(site))
+	mux := http.NewServeMux()
+	mux.Handle("/.harness/", http.StripPrefix("/.harness", s.controls(t)))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") || strings.HasPrefix(r.URL.Path, "/lgtm.link.v1.") {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	s.socket = filepath.Join(privateFolder(t, "w"), "web")
+	listener, err := net.Listen("unix", s.socket)
+	if err != nil {
+		t.Fatal("Could not listen on the website's socket.")
+	}
+	web := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = web.Serve(listener) }()
+	t.Cleanup(func() { _ = web.Close() })
+}
+
+// controls are the requests with which a spec plays the parts of the stand-in and of the harness's
+// account:
+//   - POST /plan takes a JSON object whose fields replace those of every later start's configuration,
+//     such as turns.
+//   - POST /release?name=N writes the marker N of every start, which a wait action of the stand-in
+//     waits for.
+//   - GET /record?name=N answers the newest marker file N of any start, such as the record of a
+//     permission step, or 404 while none exists.
+//   - POST /usage takes the answers of the companion (usage-claude.json) and rescans the machine.
+//   - GET /machine answers the machine's identifier.
+func (s *stack) controls(t *testing.T) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /plan", func(w http.ResponseWriter, r *http.Request) {
+		var plan map[string]any
+		if json.NewDecoder(r.Body).Decode(&plan) != nil {
+			http.Error(w, "The plan is not a JSON object.", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		s.plan = plan
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /release", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		if !markerName(name) {
+			http.Error(w, "The marker has no valid name.", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		starts := slices.Clone(s.starts)
+		s.mu.Unlock()
+		for _, start := range starts {
+			if writeJSON(filepath.Join(s.markers, start+"-"+name), nil) != nil {
+				http.Error(w, "Could not write the marker.", http.StatusInternalServerError)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /record", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		if !markerName(name) {
+			http.Error(w, "The marker has no valid name.", http.StatusBadRequest)
+			return
+		}
+		matches, _ := filepath.Glob(filepath.Join(s.markers, "*-"+name))
+		var newest string
+		var at time.Time
+		for _, match := range matches {
+			if info, err := os.Stat(match); err == nil && info.Mode().IsRegular() && info.ModTime().After(at) {
+				newest, at = match, info.ModTime()
+			}
+		}
+		body, err := os.ReadFile(newest)
+		if newest == "" || err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	})
+	mux.HandleFunc("POST /usage", func(w http.ResponseWriter, r *http.Request) {
+		var answers map[string]any
+		if json.NewDecoder(r.Body).Decode(&answers) != nil || writeJSON(filepath.Join(s.scripts, "usage-claude.json"), answers) != nil {
+			http.Error(w, "Could not write the answers of the companion.", http.StatusBadRequest)
+			return
+		}
+		req := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: s.machineID})
+		req.Header().Set("Lgtm-Request-Key", requestKey())
+		if _, err := s.page.ScanClientHarnesses(r.Context(), req); err != nil {
+			http.Error(w, "The server refused the rescan: "+connect.CodeOf(err).String(), http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": s.machineID, "name": machineName})
+	})
+	return mux
+}
+
+// markerName admits a marker's name without a folder.
+func markerName(name string) bool {
+	return name != "" && len(name) <= 64 && !strings.ContainsAny(name, `/\*?[`) && name != "." && name != ".."
+}
+
+// runSpec runs one spec file with Playwright in a network namespace that holds only loopback.
+func (s *stack) runSpec(t *testing.T, root, spec string) {
+	t.Helper()
+	// LGTM_REAL_SERVER_OUTPUT keeps the traces and screenshots of the run in a folder of the caller.
+	output := os.Getenv("LGTM_REAL_SERVER_OUTPUT")
+	if output == "" {
+		output = t.TempDir()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), specLimit)
+	defer cancel()
+	script := `ip link set lo up && exec pnpm exec playwright test --config src/frontend/playwright.config.ts --reporter=line --workers=1 --output "$0" "$@"`
+	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c", script, output, spec)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(),
+		"LGTM_REAL_SERVER_SOCKET="+s.socket,
+		"LGTM_REAL_SERVER_PORT="+strconv.Itoa(s.port),
+		"LGTM_REAL_SERVER_PASSWORD="+password,
+	)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 10 * time.Second
+	err := cmd.Run()
+	t.Logf("Playwright:\n%s", out.String())
+	if err != nil {
+		s.showLogs(t)
+		t.Fatalf("The spec %s failed against the real server: %v.", spec, err)
+	}
+}

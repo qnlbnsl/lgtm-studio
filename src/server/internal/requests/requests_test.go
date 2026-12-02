@@ -67,8 +67,10 @@ func TestRequestGateAndRules(t *testing.T) {
 	// later one. A command with a shell operator still waits.
 	waiting := f.ask(t, lead, 1, command("go test ./src/z"))
 	chained := f.ask(t, lead, 1, command("go test ./src/y; rm -rf z"))
+	// The answered request closes as allowed by the rule that the owner made, not as allowed once
+	// (issue 1887).
 	answered := f.answer(t, "always", first, allow(2))
-	if answered.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED || answered.GetRule().GetMatch().GetCommandPrefix() != "go test" ||
+	if answered.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE || answered.GetRule().GetMatch().GetCommandPrefix() != "go test" ||
 		!answered.GetRule().GetAllow() || answered.GetAnswer().GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER {
 		t.Fatalf("The answer with a rule shows as %v.", answered)
 	}
@@ -78,7 +80,7 @@ func TestRequestGateAndRules(t *testing.T) {
 	f.requireOpen(t, chained)
 	f.requireClosed(t, f.ask(t, lead, 1, command("go test ./src/q")), webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE)
 	// The same answer again returns the stored reply.
-	if again := f.answer(t, "always", first, allow(2)); again.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED {
+	if again := f.answer(t, "always", first, allow(2)); again.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE {
 		t.Errorf("A repeated request key returned %v.", again)
 	}
 
@@ -87,7 +89,10 @@ func TestRequestGateAndRules(t *testing.T) {
 	danger := f.ask(t, lead, 1, command("go test ./src/danger"))
 	f.requireOpen(t, danger)
 	twin := f.ask(t, lead, 1, command("go test ./src/danger"))
-	f.answer(t, "deny", danger, deny(1))
+	if denied := f.answer(t, "deny", danger, deny(1)); denied.GetOutcome() != webv1.RequestOutcome_REQUEST_OUTCOME_DENIED_BY_RULE ||
+		denied.GetAnswer().GetBy() != webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER || denied.GetRule().GetAllow() {
+		t.Errorf("The denial with a rule shows as %v.", denied)
+	}
 	f.requireOpen(t, twin)
 	// With the switch on, the denying rule wins over the allowing one.
 	f.settings(t, "on", true)

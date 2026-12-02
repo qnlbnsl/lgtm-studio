@@ -25140,6 +25140,23 @@ Where: `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/service.
 It does not block the move.
 State: closed on 2026-12-02 as fixed (s1-fix-web7). Open requests of a repository's command center lists a merge that the owner approved and that was refused, marks it "Merge refused" and offers only Decline (`declinable` and `WaitingMerge` in `src/frontend/src/screens/center.tsx`). `cloneFailure` in `src/frontend/src/screens/service.tsx` names the refused agent with its own sentence. Tests: the new case 'the command center offers only Decline for an approved merge that was refused, and no row for an unapproved refusal' in `src/frontend/e2e/repository-page.spec.ts`, and a new step of 'Repository setup sets up a tracked repository' in `src/frontend/e2e/repository-tracking.spec.ts`. Both fail at HEAD `730f83ea` and pass with the fix.
 
+## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
+
+Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: closed.
+The design's check P7 says that the website shows and answers permission requests in the browser against a real server.
+The specs `src/frontend/e2e/permission-requests.spec.ts`, `permission-screens.spec.ts` and `permission-settings.spec.ts` serve replies that the specs write themselves, through `src/frontend/e2e/support/agent-server.ts`.
+They prove the screens, but not that the website and the Go server agree on the rule options, the outcomes and the errors of `AnswerRequest`.
+The fix of the review did not write the check in `src/linktest/`, because that suite is written in Go and starts no browser, so it cannot run the website's code.
+The paired checks P1 to P6 in `src/linktest/stage_one_permissions_test.go` already prove the server's side of the same calls through the public contract.
+What must hold: one browser spec drives the website against the Go server, with a test PostgreSQL and the stand-in harness of `src/linktest/` that asks a permission.
+No browser spec starts the Go server today, so this needs a harness of its own: the server, PostgreSQL, a client with the stand-in, and the built website on one loopback address.
+Such a harness would also serve every other browser check that a design asks to run against a real server.
+One of them is check U3 of the account usage design: the bell's single entry for an account above its limit, its link to the account row and its clearing run only against a scripted server in `src/frontend/e2e/account-usage.spec.ts`, while `testAccountUsageReadings` in `src/linktest/` proves the account watch that the bell reads (noted on 2026-12-02 by s1-fix-conform2-account-usage).
+Until then, the owner's check P8 on the deployed stack covers the same ground by hand.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-1887). `bash deploy/test/browser-real-server.sh` builds the website with the server address "/" and runs each spec of `src/frontend/e2e/real-server/` against a stack of its own: the test `TestRealServerBrowser` in `deploy/test/realserver/` starts the Go server with a PostgreSQL of `deploy/test/with-postgres.sh`, a real client whose agents run the stand-in of `src/linktest/`, and serves the built website and the server's calls on a Unix socket, which the spec's global setup `src/frontend/e2e/real-server/bridge.ts` offers on the server's own loopback address inside the browser's network namespace. `src/frontend/e2e/real-server/permissions.spec.ts` is check P7, and `src/frontend/e2e/real-server/account-usage.spec.ts` is check U3. P7 found a fault of the server: an answer "always for this project" closed its request as allowed once, against the contract's outcome `REQUEST_OUTCOME_ALLOWED`, so the card read "Allowed once by you" beside the new rule. `judgeAnswer` in `src/server/internal/requests/answer.go` now closes such a request as allowed or denied by the rule, answered by the owner. P7 and the changed assertions of `TestRequestGateAndRules` in `src/server/internal/requests/requests_test.go` fail at HEAD `c4a2503b` and pass with the fix; U3 passes.
+
 ## 1888. A keeper whose start still waited for its instructions did not end on EndNow
 
 Found on 2026-12-02 by s1-fix-survival, which examined the failure of `TestSprintEightCodexTools` in `src/linktest/`. State: open, examined.
