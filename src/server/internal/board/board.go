@@ -136,7 +136,7 @@ type Agent struct {
 	ProjectID string
 	MachineID string
 	Name      string
-	// Role is "lead", "builder", "test_writer" or "reviewer".
+	// Role is "lead", "team_lead", "builder", "test_writer" or "reviewer".
 	Role string
 	// LeadID is the lead that started a worker. It is empty for a lead.
 	LeadID   string
@@ -147,8 +147,8 @@ type Agent struct {
 	State string
 }
 
-// IsLead reports whether the agent is a lead.
-func (a Agent) IsLead() bool { return a.Role == "lead" }
+// IsLead reports whether the agent is a lead: a project lead or a team lead.
+func (a Agent) IsLead() bool { return a.Role == "lead" || a.Role == roleTeamLead }
 
 // Ended reports whether the agent stopped or failed.
 func (a Agent) Ended() bool { return a.State == "stopped" || a.State == "failed" }

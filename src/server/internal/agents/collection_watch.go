@@ -63,7 +63,10 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        -- project are never resumed.
        coalesce(pk.kind = 'repository', false), coalesce(pk.archived, false),
        -- The level that a SetLevel command waits to apply.
-       a.requested_level
+       a.requested_level,
+       -- A lead leads its own team, and a worker belongs to the team of the lead that started it.
+       -- An agent without the record of its project has no team.
+       CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END
 FROM agents AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id`
 
@@ -140,7 +143,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
-		&repositoryProject, &archived, &agent.RequestedLevel)
+		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId)
 	if err != nil {
 		return nil, err
 	}

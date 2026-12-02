@@ -217,10 +217,11 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	// The named addressees must belong to the caller's team.
 	named := slices.Clone(req.GetToAgentIds())
 	if req.GetToLead() {
-		if caller.IsLead() {
+		lead := leadOf(caller)
+		if lead == "" {
 			return nil, unreachable("A project lead has no lead to post to.")
 		}
-		named = append(named, caller.LeadID)
+		named = append(named, lead)
 	}
 	for _, id := range named {
 		if id == caller.ID {
@@ -231,7 +232,7 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		}
 		agent, err := ReadAgent(ctx, tx, id)
 		var refusal *Refusal
-		if errors.As(err, &refusal) || err == nil && (agent.ProjectID != caller.ProjectID || teamOf(agent) != team) {
+		if errors.As(err, &refusal) || err == nil && !reaches(caller, agent) {
 			return nil, unreachable("Agent " + id + " is not in your team.")
 		}
 		if err != nil {
@@ -240,6 +241,11 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		d.toAgents = addAgent(d.toAgents, id)
 	}
 
+	// A lead's post to other leads belongs in the project's Leads channel.
+	toLeads, err := toOtherLeads(ctx, tx, caller, d.toAgents)
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case req.ReplyToPostId != nil:
 		reply, found, err := readPost(ctx, tx, p.ID, req.GetReplyToPostId())
@@ -257,6 +263,10 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 			return nil, errPostReplyTo
 		}
 		d.channel, d.replyTo = c, &reply
+	case toLeads && !req.GetToTeam():
+		if d.channel, err = leadsChannel(ctx, tx, p.ID); err != nil {
+			return nil, err
+		}
 	case req.GetToTeam() || len(d.toAgents) > 1 || len(d.toAgents) == 1 && d.toOwner:
 		if d.channel, err = teamChannel(ctx, tx, p.ID, team); err != nil {
 			return nil, err

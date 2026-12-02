@@ -397,7 +397,8 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	if err := recordSprint(tx, p, sprint.ID); err != nil {
 		return err
 	}
-	return b.tellProjectLead(ctx, tx, p, workflow.StepsMessage(w, phase.GetId(), heading))
+	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
+	return b.tellSprintLead(ctx, tx, p, sprint.ID, workflow.StepsMessage(w, phase.GetId(), heading))
 }
 
 // sprintSummary returns the link's summary of a sprint, with the counts of its tasks.
@@ -581,6 +582,9 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 	})
 	if err != nil || len(sprints) == 0 {
 		return sprints, err
+	}
+	if err := fillSprintTeams(ctx, q, sprints); err != nil {
+		return nil, err
 	}
 	ids := make([]string, len(sprints))
 	byID := make(map[string]*webv1.Sprint, len(sprints))

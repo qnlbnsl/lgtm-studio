@@ -80,6 +80,8 @@ func fileName(role webv1.AgentRole) (string, bool) {
 		return "test-writer.md", true
 	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
 		return "reviewer.md", true
+	case webv1.AgentRole_AGENT_ROLE_TEAM_LEAD:
+		return "team-lead.md", true
 	case webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT:
 		// The repository agent is stored as a lead, and its start composes its own file.
 		return "repository.md", true

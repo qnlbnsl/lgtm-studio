@@ -643,6 +643,9 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if !found {
 			return nil, errTaskUnknown
 		}
+		if err := checkClaimTeam(ctx, tx, worker, task); err != nil {
+			return nil, err
+		}
 		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
 			return nil, err
 		}
@@ -653,7 +656,8 @@ SELECT t.id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
 WHERE t.project_id = $1 AND t.state = 'queued' AND t.kind = ANY($2)
     AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = ANY(t.depends_on) AND d.state <> 'done')
     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.sprint_id = t.sprint_id AND c.state = 'claimed' AND c.files && t.files)
-ORDER BY t.created_at, s.number, t.number LIMIT 1`, worker.ProjectID, kindsOf(worker.Role)).Scan(&id)
+    AND `+inTeamOf("t.sprint_id", "$3::text")+`
+ORDER BY t.created_at, s.number, t.number LIMIT 1`, worker.ProjectID, kindsOf(worker.Role), worker.LeadID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
 		}
@@ -698,6 +702,10 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 	if !found {
 		return assignment{}, errTaskUnknown
 	}
+	// A lead gives the tasks of its own team's sprints, to its own workers.
+	if err := checkAssignTeam(ctx, tx, lead, task); err != nil {
+		return assignment{}, err
+	}
 	if err := checkTakeable(ctx, tx, task, role, true); err != nil {
 		return assignment{}, err
 	}
@@ -739,6 +747,9 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	}
 	if err != nil {
 		return assignment{}, Agent{}, err
+	}
+	if worker.IsLead() {
+		return assignment{}, Agent{}, errTeamLeadTakesNoTask
 	}
 	if worker.Ended() {
 		return assignment{}, Agent{}, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has stopped or failed.")
@@ -1006,7 +1017,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	}
 	text := "The owner added task " + sprint.label() + "." + strconv.Itoa(number) + ", " + spec.GetTitle() +
 		", to sprint " + sprint.label() + ", " + sprint.Name + ". Read it with read_task " + id + "."
-	if err := b.tellProjectLead(ctx, tx, p, text); err != nil {
+	if err := b.tellSprintLead(ctx, tx, p, sprint.ID, text); err != nil {
 		return "", err
 	}
 	return id, nil

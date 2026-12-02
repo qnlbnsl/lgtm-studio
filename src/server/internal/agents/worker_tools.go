@@ -32,7 +32,7 @@ func CheckToolCaller(ctx context.Context, q machines.Querier, machineID, agentID
 	if err != nil {
 		return err
 	}
-	if role != "lead" {
+	if role != "lead" && role != roleTeamLead {
 		return errWorkerNotALead
 	}
 	if state != "working" {

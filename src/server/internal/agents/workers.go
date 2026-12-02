@@ -63,6 +63,10 @@ var (
 	errWorkerLeadWorktree = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
 	errWorkerFallbacks    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
 		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
+	errWorkerTeamLead = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
+		"so a project has at most two levels below its project lead.")
+	errWorkerTeamCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A team lead works in a worktree of its own, "+
+		"not in the lead's checkout.")
 	errWorkerUsageLimit = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT, "Every permitted harness, model "+
 		"and effort is close to a usage limit of its account.")
 )
@@ -127,6 +131,10 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if request.InLeadCheckout && request.Branch != nil {
 		return StartedWorker{}, errWorkerBranchBeside
 	}
+	teamLead := roleText == roleTeamLead
+	if teamLead && request.InLeadCheckout {
+		return StartedWorker{}, errWorkerTeamCheckout
+	}
 	if request.Branch != nil && !validWorkerBranch(*request.Branch) {
 		return StartedWorker{}, errWorkerBranch
 	}
@@ -165,8 +173,12 @@ SELECT role, state, project_id, permission_level, branch, worktree_path FROM age
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	if lead.role != "lead" {
+	// A project lead and a team lead start workers. Only the project lead starts a team lead.
+	if lead.role != "lead" && lead.role != roleTeamLead {
 		return StartedWorker{}, errWorkerNotALead
+	}
+	if teamLead && lead.role != "lead" {
+		return StartedWorker{}, errWorkerTeamLead
 	}
 	if lead.state != "working" {
 		return StartedWorker{}, errWorkerNotWorking
@@ -192,7 +204,12 @@ SELECT role, state, project_id, permission_level, branch, worktree_path FROM age
 	// A worker runs on any harness that a lead can run on, whatever its lead's harness is. The
 	// model and the effort must be in the machine's latest description, as for CreateProject, and
 	// the account of the harness must not be close to a usage limit.
-	launch, accountID, err := s.chooseWorkerLaunch(ctx, tx, machineID, request, roleText)
+	// A team lead gets the choices of a lead.
+	choiceRole := roleText
+	if teamLead {
+		choiceRole = "lead"
+	}
+	launch, accountID, err := s.chooseWorkerLaunch(ctx, tx, machineID, request, choiceRole)
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -243,7 +260,12 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness,
 	}
 	if !request.InLeadCheckout {
-		if worker.Branch == nil {
+		switch {
+		case worker.Branch != nil:
+		case teamLead:
+			// A team lead's branch is lgtm/team-<number>-<six characters>.
+			worker.Branch = proto.String("lgtm/team-" + strconv.Itoa(sameRole+1) + "-" + workerID[len(workerID)-6:])
+		default:
 			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
 		}
 		branchHeld, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
@@ -263,6 +285,10 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 		OpeningTurn: 1,
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
+	}
+	if teamLead {
+		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
@@ -460,13 +486,19 @@ func workerRole(role webv1.AgentRole) (stored, label string, ok bool) {
 		return "test_writer", "Test writer", true
 	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
 		return "reviewer", "Reviewer", true
+	case webv1.AgentRole_AGENT_ROLE_TEAM_LEAD:
+		return roleTeamLead, "Team lead", true
 	default:
 		return "", "", false
 	}
 }
 
+// roleTeamLead is the stored role of a team lead, which the project lead starts for a sprint.
+const roleTeamLead = "team_lead"
+
 var agentRoles = map[string]webv1.AgentRole{
 	"lead":        webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD,
+	roleTeamLead:  webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
 	"builder":     webv1.AgentRole_AGENT_ROLE_BUILDER,
 	"test_writer": webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
 	"reviewer":    webv1.AgentRole_AGENT_ROLE_REVIEWER,
@@ -731,11 +763,14 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
-	folder.worker = role != "lead"
-	folder.repository = folder.repository && !folder.worker
+	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
+	folder.worker = role != "lead" && role != roleTeamLead
+	folder.repository = folder.repository && role == "lead"
 	group := agentID
 	if folder.worker {
 		folder.goal, group = *task, *startedBy
+	} else if role == roleTeamLead && task != nil {
+		folder.goal = *task
 	}
 	if branch != nil {
 		if worktree != nil {
@@ -752,7 +787,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 		start.WorktreeBranch = proto.String(*branch)
 		// The branch exists after the lead's first start, and the runner then ignores the start
 		// point. A first start that never made the branch makes it from the merge target.
-		if !folder.worker && mergeTarget != nil && *mergeTarget != "" {
+		if role == "lead" && mergeTarget != nil && *mergeTarget != "" {
 			start.WorktreeStartPoint = proto.String(*mergeTarget)
 		}
 		return folder, nil

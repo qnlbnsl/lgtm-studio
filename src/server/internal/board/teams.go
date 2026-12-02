@@ -1,0 +1,507 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// The teams of a project. Stage 1, part 3, sprint B.
+//
+// Each lead has a team, and a team's identifier is its lead's. The project lead's team is named
+// after the project, needs no row, and holds every sprint of the project that no team of a team
+// lead holds. Only the project lead starts a team lead, for one sprint. The team lead's team is
+// "Team 1", "Team 2" and so on, holds that sprint, and has a row in teams. When the owner deletes
+// such a team, its sprints return to the project lead's team.
+
+// topicTeams is the topic of the change feed for WatchTeams, scoped by the project.
+const topicTeams = "teams"
+
+// roleTeamLead is the stored role of a team lead.
+const roleTeamLead = "team_lead"
+
+// maxTeamBriefBytes is the largest first message of a team lead, as StartWorker allows.
+const maxTeamBriefBytes = 32_768
+
+var errTeamTaskElsewhere = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_UNKNOWN,
+	"The task belongs to a sprint of another team. A worker takes the tasks of its own team's sprints.")
+
+// inTeamOf returns the SQL condition that the sprint in sprintColumn belongs to the team of the lead
+// in leadParam: a sprint of the team lead's team, or, for the project lead, a sprint that no team of
+// a team lead holds. A deleted team holds no sprint. The caller restricts the sprint's project.
+func inTeamOf(sprintColumn, leadParam string) string {
+	return `(EXISTS (SELECT 1 FROM teams tm WHERE tm.id = ` + leadParam + ` AND NOT tm.deleted AND ` + sprintColumn + ` = ANY(tm.sprint_ids))
+    OR (NOT EXISTS (SELECT 1 FROM teams tm WHERE tm.id = ` + leadParam + `)
+        AND NOT EXISTS (SELECT 1 FROM teams tm WHERE NOT tm.deleted AND ` + sprintColumn + ` = ANY(tm.sprint_ids))))`
+}
+
+// sprintInTeam reports whether a sprint belongs to the team of a lead.
+func sprintInTeam(ctx context.Context, q querier, leadID, sprintID string) (bool, error) {
+	var in bool
+	err := q.QueryRow(ctx, "SELECT "+inTeamOf("$2::text", "$1::text"), leadID, sprintID).Scan(&in)
+	return in, err
+}
+
+// sprintTeam returns the team of a sprint: the team of a team lead that holds it, or the project
+// lead's team.
+func sprintTeam(ctx context.Context, q querier, sprintID string) (string, error) {
+	var team string
+	err := q.QueryRow(ctx, `
+SELECT coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) LIMIT 1),
+    (SELECT p.lead_agent_id FROM sprints s JOIN projects p ON p.id = s.project_id WHERE s.id = $1), '')`,
+		sprintID).Scan(&team)
+	return team, err
+}
+
+// errOtherTeam is the refusal of a team lead that acts on a sprint of another team.
+func errOtherTeam(sprintLabel string) error {
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
+		"Sprint "+sprintLabel+" belongs to another team. A team lead acts only on the sprints of its team.")
+}
+
+// CheckTeamSprint refuses a team lead's tool that names a sprint of another team. It allows every
+// call of another agent, and a sprint that the project does not have, which the tool refuses
+// itself.
+func CheckTeamSprint(ctx context.Context, q querier, callerID, sprintID string) error {
+	caller, err := ReadAgent(ctx, q, callerID)
+	if err != nil || caller.Role != roleTeamLead {
+		return err
+	}
+	sprint, found, err := readSprint(ctx, q, caller.ProjectID, sprintID)
+	if err != nil || !found {
+		return err
+	}
+	return checkTeamSprint(ctx, q, caller, sprint)
+}
+
+// CheckTeamTask refuses a team lead's tool that names a task of another team's sprint, as
+// CheckTeamSprint does for a sprint.
+func CheckTeamTask(ctx context.Context, q querier, callerID, taskID string) error {
+	caller, err := ReadAgent(ctx, q, callerID)
+	if err != nil || caller.Role != roleTeamLead {
+		return err
+	}
+	task, found, err := readTask(ctx, q, caller.ProjectID, taskID)
+	if err != nil || !found {
+		return err
+	}
+	sprint, found, err := readSprint(ctx, q, caller.ProjectID, task.SprintID)
+	if err != nil || !found {
+		return err
+	}
+	return checkTeamSprint(ctx, q, caller, sprint)
+}
+
+func checkTeamSprint(ctx context.Context, q querier, caller Agent, sprint sprintRow) error {
+	in, err := sprintInTeam(ctx, q, caller.ID, sprint.ID)
+	if err != nil {
+		return err
+	}
+	if !in {
+		return errOtherTeam(sprint.label())
+	}
+	return nil
+}
+
+var errTeamLeadTakesNoTask = invalid("A team lead takes no task. The workers of its team take them.")
+
+// checkAssignTeam refuses a lead's start or assignment on a task of another team's sprint.
+func checkAssignTeam(ctx context.Context, q querier, lead Agent, task taskRow) error {
+	in, err := sprintInTeam(ctx, q, lead.ID, task.SprintID)
+	switch {
+	case err != nil:
+		return err
+	case in:
+		return nil
+	case lead.Role == roleTeamLead:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
+			"The task belongs to a sprint of another team. A team lead acts only on the sprints of its team.")
+	default:
+		return invalid("The task belongs to the sprint of a team lead, whose workers take it.")
+	}
+}
+
+// checkClaimTeam refuses a worker's claim of a task of another team's sprint.
+func checkClaimTeam(ctx context.Context, q querier, worker Agent, task taskRow) error {
+	in, err := sprintInTeam(ctx, q, worker.LeadID, task.SprintID)
+	if err != nil {
+		return err
+	}
+	if !in {
+		return errTeamTaskElsewhere
+	}
+	return nil
+}
+
+// CheckTeamStart returns the refusal that stops a lead from starting a team lead for a sprint,
+// before the team lead exists. Only the project lead starts a team lead. The sprint is a sprint of
+// the project that is not done, and that no team lead leads while it works.
+func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprintID string) error {
+	lead, p, err := b.callerLead(ctx, tx, leadID)
+	if err != nil {
+		return err
+	}
+	if lead.ID != p.LeadID {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead.")
+	}
+	sprint, found, err := readSprint(ctx, tx, p.ID, sprintID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errSprintUnkown
+	}
+	if sprint.Lane == webv1.SprintLane_SPRINT_LANE_DONE {
+		return invalid("Sprint " + sprint.label() + " is done, so it gets no team lead.")
+	}
+	var leading string
+	err = tx.QueryRow(ctx, `
+SELECT tm.name FROM teams tm JOIN agents a ON a.id = tm.id
+WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND a.state NOT IN ('stopped', 'failed')`, sprint.ID).Scan(&leading)
+	switch {
+	case err == nil:
+		return invalid(leading + " leads sprint " + sprint.label() + ", and its team lead has not ended.")
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	return nil
+}
+
+// TeamBrief composes the first message of a team lead: the sprint that it leads with its goal,
+// phase and plan, followed by the project lead's words when it wrote any. The plan is cut so that
+// the message stays within 32,768 bytes.
+func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, error) {
+	sprint, found, err := readSprint(ctx, q, "", sprintID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", errSprintUnkown
+	}
+	var goal, plan string
+	var planPath *string
+	if err := q.QueryRow(ctx, "SELECT goal, plan, plan_path FROM sprints WHERE id = $1", sprint.ID).Scan(&goal, &plan, &planPath); err != nil {
+		return "", err
+	}
+	w, err := workflow.Kept(ctx, q, sprint.Workflow)
+	if err != nil && !errors.Is(err, workflow.ErrNoCopy) {
+		return "", err
+	}
+	var head strings.Builder
+	head.WriteString("You lead a team for one sprint of the project.\n")
+	head.WriteString("Sprint " + sprint.label() + ": " + sprint.Name + "\n")
+	head.WriteString("Goal: " + goal + "\n")
+	head.WriteString("Phase: " + phaseName(workflow.Phase(w, sprint.PhaseID), sprint.PhaseID) + "\n")
+	if planPath != nil {
+		head.WriteString("Plan file: " + *planPath + "\n")
+	}
+	tail := ""
+	if words = strings.TrimSpace(words); words != "" {
+		tail = "\n\nYour lead adds:\n" + words
+	}
+	if plan != "" {
+		const heading = "Plan:\n"
+		if room := maxTeamBriefBytes - head.Len() - len(heading) - len(tail); room > 0 {
+			head.WriteString(heading + cut(plan, room))
+		}
+	}
+	return cut(strings.TrimRight(head.String(), "\n")+tail, maxTeamBriefBytes), nil
+}
+
+// StartTeam makes the team of a team lead that the project lead has just started for a sprint, in
+// the write of the start. The team is "Team <n>", where n is the team lead's number, and it holds
+// the sprint. A team whose lead ended gives the sprint up. The team lead joins the project's Leads
+// channel, and its team gets its channel.
+func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID, sprintID string) error {
+	teamLead, err := ReadAgent(ctx, tx, teamLeadID)
+	if err != nil {
+		return err
+	}
+	if teamLead.Role != roleTeamLead || teamLead.LeadID != leadID {
+		return invalid("The agent is not a team lead of the project lead.")
+	}
+	p, found, err := b.lockProject(ctx, tx, teamLead.ProjectID, true)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The lead's project was not found.")
+	}
+	sprint, found, err := readSprint(ctx, tx, p.ID, sprintID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errSprintUnkown
+	}
+	var number int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
+		p.ID, roleTeamLead).Scan(&number); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `
+UPDATE teams SET sprint_ids = array_remove(sprint_ids, $2) WHERE project_id = $1 AND $2 = ANY(sprint_ids) RETURNING id`,
+		p.ID, sprint.ID)
+	if err != nil {
+		return err
+	}
+	previous, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3, $4, ARRAY[$5::text])`,
+		teamLead.ID, p.ID, number, "Team "+strconv.Itoa(number), sprint.ID); err != nil {
+		return err
+	}
+	leads, err := leadsChannel(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	if err := recordChannel(tx, p.ID, leads.ID); err != nil {
+		return err
+	}
+	if err := TeamChanged(ctx, tx, teamLead.ID); err != nil {
+		return err
+	}
+	for _, team := range append(previous, teamLead.ID, p.LeadID) {
+		if err := recordTeam(tx, p.ID, team); err != nil {
+			return err
+		}
+	}
+	return recordSprint(tx, p, sprint.ID)
+}
+
+// SprintPlanned records the change of the team that a new sprint joined: the project lead's team.
+// The Teams part calls it in the write of plan_sprint.
+func SprintPlanned(ctx context.Context, tx *store.Tx, sprintID string) error {
+	var projectID string
+	if err := tx.QueryRow(ctx, "SELECT project_id FROM sprints WHERE id = $1", sprintID).Scan(&projectID); err != nil {
+		return err
+	}
+	team, err := sprintTeam(ctx, tx, sprintID)
+	if err != nil || team == "" {
+		return err
+	}
+	return recordTeam(tx, projectID, team)
+}
+
+// tellSprintLead sends the lead of a sprint's team a message from LGTM Studio: the sprint's team
+// lead, or the project lead. The write holds the lock of the project's machine, which also runs the
+// project's team leads.
+func (b *Board) tellSprintLead(ctx context.Context, tx *store.Tx, p project, sprintID, text string) error {
+	team, err := sprintTeam(ctx, tx, sprintID)
+	if err != nil {
+		return err
+	}
+	if b.tellLead == nil || team == "" || team == p.LeadID {
+		return b.tellProjectLead(ctx, tx, p, text)
+	}
+	return b.tellLead(ctx, tx, p.MachineID, team, text)
+}
+
+// fillSprintTeams sets the team of each sprint of a list.
+func fillSprintTeams(ctx context.Context, q querier, sprints []*webv1.Sprint) error {
+	byID := make(map[string]*webv1.Sprint, len(sprints))
+	ids := make([]string, 0, len(sprints))
+	for _, s := range sprints {
+		byID[s.Id] = s
+		ids = append(ids, s.Id)
+	}
+	rows, err := q.Query(ctx, `
+SELECT s.id, coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids) LIMIT 1), p.lead_agent_id, '')
+FROM sprints s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, team string
+		if err := rows.Scan(&id, &team); err != nil {
+			return err
+		}
+		byID[id].TeamId = team
+	}
+	return rows.Err()
+}
+
+// recordTeam records a change of a team for WatchTeams.
+func recordTeam(tx *store.Tx, projectID, teamID string) error {
+	return tx.RecordOnce(store.ChangeRef{Topic: topicTeams, Scope: projectID, Key: teamID, Change: store.Saved})
+}
+
+// teamSelect reads the teams of a project ($1, or every project when empty) or one team ($2, or
+// every team when empty): first the project lead's team, then the teams of team leads in the order
+// of their numbers. A deleted team keeps the sprints it held.
+const teamSelect = `
+SELECT l.id, p.id, p.name, NULL::text, ARRAY(
+    SELECT s.id FROM sprints s WHERE s.project_id = p.id
+        AND NOT EXISTS (SELECT 1 FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids))
+    ORDER BY s.number), false, l.created_at, 0
+FROM projects p JOIN agents l ON l.id = p.lead_agent_id
+WHERE ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
+UNION ALL
+SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number
+FROM teams tm LEFT JOIN agents a ON a.id = tm.id
+WHERE ($1 = '' OR tm.project_id = $1) AND ($2 = '' OR tm.id = $2)
+ORDER BY 8, 1`
+
+func readTeams(ctx context.Context, q querier, projectID, teamID string) ([]*webv1.Team, error) {
+	rows, err := q.Query(ctx, teamSelect, projectID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Team, error) {
+		var team webv1.Team
+		var created time.Time
+		var number int32
+		err := row.Scan(&team.Id, &team.ProjectId, &team.Name, &team.Branch, &team.SprintIds, &team.Deleted, &created, &number)
+		team.LeadAgentId, team.CreatedAt = team.Id, timestamppb.New(created)
+		return &team, err
+	})
+}
+
+// listTeams reads the teams of a project.
+func listTeams(ctx context.Context, q querier, projectID string) ([]*webv1.Team, error) {
+	return readTeams(ctx, q, projectID, "")
+}
+
+// loadTeam reads one team.
+func loadTeam(ctx context.Context, q querier, id string) (*webv1.Team, bool, error) {
+	teams, err := readTeams(ctx, q, "", id)
+	if err != nil || len(teams) == 0 {
+		return nil, false, err
+	}
+	return teams[0], true, nil
+}
+
+// ownerDeleteTeam deletes the team of a team lead whose agents have ended and none of whose
+// sprints' tasks is queued or claimed. Its channel is archived, and its posts stay readable. Its
+// sprints return to the project lead's team. The project lead's team cannot be deleted.
+func (b *Board) ownerDeleteTeam(ctx context.Context, tx *store.Tx, teamID string) (string, error) {
+	var projectID string
+	var deleted bool
+	var sprints []string
+	err := tx.QueryRow(ctx, "SELECT project_id, deleted, sprint_ids FROM teams WHERE id = $1", teamID).Scan(&projectID, &deleted, &sprints)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var lead bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM projects WHERE lead_agent_id = $1)", teamID).Scan(&lead); err != nil {
+			return "", err
+		}
+		if lead {
+			return "", ownerError{codeFailedPrecondition, "The project lead's team cannot be deleted."}
+		}
+		return "", ownerError{codeNotFound, "The team was not found."}
+	}
+	if err != nil {
+		return "", err
+	}
+	p, found, err := b.lockProject(ctx, tx, projectID, false)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ownerError{codeNotFound, "The project was not found."}
+	}
+	if deleted {
+		return teamID, nil
+	}
+	var living, open bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM agents WHERE (id = $1 OR started_by_agent_id = $1) AND state NOT IN ('stopped', 'failed')),
+    EXISTS (SELECT 1 FROM tasks WHERE sprint_id = ANY($2) AND state IN ('queued', 'claimed'))`,
+		teamID, nonNil(sprints)).Scan(&living, &open); err != nil {
+		return "", err
+	}
+	switch {
+	case living:
+		return "", ownerError{codeFailedPrecondition, "An agent of the team has not ended."}
+	case open:
+		return "", ownerError{codeFailedPrecondition, "A task of the team's sprints is queued or claimed."}
+	}
+	if _, err := tx.Exec(ctx, "UPDATE teams SET deleted = true WHERE id = $1", teamID); err != nil {
+		return "", err
+	}
+	rows, err := tx.Query(ctx, "UPDATE channels SET archived = true WHERE kind = 1 AND lead_agent_id = $1 RETURNING id", teamID)
+	if err != nil {
+		return "", err
+	}
+	archived, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	for _, channelID := range archived {
+		if err := recordChannel(tx, p.ID, channelID); err != nil {
+			return "", err
+		}
+	}
+	for _, team := range []string{teamID, p.LeadID} {
+		if err := recordTeam(tx, p.ID, team); err != nil {
+			return "", err
+		}
+	}
+	for _, sprintID := range sprints {
+		if err := recordSprint(tx, p, sprintID); err != nil {
+			return "", err
+		}
+	}
+	return teamID, nil
+}
+
+// WatchTeams sends every team of a project, then each change.
+func (s *Service) WatchTeams(ctx context.Context, req *connect.Request[webv1.WatchTeamsRequest], stream *connect.ServerStream[webv1.WatchTeamsResponse]) error {
+	projectID := req.Msg.GetProjectId()
+	if !validID(projectID) {
+		return errInvalidID
+	}
+	source := watch.Source[*webv1.Team]{
+		Topic: topicTeams, Scope: projectID,
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Team, error) {
+			return listTeams(ctx, tx, projectID)
+		},
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Team, bool, error) {
+			return loadTeam(ctx, tx, id)
+		},
+	}
+	return serveWatch(ctx, s, source, func(m watch.Message[*webv1.Team]) error {
+		response := &webv1.WatchTeamsResponse{Position: &webv1.FeedPosition{Value: uint64(m.Position)}}
+		switch {
+		case m.Snapshot != nil:
+			response.Change = &webv1.WatchTeamsResponse_All{All: &webv1.TeamList{Teams: m.Snapshot.Records}}
+		case m.Saved != nil:
+			response.Change = &webv1.WatchTeamsResponse_Saved{Saved: *m.Saved}
+		default:
+			response.Change = &webv1.WatchTeamsResponse_RemovedId{RemovedId: m.RemovedKey}
+		}
+		return stream.Send(response)
+	})
+}
+
+// DeleteTeam deletes a team of a team lead whose agents have ended and none of whose tasks is
+// queued or claimed. Another team returns failed_precondition.
+func (s *Service) DeleteTeam(ctx context.Context, req *connect.Request[webv1.DeleteTeamRequest]) (*connect.Response[webv1.DeleteTeamResponse], error) {
+	if !validID(req.Msg.GetTeamId()) {
+		return nil, errInvalidID
+	}
+	_, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceDeleteTeamProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) (string, error) {
+			return s.board.ownerDeleteTeam(ctx, tx, req.Msg.GetTeamId())
+		})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.DeleteTeamResponse{}), nil
+}

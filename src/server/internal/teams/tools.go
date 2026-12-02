@@ -126,7 +126,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
-		// A worker started on a task of the board receives the task's brief as its first message.
+		// A worker started on a task of the board receives the task's brief as its first message,
+		// and a team lead the brief of its sprint.
 		task, err := p.startTask(ctx, tx, leadID, request)
 		if err != nil {
 			return nil, err
@@ -151,6 +152,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		label, err := p.holdStartTask(ctx, tx, leadID, request, started.ID)
 		if err != nil {
 			return nil, err
+		}
+		if request.SprintId != nil {
+			// The project lead's team lead gets its team, which holds the sprint.
+			if err := p.work().StartTeam(ctx, tx, leadID, started.ID, request.GetSprintId()); err != nil {
+				return nil, err
+			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
@@ -231,6 +238,8 @@ func agentRole(role linkv1.WorkerRole) webv1.AgentRole {
 		return webv1.AgentRole_AGENT_ROLE_TEST_WRITER
 	case linkv1.WorkerRole_WORKER_ROLE_REVIEWER:
 		return webv1.AgentRole_AGENT_ROLE_REVIEWER
+	case linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD:
+		return webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
 	default:
 		return webv1.AgentRole_AGENT_ROLE_UNSPECIFIED
 	}
@@ -244,6 +253,8 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 		return linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER
 	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
 		return linkv1.WorkerRole_WORKER_ROLE_REVIEWER
+	case webv1.AgentRole_AGENT_ROLE_TEAM_LEAD:
+		return linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 	default:
 		return linkv1.WorkerRole_WORKER_ROLE_UNSPECIFIED
 	}
@@ -317,7 +328,17 @@ var (
 	errBoardMissing = errors.New("The Board part is not installed.")
 	errNotALead     = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, Sentence: "Only a lead has this tool."}
 	errNotAWorker   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
+	errTeamPlans    = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
+		Sentence: "Only the project lead plans a sprint. A team lead leads the sprint that it was started for."}
+	errTeamSprint = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		Sentence: "A team lead is started for a sprint, and only a team lead names one."}
+	errTeamTask = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		Sentence: "A team lead leads a sprint and takes no task."}
 )
+
+// roleTeamLead is the stored role of a team lead. It has the tools of a lead for its team's
+// sprints.
+const roleTeamLead = "team_lead"
 
 // withParts carries the parts that SetBoard and SetRepositories install beside the record of
 // workers.
@@ -353,7 +374,8 @@ func (p *Part) work() *board.Board {
 func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
-		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask:
+		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
+		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject:
 		return setLead, true
 	case *linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask:
 		return setWorker, true
@@ -377,11 +399,17 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	if err != nil {
 		return nil, err
 	}
+	lead := role == "lead" || role == roleTeamLead
 	switch {
-	case set == setLead && role != "lead":
+	case set == setLead && !lead:
 		return nil, errNotALead
-	case set == setWorker && role == "lead":
+	case set == setWorker && lead:
 		return nil, errNotAWorker
+	}
+	if role == roleTeamLead {
+		if err := checkTeamScope(ctx, tx, callerID, req); err != nil {
+			return nil, err
+		}
 	}
 
 	reply := &linkv1.CallToolResponse{}
@@ -389,6 +417,10 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	case *linkv1.CallToolRequest_PlanSprint:
 		result, err := work.PlanSprint(ctx, tx, callerID, tool.PlanSprint)
 		if err != nil {
+			return nil, err
+		}
+		// The new sprint joins the project lead's team.
+		if err := board.SprintPlanned(ctx, tx, result.GetSprintId()); err != nil {
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_PlanSprint{PlanSprint: result}
@@ -458,8 +490,39 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_ReadPosts{ReadPosts: result}
+	case *linkv1.CallToolRequest_WriteEndResult:
+		result, err := work.WriteEndResult(ctx, tx, callerID, tool.WriteEndResult)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_WriteEndResult{WriteEndResult: result}
+	case *linkv1.CallToolRequest_MoveProject:
+		result, err := work.MoveProject(ctx, tx, callerID, tool.MoveProject)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_MoveProject{MoveProject: result}
 	}
 	return reply, nil
+}
+
+// checkTeamScope refuses a team lead's tool of a lead that the project lead keeps, or that names a
+// sprint or a task of another team. A team lead plans no sprint, and the Board refuses its
+// write_end_result and move_project. Every check comes before the tool writes.
+func checkTeamScope(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.CallToolRequest) error {
+	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_PlanSprint:
+		return errTeamPlans
+	case *linkv1.CallToolRequest_UpdateSprint:
+		return board.CheckTeamSprint(ctx, tx, callerID, tool.UpdateSprint.GetSprintId())
+	case *linkv1.CallToolRequest_MoveSprint:
+		return board.CheckTeamSprint(ctx, tx, callerID, tool.MoveSprint.GetSprintId())
+	case *linkv1.CallToolRequest_AddTasks:
+		return board.CheckTeamSprint(ctx, tx, callerID, tool.AddTasks.GetSprintId())
+	case *linkv1.CallToolRequest_UpdateTask:
+		return board.CheckTeamTask(ctx, tx, callerID, tool.UpdateTask.GetTaskId())
+	}
+	return nil
 }
 
 // assignTask gives a task to a living worker of the lead that holds none. The Board checks the
@@ -495,12 +558,25 @@ const maxFirstMessageBytes = 32_768
 // wrote any. The Board refuses a task that the role cannot take or that is not ready, before the
 // worker exists. A role that is not a worker's role is left to StartWorker's refusal.
 func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
-	if request.TaskId == nil {
+	teamLead := request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
+	switch {
+	case teamLead && request.TaskId != nil:
+		return "", errTeamTask
+	case teamLead != (request.SprintId != nil):
+		return "", errTeamSprint
+	case request.TaskId == nil && !teamLead:
 		return request.GetTask(), nil
 	}
 	work := p.work()
 	if work == nil {
 		return "", connect.NewError(connect.CodeUnimplemented, errBoardMissing)
+	}
+	if teamLead {
+		// Only the project lead starts a team lead, for a sprint that no living team lead leads.
+		if err := work.CheckTeamStart(ctx, tx, leadID, request.GetSprintId()); err != nil {
+			return "", err
+		}
+		return board.TeamBrief(ctx, tx, request.GetSprintId(), request.GetTask())
 	}
 	role := storedRole(request.GetRole())
 	if role == "" {

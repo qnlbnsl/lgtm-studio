@@ -18,9 +18,9 @@ import (
 // The channels of a project's Message board.
 //
 // Each lead's team has a channel: the lead, the workers that it started, and the owner. A direct
-// channel holds two agents, or one agent and the owner. The owner is a member of every channel.
-// Sprint B adds the channel of a project's leads. A channel is made when it is first needed: by the
-// first post that it holds, or by TeamChanged.
+// channel holds two agents, or one agent and the owner. The project lead and its team leads share
+// the project's Leads channel. The owner is a member of every channel. A channel is made when it is
+// first needed: by the first post that it holds, by TeamChanged, or by the start of a team lead.
 
 // The topics of the change feed that the Message board records, both scoped by the project.
 const (
@@ -32,6 +32,7 @@ const (
 const (
 	channelTeam   = int32(webv1.ChannelKind_CHANNEL_KIND_TEAM)
 	channelDirect = int32(webv1.ChannelKind_CHANNEL_KIND_DIRECT)
+	channelLeads  = int32(webv1.ChannelKind_CHANNEL_KIND_LEADS)
 )
 
 // ownerReader is the reader of the owner's read marks, and the second member of a direct channel
@@ -75,12 +76,64 @@ func readChannel(ctx context.Context, q querier, projectID, channelID string) (c
 }
 
 // teamOf returns the lead whose team an agent belongs to: the lead itself, or the lead that started
-// a worker.
+// a worker. A team lead leads its own team.
 func teamOf(a Agent) string {
 	if a.IsLead() {
 		return a.ID
 	}
 	return a.LeadID
+}
+
+// leadOf returns the lead that an agent posts to: the lead that started a worker, or the project
+// lead of a team lead. A project lead has none.
+func leadOf(a Agent) string {
+	if a.IsLead() && a.Role != roleTeamLead {
+		return ""
+	}
+	return a.LeadID
+}
+
+// reaches reports whether an agent may address another one: an agent of its own team, or, for a
+// lead, another lead of the project, through the Leads channel.
+func reaches(from, to Agent) bool {
+	return to.ProjectID == from.ProjectID && (teamOf(to) == teamOf(from) || from.IsLead() && to.IsLead())
+}
+
+// toOtherLeads reports whether a lead's post goes to other leads only, so that it belongs in the
+// project's Leads channel.
+func toOtherLeads(ctx context.Context, q querier, caller Agent, to []string) (bool, error) {
+	if !caller.IsLead() || len(to) == 0 {
+		return false, nil
+	}
+	for _, id := range to {
+		agent, err := ReadAgent(ctx, q, id)
+		if err != nil {
+			return false, err
+		}
+		if !agent.IsLead() {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// leadsChannel returns the channel of a project's leads, and makes it when it does not exist yet.
+// The caller's write holds the lock of the project's machine.
+func leadsChannel(ctx context.Context, tx *store.Tx, projectID string) (channelRow, error) {
+	c, err := scanChannelRow(tx.QueryRow(ctx, channelRowSelect+" WHERE kind = 3 AND project_id = $1", projectID))
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return c, err
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return channelRow{}, err
+	}
+	c = channelRow{ID: id, ProjectID: projectID, Kind: channelLeads, Name: "Leads"}
+	if _, err := tx.Exec(ctx, "INSERT INTO channels (id, project_id, kind, name) VALUES ($1, $2, $3, $4)",
+		c.ID, c.ProjectID, c.Kind, c.Name); err != nil {
+		return channelRow{}, err
+	}
+	return c, recordChannel(tx, projectID, c.ID)
 }
 
 // teamChannel returns the channel of a lead's team, and makes it when it does not exist yet. The
@@ -136,8 +189,18 @@ func directChannel(ctx context.Context, tx *store.Tx, projectID string, one Agen
 }
 
 // agentMembers returns the agents of a channel: the lead of a team channel first, then the workers
-// that it started in the order of their identifiers; or the agents of a direct channel.
+// that it started in the order of their identifiers; the project lead and then its team leads of
+// the Leads channel; or the agents of a direct channel. A team lead belongs to its own team's
+// channel, not to the project lead's.
 func agentMembers(ctx context.Context, q querier, c channelRow) ([]string, error) {
+	if c.Kind == channelLeads {
+		rows, err := q.Query(ctx, `
+SELECT id FROM agents WHERE project_id = $1 AND role IN ('lead', 'team_lead') ORDER BY role <> 'lead', id`, c.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
 	if c.Kind != channelTeam {
 		members := []string{c.MemberA}
 		if c.MemberB != ownerReader {
@@ -146,7 +209,7 @@ func agentMembers(ctx context.Context, q querier, c channelRow) ([]string, error
 		return members, nil
 	}
 	rows, err := q.Query(ctx, `
-SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role <> 'lead')
+SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role NOT IN ('lead', 'team_lead'))
 ORDER BY id <> $1, id`, c.LeadID)
 	if err != nil {
 		return nil, err
@@ -161,12 +224,16 @@ func canRead(c channelRow, a Agent) bool {
 		return c.ProjectID == a.ProjectID && c.LeadID == teamOf(a)
 	case channelDirect:
 		return c.MemberA == a.ID || c.MemberB == a.ID
+	case channelLeads:
+		return c.ProjectID == a.ProjectID && a.IsLead()
 	}
 	return false
 }
 
-// readableChannels is the condition on a channel c that the agent $2 of team $3 reads it.
-const readableChannels = `((c.kind = 1 AND c.lead_agent_id = $3) OR (c.kind = 2 AND $2 IN (c.member_a, c.member_b)))`
+// readableChannels is the condition on a channel c that the agent $2 of team $3 reads it. A lead
+// leads its own team, so $3 equals $2 for a lead, which reads the Leads channel of its project.
+const readableChannels = `((c.kind = 1 AND c.lead_agent_id = $3) OR (c.kind = 2 AND $2 IN (c.member_a, c.member_b))
+    OR (c.kind = 3 AND $3 = $2))`
 
 // recordChannel records a change of a channel for WatchChannels.
 func recordChannel(tx *store.Tx, projectID, channelID string) error {
@@ -201,8 +268,12 @@ SELECT c.id, c.project_id, c.kind, c.name, c.lead_agent_id, c.last_post_at, c.ar
         AND p.sequence > coalesce((SELECT r.sequence FROM channel_reads r WHERE r.channel_id = c.id AND r.reader = ''), 0)),
     (SELECT count(*) FROM posts p WHERE p.channel_id = c.id AND p.status = 2),
     CASE WHEN c.kind = 1 THEN ARRAY(
-        SELECT a.id FROM agents a WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role <> 'lead')
+        SELECT a.id FROM agents a
+        WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role NOT IN ('lead', 'team_lead'))
         ORDER BY a.id <> c.lead_agent_id, a.id)
+    WHEN c.kind = 3 THEN ARRAY(
+        SELECT a.id FROM agents a WHERE a.project_id = c.project_id AND a.role IN ('lead', 'team_lead')
+        ORDER BY a.role <> 'lead', a.id)
     ELSE array_remove(ARRAY[c.member_a, c.member_b], '') END
 FROM channels c`
 
