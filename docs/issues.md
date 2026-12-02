@@ -651,6 +651,30 @@ What must hold: an agent's sandbox leaves no file outside the agent's own folder
 Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
 It does not block the move.
 
+## 1893. No paired check proves that the wake of a post waits for an agent that cannot receive it
+
+Found on 2026-12-02 by the fix of the second conformance review of teams, tasks and the build loop (finding M2). State: open.
+The wake of a post now waits in the queue of notices when its agent cannot receive a message, and the server delivers it once the agent can.
+The unit test `TestWakeWaitsForTheAgent` in `src/server/internal/agents/post_wake_waits_test.go` proves this against a scripted machine.
+No check in `src/linktest/` proves it with the real server and client, because the fix could not edit that suite.
+What must hold: a paired check in which the owner answers a worker's question while the stand-in's client is disconnected, and the worker's next turn begins with the answer after the client reconnects.
+Where: `src/linktest/part_three_a_posts_test.go`; `WakeAgent` in `src/server/internal/agents/worker_tools.go`.
+It does not block the move.
+
+## 1894. A new project enters 1 Define only at the first write that needs its phase
+
+Found on 2026-12-02 by the second conformance review of teams, tasks and the build loop (finding m1). State: open.
+The Board makes a project's stage lazily, in `ensureStage`, at the lead's first `write_end_result`, `plan_sprint` or `move_project`, or at an owner's action on the project.
+The lead's first turn therefore runs without the steps of 1 Define, and the Status view shows no phase for a new project.
+A fix that makes the stage in the write that creates a work project was built and tested on 2026-12-02 and then withdrawn.
+With it, every new lead receives the message with the steps of 1 Define right after its goal, and 16 paired checks in `src/linktest/` failed that pass without it, because they expect the goal to be a new lead's only message.
+Among them, U4 of account usage expects the first turns to count outside a known stage.
+What must hold: a project enters the first project phase of its workflow when it is created, and its lead hears that phase's steps in its first turn.
+Where: `ensureStage` in `src/server/internal/board/stages.go`; `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; the paired checks of sprints 4 to 9, survival and account usage in `src/linktest/`.
+It does not block the move.
+
+## Waits for the owner
+
 ## 118. A provider's error text does not reach the owner
 
 Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.

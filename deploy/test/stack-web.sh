@@ -84,7 +84,8 @@ server_settings_are_named() {
             LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
-            LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json"
+            LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json",
+            LGTM_WORKFLOWS_FOLDER:"/etc/lgtm/workflows"
         }
     ' >/dev/null || return 1
     printf 'LGTM_WEB_PASSWORD=%s\n' "$web_password" >"$COMPOSE_ENV_FILES"

@@ -159,6 +159,15 @@ SQL
     esac
 }
 
+# The folder of workflow files belongs to the owner of the state directory, who writes its files
+# without root. The server's user 10001 reads it through a read-only bind, so it stays readable.
+prepare_workflows_folder() {
+    folder=$LGTM_STACK_STATE_DIR/workflows
+    [ ! -L "$folder" ] || fail 'The folder of workflow files must not be a link.'
+    mkdir -p -- "$folder"
+    chmod 0755 -- "$folder"
+}
+
 case "${1:-}" in
     _prepare-db)
         prepare_db_files
@@ -185,7 +194,7 @@ LGTM_STACK_STATE_DIR=$(CDPATH='' cd -- "$state" && pwd -P)
 export LGTM_STACK_STATE_DIR
 
 case "$1" in
-    prepare-db) offline_prepare _prepare-db ;;
+    prepare-db) offline_prepare _prepare-db && prepare_workflows_folder ;;
     reconcile-db) reconcile_db ;;
     seal) seal ;;
 esac

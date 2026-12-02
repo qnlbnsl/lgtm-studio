@@ -378,9 +378,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
-	// A post that needs a reply wakes each agent addressee that can receive a message now. An agent
-	// that cannot, or whose machine is not connected, reads the post with read_posts.
-	// The message's thread item keeps the post's identifier.
+	// A post that needs a reply wakes each agent addressee. A wake that its agent cannot receive
+	// now, or whose machine is not connected, waits as a notice does. The message's thread item
+	// keeps the post's identifier.
 	work.SetWake(agentService.WakeAgent)
 	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
 	tools.SetBoard(work)

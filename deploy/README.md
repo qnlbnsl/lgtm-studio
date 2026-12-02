@@ -136,6 +136,30 @@ Protocol Secure (HTTPS) on separate loopback ports.
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
 | `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The website accepts its host name, and the server accepts its origin. See [Reach the website from a phone](#reach-the-website-from-a-phone). |
 
+## Replace the build loop with workflow files
+
+The folder `workflows` in the state directory holds the stack's workflow
+files. Each start of the stack makes the folder when it is missing. For the
+everyday stack, the folder is `$HOME/.local/state/lgtm-stack/state/workflows`.
+The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-only
+bind.
+
+| File | Effect |
+| --- | --- |
+| `build-loop.json` | This replaces the shipped build loop for every project of the server. |
+| `repositories/<id>.json` | This replaces the workflow for the projects of one repository. The name is the repository's identifier. |
+
+The server takes the first valid file in the order repository file, server
+file, shipped build loop. It reads the folder at every call, so a changed file
+reaches the next sprint that is planned, with no restart. A sprint that exists
+keeps its copy of the workflow. A file that is not valid is passed over, and
+the project's workflow names the file and the reason.
+
+The server runs as user 10001, so the folder and its files must be readable by
+every user. A start sets the folder's mode to 755. Write each file with mode
+644, and keep it inside the folder: the server does not follow a link that
+leaves the folder.
+
 ## Start everything and sign in
 
 On the first launch, create the settings file from the repository root.

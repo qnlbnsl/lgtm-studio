@@ -164,13 +164,12 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 		return StartedWorker{}, errWorkerBranch
 	}
 	// From stage 1 the harness may be empty: a reviewer of a review task then gets a harness of
-	// another vendor, and any other worker its lead's harness.
+	// another vendor under every rule of the workflow, and any other worker its lead's harness.
 	if (request.Harness != "" && !validWorkerChoice(&request.Harness)) || !validOptionalWorkerChoice(request.ModelID) ||
 		!validOptionalWorkerChoice(request.EffortID) {
 		return StartedWorker{}, errWorkerChoice
 	}
-	serverChoosesReviewer := request.Harness == "" && request.Review != nil &&
-		request.Review.Rule != webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY
+	serverChoosesReviewer := request.Harness == "" && request.Review != nil
 	if serverChoosesReviewer && len(request.FallbackHarnesses) > 0 {
 		return StartedWorker{}, errWorkerReviewFallbacks
 	}
@@ -553,8 +552,7 @@ func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineI
 	}
 }
 
-// checkNamedReviewer checks a reviewer's harness that the lead named, or that the rule "any" gave,
-// by the workflow's rule. A harness of the subject holder's vendor is refused while a harness of
+// checkNamedReviewer checks a reviewer's harness that the lead named by the workflow's rule. A harness of the subject holder's vendor is refused while a harness of
 // another vendor can start, unless the rule is "any"; without one, "other required" refuses it. It
 // reports whether the reviewer runs on the subject holder's vendor.
 func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string,

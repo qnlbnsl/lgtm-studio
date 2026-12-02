@@ -222,6 +222,8 @@ type waitingNotice struct {
 	// message that an automatic resume sends again.
 	Origin string
 	Text   string
+	// PostID is the post whose wake this is, and empty for every other message.
+	PostID string
 	// OlderRun is true while the lead is bound to a run that the machine announced before the run
 	// of its current stream: its client restarted, and the inventory has not adopted or failed it.
 	OlderRun bool
@@ -234,7 +236,7 @@ type waitingNotice struct {
 func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
 	// An older run is one that the machine announced before the run of its current stream.
 	rows, err := tx.Query(ctx, `
-SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, EXISTS (
+SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.post_id, ''), EXISTS (
     SELECT FROM agents a
     JOIN link_runs r ON r.machine_id = n.machine_id AND r.run_id = a.run_id
     JOIN link_machines m ON m.machine_id = n.machine_id
@@ -280,12 +282,18 @@ ORDER BY n.id`, machineID, leadID)
 			// No lead can ever receive it, so it is dropped.
 		case err != nil:
 			return err
-		case delivered.Turn == delivered.Item:
-			// A notice to an idle lead began a turn of its own, which the server knows at once.
-			if _, err := tx.Exec(ctx, `
-UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
-				notice.LeadID, int64(delivered.Item)); err != nil {
+		default:
+			// A delivered wake keeps its post's identifier.
+			if err := markMessageItem(ctx, tx, notice.LeadID, delivered.Item, nil, notice.PostID); err != nil {
 				return err
+			}
+			// A notice to an idle lead began a turn of its own, which the server knows at once.
+			if delivered.Turn == delivered.Item {
+				if _, err := tx.Exec(ctx, `
+UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
+					notice.LeadID, int64(delivered.Item)); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {

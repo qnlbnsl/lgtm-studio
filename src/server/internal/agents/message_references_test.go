@@ -85,7 +85,8 @@ func TestSendMessageTaskReferences(t *testing.T) {
 }
 
 // The wake of a post: an agent that can receive a message now receives it, and an agent that
-// cannot, or whose machine is not connected, is not woken and nothing fails.
+// cannot, or whose machine is not connected, is not woken now and nothing fails. Its wake waits,
+// which TestWakeWaitsForTheAgent proves.
 func TestWakeAgent(t *testing.T) {
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)

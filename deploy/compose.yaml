@@ -175,6 +175,9 @@ services:
       LGTM_ALLOW_PRIVATE_STACK: "true"
       LGTM_OPENBAO_ADDR: http://openbao:8200
       LGTM_OPENBAO_CREDENTIAL_FILE: /run/lgtm/openbao.json
+      # The folder of workflow files: build-loop.json and repositories/<id>.json replace the
+      # shipped build loop. stack-prepare.sh makes the folder in the state directory.
+      LGTM_WORKFLOWS_FOLDER: /etc/lgtm/workflows
     depends_on:
       postgres:
         condition: service_healthy
@@ -190,6 +193,12 @@ services:
       - type: bind
         source: ${LGTM_STACK_STATE_DIR:-./.state}/server/postgres-app.password
         target: /run/lgtm/postgres.password
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LGTM_STACK_STATE_DIR:-./.state}/workflows
+        target: /etc/lgtm/workflows
         read_only: true
         bind:
           create_host_path: false

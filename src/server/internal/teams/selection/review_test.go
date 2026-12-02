@@ -67,12 +67,14 @@ func TestRegistryVendors(t *testing.T) {
 }
 
 // The reviewer's harness: the first available harness of the registry's order whose vendor differs
-// from the subject holder's. Without one, "other preferred" takes the first available harness and
-// marks the same vendor, "other required" finds none, and "any" takes the lead's harness. An
-// unspecified rule is "other preferred".
+// from the subject holder's, under every rule. Without one, "other preferred" takes the first
+// available harness and marks the same vendor, "other required" finds none, and "any" takes the
+// lead's harness, or the first available harness when the lead's is not available. An unspecified
+// rule is "other preferred".
 func TestPickReviewHarness(t *testing.T) {
 	both := []Offer{{Harness: "claude", Vendor: "anthropic"}, {Harness: "codex", Vendor: "openai"}}
 	onlyClaude := both[:1]
+	sameVendor := []Offer{{Harness: "claude", Vendor: "anthropic"}, {Harness: "claude-second", Vendor: "anthropic"}}
 	preferred := webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED
 	required := webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED
 	anyVendor := webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY
@@ -91,9 +93,12 @@ func TestPickReviewHarness(t *testing.T) {
 		{"UnspecifiedIsPreferred", onlyClaude, "anthropic", webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_UNSPECIFIED, "claude", "claude", true, true},
 		{"RequiredRefuses", onlyClaude, "anthropic", required, "claude", "", false, false},
 		{"NothingAvailable", nil, "anthropic", preferred, "claude", "", false, false},
-		{"AnyTakesTheLeads", both, "anthropic", anyVendor, "claude", "claude", true, true},
+		{"AnyPrefersAnotherVendor", both, "anthropic", anyVendor, "claude", "codex", false, true},
 		{"AnyOtherLead", both, "anthropic", anyVendor, "codex", "codex", false, true},
-		{"AnyLeadUnavailable", onlyClaude, "openai", anyVendor, "codex", "", false, false},
+		{"AnyTakesTheLeads", sameVendor, "anthropic", anyVendor, "claude-second", "claude-second", true, true},
+		{"AnyLeadUnavailable", onlyClaude, "openai", anyVendor, "codex", "claude", false, true},
+		{"AnyLeadUnavailableSameVendor", onlyClaude, "anthropic", anyVendor, "codex", "claude", true, true},
+		{"AnyNothingAvailable", nil, "anthropic", anyVendor, "claude", "", false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

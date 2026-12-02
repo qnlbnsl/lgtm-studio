@@ -158,32 +158,42 @@ func CannotReceive(err error) bool {
 
 // WakeAgent delivers the text of a post that needs a reply to one of its addressees, as a message
 // from the post's author: from an agent when authorID names one, and from the owner otherwise. It
-// steers a working agent's turn and begins a turn of an idle agent. It returns false and no error
-// when the agent cannot receive a message now or its machine is not connected; the post then stays
-// stored, and the agent reads it with read_posts. The caller's write holds the machine's lock. The
-// message's thread item keeps postID, so the website links the message to its post.
+// steers a working agent's turn and begins a turn of an idle agent. The wake follows survival's
+// rules for messages: it joins the agent's queue of notices behind any earlier message, and when
+// the agent cannot receive it now, or its machine is not connected, it waits there and leaves once
+// the agent can receive it, as a notice does. WakeAgent returns true when the message left in this
+// write, and false when it waits or the machine has no such agent. The caller's write holds the
+// machine's lock. The message's thread item keeps postID, so the website links the message to its
+// post.
 func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, postID, text string) (bool, error) {
-	machine, err := s.registry.Lock(ctx, tx, machineID)
-	if errors.Is(err, machines.ErrNoMachine) {
+	if !validMessageText(text) || (authorID != "" && !leadReportID.MatchString(authorID)) {
+		return false, errMessageInvalid
+	}
+	if _, err := s.registry.Lock(ctx, tx, machineID); errors.Is(err, machines.ErrNoMachine) {
 		return false, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return false, err
 	}
-	held, err := s.actionMachineHeld(ctx, tx, machine)
-	if err != nil || !held {
-		return false, err
-	}
-	origin := ownerMessage
+	origin, author := "owner", (*string)(nil)
 	if authorID != "" {
-		origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: authorID}
+		origin, author = "agent", &authorID
 	}
-	delivered, err := s.DeliverMessage(ctx, tx, machineID, agentID, origin, text)
-	if CannotReceive(err) {
+	var id int64
+	err := tx.QueryRow(ctx, `
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text, post_id)
+SELECT $1, $2, $3, $4, $5, NULLIF($6, '')
+WHERE EXISTS (SELECT FROM agents WHERE id = $2 AND machine_id = $1)
+RETURNING id`, machineID, agentID, author, origin, text, postID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return true, markMessageItem(ctx, tx, agentID, delivered.Item, nil, postID)
+	if err := s.sendWaitingNotices(ctx, tx, machineID, agentID); err != nil {
+		return false, err
+	}
+	var waits bool
+	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE id = $1)", id).Scan(&waits)
+	return !waits, err
 }
