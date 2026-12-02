@@ -11,9 +11,9 @@ import {
   taskPath,
 } from '../data';
 import * as act from '../actions';
-import { NoticeAnswer, ThreadView, samplePageThread, type ThreadRow } from '../thread';
+import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
-import { followLeadThread, type LeadThreadView } from '../server/agent-thread';
+import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { survivalFailureText, survivalNoteText } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
@@ -267,8 +267,9 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
       const sentence = threadNoteText[content.value.kind];
       if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
     } else if (content.case === 'text') {
+      const refs = messageRefs(agent.project, messageReferences(item));
       if (item.kind !== ThreadItemKind.USER) {
-        row = { kind: 'agent', key, speaker: agent.id, agent, name: agent.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
+        row = { kind: 'agent', key, speaker: agent.id, agent, name: agent.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
       } else if (item.origin === MessageOrigin.NOTICE) {
         row = noticeRow(key, content.value);
       } else if (item.origin === MessageOrigin.AGENT) {
@@ -276,9 +277,9 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
         const sender = origin?.project === agent.project ? origin : undefined;
         const name = sender?.name ?? tx('chat.real_thread.another_agent');
         row = { kind: 'peer', key, speaker: 'sender:' + (item.originAgentId ?? ''), agent: sender,
-          name, label: name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
+          name, label: name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
       } else {
-        row = { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts };
+        row = { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts, refs };
       }
     }
     if (!row) continue;

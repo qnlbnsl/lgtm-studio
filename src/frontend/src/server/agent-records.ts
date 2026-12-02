@@ -60,11 +60,12 @@ const displayStates: Partial<Record<AgentState, string>> = {
   [AgentState.FAILED]: 'failed',
 };
 
-type WorkerRole = 'builder' | 'test-writer' | 'reviewer';
+type WorkerRole = 'builder' | 'test-writer' | 'reviewer' | 'team-lead';
 const workerRoles: Partial<Record<AgentRole, WorkerRole>> = {
   [AgentRole.BUILDER]: 'builder',
   [AgentRole.TEST_WRITER]: 'test-writer',
   [AgentRole.REVIEWER]: 'reviewer',
+  [AgentRole.TEAM_LEAD]: 'team-lead',
 };
 
 interface DisplayWorker extends DisplayAgent {
@@ -75,8 +76,13 @@ interface DisplayWorker extends DisplayAgent {
   worktreePath?: string;
 }
 
+/**
+ * The agents of a project below its lead, in the order of the project's display records: the project lead's
+ * workers, then each team lead followed by its own workers.
+ */
 export function projectWorkers(s: State, project: DisplayProject): DisplayWorker[] {
-  return s.agents.filter((agent): agent is DisplayWorker => agent.project === project.id && agent.startedByAgentId === project.lead);
+  return s.agents.filter((agent): agent is DisplayWorker =>
+    agent.project === project.id && agent.id !== project.lead && !!(agent as Partial<DisplayWorker>).startedByAgentId);
 }
 
 const stateWords: Record<string, string> = {
@@ -110,7 +116,7 @@ export const placeOf = (agent: DisplayAgent): AgentPlace => agent as DisplayAgen
 
 function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   return {
-    id: agent.id, project: agent.projectId, team: null, role, name: agent.name,
+    id: agent.id, project: agent.projectId, team: agent.teamId || null, role, name: agent.name,
     harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
     model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
     state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: 0, turns: 0, tokens: 0,
@@ -170,8 +176,15 @@ export function projectAgentRecords(s: State): void {
       ...(project.archived && { archived: true }),
     });
     agents.push(displayAgent(lead, 'project-lead'));
-    for (const worker of workersByLead.get(lead.id) ?? []) {
-      if (worker.project === project.id) agents.push(worker);
+    // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's
+    // workers. The project lead's own workers come first, then each team lead with its workers.
+    const own = (workersByLead.get(lead.id) ?? []).filter((worker) => worker.project === project.id);
+    agents.push(...own.filter((worker) => worker.role !== 'team-lead'));
+    for (const teamLead of own.filter((worker) => worker.role === 'team-lead')) {
+      agents.push(teamLead);
+      for (const worker of workersByLead.get(teamLead.id) ?? []) {
+        if (worker.project === project.id && worker.role !== 'team-lead') agents.push(worker);
+      }
     }
   }
   s.projects = projects;

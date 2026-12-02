@@ -9,9 +9,9 @@ import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsO
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
 import { pasteCommand } from './terminal';
-import { ThreadView, sampleRows, type ThreadRow } from '../thread';
+import { ThreadView, messageRefs, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
-import { followLeadThread, type LeadThread, type LeadThreadView } from '../server/agent-thread';
+import { followLeadThread, messageReferences, type LeadThread, type LeadThreadView } from '../server/agent-thread';
 import { survivalFailureText, survivalNoteText } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import * as work from '../server/work-records';
@@ -400,9 +400,10 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
       const sentence = leadNoteText[content.value.kind];
       if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
     } else if (content.case === 'text') {
+      const refs = messageRefs(lead.project, messageReferences(item));
       row = item.kind === ThreadItemKind.USER
-        ? { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts }
-        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true };
+        ? { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts, refs }
+        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
     }
     if (!row) continue;
     const day = ts === undefined ? null : dayLabel(ts, now);

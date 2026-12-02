@@ -16,24 +16,25 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-12-01
+## Counts on 2026-12-02
 
 Sprints 4 to 10 are built, with the selection registry and Codex beside Claude Code, through commit 7d69b609.
 Every line that waited for one of these sprints is now ticked, or names the part after the move that it waits for.
-Nineteen unticked lines say which of their parts is already real.
+Twenty unticked lines say which of their parts is already real.
+On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 through commit 690f8925 and item s1-web-after.
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 32 |
+| Real today | 39 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 59 |
+| Ticked | 66 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
 | 2. Permissions | 18 |
-| 3. Teams, tasks and the build loop | 43 |
+| 3. Teams, tasks and the build loop | 36 |
 | 4. Usage of each account | 6 |
 | 5. Repositories in full | 14 |
 | **Stage 2, the product** | |
@@ -46,7 +47,7 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Old engine only | 8 |
 | Total | 258 |
 
-Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+Stage 1 holds 74 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -211,8 +212,8 @@ Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: End result. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See open requests and active agents with links to their work.
       Where: Project → Command center. When: sprint 7 for the active agents. Since 2026-12-01 (sprint 7, commits 0fad1de1 and 9cba192e), the Command center of a real project lists the lead's workers, and each one opens the worker's page. The lead is reached through its column and the sidebar. After the move: permissions, for open requests.
-- [ ] See phase progress, active sprints, and completed-task throughput.
-      Where: Project → Command center. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] See phase progress, active sprints, and completed-task throughput.
+      Where: Project → Command center. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See checks, usage, and recent commits.
       Where: Project → Command center. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [x] Hide, reorder, resize, and restore the project or repository command-center widgets.
@@ -222,8 +223,8 @@ Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.pla
 
 - [x] Show, hide, or resize the conversation, and switch between it and the selected view on narrow screens.
       Where: Project lead, Repository agent. When: works in the browser, needs no server.
-- [ ] Switch between the project lead and another team lead, or return from another agent’s conversation.
-      Where: Project lead, Agent thread. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] Switch between the project lead and another team lead, or return from another agent’s conversation.
+      Where: Project lead, Agent thread. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (item s1-web-after, on the switch of commit 690f8925).
 - [ ] See messages, attributed replies, collapsed activity and tool output, request cards, and work in progress.
       Where: Project lead, Agent thread. When: sprint 5 for messages, replies and tool calls, sprint 6 for tool output. The sprint 5 part is real since 2026-11-29. Since 2026-11-29 a real lead also folds a run of tool calls into one line, and shows day headings, a clock on each message and the working mark. Since 2026-11-30, one component draws the lead's column and Chat, the fold counts errored calls, and every tool call in flight reaches the website, not only eight. Since 2026-12-01 (sprint 6, commits 0a85fca9 and fb78e60c), a tool call shows its kind and a preview, and opening it fetches the whole output. After the move: permissions, for request cards.
 - [x] Open oversized tool output and jump to the latest conversation activity.
@@ -284,12 +285,12 @@ Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.pla
 
 ## Teams and other agents
 
-- [ ] See teams, their branch and lead, and their agents and assignments.
-      Where: Team. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] See teams, their branch and lead, and their agents and assignments.
+      Where: Team. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925, with the team leads of item s1-web-after).
 - [ ] See an agent’s current work, team, tasks, uncommitted changes, and commits.
       Where: Agent conversation → Working on, Team, Tasks. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
-- [ ] See working, waiting, and idle agents and open their conversations from the activity list.
-      Where: Status → Overview → Agents. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] See working, waiting, and idle agents and open their conversations from the activity list.
+      Where: Status → Overview → Agents. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [x] Open Git or the terminal from another agent’s actions menu.
       Where: Agent thread → Agent actions. When: works in the browser, needs no server.
 - [x] See the workers that a lead started, under the project in the sidebar and in the Command center, with their role, harness, state, task and branch.
@@ -340,17 +341,17 @@ Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: End result → Statements, Project lead. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] See active teams for the end result and follow their work.
       Where: End result → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
-- [ ] Open the finished-page or pull-request shortcut from the Hand over phase.
-      Where: Status → Overview → Hand over. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] Open the finished-page or pull-request shortcut from the Hand over phase.
+      Where: Status → Overview → Hand over. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See the finished-page deliverables, evidence, open items, and pull request.
       Where: Status → Hand over → Finished page. When: old engine only, no place in the rewrite yet.
 
 ## Status, Actions, and workflows
 
-- [ ] See build-loop phases, timing, and outputs for each phase.
-      Where: Status → Overview. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] See build-loop phases, timing, and outputs for each phase.
+      Where: Status → Overview. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See current checks, workflow gates, and fix sprints with their reasons and progress.
-      Where: Status → Overview. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+      Where: Status → Overview. When: After the move: teams, tasks and the build loop, and the Actions of part 9 for the checks. The workflow gates and the fix sprints are real since 2026-12-02 (commit 690f8925).
 - [ ] See a stuck statement and decide whether to keep, change, or drop it.
       Where: Status → Overview, Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Choose a plan or product review and see its verdict and reviewer scores across rounds.
@@ -575,8 +576,8 @@ Stage 1 holds 81 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own.
 - [ ] Set when the lead may plan or start work, and see or withdraw an existing grant.
       Where: Project Settings → Agents → Permissions. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
-- [ ] Delete a team after its agents stop and its tasks move away.
-      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] Delete a team after its agents stop and its tasks move away.
+      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925). On a server, the button is on the team's own page under Team.
 - [ ] Set team-specific need-to-know message visibility.
       Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [ ] Archive a project or restore it to the active list.

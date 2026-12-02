@@ -4,21 +4,25 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, openRequests, threadOf, threadRouteForRequest } from './data';
-import { HOUR, Icon, ago, clock, cx, dayLabel, href, live as liveMode, useNow, useRoute, useStore } from './lib';
+import { agentLabel, agentOf, byId, openRequests, taskPath, threadOf, threadRouteForRequest } from './data';
+import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
 import * as act from './actions';
 import * as chatLive from './live/chat';
 import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, type RichProps } from './ui';
 import { ThreadItemKind, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
-import type { LeadThread } from './server/agent-thread';
+import type { LeadThread, MessageReferenceView } from './server/agent-thread';
+import { projectStage, useBoard, workOffered } from './server/work-records';
 import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
 import { t as tx } from './texts';
 
 /** One line of a sample run that already has its own summary. */
 export interface ThreadActivityLine { verb: string; arg: string; failed?: boolean | undefined }
+
+/** The tasks and statements that a message of a server's thread names, with the project they belong to. */
+export interface MessageRefs { project: Id; items: MessageReferenceView[] }
 
 /** One row of a thread. Each kind holds the fields that its layouts draw. */
 export type ThreadRow = { key: string } & (
@@ -27,6 +31,7 @@ export type ThreadRow = { key: string } & (
     kind: 'mine'; text?: RichProps | undefined; files?: Attachment[] | undefined; context?: string[] | undefined; ts?: Ms | undefined;
     /** The statement the message is about, and the jump to it. */
     about?: { label: string; jump: () => void } | undefined;
+    refs?: MessageRefs | undefined;
   }
   | {
     kind: 'agent'; speaker: string; agent: Agent | null | undefined; name: string; text: RichProps; ts?: Ms | undefined;
@@ -34,10 +39,12 @@ export type ThreadRow = { key: string } & (
     requests?: ComponentChildren;
     /** A real lead shows the clock under a message without a speaker head too; a sample column does not. */
     everyClock?: boolean | undefined;
+    refs?: MessageRefs | undefined;
   }
   | {
     kind: 'peer'; speaker: string; agent: Agent | null | undefined; name: string; label: string; text: RichProps; ts?: Ms | undefined;
     everyClock?: boolean | undefined;
+    refs?: MessageRefs | undefined;
   }
   | {
     kind: 'tool'; order: number; title: string; status?: string | undefined; errored: boolean;
@@ -238,6 +245,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
         {row.text && <Rich {...row.text} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
+        {row.refs && <ReferenceTags refs={row.refs} />}
       </div>
       {row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
@@ -247,7 +255,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
         <b>{row.name}</b>
         {row.ts != null && <time>{clock(row.ts)}</time>}
       </div>}
-      <div class="mc-prose"><Rich {...row.text} /></div>
+      <div class="mc-prose"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
       {row.kind === 'agent' && row.requests && <div class="mc-asks">{row.requests}</div>}
       {!head && row.everyClock && row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
@@ -275,18 +283,19 @@ function pageRow(row: ThreadRow): VNode | null {
         {row.text && <Rich {...row.text} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
+        {row.refs && <ReferenceTags refs={row.refs} />}
       </div>
     </div>;
     case 'agent': return <div class="msg" key={row.key}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.name}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
-      <div class="body"><Rich {...row.text} /></div>
+      <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
       {row.requests && <div class="req-stack">{row.requests}</div>}
     </div>;
     case 'peer': return <div class="msg peer" key={row.key}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.label}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
-      <div class="body"><Rich {...row.text} /></div>
+      <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
     </div>;
     case 'activity': return activity(row, 'page');
     case 'note': return <div class="day" key={row.key} style="text-transform:none;letter-spacing:0">{row.text}{row.ts != null && <> · {clock(row.ts)}</>}</div>;
@@ -299,6 +308,52 @@ function pageRow(row: ThreadRow): VNode | null {
     </div> : null;
     default: return null;
   }
+}
+
+// ---- the tasks and statements that a message names ----------------------------------------
+/** The references of a message of a server's thread, or nothing when it names none. */
+export const messageRefs = (project: Id, items: MessageReferenceView[]): MessageRefs | undefined =>
+  items.length ? { project, items } : undefined;
+
+/**
+ * Shows a statement of a project's end result: the End result opens where it is not on screen, and the
+ * statement scrolls into sight and flashes once it is drawn.
+ */
+export function openStatement(project: Id, n: number): void {
+  const id = `mc-st-${project}-${n}`;
+  update((s) => { s.ui.mcPane = 'doc'; });
+  if (!document.getElementById(id)) go(`/p/${project}/end-result`);
+  let tries = 0;
+  const look = () => {
+    const el = document.getElementById(id);
+    if (!el) { if (++tries < 60) setTimeout(look, 50); return; }
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('mc-flash'); void el.offsetWidth; el.classList.add('mc-flash');
+  };
+  setTimeout(look, 30);
+}
+
+/** Each task and statement that a message names, as a link under the message. A task's label needs the project's board. */
+function ReferenceTags({ refs }: { refs: MessageRefs }) {
+  const s = useStore();
+  const names = refs.items.some((r) => r.kind === 'task');
+  useBoard(s, names && workOffered() ? { projectId: refs.project } : null);
+  const statements = projectStage(refs.project)?.endResult?.statements;
+  return <div class="row" style="flex-wrap:wrap;gap:4px">
+    {refs.items.map((r, i) => {
+      if (r.kind === 'statement') {
+        const text = statements?.find((x) => x.number === r.number)?.text;
+        return <a key={i} class="tag" href={href(`/p/${refs.project}/end-result`)} title={text}
+          onClick={(e) => { e.preventDefault(); openStatement(refs.project, r.number); }}>
+          {tx('board.composer.statement', { number: r.number })}
+        </a>;
+      }
+      const task = s.tasks.find((x) => x.id === r.taskId && x.project === refs.project);
+      return <a key={i} class="tag mono" href={href(task ? taskPath(task) : `/p/${refs.project}/task/${r.taskId}`)} title={task?.title}>
+        {task?.label || tx('board.messages.task')}
+      </a>;
+    })}
+  </div>;
 }
 
 // ---- tool calls ---------------------------------------------------------------------------

@@ -16,6 +16,21 @@ export function requestThreadItem(item: ThreadItem): DisplayThreadItem | undefin
   return { id: String(item.number), type: 'request', ts: item.beganAt ? timestampMs(item.beganAt) : 0, requestId: item.requestId };
 }
 
+/** One task or statement of the agent's project that a message names. */
+export type MessageReferenceView = { kind: 'task'; taskId: string } | { kind: 'statement'; number: number };
+
+/**
+ * The tasks and statements that a message of a thread from the server names, in the order the server sent them.
+ * A reference without a target is left out. The committed server takes references with a sent message, but does
+ * not yet store them on the thread's item, so a stored thread shows none until it does.
+ */
+export function messageReferences(item: ThreadItem): MessageReferenceView[] {
+  return item.references.flatMap(({ target }): MessageReferenceView[] =>
+    target.case === 'taskId' && target.value ? [{ kind: 'task', taskId: target.value }]
+      : target.case === 'statementNumber' && target.value > 0 ? [{ kind: 'statement', number: target.value }]
+        : []);
+}
+
 export interface LeadThreadView {
   items: readonly ThreadItem[];
   revision: bigint;

@@ -437,7 +437,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
     const r = repoOf(s, project);
     crumbs.push({ to: '/r/' + r.id, label: r.name, cls: 'repo' }, { to: `/p/${project.id}/${homeTab(s, project)}`, label: project.name });
     if (route.parts[2] === 'team') { const t = teamOf(s, route.parts[3]!); if (t) crumbs.push({ to: route.path, label: teamName(t) }); }
-    if (route.parts[2] === 'conversation' && route.parts[3]) { const a = agentOf(s, route.parts[3]); if (a) { if (a.team) crumbs.push({ to: `/p/${project.id}/team/${a.team}`, label: teamName(teamOf(s, a.team)!) }); crumbs.push({ to: route.path, label: <><Avatar agent={a} s={s} size="sm" status={false} />{a.name}</>, cls: 'agent' }); } }
+    if (route.parts[2] === 'conversation' && route.parts[3]) { const a = agentOf(s, route.parts[3]); if (a) { const t = a.team ? byId(s.teams, a.team) : undefined; if (t) crumbs.push({ to: `/p/${project.id}/team/${t.id}`, label: teamName(t) }); crumbs.push({ to: route.path, label: <><Avatar agent={a} s={s} size="sm" status={false} />{a.name}</>, cls: 'agent' }); } }
     if (route.parts[2] === 'sprint') { const sp = byId(s.sprints, route.parts[3]); const k = route.parts[5] ? byId(s.tasks, route.parts[5]) : undefined;
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
