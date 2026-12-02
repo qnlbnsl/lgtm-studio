@@ -232,7 +232,7 @@ func sprintNineBranchCommit(t *testing.T, checkout, branch string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
 	cmd.Dir = checkout
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = fixtureGitEnv()
 	output, err := cmd.Output()
 	if err != nil {
 		return ""

@@ -2392,7 +2392,7 @@ func sprintFiveGitInit(t *testing.T, root string) {
 	} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		cmd.Env = fixtureGitEnv()
 		if cmd.Run() != nil {
 			t.Fatal("Could not prepare the disposable Git checkout.")
 		}

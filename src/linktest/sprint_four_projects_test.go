@@ -66,7 +66,7 @@ func gitCheckout(t *testing.T) (root, subfolder, alias string) {
 	} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		cmd.Env = fixtureGitEnv()
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("Could not prepare the disposable Git checkout: %v. %s", err, output)
 		}

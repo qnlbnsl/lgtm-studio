@@ -776,7 +776,7 @@ func itemSevenCount(t *testing.T, db *pgx.Conn, statement string, args ...any) i
 func itemSevenGit(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = fixtureGitEnv()
 	output, err := cmd.Output()
 	return strings.TrimSpace(string(output)), err
 }

@@ -446,7 +446,7 @@ func sprintSevenGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = fixtureGitEnv()
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("Git %s failed: %v. %s", args[0], err, output)

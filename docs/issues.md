@@ -688,6 +688,7 @@ State: open.
 What happens: `packages/testing/fixtures/claude.ndjson` and `codex.ndjson` hold neither, so no test can pin a harness's shell-permission shape from them.
 What should happen: The roles plan adds a recording task (2g).
 Why it matters: A permission matcher cannot be tested against real traffic.
+Note (2026-12-02, s1-fix-linktest): left open for the owner's recording. The recordings in `packages/testing/fixtures/` still hold no tool call and no permission request. The Go tests drive both through the stand-in in `src/linktest/testdata/stand-in/`: `TestStageOnePermissions` (checks P1 to P6) sends `session/request_permission` in Codex's shape and answers it from the website, and `TestSprintSevenTools` and `TestSprintEightCodexTools` send tool calls. Those shapes are constructed, so a real recording is still needed.
 
 ## 353. `isHarnessSettings` treats every path under a harness folder as a settings path
 
@@ -1064,6 +1065,7 @@ It does not turn board posts into agent messages.
 A board-originated tool result can therefore only appear as lead speech if the harness emits it again as agent text.
 A real event export is still needed to confirm the message's tool correlation and turn boundaries.
 A real Claude Code question recording is also still needed.
+Note (2026-12-02, s1-fix-linktest): left open for the owner's recording, which needs a real account. No recording in the repository holds a tool call, an edit with several fragments, or a question. The stand-in's constructed tool calls and permission requests are covered by `TestStageOnePermissions`, `TestSprintSevenTools` and `TestSprintEightCodexTools`, which do not replace a real recording.
 
 ## 1171. Repository role overrides need an owner decision about trust.
 
@@ -2270,15 +2272,6 @@ What must hold: a lead starts only in the folder that was attached, or the start
 Where: the identity of a folder that the client saves at attachment in `src/client/internal/folders/`, and its comparison at the start in `src/client/internal/runner/`.
 It does not block the build of sprint 5.
 Note (2026-12-02, s1-fix-b8): left open as a design decision. The client keeps no record of an attachment: `LookAtFolder`, `MakeRepository` and `CloneRepository` return facts, and `StartAgent` carries only `resolved_path` and `first_commit`. A device and inode number does not prove identity, because a file system can give the inode of a deleted folder to a new folder at the same path. A fix needs two choices. The first is where the identity is kept: a new field of `FolderFacts` that the server stores and returns in `StartAgent`, or a record in the client's state folder. The second is what the identity holds, for example the device, the inode and the birth time of the folder and of its Git folder.
-
-## 1720. A test fixture that runs Git follows Git settings of the environment and can write to the developer's checkout
-
-Found on 2026-11-28. A whole-tree test run was started with the Git directory of a scratch copy in its environment. A fixture that makes a repository for a test then wrote a commit named "Fixture" onto the working branch and the setting `core.worktree` into the shared checkout. The branch and the setting were restored the same quarter of an hour, nothing was pushed, and no work was lost.
-
-What must hold: a fixture that runs Git clears the Git variables it inherits (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the shared configuration overrides) and works only inside its own temporary folder, so that no environment can turn a test into a write to a real repository.
-Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/linktest/` and `deploy/test/`.
-It does not block the build.
-Note (2026-12-02, s1-fix-b27): left open, because the fixtures that still inherit Git variables are all in `src/linktest/`, which that task could not change for this issue. The client's own Git calls in `src/client/internal/folders/` and `src/client/internal/runner/worktree.go` already drop every inherited `GIT_` variable, and the client's test fixtures give Git a fixed environment. `deploy/test/sprint4-fixture.sh` clears the variables that `git rev-parse --local-env-vars` names. Five fixtures in `src/linktest/` still pass the whole environment to Git: `sprint_four_projects_test.go` line 69, `sprint_five_repository_test.go` line 779, `sprint_five_output_test.go` line 2395, `sprint_seven_fixture_test.go` line 449 and `sprint_nine_fixture_test.go` line 235. `deployedCheckoutHead` in `sprint_five_deployed_test.go` already drops them, and its loop is the pattern to copy. The `git -C` calls of `deploy/test/sprint4-fixture-test.sh` also run with the caller's variables.
 
 ## 1737. The table of all projects has no decided text for a project whose machine was removed
 

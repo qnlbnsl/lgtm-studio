@@ -185,12 +185,7 @@ func deployedCheckoutHead(t *testing.T) string {
 	cmd := exec.CommandContext(t.Context(), "git", "-c", "core.hooksPath=/dev/null", "rev-parse", "--verify", "HEAD")
 	cmd.Dir = ".."
 	// The candidate's own Git directory decides. No Git setting of the caller reaches it.
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "GIT_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = fixtureGitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal("Could not read the commit of the candidate checkout.")
