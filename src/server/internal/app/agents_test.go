@@ -86,7 +86,8 @@ func TestAgentAppRegistration(t *testing.T) {
 		if err != nil {
 			t.Fatal("The assembled application did not answer discovery.")
 		}
-		for _, name := range []string{lgtmv1connect.ProjectServiceName, lgtmv1connect.AgentServiceName} {
+		// StreamService carries the website's watches over one connection (issue 1864).
+		for _, name := range []string{lgtmv1connect.ProjectServiceName, lgtmv1connect.AgentServiceName, lgtmv1connect.StreamServiceName} {
 			if !slices.Contains(discovery.Msg.GetServices(), name) {
 				t.Errorf("The assembled application did not advertise %s.", name)
 			}

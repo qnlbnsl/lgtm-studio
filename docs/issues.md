@@ -9216,14 +9216,6 @@ Where: `src/client/internal/harness`, the trust check of each folder from the ex
 On 2026-12-01 the same fault showed in the paired checks of `src/linktest/`: under load, the client's scan listed Claude Code without a version, the fixture's probe never ran, and the client never scans again, so `waitForInventory` timed out (`command_fixture_test.go:107`). The scan records one failed probe and does not say why: a failed exec, the three-second budget, or the trust walk. A first step is to log the probe's problem; a repair is likely a retry of a failed probe.
 Repaired on 2026-12-01: the scan logs each failed probe with its problem, its cause and its attempt, and probes a harness again up to two more times after a failed run, a spent budget or an untrusted folder, each time with a fresh budget.
 
-## 1849. On a phone, the real End result page of a project stays behind the lead's column
-
-Found on 2026-12-01 in the browser suite. State: open.
-What happens: `agent-views.spec.ts`, "the real repository Projects widget links only to its own End results", fails on the phone project only. After a link opens a project's End result, the page shows the region "View lead" and no complementary "End result" with the project's goal. The page shows no button to show or hide the lead's conversation, so the check's helper cannot switch to the view.
-What must hold: on a phone, a link to a project's End result shows the End result, and the lead's conversation can be shown and hidden.
-Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` and `TalkToggle`), changed by W7-1 and W8-1 on 2026-11-30 and 2026-12-01.
-Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
-
 ## 1850. A Codex session's tools and approvals depend on the owner's own Codex configuration
 
 Found on 2026-12-01 by the builder of sprint 8's client item. State: open.
@@ -9277,12 +9269,6 @@ What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-clie
 What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
 Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
 
-## 1864. The repository page holds five watches, and a sixth blocks the owner's calls on a loopback address
-
-Found on 2026-12-02 by item s1-repo-W4. State: open.
-What happens: over HTTP/1.1, which a loopback address uses, the browser keeps at most six connections to one server. The repository page on a server that runs agents already holds five watches. When the trends of the command center held a sixth watch, the owner's calls such as "Start repository agent", "Approve" and "Create project" waited without end, and 8 of 20 checks of `e2e/repository-page.spec.ts` failed. The trends now read the first list of sprints and close the stream.
-What must hold: no screen holds so many streams that the owner's calls wait. A new watch on any page counts against the same six connections.
-Where: the watches of `src/frontend/src/server/`. One way is to share streams through one watch of several topics; another is HTTP/2 on the loopback address.
 ## 1865. Runner checkpoints inside a keeper never reach a test
 
 Found on 2026-12-02 by item s1-lt2. State: open.

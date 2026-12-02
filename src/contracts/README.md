@@ -28,6 +28,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `work.proto` | `WorkService` | The board of a project: sprints, tasks, posts, the workflow, teams, the end result and reviews |
 | `usage.proto` | `UsageService` | The limits of each harness account, the recorded tokens with estimated prices, and usage findings |
 | `connections.proto` | `ConnectionService` | Connected GitHub accounts and a search of their repositories |
+| `streams.proto` | `StreamService` | One shared stream that carries several watches of a page, so that a page on HTTP/1.1 keeps connections free for its other calls |
 
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.

@@ -17365,6 +17365,15 @@ What must hold: with a real server the sidebar links Machines directly and leave
 Where: the sidebar in `src/frontend/src/app.tsx`, where these items depend on `live.on`, the old engine's mode.
 Closed on 2026-12-01: repaired by item W10-1 of sprint 10. With the Go server the sidebar links Machines directly, and it shows neither Terminal nor Usage. With any real server the sidebar links Machines.
 
+## 1849. On a phone, the real End result page of a project stays behind the lead's column
+
+Found on 2026-12-01 in the browser suite. State: closed.
+What happens: `agent-views.spec.ts`, "the real repository Projects widget links only to its own End results", fails on the phone project only. After a link opens a project's End result, the page shows the region "View lead" and no complementary "End result" with the project's goal. The page shows no button to show or hide the lead's conversation, so the check's helper cannot switch to the view.
+What must hold: on a phone, a link to a project's End result shows the End result, and the lead's conversation can be shown and hidden.
+Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` and `TalkToggle`), changed by W7-1 and W8-1 on 2026-11-30 and 2026-12-01.
+Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
+Closed on 2026-12-02: the repair of 2026-12-01 holds. A link of a repository's Projects widget chooses the End result view on a phone (`center.tsx`), and the check asserts the End result and the button that shows or hides the lead's conversation directly. In the full browser suite of 2026-12-02 the check passed on the desktop and the phone projects.
+
 ## 1852. A Codex lead cannot call LGTM Studio's tools, because Codex's companion program is not installed
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -17420,6 +17429,15 @@ What happens: every case of `TestCodexToolsPermission` in `src/client/internal/r
 What must hold: the test passes, or it records why it cannot.
 Where: the test, and the start of a scripted Codex agent in a keeper since commit `499edc58`.
 Closed on 2026-12-02: the test failed because item s1-perm-C1 holds a request for the owner, as the permissions design of 2026-12-01 says, while the test expected the runner to refuse it at once. Item s1-int-client changed the test: a request that the runner can describe is held, reported with `RequestAsked` and denied by the command `AnswerRequest`, and a request that it cannot describe is still refused at once. The test passes in about 6 seconds.
+## 1864. The repository page holds five watches, and a sixth blocks the owner's calls on a loopback address
+
+Found on 2026-12-02 by item s1-repo-W4. State: closed.
+What happens: over HTTP/1.1, which a loopback address uses, the browser keeps at most six connections to one server. The repository page on a server that runs agents already holds five watches. When the trends of the command center held a sixth watch, the owner's calls such as "Start repository agent", "Approve" and "Create project" waited without end, and 8 of 20 checks of `e2e/repository-page.spec.ts` failed. The trends now read the first list of sprints and close the stream.
+What must hold: no screen holds so many streams that the owner's calls wait. A new watch on any page counts against the same six connections.
+Where: the watches of `src/frontend/src/server/`. One way is to share streams through one watch of several topics; another is HTTP/2 on the loopback address.
+Count corrected on 2026-12-02 by finding B1 of the website review of stage 1: the count of five was too low. On a server that runs agents, the shell of every page holds five watches: the clients, the repositories, the projects, the agents and the harness choices. A server that offers requests adds the requests and the permission settings. The bell on every page adds the account usage and one watch of reviews for each project that is not archived. So every page holds six or more streams, and a project page adds its stages and its lead's thread. The fixtures of the repository page did not register the bell's watches, so those calls failed at once and freed their connections. What must hold is therefore: no page holds more than five long-lived streams on a loopback address, the bell's watches included.
+Closed on 2026-12-02: the website's watches now share one stream. The new `StreamService` (`streams.proto`) opens one shared stream per page, and each watch starts on it with `StartStream` and ends with `StopStream`. The server runs each watch as an in-process call of its own router with the caller's cookie and origin, so a shared watch passes the same gates as a direct one (`src/server/internal/api/streams.go`). The website routes every server-streaming call through the shared stream when the server lists the service (`src/frontend/src/server/shared-streams.ts`), so a page holds one connection for all of its watches. HTTP/2 was not chosen, because a browser speaks HTTP/2 only over TLS, and the loopback address and the development server speak HTTP/1.1. The checks are `TestStreamServiceCarriesManyWatchesOverOneConnection` and `e2e/shared-streams.spec.ts`, where the fixture holds every watch of the shell, the bell and the page open, as the real server does. There the repository page and a project page each hold one shared stream and at most two open calls, and the owner's approval reaches the server. Without the sharing, the read of the base branch never reached the server. A shared stream takes up to 512 watches, so the bell's watch of reviews for each project fits. A server without `StreamService`, such as the mock server, still opens one connection for each watch.
+
 ## 1826. On Linux, a group kill that reaches only some members can still lead to a proof
 
 Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 2). State: closed.

@@ -1,0 +1,103 @@
+// One shared stream that carries several watches of the website.
+// A browser keeps at most six HTTP/1.1 connections to one server, and every open watch holds one
+// of them. A page on a loopback address therefore shares one stream among its watches, so that
+// its other calls keep a free connection.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// StreamService carries the website's watches over one stream. Every call requires a website
+// session under the rules of AgentService, and no call takes a request key.
+//
+// The website opens one shared stream with OpenStreams. It then starts each watch with
+// StartStream, which names the shared stream, a watch number that the website chooses, the
+// procedure of a Watch call and its request. The server runs that Watch call for the same
+// session, with the same checks as a direct call, and sends each of its responses on the shared
+// stream under the watch number. The website ends a watch with StopStream, or by closing the
+// shared stream, which ends all of its watches.
+//
+// A server lists `lgtm.v1.StreamService` in `GetServerResponse.services` when it offers this
+// service. A website that does not find it there opens each watch as a call of its own.
+service StreamService {
+  // OpenStreams opens a shared stream. The first response names it. Later responses carry the
+  // responses and the ends of its watches. The stream ends with `unauthenticated` when the
+  // session ends. A session holds at most eight shared streams, and a ninth is refused with
+  // `resource_exhausted`.
+  rpc OpenStreams(OpenStreamsRequest) returns (stream OpenStreamsResponse);
+
+  // StartStream starts one watch on a shared stream of the same session. A shared stream that
+  // ended or belongs to another session returns `not_found`. A procedure that is not a Watch
+  // call of the website returns `invalid_argument`, and so does a watch number in use on that
+  // stream. A shared stream holds at most 512 watches, and another is refused with
+  // `resource_exhausted`. The reply comes after the watch is registered, so a response of the
+  // watch may reach the website before the reply.
+  rpc StartStream(StartStreamRequest) returns (StartStreamResponse);
+
+  // StopStream ends one watch. A watch that already ended, or a shared stream that ended, is not
+  // an error.
+  rpc StopStream(StopStreamRequest) returns (StopStreamResponse);
+}
+
+// OpenStreamsRequest opens a shared stream.
+message OpenStreamsRequest {}
+
+// OpenStreamsResponse carries the name of the shared stream, one response of a watch, or the end
+// of a watch.
+message OpenStreamsResponse {
+  // Exactly one is present.
+  oneof change {
+    // The first response names the shared stream for StartStream and StopStream.
+    string opened_id = 1;
+    // One response of a watch.
+    StreamFrame frame = 2;
+    // The end of a watch. No response of that watch follows.
+    StreamEnd end = 3;
+  }
+}
+
+// StreamFrame is one response of a watch.
+message StreamFrame {
+  // The watch number that StartStream named.
+  uint32 watch_id = 1;
+  // The response of the Watch call, in the binary encoding of Protocol Buffers.
+  bytes message = 2;
+}
+
+// StreamEnd is the end of a watch.
+message StreamEnd {
+  // The watch number that StartStream named.
+  uint32 watch_id = 1;
+  // The Connect error code, such as `unauthenticated`, or empty when the Watch call ended without
+  // an error.
+  string code = 2;
+  // The error's sentence, or empty.
+  string message = 3;
+}
+
+// StartStreamRequest starts one watch on a shared stream.
+message StartStreamRequest {
+  // The name from the first response of OpenStreams.
+  string stream_id = 1;
+  // A number that the website chooses, unique among the live watches of the shared stream.
+  uint32 watch_id = 2;
+  // The path of the Watch call, such as `/lgtm.v1.AgentService/WatchAgents`.
+  string procedure = 3;
+  // The request of the Watch call, in the binary encoding of Protocol Buffers.
+  bytes request = 4;
+}
+
+// StartStreamResponse confirms that the watch is registered.
+message StartStreamResponse {}
+
+// StopStreamRequest ends one watch.
+message StopStreamRequest {
+  // The name from the first response of OpenStreams.
+  string stream_id = 1;
+  // The watch number that StartStream named.
+  uint32 watch_id = 2;
+}
+
+// StopStreamResponse confirms the request to end the watch.
+message StopStreamResponse {}

@@ -402,6 +402,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Usage:       usageService,
 		Work:        workService,
 		Connections: connectionService,
+		Streams:     true,
 	})
 
 	// The last probe comes immediately before the listener opens.

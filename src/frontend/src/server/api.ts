@@ -15,6 +15,7 @@ import { SessionService, type GetServerResponse } from '@lgtm/api/session';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
 import { SAMPLE } from './address';
+import { offersSharedStreams, sharingTransport } from './shared-streams';
 import { t } from '../texts';
 
 /** The revision of the contract this website speaks. */
@@ -53,13 +54,16 @@ export class WrongServer extends Error {}
 /** Validates the server's discovery reply and returns the clients that received it. */
 export async function openServer(url: string, sample: { signedIn: boolean }): Promise<ServerCandidate> {
   let transport: Transport;
+  let sharing: ReturnType<typeof sharingTransport> | undefined;
   if (url === SAMPLE) {
     // The sample engine is loaded only when it is used, so a website for a real server does not carry it.
     const { createEngine } = await import('@lgtm/mock-server/engine');
     transport = createRouterTransport(createEngine({ inPage: true, signedIn: sample.signedIn }).routes);
   } else {
     // The session is a cookie of the server, so each call sends the server's cookies.
-    transport = createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) });
+    // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
+    sharing = sharingTransport(createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }));
+    transport = sharing.transport;
   }
   const clients: Api = {
     session: createClient(SessionService, transport),
@@ -75,5 +79,6 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
   if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
+  sharing?.enable(offersSharedStreams(server.services));
   return { url, clients, server };
 }

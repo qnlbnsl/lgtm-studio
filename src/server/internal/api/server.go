@@ -34,6 +34,9 @@ type Options struct {
 	Connections lgtmv1connect.ConnectionServiceHandler
 	// Usage is the limits and token usage of each account. GetServer lists it when it is mounted.
 	Usage lgtmv1connect.UsageServiceHandler
+	// Streams mounts StreamService, which carries the website's watches over one shared stream.
+	// GetServer lists it when it is mounted.
+	Streams bool
 }
 
 // sessionReadMaxBytes bounds every message that the Session service reads, after decompression.
@@ -159,6 +162,10 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.UsageServiceGetUsageProcedure:          true,
 	lgtmv1connect.UsageServiceListUsageFindingsProcedure: true,
 	lgtmv1connect.UsageServiceActOnUsageFindingProcedure: true,
+
+	lgtmv1connect.StreamServiceOpenStreamsProcedure: true,
+	lgtmv1connect.StreamServiceStartStreamProcedure: true,
+	lgtmv1connect.StreamServiceStopStreamProcedure:  true,
 }
 
 // workProcedures holds every procedure of WorkService. The parts of the board answer them, and a
@@ -330,6 +337,15 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewWorkServiceHandler(options.Work,
 			protocol, guard, workDecoding, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler), workProcedures...)
+	}
+	if options.Streams {
+		// A watch on the shared stream runs through this router, with the checks of a direct call.
+		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions),
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.StreamServiceOpenStreamsProcedure,
+			lgtmv1connect.StreamServiceStartStreamProcedure,
+			lgtmv1connect.StreamServiceStopStreamProcedure)
 	}
 	r.link = r.unsupported
 	if options.Link != nil {
@@ -511,6 +527,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.WorkServiceWatchSprintsProcedure] != nil {
 			services = append(services, lgtmv1connect.WorkServiceName)
+		}
+		if r.web[lgtmv1connect.StreamServiceOpenStreamsProcedure] != nil {
+			services = append(services, lgtmv1connect.StreamServiceName)
 		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
