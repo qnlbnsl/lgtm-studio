@@ -353,11 +353,12 @@ export function Board({ s, project, route }: { s: State; project: Project; route
   // A server's sprint names its epic, so the filter lists the names.
   const epics = real ? [...new Set(f.all.map((x) => x.epic).filter(Boolean))].map((name) => ({ id: name, name })) : epicsOf(s, project.id);
   useKey((e) => { if (e.key === 'Escape' && store.state.ui.focus && !store.state.dialog) update((st) => { st.ui.focus = false; }); }, []);
+  // A server has no restore of an archived project, so only the sample offers it.
   if (project.archived) return <div class="page">
     <Empty title={tx('project.board.this_project_is_archived')} icon="archive">
-      <button type="button" class="btn sm" disabled={live.on && board.busy('project:' + project.id)} aria-busy={live.on && board.busy('project:' + project.id)} onClick={() => act.archiveProject(project.id, false)}>
+      {!real && <button type="button" class="btn sm" disabled={live.on && board.busy('project:' + project.id)} aria-busy={live.on && board.busy('project:' + project.id)} onClick={() => act.archiveProject(project.id, false)}>
         {tx('project.board.restore')}
-      </button>
+      </button>}
     </Empty>
   </div>;
   const views = [['board', 'Board', 'kanban'], ['table', 'Table', 'table-2'], ['roadmap', 'Roadmap', 'calendar']];

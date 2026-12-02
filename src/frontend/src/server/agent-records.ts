@@ -158,6 +158,9 @@ export function projectAgentRecords(s: State): void {
     // The repository agent is the lead of the repository's own project. That project is no project of the
     // tree or of All projects: the agent shows under its repository, and its workers beside it.
     if (project.kind === ProjectKind.REPOSITORY) {
+      // A machine's removal archives its repository project, and a set-up on another machine makes a new one. The
+      // archived project's agent cannot be resumed, so the repository shows the agent of its project that is not archived.
+      if (project.archived) continue;
       if (lead.role !== AgentRole.REPOSITORY_AGENT && lead.role !== AgentRole.PROJECT_LEAD) continue;
       if (repositoryAgents.has(repo.id)) continue;
       repositoryAgents.set(repo.id, lead.id);

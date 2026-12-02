@@ -14,6 +14,7 @@ import { RequestBlock, Avatar, Menu, Empty, StateWord } from '../ui';
 import { ServerRequestCard, isServerRequest } from '../thread';
 import { ProjectKind, ProjectMergeState, type Project as ProjectRecord } from '@lgtm/api/projects';
 import * as server from '../server/sync';
+import { projectPhaseName, useEveryStage } from '../server/work-records';
 import type { Agent, Id, Project, Request, Route, State, Status } from '../types';
 import { t as tx } from '../texts';
 
@@ -257,9 +258,16 @@ function archiveServerProject(p: Project) {
   });
 }
 
+/** The phase of a project of the server, from its stage record, or a dash while it is not known. */
+function ServerPhase({ project }: { project: Project }) {
+  const name = projectPhaseName(project.id);
+  return name ? <span>{name}</span> : <span class="muted">—</span>;
+}
+
 export function ProjectTable({ s, projects, showRepo = true }: { s: State; projects: Project[]; showRepo?: boolean }) {
   const now = useNow();
   const real = s.server.agentMode;
+  useEveryStage(s, projects.filter((p) => !p.archived).map((p) => p.id));
   return <table class="table">
     <thead>
       <tr>
@@ -286,7 +294,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
           </a>
         </td>
         {showRepo && <td class="mono muted">{repoOf(s, p).name}</td>}
-        <td>{p.archived ? <span class="muted">—</span> : <StageDots stage={p.stage} />}</td>
+        <td>{p.archived ? <span class="muted">—</span> : real ? <ServerPhase project={p} /> : <StageDots stage={p.stage} />}</td>
         <td><StateWord status={st} /></td>
         <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
         <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>

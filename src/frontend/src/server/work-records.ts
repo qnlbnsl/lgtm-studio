@@ -133,6 +133,7 @@ export function stopWorkRecords(): void {
   for (const board of [...boards.values()]) closeBoard(board);
   for (const room of [...rooms.values()]) closeRoom(room);
   for (const watch of [...stages.values()]) closeStage(watch);
+  if (everyStage) closeEveryStage(everyStage);
   for (const watch of [...teamWatches.values()]) closeTeams(watch);
   for (const watch of [...reviewWatches.values()]) closeReviews(watch);
   askedStatements.clear();
@@ -687,6 +688,78 @@ export const stageLoaded = (projectId: Id): boolean => !!stages.get(projectId)?.
 
 /** The phase and end result of a project, once the server sent them. */
 export const projectStage = (projectId: Id): ProjectStage | undefined => stages.get(projectId)?.stage;
+
+// ---- the phases of every project ---------------------------------------------------------
+// All projects shows the phase of each project. One watch of every project's stage is open while a list of projects
+// is shown, and it closes a short while after the last list leaves, as a project's own stage does.
+interface EveryStageWatch {
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feed: WatchFeed;
+  stages: Map<Id, ProjectStage>;
+}
+let everyStage: EveryStageWatch | undefined;
+
+function openEveryStage(scope: SessionScope): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  let watch = everyStage;
+  if (!watch) {
+    const created: EveryStageWatch = { users: 0, linger: undefined, feed: { controller: new AbortController() }, stages: new Map() };
+    everyStage = watch = created;
+    void followWatch(scope, created.feed, (signal) => workClient(scope).watchProjectStages({}, { signal }), (_, frame: WatchProjectStagesResponse) => {
+      if (everyStage !== created) return;
+      applyChange(created.stages, frame.change, (x) => x.stages);
+      for (const id of created.stages.keys()) ensureWorkflow(scope, id);
+    });
+  }
+  watch.users++;
+  clearTimeout(watch.linger);
+  watch.linger = undefined;
+  const opened = watch;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || everyStage !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || everyStage !== opened) return;
+      closeEveryStage(opened);
+      update(() => {});
+    }, lingerMs);
+  };
+}
+
+function closeEveryStage(watch: EveryStageWatch): void {
+  clearTimeout(watch.linger);
+  watch.feed.controller.abort();
+  if (everyStage === watch) everyStage = undefined;
+}
+
+/**
+ * Keeps the stage of every project open while a list of projects is shown, and reads the workflow of each listed
+ * project, which names its phases. A sample workspace, or a server without the service, opens nothing.
+ */
+export function useEveryStage(s: State, projectIds: readonly Id[]): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  useEffect(() => (scope ? openEveryStage(scope) : undefined), [scope]);
+  const key = projectIds.join(' ');
+  useEffect(() => {
+    if (scope) for (const id of projectIds) ensureWorkflow(scope, id);
+  }, [scope, key]);
+}
+
+/**
+ * The name of the phase that a project is in, or undefined while it is not known. A project gets its stage on the
+ * server's first write that needs it, so a project without one is in the first project phase of its workflow.
+ */
+export function projectPhaseName(projectId: Id): string | undefined {
+  const stage = projectStage(projectId) ?? everyStage?.stages.get(projectId);
+  if (stage) return phaseName(projectId, stage.phaseId);
+  if (!everyStage?.feed.attempt?.initialized) return undefined;
+  return workflowOf(projectId)?.phases.find((p) => p.scope === PhaseScope.PROJECT && p.first)?.name;
+}
 
 function saveStage(stage: ProjectStage | undefined, mark: number): void {
   const watch = stage && stages.get(stage.id);
