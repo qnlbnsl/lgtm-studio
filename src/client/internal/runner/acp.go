@@ -166,10 +166,6 @@ type acpRequest struct {
 	Params  any    `json:"params"`
 }
 
-func openSession(ctx context.Context, process *guardProcess, directory *os.File) (*acpSession, error) {
-	return openHarnessSession(ctx, process, directory, "", "")
-}
-
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
 	// Harness names the adapter's harness. Empty means Claude Code.
@@ -523,6 +519,10 @@ func permissionMode(level linkv1.PermissionLevel) string {
 
 func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (sessionChoices, error) {
 	s.ready = false
+	if !s.filter.complete() {
+		// A live session without the filter would show the agent's output unscreened (issue 1781).
+		return sessionChoices{}, acpSetupFailed
+	}
 	s.mu.Lock()
 	signedOut := s.signedOut
 	s.mu.Unlock()
@@ -575,7 +575,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 
 // The session owner supplies the shared filter before configuring a live lead.
 func (s *acpSession) safeKey(value string) bool {
-	return acpIdentifier(value, 128) && (s.filter.SafeKey == nil || s.filter.SafeKey(value))
+	return acpIdentifier(value, 128) && s.filter.SafeKey != nil && s.filter.SafeKey(value)
 }
 
 type acpPromptHooks struct {

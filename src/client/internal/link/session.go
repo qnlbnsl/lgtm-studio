@@ -174,12 +174,19 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	recoveryErr := errors.Join(r.fault, outageErr, runnerFault)
 	interrupted := errors.Is(recoveryErr, errFolderReportInterrupted)
 	var scanErr error
+	// This skip and the write fence of updateContext each keep a late scan from writing after a
+	// recovery stop. The overlap is intended, so a test that removes only one of them stays green
+	// (issue 1696).
 	if !revisionStop && !interrupted && recoveryStoreCode(recoveryErr) == "" {
 		_, _, scanErr = r.commands.settleScan(completion)
 	}
 	closeErr := store.Close()
 	if shutdownErr != nil {
-		return runnerFailure(logger, "client_stop_failed")
+		storeErr := errors.Join(scanErr, closeErr)
+		if !interrupted {
+			storeErr = errors.Join(recoveryErr, storeErr)
+		}
+		return runnerStopFailure(logger, storeErr)
 	}
 	if revisionStop {
 		r.reportFailure(linkFailureCode(linkErr))
@@ -303,6 +310,21 @@ var errRunnerLifecycle = errors.New("link: agent runner failed")
 func runnerFailure(logger *slog.Logger, event string) (RunOutcome, error) {
 	logger.Error(event, "code", "runner_failed")
 	return RunStopped, errRunnerLifecycle
+}
+
+// runnerStopFailure reports a failed runner shutdown together with the store's fault of the same
+// stop, so the log names both (issue 1792). A history fault keeps its recovery stop, because a
+// restart cannot repair the history; any other store fault joins the runner's error.
+func runnerStopFailure(logger *slog.Logger, storeErr error) (RunOutcome, error) {
+	outcome, err := runnerFailure(logger, "client_stop_failed")
+	if storeErr == nil {
+		return outcome, err
+	}
+	storeOutcome, storeStop := stopForStore(logger, storeErr)
+	if storeOutcome == RunRecoveryStop {
+		return storeOutcome, nil
+	}
+	return outcome, errors.Join(err, storeStop)
 }
 
 func (r *clientRun) shutdownRunner() error {
@@ -700,6 +722,11 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 	if errors.Is(err, ErrSequenceExhausted) {
 		logger.Error("link_stopped", "code", "sequence_exhausted", "message", "An owner must decide how to recover this machine's saved events before restarting.")
 		return RunStopped, nil
+	}
+	if errors.Is(err, ErrStoreUnsafe) {
+		// The file stays refused at every start until its owner or mode changes (issue 1696).
+		logger.Error("link_stopped", "code", "store_unsafe", "message", "client.db must be a regular file of this user that no other account can read or write (mode 0600).")
+		return RunStopped, fmt.Errorf("%s: %w", state.StoreFile, ErrStoreUnsafe)
 	}
 
 	logger.Error("link_stopped", "code", "store_failed", "message", "Could not use client.db.")

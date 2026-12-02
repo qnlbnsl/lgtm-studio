@@ -87,6 +87,10 @@ func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, erro
 // guarded runs work on a process of launch under the guard, in a private folder of its own, within
 // limit. Its error is errGuardUnproved when the process group could not be proven gone.
 func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit time.Duration, work func(context.Context, *guardProcess, *os.File) error) (result error) {
+	if !d.filter.complete() {
+		// Without the filter, nothing that the harness says could be screened (issue 1781).
+		return acpSetupFailed
+	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	path, err := os.MkdirTemp(d.stateDir, "describe-")
@@ -157,53 +161,46 @@ func (d *describer) describeChoices(ctx context.Context, session *acpSession, ve
 	efforts := d.screenOptions(session.selectConfig("thought_level"), nil)
 	modelConfig := session.selectConfig("model")
 	models := d.screenOptions(modelConfig, nil)
-	cut := false
-	for _, group := range []struct {
-		destination *[]*linkv1.HarnessOption
-		options     []*linkv1.HarnessOption
-	}{{&description.Modes, modes}, {&description.DefaultModelEfforts, efforts}} {
-		if !appendDescriptionOptions(description, group.destination, group.options) {
-			cut = true
+	// The description is one fitting prefix of the modes, the default model's efforts, the
+	// default model and the remaining models, in that order. The first entry that does not fit
+	// ends it, so no later entry is added and no later model is probed (issue 1780).
+	cut := !appendDescriptionOptions(description, &description.Modes, modes) ||
+		!appendDescriptionOptions(description, &description.DefaultModelEfforts, efforts)
+	if !cut {
+		for _, option := range models {
+			if option.Id == modelConfig.Current {
+				cut = !appendDescriptionModel(description, option, efforts)
+				break
+			}
 		}
 	}
-
 	for _, option := range models {
-		if option.Id == modelConfig.Current {
-			if !appendDescriptionModel(description, option, efforts) {
-				cut = true
-			}
+		if cut {
 			break
 		}
-	}
-	remaining := true
-	for _, option := range models {
 		if option.Id == modelConfig.Current {
 			continue
 		}
+		// The model itself must fit before the session is asked to change to it.
+		if !appendDescriptionModel(description, option, nil) {
+			cut = true
+			break
+		}
+		model := description.Models[len(description.Models)-1]
 		if err := session.setConfig(ctx, "model", option.Id); err != nil {
 			if errors.Is(err, acpChoiceRefused) {
 				// The account is refused this model, and the session keeps its previous one.
+				description.Models = description.Models[:len(description.Models)-1]
 				continue
 			}
 			if errors.Is(err, acpSignedOut) && !description.SignedIn {
 				// The adapter can advertise choices while signed out and
 				// require authentication to inspect an individual model.
-				if remaining && !appendDescriptionModel(description, option, nil) {
-					cut = true
-					remaining = false
-				}
 				continue
 			}
 			return nil, err
 		}
-		if !remaining {
-			continue
-		}
-		modelEfforts := d.screenOptions(session.selectConfig("thought_level"), nil)
-		if !appendDescriptionModel(description, option, modelEfforts) {
-			cut = true
-			remaining = len(description.Models) > 0 && description.Models[len(description.Models)-1].Id == option.Id
-		}
+		cut = !appendDescriptionOptions(description, &model.Efforts, d.screenOptions(session.selectConfig("thought_level"), nil))
 	}
 	description.Cut = cut
 
@@ -222,7 +219,7 @@ func (d *describer) screenOptions(config acpConfig, keep func(string) bool) []*l
 	seen := make(map[string]bool)
 	config.choices(func(choice acpConfigChoice) bool {
 		if acpIdentifier(choice.ID, 128) && utf8.ValidString(choice.ID) && !seen[choice.ID] &&
-			(d.filter.SafeKey == nil || d.filter.SafeKey(choice.ID)) && (keep == nil || keep(choice.ID)) {
+			d.filter.SafeKey != nil && d.filter.SafeKey(choice.ID) && (keep == nil || keep(choice.ID)) {
 			seen[choice.ID] = true
 			options = append(options, &linkv1.HarnessOption{Id: choice.ID, Label: d.display(choice.Label)})
 		}
@@ -232,10 +229,11 @@ func (d *describer) screenOptions(config acpConfig, keep func(string) bool) []*l
 }
 
 func (d *describer) display(text string) string {
-	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
-	if d.filter.Display != nil {
-		text = d.filter.Display(text, 128)
+	if d.filter.Display == nil {
+		return ""
 	}
+	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
+	text = d.filter.Display(text, 128)
 	return text[:outputPrefix([]byte(text), 128)]
 }
 

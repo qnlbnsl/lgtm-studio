@@ -408,9 +408,13 @@ type Attach struct {
 	ReportsTaken uint64 `protobuf:"varint,5,opt,name=reports_taken,json=reportsTaken,proto3" json:"reports_taken,omitempty"`
 	// Secrets of the filter, as many as fit in the frame. FilterSecrets frames right after the
 	// Attach carry the rest.
-	Secrets       *FilterSecrets `protobuf:"bytes,6,opt,name=secrets,proto3" json:"secrets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Secrets *FilterSecrets `protobuf:"bytes,6,opt,name=secrets,proto3" json:"secrets,omitempty"`
+	// The client that started the keeper attaches it for the first time. The secrets of the keeper's
+	// handoff are then this client's frame 1, and the Attach's secrets its frame 2. Otherwise the
+	// Attach's secrets are frame 1.
+	ContinuesHandoff bool `protobuf:"varint,7,opt,name=continues_handoff,json=continuesHandoff,proto3" json:"continues_handoff,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Attach) Reset() {
@@ -483,6 +487,13 @@ func (x *Attach) GetSecrets() *FilterSecrets {
 		return x.Secrets
 	}
 	return nil
+}
+
+func (x *Attach) GetContinuesHandoff() bool {
+	if x != nil {
+		return x.ContinuesHandoff
+	}
+	return false
 }
 
 // Attached is the keeper's first frame.
@@ -887,7 +898,12 @@ type Report struct {
 	//	*Report_RequestAsked
 	//	*Report_RequestClosed
 	//	*Report_AccountUsageObserved
-	Report        isReport_Report `protobuf_oneof:"report"`
+	Report isReport_Report `protobuf_oneof:"report"`
+	// For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
+	// that the keeper had added when it screened the piece. Zero says that the keeper screened it
+	// before this client attached. The client masks the end of a piece that can still grow into a
+	// secret of a later frame, and the start of the next piece that completes it.
+	SecretFrames  uint64 `protobuf:"varint,9,opt,name=secret_frames,json=secretFrames,proto3" json:"secret_frames,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -997,6 +1013,13 @@ func (x *Report) GetAccountUsageObserved() *v1.AccountUsageObserved {
 		}
 	}
 	return nil
+}
+
+func (x *Report) GetSecretFrames() uint64 {
+	if x != nil {
+		return x.SecretFrames
+	}
+	return 0
 }
 
 type isReport_Report interface {
@@ -1456,7 +1479,10 @@ func (*InstructionsUnavailable) Descriptor() ([]byte, []int) {
 type FilterSecrets struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Secrets that the keeper does not have yet, in every form the client holds them.
-	Secrets       [][]byte `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	Secrets [][]byte `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	// The number of the frame among the frames of secrets that one attached client sends, from 1.
+	// The Attach's secrets count as a frame.
+	Frame         uint64 `protobuf:"varint,2,opt,name=frame,proto3" json:"frame,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1496,6 +1522,13 @@ func (x *FilterSecrets) GetSecrets() [][]byte {
 		return x.Secrets
 	}
 	return nil
+}
+
+func (x *FilterSecrets) GetFrame() uint64 {
+	if x != nil {
+		return x.Frame
+	}
+	return 0
 }
 
 // HandOver asks the keeper to end its agent at its next idle moment with the session saved: when no
@@ -1845,14 +1878,15 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"checkpoint\x18\x16 \x01(\v2\x1a.lgtm.keeper.v1.CheckpointH\x00R\n" +
 	"checkpoint\x12O\n" +
 	"\x11checkpoint_passed\x18\x17 \x01(\v2 .lgtm.keeper.v1.CheckpointPassedH\x00R\x10checkpointPassedB\a\n" +
-	"\x05frame\"\x81\x02\n" +
+	"\x05frame\"\xae\x02\n" +
 	"\x06Attach\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\fR\x06secret\x12\"\n" +
 	"\rclient_run_id\x18\x03 \x01(\tR\vclientRunId\x122\n" +
 	"\x15client_program_sha256\x18\x04 \x01(\fR\x13clientProgramSha256\x12#\n" +
 	"\rreports_taken\x18\x05 \x01(\x04R\freportsTaken\x127\n" +
-	"\asecrets\x18\x06 \x01(\v2\x1d.lgtm.keeper.v1.FilterSecretsR\asecrets\"\xc5\x02\n" +
+	"\asecrets\x18\x06 \x01(\v2\x1d.lgtm.keeper.v1.FilterSecretsR\asecrets\x12+\n" +
+	"\x11continues_handoff\x18\a \x01(\bR\x10continuesHandoff\"\xc5\x02\n" +
 	"\bAttached\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x122\n" +
 	"\x15keeper_program_sha256\x18\x02 \x01(\fR\x13keeperProgramSha256\x12\x19\n" +
@@ -1885,7 +1919,7 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\vCommandDone\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x126\n" +
-	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xa2\x04\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.CommandOutcomeR\aoutcome\"\xc7\x04\n" +
 	"\x06Report\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12A\n" +
 	"\ragent_started\x18\x02 \x01(\v2\x1a.lgtm.link.v1.AgentStartedH\x00R\fagentStarted\x12A\n" +
@@ -1895,7 +1929,8 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\x11message_delivered\x18\x05 \x01(\v2\x1e.lgtm.link.v1.MessageDeliveredH\x00R\x10messageDelivered\x12A\n" +
 	"\rrequest_asked\x18\x06 \x01(\v2\x1a.lgtm.link.v1.RequestAskedH\x00R\frequestAsked\x12D\n" +
 	"\x0erequest_closed\x18\a \x01(\v2\x1b.lgtm.link.v1.RequestClosedH\x00R\rrequestClosed\x12Z\n" +
-	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObservedB\b\n" +
+	"\x16account_usage_observed\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12#\n" +
+	"\rsecret_frames\x18\t \x01(\x04R\fsecretFramesB\b\n" +
 	"\x06report\"9\n" +
 	"\fReportsTaken\x12)\n" +
 	"\x10through_sequence\x18\x01 \x01(\x04R\x0fthroughSequence\"\\\n" +
@@ -1914,9 +1949,10 @@ const file_lgtm_keeper_v1_keeper_proto_rawDesc = "" +
 	"\bresponse\x18\x01 \x01(\v2*.lgtm.link.v1.GetStartInstructionsResponseH\x00R\bresponse\x12K\n" +
 	"\vunavailable\x18\x02 \x01(\v2'.lgtm.keeper.v1.InstructionsUnavailableH\x00R\vunavailableB\b\n" +
 	"\x06answer\"\x19\n" +
-	"\x17InstructionsUnavailable\")\n" +
+	"\x17InstructionsUnavailable\"?\n" +
 	"\rFilterSecrets\x12\x18\n" +
-	"\asecrets\x18\x01 \x03(\fR\asecrets\"\n" +
+	"\asecrets\x18\x01 \x03(\fR\asecrets\x12\x14\n" +
+	"\x05frame\x18\x02 \x01(\x04R\x05frame\"\n" +
 	"\n" +
 	"\bHandOver\"+\n" +
 	"\n" +

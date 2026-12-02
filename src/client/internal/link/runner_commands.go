@@ -540,7 +540,7 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 	case runnerRepository:
 		h.creating = false
 	}
-	result, err := h.store.finish(completion.id, []byte{byte(completion.outcome)}, h.clock.lowerBound())
+	result, err := h.finishReceipt(completion.id, completion.outcome)
 	if err != nil {
 		return err
 	}

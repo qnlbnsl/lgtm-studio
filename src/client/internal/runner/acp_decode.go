@@ -495,17 +495,49 @@ func (d *acpDecoder) visibleTitle(title *[]byte, limit, depth int) error {
 	}
 	*title = (*title)[:0]
 	size := 0
-	d.skipRecording = true
-	err = d.stringValue(func(p []byte) error {
+	keep := func(p []byte) {
 		if remaining := limit - size; remaining > 0 {
 			*title = append(*title, p[:outputPrefix(p, remaining)]...)
 		}
 		size = min(size+len(p), limit+1)
+	}
+	// The title is screened while it is read, so that the cut below sees every registered value
+	// whole (issue 1755). Screening stops once the kept text runs past the limit: a value that
+	// begins after that lies beyond the cut.
+	var stream TextStream
+	if sink, ok := d.sink.(*outputSink); ok && sink.filter.NewText != nil {
+		stream = sink.filter.NewText()
+	}
+	var input [acpTextChunk]byte
+	used := 0
+	push := func() {
+		if used > 0 {
+			keep([]byte(stream.Push(input[:used])))
+			used = 0
+		}
+	}
+	d.skipRecording = true
+	err = d.stringValue(func(p []byte) error {
+		switch {
+		case stream == nil:
+			keep(p)
+		case size <= limit:
+			if len(p) > len(input)-used {
+				push()
+			}
+			used += copy(input[used:], p)
+		}
 		return nil
 	})
 	d.skipRecording = false
 	if err != nil {
 		return err
+	}
+	if stream != nil && size <= limit {
+		push()
+		if size <= limit {
+			keep([]byte(stream.Flush()))
+		}
 	}
 	if size > limit {
 		prefix := (*title)[:outputPrefix(*title, limit-len(outputEllipsis))]

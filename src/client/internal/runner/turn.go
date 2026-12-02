@@ -356,12 +356,24 @@ func (r *Runner) Cancel(ctx context.Context, request *linkv1.CancelTurn, canStar
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
 		return actionFailed, errRunnerCommand
 	}
-	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
-		return r.cancelTurn(ctx, request, canStart)
-	})(ctx)
+	return r.admitCancel(request, canStart)(ctx)
 }
 
-func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, canStart func() bool) (linkv1.CommandOutcome, error) {
+// admitCancel arms the clock of an exact cancellation when it is admitted. Acquiring the writer
+// and delivering the cancel frame get ten seconds from admission, also when the cancellation waits
+// for the lifecycle lock before it runs.
+func (r *Runner) admitCancel(request *linkv1.CancelTurn, canStart func() bool) action {
+	deadline, stop := r.opts.NewCancelTimer(cancelGrace)
+	run := r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		return r.cancelTurn(ctx, request, canStart, deadline)
+	})
+	return func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		defer stop()
+		return run(ctx)
+	}
+}
+
+func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, canStart func() bool, deadline <-chan time.Time) (linkv1.CommandOutcome, error) {
 	r.mu.Lock()
 	if !allowed(canStart) {
 		r.mu.Unlock()
@@ -462,7 +474,7 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 		delivery := &cancelDelivery{done: make(chan struct{})}
 		t.cancel = delivery
 		r.mu.Unlock()
-		delivery.err = r.deliverCancel(ctx, l, t)
+		delivery.err = r.deliverCancel(ctx, l, t, deadline)
 		close(delivery.done)
 		return actionDone, delivery.err
 	}
@@ -502,8 +514,15 @@ func turnObserved(t *runnerTurn) bool {
 	}
 }
 
-func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn) error {
-	tick, stop := r.opts.NewCancelTimer(cancelGrace)
+// deliverCancel writes the cancel frame before tick, the deadline that admitCancel armed. A
+// deadline that passed before the delivery began writes no frame and ends the agent.
+func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn, tick <-chan time.Time) error {
+	select {
+	case <-tick:
+		r.endUnansweredTurn(l, t, reasonOther)
+		return r.waitCancelEvidence(ctx, l, t)
+	default:
+	}
 	writeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type deliveryResult struct {
@@ -523,15 +542,12 @@ func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn) erro
 	var result deliveryResult
 	select {
 	case result = <-written:
-		stop()
 	case <-tick:
-		stop()
 		r.endUnansweredTurn(l, t, reasonOther)
 		cancel()
 		<-written
 		return r.waitCancelEvidence(ctx, l, t)
 	case <-ctx.Done():
-		stop()
 		cancel()
 		<-written
 		return ctx.Err()

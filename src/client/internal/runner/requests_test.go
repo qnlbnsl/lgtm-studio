@@ -42,9 +42,9 @@ func requestTestSession(t *testing.T, harness string) (*acpSession, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = folder.Close() })
-	return &acpSession{dir: folder, harness: harness, filter: OutputFilter{
-		SafeKey: func(value string) bool { return !strings.Contains(value, "secret") },
-	}}, dir
+	filter := fixtureFilter()
+	filter.SafeKey = func(value string) bool { return !strings.Contains(value, "secret") }
+	return &acpSession{dir: folder, harness: harness, filter: filter}, dir
 }
 
 func requestTestOptions(options ...string) string {

@@ -289,7 +289,12 @@ func runnerEnvironment(getenv func(string) string, owner []string) []string {
 	}
 	env := make([]string, 0, len(names)+len(owner))
 	for _, name := range names {
-		if value := getenv(name); value != "" && !listed[name] {
+		value := getenv(name)
+		if name == "PATH" && value != "" {
+			// An agent finds its tools only in the folders that the harness scan trusts (issue 1841).
+			value = harness.AgentSearchPath(value, getenv("HOME"))
+		}
+		if value != "" && !listed[name] {
 			env = append(env, name+"="+value)
 		}
 	}

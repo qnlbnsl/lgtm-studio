@@ -87,6 +87,8 @@ func (s *Store) replayRange(through uint64) (bool, error) {
 		return false, err
 	}
 	floor := s.events.next - uint64(s.events.count)
+	// The below-floor half overlaps the row checks of validateReplayBatch, and a mark equal to
+	// next is refused again by Ack with ErrAckAhead. The overlap is intended (issue 1696).
 	if through >= s.events.next || through < floor-1 {
 		return false, ErrAckAhead
 	}
@@ -102,6 +104,8 @@ func (s *Store) validateReplayBatch(first, limit uint64, filter *OutgoingFilter)
 		end := min(first+limit, s.events.next)
 		for number := first; number < end; number++ {
 			expected := numberKey(number)
+			// A missing number is also refused by the decode below, because the cursor then holds a
+			// later row or none. Both checks stay on purpose (issue 1696).
 			if !bytes.Equal(key, expected[:]) {
 				return ErrStoreDamaged
 			}
@@ -275,6 +279,7 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		facts.GetName() != "" && validReportText(facts.GetName()) &&
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch()) &&
 		optionalReportText(facts.CheckedOutBranch) && optionalReportText(facts.FirstCommit) &&
+		optionalReportText(facts.CurrentCommit) &&
 		validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
 }
 

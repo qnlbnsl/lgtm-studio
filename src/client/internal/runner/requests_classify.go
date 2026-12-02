@@ -461,18 +461,17 @@ func (s *acpSession) requestTool(p *acpPermission, call requestCall, title strin
 // requestDisplay masks a text for display and shortens it to the limit. It reports whether the
 // text was shortened.
 func (s *acpSession) requestDisplay(text string, limit int) (string, bool) {
-	masked := text
-	if s.filter.Display != nil {
-		masked = s.filter.Display(text, limit)
+	if s.filter.Display == nil {
+		return "", text != ""
 	}
-	masked = strings.ToValidUTF8(masked, "�")
+	masked := strings.ToValidUTF8(s.filter.Display(text, limit), "�")
 	n := outputPrefix([]byte(masked), limit)
 	return masked[:n], n < len(masked) || len(text) > limit
 }
 
 // safeRequestKey says whether a path or folder may leave the machine unchanged.
 func (s *acpSession) safeRequestKey(value string) bool {
-	return s.filter.SafeKey == nil || s.filter.SafeKey(value)
+	return s.filter.SafeKey != nil && s.filter.SafeKey(value)
 }
 
 // fitRequestAsked keeps a report within its limit. The preview goes first, and then the paths from

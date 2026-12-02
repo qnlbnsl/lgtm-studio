@@ -1,7 +1,7 @@
 package link
 
 import (
-	"bytes"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -29,6 +29,10 @@ type OutgoingFilter struct {
 	secrets    map[string]struct{}
 	refresh    func() ([]string, error)
 	refreshErr error
+	// joinable holds the secrets that a mask's marker can complete with the text around it, and
+	// joinWindow the most bytes that one of their spellings takes (issue 1697).
+	joinable   map[string]struct{}
+	joinWindow int
 }
 
 // NewOutgoingFilter starts with no known secrets.
@@ -80,9 +84,25 @@ func (f *OutgoingFilter) addSecrets(values []string) {
 		if f.secrets == nil {
 			f.secrets = make(map[string]struct{})
 		}
-		f.secrets[value] = struct{}{}
-		f.secrets[strings.Map(displayCharacter, value)] = struct{}{}
+		for _, form := range []string{value, strings.Map(displayCharacter, value)} {
+			f.secrets[form] = struct{}{}
+			if markerJoins(form) {
+				if f.joinable == nil {
+					f.joinable = make(map[string]struct{})
+				}
+				f.joinable[form] = struct{}{}
+				// An escape spells one byte of a secret in at most three.
+				f.joinWindow = max(f.joinWindow, 3*len(form))
+			}
+		}
 	}
+}
+
+// markerJoins reports whether a secret can appear in masked text although the input did not hold
+// it: it overlaps the marker only with a bracket, or it lies inside the marker. The replacement
+// character stands for an unreadable byte, so a secret that holds it can join that too.
+func markerJoins(secret string) bool {
+	return strings.ContainsAny(secret, "[]\uFFFD") || strings.Contains(redactedText, secret)
 }
 
 // MaskText replaces known secrets in a complete display string.
@@ -151,20 +171,16 @@ func (f *OutgoingFilter) lockSecrets() func() {
 }
 
 func (f *OutgoingFilter) containsSecret(text string) bool {
-	if f != nil {
-		for secret := range f.secrets {
-			if strings.Contains(text, secret) {
-				return true
-			}
-		}
-	}
-	return false
+	return f != nil && runner.ContainsSpelling(text, maps.Keys(f.secrets))
 }
 
 // TextStream masks pieces of one text in order. The caller owns the stream.
 type TextStream struct {
 	filter  *OutgoingFilter
 	pending string
+	// context is the end of the text that the stream returned, so that a marker that joins the
+	// text of an earlier piece into a registered value is found (issue 1697).
+	context string
 }
 
 // NewTextStream starts a text stream with access to current and future registrations.
@@ -178,9 +194,19 @@ func (s *TextStream) Push(piece []byte) string {
 		s.pending += string(piece)
 		return ""
 	}
-	text, suffix := s.filter.maskPrefix(s.pending+string(piece), false)
-	s.pending = strings.Clone(suffix)
-	return s.filter.safeDisplay(text)
+	input := s.pending + string(piece)
+	text, consumed, _ := s.filter.screenAfter(s.context, []byte(input), false, "", len(input)*len(redactedText))
+	s.pending = strings.Clone(input[consumed:])
+	return s.returned(s.filter.safeDisplay(text))
+}
+
+// returned keeps the end of text that the stream gives out as the context of its next piece.
+func (s *TextStream) returned(text string) string {
+	if window := s.filter.joinWindow; window > 0 {
+		s.context += text
+		s.context = strings.Clone(s.context[max(0, len(s.context)-window):])
+	}
+	return text
 }
 
 // Flush returns the remainder of the text and clears the pending suffix.
@@ -190,9 +216,9 @@ func (s *TextStream) Flush() string {
 	if s.filter.screeningError() != nil {
 		return ""
 	}
-	text, _ := s.filter.maskPrefix(s.pending, true)
+	text, _, _ := s.filter.screenAfter(s.context, []byte(s.pending), true, "", len(s.pending)*len(redactedText))
 	s.pending = ""
-	return s.filter.safeDisplay(text)
+	return s.returned(s.filter.safeDisplay(text))
 }
 
 // ScreenOutput derives one pending piece and its raw consumption under the current
@@ -203,10 +229,13 @@ func (s *TextStream) ScreenOutput(raw []byte, final bool, prefix string, limit i
 	if err := s.filter.screeningError(); err != nil {
 		return "", 0, "", err
 	}
-	text, consumed, rest := s.filter.screenPrefix(raw, final, prefix, limit)
+	text, consumed, rest := s.filter.screenAfter(s.context, raw, final, prefix, limit)
 	if s.filter.containsSecret(text) || rest != "" && s.filter.containsSecret(redactedText) {
 		return "", 0, "", errInvalidReport
 	}
+	// The sender may derive the piece again after a stale screening. The context then holds the
+	// piece twice, which can only withhold more text.
+	s.returned(text)
 	return text, consumed, rest, nil
 }
 
@@ -218,6 +247,14 @@ func (f *OutgoingFilter) maskPrefix(text string, final bool) (string, string) {
 // screenPrefix holds a possible longer match and incomplete characters. It
 // stops at the first character that does not fit, leaving its input untouched.
 func (f *OutgoingFilter) screenPrefix(text []byte, final bool, prefix string, limit int) (string, int, string) {
+	return f.screenAfter("", text, final, prefix, limit)
+}
+
+// screenAfter screens text that follows the context, which is the end of text given out before. A
+// marker or character that would complete a registered value with the text before it becomes a
+// replacement character (issue 1697).
+func (f *OutgoingFilter) screenAfter(context string, text []byte, final bool, prefix string, limit int) (string, int, string) {
+	input := string(text)
 	var out strings.Builder
 	if limit <= 16384 {
 		out.Grow(limit)
@@ -232,12 +269,12 @@ func (f *OutgoingFilter) screenPrefix(text []byte, final bool, prefix string, li
 		if !final && !utf8.FullRune(tail) {
 			break
 		}
-		size, partial := f.longestMatch(tail, final)
-		if partial {
+		size, hold := f.span(input[pos:], final)
+		if hold {
 			break
 		}
 		room := limit - out.Len()
-		if size > 0 {
+		if size > 0 && !f.joins(context, out.String(), redactedText) {
 			if room < len(redactedText) {
 				out.WriteString(redactedText[:room])
 				return out.String(), pos + size, redactedText[room:]
@@ -246,36 +283,59 @@ func (f *OutgoingFilter) screenPrefix(text []byte, final bool, prefix string, li
 			pos += size
 			continue
 		}
-		character, width := utf8.DecodeRune(tail)
-		if character == 0 || character == utf8.RuneError && width == 1 {
-			if len("�") > room {
+		width := size
+		if size == 0 {
+			character, n := utf8.DecodeRune(tail)
+			width = n
+			unit := input[pos : pos+width]
+			if character == 0 || character == utf8.RuneError && width == 1 {
+				unit = "\uFFFD"
+			}
+			if !f.joins(context, out.String(), unit) {
+				if len(unit) > room {
+					break
+				}
+				out.WriteString(unit)
+				pos += width
+				continue
+			}
+		}
+		// The marker or the character would complete a registered value with the text before it. A
+		// replacement character stands in its place, so that the piece is not left empty, unless it
+		// joins a value too.
+		if !f.joins(context, out.String(), "\uFFFD") {
+			if len("\uFFFD") > room {
 				break
 			}
 			out.WriteRune(utf8.RuneError)
-		} else {
-			if width > room {
-				break
-			}
-			out.Write(tail[:width])
 		}
 		pos += width
 	}
 	return out.String(), pos, ""
 }
 
-func (f *OutgoingFilter) longestMatch(tail []byte, final bool) (size int, partial bool) {
-	if f != nil {
-		for secret := range f.secrets {
-			if len(secret) > len(tail) {
-				if !final && secret[:len(tail)] == string(tail) {
-					return 0, true
-				}
-			} else if len(secret) > size && bytes.HasPrefix(tail, []byte(secret)) {
-				size = len(secret)
-			}
-		}
+// span reports how many bytes at the front of text one mask covers, or holds a text that more input
+// can still turn into a match.
+func (f *OutgoingFilter) span(text string, final bool) (size int, hold bool) {
+	if f == nil {
+		return 0, false
 	}
-	return size, false
+	return runner.SecretSpan(text, maps.Keys(f.secrets), final)
+}
+
+// joins reports whether writing unit after the context and the text rendered so far completes a
+// secret that can join a marker. Only such a secret is looked for, so that the check costs nothing
+// while none is registered.
+func (f *OutgoingFilter) joins(context, rendered, unit string) bool {
+	if f == nil || len(f.joinable) == 0 {
+		return false
+	}
+	before := context + rendered
+	before = before[max(0, len(before)-f.joinWindow):]
+	secrets := maps.Keys(f.joinable)
+	// A unit that holds a value by itself joins nothing: the final check refuses it.
+	return runner.ContainsSpelling(before+unit, secrets) && !runner.ContainsSpelling(before, secrets) &&
+		!runner.ContainsSpelling(unit, secrets)
 }
 
 func (f *OutgoingFilter) folderPathUnsafe(path, home string) bool {
@@ -535,7 +595,7 @@ func (f *OutgoingFilter) screenFolderFacts(facts *linkv1.FolderFacts) bool {
 	}
 	if f.containsSecret(facts.GetResolvedPath()) || f.containsSecret(facts.GetName()) ||
 		f.containsSecret(facts.GetMainBranch()) || f.containsSecret(facts.GetCheckedOutBranch()) ||
-		f.containsSecret(facts.GetFirstCommit()) {
+		f.containsSecret(facts.GetFirstCommit()) || f.containsSecret(facts.GetCurrentCommit()) {
 		return false
 	}
 	if facts.Remote != nil {

@@ -143,6 +143,11 @@ func openGuardLease(path string, createDir bool) (*os.File, error) {
 		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
 		return nil, errGuardJournal
 	}
+	// An account that can change a folder above could move the journal's folder and put another in
+	// its place (issue 1734).
+	if state.CheckParents(filepath.Dir(dir)) != nil {
+		return nil, errGuardJournal
+	}
 	return openGuardPrivateFile(path+".lease", unix.O_RDWR|unix.O_CREAT)
 }
 

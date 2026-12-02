@@ -65,6 +65,12 @@ type OutputFilter struct {
 	SafeKey func(string) bool
 }
 
+// complete says whether the filter has all three parts. A describer and a live session refuse to
+// start without them, so that nothing they show skips the screening (issue 1781).
+func (f OutputFilter) complete() bool {
+	return f.NewText != nil && f.Display != nil && f.SafeKey != nil
+}
+
 // outputPieceFilter maps screened bytes to their input for a retry or commit.
 type outputPieceFilter interface {
 	ScreenOutput(raw []byte, final bool, prefix string, limit int) (text string, consumed int, rest string, err error)
@@ -110,7 +116,7 @@ func RunOutput(ctx context.Context, reader *bufio.Reader, opts OutputOptions) er
 	defer cancelSink()
 	readCtx, cancelRead := context.WithCancel(sinkCtx)
 	defer cancelRead()
-	s := outputSink{ctx: sinkCtx, requests: make(chan outputRequest)}
+	s := outputSink{ctx: sinkCtx, requests: make(chan outputRequest), filter: opts.Filter}
 	sender := outputSender{ctx: ctx, opts: opts, cancelRead: cancelRead, credit: outputWorkspace}
 	if opts.Filter.NewText != nil {
 		sender.stream = opts.Filter.NewText()
@@ -171,6 +177,8 @@ type outputSink struct {
 	// calls are the turn's calls of the server lgtm on Codex. Only the decoding goroutine uses
 	// it, which also reads the turn's permission requests.
 	calls codexCalls
+	// filter screens the titles that the decoder keeps (issue 1755).
+	filter OutputFilter
 }
 
 func (s *outputSink) Acquire(_ context.Context, size int) error {

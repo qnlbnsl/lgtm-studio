@@ -470,6 +470,8 @@ func (s *Store) fenceWrites() {
 }
 
 func (s *Store) updateContext(ctx context.Context, fn func(*bolt.Tx) error) error {
+	// This fence and Run's skip of the scan settlement after a recovery stop overlap on purpose
+	// (issue 1696).
 	if s.fenced {
 		return context.Canceled
 	}

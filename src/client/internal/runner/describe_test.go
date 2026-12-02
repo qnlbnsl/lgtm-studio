@@ -137,7 +137,41 @@ func TestSprint5Description(t *testing.T) {
 			proto.Size(event) > acpEventLimit {
 			t.Error("the numbered wrapper did not fit the independent event limit")
 		}
-		f.requireProbe(t, "session/set_config_option", "session/set_config_option", "session/set_config_option")
+		// Beta's efforts were cut, so the description ends there and gamma is not probed (issue 1780).
+		f.requireProbe(t, "session/set_config_option", "session/set_config_option")
+	})
+
+	t.Run("cut_in_middle_group_ends_the_prefix", func(t *testing.T) {
+		// The default model's efforts do not all fit. The description is one prefix, so the default
+		// model and the remaining models are left out, and no model is probed (issue 1780).
+		efforts := make([]*linkv1.HarnessOption, 0, 140)
+		for i := range cap(efforts) {
+			efforts = append(efforts, descriptionOption(fmt.Sprintf("e%03d%s", i, strings.Repeat("k", 124)), strings.Repeat("L", 128)))
+		}
+		const retained = 123
+		want := &linkv1.HarnessDescription{
+			AdapterVersion: "fixture", SignedIn: true, Cut: true,
+			Modes:               []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
+			DefaultModelEfforts: efforts[:retained],
+		}
+		next := proto.CloneOf(want)
+		next.DefaultModelEfforts = efforts[:retained+1]
+		if proto.Size(want) > acpDescriptionLimit || proto.Size(next) <= acpDescriptionLimit {
+			t.Fatal("the expected effort prefix did not stop at the description budget")
+		}
+		choices := make([]acpFields, 0, len(efforts))
+		for _, effort := range efforts {
+			choices = append(choices, acpChoice(effort.Id, effort.Label))
+		}
+		modes := acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"))
+		models := acpSelect("model", "model", "local", acpChoice("local", "Local"), acpChoice("small", "Small"))
+		script := describeACPChoices("fixture", true, modes, models,
+			acpSelect("effort", "thought_level", efforts[0].Id, choices...)).
+			config("model", "small", []acpFields{modes, describeCurrent(models, "small")})
+		f := build.describe(t, script, nil, "fixture")
+		report, err := f.run()
+		requireDescription(t, report, err, want)
+		f.requireProbe(t)
 	})
 
 	t.Run("large_session_new_reply", func(t *testing.T) {
@@ -176,7 +210,10 @@ func TestSprint5Description(t *testing.T) {
 			// Keep each later reply small. It only needs to offer the selected model and the next one.
 			offered := choices[i:min(i+2, len(choices))]
 			script = script.config("model", model.Id, []acpFields{acpSelect("model", "model", model.Id, offered...)})
-			probes = append(probes, "session/set_config_option")
+			if i < retainedAlternatives {
+				// A model that does not fit ends the description before it is probed (issue 1780).
+				probes = append(probes, "session/set_config_option")
+			}
 		}
 		f := build.describe(t, script, nil, "fixture")
 		report, err := f.run()
@@ -279,6 +316,7 @@ func largeDescriptionModels(count int) ([]acpFields, []*linkv1.HarnessModel) {
 
 func descriptionFixtureFilter() *OutputFilter {
 	return &OutputFilter{
+		NewText: func() TextStream { return &outputMaskStream{} },
 		SafeKey: func(value string) bool { return !strings.Contains(value, acpFixturePrivate) },
 		Display: func(value string, capBytes int) string {
 			value = strings.ReplaceAll(value, acpFixturePrivate, "*")
@@ -308,7 +346,7 @@ func (b acpFixtureBuild) describe(t *testing.T, script acpScript, filter *Output
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	f := &acpDescriptionFixture{ctx: ctx}
-	f.describer = describer{stateDir: root, helper: b.helper, env: []string{"HOME=" + root}}
+	f.describer = describer{stateDir: root, helper: b.helper, env: []string{"HOME=" + root}, filter: fixtureFilter()}
 	if filter != nil {
 		f.describer.filter = *filter
 	}

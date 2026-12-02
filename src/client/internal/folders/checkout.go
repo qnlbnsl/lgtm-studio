@@ -1309,6 +1309,14 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 			facts.FirstCommit = &first
 		}
 	}
+	// The commit that HEAD names, which an unborn branch does not have.
+	current, err := v.resolveRef("HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if current != "" {
+		facts.CurrentCommit = &current
+	}
 	if _, configured := v.config["remote.origin.url"]; configured {
 		if origin := sanitizeOrigin(v.config.get("remote.origin.url")); origin != "" {
 			facts.Remote = &origin

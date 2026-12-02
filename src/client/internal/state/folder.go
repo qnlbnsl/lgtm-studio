@@ -120,9 +120,15 @@ func lockFolder(lock *os.File, dir string) error {
 	if err := RemoveTemps(dir); err != nil {
 		return err
 	}
-	for _, path := range directoryChain(dir) {
+	chain := directoryChain(dir)
+	for i, path := range chain {
 		if err := SyncDir(path); err != nil {
-			return err
+			// A folder above the state folder that the user may search but not read, such as a shared
+			// folder of mode 0711, cannot be opened for a sync at all, so its sync is skipped (issue 1644).
+			if i < len(chain)-1 && errors.Is(err, os.ErrPermission) {
+				continue
+			}
+			return fmt.Errorf("state: cannot sync %s above or at %s: %w", path, dir, err)
 		}
 	}
 	return nil
@@ -147,6 +153,19 @@ func prepareParent(path string, uid uint32) (string, error) {
 		return "", fmt.Errorf("%w: %w", ErrParentUnsafe, err)
 	}
 
+	return checkChain(path, uid)
+}
+
+// CheckParents resolves the links of path and checks every folder from the root down to it. Each
+// one must belong to the user of the client or to the superuser, and no other account may change
+// it; a folder of the superuser with the sticky bit counts as safe. It returns ErrParentUnsafe
+// otherwise. The guard journal of the runner checks the folders above its own folder with it.
+func CheckParents(path string) error {
+	_, err := checkChain(path, uint32(os.Geteuid()))
+	return err
+}
+
+func checkChain(path string, uid uint32) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrParentUnsafe, err)
@@ -200,7 +219,13 @@ func directoryChain(dir string) []string {
 }
 
 // Paths returns a copy of the paths of the folder.
-func (f *Folder) Paths() Paths { return f.paths }
+// A nil folder has no paths, as Claim on it returns ErrFolderClosed (issue 1644).
+func (f *Folder) Paths() Paths {
+	if f == nil {
+		return Paths{}
+	}
+	return f.paths
+}
 
 // Close releases the lock after every claim has been released.
 func (f *Folder) Close() error {

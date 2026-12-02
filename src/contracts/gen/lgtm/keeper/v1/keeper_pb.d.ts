@@ -249,6 +249,15 @@ export declare type Attach = Message<"lgtm.keeper.v1.Attach"> & {
    * @generated from field: lgtm.keeper.v1.FilterSecrets secrets = 6;
    */
   secrets?: FilterSecrets | undefined;
+
+  /**
+   * The client that started the keeper attaches it for the first time. The secrets of the keeper's
+   * handoff are then this client's frame 1, and the Attach's secrets its frame 2. Otherwise the
+   * Attach's secrets are frame 1.
+   *
+   * @generated from field: bool continues_handoff = 7;
+   */
+  continuesHandoff: boolean;
 };
 
 /**
@@ -533,6 +542,16 @@ export declare type Report = Message<"lgtm.keeper.v1.Report"> & {
     value: AccountUsageObserved;
     case: "accountUsageObserved";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * For a text piece or a piece of a tool's output: the last frame of secrets of the attached client
+   * that the keeper had added when it screened the piece. Zero says that the keeper screened it
+   * before this client attached. The client masks the end of a piece that can still grow into a
+   * secret of a later frame, and the start of the next piece that completes it.
+   *
+   * @generated from field: uint64 secret_frames = 9;
+   */
+  secretFrames: bigint;
 };
 
 /**
@@ -726,6 +745,14 @@ export declare type FilterSecrets = Message<"lgtm.keeper.v1.FilterSecrets"> & {
    * @generated from field: repeated bytes secrets = 1;
    */
   secrets: Uint8Array[];
+
+  /**
+   * The number of the frame among the frames of secrets that one attached client sends, from 1.
+   * The Attach's secrets count as a frame.
+   *
+   * @generated from field: uint64 frame = 2;
+   */
+  frame: bigint;
 };
 
 /**

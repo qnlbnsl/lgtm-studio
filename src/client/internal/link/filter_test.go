@@ -192,6 +192,7 @@ func testFilteredFolderAppend(t *testing.T) {
 		CheckedOutBranch: proto.String("feature/topic"),
 		Remote:           proto.String("https://git.example.test/owner/repo.git"),
 		FirstCommit:      proto.String(strings.Repeat("a", 40)), Clean: true,
+		CurrentCommit: proto.String(strings.Repeat("c", 40)),
 	}
 	for _, tc := range []struct {
 		name   string
@@ -205,6 +206,9 @@ func testFilteredFolderAppend(t *testing.T) {
 		{"checked-out branch", func(f *linkv1.FolderFacts) { f.CheckedOutBranch = proto.String("feature/" + keyForm) }, true},
 		{"first commit", func(f *linkv1.FolderFacts) {
 			f.FirstCommit = proto.String(strings.Repeat("b", 40-len(keyForm)) + keyForm)
+		}, true},
+		{"current commit", func(f *linkv1.FolderFacts) {
+			f.CurrentCommit = proto.String(strings.Repeat("d", 40-len(keyForm)) + keyForm)
 		}, true},
 		{"withheld sanitized origin", func(f *linkv1.FolderFacts) {
 			f.Remote = proto.String("https://git.example.test/owner/" + token + ".git")

@@ -132,6 +132,7 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 	git("commit", "--quiet", "-m", "First fixture commit")
 	first := git("rev-parse", "HEAD")
 	git("commit", "--quiet", "--allow-empty", "-m", "Second fixture commit")
+	current := git("rev-parse", "HEAD")
 	git("checkout", "--quiet", "-b", "topic")
 	const origin = "https://git.example.invalid/team/fixture.git"
 	git("remote", "add", "origin", origin)
@@ -170,7 +171,7 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 		want := folderReadResult{facts: &linkv1.FolderFacts{
 			ResolvedPath: root, Name: "fixture-checkout", MainBranch: "main",
 			CheckedOutBranch: proto.String("topic"), FirstCommit: proto.String(first),
-			Remote: proto.String(origin), Clean: false,
+			Remote: proto.String(origin), Clean: false, CurrentCommit: proto.String(current),
 		}}
 		result, report := nextFolderResult(t, leg, cmd)
 		requireFolderCommandResult(t, result, cmd, commandDone, 1)

@@ -142,6 +142,7 @@ func TestStartChecksBoundAccount(t *testing.T) {
 	var emitted []*linkv1.Event
 	r, err := New(t.Context(), Options{
 		StateDir: root, Limit: 1, RunID: "usage-run", HelperExecutable: build.helper, Env: []string{"HOME=" + root},
+		Filter: fixtureFilter(),
 		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil },
 		Emit: func(_ context.Context, event *linkv1.Event) (uint64, error) {
 			mu.Lock()
@@ -512,7 +513,7 @@ func TestCodexUsageRelay(t *testing.T) {
 	build := buildACPFixture(t)
 	root := claimTestRoot(t)
 	r, err := New(t.Context(), Options{
-		StateDir: root, Limit: 1, RunID: "usage-run", HelperExecutable: build.helper,
+		StateDir: root, Limit: 1, RunID: "usage-run", HelperExecutable: build.helper, Filter: fixtureFilter(),
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
 	})
 	if err != nil {

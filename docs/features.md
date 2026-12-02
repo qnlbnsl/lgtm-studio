@@ -2820,3 +2820,9 @@ What the design must settle:
 - How a change reaches an agent that is already running: at its next start, or never during a start.
 - How the website shows what a session actually received, so that the owner can see why an agent behaved as it did.
 
+## Filters and open panels in the address
+
+Recorded on 2026-12-02 from issue 1595, fault 7.
+A list's filter, an open phase of Status and the terminal panel are not part of a page's address.
+A link therefore cannot open a page with a filter set, a phase open or the terminal shown.
+The design must settle which of these belong in the address, and whether a change of one adds an entry to the browser's history or replaces the current one.

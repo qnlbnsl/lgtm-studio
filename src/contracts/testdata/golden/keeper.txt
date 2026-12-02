@@ -23,6 +23,7 @@ message lgtm.keeper.v1.Attach
   4 client_program_sha256 bytes
   5 reports_taken uint64
   6 secrets lgtm.keeper.v1.FilterSecrets
+  7 continues_handoff bool
 message lgtm.keeper.v1.Attached
   1 protocol_version uint32
   2 keeper_program_sha256 bytes
@@ -55,6 +56,7 @@ message lgtm.keeper.v1.Report
   6 request_asked lgtm.link.v1.RequestAsked oneof=report
   7 request_closed lgtm.link.v1.RequestClosed oneof=report
   8 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
+  9 secret_frames uint64
 message lgtm.keeper.v1.ReportsTaken
   1 through_sequence uint64
 message lgtm.keeper.v1.ToolCall
@@ -72,6 +74,7 @@ message lgtm.keeper.v1.Instructions
 message lgtm.keeper.v1.InstructionsUnavailable
 message lgtm.keeper.v1.FilterSecrets
   1 secrets bytes repeated
+  2 frame uint64
 message lgtm.keeper.v1.HandOver
 message lgtm.keeper.v1.HandedOver
   1 session_id string

@@ -314,7 +314,7 @@ func (f *adapterPinFixture) describe(t *testing.T, success bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	d := describer{stateDir: f.root, helper: f.build.helper, env: []string{"HOME=" + f.root}, resolve: f.cache.resolve}
+	d := describer{stateDir: f.root, helper: f.build.helper, env: []string{"HOME=" + f.root}, resolve: f.cache.resolve, filter: fixtureFilter()}
 	report, err := d.Describe(ctx, acpDescriptionID, &linkv1.DescribeHarness{Harness: "claude"})
 	requireDescriptionIdentity(t, report, err)
 	if success {

@@ -309,7 +309,8 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	// A caught signal returns to its default disposition when the leader execs.
 	// The supervisor leaves cleanup to the control pipe and the guard's exit.
 	shutdownSignals := make(chan os.Signal, 1)
-	signal.Notify(shutdownSignals, unix.SIGINT, unix.SIGHUP, unix.SIGTERM)
+	// The quit signal, which a terminal sends on Control-backslash, is one of them (issue 1747).
+	signal.Notify(shutdownSignals, unix.SIGINT, unix.SIGHUP, unix.SIGTERM, unix.SIGQUIT)
 	defer signal.Stop(shutdownSignals)
 
 	helper, err := os.Executable()

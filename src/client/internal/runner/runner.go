@@ -287,9 +287,7 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
 			return nil, errRunnerCommand
 		}
-		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
-			return r.cancelTurn(ctx, request, canStart)
-		}), nil
+		return r.admitCancel(request, canStart), nil
 	case *linkv1.Command_StopAgent:
 		request := cmd.GetStopAgent()
 		if !validTarget(request.GetAgentId(), request.GetStartId()) {
@@ -805,6 +803,12 @@ func (r *Runner) emit(ctx context.Context, event *linkv1.Event) (uint64, error) 
 	return 0, ctx.Err()
 }
 
+// saveJournal writes a start's journal. Most callers hold the lifecycle lock, because the journal
+// is the durable half of a start's exclusion. The wait for the lease is bounded by guardLeaseWait.
+// The read or write itself is bounded only by the disk of the client's state folder, which also
+// holds client.db: the link saves a command's receipt there before admission, and numbers every
+// report there, inside the gate where CommitRelease and WithInventory take this lock. A stalled disk
+// therefore stalls admission and numbering with or without this lock, and the lock adds no wait.
 func (r *Runner) saveJournal(record guardJournal) error {
 	path := r.journalPath(record.StartID)
 	lease, err := openGuardLease(path, false)

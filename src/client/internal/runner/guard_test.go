@@ -337,6 +337,8 @@ func TestSprint5GuardNative(t *testing.T) {
 			{"interrupt", unix.SIGINT},
 			{"hangup", unix.SIGHUP},
 			{"termination", unix.SIGTERM},
+			// Issue 1747. A terminal sends the quit signal on Control-backslash.
+			{"quit", unix.SIGQUIT},
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				fixture := newGuardFixture(t)
@@ -942,7 +944,12 @@ func (f guardFixture) crash(t *testing.T, pid int) {
 // Keep the process witness locked until the operating system closes its descriptors.
 var guardFixtureLifetime *os.File
 
+// TestMain clears the group's and others' write bits from the creation mask. The guard journal
+// refuses a folder above it that its group can write (issue 1734), as the state folder refuses
+// such a parent, and a host whose mask is 002 would otherwise create every temporary folder of
+// these tests writable by its group.
 func TestMain(m *testing.M) {
+	unix.Umask(0o022)
 	if len(os.Args) != 2 {
 		os.Exit(m.Run())
 	}
@@ -1259,7 +1266,7 @@ func (f guardFixture) runAdapter(ctx context.Context) int {
 	for _, shutdown := range []struct {
 		name   string
 		signal unix.Signal
-	}{{"interrupt", unix.SIGINT}, {"hangup", unix.SIGHUP}, {"termination", unix.SIGTERM}} {
+	}{{"interrupt", unix.SIGINT}, {"hangup", unix.SIGHUP}, {"termination", unix.SIGTERM}, {"quit", unix.SIGQUIT}} {
 		if signal.Ignored(shutdown.signal) {
 			entry.IgnoredSignals = append(entry.IgnoredSignals, shutdown.name)
 		}

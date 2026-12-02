@@ -30,7 +30,9 @@ func CreateExclusive(dir, name string, data []byte) error {
 }
 
 func writeAtomic(dir, name string, data []byte, exclusive bool) error {
-	if name == "" || name == "." || name == ".." ||
+	// The lock and the store keep their own files: a rename over the lock would leave the running
+	// client holding a lock on a file without a name (issue 1644).
+	if name == "" || name == "." || name == ".." || name == LockFile || name == StoreFile ||
 		strings.ContainsRune(name, filepath.Separator) || strings.HasPrefix(name, TempPrefix) {
 		return fmt.Errorf("%w: %q", ErrBadName, name)
 	}
@@ -75,7 +77,12 @@ func writeAtomic(dir, name string, data []byte, exclusive bool) error {
 		return fmt.Errorf("%w: %w", ErrPlacedNotSynced, errors.Join(err, removeErr))
 	}
 	reachStep("dir-synced")
-	return removeErr
+	if removeErr != nil {
+		// The file is in place, so the caller must not read this as a write that changed nothing.
+		// Open removes the temporary name later (issue 1644).
+		return fmt.Errorf("%w: %w", ErrPlacedNotSynced, removeErr)
+	}
+	return nil
 }
 
 func createTemp(dir string) (*os.File, error) {

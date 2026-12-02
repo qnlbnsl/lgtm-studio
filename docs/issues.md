@@ -650,6 +650,8 @@ on the second connection to pass live-view.
 These probe changes do not fix the engine's ask-mode semantics or close
 this issue.
 
+Checked on 2026-12-02 (s1-fix-b4): still open, and its cause is a decision for the owner. The Go client maps both Read only and Ask before every change to Codex's mode `read-only` in `src/client/internal/runner/harness_profile.go`. The pinned Codex adapter 2.12.1 gives that mode the approval policy `on-request`, like every built-in mode except Full access, which uses `never`. The adapter sends the mode's approval policy with every turn, so no setting of the session changes it. Only a mode made from a permission profile takes its approval policy from Codex's own setting `approval_policy`. Codex 0.172.0 refuses `approval_policy = "untrusted"`, its only policy that asked before every command, as no longer supported. So no supported setting makes Codex ask before every change. The owner chooses one of three ways: keep the level for Codex with the meaning that Codex asks when the model requests it, leave the level out for Codex, or map it to another mode. Each way needs one live check with the pinned adapter, which a fixer may not run.
+
 ## 320. Another local user can hold the web server's loopback port while it is down
 
 Triage (2026-11-23): open, P3, security, medium confidence. While the web server is down, another local user could take its port and show a fake page. Basis: Entry open; only the owner being told is decided. No later fix text.
@@ -775,6 +777,8 @@ Cleaning arbitrary account-home history is not implemented in this change.
 Those stores can contain the owner's other sessions and use version-dependent layouts.
 The bounded cache reduces repeated discovery without deleting account data or altering login settings.
 A future harness-specific discovery mode could disable persistence where its supported interface permits it.
+
+Checked on 2026-12-02 (s1-fix-b4): still open, and it waits for a harness home that the client owns. The Go client's description runs the adapter with the account's own home, and it removes only its private working folder (`guarded` in `src/client/internal/runner/describe.go`). The pinned Codex adapter 2.12.1 starts a normal thread for each new session, not an ephemeral one. Whether a session without a prompt leaves a history file needs a run of a real harness, which a fixer may not start. The fix is a home folder that the client owns for each account, so that the client can remove what a description leaves there. The owner placed that folder after the move, with the server holding every sign-in (the decision on issue 1850), so this issue belongs with issues 946 and 1855.
 
 ## 728. Workflow actions have no event or receipt.
 
@@ -1106,19 +1110,6 @@ The next agent of that role receives the override as engine instructions.
 This is the same file-access exposure as `~/.lgtm/workflows`.
 Safe file opening does not isolate programs that run as the same user.
 The exposure is now stated in `docs/roles.md`.
-
-## 1212. Escaped slashes and mixed percent escapes add unmatched base64 spellings.
-
-Triage (2026-11-23): open, P3, security, medium confidence. A base64 secret written with escaped slashes or partial percent escapes is not recognised and hidden. Basis: State: recorded without a fix; the spelling limits are stated in rule 6.
-
-Found: 2026-11-16, from independent review finding m7.
-State: recorded without a fix, as assigned.
-
-Read: `JSON.stringify` leaves base64's alphabet unchanged.
-Read: its identity form does not register optional backslashes before slashes.
-Read: the percent form encodes the complete base64 value with `encodeURIComponent`.
-Read: partly escaping its reserved characters can therefore produce an unmatched spelling.
-Read: rule 6 now states those spelling limits.
 
 ## 1537. A repository has no removal command
 
@@ -2020,20 +2011,6 @@ The server's acknowledgement of one copy's report can then make the other copy f
 Wave 1 does not detect this, like the restore in issue 1641.
 A later wave needs either an acknowledgement that names the report itself, or a way to detect a second copy.
 
-## 1644. Small findings of the reviews of the built client
-
-Found on 2026-11-26, by the reviews after the build of the plan `go-s1-client-local`. The reports are `post-build-a.md` and `post-build-b.md` in `.plans/plans/go-s1-client-local/attack/`. The two major findings, both gaps in tests, went back to the test writer on the same day. These minor ones are open.
-
-1. `Open` of the state folder fails when a parent folder can be searched but not read.
-2. No test fails when the removal of temporary files runs before the lock is taken.
-3. No test fixes what `Create` returns after a file was placed and not synced, and a placed file can be reported as a plain failure.
-4. Three checks of `Load` and `Open` have no test, and `Load` accepts a key file that the plan calls invalid.
-5. `Paths()` on a nil folder panics.
-6. `WriteAtomic` can replace the lock file.
-7. A store file that cannot be opened for permission reasons is reported as damaged.
-8. The test that `Read` copies the payload passes even when the copy is removed, so it proves nothing yet.
-9. No test checks that the store file is opened with sync at creation. The test needs a hook in the implementation.
-
 ## 1646. Limits of the installer of the client that are outside wave 1
 
 Found on 2026-11-26, by the second review round of the plan `go-s3-stack-client`. The plan accepts each of them for wave 1.
@@ -2041,15 +2018,6 @@ Found on 2026-11-26, by the second review round of the plan `go-s3-stack-client`
 1. The installer cannot join a machine again after a removal, a changed port, a restore, or another stack on the same port. The owner does it by hand.
 2. Two runs of the installer at the same time by one user can join twice, and both write the service file.
 3. The installer checks no owner and no mode of the parent folders of the program, of the service unit and of the launch agent.
-
-## 1649. Small findings of the review of the built transport of the client
-
-Found on 2026-11-26, by the review after the build of work item 1 of the plan `go-s3-client-link`. The report is `.plans/plans/go-s3-client-link/attack/post-build-a.md`. Its verdict was to ship. These minor findings are open.
-
-1. The wrapper of the server's address has no test that can fail, and the check that no proxy is taken from the environment cannot fail.
-2. Two layers of defence and the case of a stolen certificate have no test.
-3. Host names are loosely bounded, and a trailing dot gives a second spelling of one host.
-4. The design says the join token carries the fingerprint of the server's certificate and that a machine presents its own certificate. The contract and the code pin the public key of the certificate, and the machine presents none. The design's sentence waits for the owner (issue 1633).
 
 ## 1653. Small findings of the review of the built installer of the client on macOS
 
@@ -2157,6 +2125,8 @@ A process that moves itself into another group or another session is not ended.
 Nothing in sprint 5 looks for such a process.
 
 The next step belongs to sprint 8: decide whether the service manager's own cleanup covers this on Linux and on macOS, and test it.
+
+Note of 2026-12-02 (s1-fix-b12): the service managers do not cover it, and the issue stays open. The client's systemd unit sets `KillMode=process` and its launch agent sets `AbandonProcessGroup`, by the full survival design of 2026-12-01, so a stop of the client leaves every process of an agent running, an escaped one included. On Linux, a process namespace of the agent's own, as the isolation by bubblewrap gives, would end such a process with the agent; a supervisor that is a subreaper would inherit it once its parent ends. macOS has neither. The repair therefore waits for the agent isolation after the move.
 
 ## 1674. Five minor findings of the review of the client's last repairs
 
@@ -2283,18 +2253,7 @@ Found on 2026-11-27, in the review of item 3 of the plan `go-s4-client-folders` 
 2. Several checks of the replay validation cover each other, so no test can tell whether one of them is missing. Nothing behaves wrongly today. A comment at each check should say that the overlap is intended.
 
 Where: `stopForStore` in `src/client/internal/link/session.go`, `validateReplay` and `validateReplayBatch` in `src/client/internal/link/replay.go`, and the unit file of the client's service for the restart limit.
-
-## 1697. Three limits of the client's outgoing filter
-
-Found on 2026-11-27, in the review of item 7 of the plan `go-s4-client-folders` (post-7 1 to post-7 3). The owner's standing decision is that security hardening does not block the build, so the item is closed and these are recorded here.
-
-What must hold:
-
-1. Text that the filter has masked contains no registered value, also when the mask marker itself joins the text around it.
-2. A command identifier that becomes a registered value while its work runs is not written again into a receipt.
-3. When two registered values overlap in a text, the masked span covers both, in whole text and across pieces.
-
-Where: `MaskText`, `TextStream.Push` and the matcher in `src/client/internal/link/filter.go`, and the scan settlement in `src/client/internal/link/commands.go`. Each point needs a test in `src/client/internal/link/filter_test.go` or beside it.
+State: narrowed on 2026-12-02 (s1-fix-b10). An unsafe `client.db` now ends the client with the code `store_unsafe` and a line that names the required owner and mode 0600; `TestRunNamesAnUnsafeStoreFile` in `src/client/internal/link/stop_diagnostics_test.go` failed before. Point 2 is done: comments at `replayRange`, `validateReplayBatch`, the skip of `settleScan` in `Run` and the fence of `updateContext` say that their overlap is intended. Open: the service still restarts without end. `deploy/lgtm-client.service` sets `StartLimitIntervalSec=0` and `Restart=on-failure`, and `deploy/test/installer.sh` checks both lines, so a limit, or an exit status the unit does not restart on, is the owner's decision with the stack team.
 
 ## 1713. A long machine name pushes the machine detail off a phone screen
 
@@ -2353,14 +2312,6 @@ What must hold: for each of the six new actions, a dispatched command can durabl
 Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
 It does not block the build.
 
-## 1734. Only the last folder of the path of the guard journal is checked for its owner and mode
-
-Found on 2026-11-28 by the review of item 4 of the plan `go-s5-client-runner`. The guard journal checks the owner and the mode of its own folder. It does not check the folders above it.
-
-What must hold: every folder from the state root down to the journal folder is owned by the user of the service and is not writable by another account.
-Where: `src/client/internal/runner/guard_journal.go`; the state package of the client.
-It does not block the build.
-
 ## 1737. The table of all projects has no decided text for a project whose machine was removed
 
 Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. A project is kept after its machine and its folder are removed. The table of all projects looks up the machine of every project and expects to find one. The plan names the kept record and the links of the tree, and it does not say what the machine cell shows for such a project.
@@ -2373,22 +2324,6 @@ Decision of the owner on 2026-11-28: the machine cell shows the name of the remo
 What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
 Update of 2026-12-02 (s1-fix-web1): the website keeps the name of a machine that the machine watch removes during the session, and the machine cell of All projects shows it in its muted text (`removedMachineName` in `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/home.tsx`); the case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` checks it. What remains: a fresh visit after the removal has no name to show, because no record of the server keeps the name of a removed machine. That needs a field of the project record in `src/contracts/proto/lgtm/v1/projects.proto` that the server fills, which is outside the website.
 
-## 1747. A quit signal kills the guard supervisor before it writes the exit record
-
-Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. The supervisor of the process guard outlives an interrupt, a hangup and a termination signal. A quit signal, which a terminal sends on Control-backslash, still kills it. The group of the adapter then stays alive without an exit record, and recovery on the same boot refuses it.
-
-What must hold: no signal that a terminal or a service manager sends on an ordinary stop ends the supervisor before the exit record is written. The quit signal joins the three that are caught, and the shutdown case of the test covers it.
-Where: `src/client/internal/runner/guard.go`; `src/client/internal/runner/guard_test.go`.
-It does not block the build.
-
-## 1755. The title of a tool call is cut before it is screened
-
-Found on 2026-11-28 by the fourth review of item 6 of the plan `go-s5-client-runner`. The client cuts the title of a tool call and the subject of a permission note to their display length, and screens the text after the cut. The screening masks whole registered values only. Before the repair of the long titles, the whole title was screened first.
-
-What must hold: the screening of a title sees the whole title, or the cut stays clear of every registered value, before the text becomes a row that the website shows. A test covers a tool title and a permission subject.
-Where: `src/client/internal/runner/acp_decode.go`; `src/client/internal/runner/output.go`; `src/client/internal/link/filter.go`.
-It is a security issue, so it does not block the build. It is also in the security list.
-
 ## 1760. The folder of the cutover receipts is only partly checked as private
 
 Found on 2026-11-28 by the same review. The launcher checks the owner and the write bits of the folder of one commit. The base folder above it is created under the process mask without a check, no test asserts a mode, and the file is renamed into place without a flush to disk.
@@ -2396,22 +2331,6 @@ Found on 2026-11-28 by the same review. The launcher checks the owner and the wr
 What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
 Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
 It is a security issue, so it does not block the build. It is also in the security list.
-
-## 1767. The ten-second bound of an exact cancellation starts at execution, not at admission
-
-Found on 2026-11-28 by the review of item 7 of the plan `go-s5-client-runner`. The runner arms the clock for acquiring the writer and delivering a cancellation when the cancellation runs. The plan states the bound from admission. The two are the same as long as a cancellation is never queued behind earlier ordered work.
-
-What must hold: the delivery clock is armed when the cancellation is admitted, or the dispatch of item 8 never queues an exact cancellation; a test states which.
-Where: `src/client/internal/runner/turn.go`; `src/client/internal/runner/runner.go`; `src/client/internal/link/`.
-It does not block the build. Items 8 and 9 of the plan carry it.
-
-## 1768. The runner reads and writes its journal while it holds the lifecycle lock
-
-Found on 2026-11-28 by the same review. The runner reads the guard journal on admission, saves the journal when it prepares a start, and saves a refusal on a stop before the spawn, all under the lifecycle lock. The release commit and the inventory read, which run inside the numbering gate, take the same lock. A stalled disk during one journal write would hold every admission, every exact stop and the numbering of every release.
-
-What must hold: no journal read or write runs while a numbering callback can wait for the same lock, or the code states the bound.
-Where: `src/client/internal/runner/runner.go`; `src/client/internal/runner/turn.go`.
-It does not block the build.
 
 ## 1769. No test tells the order of covered results by watermark from the order by sequence
 
@@ -2456,22 +2375,6 @@ What must hold: a case with a covered settlement that errors once after both hoo
 Where: `src/server/internal/link/sprint_five_inventory_test.go`; `src/server/internal/link/inbox.go`; `src/server/internal/link/agent_readiness.go`.
 It does not block the build. Item 6 of the plan may carry both cases, because it changes the same files.
 
-## 1780. The description of a harness keeps probing after the size cut
-
-Found on 2026-11-29 by the same review. The plan asks for fitting prefixes in one order: modes, efforts of the default model, the default model, the remaining models. The built description cuts each group on its own, and it still sends one configuration call for every remaining model after a model did not fit.
-
-What must hold: probing stops at the first model that does not fit, and the plan says whether the prefix is global or per group. A case cuts in the middle group.
-Where: `src/client/internal/runner/describe.go`.
-It does not block the build.
-
-## 1781. A describer or session without a display filter screens nothing
-
-Found on 2026-11-29 by the same review. The filter of the describer and of the session is unset by default, and the display functions skip the check when it is unset.
-
-What must hold: every production constructor of a describer or a live session passes the shared filter, and a missing filter refuses to start. A test fails when the filter is absent.
-Where: `src/client/internal/runner/describe.go`; `src/client/internal/runner/acp.go`; the constructors of items 7 and 8.
-It does not block the build. It is also on the security list.
-
 ## 1783. The reserved checkout's Git metadata is not tied from start to release
 
 Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. The repair compares the Git metadata inside one observation. The release resolves the metadata afresh and does not compare it with what the start saw, so a release after the `.git` entry was pointed elsewhere reports a first commit of another repository. The tests also pass when the identity comparison is replaced by a comparison of resolved paths, and when the second check of the `.git` entry is removed, because one other layer catches every swap the tests make.
@@ -2495,14 +2398,6 @@ Found on 2026-11-29 by the review of the repair of item 8 of the plan `go-s5-cli
 
 What must hold: a case frees room between the refused append and the wait, and requires the report and the done receipt.
 Where: `src/client/internal/link/sprint5_dispatch_repair_test.go`; `src/client/internal/link/runner_commands.go`.
-It does not block the build.
-
-## 1792. A failed runner shutdown hides a store fault and a close error
-
-Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. When the shutdown of the runner fails, the client returns the runner failure alone. The error of closing the store, the recovery error and the scan error are dropped, so the log names only the runner.
-
-What must hold: the joined store errors are logged before the return, or the store stop is returned when it has a fault code.
-Where: the stop path of `src/client/internal/link/session.go`.
 It does not block the build.
 
 ## 1811. On macOS, a sign-in to Claude Code made in a remote shell is not seen by the client's background service
@@ -2585,16 +2480,6 @@ In the same three runs, `TestProjectStartupRepositoryWatch/LargeRemoval` in `src
 What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 Where: the wait for the marker `prefix-written` in `src/linktest/sprint_five_lifecycle_test.go`.
 
-## 1841. The runner gives a real agent the whole search path of the client service
-
-Found on 2026-11-30 by the repair of issue 1834, read from the code and not observed. State: open, not repaired.
-What happens: when the runner starts an agent, `guardEnvironment` in `src/client/internal/runner/guard.go` passes the service's `PATH` to the adapter. It checks only that each entry is absolute. The adapter starts Claude Code, and Claude Code and the agent's shell commands find `git` and every other tool through that path.
-A folder on the service search path that a checkout or another account can write therefore supplies executables to every agent, with the service user's rights, in whatever folder the agent works. This is the exposure of issue 1834, through the agent instead of the version probe.
-Why the repair of issue 1834 does not cover it: the same check on the agent's path would remove folders that agents need. On macOS, `/opt/homebrew/bin` is writable by the group `admin`, so every agent there would lose the tools of Homebrew, among them Node. A folder of personal scripts inside a dotfiles checkout would also leave every agent's path. An agent runs the code of its own checkout on purpose, so where an agent may find its tools is a decision of its own.
-What should happen: the owner decides which folders an agent may find tools in. One option is the check of the harness scan, with exceptions for package manager folders that the owner names.
-Note of 2026-11-30: the rule of the harness scan now has those exceptions (the private group of the user, the group `admin` below `/opt/homebrew` on macOS, and the package manager prefixes; see issue 1834). The runner should take the same rule for the agent's search path, through `walkTrusted` and `servicePolicy` in `src/client/internal/harness/trust.go`. A dotfiles checkout on the path would still be refused.
-Where: `guardEnvironment` in `src/client/internal/runner/guard.go`, and `runnerEnvironment` in `src/client/internal/app/client.go`, which reads the service's `PATH`.
-
 ## 1843. The browser case of a reader above the end of a growing transcript failed once on the phone
 
 Found on 2026-11-30 by the repair of issue 1842, in one of two runs of the whole browser suite with eight workers on HEAD `9b4848ee` plus that repair, which changes only one test file. State: open, not examined.
@@ -2648,10 +2533,3 @@ What happens: in one of three runs of `TestSurvivalCommandsAcrossRestart/SteerHa
 What must hold: a command that a keeper took before a restart settles once after the restart, and the client stops on SIGTERM.
 Where: the keeper's settlement of taken commands (`settledAt` in `src/client/internal/runner/keeper.go`) and the client's attach.
 Note on 2026-12-02 (s1-fix-survival): the failure came back in two of about ten runs of the check, and a goroutine dump was not caught. Two parts are fixed. The restarted client's stop released a kept start that its keeper still held and waited for the keeper's lease (issue 1871). A report that the link refused while the client ran ended the agent, but the client's reader then left, so `link.gone` never closed and a kept command waited for ever (finding M1 of the second review of the keeper). Which report fault started the stall in the check is not known, so the entry stays open: a repeat now shows the lead failed with "other" instead of a Steer that stays open.
-
-## 1876. A new sign-in value can leave the machine split across two reports of a keeper
-
-Found on 2026-12-02 by item s1-fix-secrets, by reading the code. State: open.
-What happens: a keeper masks its agent's output with the secrets that the client gave it. The client gives it a new value only at its next check, up to five seconds after the link's filter read the value (`refreshKeeperSecrets`). Until then, the keeper does not hold back a text end that can grow into the new value. If the agent prints the value in that time and the keeper's sender cuts the text inside it, each report holds only a part. The link's final check screens each report alone, so both parts pass, and the server stores the value in two pieces. A report that holds the whole value is screened again since issue 1867.
-What must hold: no part of a value that the link's filter knows leaves the machine, also in the seconds after a sign-in changed.
-Where: `refreshKeeperSecrets` and `takeReport` in `src/client/internal/runner/keeper_client.go`, and the keeper's text stream in `src/client/internal/runner/keeper_filter.go`.

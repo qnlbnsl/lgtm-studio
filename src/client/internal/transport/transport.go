@@ -23,6 +23,8 @@ var ErrCertificateKeyMismatch = errors.New("transport: certificate key mismatch"
 
 var errInvalidOrigin = errors.New("transport: invalid server origin")
 
+var errNotLoopback = errors.New("transport: plain HTTP dial requires a loopback address")
+
 // ParseOrigin returns the canonical origin allowed by the client transport.
 func ParseOrigin(raw string) (string, error) {
 	origin, err := parseOrigin(raw)
@@ -59,10 +61,13 @@ func parseOrigin(raw string) (*url.URL, error) {
 			return nil, errInvalidOrigin
 		}
 		host = ip.String()
+	} else if ipErr == nil && ip.Is4() {
+		host = ip.String()
 	} else if !validHostName(host) {
 		return nil, errInvalidOrigin
 	} else {
-		host = strings.ToLower(host)
+		// A trailing dot names the same host, so the canonical form drops it (issue 1649).
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
 	}
 	if origin.Scheme == "http" && host != "localhost" && !ip.Unmap().IsLoopback() {
 		return nil, errors.New("transport: plain HTTP requires a loopback origin")
@@ -85,19 +90,29 @@ func parseOrigin(raw string) (*url.URL, error) {
 	return origin, nil
 }
 
+// validHostName accepts a DNS name of at most 253 bytes with labels of letters, digits and inner
+// hyphens of at most 63 bytes each. A last label of digits only or one that starts with 0x is
+// refused, because a resolver may read such a name as a numeric address (issue 1649).
 func validHostName(host string) bool {
 	name := strings.TrimSuffix(host, ".")
-	if name == "" || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") {
+	if name == "" || len(name) > 253 {
 		return false
 	}
-	for _, c := range name {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '.', c == '_':
-		default:
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
+		for _, c := range label {
+			switch {
+			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
+			default:
+				return false
+			}
+		}
 	}
-	return true
+	last := strings.ToLower(labels[len(labels)-1])
+	return strings.Trim(last, "0123456789") != "" && !strings.HasPrefix(last, "0x")
 }
 
 // NewHTTPClient returns a client for the given origin. The caller closes its idle
@@ -264,7 +279,7 @@ func loopbackDialer(dialer *net.Dialer) func(context.Context, string, string) (n
 		}
 		ip, err := netip.ParseAddr(host)
 		if err != nil || ip.Zone() != "" || !ip.Unmap().IsLoopback() {
-			return nil, errors.New("transport: plain HTTP dial requires a loopback address")
+			return nil, errNotLoopback
 		}
 		return dialer.DialContext(ctx, network, address)
 	}

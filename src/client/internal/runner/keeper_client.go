@@ -92,6 +92,14 @@ type keeperLink struct {
 	heldEnd bool
 	// takenKey names the keeper in the link's store of taken reports, or is empty without one.
 	takenKey string
+
+	// frames holds the secrets of each frame that the client gave the keeper, frame 1 first. mu
+	// guards it. A report names the last frame that the keeper had when it screened its text, so the
+	// client knows which secrets the keeper lacked (issue 1876).
+	frames [][]string
+	// pieces holds the end of each text item and each tool's output, so that a secret split across
+	// two pieces is found. Only the reader uses it.
+	pieces map[keeperPieceKey]keeperPieceEnd
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
@@ -213,6 +221,10 @@ func (k *keeperLink) keeps(l *lead) bool {
 func (k *keeperLink) unsent(secrets []string) [][]byte {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	return k.unsentLocked(secrets)
+}
+
+func (k *keeperLink) unsentLocked(secrets []string) [][]byte {
 	var values [][]byte
 	for _, secret := range secrets {
 		if _, ok := k.sent[secret]; ok {
@@ -230,11 +242,27 @@ func (k *keeperLink) unsent(secrets []string) [][]byte {
 // sendSecrets gives the keeper the filter's secrets that it does not have yet, in as many frames
 // as they need (issue 1868).
 func (k *keeperLink) sendSecrets(secrets []string) {
-	for _, chunk := range secretChunks(k.unsent(secrets), keeperSecretsRoom) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.pushFramesLocked(secretChunks(k.unsentLocked(secrets), keeperSecretsRoom))
+}
+
+// pushFramesLocked numbers frames of secrets in the order that they travel. k.mu is held.
+func (k *keeperLink) pushFramesLocked(chunks [][][]byte) {
+	for _, chunk := range chunks {
+		k.recordFrameLocked(chunk)
 		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_FilterSecrets{
-			FilterSecrets: &keeperv1.FilterSecrets{Secrets: chunk},
+			FilterSecrets: &keeperv1.FilterSecrets{Secrets: chunk, Frame: uint64(len(k.frames))},
 		}})
 	}
+}
+
+func (k *keeperLink) recordFrameLocked(chunk [][]byte) {
+	frame := make([]string, len(chunk))
+	for i, secret := range chunk {
+		frame[i] = string(secret)
+	}
+	k.frames = append(k.frames, frame)
 }
 
 // secretChunks splits secrets into lists whose FilterSecrets each encode in at most room bytes.
@@ -504,7 +532,16 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
 		Checkpoints: r.opts.Checkpoint != nil,
 	}
+	if r.opts.Secrets != nil {
+		// The keeper starts with the filter's secrets (issue 1876).
+		handoff.Secrets = r.filterSecrets()
+	}
 	data, err := json.Marshal(handoff)
+	if err == nil && len(data) > keeperHandoffLimit {
+		// The secrets that do not fit travel in the Attach and in frames after it.
+		handoff.Secrets = nil
+		data, err = json.Marshal(handoff)
+	}
 	if err != nil || len(data) > keeperHandoffLimit {
 		return nil, errGuardStart
 	}
@@ -558,7 +595,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	r.mu.Lock()
 	l.record = record
 	r.mu.Unlock()
-	link, err := r.attachKeeper(ctx, record)
+	link, err := r.attachKeeperAfter(ctx, record, handoff.Secrets, true)
 	if err != nil {
 		return fail(err)
 	}
@@ -567,6 +604,12 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 
 // attachKeeper connects to the keeper of a record and reads its Attached.
 func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeperLink, error) {
+	return r.attachKeeperAfter(ctx, record, nil, false)
+}
+
+// attachKeeperAfter attaches a keeper. The client that started the keeper continues the numbering
+// of the secrets of its handoff, which are its frame 1 (issue 1876).
+func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, handoff []string, continues bool) (*keeperLink, error) {
 	secret, err := hex.DecodeString(record.KeeperSecret)
 	if err != nil || len(secret) != keeperSecretBytes {
 		return nil, errGuardJournal
@@ -584,7 +627,11 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	taken := r.readTaken(record)
 	attach := &keeperv1.Attach{
 		ProtocolVersion: keeperProtocolVersion, Secret: secret, ClientRunId: r.opts.RunID,
-		ClientProgramSha256: r.program(), ReportsTaken: taken,
+		ClientProgramSha256: r.program(), ReportsTaken: taken, ContinuesHandoff: continues,
+	}
+	attachFrame := uint64(1)
+	if continues {
+		attachFrame = 2
 	}
 	// The Attach carries as many secrets as fit beside it, and FilterSecrets frames carry the rest
 	// right after it (issue 1868).
@@ -597,8 +644,8 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 			values[i] = []byte(value)
 		}
 		frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: attach}}
-		first := secretChunks(values, keeperSecretsRoom-proto.Size(frame))
-		attach.Secrets = &keeperv1.FilterSecrets{}
+		first := secretChunks(values, keeperSecretsRoom-proto.Size(frame)-protowire.SizeTag(2)-protowire.SizeVarint(attachFrame))
+		attach.Secrets = &keeperv1.FilterSecrets{Frame: attachFrame}
 		if len(first) > 0 {
 			attach.Secrets.Secrets = first[0]
 			values = values[len(first[0]):]
@@ -628,12 +675,14 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	}
 	_ = raw.SetDeadline(time.Time{})
 	link := newKeeperLink(newKeeperConn(raw), attached, taken)
-	link.unsent(secrets)
-	for _, chunk := range rest {
-		link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_FilterSecrets{
-			FilterSecrets: &keeperv1.FilterSecrets{Secrets: chunk},
-		}})
+	link.mu.Lock()
+	link.unsentLocked(secrets)
+	if continues {
+		link.recordFrameLocked(stringBytes(handoff))
 	}
+	link.recordFrameLocked(attach.GetSecrets().GetSecrets())
+	link.pushFramesLocked(rest)
+	link.mu.Unlock()
 	if r.opts.KeeperTaken != nil {
 		link.takenKey = keeperTakenKey(record)
 	}
@@ -829,6 +878,15 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	}
 	if event != nil {
 		event.HappenedAt = timestamppb.Now()
+		if output := event.GetThreadOutput(); output.GetText() != nil || output.GetToolOutput() != nil {
+			secrets := r.filterSecrets()
+			stale := link.staleSecrets(report.GetSecretFrames(), secrets)
+			if len(stale) > 0 {
+				// The keeper gets the secrets that it lacked at once.
+				link.sendSecrets(secrets)
+			}
+			link.guardPiece(event, secrets, stale)
+		}
 		var err error
 		mark := keeperTakenMark{key: link.takenKey, sequence: report.GetSequence()}
 		if event.GetAgentStarted() != nil {

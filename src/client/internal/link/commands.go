@@ -298,6 +298,8 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			return false, nil
 		}
 		if !clock.canStart(admission, cmd.ExpiresAt) {
+			// The receipt's write takes the filter's lock again.
+			unlock()
 			return false, h.finishCommand(ctx, attempt, outcomeExpired)
 		}
 		if operationKind != 0 {
@@ -315,6 +317,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			unlock()
 			return h.restart(ctx, attempt)
 		}
+		unlock()
 		return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
 	default:
 		return false, ErrStoreDamaged
@@ -365,8 +368,21 @@ func (h *commandHandler) settleScan(completion scanCompletion) (commandAttempt, 
 	if completion.err != nil {
 		return commandAttempt{}, savedResult{}, completion.err
 	}
-	result, err := h.store.finish(attempt.id, []byte{byte(completion.outcome)}, h.clock.lowerBound())
+	result, err := h.finishReceipt(attempt.id, completion.outcome)
 	return attempt, result, err
+}
+
+// finishReceipt writes a command's finished receipt. The identifier is checked again under the
+// filter's lock through the write, because the filter can learn it while the work runs. A command
+// whose identifier became a secret keeps its started receipt and takes the invalid-frame path
+// (issue 1697).
+func (h *commandHandler) finishReceipt(id string, outcome linkv1.CommandOutcome) (savedResult, error) {
+	unlock := h.filter.lockSecrets()
+	defer unlock()
+	if h.filter.containsSecret(id) {
+		return savedResult{}, ErrInvalidCommand
+	}
+	return h.store.finish(id, []byte{byte(outcome)}, h.clock.lowerBound())
 }
 
 // stopScan joins an active worker and leaves its result for the owner to settle.
@@ -385,7 +401,7 @@ func (h *commandHandler) restart(ctx context.Context, attempt commandAttempt) (b
 	if err != nil {
 		return false, err
 	}
-	result, err := h.store.finish(attempt.id, []byte{byte(outcomeDone)}, h.clock.lowerBound())
+	result, err := h.finishReceipt(attempt.id, outcomeDone)
 	if err != nil {
 		return false, err
 	}
@@ -398,7 +414,7 @@ func (h *commandHandler) restart(ctx context.Context, attempt commandAttempt) (b
 }
 
 func (h *commandHandler) finishCommand(ctx context.Context, attempt commandAttempt, outcome linkv1.CommandOutcome) error {
-	result, err := h.store.finish(attempt.id, []byte{byte(outcome)}, h.clock.lowerBound())
+	result, err := h.finishReceipt(attempt.id, outcome)
 	if err != nil {
 		return err
 	}

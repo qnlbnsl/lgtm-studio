@@ -130,20 +130,22 @@ func load(path string, public ed25519.PublicKey, register func(...string)) (*Cre
 }
 
 func decodeCredential(data []byte, public ed25519.PublicKey, register func(...string)) (*Credential, error) {
+	// The key file has one form: lines that end in a line feed, one block without headers, and at
+	// most one line feed after it. Another form is refused (issue 1644).
+	if bytes.IndexByte(data, '\r') >= 0 {
+		return nil, ErrKeyInvalid
+	}
 	firstLine, body, ok := bytes.Cut(data, []byte("\n"))
-	if !ok || string(bytes.TrimSuffix(firstLine, []byte("\r"))) != "-----BEGIN PRIVATE KEY-----" ||
+	if !ok || string(firstLine) != "-----BEGIN PRIVATE KEY-----" ||
 		bytes.Contains(body, []byte("-----BEGIN ")) {
 		return nil, ErrKeyInvalid
 	}
-	end, hasCRLF := bytes.CutSuffix(body, []byte("\r\n"))
-	if !hasCRLF {
-		end = bytes.TrimSuffix(body, []byte("\n"))
-	}
+	end := bytes.TrimSuffix(body, []byte("\n"))
 	if !bytes.HasSuffix(end, []byte("\n-----END PRIVATE KEY-----")) {
 		return nil, ErrKeyInvalid
 	}
 	block, rest := pem.Decode(data)
-	if block == nil || len(rest) != 0 || block.Type != keyBlockType {
+	if block == nil || len(rest) != 0 || block.Type != keyBlockType || len(block.Headers) != 0 {
 		return nil, ErrKeyInvalid
 	}
 	// The key parser accepts trailing bytes after the encoded value.

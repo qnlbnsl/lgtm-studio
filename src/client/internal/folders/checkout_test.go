@@ -283,6 +283,69 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 }
 
+// TestInspectFolderCurrentCommit holds the commit that HEAD names in the report of a folder
+// (issue 1821): the tip of a branch other than the main branch, a detached commit, a packed
+// branch, a linked worktree, and none while the branch is unborn.
+func TestInspectFolderCurrentCommit(t *testing.T) {
+	current := func(t *testing.T, facts *linkv1.FolderFacts, want string) {
+		t.Helper()
+		if (facts.CurrentCommit != nil) != (want != "") || facts.GetCurrentCommit() != want {
+			t.Errorf("the report names the current commit %q (present %t), want %q",
+				facts.GetCurrentCommit(), facts.CurrentCommit != nil, want)
+		}
+	}
+
+	t.Run("branch tip, other branch and detached commit", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "main")
+		first := f.commit(t, root, "first")
+		tip := f.commit(t, root, "tip")
+		_, facts := checkoutMetadata(t, root, f.home, root)
+		current(t, facts, tip)
+
+		f.gitCommand(t, root, "checkout", "--quiet", "-b", "topic", first)
+		topic := f.commit(t, root, "topic")
+		_, facts = checkoutMetadata(t, root, f.home, root)
+		checkoutBranches(t, facts, "topic", "topic", first)
+		current(t, facts, topic)
+
+		f.gitCommand(t, root, "checkout", "--quiet", "--detach", first)
+		_, facts = checkoutMetadata(t, root, f.home, root)
+		current(t, facts, first)
+	})
+
+	t.Run("packed branch", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "topic")
+		f.commit(t, root, "first")
+		tip := f.commit(t, root, "tip")
+		f.gitCommand(t, root, "pack-refs", "--all", "--prune")
+		if _, err := os.Stat(filepath.Join(root, ".git", "refs", "heads", "topic")); !os.IsNotExist(err) {
+			t.Fatal("the fixture branch is still a loose ref")
+		}
+		_, facts := checkoutMetadata(t, root, f.home, root)
+		current(t, facts, tip)
+	})
+
+	t.Run("linked worktree", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		main := f.repo(t, "checkout", "main")
+		f.commit(t, main, "first")
+		linked := filepath.Join(f.base, "linked")
+		f.gitCommand(t, main, "worktree", "add", "--quiet", "-b", "topic", linked)
+		tip := f.commit(t, linked, "linked tip")
+		_, facts := checkoutMetadata(t, linked, f.home, linked)
+		current(t, facts, tip)
+	})
+
+	t.Run("unborn branch", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		root := f.repo(t, "checkout", "unborn")
+		_, facts := checkoutMetadata(t, root, f.home, root)
+		current(t, facts, "")
+	})
+}
+
 func TestInspectFolderRefusals(t *testing.T) {
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "topic")

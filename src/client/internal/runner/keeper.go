@@ -56,6 +56,10 @@ type keeperHandoff struct {
 	// Checkpoints says that the client runs with checkpoints, which only tests do. The keeper then
 	// relays the checkpoints that only its own runner reaches.
 	Checkpoints bool `json:",omitempty"`
+	// Secrets are the secrets of the client's filter when it started the keeper, so that the keeper
+	// never screens its agent's output with an empty list. They are the client's frame 1 (issue
+	// 1876).
+	Secrets []string `json:",omitempty"`
 }
 
 const (
@@ -136,21 +140,24 @@ type keeper struct {
 	ctx      context.Context
 	stop     context.CancelFunc
 
-	mu           sync.Mutex
-	conn         *keeperConn
-	reports      []*keeperv1.Report
-	reportBytes  int
-	sequence     uint64
-	space        chan struct{}
-	commands     []*keeperv1.TakenCommand
-	byCommand    map[string]*keeperv1.TakenCommand
-	tools        map[string]*keeperWait[*keeperv1.ToolAnswer]
-	toolOrder    []string
-	guidance     *keeperWait[*keeperv1.Instructions]
-	gone         *keeperv1.GroupGone
-	ending       bool
-	acknowledged bool
-	changed      chan struct{}
+	mu          sync.Mutex
+	conn        *keeperConn
+	reports     []*keeperv1.Report
+	reportBytes int
+	// screenLengths holds, for each kept piece of text, the length of the filter's list that
+	// screened it (issue 1876).
+	screenLengths map[uint64]int
+	sequence      uint64
+	space         chan struct{}
+	commands      []*keeperv1.TakenCommand
+	byCommand     map[string]*keeperv1.TakenCommand
+	tools         map[string]*keeperWait[*keeperv1.ToolAnswer]
+	toolOrder     []string
+	guidance      *keeperWait[*keeperv1.Instructions]
+	gone          *keeperv1.GroupGone
+	ending        bool
+	acknowledged  bool
+	changed       chan struct{}
 
 	// settledAt is the sequence of the last report before each command's outcome. Attached names an
 	// outcome only when the client took every report up to it.
@@ -250,6 +257,7 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 		tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1),
 		requests: record.Requests,
 	}
+	k.filter.handoff(handoff.Secrets)
 	return k, nil
 }
 
@@ -472,15 +480,15 @@ func (k *keeper) serve(raw net.Conn) {
 	}
 	_ = raw.SetReadDeadline(time.Time{})
 	conn := newKeeperConn(raw)
-	if attach.Secrets != nil {
-		k.filter.add(attach.GetSecrets().GetSecrets())
-	}
 
 	// The inner runner's lock is never taken under the keeper's lock.
 	session, idle := k.innerState()
 	k.mu.Lock()
 	previous := k.conn
 	k.conn = conn
+	// The filter's frames switch to the new client together with the connection, so that a frame of
+	// the previous client counts for neither (issue 1876).
+	k.filter.attach(attach.GetSecrets().GetSecrets(), attach.GetContinuesHandoff())
 	k.dropReportsLocked(attach.GetReportsTaken())
 	attached := &keeperv1.Attached{
 		ProtocolVersion: keeperProtocolVersion, KeeperProgramSha256: k.program,
@@ -490,6 +498,11 @@ func (k *keeper) serve(raw net.Conn) {
 	}
 	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
 	for _, report := range k.reports {
+		if length, ok := k.screenLengths[report.GetSequence()]; ok {
+			// The report names the frames of this client that screened it (issue 1876).
+			report = proto.CloneOf(report)
+			report.SecretFrames = k.filter.framesHeld(length)
+		}
 		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
 	}
 	for _, id := range k.toolOrder {
@@ -539,7 +552,9 @@ func (k *keeper) serve(raw net.Conn) {
 		case *keeperv1.KeeperFrame_Instructions_:
 			k.answerInstructions(f.Instructions_)
 		case *keeperv1.KeeperFrame_FilterSecrets:
-			k.filter.add(f.FilterSecrets.GetSecrets())
+			k.mu.Lock()
+			k.filter.addFrame(k.conn == conn, f.FilterSecrets.GetFrame(), f.FilterSecrets.GetSecrets())
+			k.mu.Unlock()
 		case *keeperv1.KeeperFrame_EndNow:
 			k.endNow()
 		case *keeperv1.KeeperFrame_HandOver:
@@ -599,6 +614,7 @@ func (k *keeper) dropReportsLocked(through uint64) {
 	dropped := 0
 	for dropped < len(k.reports) && k.reports[dropped].GetSequence() <= through {
 		k.reportBytes -= proto.Size(k.reports[dropped])
+		delete(k.screenLengths, k.reports[dropped].GetSequence())
 		dropped++
 	}
 	if dropped == 0 {
@@ -634,6 +650,11 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	if report == nil {
 		return 0, errRunnerReport
 	}
+	screened := false
+	length := 0
+	if output := report.GetThreadOutput(); output.GetText() != nil || output.GetToolOutput() != nil {
+		screened, length = true, k.filter.takeLength()
+	}
 	size := proto.Size(report) + 8
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -642,6 +663,15 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	}
 	k.sequence++
 	report.Sequence = k.sequence
+	if screened {
+		// The piece names the frames of the attached client that screened it, under the lock that
+		// changes the client (issue 1876).
+		report.SecretFrames = k.filter.framesHeld(length)
+		if k.screenLengths == nil {
+			k.screenLengths = make(map[uint64]int)
+		}
+		k.screenLengths[k.sequence] = length
+	}
 	k.requests = max(k.requests, event.GetRequestAsked().GetRequest())
 	k.reports = append(k.reports, report)
 	k.reportBytes += proto.Size(report)
