@@ -25276,6 +25276,17 @@ State: closed on 2026-12-02 as a duplicate of issue 1687 (s1-issues-cleanup). Is
 
 State: closed on 2026-12-02 as a duplicate of issue 1685 (s1-issues-cleanup). Points 1 and 2 were fixed by s1-fix-b17, with `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go`. Point 3, a checkout that changes while Git compares it, shares its repair with issue 1685, which now holds it.
 
+## 1889. Sign-in in the tests of the server application can exceed the test client's limit of 3 seconds on a busy host
+
+Found on 2026-12-02 while checking the staged fixes of account usage. State: open.
+What happens: `TestStartRefusesSecondInstance/changed_password_cannot_reconcile_while_another_instance_serves` fails with "The generated client could not sign in with the fixture password.", and `TestWorkflowsFolderReachesProjects` fails in the same helper. Both failed once in a run with the race detector at a load average near 47. Both passed in the same tree, and at HEAD, at a load average between 22 and 30.
+Cause: a sign-in derives a session key with scrypt at N = 65536 and r = 8 (`deriveBindingKey` in `src/server/internal/auth/password.go`). One derivation took 1.66 seconds with the race detector at a load average of 35, and 0.28 seconds without it. The test client of `appClient` in `src/server/internal/app/start_test.go` gives each call 3 seconds.
+What must hold: a test of the assembled server fails only for a fault of the product, not for the load of the host.
+Where: `appClient` in `src/server/internal/app/start_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-conform-account-usage). `appClient` now gives each call `storetest.ObservationTimeout`, 15 seconds, the bound of a fixture's observation. With the test binary pinned to one processor (`taskset -c 0`) and the race detector, `TestWorkflowsFolderReachesProjects` failed with the limit of 3 seconds and passes with the new one, as does `TestStartRefusesSecondInstance`.
+
 ## 1890. The steps of 3 Plan count review rounds that the workflow's settings hold
 
 Found on 2026-12-02 by the orchestrator, while reviewing the design of additions and review brakes. State: open.

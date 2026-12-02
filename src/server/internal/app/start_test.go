@@ -122,7 +122,9 @@ func appClient(t *testing.T) *http.Client {
 	if err != nil {
 		t.Fatal("Could not create a fixture cookie jar.")
 	}
-	return &http.Client{Transport: transport, Jar: jar, Timeout: 3 * time.Second}
+	// A sign-in derives a session key with scrypt, which takes seconds with the race detector on a
+	// busy host, so each call gets the bound of a fixture's observation (issue 1889).
+	return &http.Client{Transport: transport, Jar: jar, Timeout: storetest.ObservationTimeout}
 }
 
 func signIn(t *testing.T, client *http.Client, cfg config.Config) {
