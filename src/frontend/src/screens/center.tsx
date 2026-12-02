@@ -636,8 +636,12 @@ function RealProjects({ s, r }: { s: State; r: Repo }) {
 
 const noteBytes = (text: string) => new TextEncoder().encode(text.trim()).length;
 
-/** A merge into the base branch that waits for the owner, with Approve and Decline. */
+/** True when the owner can still decline the merge: it waits, or the owner approved it and it was refused afterwards. */
+const declinable = (merge: ProjectMerge) => merge.state === ProjectMergeState.WAITING_FOR_OWNER || (merge.state === ProjectMergeState.REFUSED && merge.approved);
+
+/** A merge into the base branch that waits for the owner, with Approve and Decline. An approved merge that was refused offers only Decline. */
 function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now: number }) {
+  const refused = merge.state === ProjectMergeState.REFUSED;
   const [declining, setDeclining] = useState(false); const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const send = async (call: (scope: NonNullable<ReturnType<typeof captureSession>>) => Promise<unknown>, done: string) => {
@@ -663,10 +667,11 @@ function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now:
       <Icon name="git-merge" size={14} class="faint" />
       <span class="who truncate" title={p.name}>{p.name}</span>
       <span class="what truncate" title={`${p.branch} → ${merge.target}`}>{t('repositories.page.merge_into', { target: merge.target })}</span>
+      {refused && <span class="tag error-text">{t('repositories.merge.refused')}</span>}
       {merge.requestedAt && <span class="age num">{ago(timestampMs(merge.requestedAt), now)}</span>}
     </div>
     <span class="row" style="gap:var(--space-2)">
-      <button type="button" class="btn sm primary" disabled={busy} aria-label={t('repositories.page.approve_the_merge_of', { name: p.name })} onClick={approve}>{t('repositories.page.approve')}</button>
+      {!refused && <button type="button" class="btn sm primary" disabled={busy} aria-label={t('repositories.page.approve_the_merge_of', { name: p.name })} onClick={approve}>{t('repositories.page.approve')}</button>}
       <button type="button" class="btn sm" disabled={busy} aria-expanded={declining} aria-label={t('repositories.page.decline_the_merge_of', { name: p.name })} onClick={() => setDeclining(!declining)}>{t('repositories.page.decline')}</button>
     </span>
     {declining && <form class="col" style="flex-basis:100%;gap:var(--space-2);padding-block:var(--space-2)" onSubmit={(e) => { e.preventDefault(); if (!long) void decline(); }}>
@@ -686,7 +691,7 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
   const projects = workProjects(s, r);
   const merges = projects.flatMap((p) => {
     const merge = projectRecord(p.id)?.merge;
-    return merge?.state === ProjectMergeState.WAITING_FOR_OWNER ? [{ p, merge }] : [];
+    return merge && declinable(merge) ? [{ p, merge }] : [];
   });
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
   const own = repositoryAgentOf(s, r.id)?.project;

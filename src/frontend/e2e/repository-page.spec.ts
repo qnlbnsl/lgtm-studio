@@ -264,6 +264,32 @@ pageTest('the command center lists the projects, approves and declines waiting m
 
 });
 
+pageTest('the command center offers only Decline for an approved merge that was refused, and no row for an unapproved refusal', async ({ page, peer }) => {
+  const refusedAt = timestampFromMs(Date.UTC(2026, 11, 1, 11));
+  const approvedRefused = { ...searchProject, merge: { ...searchProject.merge!, state: ProjectMergeState.REFUSED, approved: true, decidedAt: refusedAt } };
+  const plainRefused = { ...cartProject, merge: { ...cartProject.merge!, state: ProjectMergeState.REFUSED, approved: false } };
+  await open(page, peer, `/r/${repository.id}/center`, [repoProject, approvedRefused, plainRefused, docsProject]);
+  await expect.poll(() => peer.baseBranch.calls.length).toBe(1);
+  peer.baseBranch.calls[0]!.reply({ commits: [], branchMissing: false });
+
+  const needs = widget(page, 'Open requests');
+  const row = needs.locator('li').filter({ hasText: 'Search page' });
+  await expect(row.getByText('Merge refused', exact)).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Approve the merge of Search page', ...exact }), 'A refused merge cannot be approved again.').toHaveCount(0);
+  await expect(needs.getByRole('button', { name: 'Decline the merge of Cart totals', ...exact }), 'A refusal without the approval waits for nobody.').toHaveCount(0);
+
+  await row.getByRole('button', { name: 'Decline the merge of Search page', ...exact }).click();
+  await row.getByRole('button', { name: 'Decline merge', ...exact }).click();
+  await expect.poll(() => peer.decline.calls.length).toBe(1);
+  const call = peer.decline.calls[0]!;
+  expect(call.body.projectId).toBe(searchProject.id);
+  const declined = { ...approvedRefused, merge: { ...approvedRefused.merge, state: ProjectMergeState.DECLINED, approved: false } };
+  call.reply({ project: declined });
+  peer.projects.attempts.at(-1)!.send({ change: { case: 'saved', value: declined } });
+  await expect(page.getByText('Merge declined.', exact)).toBeVisible();
+  await expect(needs.getByRole('button', { name: 'Decline the merge of Search page', ...exact })).toHaveCount(0);
+});
+
 pageTest.describe('with a plan', () => {
   pageTest.use({ repositories: [planned] });
   pageTest('the plan shows its lines, and an open line opens New project with the line as the goal', async ({ page, peer }, info) => {

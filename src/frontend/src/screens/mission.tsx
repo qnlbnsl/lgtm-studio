@@ -1,23 +1,20 @@
 // The Project view: the conversation with the project lead in the centre, and the end
 // result beside it. In Define the end result is a draft that the lead rewrites as the owner
 // answers. Each question holds one decision. An answered question stays where it was asked.
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { AgentFailureReason, AgentState, ThreadItemKind, ToolStatus, type Agent as LeadRecord } from '@lgtm/api/agents';
-import { Icon, cx, href, go, update, clock, dayLabel, ago, useNow, useMedia, plural } from '../lib';
+import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
-import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
+import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
 import { pasteCommand } from './terminal';
-import { placeThreadNotes } from './chat';
-import { ThreadView, messageRefs, sampleRows, type ThreadRow } from '../thread';
+import { RealAgentThread, shownAgent } from './chat';
+import { ThreadView, sampleRows } from '../thread';
 import * as act from '../actions';
-import { followLeadThread, messageReferences, openThreadView, type LeadThread, type LeadThreadView } from '../server/agent-thread';
-import { survivalFailureText, threadNoteText, threadToolStatus } from '../server/agent-copy';
-import { captureSession, type SessionScope } from '../server/sync';
+import { openThreadView } from '../server/agent-thread';
+import { captureSession } from '../server/sync';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
-import { agentRunsLine } from '../harnesses';
 import { workerStateWord } from '../server/agent-records';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, UiState } from '../types';
@@ -267,139 +264,16 @@ function SampleLead({ s, project, agent, d }: { s: State; project: Project; agen
 }
 
 // ---- the real project lead -------------------------------------------------------------
-// A real lead's column reads only the eligible Agent of its thread view, so the state it shows waits for
-// the words that belong to it. The head menu and the composer share one action binding.
+// A real lead's column is the agent page's thread in its column layout, so both draw a real lead's conversation
+// with one set of rules.
 
-// The fixed sentences of the contract for a lead's failure.
-const LEAD_FAILURE: Partial<Record<AgentFailureReason, string>> = {
-  [AgentFailureReason.ADAPTER_MISSING]: tx('mission.lead_failure.adapter_missing'),
-  [AgentFailureReason.SIGNED_OUT]: tx('mission.lead_failure.signed_out'),
-  [AgentFailureReason.CHOICE_REFUSED]: tx('mission.lead_failure.choice_refused'),
-  [AgentFailureReason.START_TIMED_OUT]: tx('mission.lead_failure.start_timed_out'),
-  [AgentFailureReason.START_NOT_DELIVERED]: tx('mission.lead_failure.start_not_delivered'),
-  [AgentFailureReason.START_INTERRUPTED]: tx('mission.lead_failure.start_interrupted'),
-  [AgentFailureReason.FOLDER_MISSING]: tx('mission.lead_failure.folder_missing'),
-  [AgentFailureReason.FOLDER_CHANGED]: tx('mission.lead_failure.folder_changed'),
-  [AgentFailureReason.PROCESS_ENDED]: tx('mission.lead_failure.process_ended'),
-  [AgentFailureReason.CANCEL_IGNORED]: tx('mission.lead_failure.cancel_ignored'),
-  [AgentFailureReason.CLIENT_RESTARTED]: tx('mission.lead_failure.client_restarted'),
-  [AgentFailureReason.MACHINE_DID_NOT_ANSWER]: tx('mission.lead_failure.machine_did_not_answer'),
-  [AgentFailureReason.MACHINE_REMOVED]: tx('mission.lead_failure.machine_removed'),
-  [AgentFailureReason.HISTORY_RESTORED]: tx('mission.lead_failure.history_restored'),
-  [AgentFailureReason.PROCESS_NOT_REPORTED]: tx('mission.lead_failure.process_not_reported'),
-  [AgentFailureReason.SESSION_MISSING]: tx('mission.lead_failure.session_missing'),
-  [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
-  [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
-  [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
-  ...survivalFailureText,
-};
-const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
-
-// A lead that failed before its start uses the failed composer. A lead that failed after it uses the stopped one.
-const SHOWN_STATE: Partial<Record<AgentState, string>> = {
-  [AgentState.STARTING]: 'starting', [AgentState.WORKING]: 'working', [AgentState.IDLE]: 'idle', [AgentState.STOPPED]: 'stopped',
-};
-const STATE_WORD: Partial<Record<AgentState, string>> = {
-  [AgentState.STARTING]: tx('mission.state_word.starting'), [AgentState.WORKING]: tx('mission.state_word.working'), [AgentState.IDLE]: tx('mission.state_word.idle'),
-  [AgentState.STOPPED]: tx('mission.state_word.stopped'), [AgentState.FAILED]: tx('mission.state_word.failed'),
-};
-const isFinal = (record: LeadRecord) => record.state === AgentState.STOPPED || record.state === AgentState.FAILED;
-
-/** The lead as its column shows it: the display record with the state of the thread's eligible Agent. */
-function shownLead(lead: Agent, record: LeadRecord | undefined): Agent {
-  if (!record) return { ...lead, state: 'unknown', failure: null };
-  const failed = record.state === AgentState.FAILED;
-  return {
-    ...lead,
-    state: failed ? (record.failure?.beforeStart ? 'failed' : 'stopped') : SHOWN_STATE[record.state] ?? 'unknown',
-    failure: failed ? { reason: leadFailure(record) } : null,
-  };
-}
 /**
  * The lead as the sidebar shows it. While a column shows the lead's thread, the sidebar takes the state of the
  * thread's eligible Agent, as the column does, so the two never disagree on screen. Otherwise it shows the record.
  */
 export function leadAsShown(lead: Agent): Agent {
   const record = openThreadView(lead.id)?.eligibleAgent;
-  return record ? shownLead(lead, record) : lead;
-}
-function stateWord(record: LeadRecord | undefined): string | null {
-  if (!record) return null;
-  if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
-  return STATE_WORD[record.state] ?? null;
-}
-
-/** Opens the one thread watch of a shown lead, and closes it when the column leaves the page. */
-function useLeadThread(scope: SessionScope, agentId: Id): LeadThread {
-  const handle = useMemo(() => followLeadThread(scope, agentId), [scope, agentId]);
-  useEffect(() => () => handle.close(), [handle]);
-  return handle;
-}
-
-/** Maps the server's items of a real lead into rows. A note of a kind that this page does not know shows a neutral sentence; a note with no kind draws nothing. */
-function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
-  const rows: ThreadRow[] = [];
-  if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
-  let lastDay: string | null = null;
-  for (const item of placeThreadNotes(view.items)) {
-    const { content } = item;
-    const key = String(item.number);
-    const ts = item.beganAt ? timestampMs(item.beganAt) : undefined;
-    let row: ThreadRow | null = null;
-    if (content.case === 'tool') {
-      row = {
-        kind: 'tool', key, order: Number(item.number), title: content.value.title,
-        status: threadToolStatus(content.value.status), errored: content.value.status === ToolStatus.FAILED,
-        tool: { item: item.number, details: content.value },
-      };
-    } else if (content.case === 'note') {
-      const sentence = threadNoteText(content.value.kind);
-      if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
-    } else if (content.case === 'text') {
-      const refs = messageRefs(lead.project, messageReferences(item));
-      row = item.kind === ThreadItemKind.USER
-        ? { kind: 'mine', key, text: { mode: 'inert', text: content.value }, ts, refs }
-        : { kind: 'agent', key, speaker: lead.id, agent: lead, name: lead.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
-    }
-    if (!row) continue;
-    const day = ts === undefined ? null : dayLabel(ts, now);
-    if (day && day !== lastDay) rows.push({ kind: 'day', key: 'd' + key, label: day });
-    if (day) lastDay = day;
-    rows.push(row);
-  }
-  if (view.eligibleAgent?.state === AgentState.WORKING) {
-    rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent: lead, name: lead.name });
-  }
-  return rows;
-}
-
-function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: SessionScope }) {
-  const thread = useLeadThread(scope, lead.id); const view = thread.read(); const now = useNow();
-  const actions = useRealLeadActions(scope, lead.id, thread);
-  const record = view.eligibleAgent;
-  const shown = shownLead(lead, record);
-  const word = stateWord(record);
-  const runs = agentRunsLine(s, shown);
-  // The composer reads the lead from the state it is given, so it sees the shown lead.
-  const composerState: State = { ...s, agents: s.agents.map((a) => (a.id === lead.id ? shown : a)) };
-  return <>
-    <div class="panel-head">
-      <Avatar agent={shown} size="sm" status={false} />
-      <span class="who truncate">{lead.name}</span>
-      <span class="what truncate grow" title={runs}>{word && <span class="muted">{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>
-      {actions.showStop && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
-        { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
-      ]} />}
-    </div>
-    <ThreadView key={lead.id} layout="column" real rows={leadRows(view, shown, now)} resetKey={lead.id} history={thread}
-      label={tx('mission.lead_rows.conversation_with_the_name', { name: lead.name.toLowerCase() })}
-      empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    <div class="mc-box">
-      <div class="mc-unit">
-        <Composer s={composerState} agentId={lead.id} bare leadActions={actions} />
-      </div>
-    </div>
-  </>;
+  return record ? shownAgent(lead, record) : lead;
 }
 
 // The line that says the next message is about one statement.
@@ -753,7 +627,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     {!focus && tabrow}
     <div ref={cols} class={cx('mc-cols', !(talk && side) && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? tx('mission.project_shell.agent_thread') : lead.name}>
-        {other || (real ? scope && <RealLeadColumn s={s} lead={lead} scope={scope} /> : <>
+        {other || (real ? scope && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} /> : <>
         <SampleLead s={s} project={project} agent={lead} d={d} />
         <div class="mc-box">
           <div class="mc-unit">

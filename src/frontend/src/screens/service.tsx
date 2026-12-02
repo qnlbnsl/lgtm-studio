@@ -1193,6 +1193,7 @@ function cloneFailure(reason: CloneFailureReason, name: string, machine: string)
     case CloneFailureReason.UNKNOWN: return tx('repositories.tracking.clone_unknown', { machine });
     case CloneFailureReason.NOT_TAKEN: return tx('repositories.tracking.clone_not_taken', { machine });
     case CloneFailureReason.MACHINE_REMOVED: return tx('repositories.tracking.clone_machine_removed');
+    case CloneFailureReason.AGENT_REFUSED: return tx('repositories.tracking.clone_agent_refused', { machine });
     default: return tx('repositories.tracking.clone_unspecified', { machine });
   }
 }

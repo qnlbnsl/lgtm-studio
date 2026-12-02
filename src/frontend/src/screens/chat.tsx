@@ -178,7 +178,8 @@ const STATE_WORD: Partial<Record<AgentState, string>> = {
 };
 const isFinal = (record: AgentRecord) => record.state === AgentState.STOPPED || record.state === AgentState.FAILED;
 
-function shownAgent(agent: Agent, record: AgentRecord | undefined): Agent {
+/** An agent as its thread shows it: the display record with the state of the thread's eligible Agent. The sidebar uses it for a shown lead. */
+export function shownAgent(agent: Agent, record: AgentRecord | undefined): Agent {
   if (!record) return { ...agent, state: 'unknown', failure: null };
   const failed = record.state === AgentState.FAILED;
   return {
@@ -196,7 +197,6 @@ function stateWord(record: AgentRecord | undefined, agent: Agent): string | null
 
 // The watch supplies item order. The two uncertain actions move next to their own
 // message or reply when it is present. A note without a visible target stays in order.
-// The lead's column on the project page uses this same rule.
 export function placeThreadNotes(items: readonly AgentItem[]): readonly AgentItem[] {
   const messages = new Map<bigint, bigint>();
   const replies = new Map<bigint, bigint>();

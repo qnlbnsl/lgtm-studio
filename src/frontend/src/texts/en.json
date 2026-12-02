@@ -2270,6 +2270,7 @@
   "repositories.page.worktree": "Worktree",
   "repositories.page.worktrees": "Worktrees",
   "repositories.tracking.all_accounts": "All accounts",
+  "repositories.tracking.clone_agent_refused": "The clone on {machine} is stored, but the repository agent could not start on it.",
   "repositories.tracking.clone_failed": "Git could not clone the link on {machine}.",
   "repositories.tracking.clone_machine_removed": "The machine of the clone was removed.",
   "repositories.tracking.clone_name_exists": "A folder named {name} already exists on {machine}.",

@@ -2450,17 +2450,6 @@ The choices for the owner are a way to change a repository's main branch on Repo
 Where: the main branch in `src/client/internal/folders/checkout.go`, and `RequestMerge` in `src/server/internal/projects/merge.go`.
 It does not block the move, because the owner can run `git remote set-head origin --auto` in the checkout before adding it.
 
-## 1886. The website does not yet show two changes of the server from the fix of review conform-repositories-in
-
-Found on 2026-12-02 by the fix of the conformance review of stage 1, part 5 (findings m2 and m6). State: open.
-`DeclineMerge` now also declines a merge that the owner approved and that was refused afterwards.
-The command center lists only merges that wait, so it offers no "Decline" for such a merge.
-A set-up whose clone was stored but whose repository agent could not start now stays failed with the new reason `CLONE_FAILURE_REASON_AGENT_REFUSED`, beside the stored folder.
-`cloneFailure` in `src/frontend/src/screens/service.tsx` has no sentence for it and shows the sentence of an unspecified reason.
-What must hold: the command center offers "Decline" for an approved merge that was refused, and Repository setup names the refused agent.
-Where: `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/service.tsx` and `src/frontend/src/texts/en.json`.
-It does not block the move.
-
 ## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
 
 Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: open.

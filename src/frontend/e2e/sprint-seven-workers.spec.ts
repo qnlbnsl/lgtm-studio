@@ -158,12 +158,18 @@ workerTest('the lead conversation shows compact worker notices and opens an answ
   await expect.poll(() => rig.thread.calls.map(({ body }) => body.agentId)).toEqual([lead.id]);
   const completed = 'Builder 1 finished its turn.';
   const stopped = 'Reviewer 1 stopped.';
+  const asked = 'Should the file view show hidden files?';
   const answer = 'The worker added the file view.\n\nThe empty state is ready.';
-  rig.thread.attempts[0]!.send({ change: { case: 'all', value: { threadRevision: 2n, items: [
+  rig.thread.attempts[0]!.send({ change: { case: 'all', value: { threadRevision: 3n, items: [
     message(1n, ThreadItemKind.USER, `${completed}\n\n${answer}`, MessageOrigin.NOTICE, worker.id),
     message(2n, ThreadItemKind.USER, stopped, MessageOrigin.NOTICE, reviewer.id),
+    message(3n, ThreadItemKind.USER, asked, MessageOrigin.AGENT, worker.id),
   ] } } });
   const column = page.getByRole('region', { name: lead.name, ...exact });
+  // The lead's column draws a notice and another agent's message with the agent page's rules, never as the owner's own message.
+  await expect(column.getByText(asked, exact)).toBeVisible();
+  await expect(column.locator('.mc-msg').filter({ hasText: asked }).getByText(worker.name, exact)).toBeVisible();
+  await expect(column.locator('.mc-msg.mine')).toHaveCount(0);
   const summary = column.locator('summary').filter({ hasText: completed });
   const plain = column.getByText(stopped, exact);
   await expect(plain).toBeVisible();

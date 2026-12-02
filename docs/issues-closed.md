@@ -25043,6 +25043,16 @@ Where: the send of the frame decoded above the limit in `TestSprintFiveLinkFrame
 
 State: closed on 2026-12-02 as fixed (s1-fix-flakes). The test was at fault, and the server's refusal was right. Line 915 at `df484b91` is the `awaitRefusal` of the frame decoded above the limit. While the scripted machine waits for a refusal, `step` answers a SetState that the server delivered again because the previous stream closed before its answer was settled. When the server's end has already reached the client, Connect's `Send` returns an error that wraps `io.EOF`, and `send` failed the test on it. Four loaded copies with 10 and 15 runs each failed once in 40 and once in 60 runs, each time on a SetState answer inside `awaitRefusal`, and the stream's end was the expected InvalidArgument "The link message broke a rule of the contract." The helper `send` in `src/server/servertest/link_v3_test.go` now leaves `io.EOF` to the next read, which checks the end's code and sentence. A copy that answers SetState only inside `awaitRefusal`, after a pause, failed with this message every time before the repair and passed after it. After the repair, 60 loaded runs passed.
 
+## 1878. The lead column of the project page copies the rows of the agent page, and no case reaches it
+
+Found on 2026-12-02 by the repair of issue 1877.
+`RealLeadColumn` and `leadRows` in `src/frontend/src/screens/mission.tsx` repeat `RealAgentThread` and `realRows` in `src/frontend/src/screens/chat.tsx`, and so do `STATE_WORD`, `shownLead` and `stateWord`. The project page draws the lead with `RealAgentThread`, so the browser cases reach only that copy.
+`leadRows` draws a message from the server's notice and a message from another agent as the owner's own message, and `realRows` does not.
+What must hold: the lead column and the agent page draw a real lead's conversation with one set of rules, or each copy has a case that reaches it.
+Where: `src/frontend/src/screens/mission.tsx`, `src/frontend/src/screens/chat.tsx`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-web7). The copy in `mission.tsx` is gone: `ProjectShell` draws a real lead with `RealAgentThread` of `chat.tsx`, and `leadAsShown` uses `shownAgent` of `chat.tsx`, so `realRows` is the one set of rules. `RealLeadColumn` could not be reached before the fix, because the website shows a real project and a real repository through `RealProjectShell`, which already drew `RealAgentThread`. So no browser case could fail before the fix. The case 'the lead conversation shows compact worker notices and opens an answer' in `src/frontend/e2e/sprint-seven-workers.spec.ts` now also sends another agent's message to the lead, and checks that the lead's column names the sender and draws no row as the owner's own message.
+
 ## 1879. The echoed text of a steered turn was missing from the thread once after a client restart
 
 Found on 2026-12-02 by the repair of issue 1872. State: open, not examined.
@@ -25078,3 +25088,15 @@ Where: `src/frontend/src/screens/project.tsx` (`SprintCard`, `ServerCardFoot`, `
 It does not block the build.
 
 State: closed on 2026-12-02 as fixed (s1-fix-1881). The website keeps the teams of every project that is not archived open on a server (`useWorkspaceTeams` in `src/frontend/src/server/work-records.ts`) and puts them in the store, so `teamOf` and `teamsOf` name them. A card and the table of the Board name the team, a sprint's page names it with a link, the End result lists the teams of team leads, and the tree has a row for each team of a team lead with its lead and workers under it. A lane names the sentence of the unmet gate that keeps a card out. A sprint's page lists the gate of each next move and asks before it overrides an unmet gate. A task opens the part of the plan whose Markdown heading names its section. Test: `src/frontend/e2e/work-teams-and-gates.spec.ts`, whose four cases fail at HEAD `19c9a4f4` and pass with the fix.
+
+## 1886. The website does not yet show two changes of the server from the fix of review conform-repositories-in
+
+Found on 2026-12-02 by the fix of the conformance review of stage 1, part 5 (findings m2 and m6). State: open.
+`DeclineMerge` now also declines a merge that the owner approved and that was refused afterwards.
+The command center lists only merges that wait, so it offers no "Decline" for such a merge.
+A set-up whose clone was stored but whose repository agent could not start now stays failed with the new reason `CLONE_FAILURE_REASON_AGENT_REFUSED`, beside the stored folder.
+`cloneFailure` in `src/frontend/src/screens/service.tsx` has no sentence for it and shows the sentence of an unspecified reason.
+What must hold: the command center offers "Decline" for an approved merge that was refused, and Repository setup names the refused agent.
+Where: `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/service.tsx` and `src/frontend/src/texts/en.json`.
+It does not block the move.
+State: closed on 2026-12-02 as fixed (s1-fix-web7). Open requests of a repository's command center lists a merge that the owner approved and that was refused, marks it "Merge refused" and offers only Decline (`declinable` and `WaitingMerge` in `src/frontend/src/screens/center.tsx`). `cloneFailure` in `src/frontend/src/screens/service.tsx` names the refused agent with its own sentence. Tests: the new case 'the command center offers only Decline for an approved merge that was refused, and no row for an unapproved refusal' in `src/frontend/e2e/repository-page.spec.ts`, and a new step of 'Repository setup sets up a tracked repository' in `src/frontend/e2e/repository-tracking.spec.ts`. Both fail at HEAD `730f83ea` and pass with the fix.
