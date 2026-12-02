@@ -613,6 +613,10 @@ func (s *standIn) step(current *turn, step action) bool {
 		}
 	case step.Exit != nil:
 		os.Exit(*step.Exit)
+	case step.Call != nil && step.Call.Server == permissionServer: // The permission checks (permissions.go).
+		return s.permissionStep(current, *step.Call)
+	case step.Call != nil && step.Call.Tool == listToolsTool:
+		return s.listTools(current, *step.Call)
 	case step.Call != nil:
 		return s.callTool(current, *step.Call)
 	case step.Environment != "":

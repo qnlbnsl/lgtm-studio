@@ -112,8 +112,9 @@ func testSprintSevenStartWorker(t *testing.T) {
 	}
 	workerStart, start := f.startAgentOf(t, worker.GetId())
 	_, leadAgentStart := f.startAgentOf(t, lead)
-	if leadAgentStart.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
-		t.Fatal("The lead's start did not offer the tools, or the worker's start offered them.")
+	// From stage 1, part 3, sprint A, a worker has the tools of a worker.
+	if leadAgentStart.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER {
+		t.Fatal("The lead's start did not offer the tools of a lead, or the worker's start did not offer the tools of a worker.")
 	}
 	if start.GetSharedClaimAgentId() != lead || start.WorktreeBranch != nil {
 		t.Fatal("The worker's start did not share the claim of its lead's folder.")
@@ -130,11 +131,15 @@ func testSprintSevenStartWorker(t *testing.T) {
 
 	journal := f.journal(t, workerStart)
 	opening := sprintSevenOpening(t, journal)
-	if sprintSevenRealPath(t, opening.params(t).CWD) != sprintSevenRealPath(t, f.checkout) {
+	// Since stage 1, part 5, the lead of a work project works in a worktree, and a worker in its
+	// lead's checkout opens the lead's worktree ("The workers of a lead that works in a worktree" in
+	// docs/specs/2026-12-01-repositories-in-full-design.md).
+	leadFolder := f.log.latest(lead).GetWorktreePath()
+	if leadFolder == "" || sprintSevenRealPath(t, opening.params(t).CWD) != sprintSevenRealPath(t, leadFolder) {
 		t.Fatal("The worker did not start in its lead's folder.")
 	}
-	if slices.Contains(sprintSevenServers(t, opening), "lgtm") {
-		t.Fatal("The worker's session was given the MCP server lgtm.")
+	if !slices.Contains(sprintSevenServers(t, opening), "lgtm") {
+		t.Fatal("The worker's session was not given the MCP server lgtm with the tools of a worker.")
 	}
 	if sprintSevenInstructions(t, opening, start.GetInstructionsSha256()) == "" {
 		t.Fatal("The builder's instructions did not reach the worker's session through its options.")
@@ -303,7 +308,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 
 // T5, second part. A repeated call identifier returns the first reply, and only one worker exists.
 // A call on a link that is not current, and a call with the secret of an ended start, are refused.
-// A worker's session has no MCP server lgtm.
+// A worker's session has the MCP server lgtm with the tools of a worker (stage 1, part 3, sprint A).
 func testSprintSevenReceipts(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
@@ -366,8 +371,8 @@ func testSprintSevenReceipts(t *testing.T) {
 
 	workerStart, start := f.startAgentOf(t, worker.GetId())
 	f.log.wait(t, sprintSixWait, "the worker to answer its task", worker.GetId(), sprintFiveIdle)
-	if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || slices.Contains(sprintSevenServers(t, sprintSevenOpening(t, f.journal(t, workerStart))), "lgtm") {
-		t.Fatal("The worker's session was given the MCP server lgtm.")
+	if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER || !slices.Contains(sprintSevenServers(t, sprintSevenOpening(t, f.journal(t, workerStart))), "lgtm") {
+		t.Fatal("The worker's session was not given the MCP server lgtm with the tools of a worker.")
 	}
 
 	f.release(t, leadStart, "release")

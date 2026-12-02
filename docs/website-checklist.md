@@ -23,18 +23,19 @@ Every line that waited for one of these sprints is now ticked, or names the part
 Twenty unticked lines say which of their parts is already real.
 On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 through commit 690f8925 and item s1-web-after.
 On 2026-12-02, five lines of part 5 were ticked for tracking, set-up and GitHub accounts, item s1-repo-W3.
+On 2026-12-02, eight lines of part 2 were ticked for requests, answers, standing rules and the lead's level, item s1-perm-X1.
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 44 |
+| Real today | 52 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 71 |
+| Ticked | 79 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
-| 2. Permissions | 18 |
+| 2. Permissions | 10 |
 | 3. Teams, tasks and the build loop | 36 |
 | 4. Usage of each account | 6 |
 | 5. Repositories in full | 9 |
@@ -48,7 +49,7 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Old engine only | 8 |
 | Total | 258 |
 
-Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+Stage 1 holds 61 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -263,22 +264,22 @@ Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.pla
 
 - [ ] Search, filter, and sort requests by type, project, repository, and waiting or answered state.
       Where: Home → Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
-- [ ] See waiting and answered questions and approvals for a project.
-      Where: Questions. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
+- [x] See waiting and answered questions and approvals for a project.
+      Where: Questions. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [ ] Accept a recommendation from its request card or open the full question to choose a different answer.
       Where: Needs attention, Agent thread. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
 - [ ] See the recommendation, evidence, source, and work a question or approval blocks.
       Where: Questions, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
-- [ ] Answer a question with suggested choices, your own text, or a supporting note where offered.
-      Where: Questions, Waiting, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
-- [ ] Allow or deny an approval once and inspect or copy the command and folder.
-      Where: Questions, Waiting, Needs attention. When: After the move: permissions.
-- [ ] Choose an always-allow or always-deny decision for a project approval.
-      Where: Questions, Waiting, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
-- [ ] Open the asking agent’s thread to discuss a question or approval.
-      Where: Questions, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
-- [ ] See open items in the lead’s Waiting dock and see held or answered items in the transcript.
-      Where: Project lead → Waiting. When: After the move: permissions.
+- [x] Answer a question with suggested choices, your own text, or a supporting note where offered.
+      Where: Questions, Waiting, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
+- [x] Allow or deny an approval once and inspect or copy the command and folder.
+      Where: Questions, Waiting, Needs attention. When: After the move: permissions. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
+- [x] Choose an always-allow or always-deny decision for a project approval.
+      Where: Questions, Waiting, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
+- [x] Open the asking agent’s thread to discuss a question or approval.
+      Where: Questions, Needs attention. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
+- [x] See open items in the lead’s Waiting dock and see held or answered items in the transcript.
+      Where: Project lead → Waiting. When: After the move: permissions. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [ ] See evidence for a merge request and approve it or send it back with a note.
       Where: Review merge, Needs attention, Git. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
 - [ ] See a failed start, run the sign-in flow, or resume once the account is ready.
@@ -353,12 +354,12 @@ Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: Status → Overview. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See current checks, workflow gates, and fix sprints with their reasons and progress.
       Where: Status → Overview. When: After the move: teams, tasks and the build loop, and the Actions of part 9 for the checks. The workflow gates and the fix sprints are real since 2026-12-02 (commit 690f8925).
-- [ ] See a stuck statement and decide whether to keep, change, or drop it.
-      Where: Status → Overview, Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
-- [ ] Choose a plan or product review and see its verdict and reviewer scores across rounds.
-      Where: Status → Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
-- [ ] See the findings in a review round, their points and outcomes, and references to statements or evidence.
-      Where: Status → Reviews. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
+- [x] See a stuck statement and decide whether to keep, change, or drop it.
+      Where: Status → Overview, Reviews. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 064a3761). The paired check TestPartThreeCStuck proves it.
+- [x] Choose a plan or product review and see its verdict and reviewer scores across rounds.
+      Where: Status → Reviews. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 064a3761). The paired checks TestPartThreeCRounds and TestPartThreeCStuck prove it.
+- [x] See the findings in a review round, their points and outcomes, and references to statements or evidence.
+      Where: Status → Reviews. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 064a3761). The paired check TestPartThreeCStuck proves it.
 - [ ] See the failed-full-run indicator and filter or select past runs by action.
       Where: Actions. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Run a check, build, or full test action and see it progress.
@@ -549,8 +550,8 @@ Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Set capacity wait and retry limits, crash retries, and idle-team shutdown.
       Where: Settings → Stall watch. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Set whether standing permission rules can answer future approvals.
-      Where: Settings → Stall watch. When: After the move: permissions, kept by the owner's decision of 2026-12-01.
+- [x] Set whether standing permission rules can answer future approvals.
+      Where: Settings → Stall watch. When: After the move: permissions, kept by the owner's decision of 2026-12-01. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [ ] Choose the workflow override folder and see repository override precedence.
       Where: Settings → Workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Set default test-first work, agent review, and review rounds.
@@ -573,8 +574,8 @@ Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: Project Settings → Agents. When: After the move: conversation extras.
 - [ ] Change or approve the proposed harness, model, and effort for each kind of work.
       Where: Project Settings → Agents → Models. When: After the move: guardrail files and harness settings, kept by the owner's decision of 2026-12-01.
-- [ ] Set the project’s agent permission mode.
-      Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own.
+- [x] Set the project’s agent permission mode.
+      Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
 - [ ] Set when the lead may plan or start work, and see or withdraw an existing grant.
       Where: Project Settings → Agents → Permissions. When: After the move: teams, tasks and the build loop. Placed by the order of 2026-12-01.
 - [x] Delete a team after its agents stop and its tasks move away.
