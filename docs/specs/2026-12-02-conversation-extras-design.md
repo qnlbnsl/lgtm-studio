@@ -80,6 +80,8 @@ These facts were read in the code at `496a3a2c`.
 | 2026-11-29 | Security issues do not block the build. A penetration testing sprint is the very last work. |
 | 2026-12-01 | The owner ordered stage 2, with the extras of a conversation as part 8. A designer's additions are not approved by being in a design. |
 | 2026-12-02 | What the website mock shows is decided. This design follows the composer of `src/frontend/src/ui.tsx`: model and effort apply from the next turn, the Subscription menu changes the sign-in, a file may have 100 megabytes, and a HEIC photo is converted by the service. |
+| 2026-12-02 | The owner settled that a change of model and effort applies from the next turn, as the mock says. This replaces an earlier answer that the change would apply at once, also during a turn. |
+| 2026-12-02 | The owner decided that a picture or a file sent to an agent is not screened for registered secrets, as issue 857 asked for pictures. |
 
 ## The rules
 
@@ -151,6 +153,7 @@ Each step checks the file by itself.
 - **The thread item carries the attachments' records.** The stored text of the message stays the owner's text.
 - **`Prompt` and `Steer` carry the attachments' records** to the machine: the identifier, the name, the stored type, the kind, the size and the SHA-256 digest.
 - **The machine reads an attachment with `ReadAttachment`**, a call beside the stream. The server answers only for an attachment that a `Prompt` or `Steer` of the same agent and start names. A reply holds at most 1 mebibyte. The call has a read limit and a reply limit of its own, apart from the 64 kibibytes of the other unary calls.
+- **No attachment is screened for registered secrets.** The owner chose its files, and the owner decided on 2026-12-02 against a screening of pictures (issue 857).
 - **A served part carries no type for a browser to guess.** The page receives bytes inside a Protocol Buffers message, so no header of the server can make the browser run them.
 
 #### On the machine
@@ -302,7 +305,7 @@ These are not in the work items.
 Each earlier choice is now decided. "Mock" means the website mock decides it, by the owner's decision of 2026-12-02. "Detail" means it is a choice of how to build, taken with its default.
 
 1. **The account of a conversation changes in the composer.** Mock: the Subscription menu of `Composer` in `ui.tsx`. The change uses the sign-ins of part 6, which comes first.
-2. **A change of model and effort applies from the next turn.** Mock: "Model, from the next turn" and "Effort, from the next turn" of `Composer`.
+2. **A change of model and effort applies from the next turn.** Mock: "Model, from the next turn" and "Effort, from the next turn" of `Composer`. Owner, 2026-12-02: settled.
 3. **A choice of a stopped or failed agent is stored without a note.** Detail.
 4. **Compaction by hand only for an idle agent.** Detail: the menu item is disabled while the agent works.
 5. **The compaction's summary is not shown.** Detail.

@@ -29,8 +29,10 @@ Every section of Settings except Appearance, Machines, Harnesses, Connections an
 ### The lines of this part, and the sprint that makes each real
 
 The checklist counts 87 lines for this part, and sprint I adds 9 lines that no design owned, by the owner's decision of 2026-12-02 that the mock's screens are decided.
+The line of email notifications is not built, by the owner's decision of 2026-12-02 that notifications use only ntfy for now.
+The owner added two things to Files on 2026-12-02: sprint A creates, renames and deletes files, and sprint J adds labels on files.
 The line "See current checks, workflow gates, and fix sprints with their reasons and progress" belongs to part 3, but its checks wait for the Actions of this part, so it is listed here too.
-The nine sprints are described under "The sprints" below.
+The ten sprints are described under "The sprints" below.
 
 | Group | Line | Sprint |
 |---|---|---|
@@ -88,7 +90,7 @@ The nine sprints are described under "The sprints" below.
 | Workflows | Save a workflow version, discard edits, or restore a past version. | D |
 | Workflows | Delete a workflow override. | D |
 | Notifications | Set up or enable phone notifications through ntfy, manage its token, and send a test. | E |
-| Notifications | Set up or enable email notifications, manage mail credentials, and send a test. | E |
+| Notifications | Set up or enable email notifications, manage mail credentials, and send a test. | Not built: email is later, by the owner's decision of 2026-12-02 |
 | Notifications | Choose the events that trigger notifications. | E |
 | Notifications | Set quiet hours and choose whether urgent alerts bypass them. | E |
 | Notifications | Retry delivery of a failed notification. | E |
@@ -186,6 +188,11 @@ These facts were read in the code at `1d6ac963`.
 | 2026-12-01 | The owner ordered stage 2 with this part ninth, and kept 80 of the 82 unassigned lines. A designer's additions are not approved by being in a design. |
 | 2026-11-30 | Builders change visible texts as their item needs, and list every change afterwards for the owner to read. |
 | 2026-12-02 | What the website mock in `src/frontend/` shows is decided. This design follows it where it had chosen otherwise: pushes as the bot or the owner, the data folder in About, terminals that show an agent's commands and outlive a restart, the stall watch's values, workflow overrides as files with blocks and roles, fix sprints that merge on their own, actions run as their files say, agents' replies on mockup comments, an approved design that moves the project to Plan, and OpenPencil that edits. The lines of the mock that no design owned are sprint I. |
+| 2026-12-02 | The owner decided that notifications use only ntfy for now. Email is not built, and other carriers come later. This replaces the email half of the decision of 2026-11-13 and the mock's email section. |
+| 2026-12-02 | The owner decided that Files is a small editor: it creates, renames and deletes files and folders, and a later part may replace its editor with a full one built on Monaco. |
+| 2026-12-02 | The owner decided that labels on files, from the idea of 2026-11-29, are part of Files. Sprint J builds them after part 12. |
+| 2026-12-02 | The owner decided against WebSocket upgrades through a preview, against pictures of mockups taken on the server, because drawn frames show exactly what runs, and against a screening of pictures for registered secrets (issue 857). |
+| 2026-12-02 | The owner kept for later more of GitHub's Actions tab than the mock shows, after a comparison of what is missing that does not make the view a copy of GitHub's (issue 1615). The owner also kept for later the secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao when they are built. |
 
 ## What the owner observes when this part is done
 
@@ -195,6 +202,7 @@ These facts were read in the code at `1d6ac963`.
 - A text file opens in the editor, a picture shows as a picture, and any other file shows its size, type and a download.
 - The owner edits a text file of a worktree and saves it. A file that an agent changed since it was opened is not overwritten, and the page says so.
 - The owner commits the saved file with a message.
+- The owner creates a file or a folder, renames or moves one, and deletes one, in a worktree. The agent of the worktree hears of each change.
 - The main checkout opens read-only.
 - The Git view shows a checkout's branch, machine, agent, and its distance from its parent branch. It lists staged and unstaged changes with line counts, and draws each file's diff in unified or split view.
 - The owner stages, unstages, discards and commits. The history lists commits with their authors and branches, and each commit opens its files and diffs.
@@ -234,9 +242,9 @@ These facts were read in the code at `1d6ac963`.
 
 ### Sprint E: notifications and the first run
 
-- Settings → Notifications sets up ntfy and email, keeps the token and the password secret, and sends a test.
+- Settings → Notifications sets up ntfy, keeps its token secret, and sends a test. It offers no email, by the owner's decision of 2026-12-02.
 - The owner chooses the events, and quiet hours with a bypass for urgent events.
-- Each event reaches the enabled carriers. A failed delivery shows its reason and can be sent again. The history opens the related work and marks notifications read.
+- Each event reaches ntfy when it is on. A failed delivery shows its reason and can be sent again. The history opens the related work and marks notifications read.
 - Home invites the owner to set up phone alerts until ntfy is on or the invitation is dismissed.
 - A fresh server opens the first run after the sign-in. After the step of part 6, the owner chooses or enters the first repository folder, sees its branch and remote, writes the first goal and chooses the model for Git messages.
 
@@ -264,6 +272,12 @@ These facts were read in the code at `1d6ac963`.
 - Components and data fields list with their examples, matches and uses.
 - A repository's design shows which projects change each screen. Its design file shows its path, last change, flows, components and values beside the website's.
 - "Edit design" and "Open in OpenPencil" open a mockup's design or the repository's design file in OpenPencil, and a save there reaches the checkout.
+
+### Sprint J: labels on files
+
+- The owner labels a file or a folder of a repository in Files as "Personal" or "Scratch", and removes a label. Every checkout of the repository shows the label.
+- An agent that reads a file labelled "Personal" gets "No such file or directory". The agent asks for it with a tool, the owner approves or denies the request on the website, and an approved file reaches the agent as a copy. A file that the owner attaches to a message reaches the agent without a request.
+- A file labelled "Scratch" never appears among Git's changes. Seven days after its last change it moves to the archive of the repository, and 30 days after its last change it is deleted. Files lists the archived files, and the owner restores one.
 
 ## The rules
 
@@ -300,12 +314,19 @@ These facts were read in the code at `1d6ac963`.
 - **The client finds a file's type from its bytes.** It sniffs the first 512 bytes with the standard library's `net/http.DetectContentType`. Portable Network Graphics (PNG), Joint Photographic Experts Group (JPEG), Graphics Interchange Format (GIF) and WebP pictures are images. A file that is valid Unicode Transformation Format 8 (UTF-8) and sniffed as text, or as nothing more specific, is text. Every other file is binary, and so is a Scalable Vector Graphics (SVG) file that the page would otherwise draw.
 - **A text file of at most 1 mebibyte (MiB) opens in the editor.** A larger text file and a binary file show their size, type and a download.
 - **A download is read in parts of 1 MiB.** A file of more than 64 MiB is refused with `resource_exhausted` and "The file is larger than 64 MiB."
+- **A picture is shown as it is.** No read of Files screens a picture or the text of an SVG file for registered secrets, by the owner's decision of 2026-12-02 on issue 857. A text file passes the client's outgoing filter as today.
 - **Only an existing text file is saved.** A save holds UTF-8 text of at most 1 MiB, and the Secure Hash Algorithm 256 (SHA-256) digest of the text that the owner opened.
 - **A save of a changed file is refused.** When the file's SHA-256 differs from the one the owner opened, the save gets `aborted` and "The file changed since you opened it." The page reads the file again and shows both versions.
 - **A save replaces the file at once.** The client writes a temporary file in the same folder, keeps the file's mode, flushes it to disk and renames it over the file.
 - **The agent of a worktree hears of a save.** The server adds a notice to that agent: "The owner changed {path}."
-- **"Commit" in Files commits that one file.** It is a Git commit of the path, with the owner's message.
+- **"Commit" in Files commits that one file.** It is a Git commit of the path, with the owner's message. After a rename it commits the old and the new path, and after a deletion the deleted path.
 - **The editor's unsaved state belongs to the page.** The server knows nothing of it.
+- **Files creates, renames and deletes, as a small editor.** This follows the owner's decision of 2026-12-02. The editor stays CodeMirror 6, and a full editor built on Monaco is a later part.
+- **A new entry** is an empty file or an empty folder at a path that does not exist. Its parent folder must exist.
+- **A rename** moves a file or a folder to a path inside the same checkout that does not exist. It is a rename of the file system, not of Git. A path that would leave the checkout gets the error kind `OUTSIDE`.
+- **A deletion** removes a file, or a folder with everything in it. A folder's deletion names the number of entries that the page showed, and the client refuses it with "The folder changed since you opened it." when the number differs. Nothing deleted goes to a bin.
+- **The main checkout refuses all three**, as it refuses a save. `.git` is never created, renamed or deleted, and neither is a path inside it.
+- **The agent of a worktree hears of each change**, as of a save: "The owner created {path}.", "The owner renamed {old_path} to {path}." or "The owner deleted {path}."
 
 ### Git
 
@@ -409,15 +430,14 @@ These facts were read in the code at `1d6ac963`.
 
 ### Notifications
 
-- **Two carriers exist: ntfy and email.** Each has an on switch. The token of ntfy and the password of email are kept in OpenBao. The page learns only whether each is set.
+- **One carrier exists: ntfy.** It has an on switch. Its token is kept in OpenBao, and the page learns only whether it is set. Email is not built, by the owner's decision of 2026-12-02, and the website shows no email section on the Go server. Other carriers are later.
 - **ntfy** takes an `https` server address of at most 512 bytes, a topic of 1 to 64 letters, digits, `_` or `-`, and an optional token.
-- **Email** takes a host, a port, the security, which is Transport Layer Security (TLS) begun with STARTTLS or TLS from the first byte, a user name, a password, a sender and a recipient. A plain connection is allowed only to a loopback host. The server uses the standard library's `net/smtp`.
 - **The events** are a question, an approval, a merge that waits, an agent that failed, a sprint that is done, an account near its limit, and a post that waits for the owner's reply. Sprints and posts are off by default, and the others are on.
 - **The notifier follows the change feed.** Each source record makes at most one notification, by its event and its identifier. A notification has a title and the website route of its work.
-- **A notification goes to each enabled carrier** within 10 seconds. ntfy receives a `POST` with the title, the text and the full link. Email receives the subject "LGTM Studio: {title}" and a text body with the link. Each attempt waits at most 15 seconds.
+- **A notification goes to ntfy when it is on,** within 10 seconds. ntfy receives a `POST` with the title, the text and the full link. Each attempt waits at most 15 seconds.
 - **A failed delivery is tried once more after 1 minute.** It then stays failed with its reason, until the owner sends it again.
 - **Quiet hours** have a start, an end and a time zone of the Internet Assigned Numbers Authority (IANA) database. A notification made in quiet hours is held. When they end, each held notification whose work is still open is sent, oldest first, as the mock's "Open alerts are sent when quiet hours end" says. With the bypass on, an agent that failed and an account near its limit are sent at once.
-- **A test** sends a fixed message through one carrier and returns whether it was accepted, with the carrier's reason.
+- **A test** sends a fixed message through ntfy and returns whether it was accepted, with the server's reason.
 - **The history** holds the newest 200 notifications of the last 30 days. Each one opens its work, and the owner marks one or all read.
 - **The invitation to phone alerts** shows on Home until ntfy is on or the owner dismisses it.
 - **The bell does not change.** Notifications are the copies that leave the server.
@@ -434,7 +454,7 @@ These facts were read in the code at `1d6ac963`.
 - **An action is a GitHub Actions workflow file** in `.github/workflows/`, ending in `.yml` or `.yaml`, read from the checkout's working tree.
 - **The client reads each file** with `gopkg.in/yaml.v3` 3.0.1 and returns its name, its trigger lines, its jobs with their steps, and every key that this part does not run.
 - **An action runs as its file says,** as the decision of 2026-11-23 and the mock's actions say. The client runs it with a pinned runner of GitHub Actions files on the host, without containers: `nektos/act` at a pinned release, with the label `self-hosted` mapped to the host, in the run's temporary worktree. Expressions, a matrix, `needs`, `uses` steps of published actions, `env`, time limits and `continue-on-error` follow GitHub's rules as that runner implements them. Item s2-rest-F-C first confirms these on the pinned release in a fixture. A job that needs a container or services is refused at its start, with a reason that names the key.
-- **Secrets hold only `GITHUB_TOKEN`,** which is the token of the account that pushes (sprint B). Any other secret of a run is empty.
+- **Secrets hold only `GITHUB_TOKEN`,** which is the token of the account that pushes (sprint B). Any other secret of a run is empty. Further secrets are later, and the owner decided on 2026-12-02 that they will be kept in OpenBao.
 - **Triggers are followed.** LGTM Studio starts a run when an action's trigger happens: `push` when a branch that the trigger names gets a commit through LGTM Studio, such as a merge; `pull_request` before a merge into a branch that the trigger names; and `schedule` at its times, by the server's clock. `workflow_dispatch` and the owner's "Run action" start one by hand.
 - **An agent runs an action with the tool `run_action`,** as the mock's runs started by agents show. The tool names an action file and a commit of the agent's worktree, and returns when the run started. The agent hears the outcome as a notice when the run ends.
 - **A run names who started it:** the owner, an agent, or LGTM Studio for a trigger.
@@ -469,7 +489,7 @@ These facts were read in the code at `1d6ac963`.
 - **Stop** sends the process group a termination signal, and a kill after 10 seconds.
 - **A client restart stops its previews.** After the restart, the client reports each one as stopped.
 - **The server passes Hypertext Transfer Protocol (HTTP) requests on.** A request of a preview frame goes to the machine as `HttpExchange`, and the client sends it to `127.0.0.1` on the preview's port. A request body holds at most 8 MiB and a response at most 64 MiB. Headers that name a hop are removed.
-- **A WebSocket upgrade is refused** with 501.
+- **A WebSocket upgrade is refused** with 501, by the owner's decision of 2026-12-02.
 
 ### The architecture map
 
@@ -488,7 +508,7 @@ These facts were read in the code at `1d6ac963`.
 - **The server checks every path at the commit.** It asks the machine for the Git object of each path. A missing path refuses the tool call with "A path of the mockups is not in the commit."
 - **Each record is a revision.** A screen keeps its identifier across revisions. A screen whose file's object changed gets the status "changed", a new revision number, and a change that is not seen.
 - **A mockup frame** serves the files of the revision's commit, from the folder of the screen's file and below.
-- **Thumbnails are frames drawn small.** A frame is live only when it is clicked, as today.
+- **Thumbnails are frames drawn small.** A frame is live only when it is clicked, as today. The server takes no pictures of mockups, by the owner's decision of 2026-12-02, because a drawn frame shows exactly what runs.
 - **Compare** opens the screen's previous revision beside the new one.
 - **The owner approves a screen,** which makes it approved until it changes again. **The owner approves the whole design,** which approves every screen, moves the project to Plan by the owner's move of the build loop, and sends the project lead a notice: "The owner approved the design." This follows the mock's "Design approved. The project moved to Plan."
 - **Feedback** is a text of at most 4 KiB on a screen or on the whole design. It is kept as a comment and sent as the owner's message to the designer of the screen, or to the project lead for the whole design: "Feedback on {screen}: {text}"
@@ -514,6 +534,23 @@ These rules come from screens of the mock that no stage 2 design named. The owne
 - **A request is attached to its task, and so to the task's sprint.** The card and the sprint's page show it.
 - **A question may name a statement of the end result.** The repository's command center and the end result show the questions about each statement, as the mock's "{count} questions about the end result" does.
 
+### Labels on files (sprint J)
+
+These rules build the owner's idea of 2026-11-29 in `docs/features.md`, "Labels on files", which the owner made part of Files on 2026-12-02.
+They need the sandbox of part 12, so sprint J comes after part 12.
+
+- **Two labels exist: "Personal" and "Scratch".** The owner defines no other label in this part.
+- **A label belongs to a path of a repository.** The server keeps it per repository, with the path relative to the repository's root, so that every checkout and every machine shows the same label. A label on a folder covers everything below it. A path holds at most one label.
+- **The owner sets and removes labels in Files,** on a file or a folder of any checkout of the repository. An agent's tool never sets one.
+- **The client receives the labels of a repository** in the command `FileLabels`, with a revision, after each change and after each Welcome. It keeps the newest revision in its state folder.
+- **"Personal" hides a path from agents.** The sandbox of part 12 hides each path labelled "Personal" in the agent's folder: on Linux the client mounts an empty, unreadable entry over it, and on macOS the profile denies its reading. A read by the agent, through its harness or a shell command, gets "No such file or directory". A new label reaches a running agent at its next start, because a sandbox keeps the view it was started with (part 12, rule 40).
+- **An agent asks for a personal file with the tool `request_personal_file`.** It names the path. The request is a permission request of stage 1, part 2, of the action "Personal file", shown with the path on the website. "Allow once" makes the client copy the file into the agent's attachment folder of part 8, and the tool returns the copy's path. "Deny" returns a refusal. No standing rule answers this action.
+- **A file that the owner attaches to a message reaches the agent** by the rules of part 8, also when it is labelled "Personal". This is the owner naming it in a message.
+- **A label does not reach Git's history.** A personal file that is already committed stays readable through Git, and a copy that an agent made before the label stays where it is. Files marks a labelled path that Git tracks.
+- **"Scratch" keeps a path out of Git.** The client writes each path labelled "Scratch" into `info/exclude` of the repository's common Git folder, outside any sandbox, so that every worktree ignores it. A path that Git already tracks cannot be labelled "Scratch", and Files refuses it with "The file is in Git."
+- **A scratch file is archived and then deleted.** The client checks once an hour. A scratch file whose last change is 7 days old moves to `scratch-archive/<repository id>/` in the client's state folder, under its path. An archived file whose last change is 30 days old is deleted. The numbers are the owner's first proposal of 2026-11-29.
+- **Files lists the archived files** of a repository on each machine, and "Restore" moves one back to its path when that path is free.
+
 ## The sprints
 
 Each sprint ends with something the owner can observe.
@@ -521,17 +558,19 @@ The order follows what the owner needs every day while building LGTM Studio insi
 
 | Sprint | What the owner can observe at its end | Lines |
 |---|---|---:|
-| A. Files and Git | The owner reads, edits, commits and merges in any checkout from the website. | 18 |
+| A. Files and Git | The owner reads, edits, creates, renames, deletes, commits and merges in any checkout from the website. | 18 |
 | B. Settings of the service and of a project | Every setting of the service and of a project that this part names reads and writes the server, and a commit message can be generated. | 12 |
 | C. Terminals | The owner works in a real shell from the website. | 10 |
 | D. The stall watch and the workflow editor | The server follows the stall settings, and the owner edits a workflow with versions. | 12 |
-| E. Notifications and the first run | Events reach the owner's phone and mail, and a fresh server walks the owner to the first project. | 9 |
+| E. Notifications and the first run | Events reach the owner's phone through ntfy, and a fresh server walks the owner to the first project. | 8 |
 | F. Actions | The owner runs the repository's GitHub Actions files on a machine and reads their results. | 7 |
 | G. Previews and the architecture map | The running product and the map of the code show in the Design view. | 8 |
 | H. Mockups and the design file | The drawn screens and the repository's design file show in the Design view. | 12 |
 | I. Lines of the mock that no design owned | Defaults, need-to-know, a project's machine, the lead's grants, and requests with recommendations work on a server. | 9 |
+| J. Labels on files | Personal files stay hidden from agents until the owner allows a read, and scratch files stay out of Git and age out. | 0 |
 
 Sprint A must come first, because every later sprint uses its service stream.
+Sprint J comes after part 12, because the label "Personal" needs the sandbox.
 Sprint B must come before C, because the terminals' switch is a setting.
 The other sprints may be built in any order after them.
 
@@ -579,6 +618,7 @@ Every new public service requires a website session. Each call that changes some
 | `GitConflict`, `GitConflictReply` | `string path = 1`. The reply: `repeated ConflictPart parts = 1`; `bytes fingerprint = 2`; `bool too_large = 3`. `ConflictPart` has `oneof part { ConflictLines agreed = 1; ConflictBlock block = 2; }`. `ConflictLines` has `repeated string lines = 1`. `ConflictBlock` has `repeated string ours = 1; repeated string base = 2; repeated string theirs = 3`. |
 | `GitResolve` | `string path = 1`; `bytes fingerprint = 2`; `repeated ConflictChoice choices = 3`, one per block; `bool mark_only = 4`. `ConflictChoice`: `UNSPECIFIED = 0`, `OURS = 1`, `THEIRS = 2`, `BOTH = 3`, prefixed `CONFLICT_CHOICE_`. |
 | `GitFinishMerge` | `bool abort = 1`. |
+| `MachineCall.kind` and `CallReply.result`, the small editor | Add the call arms `CreateEntry create_entry = 37`, `MoveEntry move_entry = 38` and `DeleteEntry delete_entry = 39`, and the reply arms `EntryDone create_entry = 37`, `EntryDone move_entry = 38` and `EntryDone delete_entry = 39`. `CreateEntry` has `string path = 1` and `EntryKind kind = 2`, a file or a folder. `MoveEntry` has `string from_path = 1` and `string to_path = 2`. `DeleteEntry` has `string path = 1` and `uint32 expected_entries = 2`, the number of entries the page showed for a folder, or 0 for a file. `EntryDone` is empty. `CallErrorKind` adds `CALL_ERROR_KIND_EXISTS` [12] and `CALL_ERROR_KIND_FOLDER_CHANGED` [13]. |
 
 #### The public interface
 
@@ -593,6 +633,7 @@ Every new public service requires a website session. Each call that changes some
 | `FileService.SearchFiles` | The request has `CheckoutRef checkout = 1`, `string query = 2` and `uint32 limit = 3`. The response has `repeated string paths = 1` and `bool truncated = 2`. It only reads. |
 | `FileService.ReadFile` | The request has `CheckoutRef checkout = 1`, `string path = 2` and `uint64 offset = 3`. The response has `FileDetails details = 1`, `bytes data = 2`, at most 1,048,576 bytes from the offset, and `bool more = 3`. `FileDetails` has the fields of the link's `FileInfo`, and `FileKind` its values. It only reads. |
 | `FileService.WriteFile` | The request has `CheckoutRef checkout = 1`, `string path = 2`, `bytes base_sha256 = 3` and `string text = 4`. The response has `bytes sha256 = 1`. Its read limit is 1 MiB and 4 KiB. |
+| `FileService.CreateEntry`, `RenameEntry` and `DeleteEntry` | `CreateEntry` has `CheckoutRef checkout = 1`, `string path = 2` and `FileEntryKind kind = 3`. `RenameEntry` has `CheckoutRef checkout = 1`, `string from_path = 2` and `string to_path = 3`. `DeleteEntry` has `CheckoutRef checkout = 1`, `string path = 2` and `uint32 expected_entries = 3`. Each response is empty. `EXISTS` becomes `already_exists` with "The path already exists.", and `FOLDER_CHANGED` becomes `aborted` with "The folder changed since you opened it." |
 | `GitService.GetGitStatus` | The request has `CheckoutRef checkout = 1`. The response has `GitStatus status = 1`, with the fields of the link's `GitStatusReply`, and `GitChange` and `GitMergeState` as in the link. It only reads. |
 | `GitService.GetGitDiff` | The request has `CheckoutRef checkout = 1`, `string path = 2`, `DiffSide side = 3`, `optional string commit = 4` and `uint32 context = 5`. The response has `bool binary = 1`, `bool large = 2` and `string patch = 3`. It only reads. |
 | `GitService.ListCommits` | The request has `CheckoutRef checkout = 1`, `optional string after = 2` and `uint32 limit = 3`. The response has `repeated GitCommitInfo commits = 1` and `bool more = 2`. It only reads. |
@@ -678,14 +719,13 @@ Refusals: an unknown checkout, folder, agent or team gets `not_found`. A path th
 | File and message | Exact fields |
 |---|---|
 | `lgtm/v1/notifications.proto`, new, `NotificationService` | `WatchNotificationSettings`, `SetNotificationSettings`, `SendTestNotification`, `WatchNotifications`, `RetryNotification` and `MarkNotificationsRead`. The two watches only read. `SendTestNotification` takes no request key. |
-| `NotificationSettings` | `uint64 revision = 1`; `NtfyCarrier ntfy = 2`; `EmailCarrier email = 3`; `repeated NotifyEvent events = 4`, the events that are on; `QuietHours quiet = 5`. |
+| `NotificationSettings` | `uint64 revision = 1`; `NtfyCarrier ntfy = 2`; `repeated NotifyEvent events = 3`, the events that are on; `QuietHours quiet = 4`. Email has no field, by the owner's decision of 2026-12-02. |
 | `NtfyCarrier` | `bool enabled = 1`; `string server = 2`; `string topic = 3`; `bool token_set = 4`. |
-| `EmailCarrier` | `bool enabled = 1`; `string host = 2`; `uint32 port = 3`; `MailSecurity security = 4`; `string username = 5`; `bool password_set = 6`; `string sender = 7`; `string recipient = 8`. `MailSecurity`: `UNSPECIFIED = 0`, `STARTTLS = 1`, `TLS = 2`, `PLAIN = 3`, prefixed `MAIL_SECURITY_`. |
 | `QuietHours` | `bool on = 1`; `string start = 2` and `string end = 3`, as `HH:MM`; `string time_zone = 4`; `bool urgent_bypass = 5`. |
 | `NotifyEvent` | `UNSPECIFIED = 0`, `QUESTION = 1`, `APPROVAL = 2`, `MERGE = 3`, `AGENT_FAILED = 4`, `SPRINT_DONE = 5`, `ACCOUNT_LIMIT = 6`, `POST_WAITING = 7`, prefixed `NOTIFY_EVENT_`. |
 | `WatchNotificationSettings` | The request is empty. The response has `NotificationSettings settings = 1`. |
-| `SetNotificationSettings` | The request has `uint64 base_revision = 1`, `NotificationSettings settings = 2`, `optional string ntfy_token = 3`, `optional string email_password = 4`, `bool clear_ntfy_token = 5` and `bool clear_email_password = 6`. The response has `NotificationSettings settings = 1`. A token is at most 512 bytes and a password at most 1,024. |
-| `SendTestNotification` | The request has `NotifyCarrier carrier = 1`. The response has `bool accepted = 1` and `string reason = 2`. `NotifyCarrier`: `UNSPECIFIED = 0`, `NTFY = 1`, `EMAIL = 2`, prefixed `NOTIFY_CARRIER_`. |
+| `SetNotificationSettings` | The request has `uint64 base_revision = 1`, `NotificationSettings settings = 2`, `optional string ntfy_token = 3` and `bool clear_ntfy_token = 4`. The response has `NotificationSettings settings = 1`. A token is at most 512 bytes. |
+| `SendTestNotification` | The request has `NotifyCarrier carrier = 1`. The response has `bool accepted = 1` and `string reason = 2`. `NotifyCarrier`: `UNSPECIFIED = 0`, `NTFY = 1`, prefixed `NOTIFY_CARRIER_`. A later carrier adds a value. |
 | `Notification` | `string id = 1`; `NotifyEvent event = 2`; `string title = 3`, at most 256 bytes; `string route = 4`, a route of the website; `google.protobuf.Timestamp created_at = 5`; `bool read = 6`; `DeliveryState state = 7`; `repeated Delivery deliveries = 8`. `Delivery` has `NotifyCarrier carrier = 1`, `DeliveryState state = 2`, `string reason = 3` and `google.protobuf.Timestamp at = 4`. `DeliveryState`: `UNSPECIFIED = 0`, `PENDING = 1`, `SENT = 2`, `HELD = 3`, `FAILED = 4`, `NO_CARRIER = 5`, prefixed `DELIVERY_STATE_`. |
 | `WatchNotifications` | The request is empty. The response has `repeated Notification notifications = 1`, the newest 200, sent on open and after each change. |
 | `RetryNotification` | The request has `string id = 1`. The response is empty. |
@@ -761,6 +801,16 @@ The first run needs no other change of the contract.
 | `CreateDesignFile` | The request has `string repository_id = 1`. The response is empty. |
 | `OpenDesignEditor` | The request has `string project_id = 1` or `string repository_id = 2`. The response has `MapFrame frame = 1`. |
 
+### Sprint J
+
+| File and message | Exact fields |
+|---|---|
+| `lgtm/link/v1/labels.proto`, new, `FileLabels` | A command. `string folder_id = 1`, the repository's main checkout; `uint64 revision = 2`; `repeated LabeledPath paths = 3`, at most 2,000. `LabeledPath` has `string path = 1`, relative to the repository's root, and `FileLabel label = 2`. `FileLabel`: `UNSPECIFIED = 0`, `PERSONAL = 1`, `SCRATCH = 2`, prefixed `FILE_LABEL_`. Done means the client stored the revision and wrote `info/exclude`. |
+| `lgtm/link/v1/commands.proto`, `Command.action` | Add `FileLabels file_labels` [next free]. |
+| `lgtm/link/v1/serve.proto` | Add the call arms `ListArchive list_archive` [next free] and `RestoreArchived restore_archived` [next free], each naming a repository by its folder, with their replies: `ListArchiveReply` has `repeated ArchivedFile files = 1`, at most 2,000, where `ArchivedFile` has `string path = 1`, `uint64 size = 2` and `google.protobuf.Timestamp changed_at = 3`; `RestoreArchived` has `string path = 1`, and its reply is `EntryDone`. |
+| `lgtm/link/v1/tools.proto` | Add `RequestPersonalFileRequest request_personal_file` [next free] with `string path = 1`, and its result `RequestPersonalFileResult` with `string copy_path = 1`. The request of the permissions design gains the action `PERSONAL_FILE` [next free]. |
+| `lgtm/v1/checkouts.proto`, `FileService` | Add `SetFileLabel`, whose request has `string repository_id = 1`, `string path = 2` and `FileLabel label = 3`, where `UNSPECIFIED` removes the label; `WatchFileLabels`, whose request has `string repository_id = 1` and whose response has `repeated LabeledPath paths = 1`; `ListArchive` and `RestoreArchived`, each with a `CheckoutRef` of the main checkout. `FileEntry` adds `FileLabel label` [next free] and `bool tracked` [next free]. A "Scratch" label on a tracked path gets `failed_precondition` with "The file is in Git." |
+
 ## Work items
 
 The rule of 2026-11-30 holds: each item is built from this design, its builder writes the few tests it needs first, and one reviewer of the other vendor checks it.
@@ -774,9 +824,9 @@ New files of the server and the client include their tests.
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-A-K | Contract | The contract of sprint A, with the generated code. | New `src/contracts/proto/lgtm/link/v1/serve.proto` and `src/contracts/proto/lgtm/v1/checkouts.proto`; `src/contracts/proto/lgtm/link/v1/link.proto` (the call only); the generated code under `src/contracts/gen/`; the generation list in `scripts/` | Nothing |
-| s2-rest-A-S | Server | The hub of service streams, the receipts of changing calls, the limits, the resolution of a checkout, `FileService`, `GitService`, the blockers of an integration, and the notices to agents. | New `src/server/internal/machinecalls/{hub,receipts,limits}.go`; new `src/server/internal/checkouts/{service,resolve,files,git,integrate}.go`; `src/server/internal/link/service.go` (the `Serve` handler only); `src/server/internal/api/server.go` (the two services, their procedures and read limits); `src/server/internal/app/start.go` (wiring) | s2-rest-A-K |
-| s2-rest-A-C | Client | The service stream after each Welcome, the dispatch of calls with credit and receipts, the check of a checkout and of a path, and every Files and Git call. | New `src/client/internal/serve/{stream,dispatch,receipts}.go`; new `src/client/internal/checkout/{paths,files,git,conflicts}.go`; `src/client/internal/link/session.go` (opening the service stream only); `src/client/internal/link/filter.go` (the bounds of the new messages); `src/client/internal/state/folder.go` (the lookup of a known checkout only); `src/client/internal/app/client.go` (wiring) | s2-rest-A-K |
-| s2-rest-A-W | Website | Files and Git of a project and of a repository on the Go server: checkouts, folders, search, reading, editing, saving, the conflict of a save, the commit of one file, downloads, status, diffs, history, stage, discard, commit, update, integration with blockers, conflicts, the project's merge, and the offline state. | `src/frontend/src/screens/files.tsx`, `src/frontend/src/screens/git.tsx`, `src/frontend/src/editor.tsx`, `src/frontend/src/app.tsx` (the tabs Files and Git only), `src/frontend/src/screens/repo.tsx` (the tabs Files and Git only), new `src/frontend/src/server/checkouts.ts`, `src/frontend/src/server/api.ts` (the two clients), `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/files-git.spec.ts` | s2-rest-A-K. Browser checks wait for s2-rest-A-S. |
+| s2-rest-A-S | Server | The hub of service streams, the receipts of changing calls, the limits, the resolution of a checkout, `FileService` with the creating, renaming and deleting of entries, `GitService`, the blockers of an integration, and the notices to agents. | New `src/server/internal/machinecalls/{hub,receipts,limits}.go`; new `src/server/internal/checkouts/{service,resolve,files,git,integrate}.go`; `src/server/internal/link/service.go` (the `Serve` handler only); `src/server/internal/api/server.go` (the two services, their procedures and read limits); `src/server/internal/app/start.go` (wiring) | s2-rest-A-K |
+| s2-rest-A-C | Client | The service stream after each Welcome, the dispatch of calls with credit and receipts, the check of a checkout and of a path, and every Files and Git call, with `CreateEntry`, `MoveEntry` and `DeleteEntry`. | New `src/client/internal/serve/{stream,dispatch,receipts}.go`; new `src/client/internal/checkout/{paths,files,git,conflicts}.go`; `src/client/internal/link/session.go` (opening the service stream only); `src/client/internal/link/filter.go` (the bounds of the new messages); `src/client/internal/state/folder.go` (the lookup of a known checkout only); `src/client/internal/app/client.go` (wiring) | s2-rest-A-K |
+| s2-rest-A-W | Website | Files and Git of a project and of a repository on the Go server: checkouts, folders, search, reading, editing, saving, the conflict of a save, creating, renaming and deleting files and folders, the commit of one file, downloads, status, diffs, history, stage, discard, commit, update, integration with blockers, conflicts, the project's merge, and the offline state. | `src/frontend/src/screens/files.tsx`, `src/frontend/src/screens/git.tsx`, `src/frontend/src/editor.tsx`, `src/frontend/src/app.tsx` (the tabs Files and Git only), `src/frontend/src/screens/repo.tsx` (the tabs Files and Git only), new `src/frontend/src/server/checkouts.ts`, `src/frontend/src/server/api.ts` (the two clients), `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/files-git.spec.ts` | s2-rest-A-K. Browser checks wait for s2-rest-A-S. |
 | s2-rest-A-X | Stack | The paired checks A1 to A8, and the proxy rule that lets the service stream stay open. | New `src/linktest/stage_two_rest_a_{fixture,files,git,safety}_test.go`; `deploy/Caddyfile` (the time limit of `Serve` only) | s2-rest-A-S, s2-rest-A-C, s2-rest-A-W |
 
 ### Sprint B: settings of the service and of a project
@@ -814,9 +864,9 @@ New files of the server and the client include their tests.
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-E-K | Contract | The contract of sprint E. | New `src/contracts/proto/lgtm/v1/notifications.proto`; the generated code; the generation list | s2-rest-B-K |
-| s2-rest-E-S | Server | `NotificationService`, the secrets in OpenBao, the notifier on the change feed, ntfy and email delivery, the retry, quiet hours, the history, and the first run's mark. | New `src/server/internal/notify/{service,store,notifier,ntfy,email,quiet,migrate}.go` and `src/server/internal/notify/migrations/0001_notifications.sql`; `src/server/internal/vault/secrets.go` (two secret names only); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-E-K, s2-rest-B-S |
-| s2-rest-E-W | Website | Settings → Notifications and the history on the Go server, the invitation on Home, and the first run's steps Repository and First project on the Go server. | `src/frontend/src/screens/service.tsx` (`Notifications` only), `src/frontend/src/screens/home.tsx` (the invitation only), `src/frontend/src/screens/auth.tsx` (`FirstRun` only), `src/frontend/src/app.tsx` (the routes `notifications` and `setup` only), new `src/frontend/src/server/notifications.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/notifications.spec.ts` | s2-rest-E-K, s2-rest-B-W. Browser checks wait for s2-rest-E-S. |
-| s2-rest-E-X | Stack | The paired checks E1 to E5, with a stand-in ntfy server and a stand-in mail server on loopback. | New `src/linktest/stage_two_rest_e_{fixture,notifications,first_run}_test.go`; new `src/linktest/testdata/carriers/` | s2-rest-E-S, s2-rest-E-W |
+| s2-rest-E-S | Server | `NotificationService`, the token of ntfy in OpenBao, the notifier on the change feed, ntfy delivery, the retry, quiet hours, the history, and the first run's mark. No email. | New `src/server/internal/notify/{service,store,notifier,ntfy,quiet,migrate}.go` and `src/server/internal/notify/migrations/0001_notifications.sql`; `src/server/internal/vault/secrets.go` (one secret name only); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-E-K, s2-rest-B-S |
+| s2-rest-E-W | Website | Settings → Notifications with ntfy only and the history on the Go server, the invitation on Home, and the first run's steps Repository and First project on the Go server. | `src/frontend/src/screens/service.tsx` (`Notifications` only), `src/frontend/src/screens/home.tsx` (the invitation only), `src/frontend/src/screens/auth.tsx` (`FirstRun` only), `src/frontend/src/app.tsx` (the routes `notifications` and `setup` only), new `src/frontend/src/server/notifications.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/notifications.spec.ts` | s2-rest-E-K, s2-rest-B-W. Browser checks wait for s2-rest-E-S. |
+| s2-rest-E-X | Stack | The paired checks E1 to E5, with a stand-in ntfy server on loopback. | New `src/linktest/stage_two_rest_e_{fixture,notifications,first_run}_test.go`; new `src/linktest/testdata/carriers/` | s2-rest-E-S, s2-rest-E-W |
 
 ### Sprint F: Actions
 
@@ -863,6 +913,16 @@ No item edits `src/mock-server/`. The sample mode keeps its own data.
 | s2-rest-I-C | Client | The new arguments of the asking tools. | `src/client/internal/runner/tools.go` and `codex_tools.go` (those tools only) | s2-rest-I-K |
 | s2-rest-I-W | Website | Settings → Defaults, the need-to-know switches, "Runs on", the grants, and the request card's recommendation and "Accept" on the Go server. | `src/frontend/src/screens/service.tsx`, `src/frontend/src/ui.tsx` (`BriefCard` only), `src/frontend/src/screens/messages.tsx`, `src/frontend/src/texts/en.json` | s2-rest-I-K. Browser checks wait for s2-rest-I-S. |
 
+### Sprint J: labels on files
+
+| Item | Side | What it builds | Files it may edit | Waits for |
+|---|---|---|---|---|
+| s2-rest-J-K | Contract | The contract of sprint J. | New `src/contracts/proto/lgtm/link/v1/labels.proto`; `src/contracts/proto/lgtm/link/v1/{commands,serve,tools}.proto`; `src/contracts/proto/lgtm/v1/{checkouts,requests}.proto`; the generated code; the generation list | s2-rest-A-K, and part 12's s2-iso-contract |
+| s2-rest-J-S | Server | The labels of each repository, `SetFileLabel` and `WatchFileLabels`, the command `FileLabels` after a change and after a Welcome, the refusal of "Scratch" on a tracked path, the tool `request_personal_file` as a permission request of the action "Personal file" without standing rules, and the calls of the archive. | New `src/server/internal/labels/{service,store,commands,migrate,labels_test}.go` and `src/server/internal/labels/migrations/0001_labels.sql`; `src/server/internal/checkouts/files.go` (the label and the mark of a tracked path only); the request kind only in `src/server/internal/requests/`; `src/server/internal/teams/tools.go` (the tool's dispatch only); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-J-K, s2-rest-A-S |
+| s2-rest-J-C | Client | The stored labels, `info/exclude`, the hidden personal paths in the sandbox's plan on Linux and macOS, the copy into the attachment folder after an allowed request, the hourly archive and deletion of scratch files, and the archive calls. | New `src/client/internal/labels/{labels,exclude,archive,labels_test,archive_test}.go`; `src/client/internal/sandbox/plan.go` and `src/client/internal/sandbox/seatbelt_darwin.go` (the hidden paths only); `src/client/internal/link/runner_commands.go` (the command only); `src/client/internal/serve/dispatch.go`; `src/client/internal/runner/tools.go` (the tool only); `src/client/internal/link/filter.go`; `src/client/internal/app/client.go` (the hourly sweep) | s2-rest-J-K, s2-rest-A-C, and part 12's s2-iso-client-launch |
+| s2-rest-J-W | Website | Setting and removing a label in Files, the labels in the tree, the mark of a labelled tracked path, the request "Personal file" in every place that shows requests, and the archive with "Restore". | `src/frontend/src/screens/files.tsx`, `src/frontend/src/thread.tsx` and `src/frontend/src/screens/questions.tsx` (the new request action only), `src/frontend/src/server/checkouts.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/file-labels.spec.ts` | s2-rest-J-K, s2-rest-A-W. Browser checks wait for s2-rest-J-S. |
+| s2-rest-J-X | Stack | The paired checks J1 to J3. | New `src/linktest/stage_two_rest_j_labels_test.go` | s2-rest-J-S, s2-rest-J-C, s2-rest-J-W |
+
 ## Paired checks
 
 The paired checks run the real server and the real client against a real PostgreSQL database, with the stand-in harness, as in stage 1.
@@ -871,7 +931,7 @@ The browser parts run in the loopback namespace of the browser suite.
 | Check | Outcome | What is observed |
 |---|---|---|
 | A1 | Files reads any checkout | A project with a lead and one worker lists three checkouts. A folder lists folders first, with Git marks. A search finds a file by part of its name. A text file opens in the editor, a PNG picture shows as a picture, an SVG file and a ZIP file show their size and a download, and a 3 MiB download arrives whole with the same SHA-256. |
-| A2 | Files saves and commits | The owner edits a file of the lead's worktree and saves it. The file on disk has the new text and its mode. The lead's thread holds the notice of the change. The stand-in changes the file, and the next save is refused with "The file changed since you opened it." Commit in Files makes a commit of that one path with the owner's message. |
+| A2 | Files saves and commits | The owner edits a file of the lead's worktree and saves it. The file on disk has the new text and its mode. The lead's thread holds the notice of the change. The stand-in changes the file, and the next save is refused with "The file changed since you opened it." Commit in Files makes a commit of that one path with the owner's message. The owner creates a file and a folder, renames the file into the folder, and deletes the folder. The lead's thread holds a notice of each change. A creation at an existing path is refused with "The path already exists.", and a deletion of a folder whose number of entries changed is refused. The main checkout refuses all three. |
 | A3 | Git shows a checkout | Status shows the branch, the machine, the agent, 2 ahead and 1 behind the merge target, staged and unstaged changes with line counts, and a rename. A diff draws in unified and split view. A 3 MiB change is marked large. History lists 30 commits, then the next 30, and a commit opens with its files and a diff. |
 | A4 | Git changes a checkout | Stage, unstage and discard of one file and of all work. Discard leaves an untracked file in place. A commit of the staged changes runs no hook of the repository. The same request key sent twice makes one commit. |
 | A5 | Update, integrate and conflicts | Update from base merges the merge target. Integrate lists the blocker of a working team lead, then merges the team's branch when it is idle. A conflicting update shows the conflicted file in parts. One choice per block writes the result, the file is staged, and Continue commits. A second conflict is aborted, and the worktree is as before. |
@@ -896,7 +956,7 @@ The browser parts run in the loopback namespace of the browser suite.
 | D4 | Versions | Two pages edit version 1. The first save makes version 2, and the second is refused. Restoring version 1 makes version 3 with version 1's content. After 21 saves, 20 versions are kept beside the file. |
 | D5 | Delete and order | Deleting the repository's override file makes its projects use the owner's override, and deleting that one the shipped workflow. Settings → Workflow chooses the owner's folder, shows the order, and sets the defaults of the owner's override. |
 | E1 | ntfy | The owner sets a stand-in ntfy server with a token. The test arrives with the token. The page shows only that a token is set. A question of an agent arrives with its title and link. |
-| E2 | Email | The owner sets a stand-in mail server with STARTTLS. The test arrives. An approval arrives as mail with its link. A wrong password shows the server's refusal as the reason. |
+| E2 | Only ntfy | Settings → Notifications on the Go server shows ntfy and no email section. An approval arrives at the stand-in ntfy server with its link. A token that the stand-in refuses shows the refusal as the reason. |
 | E3 | Events and quiet hours | A sprint that is done sends nothing while its event is off. A question in quiet hours is held and sent at their end. An agent failure in quiet hours with the bypass is sent at once. |
 | E4 | History and retries | A stand-in that refuses once makes a delivery that the automatic retry sends. A stand-in that refuses twice leaves it failed with its reason, and the owner's retry sends it. The history opens the question's page and marks all read. The invitation on Home disappears after ntfy is on. |
 | E5 | The first run | A fresh server opens the first run after the sign-in. The owner enters a folder, sees its branch and remote, writes a goal and chooses the model. The project starts, and the first run does not open again. |
@@ -914,6 +974,9 @@ The browser parts run in the loopback namespace of the browser suite.
 | H3 | Approval and feedback | Feedback on a screen reaches its designer as the owner's message, and the designer's `reply_on_mockup` shows under the comment. The owner approves a screen, then the whole design; the project moves to Plan, and the lead receives the notice. |
 | H4 | The repository's design | The repository agent's record lists flows, components and values. Its screens list the projects that change them. "Create the design file" sends the agent the message. The file's path and last change show. |
 | H5 | OpenPencil | "Open in OpenPencil" opens the stack's editor in a frame with the repository's design file. A save there writes the file into the repository agent's checkout, and the agent hears of it. |
+| J1 | A personal file stays hidden | The owner labels `notes/private.md` "Personal". A worker started afterwards reads it with its harness and with `cat`, and each read fails with "No such file or directory". It calls `request_personal_file`, the request shows on the website, and "Allow once" returns the path of a copy that the worker reads. "Deny" returns a refusal. A file that the owner attaches to a message reaches the worker. |
+| J2 | A scratch file stays out of Git and ages out | The owner labels `scratch/` "Scratch". A file the worker writes there does not appear in `git status` of any worktree of the repository. Labelling a tracked file "Scratch" is refused with "The file is in Git." Under a controlled clock, the file moves to the archive after 7 days and is deleted after 30. "Restore" brings an archived file back to its path. |
+| J3 | Labels reach every checkout | A label set in the lead's worktree shows in a worker's worktree and in the main checkout. A second machine of the repository receives the same labels after its next Welcome. |
 | R | All of it, for real | On the everyday stack with the real harnesses, the owner edits and commits in Files, merges in Git, works in a terminal from a phone, runs this repository's check action, previews the website, and builds the map. This is the owner's own check. |
 
 ## What the owner asked for, and what this design adds
@@ -933,15 +996,12 @@ The browser parts run in the loopback namespace of the browser suite.
 ### Additions for the owner's yes
 
 These are not in the work items.
+On 2026-12-02 the owner answered this list. Creating, renaming and deleting files became rules of Files (sprint A), and labels on files became sprint J. WebSocket upgrades through a preview and pictures of mockups taken on the server are not built.
 
-- WebSocket upgrades through a preview, for hot reload.
-- More of GitHub's Actions tab than the mock shows: pages of runs, stop and rerun, turning an action off, and a run summary (issue 1615).
-- Secrets of a run other than `GITHUB_TOKEN`, and jobs that need containers or services.
+- Later, by the owner's answer of 2026-12-02: more of GitHub's Actions tab than the mock shows, such as pages of runs, stop and rerun, turning an action off, and a run summary (issue 1615). It waits for a comparison of what is missing that does not make the view a copy of GitHub's.
+- Later, by the owner's answer of 2026-12-02: secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao, and jobs that need containers or services.
 - A frame on a host name of its own instead of a port of its own.
-- Creating, renaming and deleting files in Files.
-- Pictures of mockups taken on the server, instead of frames drawn small.
-- Labels on files, from the idea of 2026-11-29, set in Files.
-- Notification carriers other than ntfy and email.
+- Later, by the owner's answer of 2026-12-02: notification carriers other than ntfy, email among them.
 
 ## Choices taken
 
@@ -949,7 +1009,7 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 
 1. **A service stream beside the link** carries reads, writes, terminals and pages. Detail.
 2. **The main checkout is read-only** in Files and Git. Mock: "Read-only" and "Agents never edit the base branch directly" of `screens/files.tsx`.
-3. **Files edits only existing text files.** Mock: Files offers Save, Commit, Download and Copy path, and no create, rename or delete.
+3. **Files is a small editor that creates, renames and deletes.** Owner, 2026-12-02. The mock offers Save, Commit, Download and Copy path, and the builder adds the three actions and lists them.
 4. **Discard never deletes an untracked file.** Detail.
 5. **Git runs no hook** for the owner's commits, updates and integrations. Detail.
 6. **A generated commit message is not counted on Usage.** Detail.
@@ -969,19 +1029,20 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 20. **Stall watch values** are the mock's: assigned work 5 minutes, worker 10, lead 20, one wake first, replacement after 3 stalls, a wait of 5 minutes after a usage limit with 12 tries, 1 restart after a crash, and an idle team closed after 60 minutes. Mock: the Stall watch section of Settings.
 21. **Notifications held in quiet hours** are sent at their end when their work is still open. Mock: "Open alerts are sent when quiet hours end." Detail: oldest first.
 22. **A failed delivery is retried once by itself,** after 1 minute, and "Retry" sends it again. Detail.
-23. **Email needs STARTTLS or TLS,** except to a loopback host. Mock: "Plain connection on 127.0.0.1 only".
+23. **Email is not built.** Owner, 2026-12-02: notifications use only ntfy for now, although the mock shows an email section.
 24. **Actions run as their files say,** by the owner's Run, an agent's tool, or a trigger. Mock: the runs started by agents and by LGTM Studio, the nightly full run, and the action files of `actions-data.ts`. Detail: the pinned `nektos/act` on the host, one run at a time on a machine.
 25. **Test counts come from JUnit reports.** Detail.
 26. **Logs stay on the machine for 7 days.** Detail.
 27. **A frame gets a port of its own.** Detail.
 28. **Previews run a command.** Mock: the preview's command, port and machine in `screens/browser.tsx`.
-29. **WebSocket upgrades are not passed** to a preview. Detail.
+29. **WebSocket upgrades are not passed** to a preview. Owner, 2026-12-02.
 30. **The map is built by an agent** with Floorplan. Mock: "An agent is reading the code" of `screens/map.tsx`.
 31. **Mockups and the design file are described by agents** through tools. Detail.
-32. **Thumbnails are frames drawn small.** Mock: the small `Frame` of `screens/mocks.tsx`.
+32. **Thumbnails are frames drawn small.** Mock: the small `Frame` of `screens/mocks.tsx`. Owner, 2026-12-02: no pictures are taken on the server.
 33. **Comments carry the agents' replies.** Mock: the designer's replies under a comment in `screens/mocks.tsx`.
 34. **Approving the whole design moves the project to Plan.** Mock: "Design approved. The project moved to Plan."
 35. **A new design file is made by the repository agent.** Detail.
 36. **OpenPencil edits, and a save reaches the checkout.** Mock: "Edit design".
 37. **The sample mode and the mock server do not change.** Detail.
-38. **New sentences follow the owner's rule of 2026-11-30.** Detail: the builder keeps the mock's words, writes new sentences as labels and outcomes only, and lists them in its result for the owner to read afterwards. The expected new sentences are "The machine is not connected.", "The machine did not answer in time.", "The machine is busy.", "The path is not valid.", "The main checkout is read-only here.", "The file changed since you opened it.", "The file is larger than 64 MiB.", "The owner changed {path}.", "The checkout has uncommitted changes.", "The agent of this checkout is working.", "The team cannot be integrated yet.", "The conflict changed.", "The settings changed since you opened them.", "The model for Git messages is not available on this machine.", "The owner changed the goal: {goal}", "Terminals are turned off in Settings.", "Another page holds this terminal.", "You have written nothing for {time}. Say what you are doing.", "The workflow is not valid.", "The workflow changed since you opened it.", "Build the codebase map with Floorplan in your checkout, or bring it up to date.", "A path of the mockups is not in the commit.", "The owner approved the design.", "Feedback on {screen}: {text}" and "Create the repository's design file with OpenPencil, commit it, and record it with record_design."
+38. **New sentences follow the owner's rule of 2026-11-30.** Detail: the builder keeps the mock's words, writes new sentences as labels and outcomes only, and lists them in its result for the owner to read afterwards. The expected new sentences are "The machine is not connected.", "The machine did not answer in time.", "The machine is busy.", "The path is not valid.", "The main checkout is read-only here.", "The file changed since you opened it.", "The file is larger than 64 MiB.", "The owner changed {path}.", "The checkout has uncommitted changes.", "The agent of this checkout is working.", "The team cannot be integrated yet.", "The conflict changed.", "The settings changed since you opened them.", "The model for Git messages is not available on this machine.", "The owner changed the goal: {goal}", "Terminals are turned off in Settings.", "Another page holds this terminal.", "You have written nothing for {time}. Say what you are doing.", "The workflow is not valid.", "The workflow changed since you opened it.", "Build the codebase map with Floorplan in your checkout, or bring it up to date.", "A path of the mockups is not in the commit.", "The owner approved the design.", "Feedback on {screen}: {text}" "Create the repository's design file with OpenPencil, commit it, and record it with record_design.", "The owner created {path}.", "The owner renamed {old_path} to {path}.", "The owner deleted {path}.", "The path already exists.", "The folder changed since you opened it." and "The file is in Git."
+39. **Labels on files** are "Personal" and "Scratch", kept on the server for each repository. A new "Personal" label reaches a running agent at its next start, and a label does not reach Git's history. Archived scratch files stay on their machine. Owner, 2026-12-02, for the labels; detail, for the rest.

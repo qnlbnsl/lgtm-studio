@@ -2826,3 +2826,21 @@ Recorded on 2026-12-02 from issue 1595, fault 7.
 A list's filter, an open phase of Status and the terminal panel are not part of a page's address.
 A link therefore cannot open a page with a filter set, a phase open or the terminal shown.
 The design must settle which of these belong in the address, and whether a change of one adds an entry to the browser's history or replaces the current one.
+
+## Later items of the stage 2 designs, parts 9 to 12
+
+Recorded on 2026-12-02 from the owner's answers to the stage 2 designs.
+Each item is agreed for later, and its design names it in its additions list.
+
+- **A full editor in Files** (agreed for later, part 9): replace the small CodeMirror editor of Files with a full editor built on Monaco.
+- **More of the Actions tab** (agreed for later, part 9): pages of runs, stop and rerun, turning an action off, and a run summary, after a comparison with GitHub's tab (issue 1615).
+- **Secrets and services of a run** (agreed for later, part 9): secrets of a run other than `GITHUB_TOKEN`, kept in OpenBao, and jobs that need containers or services.
+- **More notification carriers** (agreed for later, part 9): carriers other than ntfy, email among them.
+- **A breakdown of an agent's context on Usage** (agreed for later, part 10): show how an agent's context was used, which the owner prefers to a size figure of the guardrail text.
+- **A source sent as a difference** (agreed for later, part 11): send a check's source as the difference from a tree that the server already holds.
+- **A comment beside a test that names its needs** (agreed for later, part 11): mark a single test as needing macOS or a tool, like `runs-on` of GitHub Actions, so that it runs on a fitting machine.
+- **A speed factor for each machine** (agreed for later, part 11): learn each machine's speed from the same tests on different machines, and use it in the plan of a run.
+- **Tests that fail at random** (agreed for later, part 11): find such tests from the history of their outcomes.
+- **A proxy for the harness's sign-in** (agreed for later, part 12): hold the sign-in outside the sandbox, so that an agent's commands never see it.
+- **A filter of system calls** (agreed for later, part 12): filter the system calls inside an agent's sandbox.
+- **A deny of the keychain on macOS** (agreed for later, part 12): deny the keychain's services in the macOS sandbox profile.

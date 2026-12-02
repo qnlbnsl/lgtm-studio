@@ -25,6 +25,10 @@ Every field number below is written as "next free", with today's next free numbe
 | 2026-12-01 | The owner placed this part first in stage 2. Each agent gets a harness folder of its own, so that the owner's personal settings no longer reach it (issue 1855). This newer decision replaces the part of the ruling on issue 946 that refused a separate settings home for each agent. |
 | 2026-12-01 | A designer's additions are not approved by being in a design. The additions of this design are listed apart, and no work item builds them. |
 | 2026-12-02 | What the website mock in `src/frontend/` shows is decided. This design follows the mock's account dialogs in `src/frontend/src/screens/service.tsx` (`AddSubscription`, `HarnessSignIn`, `SubRow`) and `src/frontend/src/live/signin.tsx`: the sign-in terminal, the login folder with "Use my existing sign-in", the account for new agents on each machine, the account's identity, "Sign out", and the limits on the account's row. Rules 62 to 74 hold them. |
+| 2026-12-02 | The owner decided that every harness accepts every sign-in method that its vendor offers, such as a key of the vendor's programming interface. Rules 75 to 84 hold this, and sprint C builds it. |
+| 2026-12-02 | The owner decided that a changed secret reaches a running agent after its current turn ends, and not only new starts. Rule 21 holds this. |
+| 2026-12-02 | The owner decided that agents that existed before this part need not keep their conversations, because nothing has shipped. A resume must keep working from this part on, also across updates of the client. Rules 59 to 61 hold this. |
+| 2026-12-02 | The owner confirmed the sign-in terminal on the website, which the mock shows, and a harness folder that lives as long as the client's state folder. |
 
 ## What happens today
 
@@ -58,10 +62,12 @@ These facts were read in the code at `bfee9370`.
 - **The owner manages each sign-in.** The owner renames a sign-in, turns it off and on, moves it up or down, gives it a model for new agents, checks it again, replaces its token, and removes it. Before a removal, the dialog says that the active agents on it will stop and lists them, each linked to its agent. The removal stops those agents, by the owner's ruling of 2026-11-25 (issue 261).
 - **New project offers the sign-in of the lead.** The preferred sign-in of the harness is selected.
 - **A refused sign-in is named.** A start that the harness refuses fails with the existing reason "signed out". The thread names the sign-in, and the sign-in shows "Refused" for that machine. After the owner replaces the token, "Resume" works.
+- **A new token reaches running agents.** After "Replace token", a working agent finishes its turn, and its next turn runs with the new token. An idle agent takes it before its next message. The thread holds a note that names the sign-in.
 - **Usage lists a sign-in once.** Readings from every machine that uses the sign-in appear in one row, under the sign-in's name.
 - **The first run offers a sign-in.** The first run's step "Harnesses" opens the same dialog, and the owner can skip it.
 - **Codex, sprint B.** The owner adds a Codex sign-in with a name and picks a machine. The dialog shows the vendor's address as a link and a one-time code. The owner approves the code in the browser, and the machine shows "Works". The owner signs the same sign-in in on another machine with "Sign in on" and that machine's name.
 - **A Codex agent follows only its role.** A Codex worker no longer names the owner's global instructions or offers to review the owner's plugins (issue 1855). It has only LGTM Studio's tool server (issue 1850, item 1). Its conversations do not appear in the owner's own list of Codex sessions.
+- **Every sign-in method, sprint C.** "Add account" offers every method that the harness's vendor offers. For Claude Code these are the subscription, a key of Anthropic's programming interface, Amazon Bedrock, Google Vertex AI and Microsoft Foundry. For Codex they are the ChatGPT account and a key of OpenAI's programming interface. A lead starts with each kind, and Usage shows the tokens of a key's sign-in with its windows as unknown.
 
 ## The rules
 
@@ -90,7 +96,7 @@ These facts were read in the code at `bfee9370`.
 18. The client keeps a Codex session as `auth.json` in the folder `sign-ins/codex/<sign-in id>/` of its state folder. The folder has mode 0700, and the file has mode 0600. A file `revision` beside it holds the session's revision.
 19. When Codex rewrites a session file, the client sends the new document with `PutSignIn` and the revision it started from. The server stores it when that revision is current and answers with the new revision. When the server has a newer revision, it answers with that revision and stores nothing, and the client fetches the newer document and replaces its file.
 20. The client fetches a Codex document only when it has no file for the session, or when the server's revision is newer than its own. A document that waits to be sent with `PutSignIn` is never overwritten by an older one.
-21. A new token on the server reaches new starts only. A running agent keeps the token it started with.
+21. A changed secret reaches a running agent after its current turn ends, by the owner's decision of 2026-12-02. The server records the revision of the sign-in that each start received. When the secret of a sign-in changes, through "Replace token", a new sign-in on a machine (rule 58), or a sign-in of rule 66 again, every living agent of that sign-in whose start holds an older revision takes the new one. A working agent takes it when its current turn ends, and an idle agent at once. The server ends the start and starts the agent again on its saved conversation with the new secret, as a resume does by rule 45. A message that the owner sends in between waits, and it begins the first turn of the new start. The thread holds the note `THREAD_NOTE_KIND_SIGN_IN_RENEWED` with the sign-in's name. A renewal that a harness writes itself into the machine's session file (rule 19) restarts no agent, because every agent of that session reads the same file through its link (rule 25).
 
 ### Each agent has a harness folder of its own
 
@@ -149,9 +155,9 @@ These facts were read in the code at `bfee9370`.
 
 ### Agents that existed before this part
 
-59. An agent whose earlier start used the owner's harness folder has no folder of its own yet. On its first resume after this part, the client copies that one conversation file into the agent's new folder, and then resumes. This is choice 5.
-60. For Claude Code the file is `<session id>.jsonl` under `.claude/projects` in the home folder. For Codex it is the rollout file whose name ends with the session identifier under `.codex/sessions`.
-61. When no such file exists, the resume fails with `AGENT_REPORT_REASON_SESSION_MISSING`, as today.
+59. An agent whose earlier start used the owner's harness folder has no folder of its own yet. Its conversation is not copied, by the owner's decision of 2026-12-02. This is choice 5.
+60. A resume of such an agent finds no conversation in its new folder and fails with `AGENT_REPORT_REASON_SESSION_MISSING`, as today. The owner starts a new agent instead.
+61. A harness folder of this part survives every update of the client, because it lives in the client's state folder (rule 23). A resume after an update finds its conversation.
 
 ### The account dialogs of the mock
 
@@ -170,6 +176,27 @@ These rules follow the mock's "Add account" and "Sign in" dialogs and the accoun
 72. The account's row shows the 5-hour and weekly windows of its usage account, as the Usage page does, and the agents that use it.
 73. A failed start offers "Sign in on {machine}" in its thread and composer, as the mock does. It opens the sign-in dialog of the start's sign-in on that machine.
 74. The output filter masks the token of an attempt from the moment the client reads it, and an attempt's output is kept in memory only, at most 64 kibibytes, and never logged.
+
+### Every sign-in method of a vendor (sprint C)
+
+These rules follow the owner's decision of 2026-12-02 that every harness accepts every sign-in method that its vendor offers.
+
+75. A sign-in has a kind: a subscription, a key, or a cloud platform. The kinds of rules 1 to 74 are subscriptions. The kind is chosen in "Add account" and never changes.
+76. Each harness offers the kinds and methods that its vendor documents for its pinned release. Item s2-signin-methods-preflight records them in a fixture, and a pin update records them again. A method that the pinned release does not accept is not offered.
+
+| Harness | Subscription | Key | Cloud platform |
+|---|---|---|---|
+| Claude Code | The token of `claude setup-token`, or a login folder (rules 62 to 68) | A key of Anthropic's programming interface, passed as `ANTHROPIC_API_KEY` | Amazon Bedrock, Google Vertex AI and Microsoft Foundry, each with the variables that Anthropic's page names for it |
+| Codex | The ChatGPT account (rules 50 to 58), or a login folder | A key of OpenAI's programming interface, through the app-server's login type `apiKey` | None today |
+
+77. A key is one to 4,096 bytes of printable ASCII without spaces. It serves every machine, as a Claude Code token does. The client keeps it in memory only and passes it in the harness's environment, or through the app-server's login for Codex. For Codex the client then stores nothing in `auth.json`.
+78. A cloud platform sign-in holds the platform's name, its variables as name and value pairs from the fixed list of the preflight, and at most one credentials file of up to 32,768 bytes, such as a service account file of Google. OpenBao keeps it as one document under `sign-ins/<sign-in id>`. The client passes the variables in the harness's environment, writes the credentials file with mode 0600 into the folder `sign-ins/<harness>/<sign-in id>/` of its state folder, and names that file in the platform's variable. The file is removed when the sign-in or its secret is removed.
+79. The guard takes the variables of rules 77 and 78 only from the client's launch. The setting `agent_environment` refuses the prefixes `ANTHROPIC_`, `CLAUDE_CODE_USE_`, `AWS_`, `GOOGLE_`, `CLOUD_ML_` and `OPENAI_`.
+80. The output filter masks every key, every value of a cloud platform sign-in that the preflight marks secret, and the private key of a credentials file, in every form that `secretForms` makes.
+81. A key or a cloud platform sign-in has no limit windows. Usage shows its tokens of today, this week and 30 days, with its windows as unknown. A turn that the vendor refuses for a spent quota marks the sign-in denied, as part 7, rules 46 and 47, say for a harness without limit readings.
+82. "Add account" shows the kinds of the chosen harness. A key is pasted. A cloud platform shows the fields of its variables and a field for the credentials file. The website never shows a secret again.
+83. "Check" describes the harness with the sign-in, as for a subscription. A description that the vendor refuses records "Refused".
+84. Rules 8, 10 to 12, 21, 42 to 46 and 70 apply to every kind. The order of rule 8 mixes the kinds, so the owner can place a key after the subscriptions as a fallback.
 
 ## Contract changes
 
@@ -208,7 +235,7 @@ Add `SignInService` in `lgtm/v1/signins.proto`. Every call requires a website se
 | `CheckSignIn(CheckSignInRequest) returns (CheckSignInResponse)` | The request has `string sign_in_id = 1`. The response is empty. The outcomes arrive through the watch. |
 | `StartMachineSignIn(StartMachineSignInRequest) returns (StartMachineSignInResponse)` | Sprint B. The request has `string sign_in_id = 1` and `string client_id = 2`. The response has `SignInAttempt attempt = 1`. A sign-in of another harness than `codex` gets `failed_precondition`. A machine without Codex or offline gets `failed_precondition`. A second waiting attempt of the same sign-in gets `already_exists`. |
 | `CancelMachineSignIn(CancelMachineSignInRequest) returns (CancelMachineSignInResponse)` | Sprint B. The request has `string attempt_id = 1`. The response is empty. |
-| `lgtm/v1/agents.proto` | Add `optional string sign_in_id` [27] to `Agent`. Add `optional string sign_in_id` [6] to `HarnessChoice`. |
+| `lgtm/v1/agents.proto` | Add `optional string sign_in_id` [27] to `Agent`. Add `optional string sign_in_id` [6] to `HarnessChoice`. Add `THREAD_NOTE_KIND_SIGN_IN_RENEWED` [next free] to `ThreadNoteKind`, with the sign-in's name as its subject (rule 21). |
 | `lgtm/v1/projects.proto`, `CreateProjectRequest` | Add `optional string sign_in_id` [11]. A sign-in of another harness, a sign-in that is turned off, or one not usable on the machine gets `failed_precondition`. |
 | `lgtm/v1/usage.proto`, `AccountUsage` | Add `optional string sign_in_id` [9]. The website labels such a row with the sign-in's name. |
 
@@ -220,11 +247,20 @@ Add `SignInService` in `lgtm/v1/signins.proto`. Every call requires a website se
 | `lgtm/link/v1/agents.proto`, the description report | Add `optional string account` [next free], at most 256 bytes. |
 | `lgtm/v1/signins.proto` | `SignInMachine` adds `optional string account`, `bool preferred` and `SignInMachineState` value `SIGN_IN_MACHINE_STATE_SIGNED_OUT`. `StartMachineSignIn` adds `SignInMethod method` and `optional string login_folder`, and is offered for every harness. New calls `WatchSignInOutput(attempt_id)` as a stream of output with offsets, `SendSignInInput(attempt_id, sequence, data)`, `SignOut(sign_in_id, optional client_id)` and `SetMachinePreferred(sign_in_id, client_id, bool preferred)`. `SignIn` adds the usage windows of its account as in `AccountUsage`. |
 
-Errors: an unknown harness, a name or token outside its bounds, and a token for a Codex sign-in get `invalid_argument`. A name that its harness already has gets `already_exists`. An unknown sign-in or attempt gets `not_found`. OpenBao out of reach gets `unavailable`, and the database keeps no half of the change.
+### Fields for every sign-in method (sprint C)
+
+| Place | Exact fields |
+|---|---|
+| `lgtm/link/v1/signins.proto`, `GetSignInResponse.material` | Add `string api_key` [the arm 4 that part 7 adds, now for every harness] and `PlatformSecret platform` [6]. `PlatformSecret` has `string platform = 1`, `repeated SecretVariable variables = 2` and `optional bytes credentials_file = 3`. `SecretVariable` has `string name = 1` and `string value = 2`. A platform is one of `bedrock`, `vertex` and `foundry`, at most 16 variables, each name at most 64 bytes and each value at most 4,096 bytes. |
+| `lgtm/v1/signins.proto`, `SignIn` | Add `SignInKind kind` [next free]. `SignInKind` has `SIGN_IN_KIND_UNSPECIFIED = 0`, then `SIGN_IN_KIND_SUBSCRIPTION`, `SIGN_IN_KIND_KEY` and `SIGN_IN_KIND_PLATFORM`. Add `optional string platform` [next free]. |
+| `lgtm/v1/signins.proto`, `AddSignInRequest.secret` and `ReplaceSignInSecretRequest.secret` | The oneof of part 7 gains `PlatformSecret platform` [next free]. Its `api_key` serves every harness. A Codex sign-in accepts `api_key` and refuses the others. |
+| `lgtm/v1/signins.proto`, new `WatchSignInMethods` | The request is empty. The response has `repeated HarnessSignInMethods harnesses = 1`. `HarnessSignInMethods` has `string harness = 1`, `repeated SignInKind kinds = 2` and `repeated PlatformFields platforms = 3`. `PlatformFields` has `string platform = 1`, `repeated string variables = 2`, `repeated string secret_variables = 3` and `bool credentials_file = 4`. It comes from the preflight's fixture. |
+
+Errors: an unknown harness, a name or token outside its bounds, and a token for a Codex sign-in get `invalid_argument`. A kind or a platform that the harness does not offer, and a variable outside the platform's list, get `invalid_argument`. A name that its harness already has gets `already_exists`. An unknown sign-in or attempt gets `not_found`. OpenBao out of reach gets `unavailable`, and the database keeps no half of the change.
 
 ## Work items
 
-The items are built in two sprints. Sprint A gives Claude Code its sign-ins and every agent of Claude Code its folder. Sprint B does the same for Codex.
+The items are built in three sprints. Sprint A gives Claude Code its sign-ins and every agent of Claude Code its folder. Sprint B does the same for Codex. Sprint C adds the keys and cloud platforms of rules 75 to 84.
 The account dialogs of the mock (rules 62 to 74) are built in sprint A for Claude Code. The attempts of rules 50 to 58 therefore move into sprint A: s2-signin-server-records builds the attempts, the terminal relay and `SignOut`; s2-signin-client-claude builds the terminal method, `claude setup-token`, and the existing folder; s2-signin-web builds the mock's "Add account" and "Sign in" dialogs on the server. Sprint B adds the Codex method to them.
 Shared files are limited to the named additions. All other files belong only to the row that names them.
 
@@ -232,10 +268,10 @@ Shared files are limited to the named additions. All other files belong only to 
 
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
-| s2-signin-contract | Contract | The link and public messages of both sprints, and the generated code. | `src/contracts/proto/lgtm/link/v1/signins.proto` (new), `src/contracts/proto/lgtm/link/v1/{link,commands,events,agents,usage}.proto` (the listed additions), `src/contracts/proto/lgtm/v1/signins.proto` (new), `src/contracts/proto/lgtm/v1/{agents,projects,usage}.proto` (the listed fields), `src/contracts/gen/go/lgtm/link/v1/{signins,link,commands,events,agents,usage}.pb.go`, `src/contracts/gen/go/lgtm/link/v1/linkv1connect/link.connect.go`, `src/contracts/gen/go/lgtm/v1/{signins,agents,projects,usage}.pb.go`, `src/contracts/gen/go/lgtm/v1/lgtmv1connect/signins.connect.go`, `src/contracts/gen/lgtm/link/v1/{signins,link,commands,events,agents,usage}_pb.{js,d.ts}`, `src/contracts/gen/lgtm/v1/{signins,agents,projects,usage}_pb.{js,d.ts}`. | The orchestrator's numbering. |
+| s2-signin-contract | Contract | The link and public messages of the three sprints, and the generated code. | `src/contracts/proto/lgtm/link/v1/signins.proto` (new), `src/contracts/proto/lgtm/link/v1/{link,commands,events,agents,usage}.proto` (the listed additions), `src/contracts/proto/lgtm/v1/signins.proto` (new), `src/contracts/proto/lgtm/v1/{agents,projects,usage}.proto` (the listed fields), `src/contracts/gen/go/lgtm/link/v1/{signins,link,commands,events,agents,usage}.pb.go`, `src/contracts/gen/go/lgtm/link/v1/linkv1connect/link.connect.go`, `src/contracts/gen/go/lgtm/v1/{signins,agents,projects,usage}.pb.go`, `src/contracts/gen/go/lgtm/v1/lgtmv1connect/signins.connect.go`, `src/contracts/gen/lgtm/link/v1/{signins,link,commands,events,agents,usage}_pb.{js,d.ts}`, `src/contracts/gen/lgtm/v1/{signins,agents,projects,usage}_pb.{js,d.ts}`. | The orchestrator's numbering. |
 | s2-signin-server-records | Server | The sign-in records, their secrets in OpenBao, `SignInService` without the two calls of sprint B, the two calls beside the stream, and the removal of a machine's sessions. | New `src/server/internal/signins/{signins,records,service,watch,handover,migrate,signins_test,handover_test}.go` and `src/server/internal/signins/migrations/0001_sign_ins.sql`. The calls only in `src/server/internal/link/{unary,parts}.go`. Wiring only in `src/server/internal/app/start.go` and `src/server/internal/api/server.go`. The removal hook only in `src/server/internal/machines/records.go`. | s2-signin-contract. |
-| s2-signin-server-starts | Server | The sign-in of each start, resume and description, the state of each sign-in on each machine, the worker's choice of sign-in, and usage keyed by sign-in. | New `src/server/internal/signins/{choice,choice_test,states}.go` and `src/server/internal/agents/migrations/<next>_sign_in.sql`. Sign-in fields only in `src/server/internal/agents/{choices,lead,resume,workers,reports,thread,service}.go`, `src/server/internal/projects/create_project.go` and `src/server/internal/link/agent_actions.go`. The sign-in filter only in `src/server/internal/teams/selection/usage.go`. Keying by sign-in only in `src/server/internal/usage/{accounts,watch}.go`. Wiring only in `src/server/internal/app/agents_hooks.go`. | s2-signin-server-records. |
-| s2-signin-client-claude | Client | The fetch of a sign-in, the harness folder of each agent and of each description for Claude Code, the guard's three new names, the filter's held tokens, and the copy of an earlier conversation. | New `src/client/internal/runner/{harness_home,harness_home_test}.go` and `src/client/internal/app/sign_ins_test.go`. The fetch only in `src/client/internal/link/calls.go`. Sign-in handling only in `src/client/internal/runner/{guard,describe,runner,acp_resume,usage}.go`, `src/client/internal/link/runner_commands.go` and `src/client/internal/app/{client,outgoing}.go`. | s2-signin-contract. |
+| s2-signin-server-starts | Server | The sign-in of each start, resume and description, the revision that each start received and the new start after a turn when the secret changed (rule 21), the state of each sign-in on each machine, the worker's choice of sign-in, and usage keyed by sign-in. | New `src/server/internal/signins/{choice,choice_test,states}.go` and `src/server/internal/agents/migrations/<next>_sign_in.sql`. Sign-in fields only in `src/server/internal/agents/{choices,lead,resume,workers,reports,thread,service}.go`, `src/server/internal/projects/create_project.go` and `src/server/internal/link/agent_actions.go`. The sign-in filter only in `src/server/internal/teams/selection/usage.go`. Keying by sign-in only in `src/server/internal/usage/{accounts,watch}.go`. Wiring only in `src/server/internal/app/agents_hooks.go`. | s2-signin-server-records. |
+| s2-signin-client-claude | Client | The fetch of a sign-in, the harness folder of each agent and of each description for Claude Code, the guard's three new names, and the filter's held tokens. | New `src/client/internal/runner/{harness_home,harness_home_test}.go` and `src/client/internal/app/sign_ins_test.go`. The fetch only in `src/client/internal/link/calls.go`. Sign-in handling only in `src/client/internal/runner/{guard,describe,runner,acp_resume,usage}.go`, `src/client/internal/link/runner_commands.go` and `src/client/internal/app/{client,outgoing}.go`. | s2-signin-contract. |
 | s2-signin-web | Website | The list of sign-ins on the Harnesses page with every action of sprint A, the sign-in in New project, the note of a refused start, the first run's step, and the count on a machine's details. | New `src/frontend/src/signins.tsx`, `src/frontend/src/server/signins.ts` and `src/frontend/e2e/sign-ins.spec.ts`. Sign-in changes only in `src/frontend/src/{harnesses.tsx,dialogs.tsx,screens/auth.tsx,screens/chat.tsx,screens/service.tsx,screens/live-usage.tsx,server/api.ts,css/service.css,texts/en.json}`. | s2-signin-contract. The browser checks wait for both server items. |
 | s2-signin-paired-a | Stack | Checks G1 to G6 with the real server and client, the scripted Claude Code, and a browser. | New `src/linktest/{sign_ins_test,sign_ins_fixture_test}.go` and `src/linktest/testdata/stand-in/signins.go`. Dispatch only in `src/linktest/testdata/stand-in/main.go`. | Every item of sprint A. |
 
@@ -248,9 +284,19 @@ Shared files are limited to the named additions. All other files belong only to 
 | s2-signin-web-codex | Website | The Codex sign-in dialog with the address and the code, "Sign in on" a machine, and its cancellation. | New `src/frontend/e2e/sign-ins-codex.spec.ts`. Codex changes only in `src/frontend/src/{signins.tsx,server/signins.ts,texts/en.json}`. | s2-signin-contract. The browser checks wait for s2-signin-server-codex. |
 | s2-signin-paired-b | Stack | Checks G7 to G9 with the real server and client, a stand-in for the pinned Codex app-server, and a browser. | New `src/linktest/sign_ins_codex_test.go`. Device sign-in frames only in `src/linktest/testdata/stand-in/{codex,signins}.go`. | Every item of sprint B. |
 
+### Sprint C: every sign-in method
+
+| Item | Side | What it builds | Files it may edit | Waits for |
+|---|---|---|---|---|
+| s2-signin-methods-preflight | Stack | The once-only record of the kinds, platforms and variables of rule 76 for the pinned Claude Code and Codex, from the vendors' pages and one real start with a key, run by the orchestrator. | New `src/server/internal/signins/testdata/methods.json` and `src/client/internal/runner/testdata/signin-methods/README.md`. | Nothing. |
+| s2-signin-methods-server | Server | The kinds, the key and platform secrets in OpenBao, `WatchSignInMethods`, the checks of variables, and usage without windows for a key or platform. | New `src/server/internal/signins/{methods,methods_test}.go`. Kind handling only in `src/server/internal/signins/{signins,records,service,handover}.go` and `src/server/internal/usage/accounts.go`. | Sprint B and s2-signin-methods-preflight. |
+| s2-signin-methods-client | Client | The key in the environment or the Codex login `apiKey`, the platform variables and credentials file, the guard's refused prefixes, and the filter's new secrets. | New `src/client/internal/runner/{signin_methods,signin_methods_test}.go`. Kind handling only in `src/client/internal/runner/{guard,describe,harness_profile,signin_codex}.go`, `src/client/internal/link/filter.go` and `src/client/internal/config/config.go`. | Sprint B and s2-signin-methods-preflight. |
+| s2-signin-methods-web | Website | The kinds and the platform fields in "Add account", "Replace", and the kind on the account's row. | Changes only in `src/frontend/src/{signins.tsx,server/signins.ts,screens/service.tsx,texts/en.json}`. New `src/frontend/e2e/sign-ins-methods.spec.ts`. | s2-signin-contract. The browser checks wait for s2-signin-methods-server. |
+| s2-signin-paired-c | Stack | Check G11 with the real server and client, the scripted harnesses, and a browser. | New `src/linktest/sign_ins_methods_test.go`. Method frames only in `src/linktest/testdata/stand-in/signins.go`. | Every item of sprint C. |
+
 ### Words on the screen
 
-The builder of each website item keeps the mock's words, writes any new sentence as a label or an outcome only, and lists every new or changed sentence in its result for the owner to read afterwards, by the owner's rule of 2026-11-30. The expected new words are: "Sign-ins", "Add sign-in", "Name", "Token", "Replace token", "Check", "Works", "Refused", "Not checked", "No session", "Turned off", "Model for new agents", "Used by 2 agents", "Remove sign-in", "Sign in on Studio", "Code", "Waiting for approval", "Signed in", "Expired".
+The builder of each website item keeps the mock's words, writes any new sentence as a label or an outcome only, and lists every new or changed sentence in its result for the owner to read afterwards, by the owner's rule of 2026-11-30. The expected new words are: "Sign-ins", "Add sign-in", "Name", "Token", "Replace token", "Check", "Works", "Refused", "Not checked", "No session", "Turned off", "Model for new agents", "Used by 2 agents", "Remove sign-in", "Sign in on Studio", "Code", "Waiting for approval", "Signed in", "Expired", "The new sign-in of {name} took effect.", "Subscription", "Key", "Cloud platform", "Credentials file".
 
 ## How part 6 is proven done
 
@@ -260,8 +306,8 @@ Each check plants the owner's own files in the test home folder: `.claude/.crede
 | Check | Outcome | What is observed |
 |---|---|---|
 | G1 | A Claude Code sign-in reaches every machine | Two machines run the scripted Claude Code, and neither has a sign-in of its own. The owner adds a sign-in in the browser. Both machines show "Works". A lead starts on each. The scripted harness reports the token in `CLAUDE_CODE_OAUTH_TOKEN` and a `CLAUDE_CONFIG_DIR` inside the client's state folder. A dump of the database, the client's event buffer and journals, the logs of both programs, and the thread hold no form of the token. |
-| G2 | The owner's Claude Code folder stays apart | After a turn of a lead, the owner's `.claude/projects` is unchanged. The agent's folder holds its conversation. A resume continues it. A description leaves no folder behind. |
-| G3 | A refused sign-in is named and repaired | The scripted harness refuses the token. The start fails as signed out, the thread names the sign-in, and the sign-in shows "Refused" for that machine. After "Replace token", "Resume" starts the lead with the new token. A lead that kept running still has the old token. |
+| G2 | The owner's Claude Code folder stays apart | After a turn of a lead, the owner's `.claude/projects` is unchanged. The agent's folder holds its conversation. A resume continues it, also after the client is replaced by a newer build. A description leaves no folder behind. |
+| G3 | A refused sign-in is named and repaired | The scripted harness refuses the token. The start fails as signed out, the thread names the sign-in, and the sign-in shows "Refused" for that machine. After "Replace token", "Resume" starts the lead with the new token. A second lead that was working during the replacement finishes its turn with the old token; its next turn reaches the scripted harness with the new token, on the same conversation, and its thread holds the note of rule 21. An idle third lead takes the new token before its next message. |
 | G4 | The owner manages the sign-ins | With two sign-ins, the first turned off, a new worker gets the second. With the first turned on and above the usage threshold, a worker gets the second. A model for new agents reaches a start that names none. The removal dialog says that the active agents on the sign-in will stop and lists them. After the removal, those agents are stopped, their threads record why, and a resume uses the preferred sign-in. New project starts a lead with the chosen sign-in. |
 | G5 | Usage counts a sign-in once | Two machines report readings for one sign-in. Usage shows one row under its name, with the newer reading of each window. |
 | G6 | The first run and the machine's details | A fresh server's first run offers the sign-in dialog and lets the owner skip it. A machine's details show how many sign-ins of each harness work there. |
@@ -269,6 +315,7 @@ Each check plants the owner's own files in the test home folder: `.claude/.crede
 | G8 | The owner's Codex folder stays apart | The stand-in reports a `CODEX_HOME` inside the client's state folder, a `config.toml` with exactly one key, and no `AGENTS.md` or skills. The session holds one tool server, `lgtm`, with the runner's keys. The owner's `.codex` folder is unchanged after a turn. |
 | G9 | A Codex renewal reaches the server | The stand-in rewrites `auth.json` through the link, as a renewal does. The server's revision of that session rises by one. A second Codex agent on the same machine reads the renewed document. The logs and the thread hold no form of the new tokens. After a reinstall of the client's state folder, the machine fetches the renewed session from the server. |
 | G10 | The account dialogs of the mock | "Sign in here" runs a scripted `claude setup-token` in the sign-in terminal; the page shows its output and its keys reach it; the token is stored and never appears in the relayed output, a log or the database. "Use my existing sign-in" on a machine whose test home holds `.claude/.credentials.json` stores it as that machine's session, and a lead there starts with a link to it in its own folder. The row shows the reported account and both windows. "Sign out" shows "Signed out", and "Use for new agents on" changes the sign-in of the next worker on that machine only. |
+| G11 | Every sign-in method | The owner adds a Claude Code key, a Claude Code sign-in of each cloud platform with the fixture's variables and a credentials file, and a Codex key. A lead starts with each. The scripted Claude Code reports the key or the platform's variables in its environment and the credentials file at the named path with mode 0600. The Codex stand-in receives `account/login/start` with the type `apiKey`. A dump of the database, the client's event buffer and journals, the logs and the thread hold no form of a key, a secret variable or the credentials file. Usage shows each key's tokens with unknown windows. A variable outside the platform's list is refused. |
 
 ### Checks with real harnesses
 
@@ -312,8 +359,8 @@ The website checklist places 12 lines in this part.
 ## Additions for the owner's yes
 
 None of these is in a work item.
+The owner made the sign-in with a key of a vendor's programming interface a rule on 2026-12-02 (rules 75 to 84), so it left this list.
 
-- A sign-in with an application programming interface (API) key, for Claude Code through `ANTHROPIC_API_KEY` and for Codex through the app-server's login type `apiKey`. It would bill at API prices.
 - A bell entry 14 days before a Claude Code token is one year old.
 - One Codex session shared by several machines, with the server coordinating each renewal.
 - The removal of the harness folders of agents that have not started for a long time.
@@ -326,9 +373,10 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 2. **A Codex sign-in has one session per machine.** Mock: the device code of `SignIn` in `dialogs.tsx`, on an account of one machine. The vendor's rule forbids sharing `auth.json`.
 3. **The preferred sign-in is marked per machine.** Mock: "Use for new agents on {machine}" of `SubRow`. Rule 8, with the order as the fallback.
 4. **A machine's own sign-in is taken, never used in place.** Mock: "Use my existing sign-in" of `AddSubscription`. Rules 66 and 67. Without such a sign-in, a covered harness runs only with a server-held sign-in.
-5. **Agents that exist today keep their conversations.** Detail: one conversation file is copied at the first resume (rules 59 to 61).
-6. **A harness folder lives as long as the client's state folder.** Detail.
-7. **A new token reaches new starts only.** Detail.
+5. **Agents that existed before this part start over.** Owner, 2026-12-02: nothing has shipped, so no conversation is copied (rules 59 to 61).
+6. **A harness folder lives as long as the client's state folder.** Owner, 2026-12-02.
+7. **A changed secret reaches a running agent after its current turn.** Owner, 2026-12-02 (rule 21).
 8. **The identity on the screen is the account that the harness reports.** Mock: the account and machine line of `SubRow`. Rule 69.
-9. **The sign-in terminal is built.** Mock: `TerminalPanel` in `live/signin.tsx`. Rules 63 to 65.
+9. **The sign-in terminal is built.** Mock: `TerminalPanel` in `live/signin.tsx`, confirmed by the owner on 2026-12-02. Rules 63 to 65.
 10. **The model for new agents applies last.** Detail: a model in the request or from the selection registry wins over it.
+11. **Every harness accepts every sign-in method of its vendor.** Owner, 2026-12-02 (rules 75 to 84).
