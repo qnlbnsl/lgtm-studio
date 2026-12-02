@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -307,6 +308,9 @@ func (k *keeper) run() int {
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, unix.SIGTERM)
 	defer signal.Stop(terms)
+	// The keeper's standard error is the client's, which can close before the keeper ends. A write
+	// to it then fails instead of ending the keeper with its agent.
+	signal.Ignore(unix.SIGPIPE)
 
 	helper, err := os.Executable()
 	if err != nil {
@@ -320,6 +324,7 @@ func (k *keeper) run() int {
 		Filter: k.filter.outputFilter(), RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
 		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
 		Checkpoint:  k.innerCheckpoint(),
+		Logger:      slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID),
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		keeperCheckout: &folders.Reserved{
 			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,

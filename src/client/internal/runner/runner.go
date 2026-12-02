@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -85,6 +86,11 @@ type Options struct {
 	// KeeperClientWait is how long a keeper waits without any client before it ends its agent.
 	// Zero means one hour.
 	KeeperClientWait time.Duration
+	// KeeperLog is the standard error of each keeper, where a keeper writes its log, for example
+	// the refusal of a start report (issue 1819). Nil attaches the null device.
+	KeeperLog *os.File
+	// Logger receives the log of an agent that runs in this process. Nil writes nothing.
+	Logger *slog.Logger
 
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
@@ -710,6 +716,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	r.mu.Unlock()
 	session.filter = r.opts.Filter
 	session.builtins = adapterBuiltinsForVersion(launch.Version)
+	session.logger = r.opts.Logger
 	session.requests.continueAfter(r.opts.requestsBefore)
 	choices, err := session.configure(ctx, request)
 	return session, choices, err

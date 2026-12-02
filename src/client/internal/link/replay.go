@@ -119,9 +119,16 @@ func (s *Store) validateReplayBatch(first, limit uint64, filter *OutgoingFilter)
 	})
 }
 
+// replayReadForTest, when a test sets it, runs before the replay reads the event after its
+// ceiling. It lets a test know where the owner waits without reading goroutine stacks (issue 1674).
+var replayReadForTest func(number uint64)
+
 // next checks the next event and keeps registration locked through handoff.
 func (r *replay) next(handoff ...func(*linkv1.Event)) (*linkv1.Event, error) {
 	number := r.ceiling + 1
+	if replayReadForTest != nil {
+		replayReadForTest(number)
+	}
 	rows, err := r.store.Read(number, 1)
 	if err == nil && len(rows) == 0 && number < r.store.Next() {
 		// The next number may have advanced since the read.

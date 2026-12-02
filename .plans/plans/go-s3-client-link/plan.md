@@ -35,6 +35,8 @@ The client protects enrollment by checking the token's origin and server keys. R
 
 An approved machine sends facts, load and harness inventory. The server receives outage reports in their saved order.
 
+The client's receive queue holds 64 frames from the server (`maxPendingFrames` in `src/client/internal/link/session.go`). The client hands over at most 32 events that the server has not yet acknowledged (`maxUnackedEvents`), which is half of the queue. The other half stays free for heartbeats, commands and replies. The window relies on one cumulative EventAck for each eligible event, which `events.proto` states. When a frame arrives while the queue is full, the client ends the stream with the stop `receive_queue_full`, logs `link_disconnected` with that code, and connects again as after any other lost stream. `TestReviewGUnacknowledgedEventWindow` fixes the size of the window, and `TestReviewFImmediateAcksSurviveOwnerStall` shows that a peer that acknowledges every event at once never fills the queue. This paragraph was added on 2026-12-02 for issue 1674.
+
 ### Command receipts survive disconnections
 
 The client applies new standing and records a restart before it stops. For removal it follows the `APPROVAL_REMOVED` comment in the frozen [commands contract](../go-s0-contract/draft/commands.proto) (UNREVIEWED FIX, decision 65).

@@ -611,6 +611,23 @@ func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
 type acpStartReportProof struct {
 	session, messageType, subtype, cwd      string
 	serversClean, pluginsClean, skillsClean bool
+	// refused holds the first entries that are not built in, for the client's log (issue 1819).
+	refused []acpRefusedEntry
+}
+
+// acpRefusedEntry is one server, plugin or skill of a start report that is not built in. An empty
+// name stands for an entry without a readable name.
+type acpRefusedEntry struct {
+	list, name string
+}
+
+// acpRefusedEntryLimit bounds the refused entries that one start report keeps for the log.
+const acpRefusedEntryLimit = 8
+
+func (r *acpStartReportProof) refuse(list, name string) {
+	if len(r.refused) < acpRefusedEntryLimit {
+		r.refused = append(r.refused, acpRefusedEntry{list: list, name: name})
+	}
 }
 
 func (r acpStartReportProof) clean() bool {
@@ -685,7 +702,11 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 					name = value
 					return true, err
 				})
-				return name == toolsServerName, err
+				if name != toolsServerName {
+					r.refuse("mcp_servers", name)
+					return false, err
+				}
+				return true, err
 			})
 			r.serversClean = clean
 			return true, err
@@ -708,17 +729,26 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 					name = value
 					return true, err
 				})
-				return name != "" && slices.Contains(builtins.Plugins, name), err
+				if name == "" || !slices.Contains(builtins.Plugins, name) {
+					r.refuse("plugins", name)
+					return false, err
+				}
+				return true, err
 			})
 			r.pluginsClean = clean
 			return true, err
 		case "skills":
 			clean, err := acpReadStartList(d, func() (bool, error) {
 				if next, err := d.peek(); err != nil || next != '"' {
+					r.refuse("skills", "")
 					return false, d.value(4)
 				}
 				name, err := d.boundedString(256, false)
-				return name != "" && slices.Contains(builtins.Skills, name), err
+				if name == "" || !slices.Contains(builtins.Skills, name) {
+					r.refuse("skills", name)
+					return false, err
+				}
+				return true, err
 			})
 			r.skillsClean = clean
 			return true, err

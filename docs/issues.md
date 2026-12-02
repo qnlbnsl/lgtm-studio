@@ -2128,19 +2128,6 @@ The next step belongs to sprint 8: decide whether the service manager's own clea
 
 Note of 2026-12-02 (s1-fix-b12): the service managers do not cover it, and the issue stays open. The client's systemd unit sets `KillMode=process` and its launch agent sets `AbandonProcessGroup`, by the full survival design of 2026-12-01, so a stop of the client leaves every process of an agent running, an escaped one included. On Linux, a process namespace of the agent's own, as the isolation by bubblewrap gives, would end such a process with the agent; a supervisor that is a subreaper would inherit it once its parent ends. macOS has neither. The repair therefore waits for the agent isolation after the move.
 
-## 1674. Five minor findings of the review of the client's last repairs
-
-Found on 2026-11-27, in the review by another vendor of the client's repairs (`.plans/plans/go-s3-client-link/attack/post-build-g.md`, verdict SHIP, grade 8 out of 10).
-
-1. No test fixes the size of the window of 32 events that the client hands over without an acknowledgement. A window of 63 passes every test and leaves no room for a command (post-g 1).
-2. No test covers a join token of full length that ends with a carriage return at the end of input. The code is right (post-g 2).
-3. The plan of the client's link does not describe the receive queue, the window or the stop `receive_queue_full` (post-g 3).
-4. The window relies on one acknowledgement for each event. The contract implies it and does not state it. The design for running an agent adds the sentence in link revision 2 (post-g 4).
-5. The test of the acknowledgement ceiling finds its wait point by reading goroutine stacks, which a change of the Go runtime can break (post-g 5).
-
-Points 1 and 2 have their tests since 2026-11-27: `TestReviewGUnacknowledgedEventWindow` and `TestReadJoinTokenAcceptsFullLengthWithFinalCarriageReturn`. Open are one paragraph in the plan for point 3, point 4 with the contract of sprint 4, and point 5, which waits until that test breaks or its file is changed.
-On 2026-12-02 (s1-fix-b23), point 4 is stated in the contract: `events.proto` gives each eligible event one cumulative EventAck through the durable mark. Open are point 3, a paragraph in the plan of the client's link, and point 5, a change of a client test.
-
 ## 1675. Five controls of the real website promise more than they do
 
 Found on 2026-11-27 by reading the source, while the list of website features was made ([website-checklist.md](website-checklist.md)). None was run against the stack.
@@ -2371,6 +2358,10 @@ What must hold: a lead starts on a machine whose adapter is cached and whose har
 Where: `runGuardLeader` and `openGuardLaunchMembers` in `src/client/internal/runner/guard.go`, `handleStartReport` in `src/client/internal/runner/acp_wire.go`, and `acpStartReportProof` in `src/client/internal/runner/acp_decode.go`.
 It blocks the check A22.
 Note on 2026-12-02: the failure has not come back, and leads start on the same adapter. Two parts remain. The runner has no log, and an agent runs in a keeper process whose standard error is the null device, so logging which check refused a start needs a log channel from the keeper to the client. A possible cause of the first failure is a built-in plugin or skill of the account that is missing from the fixed list in `adapterBuiltinsForVersion` (`src/client/internal/runner/adapter_pins.go`): the start report then reads as unclean, and the start ends as adapter missing.
+
+Note of 2026-11-29 on issue 1819: the failure did not come back. A client built from the same commit with logging of every refusal started the next three leads, and none was refused. The scout found that the earlier refusal came from the adapter's first report, not from the guard: the adapter started, and its report listed a server, plugin or skill outside the built-in lists. Which entry it was is not known. The issue stays open until the client logs the refused names and the cause is found.
+
+Note of 2026-12-02 on issue 1819 (s1-fix-1819): the likely cause is found, and three parts remain for the owner. Which entry the check A22 refused is still not known. The companion of the pinned asset 0.113.0 registers 14 built-in plugins and at least 36 bundled skills, and the account's settings at Anthropic turn several of them on without a change on the machine (for example `cc-plugin-easel`, `keybindings-help`, `claude-in-chrome` and the artifact skills). The fixed list held 4 plugins and 20 skills, so a start whose account had one of the others on ended as adapter missing. `adapterBuiltinsForVersion` now lists every built-in plugin and every bundled skill whose name the binary's registrations show; `TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter` proves a start with them. A refused start report now writes `start_report_refused` with the refusing lists and up to eight entries to the client's log, also from a keeper, whose standard error is now the client's (`TestStartReportRefusalNamesRefusedEntriesInLog`, `TestKeeperLogsStartReportRefusal`). Open for the owner: the end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website; two bundled skills named through variables (with the aliases `ship` and `ship:steward`) and any server that a built-in plugin brings, such as the chart tool of `cc-plugin-easel`, are still refused; and whether skills are compared by name at all, since an empty settingSources list is meant to keep out every skill that is not built in.
 
 ## 1823. Three Go tests fail at random
 

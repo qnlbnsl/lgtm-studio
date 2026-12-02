@@ -1,10 +1,8 @@
 package link
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -93,6 +91,17 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 			t.Fatal("could not seed the replay")
 		}
 	}
+	// The owner reads event two only after the sender of event one returns, which the test holds.
+	readTwo := make(chan struct{}, 1)
+	replayReadForTest = func(number uint64) {
+		if number == 2 {
+			select {
+			case readTwo <- struct{}{}:
+			default:
+			}
+		}
+	}
+	t.Cleanup(func() { replayReadForTest = nil })
 	acked := watchFixtureAcks(t)
 	log := new(reportLog)
 	opts := RunOptions{Server: server, Credential: credential, Folder: folder}
@@ -119,7 +128,7 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 		close(releaseSender)
 		// The owner has passed the reply check once it is blocked reading the
 		// next event. Both replies must arrive before that event is handed off.
-		waitForReviewFReplayRead(t, ctx)
+		receiveWithin(t, readTwo, time.Second, "the owner did not start to read the next event")
 		close(sendReplies)
 		stamp := receiveWithin(t, receipt, time.Second, "the premature acknowledgement was not queued")
 		time.Sleep(time.Millisecond)
@@ -153,26 +162,5 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 		return record.Msg == "link_disconnected" && record.Code == "invalid_frame"
 	}) {
 		t.Fatal("the invalid acknowledgement did not produce a stream disconnect diagnostic")
-	}
-}
-
-func waitForReviewFReplayRead(t *testing.T, ctx context.Context) {
-	t.Helper()
-	buf := make([]byte, 64<<10)
-	tick := time.NewTicker(time.Millisecond)
-	defer tick.Stop()
-	for {
-		// The store mutex has no read hook, so wait for the blocked read itself.
-		n := runtime.Stack(buf, true)
-		for stack := range bytes.SplitSeq(buf[:n], []byte("\n\n")) {
-			if bytes.Contains(stack, []byte("(*replay).next(")) && bytes.Contains(stack, []byte("(*Store).Read(")) {
-				return
-			}
-		}
-		select {
-		case <-tick.C:
-		case <-ctx.Done():
-			t.Fatal("the owner did not block while reading the next event")
-		}
 	}
 }

@@ -16,7 +16,16 @@ const (
 	adapterCompanionName     = "claude"
 )
 
-// The clean-session preflight observed these built-ins for version 0.113.0.
+// adapterBuiltinsForVersion returns the plugins and skills that the companion of version 0.113.0
+// carries inside its own binary.
+//
+// The clean-session preflight observed only a part of them. Which built-ins a session reports
+// depends on the account: each built-in plugin and several bundled skills have a switch that the
+// account's settings at Anthropic turn on, without any change on the machine. A built-in that the
+// list lacked ended a start as adapter missing (issue 1819). The lists therefore hold every
+// built-in plugin and every bundled skill that the companion of the pinned asset registers, as
+// its registrations in the binary name them.
+//
 // Comparing plugins and skills by name is sound only while session/new sends
 // an empty settingSources list with strictMcpConfig set to true and the adapter's
 // hash is verified at launch. If any of those conditions is relaxed, include
@@ -27,13 +36,18 @@ func adapterBuiltinsForVersion(version string) acpBuiltins {
 	}
 	return acpBuiltins{
 		Plugins: []string{
-			"cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry",
+			"cc-plugin-agents-md", "cc-plugin-claude-test", "cc-plugin-diff", "cc-plugin-easel",
+			"cc-plugin-hipaa-default", "cc-plugin-mermaid", "cc-plugin-mods-guide", "cc-plugin-plugin-authoring",
+			"cc-plugin-privacy", "cc-plugin-responsive-mode", "cc-plugin-sec-default", "cc-plugin-telemetry",
+			"cc-plugin-tips", "cc-plugin-you-should-know",
 		},
 		Skills: []string{
-			"batch", "claude-api", "claude-approvals", "code-review", "dataviz", "debug",
-			"deep-research", "design", "design-sync", "doctor", "fewer-permission-prompts",
-			"loop", "plugin-authoring", "run", "run-skill-generator", "schedule", "simplify",
-			"update-config", "verify", "workflow-authoring",
+			"artifact-capabilities", "artifact-design", "artifact-diagramming", "batch", "claude-api",
+			"claude-approvals", "claude-code-docs", "claude-in-chrome", "code-review", "commit",
+			"cowork-plugin", "dataviz", "debug", "deep-research", "design", "design-sync", "doctor",
+			"explain-usage", "fewer-permission-prompts", "keybindings-help", "loop", "motion",
+			"plugin-authoring", "pr", "run", "run-skill-generator", "schedule", "send-to-project",
+			"setup-claude", "simplify", "update-config", "verify", "whiteboard", "workflow-authoring",
 		},
 	}
 }

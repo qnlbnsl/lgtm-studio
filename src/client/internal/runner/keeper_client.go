@@ -561,6 +561,10 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		cmd.Env = os.Environ()
 	}
 	cmd.ExtraFiles = []*os.File{handoffPipe.read, lease, checkout.Dir, status.write}
+	if r.opts.KeeperLog != nil {
+		// The keeper writes its log to the client's standard error (issue 1819).
+		cmd.Stderr = r.opts.KeeperLog
+	}
 	// The keeper leads a session of its own. Neither a hangup of the client's terminal nor a signal
 	// to the client's process group reaches it.
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}

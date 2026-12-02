@@ -24960,3 +24960,17 @@ Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-
 It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
 
 State: closed on 2026-12-02 as stale (s1-fix-b23). `TestServerLinkRevisionThreeFeedBudget` exists since 2026-11-29 in `src/server/servertest/link_v3_test.go`; it runs the real application with 64 leads, and one fresh inventory write covers the missing leads, an unknown hold and the covered stop results, publishes at most seven feed references and reopens the watches on the committed revisions. A deferred creation is proved at the inventory by `TestServerLinkRevisionThreeWiring` in the same file.
+
+## 1674. Five minor findings of the review of the client's last repairs
+
+Found on 2026-11-27, in the review by another vendor of the client's repairs (`.plans/plans/go-s3-client-link/attack/post-build-g.md`, verdict SHIP, grade 8 out of 10).
+
+1. No test fixes the size of the window of 32 events that the client hands over without an acknowledgement. A window of 63 passes every test and leaves no room for a command (post-g 1).
+2. No test covers a join token of full length that ends with a carriage return at the end of input. The code is right (post-g 2).
+3. The plan of the client's link does not describe the receive queue, the window or the stop `receive_queue_full` (post-g 3).
+4. The window relies on one acknowledgement for each event. The contract implies it and does not state it. The design for running an agent adds the sentence in link revision 2 (post-g 4).
+5. The test of the acknowledgement ceiling finds its wait point by reading goroutine stacks, which a change of the Go runtime can break (post-g 5).
+
+Points 1 and 2 have their tests since 2026-11-27: `TestReviewGUnacknowledgedEventWindow` and `TestReadJoinTokenAcceptsFullLengthWithFinalCarriageReturn`. Open are one paragraph in the plan for point 3, point 4 with the contract of sprint 4, and point 5, which waits until that test breaks or its file is changed.
+On 2026-12-02 (s1-fix-b23), point 4 is stated in the contract: `events.proto` gives each eligible event one cumulative EventAck through the durable mark. Open are point 3, a paragraph in the plan of the client's link, and point 5, a change of a client test.
+State: closed on 2026-12-02 as fixed (s1-fix-1819). Point 3: the plan of the client's link (`.plans/plans/go-s3-client-link/plan.md`, the workstream on reports in order) now has a paragraph on the receive queue of 64 frames, the window of 32 unacknowledged events, the cumulative EventAck and the stop `receive_queue_full`. Point 5: `TestReviewFAckCeilingUsesReceipt` in `src/client/internal/link/review_f_ack_test.go` no longer reads goroutine stacks; the hook `replayReadForTest` in `replay.go` tells it when the owner starts to read event two, and a copy without the hook's call fails the test.

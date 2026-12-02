@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,6 +82,8 @@ type acpSession struct {
 
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
+	// logger receives the refusal of a start report. Nil writes nothing.
+	logger *slog.Logger
 
 	// harness names the adapter's harness. Empty means Claude Code.
 	harness string

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -560,6 +561,7 @@ func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending,
 	case report.session != id || !acpReportedDirectoryMatches(s.dir, report.cwd):
 		s.failTurnProof(ctx, pending, acpFolderChanged, true)
 	case !report.clean():
+		s.logStartRefusal(report)
 		s.failTurnProof(ctx, pending, acpAdapterMissing, true)
 	default:
 		pending.proved = true
@@ -570,6 +572,38 @@ func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending,
 			pending.onProof(nil)
 		}
 	}
+}
+
+// logStartRefusal writes which lists of the start report refused the start, and the first entries
+// that are not built in (issue 1819). A name that the filter does not pass as a key shows as
+// masked, and an entry without a readable name as unreadable.
+func (s *acpSession) logStartRefusal(report acpStartReportProof) {
+	if s.logger == nil {
+		return
+	}
+	var lists []string
+	for _, list := range []struct {
+		name  string
+		clean bool
+	}{{"mcp_servers", report.serversClean}, {"plugins", report.pluginsClean}, {"skills", report.skillsClean}} {
+		if !list.clean {
+			lists = append(lists, list.name)
+		}
+	}
+	entries := make([]string, 0, len(report.refused))
+	for _, entry := range report.refused {
+		name := entry.name
+		switch {
+		case name == "" || !utf8.ValidString(name):
+			name = "(unreadable)"
+		case s.filter.SafeKey == nil || !s.filter.SafeKey(name):
+			name = "(masked)"
+		}
+		entries = append(entries, entry.list+": "+name)
+	}
+	s.logger.Warn("start_report_refused", "code", "adapter_missing",
+		"message", "The adapter's start report listed a server, plugin or skill that is not built in.",
+		"lists", lists, "entries", entries)
 }
 
 func (s *acpSession) failTurnProof(ctx context.Context, pending *acpPending, reason acpStartError, cancelTurn bool) {
