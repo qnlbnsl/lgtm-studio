@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -193,9 +194,12 @@ func (p *revisionThreePeer) stepWhile(t *testing.T, stop <-chan struct{}) bool {
 	return true
 }
 
+// send writes one frame. Connect's Send returns an error that wraps io.EOF when the server has
+// already ended the stream, for example when it refused a frame before the answer to a SetState
+// that it delivered again. The next step then reads the server's end, so only another error fails here.
 func (p *revisionThreePeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 	t.Helper()
-	if err := p.stream.Send(frame); err != nil {
+	if err := p.stream.Send(frame); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatal("The scripted machine could not send its frame.")
 	}
 }

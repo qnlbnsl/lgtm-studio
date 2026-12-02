@@ -2285,14 +2285,6 @@ Decision of the owner on 2026-11-28: the machine cell shows the name of the remo
 What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
 Update of 2026-12-02 (s1-fix-web1): the website keeps the name of a machine that the machine watch removes during the session, and the machine cell of All projects shows it in its muted text (`removedMachineName` in `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/home.tsx`); the case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` checks it. What remains: a fresh visit after the removal has no name to show, because no record of the server keeps the name of a removed machine. That needs a field of the project record in `src/contracts/proto/lgtm/v1/projects.proto` that the server fills, which is outside the website.
 
-## 1760. The folder of the cutover receipts is only partly checked as private
-
-Found on 2026-11-28 by the same review. The launcher checks the owner and the write bits of the folder of one commit. The base folder above it is created under the process mask without a check, no test asserts a mode, and the file is renamed into place without a flush to disk.
-
-What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
-Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
-It is a security issue, so it does not block the build. It is also in the security list.
-
 ## 1772. Five sentences for database outcomes exist in four copies, and three server sentences instruct the person
 
 Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. The mapping of a cancelled request, a deadline, a busy write, an unknown commit and an outage to a public sentence is written out in the project part, in the two watches of the agents part and now in the actions of the agents part. A change of one sentence would leave three screens with the old one. Two of these sentences end with an instruction to retry or to try again. The sentence that asks to sign in is used by the whole server and is an instruction too. Screen texts are statements, by the owner's decision of 2026-11-20.
@@ -2365,20 +2357,6 @@ What happens: the guard starts the agent in a new process group inside the sessi
 What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
 Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.
 Finding of 2026-12-02: since stage 1, part 1, every agent runs in a keeper that leads a session of its own, and the supervisor and the group of that agent start inside it. That session holds only the keeper, the supervisor and the agent's group, so no process of the client or of another agent can name the group in `setpgid`. Only a process of the same agent that left its group can still join it, and such a process already outlives the teardown, as issue 1597 records. Closing that gap needs the sandbox that the owner planned for after the move.
-
-## 1838. The admission test of a lost commit reply failed once in the pool
-
-Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
-`TestAdmissionCommitReplyLost/delete_the_uncertain_candidate` in `src/server/internal/link/` failed after 0.55 seconds at `handshake_test.go:1200` with "The independent reader did not see the committed, unpublished connection."
-What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-Where: the check of the connection row after the wire barrier in `TestAdmissionCommitReplyLost` in `src/server/internal/link/handshake_test.go`.
-
-## 1839. The outer limits case of the frame budgets failed once in the pool
-
-Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
-`TestSprintFiveLinkFrameBudgets/OuterLimits` in `src/server/servertest/` failed after 2.78 seconds at `link_v3_test.go:915` with "The scripted machine could not send its frame." That line sends the frame that decodes above the limit, after a redial with compression.
-What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-Where: the send of the frame decoded above the limit in `TestSprintFiveLinkFrameBudgets` in `src/server/servertest/link_v3_test.go`.
 
 ## 1840. The termination case of an ignored cancel while the buffer is full timed out in the pool
 

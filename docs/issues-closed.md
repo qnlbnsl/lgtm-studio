@@ -25014,3 +25014,31 @@ Found on 2026-11-27, in the review by another vendor of the client's repairs (`.
 Points 1 and 2 have their tests since 2026-11-27: `TestReviewGUnacknowledgedEventWindow` and `TestReadJoinTokenAcceptsFullLengthWithFinalCarriageReturn`. Open are one paragraph in the plan for point 3, point 4 with the contract of sprint 4, and point 5, which waits until that test breaks or its file is changed.
 On 2026-12-02 (s1-fix-b23), point 4 is stated in the contract: `events.proto` gives each eligible event one cumulative EventAck through the durable mark. Open are point 3, a paragraph in the plan of the client's link, and point 5, a change of a client test.
 State: closed on 2026-12-02 as fixed (s1-fix-1819). Point 3: the plan of the client's link (`.plans/plans/go-s3-client-link/plan.md`, the workstream on reports in order) now has a paragraph on the receive queue of 64 frames, the window of 32 unacknowledged events, the cumulative EventAck and the stop `receive_queue_full`. Point 5: `TestReviewFAckCeilingUsesReceipt` in `src/client/internal/link/review_f_ack_test.go` no longer reads goroutine stacks; the hook `replayReadForTest` in `replay.go` tells it when the owner starts to read event two, and a copy without the hook's call fails the test.
+
+## 1760. The folder of the cutover receipts is only partly checked as private
+
+Found on 2026-11-28 by the same review. The launcher checks the owner and the write bits of the folder of one commit. The base folder above it is created under the process mask without a check, no test asserts a mode, and the file is renamed into place without a flush to disk.
+
+What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
+Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
+It is a security issue, so it does not block the build. It is also in the security list.
+
+State: closed on 2026-12-02 as stale (s1-fix-flakes). Every point already holds at HEAD in `deploy/test/checks-s5.sh`: `open_receipt_directory` checks the owner and refuses any group or other bit on both the base folder and the commit folder, `make_private_parents` creates each missing folder above the base with mode 0700 under any mask, and `save_receipt` and `promote_receipt` flush the file before each rename and the folder after it. The assertions `receipt-modes` (cases fresh, open-base, open-commit and open-mask) and `receipt-durable` in `deploy/test/checks-s5-assertions-test.sh` assert the modes and the flush; `--receipt-privacy` and `--receipt-after-teardown` passed on 2026-12-02 with 4 and 6 checks.
+
+## 1838. The admission test of a lost commit reply failed once in the pool
+
+Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
+`TestAdmissionCommitReplyLost/delete_the_uncertain_candidate` in `src/server/internal/link/` failed after 0.55 seconds at `handshake_test.go:1200` with "The independent reader did not see the committed, unpublished connection."
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the check of the connection row after the wire barrier in `TestAdmissionCommitReplyLost` in `src/server/internal/link/handshake_test.go`.
+
+State: closed on 2026-12-02 as fixed (s1-fix-flakes). The test was at fault. Its tracer armed the wire barrier on the first `commit` of any connection, and the store's page pool for the feed is a copy of the same configuration, so the follower's read of a feed page could take the barrier before the admission's commit. The barrier then reported a read's reply, and the row still had generation 1. The tracer now remembers the backend that runs `INSERT INTO link_connections` while the barrier is armed and arms only that backend's commit. With a pause of 2.1 seconds before the proof, which lets one poll of the follower fall inside the window, the old test failed both cases with this message and the repaired test passed. The repaired test passed 20 runs with `-count=20` under `-race`.
+
+## 1839. The outer limits case of the frame budgets failed once in the pool
+
+Found on 2026-11-30 by the repair of issues 1830 and 1836, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only tests of `src/linktest/`. State: open, not examined.
+`TestSprintFiveLinkFrameBudgets/OuterLimits` in `src/server/servertest/` failed after 2.78 seconds at `link_v3_test.go:915` with "The scripted machine could not send its frame." That line sends the frame that decodes above the limit, after a redial with compression.
+What must hold: the test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the send of the frame decoded above the limit in `TestSprintFiveLinkFrameBudgets` in `src/server/servertest/link_v3_test.go`.
+
+State: closed on 2026-12-02 as fixed (s1-fix-flakes). The test was at fault, and the server's refusal was right. Line 915 at `df484b91` is the `awaitRefusal` of the frame decoded above the limit. While the scripted machine waits for a refusal, `step` answers a SetState that the server delivered again because the previous stream closed before its answer was settled. When the server's end has already reached the client, Connect's `Send` returns an error that wraps `io.EOF`, and `send` failed the test on it. Four loaded copies with 10 and 15 runs each failed once in 40 and once in 60 runs, each time on a SetState answer inside `awaitRefusal`, and the stream's end was the expected InvalidArgument "The link message broke a rule of the contract." The helper `send` in `src/server/servertest/link_v3_test.go` now leaves `io.EOF` to the next read, which checks the end's code and sentence. A copy that answers SetState only inside `awaitRefusal`, after a pause, failed with this message every time before the repair and passed after it. After the repair, 60 loaded runs passed.

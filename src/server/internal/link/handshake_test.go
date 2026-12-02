@@ -1138,6 +1138,9 @@ func TestAdmissionCommitReplyLost(t *testing.T) {
 			var cleanupBackend atomic.Int32
 			cleanupHold, releaseCleanup := storetest.Signal(t)
 			var loseCommit, holdCleanup atomic.Bool
+			// The feed follower's page reads share this tracer and end in their own commit,
+			// so only the commit of the backend that wrote the admission row is armed.
+			var admitting atomic.Int32
 			wrongConn := make(chan struct{}, 1)
 			f := newHandshakeFixture(t, handshakeFixtureOptions{configure: func(cfg *pgxpool.Config) {
 				dial := cfg.ConnConfig.DialFunc
@@ -1150,7 +1153,10 @@ func TestAdmissionCommitReplyLost(t *testing.T) {
 				}
 				trace := handshakeQueryTrace(func(ctx context.Context, conn *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
 					sql := strings.ToLower(strings.TrimSpace(d.SQL))
-					if sql == "commit" && loseCommit.CompareAndSwap(true, false) {
+					if strings.HasPrefix(sql, "insert into link_connections") && loseCommit.CompareAndSwap(true, false) {
+						admitting.Store(int32(conn.PgConn().PID()))
+					}
+					if sql == "commit" && admitting.CompareAndSwap(int32(conn.PgConn().PID()), 0) {
 						pipe, ok := conn.PgConn().Conn().(*admissionReplyConn)
 						if !ok {
 							wrongConn <- struct{}{}
