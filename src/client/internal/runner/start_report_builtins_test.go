@@ -109,7 +109,7 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 }
 
 // An agent runs in a keeper, whose standard error was the null device. The keeper writes the
-// refusal to the log file that the client hands it, so the client's log shows it (issue 1819).
+// refusal to the keepers' log file of the client's state folder (issue 1819).
 func TestKeeperLogsStartReportRefusal(t *testing.T) {
 	f := newKeeperFixture(t, acpAutoScript())
 	report := runnerCleanReport(f.dir)
@@ -123,16 +123,11 @@ func TestKeeperLogsStartReportRefusal(t *testing.T) {
 	if err != nil || os.WriteFile(f.launch.Args[0], data, 0o600) != nil {
 		t.Fatal("could not write the scenario of the refused start")
 	}
-	logPath := filepath.Join(f.root, "client-stderr.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatal("could not open the client's log file")
-	}
-	defer logFile.Close()
+	logPath := filepath.Join(f.root, "keepers.log")
 
 	r, err := New(f.ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
-		Limit: 4, HelperExecutable: f.build.helper, RunID: "client-run-one", Keepers: true, KeeperLog: logFile,
+		Limit: 4, HelperExecutable: f.build.helper, RunID: "client-run-one", Keepers: true, KeeperLog: logPath,
 		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
 		Launch: func(_ context.Context, _ string, _ *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
 		Emit:   f.buffer.emit,
@@ -159,7 +154,7 @@ func TestKeeperLogsStartReportRefusal(t *testing.T) {
 		line, ok = readStartRefusal(t, string(data))
 		return err == nil && ok
 	}) {
-		t.Fatal("the keeper wrote no refusal of the start report to the client's log")
+		t.Fatal("the keeper wrote no refusal of the start report to the keepers' log")
 	}
 	if line.StartID != runnerStart || !slices.Equal(line.Entries, []string{"plugins: user-plugin"}) {
 		t.Errorf("the keeper's log line named the start %q and the entries %v", line.StartID, line.Entries)

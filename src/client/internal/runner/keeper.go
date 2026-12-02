@@ -308,8 +308,7 @@ func (k *keeper) run() int {
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, unix.SIGTERM)
 	defer signal.Stop(terms)
-	// The keeper's standard error is the client's, which can close before the keeper ends. A write
-	// to it then fails instead of ending the keeper with its agent.
+	// A write to a closed pipe fails instead of ending the keeper with its agent.
 	signal.Ignore(unix.SIGPIPE)
 
 	helper, err := os.Executable()

@@ -482,6 +482,37 @@ func recoverKeptUnderLease(ctx context.Context, path string, lease *os.File, rec
 	return writeGuardJournal(path, record)
 }
 
+// keeperLogLimit is the size above which the next keeper's start moves the keepers' log aside to
+// the same name with ".1", which replaces the earlier one.
+const keeperLogLimit = 1 << 20
+
+// keeperLogRotation orders the moves of the keepers' log of the starts of one client.
+var keeperLogRotation sync.Mutex
+
+// openKeeperLog opens the keepers' log at path for appending. It returns nil when path is empty or
+// does not name a regular file that this client can open, and the keeper then writes to the null
+// device.
+func openKeeperLog(path string) *os.File {
+	if path == "" {
+		return nil
+	}
+	keeperLogRotation.Lock()
+	defer keeperLogRotation.Unlock()
+	var stat unix.Stat_t
+	if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Size > keeperLogLimit {
+		_ = os.Rename(path, path+".1")
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil
+	}
+	if unix.Fstat(int(file.Fd()), &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		_ = file.Close()
+		return nil
+	}
+	return file
+}
+
 // spawnKeeper starts the keeper of a prepared start and attaches to it.
 func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.StartAgent, launch adapterLaunch) (*keeperLink, error) {
 	helper := r.opts.HelperExecutable
@@ -560,9 +591,11 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		cmd.Env = os.Environ()
 	}
 	cmd.ExtraFiles = []*os.File{handoffPipe.read, lease, checkout.Dir, status.write}
-	if r.opts.KeeperLog != nil {
-		// The keeper writes its log to the client's standard error (issue 1819).
-		cmd.Stderr = r.opts.KeeperLog
+	if log := openKeeperLog(r.opts.KeeperLog); log != nil {
+		// The keeper writes its log to a file of the client's state folder (issue 1819), which no
+		// parent of the client waits on.
+		defer log.Close()
+		cmd.Stderr = log
 	}
 	// The keeper leads a session of its own. Neither a hangup of the client's terminal nor a signal
 	// to the client's process group reaches it.

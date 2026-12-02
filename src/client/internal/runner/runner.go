@@ -86,9 +86,11 @@ type Options struct {
 	// KeeperClientWait is how long a keeper waits without any client before it ends its agent.
 	// Zero means one hour.
 	KeeperClientWait time.Duration
-	// KeeperLog is the standard error of each keeper, where a keeper writes its log, for example
-	// the refusal of a start report (issue 1819). Nil attaches the null device.
-	KeeperLog *os.File
+	// KeeperLog is the path of the file to which each keeper appends its standard error, where a
+	// keeper writes its log, for example the refusal of a start report (issue 1819). It is never the
+	// client's standard error: a keeper outlives its client, and a parent that reads the client's
+	// output waits until every holder of it closes it. Empty attaches the null device.
+	KeeperLog string
 	// Logger receives the log of an agent that runs in this process. Nil writes nothing.
 	Logger *slog.Logger
 

@@ -211,6 +211,10 @@ func claudeSignInPath(home string) string {
 // fixtureKeeperClientWait is how long a keeper of a scripted test client waits without a client.
 const fixtureKeeperClientWait = 2 * time.Minute
 
+// KeeperLogName is the file of the state folder to which the keepers of the client's agents append
+// their log, for example the refusal of a start report (issue 1819).
+const KeeperLogName = "keepers.log"
+
 // runnerOptions holds the runner's options that every client shares: its limits, its environment
 // and the output filter of the link, which the keepers of its agents apply too.
 func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) runner.Options {
@@ -237,9 +241,9 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		Secrets: filter.Secrets,
 		// An agent's refusals reach the client's log (issue 1819).
 		Logger: linkOptions.Logger,
-	}
-	if stderr, ok := opts.Stderr.(*os.File); ok {
-		settings.KeeperLog = stderr
+		// A keeper writes its log to a file of the state folder, not to this process's standard
+		// error, which a parent can wait on until every holder closes it (issue 1819).
+		KeeperLog: filepath.Join(stateDir, KeeperLogName),
 	}
 	return settings
 }
