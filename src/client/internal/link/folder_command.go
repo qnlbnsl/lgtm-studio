@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
@@ -136,5 +137,385 @@ func (h *commandHandler) stopFolder() {
 		h.folder.cancel()
 		<-h.folderCompleted
 		h.folder = nil
+	}
+}
+
+// The folder operations of stage 1: CloneRepository, MergeBranch and ReadBranchLog. Each runs
+// outside the owner as running work, like MakeRepository, and its report is numbered through the
+// fenced emitter of required reports before its receipt is done.
+const (
+	folderClone runnerKind = 100 + iota
+	folderMerge
+	folderLog
+)
+
+// Field limits of the folder operations of stage 1, from the contract.
+const (
+	cloneLinkLimit    = 2048
+	mergeMessageLimit = 4096
+	logLimitMax       = folders.MaxBranchLogCommits
+	conflictPathLimit = 4096
+	// conflictPathsBudget keeps a refused merge's paths well inside one event.
+	conflictPathsBudget = 32 << 10
+	// branchLogBudget bounds one log of a branch. The server waits at most 25 seconds for it.
+	branchLogBudget = 15 * time.Second
+	// runningLogsMax is how many logs of branches run at once.
+	runningLogsMax = 2
+)
+
+// The Folders part's operations. Tests replace them.
+var (
+	cloneRepository = folders.CloneRepository
+	mergeBranch     = folders.MergeBranch
+	readBranchLog   = folders.ReadBranchLog
+)
+
+// folderOperationKind checks the shape of a folder operation of stage 1. It returns zero for other
+// actions.
+func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
+	switch action := msg.GetAction().(type) {
+	case *linkv1.Command_CloneRepository:
+		clone := action.CloneRepository
+		if action == nil || clone == nil || !validLinkCommandID(clone.GetOperationId()) ||
+			!commandString(clone.GetCloneLink(), cloneLinkLimit) || !commandString(clone.GetName(), repositoryNameMax) ||
+			!commandString(clone.GetExpectedRoot(), resolvedPathLimit) {
+			return 0, ErrInvalidCommand
+		}
+		return folderClone, nil
+	case *linkv1.Command_MergeBranch:
+		merge := action.MergeBranch
+		if action == nil || merge == nil || !validLinkCommandID(merge.GetOperationId()) ||
+			!commandString(merge.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(merge.FirstCommit, commitLimit) ||
+			!commandString(merge.GetTarget(), worktreeBranchMax) || !commandString(merge.GetBranch(), worktreeBranchMax) ||
+			!validReportString(merge.GetMessage(), mergeMessageLimit) {
+			return 0, ErrInvalidCommand
+		}
+		return folderMerge, nil
+	case *linkv1.Command_ReadBranchLog:
+		read := action.ReadBranchLog
+		if action == nil || read == nil || !validLinkCommandID(read.GetOperationId()) ||
+			!commandString(read.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(read.FirstCommit, commitLimit) ||
+			!commandString(read.GetBranch(), worktreeBranchMax) || read.GetLimit() == 0 || read.GetLimit() > logLimitMax {
+			return 0, ErrInvalidCommand
+		}
+		return folderLog, nil
+	default:
+		return 0, nil
+	}
+}
+
+// folderOperationKeysUnsafe reports an operation identifier that holds a known secret. The caller
+// holds the filter lock.
+func (h *commandHandler) folderOperationKeysUnsafe(msg *linkv1.Command) bool {
+	var operation string
+	switch action := msg.GetAction().(type) {
+	case *linkv1.Command_CloneRepository:
+		operation = action.CloneRepository.GetOperationId()
+	case *linkv1.Command_MergeBranch:
+		operation = action.MergeBranch.GetOperationId()
+	case *linkv1.Command_ReadBranchLog:
+		operation = action.ReadBranchLog.GetOperationId()
+	}
+	return h.filter.containsSecret(operation)
+}
+
+// runningFolderOperations counts the running work of one kind. The owner alone calls it.
+func (h *commandHandler) runningFolderOperations(kind runnerKind) int {
+	count := 0
+	for _, work := range h.work {
+		if work.kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+// clientStateDir is the client's state folder, which holds client.db.
+func (h *commandHandler) clientStateDir() string {
+	if h.store == nil || h.store.db == nil {
+		return ""
+	}
+	return filepath.Dir(h.store.db.Path())
+}
+
+// startFolderOperation runs a fresh folder operation of stage 1 after its started receipt is
+// saved. The caller holds no filter or store lock. One clone and one merge run at a time, and a
+// second is failed at once. The clock is checked again in the worker before the first effect.
+func (h *commandHandler) startFolderOperation(ctx context.Context, attempt commandAttempt, msg *linkv1.Command, kind runnerKind, clock serverClock, admission, expiry time.Time) error {
+	if h.required == nil || h.runner.repositoryRoot == "" {
+		return h.finishCommand(ctx, attempt, outcomeUnsupported)
+	}
+	busy := h.runningFolderOperations(kind)
+	if kind == folderLog && busy >= runningLogsMax || kind != folderLog && busy > 0 {
+		return h.finishCommand(ctx, attempt, outcomeFailed)
+	}
+	h.work[attempt.id] = &runnerWork{attempt: attempt, kind: kind}
+	canStart := func() bool {
+		_, ok := clock.startingAt(admission, expiry)
+		return ok
+	}
+	switch kind {
+	case folderClone:
+		go h.runClone(ctx, attempt.id, msg.GetCloneRepository(), canStart, h.required)
+	case folderMerge:
+		go h.runMerge(ctx, attempt.id, msg.GetMergeBranch(), canStart, h.required)
+	case folderLog:
+		go h.runBranchLog(ctx, attempt.id, msg.GetReadBranchLog(), canStart, h.required)
+	default:
+		return ErrStoreDamaged
+	}
+	return nil
+}
+
+// runClone clones a repository. The client may run a clone for 30 minutes after it took it, so
+// only its start waits on the clock. Without a stop of the client, a clone always ends in a
+// report, unless it published its folder and the facts could not be read.
+func (h *commandHandler) runClone(ctx context.Context, id string, request *linkv1.CloneRepository, canStart func() bool, emit requiredEmitter) {
+	completion := runnerCompletion{id: id, outcome: outcomeExpired}
+	if canStart() {
+		filter := h.filter
+		facts, refusal, err := cloneRepository(ctx, h.runner.repositoryRoot, request, folders.CloneOptions{
+			SafeKey:  func(value string) bool { return !filter.ContainsSecret(value) },
+			Home:     h.folderHome,
+			StateDir: h.clientStateDir(),
+		})
+		switch {
+		case ctx.Err() != nil:
+			// The started receipt stays, and the next run answers it as interrupted.
+			return
+		case err != nil:
+			// The folder may exist. A fixed refusal would be untrue, so send no report.
+			completion.outcome = outcomeFailed
+		default:
+			cloned := &linkv1.RepositoryCloned{OperationId: request.GetOperationId(), CommandId: id}
+			if facts != nil {
+				cloned.Result = &linkv1.RepositoryCloned_Facts{Facts: facts}
+			} else {
+				cloned.Result = &linkv1.RepositoryCloned_Refusal{Refusal: refusal}
+			}
+			completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RepositoryCloned{RepositoryCloned: cloned},
+			})
+			if ctx.Err() != nil {
+				return
+			}
+		}
+	}
+	h.complete(ctx, completion)
+}
+
+// runMerge merges a project's branch. Its start waits on the clock, and the merge then runs to its
+// own limit of 60 seconds.
+func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv1.MergeBranch, canStart func() bool, emit requiredEmitter) {
+	completion := runnerCompletion{id: id, outcome: outcomeExpired}
+	if canStart() {
+		filter := h.filter
+		result, err := mergeBranch(ctx, request, folders.MergeOptions{
+			Workspace: h.runner.repositoryRoot,
+			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
+		})
+		if ctx.Err() != nil || err != nil {
+			return
+		}
+		merged := &linkv1.BranchMerged{OperationId: request.GetOperationId(), CommandId: id}
+		if result.Done != nil {
+			merged.Result = &linkv1.BranchMerged_Merged{Merged: result.Done}
+		} else {
+			merged.Result = &linkv1.BranchMerged_Refusal{Refusal: result.Refusal}
+			merged.ConflictedPaths, merged.ConflictedPathsCut = conflictedPaths(result.Conflicted, result.ConflictedCut)
+		}
+		completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_BranchMerged{BranchMerged: merged},
+		})
+		if ctx.Err() != nil {
+			return
+		}
+	}
+	h.complete(ctx, completion)
+}
+
+// conflictedPaths keeps at most 50 paths within the budget of one event, and says when it cut.
+func conflictedPaths(paths []string, cut bool) ([]string, bool) {
+	kept, size := make([]string, 0, min(len(paths), folders.MaxConflictedPaths)), 0
+	for _, path := range paths {
+		if path == "" || len(path) > conflictPathLimit || !validReportText(path) ||
+			len(kept) == folders.MaxConflictedPaths || size+len(path) > conflictPathsBudget {
+			cut = true
+			continue
+		}
+		kept, size = append(kept, path), size+len(path)
+	}
+	return kept, cut
+}
+
+// runBranchLog reads the latest commits of a branch under a short budget.
+func (h *commandHandler) runBranchLog(ctx context.Context, id string, request *linkv1.ReadBranchLog, canStart func() bool, emit requiredEmitter) {
+	completion := runnerCompletion{id: id, outcome: outcomeExpired}
+	if canStart() {
+		filter := h.filter
+		readCtx, cancel := context.WithTimeout(ctx, branchLogBudget)
+		log, refusal := readBranchLog(readCtx, request, folders.BranchLogOptions{Display: filter.displayTextLocked})
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		seen := &linkv1.BranchLogSeen{OperationId: request.GetOperationId(), CommandId: id}
+		if log != nil {
+			seen.Result = &linkv1.BranchLogSeen_Log{Log: log}
+		} else {
+			seen.Result = &linkv1.BranchLogSeen_Refusal{Refusal: refusal}
+		}
+		completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_BranchLogSeen{BranchLogSeen: seen},
+		})
+		if ctx.Err() != nil {
+			return
+		}
+	}
+	h.complete(ctx, completion)
+}
+
+// displayTextLocked masks a display text from a worker that holds no filter lock.
+func (f *OutgoingFilter) displayTextLocked(text string, limit int) string {
+	unlock := f.lockSecrets()
+	defer unlock()
+	return f.displayText(text, limit)
+}
+
+// screenFolderOperation screens the report of a folder operation of stage 1, and reports false for
+// any other report. The caller holds the filter lock. An unsafe correlation is an invalid command,
+// as for FolderSeen. Facts that hold a secret become the refusal PATH_NOT_USABLE. A conflicted path
+// that holds a secret is left out, and the list is marked as cut. A subject or an author is masked.
+func (f *OutgoingFilter) screenFolderOperation(event *linkv1.Event) (bool, error) {
+	var operation, command string
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_RepositoryCloned:
+		cloned := report.RepositoryCloned
+		if cloned == nil {
+			return true, errInvalidReport
+		}
+		operation, command = cloned.GetOperationId(), cloned.GetCommandId()
+		if !f.screenFolderFacts(cloned.GetFacts()) {
+			cloned.Result = &linkv1.RepositoryCloned_Refusal{Refusal: linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE}
+		}
+	case *linkv1.Event_BranchMerged:
+		merged := report.BranchMerged
+		if merged == nil {
+			return true, errInvalidReport
+		}
+		operation, command = merged.GetOperationId(), merged.GetCommandId()
+		kept := merged.ConflictedPaths[:0]
+		for _, path := range merged.GetConflictedPaths() {
+			if f.containsSecret(path) {
+				merged.ConflictedPathsCut = true
+				continue
+			}
+			kept = append(kept, path)
+		}
+		merged.ConflictedPaths = kept
+	case *linkv1.Event_BranchLogSeen:
+		seen := report.BranchLogSeen
+		if seen == nil {
+			return true, errInvalidReport
+		}
+		operation, command = seen.GetOperationId(), seen.GetCommandId()
+		for _, commit := range seen.GetLog().GetCommits() {
+			if commit != nil {
+				commit.Subject = f.displayText(commit.GetSubject(), 256)
+				commit.Author = f.displayText(commit.GetAuthor(), 128)
+			}
+		}
+	default:
+		return false, nil
+	}
+	if f.containsSecret(operation) || f.containsSecret(command) {
+		return true, ErrInvalidCommand
+	}
+	return true, nil
+}
+
+// validFolderOperationReport checks a stored report of a folder operation of stage 1, and reports
+// false in its first result for any other report.
+func validFolderOperationReport(event *linkv1.Event) (handled, valid bool) {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_RepositoryCloned:
+		return true, report != nil && validRepositoryCloned(report.RepositoryCloned)
+	case *linkv1.Event_BranchMerged:
+		return true, report != nil && validBranchMerged(report.BranchMerged)
+	case *linkv1.Event_BranchLogSeen:
+		return true, report != nil && validBranchLogSeen(report.BranchLogSeen)
+	default:
+		return false, false
+	}
+}
+
+func validRepositoryCloned(cloned *linkv1.RepositoryCloned) bool {
+	if cloned == nil || !validLinkCommandID(cloned.GetOperationId()) || !validLinkCommandID(cloned.GetCommandId()) {
+		return false
+	}
+	switch result := cloned.GetResult().(type) {
+	case *linkv1.RepositoryCloned_Facts:
+		return result != nil && validFolderFacts(result.Facts)
+	case *linkv1.RepositoryCloned_Refusal:
+		return result != nil && result.Refusal >= linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS &&
+			result.Refusal <= linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT
+	default:
+		return false
+	}
+}
+
+func validBranchMerged(merged *linkv1.BranchMerged) bool {
+	if merged == nil || !validLinkCommandID(merged.GetOperationId()) || !validLinkCommandID(merged.GetCommandId()) {
+		return false
+	}
+	paths := merged.GetConflictedPaths()
+	size := 0
+	for _, path := range paths {
+		size += len(path)
+		if path == "" || !validReportString(path, conflictPathLimit) {
+			return false
+		}
+	}
+	if len(paths) > folders.MaxConflictedPaths || size > conflictPathsBudget {
+		return false
+	}
+	switch result := merged.GetResult().(type) {
+	case *linkv1.BranchMerged_Merged:
+		done := result.Merged
+		return result != nil && done != nil && len(paths) == 0 && !merged.GetConflictedPathsCut() &&
+			commandString(done.GetBranchHead(), commitLimit) && validReportString(done.GetMergeCommit(), commitLimit) &&
+			(done.GetMergeCommit() == "") == done.GetAlreadyMerged()
+	case *linkv1.BranchMerged_Refusal:
+		conflict := result != nil && result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT
+		return result != nil && result.Refusal >= linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING &&
+			result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_FAILED &&
+			(conflict || len(paths) == 0 && !merged.GetConflictedPathsCut())
+	default:
+		return false
+	}
+}
+
+func validBranchLogSeen(seen *linkv1.BranchLogSeen) bool {
+	if seen == nil || !validLinkCommandID(seen.GetOperationId()) || !validLinkCommandID(seen.GetCommandId()) {
+		return false
+	}
+	switch result := seen.GetResult().(type) {
+	case *linkv1.BranchLogSeen_Log:
+		log := result.Log
+		if result == nil || log == nil || len(log.GetCommits()) > logLimitMax || log.GetBranchMissing() && len(log.GetCommits()) != 0 {
+			return false
+		}
+		for _, commit := range log.GetCommits() {
+			if commit == nil || !commandString(commit.GetCommit(), commitLimit) ||
+				!validReportString(commit.GetSubject(), 256) || !validReportString(commit.GetAuthor(), 128) {
+				return false
+			}
+		}
+		return true
+	case *linkv1.BranchLogSeen_Refusal:
+		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
+			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
+	default:
+		return false
 	}
 }

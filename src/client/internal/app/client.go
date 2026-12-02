@@ -16,6 +16,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
@@ -148,6 +149,10 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("client_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
+	// A clone that a stop of the client cut off left its temporary folder, which its note names.
+	if err := folders.RemoveCutClones(paths.Dir); err != nil {
+		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
+	}
 	linkOptions := link.RunOptions{
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
 		ScanOptions: harness.DefaultScanOptions(opts.Getenv), Version: opts.Version, Logger: logger,

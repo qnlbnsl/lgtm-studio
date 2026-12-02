@@ -357,6 +357,9 @@ func validAgentReport(event *linkv1.Event) bool {
 			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
 	case *linkv1.Event_HarnessDescribed:
 		return report != nil && report.HarnessDescribed != nil && validHarnessDescribed(report.HarnessDescribed)
+	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
+		_, valid := validFolderOperationReport(event)
+		return valid
 	case *linkv1.Event_RepositoryMade:
 		return report != nil && report.RepositoryMade != nil && validRepositoryMade(report.RepositoryMade)
 	case *linkv1.Event_AgentStarts:
@@ -391,6 +394,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}
@@ -406,6 +410,8 @@ func validEndReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}

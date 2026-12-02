@@ -331,6 +331,10 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if !f.screenFolderFacts(seen.GetFacts()) {
 			seen.Result = &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE}
 		}
+	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
+		if _, err := f.screenFolderOperation(event); err != nil {
+			return nil, err
+		}
 	case *linkv1.Event_RepositoryMade:
 		made := report.RepositoryMade
 		if made == nil {

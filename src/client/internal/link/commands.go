@@ -191,6 +191,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	if err != nil || kind != 0 && h.runnerKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
 	}
+	operationKind, err := folderOperationKind(msg)
+	if err != nil || operationKind != 0 && h.folderOperationKeysUnsafe(msg) {
+		return false, ErrInvalidCommand
+	}
 	folderAction, isFolder := msg.GetAction().(*linkv1.Command_LookAtFolder)
 	if isFolder {
 		if folderAction == nil {
@@ -282,6 +286,11 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		}
 		if !clock.canStart(admission, cmd.ExpiresAt) {
 			return false, h.finishCommand(ctx, attempt, outcomeExpired)
+		}
+		if operationKind != 0 {
+			// A folder operation of stage 1 runs with neither the filter nor the store locked.
+			unlock()
+			return false, h.startFolderOperation(ctx, attempt, msg, operationKind, clock, admission, cmd.ExpiresAt)
 		}
 		if kind != 0 {
 			// Admission runs with neither the filter nor the store locked.
