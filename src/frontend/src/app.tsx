@@ -42,6 +42,8 @@ import * as server from './server/sync';
 import { lostAgents, projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
 import { RealHarnesses, agentRunsLine } from './harnesses';
 import { Usage, seedUsage } from './screens/usage';
+import { LiveUsage, useUsageWarnings } from './screens/live-usage';
+import { usageOffered } from './server/usage';
 import { emptyWorkflow } from './screens/workflow';
 import { emptyMocks } from './screens/mocks';
 import * as mocks from './live/mocks';
@@ -184,10 +186,12 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   </a>;
   const folded = s.prefs.sidebarFolded;
   const inSettings = ['settings', 'machines', 'harnesses', 'subscriptions', 'notifications', 'workflows'].includes(route.parts[0] || '');
-  // A real server watches its machines, so the sidebar links them. The Go server has no terminal and no
-  // usage, so the sidebar leaves both out.
+  // A real server watches its machines, so the sidebar links them. The Go server has no terminal, so the
+  // sidebar leaves it out, and it links Usage only when the server offers the Usage service.
   const machinesLinked = live.on || s.server.repositoryMode;
   const sampleOnly = !live.on && !s.server.agentMode;
+  // A Go server that offers the Usage service has the live Usage page.
+  const usageLinked = sampleOnly || (!!s.server.agentMode && usageOffered());
   // The terminal sits with Home and the search, above the repositories.
   const terminalItem = sampleOnly && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
     <Icon name="square-terminal" size={15} />
@@ -254,7 +258,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       {live.on && rail('/workflows', 'workflow', 'Workflows')}
       {machinesLinked && rail('/machines', 'server', 'Machines')}
       {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
-      {sampleOnly && rail('/usage', 'gauge', 'Usage')}
+      {usageLinked && rail('/usage', 'gauge', 'Usage')}
       {live.on && rail('/notifications', 'smartphone', 'Notifications', failedNotes > 0)}
       {live.on ? rail('/settings', 'settings', 'Service settings') : <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>}
       {sampleOnly && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
@@ -295,7 +299,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         {' online'}
       </span>)}
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
-      {sampleOnly && nav('/usage', 'gauge', 'Usage')}
+      {usageLinked && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
       {live.on && nav('/workflows', 'workflow', 'Workflows')}
       {live.on && nav('/settings', 'settings', 'Service settings')}
@@ -373,11 +377,14 @@ function Bell({ s }: { s: State }) {
       },
     };
   }));
-  const count = lost.length + open.length + failed.length;
+  // One entry for each account whose reading warns now. It opens that account's row on the Usage page.
+  const usage = useUsageWarnings(s, now);
+  const count = lost.length + open.length + failed.length + usage.length;
   const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
     failed.length && plural(failed.length, 'failed request'),
+    usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={label} align="end" width={360}
@@ -385,6 +392,7 @@ function Bell({ s }: { s: State }) {
     items={[
       ...lost,
       ...failed,
+      ...usage,
       { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
       ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
       { sep: true },
@@ -498,11 +506,11 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   design: { name: 'Design', subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
   files: { name: 'Files', subs: [[]] }, git: { name: 'Git', subs: [[]] },
   settings: { name: 'Settings', subs: [[], ['general'], ['agents'], ['workflow'], ['previews']] },
-  board: { name: 'Board', subs: [[], ['table'], ['roadmap']] },
-  sprint: { name: 'Sprint', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
+  board: { name: '', subs: [[], ['table'], ['roadmap']] },
+  sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: 'Task', subs: [[ANY]] }, team: { name: 'Team', subs: [[ANY]] }, agents: { name: 'Agents', subs: [[]] },
   conversation: { name: 'Conversation', subs: [[], [ANY]] }, chat: { name: 'Chat', subs: [[], [ANY]] },
-  'message-board': { name: 'Message board', subs: [[], [ANY], ['post', ANY]] },
+  'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: 'The terminal', subs: [[]] },
 };
 const realView = (tab: string, rest: string[]) => {
@@ -510,10 +518,10 @@ const realView = (tab: string, rest: string[]) => {
   const view = REAL_VIEWS[tab];
   return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
 };
-const REAL_TABS = ['end-result', 'center', 'questions', 'status', 'actions', 'design', 'files', 'git', 'settings'];
+const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'actions', 'design', 'files', 'git', 'settings'];
 
-function RealProjectShell({ s, lead, path, home, tabrow, flush, children }: {
-  s: State; lead: Agent; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
+function RealProjectShell({ s, lead, path, home, tabrow, flush, list = false, children }: {
+  s: State; lead: Agent; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean; list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
   const narrow = useMedia('(max-width: 1100px)');
@@ -560,7 +568,7 @@ function RealProjectShell({ s, lead, path, home, tabrow, flush, children }: {
         {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
-      {side && <div class="mc-pane no-list">
+      {side && <div class={cx('mc-pane', !list && 'no-list')} style={list && s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
         <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>
       </div>}
     </div>
@@ -613,12 +621,14 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: !real },
-    (live.on || homeTab(s, project) !== 'end-result') && { id: 'board', label: 'Board' },
+    (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: 'Board' },
     !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: 'End result' },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: 'Questions', count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
     { id: 'status', label: <>Status<span class="tab-word">{project.stage}</span></> },
+    // The server's Message board has its own tab. In the mock it is a page of Status.
+    real && { id: 'message-board', label: 'Messages' },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
     { id: 'actions', label: !real && actionsFailed(s, project) ? <>Actions<i class="dot failed" role="img" aria-label="The last full run failed" data-tip="The last full run failed" /></> : 'Actions' },
     // Design holds the drawn screens, the design file, the running product and the architecture.
@@ -645,7 +655,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
   // The terminal is a panel under the view, as in a code editor. Its old address opens the board with the panel.
   const term = !live.on && !real && (!!s.prefs.termOpen || tab === 'terminal');
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? tab : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? tab : realPage && tab === 'sprint' ? 'board' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -666,6 +676,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (real) body = realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
     : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
+    : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
+    : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
+    : realPage && tab === 'message-board' ? <MessagesTab s={s} project={project} route={route} />
     : realPage ? <NotConnected what={realPage.name} />
     : <div class="page">
       <Empty title={tx('app.project_view.this_page_does_not_exist')}>
@@ -723,7 +736,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
     </Empty>
   </div>;
-  const flush = real ? !!realPage && ['end-result', 'questions'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
+  const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (flush || tab === 'conversation');
   if (term) body = <div class="with-term">
@@ -734,7 +747,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (real) {
     const home = current === 'end-result' && homeTab(s, project) === 'end-result';
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={lead} path={route.path} home={home} flush={fill} tabrow={<div class="tabrow" role="tablist"
+      <RealProjectShell s={s} lead={lead} path={route.path} home={home} flush={fill} list={!!realPage && tab === 'message-board'} tabrow={<div class="tabrow" role="tablist"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} />
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
@@ -872,6 +885,7 @@ function App() {
   </SettingsShell>;
   else if (top === 'machines') content = <Machines s={s} />;
   else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;
+  else if (top === 'usage' && s.server.agentMode && usageOffered()) content = <LiveUsage s={s} route={route} />;
   else if (top === 'usage' && !live.on) content = s.server.repositoryMode ? <div class="view-body"><NotConnected what="This page" /></div> : <Usage s={s} />;
   else if (top === 'notifications') content = <Notifications s={s} />;
   else if (top === 'workflows') content = <Workflows s={s} />;

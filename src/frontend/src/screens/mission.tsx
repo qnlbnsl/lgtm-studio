@@ -285,6 +285,7 @@ const LEAD_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.SESSION_MISSING]: tx('mission.lead_failure.session_missing'),
   [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
   [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
+  [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
 };
 const leadFailure = (record: LeadRecord): string => (record.failure && LEAD_FAILURE[record.failure.reason]) || tx('mission.lead_failure.the_agent_failed');
 

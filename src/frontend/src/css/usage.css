@@ -1,4 +1,4 @@
-/* The Usage page. A draft on sample data. Tokens only, no literal colours. */
+/* The Usage page, on sample data and on a live server. Tokens only, no literal colours. */
 .usg > section { margin-top: var(--space-5); }
 .usg-total { display: flex; align-items: baseline; gap: 6px; color: var(--color-muted); }
 .usg-total b { color: var(--color-text); font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
@@ -53,6 +53,13 @@
 .usg-rail.dismissed { border-left-color: var(--color-line-strong); }
 .usg-rail.dismissed p { color: var(--color-muted); font-weight: var(--weight-body); }
 .usg-handled td { color: var(--color-muted); }
+/* The live page: the account a bell entry opened, the time of a reading, and the finding a breakdown shows. */
+.usg-acc tr.usg-here > td { background: var(--color-warn-soft); }
+.usg-read { display: block; font-size: var(--text-xs); }
+.usg-limit .num.faint { color: var(--color-faint); }
+.usg-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: var(--space-2); padding: 1px 2px 1px 8px; border-radius: 999px; background: var(--color-warn-soft); color: var(--color-warn); font-size: var(--text-sm); }
+.usg-more { margin-top: var(--space-2); }
+.usg-tree td.num small, .usg-acc td.num small { display: block; }
 @media (max-width: 640px) {
   .usg-share .progress { width: 56px; }
   .usg-find-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-left: 0; }

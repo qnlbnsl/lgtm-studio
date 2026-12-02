@@ -4,7 +4,7 @@ import * as chatLive from '../live/chat';
 // messages. The owner reads all of it and can post. Agents is the roster, sorted by situation.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, dayLabel, useNow, update, store, go, href, MIN, HOUR, uid, plural, persist, remember, live, refuse,
+  Icon, cx, ago, clock, dayLabel, useNow, update, store, go, swap, href, MIN, HOUR, uid, plural, persist, remember, live, refuse,
   useQuery,
 } from '../lib';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../data';
 import * as act from '../actions';
 import * as board from '../live/board';
+import * as work from '../server/work-records';
 import { Avatar, OwnerAvatar, Rich, Menu, Empty, StateWord, ListResizer } from '../ui';
 import type { ComponentChildren, VNode } from 'preact';
 import type { Agent, Channel, Id, Post as BoardPost, Project, Request, Route, State } from '../types';
@@ -29,6 +30,12 @@ const POST_KINDS: Record<string, { label: string; icon: string }> = {
   note: { label: tx('messages.post_kinds.note'), icon: 'message-square' },
 };
 const KIND_ORDER = ['question', 'blocked', 'handoff', 'done', 'decision', 'note'];
+// The server's Message board has two more kinds: a request, and an answer to another post.
+POST_KINDS.request = { label: tx('board.messages.kind_request'), icon: 'clipboard-list' };
+POST_KINDS.answer = { label: tx('board.messages.kind_answer'), icon: 'corner-down-right' };
+const SERVER_KIND_ORDER = ['question', 'request', 'blocked', 'handoff', 'done', 'decision', 'answer', 'note'];
+/** Whether the Message board shows the server's records. */
+const fromServer = (s: State): boolean => !!s.server.agentMode;
 const WORK_STATES: Record<string, string> = { ready: 'Ready', reviewing: 'Reviewing', off: 'Off', assigned: 'Assigned', working: 'Working', waiting: 'Waiting', done: 'Done' };
 const STALL_AFTER = 10 * MIN;
 const CANNED: Record<string, string> = {
@@ -87,6 +94,8 @@ const repliesOf = (s: State, p: BoardPost): BoardPost[] => s.posts.filter((x) =>
 interface ReplyState { answered: boolean; outcome?: string | undefined; stalled?: boolean }
 function replyState(s: State, p: BoardPost, now: number): ReplyState | null {
   if (p.action !== 'needs-reply') return null;
+  // The server says whether a post waits: an addressee answered it, or the owner closed it.
+  if (fromServer(s)) return { answered: !!p.outcome, outcome: p.outcome };
   if (live.on) return { answered: p.closed, outcome: p.outcome, stalled: !!s.boardDetails?.posts?.includes(p.id) };
   if (p.closed) return { answered: true };
   const rs = repliesOf(s, p);
@@ -103,7 +112,7 @@ function channelLabel(s: State, ch: Channel): string {
 function channelShort(s: State, ch: Channel): string | null {
   if (ch.kind !== 'dm') return ch.name;
   const ms = ch.members.map((m) => agentOf(s, m));
-  if (live.on && ms.some((m) => !m)) return ch.members.map((id) => whoName(s, id, true)).join(', ');
+  if ((live.on || fromServer(s)) && ms.some((m) => !m)) return ch.members.map((id) => whoName(s, id, true)).join(', ');
   const t = teamOf(s, ms[0]?.team) as ReturnType<typeof teamOf> | undefined;
   const same = t && ms.every((m) => m.team === t.id);
   if (same) return ms.map((m) => m.name).join(', ') + (t.area ? ' · ' + t.area : '');
@@ -111,6 +120,11 @@ function channelShort(s: State, ch: Channel): string | null {
 }
 function channelAbout(s: State, ch: Channel): string {
   if (live.on && ch.kind === 'plain') return ch.name!;
+  if (fromServer(s)) {
+    const lead = ch.kind === 'team' ? agentOf(s, work.wireChannel(ch.id)?.leadAgentId) : undefined;
+    return ch.kind === 'leads' ? tx('messages.channel_about.the_project_lead_and_every_team')
+      : ch.kind === 'team' ? (lead ? tx('board.messages.team_of', { lead: lead.name }) : ch.name || '') : tx('messages.post.direct_message');
+  }
   if (ch.kind === 'leads') return tx('messages.channel_about.the_project_lead_and_every_team');
   if (ch.kind === 'team') return teamName(teamOf(s, ch.team));
   const t = teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined; const same = ch.members.every((m) => (agentOf(s, m) || { team: undefined }).team === (t && t.id));
@@ -118,7 +132,7 @@ function channelAbout(s: State, ch: Channel): string {
   return same && t ? tx('messages.channel_about.direct_message_inside_team_name', { team_name: teamName(t) }) : tx('messages.channel_about.direct_message_between_two_leads');
 }
 const isPrivate = (s: State, ch: Channel): boolean => { const t = ch.kind === 'dm' && (teamOf(s, (agentOf(s, ch.members[0]) || { team: null }).team) as ReturnType<typeof teamOf> | undefined); return !!(t && t.needToKnow && ch.members.every((m) => agentOf(s, m).team === t.id)); };
-const unreadOf = (s: State, ch: Channel): number => live.on ? s.boardUnread?.[ch.id] || 0 : s.posts.filter((p) => p.channel === ch.id && p.from !== 'owner' && p.ts > (s.boardRead[ch.id] || 0)).length;
+const unreadOf = (s: State, ch: Channel): number => fromServer(s) ? work.wireChannel(ch.id)?.ownerUnread ?? 0 : live.on ? s.boardUnread?.[ch.id] || 0 : s.posts.filter((p) => p.channel === ch.id && p.from !== 'owner' && p.ts > (s.boardRead[ch.id] || 0)).length;
 const waitingIn = (s: State, ch: Channel, now: number): BoardPost[] => s.posts.filter((p) => p.channel === ch.id && replyState(s, p, now)?.answered === false);
 // Task and sprint labels in a post become links.
 function linkify(s: State, pid: Id, text: string): string {
@@ -147,7 +161,9 @@ function sendPost({ channel, kind, action, to, text, replyTo }: NewPost): Promis
     s.posts.push({ id: uid('p'), channel, from: responder, kind: kind === 'question' || kind === 'blocked' ? 'note' : kind === 'handoff' ? 'done' : 'note', action: 'fyi', text: CANNED[kind]!, ts: Date.now(), to: [], replyTo: replyTo || id, closed: false });
   }), 1700);
 }
-const setClosed = (id: Id, closed: boolean) => live.on ? board.setClosed(id, closed) : update((s) => { byId(s.posts, id)!.closed = closed; });
+const setClosed = (id: Id, closed: boolean) => live.on ? board.setClosed(id, closed) : fromServer(store.state) ? work.setPostAnswered(id, closed)
+  : update((s) => { byId(s.posts, id)!.closed = closed; });
+const closeBusy = (id: Id): boolean => live.on ? board.busy('close-post:' + id) : fromServer(store.state) && work.workBusy('close-post:' + id);
 function nudge(agentId: Id): unknown {
   if (live.on) return chatLive.nudge(agentId);
   const s0 = store.state; const a = agentOf(s0, agentId);
@@ -177,7 +193,7 @@ function ReplyWord({ s, p, now }: { s: State; p: BoardPost; now: number }) {
   if (!st) return <span class="delivery fyi" data-tip={tx('messages.reply_word.for_reading_it_wakes_nobody')} data-tip-side="top">{tx('messages.reply_word.fyi')}</span>;
   if (st.answered) return <span class="delivery answered">
     <Icon name="check" size={12} />
-    {live.on ? (({ withdrawn: tx('messages.reply_word.withdrawn'), unanswerable: tx('messages.reply_word.unanswerable'), answered: tx('messages.reply_word.answered') } as Record<string, string>)[p.outcome!] || tx('messages.reply_word.closed')) : tx('messages.reply_word.answered')}
+    {live.on || fromServer(s) ? (({ withdrawn: tx('messages.reply_word.withdrawn'), unanswerable: tx('messages.reply_word.unanswerable'), answered: tx('messages.reply_word.answered') } as Record<string, string>)[p.outcome!] || tx('messages.reply_word.closed')) : tx('messages.reply_word.answered')}
   </span>;
   return <span class={cx('delivery waiting', st.stalled && 'stalled')}>
     <Icon name={st.stalled ? 'triangle-alert' : 'reply'} size={12} />
@@ -186,26 +202,32 @@ function ReplyWord({ s, p, now }: { s: State; p: BoardPost; now: number }) {
   </span>;
 }
 
-interface PostProps { s: State; p: BoardPost; ch: Channel; pid: Id; now: number; grouped?: boolean | null; selected?: boolean | null | undefined; onThread?: (p: BoardPost) => void; inThread?: boolean; showChannel?: boolean }
-function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showChannel }: PostProps) {
+interface PostProps { s: State; p: BoardPost; ch: Channel; pid: Id; now: number; grouped?: boolean | null; selected?: boolean | null | undefined; onThread?: (p: BoardPost) => void; inThread?: boolean; showChannel?: boolean; unread?: boolean }
+function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showChannel, unread }: PostProps) {
   const wide = ch.kind !== 'team'; const a = who(s, p.from); const t = a && a.team ? teamOf(s, a.team) : undefined;
+  const srv = fromServer(s); const taskId = srv && typeof p.task === 'string' ? p.task : undefined;
+  const task = taskId ? byId(s.tasks, taskId) : undefined;
   const replies = inThread ? [] : repliesOf(s, p); const last = replies[replies.length - 1];
   const st = replyState(s, p, now); const req = p.request ? byId(s.requests, p.request) : undefined;
   const reqOpen = req && req.status === 'open';
-  const plain = (p.kind === 'note' || (live.on && !p.kind)) && !p.to.length; // a plain note needs no tag line
+  const plain = (p.kind === 'note' || (live.on && !p.kind)) && !p.to.length && !taskId; // a plain note needs no tag line
   return <article class={cx('post', grouped && 'grouped', selected && 'selected', st && !st.answered && 'open', st?.stalled && 'stalled')} id={'post-' + p.id}>
     <div class="post-face">{grouped ? <time class="post-time">{p.ts == null ? '' : clock(p.ts)}</time> : <Face s={s} id={p.from} />}</div>
     <div class="post-main">
       {!grouped && <header class="post-meta">
         {a ? <a class="who" href={href(routeForAgent(s, a))}>{a.name}</a> : <span class="who">{whoName(s, p.from, false)}</span>}
-        {a && wide && <span class="team">{t ? teamName(t) : tx('messages.post.project')}</span>}
+        {a && wide && !srv && <span class="team">{t ? teamName(t) : tx('messages.post.project')}</span>}
         <time title={p.ts == null ? '' : new Date(p.ts).toLocaleString()}>{p.ts == null ? '' : clock(p.ts)}</time>
         {showChannel && <a class="in-ch" href={href(`/p/${pid}/message-board/${ch.id}`)}>{ch.kind === 'dm' ? tx('messages.post.direct_message') : '#' + ch.name}</a>}
         <ReplyWord s={s} p={p} now={now} />
+        {unread && <span class="badge">{tx('board.messages.new')}</span>}
       </header>}
       {plain ? null : <div class="post-tags">
         {!plain && (!live.on || p.kind) && <KindTag kind={p.kind} />}
         {p.to.length > 0 && <span class="to truncate"><Icon name="arrow-right" size={11} />{p.to.map((id) => whoName(s, id, wide)).join(', ')}</span>}
+        {taskId && <a class="link mono" href={href(task ? taskPath(task) : `/p/${pid}/task/${taskId}`)} title={task?.title}>
+          <Icon name="list-checks" size={11} />{task?.label || tx('board.messages.task')}
+        </a>}
         {grouped && <ReplyWord s={s} p={p} now={now} />}
       </div>}
       <div class="post-text"><Rich mode="active" text={linkify(s, pid, p.text)} pid={pid} /></div>
@@ -235,7 +257,7 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
       <button type="button" class="icon-btn sm" aria-label={tx('messages.post.reply_in_thread')} data-tip={tx('messages.post.reply_in_thread')} data-tip-side="top" onClick={() => onThread!(p)}>
         <Icon name="reply" size={14} />
       </button>
-      {st && <button type="button" class="icon-btn sm" aria-label={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip-side="top" onClick={() => setClosed(p.id, !p.closed)} aria-busy={live.on && board.busy('close-post:' + p.id)} disabled={(live.on && board.busy('close-post:' + p.id)) || (st.answered && !p.closed)}>
+      {st && <button type="button" class="icon-btn sm" aria-label={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip-side="top" onClick={() => setClosed(p.id, !p.closed)} aria-busy={closeBusy(p.id)} disabled={(closeBusy(p.id)) || (st.answered && !p.closed)}>
         <Icon name={p.closed ? 'rotate-ccw' : 'check'} size={14} />
       </button>}
       {a && <a class="icon-btn sm" aria-label={tx('messages.post.open_chat_with_name', { name: a.name })} data-tip={tx('messages.post.open_chat')} data-tip-side="left" href={href(routeForAgent(s, a))}>
@@ -246,20 +268,36 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
 }
 
 // The owner's composer on the board: a kind, who it is for, and whether it needs a reply.
+// On the server's Message board a post may also name a task of the project.
 function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; replyTo?: Id; placeholder?: string }) {
+  const srv = fromServer(s);
   const archived = ch.archived === true;
-  const key = 'board:' + (replyTo || ch.id);
-  const [text, setText] = useState(s.drafts[key] || ''); const [kind, setKind] = useState(replyTo ? 'note' : 'question');
+  const key = 'board:' + (replyTo || ch.id); const subject = 'post:' + (replyTo || ch.id);
+  const [text, setText] = useState(s.drafts[key] || ''); const [kind, setKind] = useState(replyTo ? (srv ? 'answer' : 'note') : 'question');
   const [action, setAction] = useState(replyTo ? 'fyi' : 'needs-reply'); const [to, setTo] = useState<Id[]>([]);
+  const [taskId, setTask] = useState<Id | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { setText(s.drafts[key] || ''); setTo([]); }, [key]);
+  useEffect(() => { setText(s.drafts[key] || ''); setTo([]); setTask(null); }, [key]);
   useLayoutEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(160, el.scrollHeight) + 'px'; }, [text]);
   const set = (v: string) => { setText(v); act.setDraft(key, v); };
-  const send = async () => { if (archived || !text.trim() || (live.on && board.busy('post:' + (replyTo || ch.id)))) return; const reply = await sendPost({ channel: ch.id, kind, action, to, text, replyTo }); if (!live.on || reply) set(''); };
+  const sending = live.on ? board.busy(subject) : srv && work.workBusy(subject);
+  const send = async () => {
+    if (archived || !text.trim() || sending) return;
+    const reply = srv
+      ? await work.createPost(subject, {
+        projectId: ch.project, channelId: ch.id, toAgentIds: to, kind, text: text.trim(), needsReply: action === 'needs-reply',
+        replyToPostId: replyTo, taskId: taskId ?? undefined,
+      })
+      : await sendPost({ channel: ch.id, kind, action, to, text, replyTo });
+    if ((!live.on && !srv) || reply) { set(''); setTask(null); }
+  };
   const members = ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m);
   const toLabel = to.length ? to.map((id) => whoName(s, id, ch.kind !== 'team')).join(', ') : ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here');
-  const sending = live.on && board.busy('post:' + (replyTo || ch.id));
   const off = s.conn.status !== 'live' || sending || archived;
+  const kinds = srv ? SERVER_KIND_ORDER : KIND_ORDER;
+  const asks = ['question', 'blocked', 'handoff', ...(srv ? ['request'] : [])];
+  const tasks = srv ? s.tasks.filter((t) => t.project === ch.project && t.state !== 'dropped') : [];
+  const chosen = taskId ? byId(s.tasks, taskId) : undefined;
   return <div class="composer board-composer">
     <label class="sr" for={'pc-' + key}>{tx('messages.post_composer.post_to_channel_label_enter_sends', { channel_label: channelLabel(s, ch) })}</label>
     <textarea ref={ta} id={'pc-' + key} rows={1} placeholder={archived ? tx('messages.post_composer.archived_channel_its_history_is_kept') : placeholder || (ch.kind === 'dm' ? tx('messages.post_composer.post_into_this_direct_message') : tx('messages.post_composer.post_to_name', { name: String(ch.name) }))} value={text} disabled={off} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} />
@@ -268,9 +306,15 @@ function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; 
         <Icon name={POST_KINDS[kind]!.icon} size={13} />
         <span>{live.on ? '' : POST_KINDS[kind]!.label}</span>
         <Icon name="chevron-down" size={12} />
-      </>} items={[{ heading: tx('messages.post_composer.kind_of_post') }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => { if (live.on) { refuse(); return; } setKind(k); if (!replyTo) setAction(k === 'question' || k === 'blocked' || k === 'handoff' ? 'needs-reply' : 'fyi'); } }))]} />
+      </>} items={[{ heading: tx('messages.post_composer.kind_of_post') }, ...kinds.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => { if (live.on) { refuse(); return; } setKind(k); if (!replyTo) setAction(asks.includes(k) ? 'needs-reply' : 'fyi'); } }))]} />
       <Menu class="pick" side="top" label={tx('messages.post_composer.recipients')} trigger={<><Icon name="at-sign" size={13} /><span>{toLabel}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('messages.post_composer.addressed_to') }, { label: ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here'), checked: !to.length, onSelect: () => setTo([]) }, { sep: true },
           ...members.map((m) => ({ label: agentLabel(s, m, { withTeam: ch.kind !== 'team' }), sub: agentStatus(s, m).word, checked: to.includes(m.id), onSelect: () => setTo(to.includes(m.id) ? to.filter((x) => x !== m.id) : [...to, m.id]) }))]} />
+      {srv && <Menu class="pick" side="top" label={tx('board.messages.task_of_the_post')} trigger={<>
+        <Icon name="list-checks" size={13} />
+        <span class="truncate">{chosen ? chosen.label : tx('board.messages.no_task')}</span>
+        <Icon name="chevron-down" size={12} />
+      </>} items={[{ heading: tx('board.messages.task_of_the_post') }, { label: tx('board.messages.no_task'), checked: !taskId, onSelect: () => setTask(null) }, { sep: true },
+          ...tasks.map((t) => ({ label: `${t.label} ${t.title}`, checked: t.id === taskId, onSelect: () => setTask(t.id) }))]} />}
       <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={() => setAction(action === 'fyi' ? 'needs-reply' : 'fyi')} data-tip={action === 'fyi' ? tx('messages.post_composer.for_reading_only') : tx('messages.post_composer.stays_open_until_someone_answers')} data-tip-side="top">
         <Icon name={action === 'fyi' ? 'eye' : 'reply'} size={13} />
         <span>{action === 'fyi' ? 'FYI' : tx('messages.post_composer.needs_reply')}</span>
@@ -287,7 +331,7 @@ function ChannelList({ s, project, channels, current, now }: { s: State; project
   const base = `/p/${project.id}/message-board/`;
   const waitingAll = channels.reduce((n, c) => n + waitingIn(s, c, now).length, 0);
   const row = (c: Channel) => {
-    const unread = c.id === current ? 0 : unreadOf(s, c); const wait = waitingIn(s, c, now); const stalled = !live.on && wait.some((p) => now - p.ts >= STALL_AFTER);
+    const unread = c.id === current ? 0 : unreadOf(s, c); const wait = waitingIn(s, c, now); const stalled = !live.on && !fromServer(s) && wait.some((p) => now - p.ts >= STALL_AFTER);
     return <a key={c.id} class={cx('ch-row', unread > 0 && 'unread')} aria-current={c.id === current ? 'page' : undefined} href={href(base + c.id)} title={c.kind === 'dm' ? `${channelLabel(s, c)}. ${channelAbout(s, c)}` : channelAbout(s, c)}>
       {c.kind === 'dm' ? <span class="dm-pair" aria-hidden="true">
         {c.members.slice(0, 2).map((m, i) => <>{i > 0 && <i class="dm-dash" />}<Avatar key={m} agent={agentOf(s, m)} size="sm" status={false} /></>)}
@@ -326,7 +370,7 @@ function ThreadPane({ s, root, ch, pid, now, onClose }: { s: State; root: BoardP
       <h2>{tx('messages.thread_pane.thread')}</h2>
       <span class="muted truncate">{ch.kind === 'dm' ? tx('messages.thread_pane.direct_message') : '#' + ch.name}</span>
       <span class="grow" />
-      {st && <button type="button" class="btn sm" onClick={() => setClosed(root.id, !root.closed)} aria-busy={live.on && board.busy('close-post:' + root.id)} disabled={(live.on && board.busy('close-post:' + root.id)) || (st.answered && !root.closed)}>
+      {st && <button type="button" class="btn sm" onClick={() => setClosed(root.id, !root.closed)} aria-busy={closeBusy(root.id)} disabled={(closeBusy(root.id)) || (st.answered && !root.closed)}>
         <Icon name={root.closed ? 'rotate-ccw' : 'check'} size={13} />
         {root.closed ? tx('messages.thread_pane.reopen') : st.answered ? tx('messages.thread_pane.answered') : tx('messages.thread_pane.mark_answered')}
       </button>}
@@ -348,21 +392,35 @@ function ThreadPane({ s, root, ch, pid, now, onClose }: { s: State; root: BoardP
 }
 
 export function MessagesTab({ s, project, route }: { s: State; project: Project; route: Route }) {
-  const now = useNow(20_000); const pid = project.id;
+  const now = useNow(20_000); const pid = project.id; const srv = fromServer(s);
+  // The server's Message board, and the project's tasks that its posts name.
+  work.useMessages(s, srv ? pid : null);
+  work.useBoard(s, srv ? { projectId: pid } : null);
   const channels = s.channels.filter((c) => c.project === pid);
   // The search and the filters are in the address, so Back returns to them. Another channel starts without them.
   const [qv, setQ] = useQuery('q'); const [kind, setKind] = useQuery('kind'); const [from, setFrom] = useQuery('from'); const [oq, setOq] = useQuery('open');
   const q = qv || ''; const onlyOpen = oq === '1'; const setOnlyOpen = (v: boolean) => setOq(v ? '1' : null);
+  // A direct link to a post opens the post's thread in its channel.
+  const linked = srv && route.parts[3] === 'post' ? byId(s.posts, route.parts[4]) : undefined;
+  useEffect(() => { if (linked) swap(`/p/${pid}/message-board/${linked.channel}?t=${linked.replyTo || linked.id}`); }, [linked?.id]);
   const curId = route.parts[3] || (channels[0] && channels[0].id);
   const virtual = curId === 'waiting'; const ch = virtual ? null : byId(channels, curId);
   const threadId = route.query.get('t'); const root = threadId ? byId(s.posts, threadId) : undefined;
   const rootCh = root && byId(s.channels, root.channel);
   const scroller = useRef<HTMLDivElement>(null);
   const count = ch ? s.posts.filter((p) => p.channel === ch.id).length : 0;
-  useEffect(() => { if (live.on) { void board.loadMessages(pid, curId, threadId); return; } if (ch) update((st) => { st.boardRead[ch.id] = Date.now(); }); }, [pid, curId, threadId, s.boardRevision]);
-  useEffect(() => { if (!live.on && ch) update((st) => { st.boardRead[ch.id] = Date.now(); }); }, [count]);
+  useEffect(() => { if (live.on) { void board.loadMessages(pid, curId, threadId); return; } if (srv) return; if (ch) update((st) => { st.boardRead[ch.id] = Date.now(); }); }, [pid, curId, threadId, s.boardRevision]);
+  useEffect(() => { if (!live.on && !srv && ch) update((st) => { st.boardRead[ch.id] = Date.now(); }); }, [count]);
+  // Reading a channel on the server's board moves the owner's read mark to its newest post.
+  const unreadHere = srv && ch ? unreadOf(s, ch) : 0;
+  useEffect(() => { if (srv && ch && unreadHere) work.markChannelRead(ch.id); }, [srv, ch?.id, count, unreadHere]);
   useLayoutEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [curId, count]);
 
+  // The server's channels and posts arrive after the page opens. Until then the page waits quietly.
+  if (srv && !work.messagesLoaded(pid)) return <div class="page" aria-busy="true" />;
+  if (srv && route.parts[3] === 'post') {
+    return linked ? <div class="page" aria-busy="true" /> : <div class="page"><Empty title={tx('board.messages.no_such_post')} icon="message-square" /></div>;
+  }
   if (!channels.length) {
     return <div class="page">
       <Empty title={tx('messages.messages_tab.no_channels')} icon="messages-square">
@@ -383,21 +441,29 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
   if (from) posts = posts.filter((p) => p.from === from);
   if (onlyOpen) posts = posts.filter((p) => replyState(s, p, now)?.answered === false);
   if (q.trim()) { const n = q.trim().toLowerCase(); posts = posts.filter((p) => [p, ...repliesOf(s, p)].some((x) => `${x.text} ${whoName(s, x.from, true)} ${x.blocks || ''}`.toLowerCase().includes(n))); }
-  posts = posts.slice().sort((a, b) => live.on ? a.sequence! - b.sequence! : a.ts - b.ts);
+  posts = posts.slice().sort((a, b) => srv ? a.ts - b.ts || a.sequence! - b.sequence! : live.on ? a.sequence! - b.sequence! : a.ts - b.ts);
   const filtered = !!(kind || from || onlyOpen || q.trim());
   const clear = () => { setQ(''); setKind(null); setFrom(null); setOnlyOpen(false); };
   const members = ch ? ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m) : [];
-  const memberIds = live.on ? ch?.members || [] : members.map((m) => m.id);
+  const memberIds = live.on || srv ? ch?.members || [] : members.map((m) => m.id);
   const team = ch && ch.team ? teamOf(s, ch.team) : undefined;
   const waiting = ch ? waitingIn(s, ch, now).length : total;
 
+  // The posts that the owner has not read, by channel.
+  const unreadSets = new Map<Id, Set<Id>>();
+  const isUnread = (p: BoardPost): boolean => {
+    if (!srv) return false;
+    let set = unreadSets.get(p.channel);
+    if (!set) unreadSets.set(p.channel, set = work.unreadPosts(p.channel));
+    return set.has(p.id);
+  };
   const rows: VNode[] = []; let prev: BoardPost | null = null;
   for (const p of posts) {
     const day = p.ts == null ? '' : dayLabel(p.ts, now);
     if (!prev || dayLabel(prev.ts, now) !== day) { rows.push(<div class="day" key={'d' + p.id}>{day}</div>); prev = null; }
     const grouped = !virtual && prev && prev.from === p.from && p.ts - prev.ts < 12 * MIN && !repliesOf(s, prev).length;
     const pch = (virtual ? byId(s.channels, p.channel) : ch)!;
-    rows.push(<Post key={p.id} s={s} p={p} ch={pch} pid={pid} now={now} grouped={grouped} selected={root && root.id === p.id} onThread={openThread} showChannel={virtual} />);
+    rows.push(<Post key={p.id} s={s} p={p} ch={pch} pid={pid} now={now} grouped={grouped} selected={root && root.id === p.id} onThread={openThread} showChannel={virtual} unread={isUnread(p)} />);
     prev = p;
   }
 
@@ -420,7 +486,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
               <span class="truncate">{channelLabel(s, ch)}</span>
             </h2>
             <span class="about truncate">
-              {ch.kind === 'team' ? <a href={href(`/p/${pid}/team/${team!.id}`)}>{teamName(team)}</a> : channelAbout(s, ch)}
+              {ch.kind === 'team' && team ? <a href={href(`/p/${pid}/team/${team.id}`)}>{teamName(team)}</a> : channelAbout(s, ch)}
             </span>
             {team && team.needToKnow && <span class="badge outline" data-tip={tx('messages.messages_tab.workers_post_only_to_their_lead')}>
               <Icon name="lock" size={11} />
@@ -431,7 +497,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
           <span class="grow" />
           {ch && <Menu class="members" align="end" label={tx('messages.messages_tab.members')} trigger={<>
           <span class="avatar-stack">
-            {memberIds.slice(0, 4).map((id) => live.on ? <Face key={id} id={id} s={s} size="sm" /> : <Avatar key={id} agent={agentOf(s, id)} s={s} size="sm" status={false} />)}
+            {memberIds.slice(0, 4).map((id) => live.on || srv ? <Face key={id} id={id} s={s} size="sm" /> : <Avatar key={id} agent={agentOf(s, id)} s={s} size="sm" status={false} />)}
           </span>
           <span>{memberIds.length}</span>
         </>} items={[{ heading: tx('messages.messages_tab.in_this_channel') }, ...memberIds.map((id) => { const m = agentOf(s, id); return { label: whoName(s, id, ch.kind !== 'team'), sub: m ? agentStatus(s, m).word : null, disabled: !m, onSelect: () => m && go(routeForAgent(s, m)) }; }), { sep: true }, { label: tx('messages.messages_tab.owner_read_and_post'), disabled: true }]} />}
@@ -450,6 +516,11 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
         </button>}
       </div>}
         <div class="mb-scroll" ref={scroller} data-main>
+          {srv && ch && work.hasOlderPosts(pid, ch.id) && <div class="day">
+            <button type="button" class="btn sm" aria-busy={work.workBusy('older:' + ch.id)} disabled={work.workBusy('older:' + ch.id)} onClick={() => void work.loadOlderPosts(pid, ch.id)}>
+              {tx('board.messages.older_posts')}
+            </button>
+          </div>}
           {!ch && !virtual ? <Empty title={tx('messages.messages_tab.this_channel_does_not_exist')} icon="hash" />
           : posts.length ? rows
           : filtered ? <Empty title={tx('messages.messages_tab.no_posts_match')} icon="search">

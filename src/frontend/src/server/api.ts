@@ -11,6 +11,8 @@ import { MapService } from '@lgtm/api/map';
 import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService, type GetServerResponse } from '@lgtm/api/session';
+import { UsageService } from '@lgtm/api/usage';
+import { WorkService } from '@lgtm/api/work';
 import { SAMPLE } from './address';
 import { t } from '../texts';
 
@@ -23,11 +25,16 @@ export interface Api {
   previews: Client<typeof PreviewService>;
   projects: Client<typeof ProjectService>;
   agents: Client<typeof AgentService>;
+  usage: Client<typeof UsageService>;
+  work: Client<typeof WorkService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse }
 let current: ServerCandidate | null = null;
 
 export function selectServer(candidate: ServerCandidate | null): void { current = candidate; }
+
+/** True when the selected server names the service in its discovery reply. */
+export function offers(typeName: string): boolean { return !!current?.server.services.includes(typeName); }
 
 /** Turns an address the server gave, which may be a path on the server, into a full address. */
 export function onServer(address: string, base = current?.url): string { return new URL(address, base === SAMPLE || !base ? location.href : base + '/').href; }
@@ -59,6 +66,8 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     previews: createClient(PreviewService, transport),
     projects: createClient(ProjectService, transport),
     agents: createClient(AgentService, transport),
+    usage: createClient(UsageService, transport),
+    work: createClient(WorkService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));

@@ -157,10 +157,14 @@ function projectMachineSlots(s: State, records: AgentRecords): void {
   for (const machine of s.machines) machine.slots.used = counts.get(machine.id) ?? 0;
 }
 
-/** How long the bell names the agents that a restart of the client ended. */
+/** How long the bell names the agents that a restart ended and that were not resumed by the server itself. */
 export const LOST_AGENTS_SHOWN_MS = 24 * 60 * 60_000;
 
-/** The agents of one project that a restart of the client ended within the last 24 hours, and not resumed since. */
+/**
+ * The agents of one project that a restart ended within the last 24 hours, and not resumed since. The server marks a
+ * loss for a restart of the client, of the machine, and for an updated client that could not keep the agent. An
+ * automatic resume clears the mark, so only an agent whose automatic resume was refused stays on the bell.
+ */
 export interface LostAgents {
   projectId: string;
   projectName: string;
@@ -171,7 +175,7 @@ export interface LostAgents {
 }
 
 /**
- * The bell's entries for agents lost in a restart of the client, one for each shown project, newest loss first.
+ * The bell's entries for agents lost in a restart, one for each shown project, newest loss first.
  * The server clears an agent's mark when the agent is resumed, so an entry leaves with the last mark of its project.
  */
 export function lostAgents(s: State, now: number): LostAgents[] {

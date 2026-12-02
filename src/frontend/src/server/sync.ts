@@ -16,6 +16,7 @@ import { BadAddress, SAMPLE, addressLabel, fixedAddress, rememberAddress, rememb
 import { WrongServer, api, onServer, openServer, selectServer, type Api, type ServerCandidate } from './api';
 import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopenAgentWatch, startAgentRecords, type WatchDelivery } from './agent-records';
 import { applyRepositoryChange } from './repositories';
+import { stopWorkRecords } from './work-records';
 import { t } from '../texts';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
@@ -116,6 +117,7 @@ function stopWatching(): void {
   repositoryFeed = null;
   stopAgentRecords?.();
   stopAgentRecords = undefined;
+  stopWorkRecords();
   controller?.abort();
   controller = null;
 }

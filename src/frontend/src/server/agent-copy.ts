@@ -1,5 +1,19 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { AgentFailureReason, ThreadNoteKind } from '@lgtm/api/agents';
 import { t } from '../texts';
+
+// The sentences of full survival, part 1 of stage 1. An agent shows one of the two reasons while it waits for its
+// automatic resume, and for good when that resume was refused. The screens add these entries to their own maps.
+export const survivalFailureText: Partial<Record<AgentFailureReason, string>> = {
+  [AgentFailureReason.MACHINE_RESTARTED]: t('survival.agent_failure.machine_restarted'),
+  [AgentFailureReason.CLIENT_UPDATED]: t('survival.agent_failure.client_updated'),
+};
+
+/** The notes of a turn that a restart of the machine cut, or of an agent that an updated client could not keep. */
+export const survivalNoteText: Partial<Record<ThreadNoteKind, string>> = {
+  [ThreadNoteKind.MACHINE_RESTARTED]: t('survival.thread_note.machine_restarted'),
+  [ThreadNoteKind.CLIENT_UPDATED]: t('survival.thread_note.client_updated'),
+};
 
 const refused = t('server.agent_copy.refused');
 const noAnswer = t('server.agent_copy.no_answer');

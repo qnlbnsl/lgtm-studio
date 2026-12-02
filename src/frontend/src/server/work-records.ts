@@ -1,0 +1,525 @@
+// The Board's records from the server: the sprints and tasks of a project or of a repository, the
+// workflow that names their phases, and the owner's moves, orders and added tasks. The Message
+// board's records too: the channels and posts of a project, and the owner's posts, answers and
+// read marks.
+//
+// A board opens its watches while a screen shows it, and closes them a short while after the last
+// screen leaves. The records stay as the server sent them. The store holds a projection of them in
+// `sprints`, `tasks`, `channels` and `posts`, so the shared helpers of the screens keep working,
+// and the screens read the full record of a sprint, task, channel or post here.
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { Client } from '@connectrpc/connect';
+import { useEffect } from 'preact/hooks';
+import {
+  ChannelKind, MoveActor, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkService,
+  WorkerComplexity,
+  type Channel as WireChannel, type Post as WirePost, type Sprint as WireSprint, type Task as WireTask,
+  type TaskEvent as WireTaskEvent, type TaskSpecSchema, type WatchChannelsResponse, type WatchPostsResponse,
+  type WatchSprintsResponse, type WatchTasksResponse, type Workflow, type WorkflowMove,
+} from '@lgtm/api/work';
+import { toast } from '../actions';
+import { DAY, update } from '../lib';
+import type { Channel, Id, Post, Sprint, State, Task } from '../types';
+import { actionOptions, requestKey } from './agent-actions';
+import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
+
+export { ChannelKind, MoveActor, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
+export type { WireChannel, WirePost, WireSprint, WireTask, WireTaskEvent };
+
+/** A board is the sprints of one project with its tasks, or the sprints of every project of a repository. */
+export type BoardTarget = { projectId: Id; repositoryId?: undefined } | { repositoryId: Id; projectId?: undefined };
+
+/** The lanes of the server's Board, in the order of the columns. */
+export const SERVER_LANES = ['Planned', 'In progress', 'Review', 'Done'] as const;
+const LANE_COLUMN: Record<number, string> = {
+  [SprintLane.PLANNED]: 'Planned', [SprintLane.IN_PROGRESS]: 'In progress', [SprintLane.REVIEW]: 'Review', [SprintLane.DONE]: 'Done',
+};
+// The display keeps the sample's three priority classes. Normal is drawn as the sample's Medium.
+const PRIORITY_VALUE: Record<number, string> = { [SprintPriority.HIGH]: 'High', [SprintPriority.NORMAL]: 'Medium', [SprintPriority.LOW]: 'Low' };
+const TASK_STATE_VALUE: Record<number, string> = {
+  [TaskState.QUEUED]: 'queue', [TaskState.CLAIMED]: 'active', [TaskState.REVIEW]: 'review',
+  [TaskState.BLOCKED]: 'blocked', [TaskState.DONE]: 'done', [TaskState.DROPPED]: 'dropped',
+};
+
+/** The column of a lane, or the empty string for a lane that the server did not name. */
+export const laneColumn = (lane: SprintLane): string => LANE_COLUMN[lane] ?? '';
+
+// ---- the client of WorkService ----------------------------------------------------------
+/** The session's client of WorkService. */
+export const workClient = (scope: SessionScope): Client<typeof WorkService> => scope.clients.work;
+
+// ---- the open boards ---------------------------------------------------------------------
+interface Board {
+  key: string;
+  target: BoardTarget;
+  scope: SessionScope;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feeds: WatchFeed[];
+  sprints: Map<Id, WireSprint>;
+  tasks: Map<Id, WireTask>;
+}
+interface WorkflowRecord { state: 'loading' | 'ready' | 'failed'; workflow?: Workflow; reason?: string }
+
+const boards = new Map<string, Board>();
+const workflows = new Map<Id, WorkflowRecord>();
+const pending = new Set<string>();
+let workScope: SessionScope | null = null;
+// A board stays open this long after its last screen leaves, so a step from the board to a sprint does not reload it.
+const lingerMs = 30_000;
+
+const boardKey = (target: BoardTarget) => (target.projectId !== undefined ? 'p:' + target.projectId : 'r:' + target.repositoryId);
+
+/** Opens the board of a project or a repository for one screen. The returned function releases it. */
+export function openBoard(scope: SessionScope, target: BoardTarget): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  const key = boardKey(target);
+  let board = boards.get(key);
+  if (!board) {
+    board = { key, target, scope, users: 0, linger: undefined, feeds: [], sprints: new Map(), tasks: new Map() };
+    boards.set(key, board);
+    follow(board);
+  }
+  board.users++;
+  clearTimeout(board.linger);
+  board.linger = undefined;
+  const opened = board;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || boards.get(key) !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || boards.get(key) !== opened) return;
+      closeBoard(opened);
+      update(project);
+    }, lingerMs);
+  };
+}
+
+function closeBoard(board: Board): void {
+  clearTimeout(board.linger);
+  for (const feed of board.feeds) feed.controller.abort();
+  boards.delete(board.key);
+}
+
+/** Keeps a board open while the screen that calls it is shown. A sample workspace opens nothing. */
+export function useBoard(s: State, target: BoardTarget | null): void {
+  const scope = s.server.agentMode ? captureSession() : null;
+  const key = target ? boardKey(target) : '';
+  useEffect(() => (scope && target ? openBoard(scope, target) : undefined), [scope, key]);
+}
+
+/** Whether the open board of a project or a repository holds the server's first list of sprints. */
+export function boardLoaded(target: BoardTarget): boolean {
+  return !!boards.get(boardKey(target))?.feeds[0]?.attempt?.initialized;
+}
+
+/** Closes every board and forgets every record. The session's end calls it. */
+export function stopWorkRecords(): void {
+  for (const board of [...boards.values()]) closeBoard(board);
+  for (const room of [...rooms.values()]) closeRoom(room);
+  workflows.clear();
+  pending.clear();
+  readMarks.clear();
+  workScope = null;
+}
+
+function follow(board: Board): void {
+  const { scope, target } = board;
+  const client = workClient(scope);
+  const sprintFeed: WatchFeed = { controller: new AbortController() };
+  board.feeds.push(sprintFeed);
+  const scopeOf = target.projectId !== undefined
+    ? { case: 'projectId' as const, value: target.projectId }
+    : { case: 'repositoryId' as const, value: target.repositoryId };
+  void followWatch(scope, sprintFeed, (signal) => client.watchSprints({ scope: scopeOf }, { signal }), (s, frame: WatchSprintsResponse) => {
+    if (boards.get(board.key) !== board) return;
+    applyChange(board.sprints, frame.change, (x) => x.sprints);
+    for (const sp of board.sprints.values()) ensureWorkflow(scope, sp.projectId);
+    project(s);
+  });
+  if (target.projectId === undefined) return;
+  ensureWorkflow(scope, target.projectId);
+  const taskFeed: WatchFeed = { controller: new AbortController() };
+  board.feeds.push(taskFeed);
+  void followWatch(scope, taskFeed, (signal) => client.watchTasks({ projectId: target.projectId }, { signal }), (s, frame: WatchTasksResponse) => {
+    if (boards.get(board.key) !== board) return;
+    applyChange(board.tasks, frame.change, (x) => x.tasks);
+    project(s);
+  });
+}
+
+type Change<L, R> = { case: 'all'; value: L } | { case: 'saved'; value: R } | { case: 'removedId'; value: string } | { case: undefined; value?: undefined };
+function applyChange<L, R extends { id: string }>(into: Map<Id, R>, change: Change<L, R>, list: (all: L) => R[]): void {
+  if (change.case === 'all') {
+    into.clear();
+    for (const record of list(change.value)) into.set(record.id, record);
+  } else if (change.case === 'saved') into.set(change.value.id, change.value);
+  else if (change.case === 'removedId') into.delete(change.value);
+}
+
+// ---- the workflow of a project -----------------------------------------------------------
+function ensureWorkflow(scope: SessionScope, projectId: Id): void {
+  if (!projectId || workflows.has(projectId)) return;
+  workflows.set(projectId, { state: 'loading' });
+  void workClient(scope).getWorkflow({ projectId }, { signal: scope.signal }).then(
+    (reply) => { if (workScope === scope) workflows.set(projectId, { state: 'ready', ...(reply.workflow && { workflow: reply.workflow }) }); },
+    (error: unknown) => { if (workScope === scope) workflows.set(projectId, { state: 'failed', reason: error instanceof Error ? error.message : String(error) }); },
+  ).finally(() => { if (workScope === scope) update(project); });
+}
+
+/** The effective workflow of a project, once the server sent it. */
+export const workflowOf = (projectId: Id): Workflow | undefined => workflows.get(projectId)?.workflow;
+
+/** The name of a phase in the project's workflow, or its identifier until the workflow is known. */
+export function phaseName(projectId: Id, phaseId: string): string {
+  return workflowOf(projectId)?.phases.find((p) => p.id === phaseId)?.name || phaseId;
+}
+
+/** A move that the owner may make from a sprint's phase, with the column that it enters. */
+export interface SprintMove { to: string; name: string; label: string; column: string }
+
+/**
+ * The moves out of a sprint's present phase. The owner makes any move of the workflow. A sprint's
+ * own list of next moves wins when the server sends one.
+ */
+export function movesOf(sp: Sprint): SprintMove[] {
+  const wire = wireSprint(sp.id);
+  if (!wire) return [];
+  const workflow = workflowOf(wire.projectId);
+  const phaseOf = (id: string) => workflow?.phases.find((p) => p.id === id);
+  const listed: Pick<WorkflowMove, 'toPhaseId' | 'label'>[] = wire.nextMoves.length
+    ? wire.nextMoves.map((m) => ({ toPhaseId: m.toPhaseId, label: '' }))
+    : (workflow?.moves ?? []).filter((m) => m.fromPhaseId === wire.phaseId);
+  const seen = new Set<string>();
+  return listed.flatMap((m) => {
+    const phase = phaseOf(m.toPhaseId);
+    if (seen.has(m.toPhaseId) || m.toPhaseId === wire.phaseId) return [];
+    seen.add(m.toPhaseId);
+    return [{ to: m.toPhaseId, name: phase?.name || m.toPhaseId, label: m.label, column: phase ? laneColumn(phase.lane) : '' }];
+  });
+}
+
+// ---- the projection into the store -------------------------------------------------------
+function project(s: State): void {
+  const sprints = new Map<Id, WireSprint>();
+  const tasks = new Map<Id, WireTask>();
+  for (const board of boards.values()) {
+    for (const [id, sp] of board.sprints) sprints.set(id, sp);
+    for (const [id, task] of board.tasks) tasks.set(id, task);
+  }
+  wire.sprints = sprints;
+  wire.tasks = tasks;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = (ms: number) => (ms - today.getTime()) / DAY;
+  s.sprints = [...sprints.values()].map((sp) => toSprint(sp, day));
+  s.tasks = [...tasks.values()].map(toTask);
+}
+const wire = { sprints: new Map<Id, WireSprint>(), tasks: new Map<Id, WireTask>(), channels: new Map<Id, WireChannel>(), posts: new Map<Id, WirePost>() };
+
+/** The server's record of a sprint that a board shows. */
+export const wireSprint = (id: Id): WireSprint | undefined => wire.sprints.get(id);
+/** The server's record of a task that a board shows. */
+export const wireTask = (id: Id): WireTask | undefined => wire.tasks.get(id);
+
+function toSprint(sp: WireSprint, day: (ms: number) => number): Sprint {
+  const created = sp.createdAt ? timestampMs(sp.createdAt) : Date.now();
+  const entered = sp.phaseEnteredAt ? timestampMs(sp.phaseEnteredAt) : Date.now();
+  const done = sp.lane === SprintLane.DONE;
+  return {
+    id: sp.id, project: sp.projectId, label: sp.label, name: sp.name, goal: sp.goal,
+    epic: sp.epic ?? '', priority: PRIORITY_VALUE[sp.priority] ?? 'Medium',
+    phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
+    team: sp.teamId || null, dependsOn: [...sp.dependsOnSprintIds], statements: [...sp.statements], fix: sp.fix,
+    start: day(created), end: Math.max(day(created) + 0.3, day(done ? entered : Date.now())),
+  };
+}
+
+function toTask(task: WireTask): Task {
+  return {
+    id: task.id, project: task.projectId, label: task.label, title: task.title, sprint: task.sprintId, team: null,
+    owner: task.holderAgentId ?? null, state: TASK_STATE_VALUE[task.state] ?? 'queue', points: task.points,
+    files: [...task.files], history: [], ...(task.planSection && { sectionName: task.planSection }),
+  };
+}
+
+/** The progress of a sprint: its tasks that are done of those not dropped, and its points. */
+export function sprintCounts(id: Id): { done: number; total: number; pointsDone: number; pointsTotal: number } | undefined {
+  const sp = wire.sprints.get(id);
+  if (!sp) return undefined;
+  const c = sp.taskCounts;
+  const total = c ? c.queued + c.claimed + c.review + c.blocked + c.done : 0;
+  return { done: c?.done ?? 0, total, pointsDone: sp.pointsDone, pointsTotal: sp.pointsTotal };
+}
+
+// ---- the owner's actions -----------------------------------------------------------------
+/** Whether an action of the owner on this subject waits for the server. */
+export const workBusy = (subject: string): boolean => pending.has(subject);
+
+async function act<T>(subject: string, call: (client: Client<typeof WorkService>, scope: SessionScope, key: string) => Promise<T>): Promise<T | undefined> {
+  const scope = captureSession();
+  if (!scope || pending.has(subject)) return undefined;
+  pending.add(subject);
+  update(() => {});
+  try {
+    return await call(workClient(scope), scope, requestKey());
+  } catch (error) {
+    if (scope.isCurrent()) toast(reason(error), 'error');
+    return undefined;
+  } finally {
+    pending.delete(subject);
+    update(() => {});
+  }
+}
+
+/** Moves a sprint into another phase of its workflow. */
+export function moveSprint(sprintId: Id, toPhaseId: string): Promise<boolean> {
+  return act('sprint:' + sprintId, (client, scope, key) => client.moveSprint({ sprintId, toPhaseId },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+}
+
+/** Puts a sprint before another card of its lane, or last when no card is named. */
+export function rankSprint(sprintId: Id, beforeSprintId: Id | null): Promise<boolean> {
+  return act('sprint:' + sprintId, (client, scope, key) => client.rankSprint({ sprintId, ...(beforeSprintId && { beforeSprintId }) },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+}
+
+/** What the owner gives for a new task. */
+export type TaskDraft = Pick<MessageInitShape<typeof TaskSpecSchema>, 'title' | 'brief' | 'kind' | 'points' | 'complexity' | 'doneWhen'>;
+
+/** Adds a task to a sprint whose lane is not done. The reply is the new task's label. */
+export function addTask(sprintId: Id, task: TaskDraft): Promise<string | undefined> {
+  return act('add:' + sprintId, (client, scope, key) => client.addTask({ sprintId, task },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => reply?.task?.label);
+}
+
+// ---- the Message board -------------------------------------------------------------------
+// A room is the Message board of one project: its channels and its posts. It opens while a screen
+// shows it, and closes a short while after the last screen leaves, as a board does.
+interface Room {
+  projectId: Id;
+  scope: SessionScope;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feeds: WatchFeed[];
+  channels: Map<Id, WireChannel>;
+  posts: Map<Id, WirePost>;
+  /** Posts that the owner loaded with ListPosts, or that left the watch's window. A new snapshot keeps them. */
+  older: Map<Id, WirePost>;
+  /** The channels whose oldest post is loaded. */
+  complete: Set<Id>;
+}
+const rooms = new Map<Id, Room>();
+// The sequence that the owner's last read mark of each channel named.
+const readMarks = new Map<Id, bigint>();
+
+/** Opens the Message board of a project for one screen. The returned function releases it. */
+export function openMessages(scope: SessionScope, projectId: Id): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  let room = rooms.get(projectId);
+  if (!room) {
+    room = { projectId, scope, users: 0, linger: undefined, feeds: [], channels: new Map(), posts: new Map(), older: new Map(), complete: new Set() };
+    rooms.set(projectId, room);
+    followRoom(room);
+  }
+  room.users++;
+  clearTimeout(room.linger);
+  room.linger = undefined;
+  const opened = room;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || rooms.get(projectId) !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || rooms.get(projectId) !== opened) return;
+      closeRoom(opened);
+      update(projectMessages);
+    }, lingerMs);
+  };
+}
+
+function closeRoom(room: Room): void {
+  clearTimeout(room.linger);
+  for (const feed of room.feeds) feed.controller.abort();
+  rooms.delete(room.projectId);
+}
+
+/** Keeps the Message board of a project open while the screen that calls it is shown. A sample workspace opens nothing. */
+export function useMessages(s: State, projectId: Id | null): void {
+  const scope = s.server.agentMode ? captureSession() : null;
+  useEffect(() => (scope && projectId ? openMessages(scope, projectId) : undefined), [scope, projectId]);
+}
+
+/** Whether the open Message board of a project holds the server's first lists of channels and posts. */
+export function messagesLoaded(projectId: Id): boolean {
+  const feeds = rooms.get(projectId)?.feeds ?? [];
+  return feeds.length === 2 && feeds.every((feed) => !!feed.attempt?.initialized);
+}
+
+function followRoom(room: Room): void {
+  const { scope, projectId } = room;
+  const client = workClient(scope);
+  const current = () => rooms.get(projectId) === room;
+  const channelFeed: WatchFeed = { controller: new AbortController() };
+  const postFeed: WatchFeed = { controller: new AbortController() };
+  room.feeds.push(channelFeed, postFeed);
+  void followWatch(scope, channelFeed, (signal) => client.watchChannels({ projectId }, { signal }), (s, frame: WatchChannelsResponse) => {
+    if (!current()) return;
+    applyChange(room.channels, frame.change, (x) => x.channels);
+    projectMessages(s);
+  });
+  void followWatch(scope, postFeed, (signal) => client.watchPosts({ projectId }, { signal }), (s, frame: WatchPostsResponse) => {
+    if (!current()) return;
+    // A post that leaves the window of the newest posts still exists, so the board keeps it with the older posts.
+    const leaving = frame.change.case === 'removedId' ? room.posts.get(frame.change.value) : undefined;
+    if (leaving) room.older.set(leaving.id, leaving);
+    applyChange(room.posts, frame.change, (x) => x.posts);
+    projectMessages(s);
+  });
+}
+
+const CHANNEL_KIND: Record<number, string> = { [ChannelKind.TEAM]: 'team', [ChannelKind.DIRECT]: 'dm', [ChannelKind.LEADS]: 'leads' };
+/** The words of the post kinds, by the server's kind. */
+export const POST_KIND_NAME: Record<number, string> = {
+  [PostKind.NOTE]: 'note', [PostKind.QUESTION]: 'question', [PostKind.REQUEST]: 'request', [PostKind.HANDOFF]: 'handoff',
+  [PostKind.BLOCKED]: 'blocked', [PostKind.DONE]: 'done', [PostKind.DECISION]: 'decision', [PostKind.ANSWER]: 'answer',
+};
+/** The server's kind of a post, by its word. */
+export const postKindOf = (word: string): PostKind => Number(Object.entries(POST_KIND_NAME).find(([, name]) => name === word)?.[0] ?? PostKind.NOTE);
+/** The author of a post that neither an agent nor the owner wrote. */
+export const SERVER_AUTHOR = 'service:LGTM Studio';
+
+function projectMessages(s: State): void {
+  const channels = new Map<Id, WireChannel>();
+  const posts = new Map<Id, WirePost>();
+  for (const room of rooms.values()) {
+    for (const [id, ch] of room.channels) channels.set(id, ch);
+    for (const [id, post] of room.older) posts.set(id, post);
+    for (const [id, post] of room.posts) posts.set(id, post);
+  }
+  wire.channels = channels;
+  wire.posts = posts;
+  s.channels = [...channels.values()].map(toChannel);
+  s.posts = [...posts.values()].map(toPost);
+}
+
+function toChannel(ch: WireChannel): Channel {
+  return { id: ch.id, project: ch.projectId, kind: CHANNEL_KIND[ch.kind] ?? 'team', name: ch.name || null, members: [...ch.memberAgentIds], archived: ch.archived };
+}
+
+function toPost(p: WirePost): Post {
+  const outcome = p.status === PostStatus.ANSWERED ? 'answered' : p.status === PostStatus.CLOSED_BY_OWNER ? 'closed' : undefined;
+  return {
+    id: p.id, channel: p.channelId, from: p.fromOwner ? 'owner' : p.authorAgentId ?? SERVER_AUTHOR,
+    kind: POST_KIND_NAME[p.kind] ?? 'note', action: p.needsReply ? 'needs-reply' : 'fyi', text: p.text,
+    ts: p.sentAt ? timestampMs(p.sentAt) : 0, to: [...p.toAgentIds, ...(p.toOwner ? ['owner'] : [])],
+    replyTo: p.replyToPostId ?? null, closed: p.status === PostStatus.CLOSED_BY_OWNER, sequence: Number(p.sequence),
+    ...(outcome && { outcome }), ...(p.taskId && { task: p.taskId }),
+  };
+}
+
+/** The server's record of a channel that a Message board shows. */
+export const wireChannel = (id: Id): WireChannel | undefined => wire.channels.get(id);
+/** The server's record of a post that a Message board shows. */
+export const wirePost = (id: Id): WirePost | undefined => wire.posts.get(id);
+
+/**
+ * The posts of a channel that the owner has not read. The server counts them, and they are the
+ * newest posts of the channel that the owner did not write.
+ */
+export function unreadPosts(channelId: Id): Set<Id> {
+  const count = wire.channels.get(channelId)?.ownerUnread ?? 0;
+  if (!count) return new Set();
+  const theirs = [...wire.posts.values()].filter((p) => p.channelId === channelId && !p.fromOwner).sort((a, b) => Number(b.sequence - a.sequence));
+  return new Set(theirs.slice(0, count).map((p) => p.id));
+}
+
+/** Whether a channel has posts older than those the board holds. */
+export function hasOlderPosts(projectId: Id, channelId: Id): boolean {
+  const room = rooms.get(projectId);
+  if (!room || room.complete.has(channelId)) return false;
+  return oldestSequence(room, channelId) > 1n;
+}
+
+function oldestSequence(room: Room, channelId: Id): bigint {
+  let oldest: bigint | undefined;
+  for (const map of [room.posts, room.older]) {
+    for (const p of map.values()) if (p.channelId === channelId && (oldest === undefined || p.sequence < oldest)) oldest = p.sequence;
+  }
+  return oldest ?? 0n;
+}
+
+/** Loads the next page of older posts of a channel. */
+export async function loadOlderPosts(projectId: Id, channelId: Id): Promise<void> {
+  const room = rooms.get(projectId);
+  if (!room) return;
+  const before = oldestSequence(room, channelId);
+  const reply = await act('older:' + channelId, (client, scope) => client.listPosts({ projectId, channelId, beforeSequence: before, limit: 200 }, { signal: scope.signal }));
+  if (!reply || rooms.get(projectId) !== room) return;
+  for (const p of reply.posts) if (!room.posts.has(p.id)) room.older.set(p.id, p);
+  if (!reply.hasOlderPosts) room.complete.add(channelId);
+  update(projectMessages);
+}
+
+function savePost(post: WirePost): void {
+  const room = rooms.get(post.projectId);
+  if (!room) return;
+  room.older.delete(post.id);
+  room.posts.set(post.id, post);
+  update(projectMessages);
+}
+
+/** What the owner writes on the Message board. A post names its channel, or the agents of a direct channel. */
+export interface PostDraft {
+  projectId: Id; channelId?: Id | undefined; toAgentIds: Id[]; kind: string; text: string; needsReply: boolean;
+  replyToPostId?: Id | undefined; taskId?: Id | undefined;
+}
+
+/** Writes the owner's post. The subject names the composer, so its button waits for the server. */
+export function createPost(subject: string, draft: PostDraft): Promise<boolean> {
+  const { kind, ...rest } = draft;
+  return act(subject, (client, scope, key) => client.createPost({ ...rest, kind: postKindOf(kind) },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    if (reply?.post) savePost(reply.post);
+    return !!reply;
+  });
+}
+
+/** Marks a post answered, or reopens a post that the owner closed. */
+export function setPostAnswered(postId: Id, answered: boolean): Promise<boolean> {
+  return act('close-post:' + postId, (client, scope, key) => client.setPostAnswered({ postId, answered },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    if (reply?.post) savePost(reply.post);
+    return !!reply;
+  });
+}
+
+/** Sets the owner's read mark of a channel to its newest post. A mark that names no newer post is not sent. */
+export function markChannelRead(channelId: Id): void {
+  const scope = captureSession();
+  const ch = wire.channels.get(channelId);
+  if (!scope || !ch?.ownerUnread) return;
+  let newest = 0n;
+  for (const p of wire.posts.values()) if (p.channelId === channelId && p.sequence > newest) newest = p.sequence;
+  if (!newest || (readMarks.get(channelId) ?? 0n) >= newest) return;
+  readMarks.set(channelId, newest);
+  void workClient(scope).markChannelRead({ channelId, sequence: newest }, actionOptions(scope, requestKey(), new AbortController().signal))
+    .catch(() => {
+      // A mark that did not arrive is sent again the next time the owner reads the channel.
+      if (readMarks.get(channelId) === newest) readMarks.delete(channelId);
+    });
+}
+
+/** Sends the owner's message to an agent with the tasks that it names. */
+export function sendWithTasks(agentId: Id, text: string, taskIds: Id[]): Promise<boolean> {
+  return act('send:' + agentId, (_, scope, key) => scope.clients.agents.sendMessage({
+    agentId, text, references: taskIds.map((value) => ({ target: { case: 'taskId' as const, value } })),
+  }, actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+}
