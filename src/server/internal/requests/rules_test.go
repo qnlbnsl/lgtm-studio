@@ -2,6 +2,7 @@ package requests
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -192,5 +193,36 @@ func TestLevelGate(t *testing.T) {
 		if got := refusedByLevel(c.p, c.level); got != c.want {
 			t.Errorf("Case %d: the level %v refuses %v: %v, want %v.", i, c.level, c.p.GetAction(), got, c.want)
 		}
+	}
+}
+
+// TestCutCommandHasNoRule reads a command that the runner cut at its limit. The kept text is a
+// simple command, while the whole command chains another one after the cut. No rule answers it,
+// it offers no rule, and an uncut command of the same text still does both.
+func TestCutCommandHasNoRule(t *testing.T) {
+	const folder = "/work/project"
+	kept := "go test " + strings.Repeat("./x ", 2100)
+	kept = kept[:8192]
+	asked := func(cut bool) subject {
+		return permissionSubject(&linkv1.PermissionAsked{
+			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Subject: &linkv1.PermissionAsked_Command{Command: kept}, Cut: cut,
+		}, folder)
+	}
+	prefix := rule{allow: true, action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, kind: matchCommandPrefix, text: "go test"}
+	exact := rule{allow: true, action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, kind: matchCommand, text: kept}
+
+	whole := asked(false)
+	if !prefix.matches(whole) || !exact.matches(whole) || len(ruleOptions(whole)) != 2 {
+		t.Fatal("A whole command of the same text is not answered by its rules or offers no rule.")
+	}
+	cut := asked(true)
+	if prefix.matches(cut) {
+		t.Error("A prefix rule answers a cut command.")
+	}
+	if exact.matches(cut) {
+		t.Error("An exact rule answers a cut command.")
+	}
+	if options := ruleOptions(cut); len(options) != 0 {
+		t.Errorf("A cut command offers %d rules, want none.", len(options))
 	}
 }

@@ -349,3 +349,51 @@ SELECT note_kind = $2 FROM thread_items WHERE agent_id = $1 ORDER BY number DESC
 		t.Errorf("The last item of agent %s is not the note %v.", agentID, note)
 	}
 }
+
+// TestTeamLeadWorkersFollowLevel lowers a project lead whose team lead started a builder, and
+// then the team lead itself. Each lowering reaches, in the same write, every agent below the
+// lowered one: the team lead's builder gets SetLevel and its effective level follows at once.
+func TestTeamLeadWorkersFollowLevel(t *testing.T) {
+	f := newWorkersFixture(t, 4)
+	lead := f.leadReport
+	setLevel := func(agentID string, level webv1.PermissionLevel) {
+		t.Helper()
+		requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.setAgentLevel(ctx, tx, agentID, level)
+		}))
+	}
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, Harness: "claude"})
+	if err != nil {
+		t.Fatalf("The project lead could not start a team lead: %v", err)
+	}
+	teamLead := f.workerReport(t, started)
+	report := teamLead.started(teamLead.run)
+	report.WorktreePath = proto.String("/workspace/worktrees/" + teamLead.agent)
+	f.apply(t, teamLead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, teamLead.machine, report)
+	})
+	builder := f.startedWorker(t, WorkerStart{LeadID: teamLead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
+	requireLowered := func(level webv1.PermissionLevel, agents ...string) {
+		t.Helper()
+		commands := f.levelCommands(t)
+		for _, agent := range agents {
+			if command := commands[agent].GetSetLevel(); command.GetLevel() != linkv1.PermissionLevel(linkv1.PermissionLevel_value[level.String()]) {
+				t.Errorf("Agent %s has the SetLevel %v, want %v.", agent, command.GetLevel(), level)
+			}
+			if record := f.record(t, agent); record.RequestedLevel == nil || record.GetRequestedLevel() != level {
+				t.Errorf("Agent %s shows requested level %v, want %v.", agent, record.RequestedLevel, level)
+			}
+			if got := f.effectiveLevel(t, agent); got != level {
+				t.Errorf("The effective level of agent %s is %v, want %v.", agent, got, level)
+			}
+		}
+	}
+
+	setLevel(lead.agent, levelAsk)
+	requireLowered(levelAsk, lead.agent, teamLead.agent, builder.agent)
+	setLevel(teamLead.agent, levelReadOnly)
+	requireLowered(levelReadOnly, teamLead.agent, builder.agent)
+	if got := f.levelCommandCount(t); got != 5 {
+		t.Errorf("The two lowerings queued %d SetLevel commands, want 5.", got)
+	}
+}

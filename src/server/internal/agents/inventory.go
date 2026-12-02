@@ -106,6 +106,13 @@ ORDER BY id`, machineID)
 			if lead.ActiveTurn != nil {
 				note, turn = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, *lead.ActiveTurn
 			}
+			// A start of an older run of the client ended with that run, so its open requests
+			// close as "client restarted" before the failure closes the rest as "agent ended".
+			if currentRun != "" && (lead.RunID == nil || *lead.RunID != currentRun) {
+				if err := s.requestStartEnded(ctx, tx, lead.AgentID, lead.StartID, "client_restarted"); err != nil {
+					return err
+				}
+			}
 			if err := s.finishLeadState(ctx, tx, lead.AgentID, "failed", "process_not_reported", false, lead.HoldsFolder, turn, note); err != nil {
 				return err
 			}

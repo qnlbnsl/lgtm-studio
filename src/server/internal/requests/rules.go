@@ -38,11 +38,17 @@ type subject struct {
 	folder string
 }
 
+// permissionSubject returns what the request acts on. A command of a shortened report is left
+// out, because its text may not be the whole command: no rule answers it and it offers no rule.
+// The report's one flag also marks a shortened title or preview, so a long command whose own text
+// is whole is left out as well, and the owner is asked.
 func permissionSubject(permission *linkv1.PermissionAsked, folder string) subject {
 	s := subject{action: permission.GetAction(), folder: folder}
 	switch body := permission.GetSubject().(type) {
 	case *linkv1.PermissionAsked_Command:
-		s.command = &body.Command
+		if !permission.GetCut() {
+			s.command = &body.Command
+		}
 	case *linkv1.PermissionAsked_Files:
 		s.files = body.Files
 	case *linkv1.PermissionAsked_Host:

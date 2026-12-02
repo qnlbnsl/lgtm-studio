@@ -189,18 +189,23 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	if err := s.changeLevel(ctx, tx, machineID, agent, level); err != nil {
 		return err
 	}
-	if role != "lead" {
-		return nil
-	}
+	// A project lead and a team lead start workers. An agent that started none lowers nothing.
 	return s.lowerWorkers(ctx, tx, machineID, agentID, level)
 }
 
-// lowerWorkers lowers every worker of the lead whose level, or the level that waits for it, is
-// above the lead's new level. A living worker gets SetLevel, and a final worker stores the level
-// for its next start.
+// lowerWorkers lowers every agent below the lead, the workers of its team leads included, whose
+// level, or the level that waits for it, is above the lead's new level. A living worker gets
+// SetLevel, and a final worker stores the level for its next start. Workers run on their lead's
+// machine.
 func (s *Service) lowerWorkers(ctx context.Context, tx *store.Tx, machineID, leadID string, level webv1.PermissionLevel) error {
-	rows, err := tx.Query(ctx, `SELECT `+levelAgentColumns+` FROM agents
-WHERE started_by_agent_id = $1 AND role <> 'lead' AND coalesce(requested_level, permission_level) > $2
+	rows, err := tx.Query(ctx, `
+WITH RECURSIVE below (id) AS (
+    SELECT id FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead'
+    UNION
+    SELECT a.id FROM agents AS a JOIN below AS b ON a.started_by_agent_id = b.id WHERE a.role <> 'lead'
+)
+SELECT `+levelAgentColumns+` FROM agents
+WHERE id IN (SELECT id FROM below) AND coalesce(requested_level, permission_level) > $2
 ORDER BY id FOR UPDATE`, leadID, int32(level))
 	if err != nil {
 		return err
