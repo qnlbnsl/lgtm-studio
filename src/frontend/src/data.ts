@@ -489,7 +489,11 @@ export function mainOf(_s: State, r: Repo): Project {
 export const placePath = (p: Project): string => (isMain(p) ? '/r/' + p.repo : '/p/' + p.id);
 export const projectOf = (s: State, id: Id | null | undefined): Project => {
   if (id && id.startsWith(MAIN)) { const r = byId(s.repos, id.slice(MAIN.length)); if (r) return mainOf(s, r); }
-  return byId(s.projects, id)!;
+  const p = byId(s.projects, id);
+  if (p || !id) return p!;
+  // On a server the repository's own project is the repository's main checkout, as in the sample.
+  const repo = byId(s.repos, repositoryOfProject(s, id));
+  return repo ? mainOf(s, repo) : p!;
 };
 export const agentOf = (s: State, id: Id | null | undefined): Agent => byId(s.agents, id)!;
 export const teamOf = (s: State, id: Id | null | undefined): Team => byId(s.teams, id)!;
@@ -614,13 +618,27 @@ export function sprintProgress(s: State, sp: Sprint): { total: number; done: num
   return { total: ts.length, done: ts.filter((t) => t.state === 'done').length, active: ts.filter((t) => t.state === 'active' || t.state === 'review').length };
 }
 export const threadOf = (s: State, aid: Id): ThreadItem[] => s.threads[aid] || (live.on ? [] : (s.threads[aid] = []));
-export const routeForAgent = (s: State, a: Agent): string => (a.project.startsWith(MAIN) ? '/r/' + a.project.slice(MAIN.length) : `/p/${a.project}/conversation/${a.id}`);
+/**
+ * The repository whose own project this is, on a server. The repository agent leads that project, and its workers
+ * belong to it. The project has no page of its own: the repository's page is its place.
+ */
+export const repositoryOfProject = (s: State, projectId: Id): Id | undefined =>
+  (s.agents.find((a) => a.role === 'repository-agent' && a.project === projectId) as (Agent & { repo?: Id }) | undefined)?.repo;
+export const routeForAgent = (s: State, a: Agent): string => {
+  if (a.project.startsWith(MAIN)) return '/r/' + a.project.slice(MAIN.length);
+  const repo = repositoryOfProject(s, a.project);
+  return repo ? '/r/' + repo : `/p/${a.project}/conversation/${a.id}`;
+};
 /** The address of a task: it opens inside the Tasks tab of its sprint. */
 export const taskPath = (t: Task): string => `/p/${t.project}/sprint/${t.sprint}/tasks/${t.id}`;
 /** The address of a task that is known only by its id. A task that does not exist gets the address that says so. */
 export const taskPathById = (pid: Id, id: Id): string => { const t = store.state?.tasks.find((x) => x.id === id); return t ? taskPath(t) : `/p/${pid}/task/${id}`; };
 // A request in the thread of the agent that made it.
-export const threadRouteForRequest = (s: State, r: Request): string => `/p/${r.project}/conversation/${r.agent}?req=${r.id}`;
+// A request of the repository agent, or of one of its workers, opens on the repository's page.
+export const threadRouteForRequest = (s: State, r: Request): string => {
+  const repo = repositoryOfProject(s, r.project);
+  return repo ? `/r/${repo}?req=${r.id}` : `/p/${r.project}/conversation/${r.agent}?req=${r.id}`;
+};
 // One question in the Questions view of its project. The view is on only where the shell has it,
 // which is the mock. Elsewhere a question's card still opens its details in place.
 export const questionsView = { on: false };

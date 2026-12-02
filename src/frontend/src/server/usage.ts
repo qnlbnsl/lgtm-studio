@@ -12,6 +12,7 @@ import {
 } from '@lgtm/api/usage';
 import { MIN } from '../lib';
 import { actionOptions, requestKey } from './agent-actions';
+import { agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { expireSession, type SessionScope } from './sync';
 
@@ -216,7 +217,8 @@ export async function readFindings(scope: SessionScope, handled: boolean, pageTo
   }
 }
 
-// An action keeps its request key until the server answers, so a retry of the same action replays it.
+// An action whose outcome is open keeps its request key, so a retry of the same action replays it. A reply, a definite
+// refusal or the session's end drops the key, so the next try is a new request.
 const pendingKeys = new Map<string, string>();
 /** Applies, dismisses or reopens a finding. Only apply takes a scope. */
 export async function actOnFinding(scope: SessionScope, findingId: string, action: UsageFindingAction, where = UsageGuardrailScope.UNSPECIFIED): Promise<UsageFinding | undefined> {
@@ -229,7 +231,7 @@ export async function actOnFinding(scope: SessionScope, findingId: string, actio
     pendingKeys.delete(intent);
     return reply.finding;
   } catch (error) {
-    if (expireSession(scope, error)) pendingKeys.delete(intent);
+    if (expireSession(scope, error) || !agentActionUnresolved(error)) pendingKeys.delete(intent);
     throw error;
   }
 }

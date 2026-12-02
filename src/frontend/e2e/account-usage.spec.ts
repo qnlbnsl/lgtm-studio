@@ -8,6 +8,7 @@ import {
 } from '@lgtm/api/usage';
 import { timestampDate, timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
@@ -84,6 +85,8 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const usage: GetUsageRequest[] = [];
   const actions: { body: ActOnUsageFindingRequest; key: string | null }[] = [];
+  // How many of the next actions the server refuses.
+  const refusals = { next: 0 };
   let current = { ...finding };
   const server = await serveAgentServer({
     pageOrigin,
@@ -126,13 +129,17 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(UsageService.method.actOnUsageFinding, (body, context) => {
         actions.push({ body, key: context.requestHeader.get('Lgtm-Request-Key') });
+        if (refusals.next > 0) {
+          refusals.next--;
+          throw new ConnectError('The finding changed.', Code.FailedPrecondition);
+        }
         const state = { [UsageFindingAction.APPLY]: UsageFindingState.APPLIED, [UsageFindingAction.DISMISS]: UsageFindingState.DISMISSED }[body.action as UsageFindingAction.APPLY] ?? UsageFindingState.OPEN;
         current = { ...current, state };
         return { finding: current };
       });
     },
   });
-  return { origin: server.origin, close: server.stop, clients, accounts, agents, usage, actions };
+  return { origin: server.origin, close: server.stop, clients, accounts, agents, usage, actions, refusals };
 }
 
 async function enter(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websiteOrigin: string }, path: string) {
@@ -290,4 +297,20 @@ usageTest('a finding opens its breakdown, is applied to one repository with a re
   await findings.getByRole('button', { name: 'Dismiss', ...exact }).click();
   await expect.poll(() => rig.actions.length).toBe(3);
   expect(rig.actions[2]!.body.action).toBe(UsageFindingAction.DISMISS);
+});
+
+usageTest('a refused action on a finding is sent again as a new request', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The call is the same on a phone.');
+  const watch = await enter(page, rig, '/usage');
+  watch.send({ change: { case: 'all', value: { accounts: [] } } });
+  const findings = page.getByRole('region', { name: 'Findings', ...exact });
+  const dismiss = findings.getByRole('button', { name: 'Dismiss', ...exact });
+  rig.refusals.next = 1;
+  await dismiss.click();
+  await expect.poll(() => rig.actions.length).toBe(1);
+  await expect(page.getByText('The finding changed.', exact)).toBeVisible();
+  await dismiss.click();
+  await expect.poll(() => rig.actions.length).toBe(2);
+  expect(rig.actions[1]!.body.action).toBe(UsageFindingAction.DISMISS);
+  expect(rig.actions[1]!.key).not.toBe(rig.actions[0]!.key);
 });

@@ -1,7 +1,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -27,6 +27,9 @@ const builder = {
 };
 const second = { ...builder, id: 'lost-builder-2', name: 'Builder 2', branch: 'lgtm/builder-2-8d01e4', worktreePath: '/fixture/workspace/worktrees/lost-builder-2' };
 const olderLead = { ...lead, id: older.leadAgentId, name: 'Older lead', projectId: older.id };
+// The repository's own project, whose lead is the repository agent.
+const own = { ...project, id: 'lost-repo-project', name: 'Lost repository', kind: ProjectKind.REPOSITORY, leadAgentId: 'lost-repo-agent' };
+const repoAgent = { ...lead, id: own.leadAgentId, name: 'Repository agent', projectId: own.id, role: AgentRole.REPOSITORY_AGENT };
 const root = `/p/${project.id}`;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -71,7 +74,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project, older] } } };
+        yield { change: { case: 'all', value: { projects: [project, older, own] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
@@ -149,4 +152,18 @@ lostTest('a worker whose worktree was removed keeps its branch and has no worktr
   await expect.poll(path).toBeNull();
   await expect(row.getByText(builder.branch, exact)).toBeVisible();
   await expect(page.getByText(builder.worktreePath)).toHaveCount(0);
+});
+
+lostTest('a lost repository agent is on the bell, and its entry opens the repository page', async ({ page, rig }) => {
+  await page.goto(`${rig.websiteOrigin}/#/home`);
+  await expect.poll(() => rig.agents.attempts.length).toBe(1);
+  rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [
+    { ...lead, state: AgentState.IDLE, failure: undefined }, { ...repoAgent, lostAt: timestampFromMs(Date.now() - 5 * minute) },
+  ] } } });
+  await expect(bell(page)).toHaveAccessibleName('Agents lost in 1 project, No open requests');
+  await bell(page).click();
+  const entry = lostEntry(page);
+  await expect(entry.getByText('1 agent of Lost repository errored', exact)).toBeVisible();
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`#/r/${repository.id}$`));
 });

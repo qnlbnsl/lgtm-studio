@@ -316,3 +316,19 @@ messageTest('the Board tab of a real project opens the board from the server', a
   await expect(page.getByRole('heading', { name: sprint.name!, ...exact })).toBeVisible();
   await expect(tabs.getByRole('tab', { name: 'Board', ...exact })).toHaveAttribute('aria-selected', 'true');
 });
+
+messageTest('a late reply to Mark as answered does not replace the newer post that the watch delivered', async ({ page, rig }, info) => {
+  messageTest.skip(info.project.name === 'phone', 'The records are the same on a phone.');
+  await openMessages(page, rig, 'message-board/waiting');
+  await page.getByRole('navigation', { name: 'Channels', ...exact }).locator('.ch-row').filter({ hasText: builder.name }).click();
+  const shown = page.locator('#post-' + blocked.id);
+  await shown.hover();
+  await shown.getByRole('button', { name: 'Mark as answered', ...exact }).click();
+  await expect.poll(() => rig.answered.calls.length).toBe(1);
+  // Before the reply arrives, the builder answers its own post, and the watch delivers the answered post.
+  rig.posts.attempts[0]!.send({ change: { case: 'saved', value: { ...blocked, status: PostStatus.ANSWERED } } });
+  await expect(shown.locator('.delivery')).toHaveText('Answered');
+  rig.answered.calls[0]!.reply({ post: { ...blocked, status: PostStatus.CLOSED_BY_OWNER } });
+  await expect(shown.getByRole('button', { name: 'Reopen', ...exact })).toHaveAttribute('aria-busy', 'false');
+  await expect(shown.locator('.delivery')).toHaveText('Answered');
+});

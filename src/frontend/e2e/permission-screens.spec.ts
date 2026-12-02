@@ -8,7 +8,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
   RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState, type RequestSchema,
 } from '@lgtm/api/requests';
@@ -36,6 +36,11 @@ const lead = {
 };
 const builder = { ...lead, id: 'card-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, harness: 'claude', threadRevision: 0n };
 const quietLead = { ...lead, id: quiet.leadAgentId, projectId: quiet.id, state: AgentState.IDLE, activeTurn: undefined };
+// The repository's own project, whose lead is the repository agent. It is no project of the tree.
+const own = { ...project, id: 'card-repo-project', name: 'Card repository', kind: ProjectKind.REPOSITORY, leadAgentId: 'card-repo-agent' };
+const repoAgent = {
+  ...lead, id: own.leadAgentId, name: 'Repository agent', projectId: own.id, role: AgentRole.REPOSITORY_AGENT, state: AgentState.WORKING, threadRevision: 2n,
+};
 
 const request = (over: RequestInit): RequestInit => ({
   agentId: lead.id, projectId: project.id, clientId: machine.id, turn: 1n, state: RequestState.OPEN,
@@ -74,6 +79,11 @@ const refused = request({
   outcome: RequestOutcome.REFUSED_BY_LEVEL, answer: { by: RequestAnswerer.LEVEL, answer: { case: 'decision', value: RequestDecision.DENY } },
 });
 
+const pull = request({
+  id: 'req-pull', agentId: repoAgent.id, projectId: own.id, threadItem: 2n,
+  body: { case: 'permission', value: { action: RequestAction.EXECUTE, title: 'Pull the base branch', subject: { case: 'command', value: 'git pull' } } },
+});
+
 const text = (number: bigint, kind: ThreadItemKind, value: string): Item =>
   ({ number, turn: 1n, threadRevision: number, kind, content: { case: 'text', value } });
 const leadItems: Item[] = [
@@ -81,6 +91,10 @@ const leadItems: Item[] = [
   { number: 2n, turn: 1n, threadRevision: 2n, kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title: 'Read the parser' } } },
   { number: 3n, turn: 1n, threadRevision: 3n, kind: ThreadItemKind.REQUEST, requestId: command.id },
   text(4n, ThreadItemKind.AGENT, 'The tests wait for your answer.'),
+];
+const repoItems: Item[] = [
+  text(1n, ThreadItemKind.USER, 'Keep the base branch current.'),
+  { number: 2n, turn: 1n, threadRevision: 2n, kind: ThreadItemKind.REQUEST, requestId: pull.id },
 ];
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -110,11 +124,11 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project, quiet] } } };
+        yield { change: { case: 'all', value: { projects: [project, quiet, own] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [lead, builder, quietLead] } } };
+        yield { change: { case: 'all', value: { agents: [lead, builder, quietLead, repoAgent] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
@@ -129,7 +143,7 @@ async function peer(pageOrigin: string) {
     for (; fed < thread.attempts.length; fed++) {
       const agentId = thread.calls[fed]!.body.agentId;
       thread.attempts[fed]!.send({ change: { case: 'all', value: agentId === lead.id
-        ? { threadRevision: 4n, items: leadItems } : { threadRevision: 0n, items: [] } } });
+        ? { threadRevision: 4n, items: leadItems } : agentId === repoAgent.id ? { threadRevision: 2n, items: repoItems } : { threadRevision: 0n, items: [] } } });
     }
   }, 50);
   const close = async () => { clearInterval(feeder); await server.stop(); };
@@ -280,4 +294,22 @@ cardTest('Questions, Needs attention, the Command center and the Waiting dock an
   await expect(card.getByText('go test ./src/x', exact)).toBeVisible();
   await card.getByRole('button', { name: 'Deny', ...exact }).click();
   await expect.poll(() => answerBodies(rig).at(-1)).toEqual({ requestId: command.id, answer: 'decision', value: RequestDecision.DENY, ruleOption: undefined });
+});
+
+cardTest('a request of the repository agent opens on the repository page, and its Command center lists it', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The places are the same on a phone; the desktop run covers the addresses.');
+  await open(page, rig, '/home', [pull]);
+  const bell = page.getByRole('button', { name: /1 open request/ });
+  await expect(bell).toBeVisible();
+  await bell.click();
+  await page.getByRole('menuitem').filter({ hasText: /Pull the base branch/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/r/${repository.id}\\?req=${pull.id}$`));
+  const card = page.getByRole('region', { name: 'Approval: Pull the base branch', ...exact });
+  await expect(card).toBeVisible();
+  await expect(card.getByText('git pull', exact)).toBeVisible();
+
+  await page.goto(`${rig.web}/#/r/${repository.id}`);
+  const row = page.locator('.cc-grid').getByRole('link', { name: /Pull the base branch/ });
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('href', `#/r/${repository.id}?req=${pull.id}`);
 });

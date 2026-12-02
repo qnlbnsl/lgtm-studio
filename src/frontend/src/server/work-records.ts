@@ -9,7 +9,7 @@
 // and the screens read the full record of a sprint, task, channel or post here.
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import type { Client } from '@connectrpc/connect';
+import type { CallOptions, Client } from '@connectrpc/connect';
 import { useEffect } from 'preact/hooks';
 import {
   ChannelKind, MoveActor, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkService,
@@ -26,7 +26,8 @@ import {
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
 import type { Channel, Id, Post, Sprint, State, Task } from '../types';
-import { actionOptions, requestKey } from './agent-actions';
+import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
+import { agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 
@@ -69,7 +70,7 @@ interface Board {
   sprints: Map<Id, WireSprint>;
   tasks: Map<Id, WireTask>;
 }
-interface WorkflowRecord { state: 'loading' | 'ready' | 'failed'; workflow?: Workflow; reason?: string }
+interface WorkflowRecord { state: 'loading' | 'ready'; workflow?: Workflow }
 
 const boards = new Map<string, Board>();
 const workflows = new Map<Id, WorkflowRecord>();
@@ -137,6 +138,8 @@ export function stopWorkRecords(): void {
   askedStatements.clear();
   workflows.clear();
   pending.clear();
+  intents.clear();
+  deliveredAt.clear();
   readMarks.clear();
   workScope = null;
 }
@@ -175,13 +178,31 @@ function applyChange<L, R extends { id: string }>(into: Map<Id, R>, change: Chan
   else if (change.case === 'removedId') into.delete(change.value);
 }
 
+// The reply of an owner's action carries the record as the server stored it, and a watch may deliver a newer one
+// first. A watch delivers every change in order, the action's own change too. So a reply replaces the held record
+// only when no watch delivered that record, or a snapshot of its kind, after the call was sent.
+let deliveries = 0;
+const deliveredAt = new Map<string, number>();
+const markDelivered = (key: string) => { deliveredAt.set(key, ++deliveries); };
+function noteDelivery<L, R extends { id: string }>(kind: string, change: Change<L, R>): void {
+  if (change.case === 'all') markDelivered(kind + '*');
+  else if (change.case === 'saved') markDelivered(kind + change.value.id);
+  else if (change.case === 'removedId') markDelivered(kind + change.value);
+}
+/** The mark of a call that is about to be sent. */
+const deliveryMark = (): number => deliveries;
+/** Whether a reply sent at the mark is still the newest record of its kind and identifier. */
+const replyIsNewest = (kind: string, id: Id, mark: number): boolean =>
+  (deliveredAt.get(kind + id) ?? 0) <= mark && (deliveredAt.get(kind + '*') ?? 0) <= mark;
+
 // ---- the workflow of a project -----------------------------------------------------------
+// A read that failed keeps no record, so the board's next frame or its next opening reads the workflow again.
 function ensureWorkflow(scope: SessionScope, projectId: Id): void {
   if (!projectId || workflows.has(projectId)) return;
   workflows.set(projectId, { state: 'loading' });
   void workClient(scope).getWorkflow({ projectId }, { signal: scope.signal }).then(
     (reply) => { if (workScope === scope) workflows.set(projectId, { state: 'ready', ...(reply.workflow && { workflow: reply.workflow }) }); },
-    (error: unknown) => { if (workScope === scope) workflows.set(projectId, { state: 'failed', reason: error instanceof Error ? error.message : String(error) }); },
+    () => { if (workScope === scope) workflows.delete(projectId); },
   ).finally(() => { if (workScope === scope) update(project); });
 }
 
@@ -273,14 +294,43 @@ export function sprintCounts(id: Id): { done: number; total: number; pointsDone:
 /** Whether an action of the owner on this subject waits for the server. */
 export const workBusy = (subject: string): boolean => pending.has(subject);
 
-async function act<T>(subject: string, call: (client: Client<typeof WorkService>, scope: SessionScope, key: string) => Promise<T>): Promise<T | undefined> {
+// A write whose outcome is open keeps its request key, so a second press with the same request replays it and
+// the server applies it once. A reply or a definite refusal drops the key. A request with another body, or of
+// another procedure, gets a new key.
+interface WorkIntent { scope: SessionScope; key: string; print: string; firstWall: number; firstElapsed: number }
+const intents = new Map<string, WorkIntent>();
+// A call of the Board or the Message board is one write on the server. A silent transport ends here.
+const workAttemptTimeout = 30_000;
+
+const fingerprint = (value: unknown) => JSON.stringify(value, (_key, v: unknown) => typeof v === 'bigint' ? String(v) : v);
+
+/** A write of the owner: the procedure's name and the request that it sends. */
+interface Write<B> { procedure: string; body: B }
+
+async function act<T, B = undefined>(
+  subject: string, call: (client: Client<typeof WorkService>, scope: SessionScope, options: CallOptions, body: B) => Promise<T>, write?: Write<B>,
+): Promise<T | undefined> {
   const scope = captureSession();
   if (!scope || pending.has(subject)) return undefined;
+  let intent: WorkIntent | undefined;
+  if (write) {
+    const print = fingerprint([write.procedure, write.body]);
+    const previous = intents.get(subject);
+    intent = previous && previous.scope === scope && previous.print === print && withinReplayWindow(previous)
+      ? previous : { scope, key: requestKey(), print, firstWall: Date.now(), firstElapsed: performance.now() };
+    intents.set(subject, intent);
+  }
+  const options: CallOptions = intent
+    ? { ...actionOptions(scope, intent.key, new AbortController().signal), timeoutMs: workAttemptTimeout }
+    : { signal: scope.signal, timeoutMs: workAttemptTimeout };
   pending.add(subject);
   update(() => {});
   try {
-    return await call(workClient(scope), scope, requestKey());
+    const reply = await call(workClient(scope), scope, options, write?.body as B);
+    if (intents.get(subject) === intent) intents.delete(subject);
+    return reply;
   } catch (error) {
+    if (!agentActionUnresolved(error) && intents.get(subject) === intent) intents.delete(subject);
     if (scope.isCurrent()) toast(reason(error), 'error');
     return undefined;
   } finally {
@@ -291,14 +341,14 @@ async function act<T>(subject: string, call: (client: Client<typeof WorkService>
 
 /** Moves a sprint into another phase of its workflow. `overrideGate` moves past an unmet gate, after the owner confirmed it. */
 export function moveSprint(sprintId: Id, toPhaseId: string, overrideGate = false): Promise<boolean> {
-  return act('sprint:' + sprintId, (client, scope, key) => client.moveSprint({ sprintId, toPhaseId, overrideGate },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+  return act('sprint:' + sprintId, (client, _, options, body) => client.moveSprint(body, options),
+    { procedure: 'MoveSprint', body: { sprintId, toPhaseId, overrideGate } }).then((reply) => !!reply);
 }
 
 /** Puts a sprint before another card of its lane, or last when no card is named. */
 export function rankSprint(sprintId: Id, beforeSprintId: Id | null): Promise<boolean> {
-  return act('sprint:' + sprintId, (client, scope, key) => client.rankSprint({ sprintId, ...(beforeSprintId && { beforeSprintId }) },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+  return act('sprint:' + sprintId, (client, _, options, body) => client.rankSprint(body, options),
+    { procedure: 'RankSprint', body: { sprintId, ...(beforeSprintId && { beforeSprintId }) } }).then((reply) => !!reply);
 }
 
 /** What the owner gives for a new task. */
@@ -306,8 +356,8 @@ export type TaskDraft = Pick<MessageInitShape<typeof TaskSpecSchema>, 'title' | 
 
 /** Adds a task to a sprint whose lane is not done. The reply is the new task's label. */
 export function addTask(sprintId: Id, task: TaskDraft): Promise<string | undefined> {
-  return act('add:' + sprintId, (client, scope, key) => client.addTask({ sprintId, task },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => reply?.task?.label);
+  return act('add:' + sprintId, (client, _, options, body) => client.addTask(body, options),
+    { procedure: 'AddTask', body: { sprintId, task } }).then((reply) => reply?.task?.label);
 }
 
 // ---- the Message board -------------------------------------------------------------------
@@ -393,6 +443,7 @@ function followRoom(room: Room): void {
     // A post that leaves the window of the newest posts still exists, so the board keeps it with the older posts.
     const leaving = frame.change.case === 'removedId' ? room.posts.get(frame.change.value) : undefined;
     if (leaving) room.older.set(leaving.id, leaving);
+    noteDelivery('post:', frame.change);
     applyChange(room.posts, frame.change, (x) => x.posts);
     projectMessages(s);
   });
@@ -474,16 +525,16 @@ export async function loadOlderPosts(projectId: Id, channelId: Id): Promise<void
   const room = rooms.get(projectId);
   if (!room) return;
   const before = oldestSequence(room, channelId);
-  const reply = await act('older:' + channelId, (client, scope) => client.listPosts({ projectId, channelId, beforeSequence: before, limit: 200 }, { signal: scope.signal }));
+  const reply = await act('older:' + channelId, (client, _, options) => client.listPosts({ projectId, channelId, beforeSequence: before, limit: 200 }, options));
   if (!reply || rooms.get(projectId) !== room) return;
   for (const p of reply.posts) if (!room.posts.has(p.id)) room.older.set(p.id, p);
   if (!reply.hasOlderPosts) room.complete.add(channelId);
   update(projectMessages);
 }
 
-function savePost(post: WirePost): void {
+function savePost(post: WirePost, mark: number): void {
   const room = rooms.get(post.projectId);
-  if (!room) return;
+  if (!room || !replyIsNewest('post:', post.id, mark)) return;
   room.older.delete(post.id);
   room.posts.set(post.id, post);
   update(projectMessages);
@@ -498,18 +549,20 @@ export interface PostDraft {
 /** Writes the owner's post. The subject names the composer, so its button waits for the server. */
 export function createPost(subject: string, draft: PostDraft): Promise<boolean> {
   const { kind, ...rest } = draft;
-  return act(subject, (client, scope, key) => client.createPost({ ...rest, kind: postKindOf(kind) },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    if (reply?.post) savePost(reply.post);
+  const mark = deliveryMark();
+  return act(subject, (client, _, options, body) => client.createPost(body, options),
+    { procedure: 'CreatePost', body: { ...rest, kind: postKindOf(kind) } }).then((reply) => {
+    if (reply?.post) savePost(reply.post, mark);
     return !!reply;
   });
 }
 
 /** Marks a post answered, or reopens a post that the owner closed. */
 export function setPostAnswered(postId: Id, answered: boolean): Promise<boolean> {
-  return act('close-post:' + postId, (client, scope, key) => client.setPostAnswered({ postId, answered },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    if (reply?.post) savePost(reply.post);
+  const mark = deliveryMark();
+  return act('close-post:' + postId, (client, _, options, body) => client.setPostAnswered(body, options),
+    { procedure: 'SetPostAnswered', body: { postId, answered } }).then((reply) => {
+    if (reply?.post) savePost(reply.post, mark);
     return !!reply;
   });
 }
@@ -535,11 +588,13 @@ export type MessageRef = { taskId: Id; statementNumber?: undefined } | { stateme
 
 /** Sends the owner's message to an agent with the tasks and statements that it names. */
 export function sendWithReferences(agentId: Id, text: string, refs: MessageRef[]): Promise<boolean> {
-  return act('send:' + agentId, (_, scope, key) => scope.clients.agents.sendMessage({
+  const body = {
     agentId, text, references: refs.map((r) => ({
       target: r.taskId !== undefined ? { case: 'taskId' as const, value: r.taskId } : { case: 'statementNumber' as const, value: r.statementNumber },
     })),
-  }, actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+  };
+  return act('send:' + agentId, (_, scope, options, request) => scope.clients.agents.sendMessage(request, options),
+    { procedure: 'SendMessage', body }).then((reply) => !!reply);
 }
 
 // ---- the end result ----------------------------------------------------------------------
@@ -594,6 +649,7 @@ function followStage(scope: SessionScope, watch: StageWatch): void {
   void followWatch(scope, watch.feed, (signal) => workClient(scope).watchProjectStages({ projectId }, { signal }), (_, frame: WatchProjectStagesResponse) => {
     if (stages.get(projectId) !== watch) return;
     const { change } = frame;
+    markDelivered('stage:' + projectId);
     if (change.case === 'all') watch.stage = change.value.stages.find((x) => x.id === projectId);
     else if (change.case === 'saved' && change.value.id === projectId) watch.stage = change.value;
     else if (change.case === 'removedId' && change.value === projectId) watch.stage = undefined;
@@ -615,25 +671,27 @@ export const stageLoaded = (projectId: Id): boolean => !!stages.get(projectId)?.
 /** The phase and end result of a project, once the server sent them. */
 export const projectStage = (projectId: Id): ProjectStage | undefined => stages.get(projectId)?.stage;
 
-function saveStage(stage: ProjectStage | undefined): void {
+function saveStage(stage: ProjectStage | undefined, mark: number): void {
   const watch = stage && stages.get(stage.id);
-  if (watch) watch.stage = stage;
+  if (watch && replyIsNewest('stage:', stage.id, mark)) watch.stage = stage;
 }
 
 /** Agrees the revision of the end result that the owner read. The server moves the project into its next phase. */
 export function agreeEndResult(projectId: Id, revision: number): Promise<boolean> {
-  return act('end-result:' + projectId, (client, scope, key) => client.agreeEndResult({ projectId, revision },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    saveStage(reply?.stage);
+  const mark = deliveryMark();
+  return act('end-result:' + projectId, (client, _, options, body) => client.agreeEndResult(body, options),
+    { procedure: 'AgreeEndResult', body: { projectId, revision } }).then((reply) => {
+    saveStage(reply?.stage, mark);
     return !!reply;
   });
 }
 
 /** Makes an agreed end result a draft again. */
 export function reopenEndResult(projectId: Id): Promise<boolean> {
-  return act('end-result:' + projectId, (client, scope, key) => client.reopenEndResult({ projectId },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    saveStage(reply?.stage);
+  const mark = deliveryMark();
+  return act('end-result:' + projectId, (client, _, options, body) => client.reopenEndResult(body, options),
+    { procedure: 'ReopenEndResult', body: { projectId } }).then((reply) => {
+    saveStage(reply?.stage, mark);
     return !!reply;
   });
 }
@@ -717,9 +775,10 @@ export function projectMoves(projectId: Id): ProjectMove[] {
 
 /** Moves a project into another of the project's phases, by a move of its workflow. */
 export function moveProject(projectId: Id, toPhaseId: string): Promise<boolean> {
-  return act('project:' + projectId, (client, scope, key) => client.moveProject({ projectId, toPhaseId },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    saveStage(reply?.stage);
+  const mark = deliveryMark();
+  return act('project:' + projectId, (client, _, options, body) => client.moveProject(body, options),
+    { procedure: 'MoveProject', body: { projectId, toPhaseId } }).then((reply) => {
+    saveStage(reply?.stage, mark);
     return !!reply;
   });
 }
@@ -846,8 +905,8 @@ export const wireTeam = (projectId: Id, teamId: Id): WireTeam | undefined => tea
 
 /** Deletes a team whose agents ended and none of whose tasks is queued or claimed. */
 export function deleteTeam(teamId: Id): Promise<boolean> {
-  return act('team:' + teamId, (client, scope, key) => client.deleteTeam({ teamId },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+  return act('team:' + teamId, (client, _, options, body) => client.deleteTeam(body, options),
+    { procedure: 'DeleteTeam', body: { teamId } }).then((reply) => !!reply);
 }
 
 // ---- the reviews of a project ------------------------------------------------------------
@@ -873,6 +932,7 @@ export function openReviews(scope: SessionScope, projectId: Id): () => void {
     const opened = watch;
     void followWatch(scope, watch.feed, (signal) => workClient(scope).watchReviews({ projectId }, { signal }), (_, frame: WatchReviewsResponse) => {
       if (reviewWatches.get(projectId) !== opened) return;
+      noteDelivery('series:', frame.change);
       applyChange(opened.series, frame.change, (x) => x.series);
     });
   }
@@ -976,25 +1036,27 @@ export function scoreOf(series: WireReviewSeries, statement: string, round: numb
 export const reviewTasksOf = (series: WireReviewSeries, round: number): WireTask[] =>
   [...wire.tasks.values()].filter((t) => t.seriesId === series.id && t.round === round).sort((a, b) => a.number - b.number);
 
-function saveSeries(series: WireReviewSeries | undefined): void {
+function saveSeries(series: WireReviewSeries | undefined, mark: number): void {
   const watch = series && reviewWatches.get(series.projectId);
-  if (watch && series) watch.series.set(series.id, series);
+  if (watch && series && replyIsNewest('series:', series.id, mark)) watch.series.set(series.id, series);
 }
 
 /** Keeps, changes or drops a stuck statement. A change carries the statement's new text. */
 export function decideStatement(seriesId: Id, statement: string, decision: StatementDecision, note: string, text?: string): Promise<boolean> {
-  return act('stuck:' + seriesId + ':' + statement, (client, scope, key) => client.decideStatement({ seriesId, statement, decision, note, ...(text !== undefined && { text }) },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    saveSeries(reply?.series);
+  const mark = deliveryMark();
+  return act('stuck:' + seriesId + ':' + statement, (client, _, options, body) => client.decideStatement(body, options),
+    { procedure: 'DecideStatement', body: { seriesId, statement, decision, note, ...(text !== undefined && { text }) } }).then((reply) => {
+    saveSeries(reply?.series, mark);
     return !!reply;
   });
 }
 
 /** Approves the round that waits, or tells the lead to stop reviewing and go on, which ends the series as accepted. */
 export function approveReviewRound(seriesId: Id, round: number, approve: boolean, note: string): Promise<boolean> {
-  return act('approve:' + seriesId, (client, scope, key) => client.approveReviewRound({ seriesId, round, approve, note },
-    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
-    saveSeries(reply?.series);
+  const mark = deliveryMark();
+  return act('approve:' + seriesId, (client, _, options, body) => client.approveReviewRound(body, options),
+    { procedure: 'ApproveReviewRound', body: { seriesId, round, approve, note } }).then((reply) => {
+    saveSeries(reply?.series, mark);
     return !!reply;
   });
 }

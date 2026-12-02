@@ -235,3 +235,33 @@ endResultTest('a message to the lead names statements of the end result', async 
   sent.reply({ turn: 1n, item: 1n });
   await expect(box.locator('.ctx .chip')).toHaveCount(0);
 });
+
+endResultTest('a late reply to Agree does not replace the newer stage that the watch delivered', async ({ page, rig }, info) => {
+  endResultTest.skip(info.project.name === 'phone', 'The records are the same on a phone.');
+  const view = await openEndResult(page, rig);
+  await view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact }).click();
+  await expect.poll(() => rig.agree.calls.length).toBe(1);
+  // Before the reply arrives, the lead writes the next steps of the agreed end result, and the watch delivers them.
+  const newer: StageInit = { ...agreedStage, endResult: { ...agreedStage.endResult, nextSteps: 'Form the teams.' } };
+  rig.stages.attempts[0]!.send({ change: { case: 'saved', value: newer } });
+  await expect(view.getByText('Form the teams.', exact)).toBeVisible();
+  const reopen = view.getByRole('button', { name: 'Reopen', ...exact });
+  await expect(reopen).toBeDisabled();
+  rig.agree.calls[0]!.reply({ stage: agreedStage });
+  await expect(reopen).toBeEnabled();
+  await expect(view.getByText('Plan the first sprint.', exact)).toHaveCount(0);
+  await expect(view.getByText('Form the teams.', exact)).toBeVisible();
+});
+
+endResultTest('a project past Define opens on its Command center from a page that holds no stage', async ({ page, rig }, info) => {
+  endResultTest.skip(info.project.name === 'phone', 'The phone hides the project tree; the desktop run covers the address.');
+  await page.goto(`${rig.site}/#/machines`);
+  await page.getByRole('button', { name: `Expand ${repository.name}`, ...exact }).click();
+  const row = page.locator('.tree-row.project').filter({ hasText: project.name }).getByRole('link').first();
+  await expect(row).toBeVisible();
+  expect(rig.stages.attempts).toHaveLength(0);
+  await row.click();
+  await expect.poll(() => rig.stages.attempts.length).toBe(1);
+  rig.stages.attempts[0]!.send({ change: { case: 'all', value: { stages: [agreedStage] } } });
+  await expect.poll(() => new URL(page.url()).hash).toBe(`#${root}/center`);
+});

@@ -228,6 +228,8 @@ export interface LostAgents {
   count: number;
   /** The server time of the latest loss in the project, in milliseconds. */
   lostAt: number;
+  /** The repository whose own project this is. Its agents live on the repository's page. */
+  repoId?: string;
 }
 
 /**
@@ -248,11 +250,17 @@ export function lostAgents(s: State, now: number): LostAgents[] {
       group.lostAt = Math.max(group.lostAt, lostAt);
       continue;
     }
-    // Only a project that the website shows can open its lead's column.
+    // Only a project that the website shows can open its lead's column. The repository's own project opens the
+    // repository's page, where its repository agent is.
     const project = s.projects.find((p) => p.id === agent.projectId);
-    if (!project) continue;
-    const machineName = s.machines.find((m) => m.id === project.machine)?.name || records.machines.get(project.machine)?.name || project.machine;
-    groups.set(agent.projectId, { projectId: project.id, projectName: project.name, machineName, count: 1, lostAt });
+    const record = records.projects.get(agent.projectId);
+    const repo = !project && record?.kind === ProjectKind.REPOSITORY ? s.repos.find((r) => r.id === record.repositoryId) : undefined;
+    const clientId = project?.machine ?? (repo && record?.clientId);
+    if (!clientId) continue;
+    const machineName = s.machines.find((m) => m.id === clientId)?.name || records.machines.get(clientId)?.name || clientId;
+    groups.set(agent.projectId, {
+      projectId: agent.projectId, projectName: project?.name ?? repo?.name ?? '', machineName, count: 1, lostAt, ...(repo && { repoId: repo.id }),
+    });
   }
   return [...groups.values()].sort((a, b) => b.lostAt - a.lostAt);
 }

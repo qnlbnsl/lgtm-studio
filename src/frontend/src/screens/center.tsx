@@ -688,7 +688,9 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
     const merge = projectRecord(p.id)?.merge;
     return merge?.state === ProjectMergeState.WAITING_FOR_OWNER ? [{ p, merge }] : [];
   });
-  const reqs = answerableRequests(s).filter((q) => projects.some((p) => p.id === q.project));
+  // The repository's own project is no project of the list, and the requests of its agents wait here too.
+  const own = repositoryAgentOf(s, r.id)?.project;
+  const reqs = answerableRequests(s).filter((q) => q.project === own || projects.some((p) => p.id === q.project));
   const n = merges.length + reqs.length;
   return <Widget title={t('center.repo_center.open_requests')} n={n} tone="warn" wide>
     {n === 0 ? <NoRepoRequests name={r.name} /> : <ul class="cc-rows">
@@ -696,7 +698,7 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
       {reqs.map((q) => <li key={q.id}>
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
-          <span class="who truncate">{byId(s.projects, q.project)?.name}</span>
+          <span class="who truncate">{byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
           <span class="what truncate">{q.title}</span>
           <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{ago(q.createdAt, now)}</span>

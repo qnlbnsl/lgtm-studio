@@ -96,6 +96,8 @@ async function peer(pageOrigin: string) {
   const move = controlledAgentUnary(WorkService.method.moveSprint);
   const rank = controlledAgentUnary(WorkService.method.rankSprint);
   const add = controlledAgentUnary(WorkService.method.addTask);
+  // The reads of the workflow, and how many of the next reads fail.
+  const workflowReads = { calls: 0, failures: 0 };
   // The stack serves the website's calls over HTTPS with HTTP/2, so the Board's two watches and the owner's
   // writes do not wait behind the six connections that a browser opens to one address over HTTP/1.1.
   const server = await serveAgentServer({
@@ -123,11 +125,18 @@ async function peer(pageOrigin: string) {
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
         yield { change: { case: 'all', value: { choices: [] } } };
       });
-      router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
+      router.rpc(WorkService.method.getWorkflow, () => {
+        workflowReads.calls++;
+        if (workflowReads.failures > 0) {
+          workflowReads.failures--;
+          throw new ConnectError('The fixture server is unavailable.', Code.Unavailable);
+        }
+        return { workflow };
+      });
       for (const endpoint of [sprints, taskWatch, move, rank, add]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, sprints, tasks: taskWatch, move, rank, add };
+  return { origin: server.origin, close: server.stop, sprints, tasks: taskWatch, move, rank, add, workflowReads };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -276,6 +285,61 @@ boardTest('the sprint page shows the goal, plan and tasks, a task history, and a
   await expect.poll(() => rig.move.calls.map(({ body }) => [body.sprintId, body.toPhaseId])).toEqual([[first.id, 'build']]);
   rig.move.calls[0]!.refuse(new ConnectError('The sprint moved already.', Code.FailedPrecondition));
   await expect(page.getByText('The sprint moved already.', exact)).toBeVisible();
+});
+
+boardTest('a task whose reply was lost is added once when the owner presses Add again', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The form and its call are the same on a phone.');
+  await open(page, rig, `/p/${project.id}/sprint/${first.id}`, [first, second, third]);
+  await page.getByRole('button', { name: 'Add task', ...exact }).click();
+  const form = page.getByRole('form', { name: 'New task', ...exact });
+  await form.getByRole('textbox', { name: 'Task title', ...exact }).fill('Count the retries');
+  await form.getByRole('textbox', { name: 'Brief', ...exact }).fill('One task for one press.');
+  const submit = form.getByRole('button', { name: 'Add', ...exact });
+  // The server stores the task, and its reply does not reach the page. The connection stays, so the watches stay open.
+  let drop = true;
+  await page.route(`${rig.origin}/${WorkService.typeName}/AddTask`, async (route) => {
+    if (route.request().method() !== 'POST' || !drop) return route.fallback();
+    drop = false;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await submit.click();
+  await expect.poll(() => rig.add.calls.length).toBe(1);
+  const added = task({ id: 'task-5', number: 5, label: '1.5', title: 'Count the retries', brief: 'One task for one press.', state: TaskState.QUEUED, addedByOwner: true });
+  expect(rig.add.calls[0]!.commitReply({ task: added })).toBe(true);
+  await expect(submit).toBeEnabled();
+  await expect(form.getByRole('textbox', { name: 'Task title', ...exact })).toHaveValue('Count the retries');
+
+  await submit.click();
+  await expect.poll(() => rig.add.calls.length).toBe(2);
+  expect(rig.add.calls[1]!.requestKey).toBe(rig.add.calls[0]!.requestKey);
+  await expect.poll(() => rig.add.calls[1]!.replayed).toBe(true);
+  await expect(page.getByText('Task added. The project lead was told.', exact)).toBeVisible();
+
+  // Another task after it gets a key of its own.
+  await page.getByRole('button', { name: 'Add task', ...exact }).click();
+  await form.getByRole('textbox', { name: 'Task title', ...exact }).fill('Count the retries');
+  await form.getByRole('textbox', { name: 'Brief', ...exact }).fill('One task for one press.');
+  await submit.click();
+  await expect.poll(() => rig.add.calls.length).toBe(3);
+  expect(rig.add.calls[2]!.requestKey).not.toBe(rig.add.calls[0]!.requestKey);
+  rig.add.calls[2]!.reply({ task: { ...added, id: 'task-6', label: '1.6' } });
+});
+
+boardTest('a workflow read that failed is read again, and the phases get their names', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The phase names are the same on a phone.');
+  rig.workflowReads.failures = 1;
+  await page.goto(`${rig.site}/#/p/${project.id}/board`);
+  await expect.poll(() => rig.sprints.attempts.length).toBe(1);
+  await expect.poll(() => rig.workflowReads.calls).toBe(1);
+  rig.sprints.attempts[0]!.send({ change: { case: 'all', value: { sprints: [first, third] } } });
+  const inProgress = page.getByRole('region', { name: 'In progress', ...exact });
+  // A frame that arrives after the failed read reads the workflow again.
+  await expect.poll(() => {
+    rig.sprints.attempts[0]!.send({ change: { case: 'saved', value: third } });
+    return rig.workflowReads.calls;
+  }, { timeout: 5000 }).toBe(2);
+  await expect(inProgress.locator('.sprint-card').filter({ hasText: third.name! }).getByText('4 Build', exact)).toBeVisible();
 });
 
 boardTest('the repository board shows the sprints of every project of the repository', async ({ page, rig }, info) => {

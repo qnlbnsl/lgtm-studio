@@ -74,9 +74,16 @@ export async function listGitHubAccounts(scope: SessionScope, signal: AbortSigna
   return reply.accounts.map(toAccount);
 }
 
+// A connect whose outcome is open keeps its key under a digest of the token, so the token itself stays nowhere.
+async function tokenDigest(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Connects the account of a personal access token. */
 export async function connectGitHub(scope: SessionScope, token: string): Promise<GitHubAccountRow | undefined> {
-  const reply = await keyedCall(scope, 'connect:' + token, (options) => connections(scope).connectGitHub({ token }, options));
+  const retained = 'connect:' + await tokenDigest(token);
+  const reply = await keyedCall(scope, retained, (options) => connections(scope).connectGitHub({ token }, options));
   return reply.account && toAccount(reply.account);
 }
 

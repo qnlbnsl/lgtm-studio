@@ -12,7 +12,7 @@ import {
 } from './lib';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
-  KIND_LABEL, routeForRequest, routeForAgent, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN,
+  KIND_LABEL, routeForRequest, routeForAgent, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
@@ -356,7 +356,8 @@ function openLeadColumn(s: State, projectId: string) {
   const project = s.projects.find((p) => p.id === projectId);
   if (!project) return;
   const path = `/p/${project.id}/${homeTab(s, project)}`;
-  leadColumnArrival = path;
+  // An address without a view moves on to the project's first view, and the column stays open on that one.
+  leadColumnArrival = path.replace(/\/$/, '');
   update((x) => { x.ui.mcPane = 'talk'; });
   act.setPref('panelOpen', true);
   go(path);
@@ -366,7 +367,7 @@ function Bell({ s }: { s: State }) {
   const open = answerableRequests(s);
   const scope = server.captureSession();
   // Agents that a restart of the client ended, one entry for each project, above the failed requests.
-  const lost = lostAgents(s, now).map(({ projectId, projectName, machineName, count, lostAt }) => {
+  const lost = lostAgents(s, now).map(({ projectId, projectName, machineName, count, lostAt, repoId }) => {
     const age = ago(lostAt, now);
     return {
       id: `lost:${projectId}`,
@@ -374,7 +375,7 @@ function Bell({ s }: { s: State }) {
       hint: age === 'now'
         ? tx('app.bell.the_client_on_machine_restarted_just_now', { machine: machineName })
         : tx('app.bell.the_client_on_machine_restarted_ago', { machine: machineName, ago: age }),
-      onSelect: () => openLeadColumn(store.state, projectId),
+      onSelect: () => (repoId ? go('/r/' + repoId) : openLeadColumn(store.state, projectId)),
     };
   });
   const failed = s.machines.flatMap((m) => (m.failedRequests ?? []).map(({ id, kind, failedAt }) => {
@@ -609,7 +610,8 @@ function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
 }
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
-  const tab = route.parts[2] || homeTab(s, project); const lead = leadOf(s, project);
+  const home = homeTab(s, project);
+  const tab = route.parts[2] || home; const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
   const realPage = real ? realView(tab, route.parts.slice(3)) : null;
@@ -624,13 +626,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const p3 = route.parts[3]; const q = route.query.toString();
   const chatAgent = tab === 'conversation' ? agentOf(s, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
-  const moved = real ? null : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
+  // An address without a view moves to the project's first view once the project's stage names it.
+  const moved = real ? (!route.parts[2] && home ? home + (q ? '?' + q : '') : null) : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
     : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
     : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
     : tab === 'terminal' ? 'board' : (tab === 'board' || tab === 'center') && homeTab(s, project) === 'end-result' ? 'end-result' : null;
   useEffect(() => {
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
+    if (leadColumnArrival === `/p/${project.id}` && !route.parts[2]) leadColumnArrival = `/p/${project.id}/${home}`;
     swap(`/p/${project.id}/${moved}`);
   }, [moved, project.id]);
   // The name of the page in the browser's tab and history.
@@ -649,6 +653,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const narrow = useMedia('(max-width: 1180px)');
   // An address that is moving shows nothing for the one frame before it moves.
   if (moved) return null;
+  // An address without a view waits for the project's stage.
+  if (real && !tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const open = answerableRequests(s, { project: project.id }).length;
@@ -922,6 +928,8 @@ function App() {
     </div>
   </div>;
   else if (top === 'setup' && s.server.repositoryMode) content = <div class="view-body"><NotConnected what="This page" /></div>;
+  // The repository's own project of a server has the repository's page.
+  else if (top === 'p' && project && isMain(project) && !route.parts[1]!.startsWith(MAIN)) { queueMicrotask(() => swap('/r/' + project.repo)); content = null; }
   else if (top === 'p' && project) content = <ProjectView s={s} route={route} project={project} />;
   else if (top === 'p' && projectAwaitingJoin(route.parts[1]!)) content = <div class="view-body">
     <div class="page" role="status" aria-busy="true"><Empty title={tx('app.app.loading')} /></div>

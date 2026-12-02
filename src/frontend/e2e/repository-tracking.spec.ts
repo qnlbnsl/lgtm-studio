@@ -175,6 +175,24 @@ siteTest('Add a repository tracks a pasted link and opens the tracked repository
     .toContainEqual([tracked.id, true, tracked.cloneLink]);
 });
 
+siteTest('a late reply to Track does not replace the newer repository that the watch delivered', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The records are the same on a phone.');
+  await open(page, rig, '/machines');
+  const dialog = await openTracking(page);
+  await dialog.getByRole('textbox', { name: 'Search the repositories, or paste an HTTPS or SSH link', ...exact }).fill('git@github.com:acme/shop.git');
+  await dialog.getByRole('button', { name: 'Track', ...exact }).click();
+  await expect.poll(() => rig.track.calls.length).toBe(1);
+  // Before the reply arrives, the repository starts to clone, and the watch delivers it.
+  const cloning: RepositoryRecord = { ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.CLONING, startedAt: timestampFromMs(Date.now()) } };
+  rig.repositoryWatch.attempts.at(-1)!.send({ change: { case: 'saved', value: cloning } });
+  await expect.poll(() => page.evaluate((id) => window.lgtm.store.state.repos.some((r) => r.id === id), tracked.id)).toBe(true);
+  rig.track.calls[0]!.reply({ repository: tracked });
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).hash).toBe(`#/r/${tracked.id}`);
+  const setup = await page.evaluate((id) => (window.lgtm.store.state.repos.find((r) => r.id === id) as { setup?: { state: string } } | undefined)?.setup?.state, tracked.id);
+  expect(setup).toBe('cloning');
+});
+
 siteTest.describe('with GitHub connections', () => {
   siteTest.use({ options: { github: true, repositories: [known] } });
 
@@ -249,6 +267,50 @@ siteTest.describe('with GitHub connections', () => {
     rig.disconnect.calls[0]!.reply({});
     await expect(row).toHaveCount(0);
     await expect(pane.getByText('Not connected', exact)).toBeVisible();
+  });
+
+  siteTest('a connect without an answer keeps no copy of the token, and the same token replays its key', async ({ page, rig }, info) => {
+    test.skip(info.project.name === 'phone', 'The call and the memory are the same on a phone.');
+    await open(page, rig, '/settings?section=connections');
+    await expect.poll(() => rig.accounts.calls.length).toBe(1);
+    rig.accounts.calls[0]!.reply({ accounts: [] });
+    const pane = page.locator('.svc-pane');
+    // The reply of the first connect does not reach the page, so its outcome is open.
+    let drop = true;
+    let firstKey: string | undefined;
+    await page.route(`${rig.origin}/${ConnectionService.typeName}/ConnectGitHub`, async (route) => {
+      if (route.request().method() !== 'POST' || !drop) return route.fallback();
+      drop = false;
+      firstKey = route.request().headers()['lgtm-request-key'];
+      await route.abort('connectionreset');
+    });
+    // The token is typed key by key, so no script of the test holds it in the page's memory.
+    const secret = 'ghp_kept_nowhere_in_the_page_4f1c';
+    await pane.getByRole('button', { name: 'Connect GitHub', ...exact }).click();
+    await pane.getByLabel('Personal access token', exact).pressSequentially(secret);
+    await pane.getByRole('button', { name: 'Connect', ...exact }).click();
+    await expect(pane.getByRole('alert')).toBeVisible();
+    await pane.getByRole('button', { name: 'Cancel', ...exact }).click();
+    await expect(pane.getByLabel('Personal access token', exact)).toHaveCount(0);
+
+    // A heap snapshot collects the garbage first, so only a string that something still holds is in it.
+    const cdp = await page.context().newCDPSession(page);
+    const chunks: string[] = [];
+    cdp.on('HeapProfiler.addHeapSnapshotChunk', ({ chunk }) => { chunks.push(chunk); });
+    await cdp.send('HeapProfiler.enable');
+    await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+    await cdp.detach();
+    expect(chunks.length).toBeGreaterThan(0);
+    expect(chunks.join('').includes(secret), 'The page holds the token after the connect ended.').toBe(false);
+
+    await pane.getByRole('button', { name: 'Connect GitHub', ...exact }).click();
+    await pane.getByLabel('Personal access token', exact).pressSequentially(secret);
+    await pane.getByRole('button', { name: 'Connect', ...exact }).click();
+    await expect.poll(() => rig.connect.calls.length).toBe(1);
+    expect(firstKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(rig.connect.calls[0]!.requestKey).toBe(firstKey);
+    rig.connect.calls[0]!.reply({ account: { login: 'acme', connectedAt: timestampFromMs(Date.now()) } });
+    await expect(pane.getByRole('row').filter({ hasText: 'acme' })).toBeVisible();
   });
 });
 

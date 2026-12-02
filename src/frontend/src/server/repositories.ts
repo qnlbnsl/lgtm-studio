@@ -58,8 +58,15 @@ function toRepo(repository: Repository, previous?: Repo): Repo {
   };
 }
 
+// A reply of TrackRepository may arrive after the watch delivered a newer record of the same repository. The watch
+// delivers every change in order, so a reply replaces the held repository only when the watch delivered neither that
+// repository nor a snapshot after the call was sent.
+let deliveries = 0;
+const deliveredAt = new Map<string, number>();
+
 export function applyRepositoryChange(s: State, { change }: WatchRepositoriesResponse): void {
   const previous = (id: string) => s.repos.find((r) => r.id === id);
+  deliveredAt.set(change.case === 'all' ? '*' : change.case === 'saved' ? change.value.id : change.case === 'removedId' ? change.value : '', ++deliveries);
   if (change.case === 'all') {
     s.repos = change.value.repositories.map((r) => toRepo(r, previous(r.id)));
   } else if (change.case === 'saved') {
@@ -151,7 +158,8 @@ export function startRepositoryAgent(intent: ProjectIntent, attempt: { scope: Se
 export const LINK_BYTES = 2048;
 
 /** Stores a repository from a reply before the repositories watch brings it, so its page opens at once. */
-function keepRepository(repository: Repository): void {
+function keepRepository(repository: Repository, mark: number): void {
+  if ((deliveredAt.get(repository.id) ?? 0) > mark || (deliveredAt.get('*') ?? 0) > mark) return;
   update((s) => {
     const previous = s.repos.find((r) => r.id === repository.id);
     const repo = toRepo(repository, previous);
@@ -161,8 +169,9 @@ function keepRepository(repository: Repository): void {
 
 /** Tracks a repository by its HTTPS or SSH link. The server returns a stored repository with an equal remote. */
 export async function trackRepository(scope: SessionScope, link: string): Promise<Repository | undefined> {
+  const mark = deliveries;
   const reply = await keyedCall(scope, 'track:' + link, (options) => scope.clients.projects.trackRepository({ link }, options));
-  if (reply.repository && scope.isCurrent()) keepRepository(reply.repository);
+  if (reply.repository && scope.isCurrent()) keepRepository(reply.repository, mark);
   return reply.repository;
 }
 
