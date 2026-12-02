@@ -308,7 +308,7 @@ CREATE CONSTRAINT TRIGGER refuse_command_pin AFTER INSERT ON server_link_identit
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()`)
 		result := callRun(t.Context(), nil, lookupMap(commandSettings(t, cfg)))
 		requireCommandFailure(t, result, []string{cfg.ConnConfig.Password, commandPassword, privateDetail},
-			"The server could not establish its OpenBao signing key.")
+			"The server could not read or write the pin of its signing key in PostgreSQL.")
 		if count := storetest.Scalar[int](t, obs, "SELECT count(*) FROM server_link_identity"); count != 0 {
 			t.Error("The failed first pin left an identity in the database.")
 		}
@@ -413,7 +413,8 @@ func TestAgentMigrationFailureFromCommand(t *testing.T) {
 	})
 	result := command.Wait(t)
 	requireCommandFailure(t, result, []string{cfg.ConnConfig.Password, commandPassword, privateDetail},
-		"The server could not migrate its PostgreSQL database.", reconcileFailed)
+		"The server could not migrate its PostgreSQL database.", "The migration 0001_agents.sql of the part agents failed.",
+		reconcileFailed)
 	if strings.Contains(result.stdout, "link_signing_key_loaded") {
 		t.Error("The command logged readiness despite the Agents migration fault.")
 	}
