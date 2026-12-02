@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "name": "Build loop",
+  "phases": [
+    {
+      "id": "define",
+      "name": "1 Define",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_PLANNED",
+      "steps": "V0 exists -> Config file?: LGTM Studio looks for the file\nConfig file? -> Project set up: yes\nProject set up -> Change described: Say what to change [OWNER]\nChange described -> Mockups made if screens change: Make mockups\nMockups made if screens change -> End-result page written: Write the page (HTML)\nEnd-result page written -> Page read: Read page, open mockups [OWNER]\nPage read -> Build this?\nBuild this? -> 2 Design and teams: yes\nConfig file? -> Project read: no: read V0, what it was made in\nProject read -> Project explained: Hear languages, architecture [OWNER]\nProject explained -> Direction set: Say direction, changes [OWNER]\nDirection set -> Want tests?: Talk testing, pros, cons [OWNER]\nWant tests? -> Test commands ready: yes: write test scripts, plugins\nTest commands ready -> Config file written: Write config\nWant tests? -> Agent review?: no\nTests wanted later -> Direction set: Say: turn tests on [OWNER]\nAgent review? -> Config file written: yes\nAgent review? -> Config file written: no\nConfig file written -> Project set up: config saved\nBuild this? -> Change described: no: say what to change again [OWNER]\n",
+      "first": true
+    },
+    {
+      "id": "design",
+      "name": "2 Design and teams",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_PLANNED",
+      "steps": "Change approved -> Tests on?\nTests on? -> Valid checkpoint?: yes: LGTM Studio looks for full-run report\nValid checkpoint? -> Code read: yes: read page and code\nValid checkpoint? -> Full run passes?: no: full run\nFull run passes? -> Fix sprint added: no: add a fix sprint\nCode read -> Findings reconciled: Orchestrator reconciles\nFindings reconciled -> Split by domain: Split into database, server, mobile\nSplit by domain -> Sized in points: Size; split what's over a lead's cap\nSized in points -> Teams decided: Decide sprints, how many teams [OWNER IF NEEDED]\nTeams decided -> Tests on?\nTests on? -> User-flow tests written: yes: write from page, mockups\nUser-flow tests written -> Teams started: List teams in LGTM Studio, send each its plan\nTeams started -> 3 Plan\nTests on? -> Code read: no\nFix sprint added -> Code read: it runs first\nFull run passes? -> Code read: yes\nTests on? -> Teams started: no\n"
+    },
+    {
+      "id": "running",
+      "name": "8 Keep running",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_DONE",
+      "steps": "Released -> Tests on?\nTests on? -> Next change: no: tests off\nTests on? -> Nightly run done: yes: full run if code changed\nNightly run done -> Skipped tests checked: Check skipped tests\nSkipped tests checked -> Failures explained: Explain what failed and why [OWNER IF NEEDED]\nFailures explained -> Lessons in skills: Write lessons into skills, grades into the model ledger\nLessons in skills -> Owner told: Send owner a one-line summary [OWNER]\nOwner told -> Bug?\nBug? -> 4 Build: yes\nBug? -> Nightly run done: no: wait for next night\n"
+    },
+    {
+      "id": "plan",
+      "name": "3 Plan",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_PLANNED",
+      "steps": "Teams started -> Plan read: Read the plan\nPlan read -> Subitems split: Split it\nSubitems split -> Plan written: Write each plan\nPlan written -> Question sets picked: Pick by domain\nQuestion sets picked -> Plan reviewed: Review each plan\nPlan reviewed -> Blocker?\nBlocker? -> Report clean?: no\nReport clean? -> Plans compared: yes, or minors past round 3: compare\nPlans compared -> Plans work together?\nPlans work together? -> 4 Build: yes\nBlocker? -> Subitems split: yes: back to the planner lead\nReport clean? -> Plan written: no: next round\nPlans work together? -> Plan written: no: planner agents fix\n\nBlock: Write each plan\nSubitems split -> Code read: Read the code\nCode read -> Question answered: Answer next, with citations [OWNER IF NEEDED]\nQuestion answered -> Answered enough?: Judge own answer\nAnswered enough? -> All answered?: yes\nAll answered? -> Citations real?: yes: script checks\nCitations real? -> Plan written: yes\nAnswered enough? -> Code read: no: read more\nAll answered? -> Code read: no: next question\nCitations real? -> Code read: no: fix the citation\n\nBlock: Review each plan\nSets picked -> Question answered: Answer next question\nQuestion answered -> Blocker?\nBlocker? -> Answer logged: no: log any problem\nAnswer logged -> All answered?\nAll answered? -> Statement stuck?: yes: script scores\nStatement stuck? -> Statement settled: yes: ping the owner; keep, change or drop it [OWNER]\nStatement settled -> Plan reviewed: Write it in the plan\nBlocker? -> Blocker raised: yes\nStatement stuck? -> Plan reviewed: no\nAll answered? -> Question answered: no: next question\n\nBlock: Next round\nScope changed -> Full review: the owner changes it: count restarts [OWNER]\nReport not clean -> All folded: Fold everything\nAll folded -> Round 3 done?: Script counts\nRound 3 done? -> Full review: no\nRound 3 done? -> Round 4 done?: yes\nRound 4 done? -> Blockers, majors review: no\nRound 4 done? -> Round 6 done?: yes\nRound 6 done? -> Approve next round?: no: ping the owner, says why [OWNER]\nApprove next round? -> Blockers, majors review: yes [OWNER]\nApprove next round? -> Plan cut, split or accepted: no [OWNER]\nPlan cut, split or accepted -> Plans compared\nRound 6 done? -> Plan cut, split or accepted: yes: ping the owner [OWNER]\n",
+      "first": true
+    },
+    {
+      "id": "build",
+      "name": "4 Build",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Plans agreed -> Tests on?\nTests on? -> All teams merged: no: build without tests\nAll teams merged -> 5 Verify\nTests on? -> Plans read: yes: read the plans\nPlans read -> Subitems assigned: Assign up to its cap\nSubitems assigned -> Configs built: Script builds configs\nConfigs built -> Subitems building: Start builders, send configs\nSubitems building -> Subitems built: Build subitems\nSubitems building -> 3 Plan: plan wrong\nSubitems built -> Passing report?: LGTM Studio merge looks up commit\nPassing report? -> Temp merge made: yes: temp merge; lead fixes conflicts\nTemp merge made -> All pass?: Run all merged workers' tests\nAll pass? -> Subitems merged: yes: lead's branch moves\nSubitems merged -> More subitems?\nMore subitems? -> Subitems assigned: yes: assign next\nMore subitems? -> All teams merged: no: orchestrator merges teams\nAll teams merged -> 5 Verify\nPassing report? -> Subitems building: no: run the check\nAll pass? -> Subitems building: no: drop temp, tell newest worker\n\nBlock: Build subitems\nBuilding -> Tests and stubs written: Write stubs, tests: unit, integration, behavior\nTests and stubs written -> Fail on the assertion?: Script runs them\nFail on the assertion? -> Tests match the page?: yes: check tests against page\nTests match the page? -> Tests approved: yes\nTests approved -> Code written: Write code, edit old work, narrow runs [OWNER IF NEEDED]\nCode written -> Code committed: Commit; tell build lead: done\nCode committed -> Checks pass?: Build lead calls lgtm check; test runner runs builder's config\nChecks pass? -> Risky tests?: yes: script finds risky labels\nRisky tests? -> Code broken on temp: yes: break it on a temp branch\nCode broken on temp -> Tests go red?: Script runs risky tests\nTests go red? -> Subitem built: yes\nChecks pass? -> Type of failure?: no: report to builder, notice to lead\nType of failure? -> 3 Plan: plan: tell lead\nFail on the assertion? -> Building: no: fix the test\nTests match the page? -> Building: no: rewrite\nTests go red? -> Building: no: tests too weak\nRisky tests? -> Subitem built: no\nType of failure? -> Building: test: tell lead\nType of failure? -> Tests approved: code: tell lead\n\nBlock: Build without tests\nTests off -> Plans read: Read the plans\nPlans read -> Subitems assigned: Assign up to its cap\nSubitems assigned -> Code written: Write code\nCode written -> Agent review on?\nAgent review on? -> Subitems merged: no: merge, fix conflicts\nAgent review on? -> Looks good?: yes: review the code\nSubitems merged -> More subitems?\nMore subitems? -> All teams merged: no: orchestrator merges teams\nLooks good? -> Subitems merged: yes: merge\nLooks good? -> Code written: no: fix\nMore subitems? -> Subitems assigned: yes: assign next\n\nBlock: Fix team\nFailure report -> Report read: Read the report\nReport read -> Fix team started: Set up a fix team\nFix team started -> Fixes built: Build subitems\nFixes built -> Passing report?: LGTM Studio merge: looks up commit\nPassing report? -> 5 Verify: yes: merge\nPassing report? -> Fix team started: no: run the check\n"
+    },
+    {
+      "id": "verify",
+      "name": "5 Verify",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Teams merged -> Tests on?\nTests on? -> Install smoke-tested: yes: install, walk main flow\nInstall smoke-tested -> Full suite run: Run every test type\nFull suite run -> User flows run: Run flows: web, phone size, Mac simulator [OWNER IF NEEDED]\nUser flows run -> Evidence checked: Check text, screenshots, report\nEvidence checked -> All pass?\nAll pass? -> 6 Review: yes\nTests on? -> Agent review on?: no\nAgent review on? -> 6 Review: no\nAgent review on? -> Product checked: yes: open it, check against the page\nProduct checked -> Looks good?\nLooks good? -> 6 Review: yes\nAll pass? -> Failure report written: no: write report\nFixes merged -> Failed, related tests run: Script picks failed, related\nFailed, related tests run -> Evidence checked: Check evidence\nLooks good? -> Failure report written: no\nFailure report written -> 4 Build: fix team\n"
+    },
+    {
+      "id": "review",
+      "name": "6 Review",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_REVIEW",
+      "steps": "Verified -> Changes listed: List changes, who uses them\nChanges listed -> Slices reviewed: Review slices, main flows\nSlices reviewed -> Findings verified: Attack code, verify findings\nFindings verified -> Severity settled: Settle severity\nSeverity settled -> Findings sorted: Sort findings [OWNER IF NEEDED]\nFindings sorted -> Statement stuck?: Script scores\nStatement stuck? -> All closed?: no\nStatement stuck? -> Statement settled: yes: ping the owner; keep, change or drop it [OWNER]\nAll closed? -> 7 Hand over: yes\nStatement settled -> All closed?: write it down\nAll closed? -> Slices reviewed: no: fix, re-verify\n"
+    },
+    {
+      "id": "handover",
+      "name": "7 Hand over",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_REVIEW",
+      "steps": "Review closed -> Work merged: Merge; full run if none yet; write finished page\nWork merged -> Fix users can't see?\nProduct tried -> Device checked: Check on a real device [OWNER IF NEEDED]\nDevice checked -> Approve release?\nApprove release? -> Deployed: yes: approve deploy [OWNER]\nDeployed -> Live product tested: Test the live product\nLive product tested -> Evaluation round run: Grade each task, update the model ledger\nEvaluation round run -> More sprints?\nMore sprints? -> 2 Design and teams: yes\nMore sprints? -> 8 Keep running: no\nApprove release? -> 4 Build or 1 Define: no: ask for a change [OWNER]\nFix users can't see? -> Product tried: no: try the product [OWNER]\nFix users can't see? -> 2 Design and teams: yes: no deploy, next sprint\n"
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_DONE",
+      "steps": ""
+    }
+  ],
+  "moves": [
+    {
+      "from_phase_id": "define",
+      "to_phase_id": "design",
+      "by": "MOVE_ACTOR_OWNER",
+      "label": "End result agreed"
+    },
+    {
+      "from_phase_id": "design",
+      "to_phase_id": "define",
+      "by": "MOVE_ACTOR_OWNER",
+      "label": "Big change"
+    },
+    {
+      "from_phase_id": "design",
+      "to_phase_id": "running",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "No more sprints"
+    },
+    {
+      "from_phase_id": "running",
+      "to_phase_id": "design",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Nightly bug"
+    },
+    {
+      "from_phase_id": "running",
+      "to_phase_id": "define",
+      "by": "MOVE_ACTOR_OWNER",
+      "label": "Next change"
+    },
+    {
+      "from_phase_id": "plan",
+      "to_phase_id": "build",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Plans agreed"
+    },
+    {
+      "from_phase_id": "build",
+      "to_phase_id": "plan",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Plan wrong"
+    },
+    {
+      "from_phase_id": "build",
+      "to_phase_id": "verify",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "All teams merged"
+    },
+    {
+      "from_phase_id": "verify",
+      "to_phase_id": "build",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Failure report"
+    },
+    {
+      "from_phase_id": "verify",
+      "to_phase_id": "review",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Verified"
+    },
+    {
+      "from_phase_id": "review",
+      "to_phase_id": "verify",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Fix, re-verify"
+    },
+    {
+      "from_phase_id": "review",
+      "to_phase_id": "plan",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Design wrong"
+    },
+    {
+      "from_phase_id": "review",
+      "to_phase_id": "handover",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Review closed"
+    },
+    {
+      "from_phase_id": "handover",
+      "to_phase_id": "done",
+      "by": "MOVE_ACTOR_OWNER",
+      "label": "Release approved"
+    },
+    {
+      "from_phase_id": "handover",
+      "to_phase_id": "done",
+      "by": "MOVE_ACTOR_LEAD",
+      "label": "Fix users cannot see"
+    },
+    {
+      "from_phase_id": "handover",
+      "to_phase_id": "build",
+      "by": "MOVE_ACTOR_OWNER",
+      "label": "Small change"
+    }
+  ],
+  "settings": {
+    "tests": true,
+    "agent_review": true,
+    "plan_review": true,
+    "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED",
+    "tests_first": true,
+    "lead_cap_points": 0,
+    "stuck_points": 12,
+    "stuck_share_percent": 30,
+    "stuck_rounds": 3,
+    "full_rounds": 3,
+    "approval_from_round": 5
+  }
+}
