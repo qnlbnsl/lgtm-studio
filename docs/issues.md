@@ -11,2411 +11,665 @@ A new entry takes the next number after the highest number in this file and in `
 The highest number in use on 2026-11-24 was 1630.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its "State:" line says where it was fixed.
-The numbered entries are in number order below the tables.
+The entries are in three groups: what blocks the move into LGTM Studio, what belongs to stage 2 and later, and what waits for the owner.
+Each group is in number order.
 
 Each entry uses this shape:
 
 ```
 <two number signs> <number>. <what is wrong, in one line>
 
-Found: <date>, while <doing what>.
-State: open | fixed in <commit or pull request>.
-
-What happens: <the observed behaviour>.
-What should happen: <the expected behaviour>.
-Why it matters: <the cost, such as wasted turns, lost messages, or a security risk>.
+Found on <date> by <what>. State: <state>.
+<What is wrong now, in two to five sentences.>
+What must hold: <the expected behaviour>.
+Where: <files, functions or documents>.
+It blocks the move, or it does not block the move.
 ```
 
-## The triage of 2026-11-23
-
-The owner asked for a triage of every issue and a cleanup of this file.
-On that day the file held 1439 numbered entries.
-A script read each entry's state line: 943 were clearly closed, and 496 were not.
-Eight reviewers, each a Claude model, read those 496 entries and checked them against the code in proportion to their weight.
-Their verdicts were: 254 open, 45 waiting for the owner, 77 fixed, 65 records that are not faults, 40 duplicates and 15 obsolete.
-Every triaged entry carries a line that starts with "Triage (2026-11-23):".
-A verdict can be wrong; correct the line when you find that it is.
-The 43 entries that a reviewer called fixed without high confidence stay in this file until someone checks them.
-This file therefore holds 342 entries, and `issues-closed.md` holds 1097.
-
-The priorities mean this:
-
-- P0: it breaks or silently corrupts daily use, or it breaks a binding rule of `SECURITY.md`.
-- P1: a real fault that a user would hit, with a workaround.
-- P2: minor, rare or cosmetic.
-- P3: kept as a record and unlikely to be scheduled.
-
-"Confidence" is the reviewer's own; "low" and "medium" mean the verdict rests mostly on the entry's text.
-
-## P0: breaks daily use or a binding security rule
-
-| Issue | What is wrong | Area | Confidence |
-| --- | --- | --- | --- |
-| 857 | An image file, including a text-based SVG, is sent to the page without the registered-secret check. | Security | high |
-| 1575 | After one failed save the service silently refused every later save for two days while the website kept answering normally. | Engine | high |
-
-## P1: real faults with a workaround
-
-| Issue | What is wrong | Area | Confidence |
-| --- | --- | --- | --- |
-| 241 | A real agent's shell got owner access after removing its identity variables, where a refusal was required. | Security | medium |
-| 251 | A disconnect right after a command is saved can skip its process work, leaving the record and the real process disagreeing. | Engine | medium |
-| 252 | A lead that crashes and is resumed never receives its child's finished-work notice, so delegated work stalls. | Engine | medium |
-| 253 | After a restart, one agent that stops reading input can block every other recovered agent from continuing. | Engine | medium |
-| 255 | One unreadable stored receipt makes the service refuse every later command until it is restarted. | Engine | high |
-| 257 | An agent asked to answer a permission request is not told the choices, so a team lead cannot answer it. | Board and roles | high |
-| 265 | If an agent's adapter stops reading a large prompt, a stop command waits forever behind it. | Engine | medium |
-| 267 | Cleanup from a cancelled agent start can run late and break a later successful stop or fresh resume of that agent. | Engine | high |
-| 519 | Twenty confirmed review findings were still present, including a dropped permission request that leaves an agent waiting; none was rechecked since 2026-11-07. | Engine | medium |
-| 939 | The browser tab crashed three times during a real project, probably from the chat screen redrawing too much; never reproduced. | Website | low |
-| 1235 | After a failed first turn and a service restart, an agent's retried first message can be sent without its role instructions. | Harnesses and agent running | medium |
-| 1461 | After a service restart one reloadable agent stayed interrupted and was neither retried nor restarted, with no failure shown. | Engine | low |
-| 1464 | Define question cards show a whole proposal at once and bundle several decisions into one answer, so the owner cannot answer each separately. | Website | medium |
-| 1472 | Review and file listing limits are nearly reached by a large repository, and listings past the limit drop entries without saying so. | Git | high |
-| 1542 | The owner's first message to an agent is shown with the agent's whole role instructions in front of it. | Engine | medium |
-| 1543 | Automatic reminders from the stall watch are stored and shown as ordinary posts, crowding the agents' messages. | Board and roles | medium |
-| 1550 | The live Git tab refuses to abort a merge or update from a parent, although the feature list says both are supported. | Website | high |
-| 1576 | A service started in the background throws away its log, so errors such as a failed save leave no trace. | Engine | high |
-
-## Waiting for the owner's decision
-
-| Issue | Priority | What is wrong | Area |
-| --- | --- | --- | --- |
-| 946 | P1 | An agent in a project reads and writes the owner's ordinary Claude Code memory and runs the owner's hooks. | Harnesses and agent running |
-| 65 | P2 | Nothing announces that an owner alert has ended, so a client must work it out from the request's status. | Client API and command line |
-| 113 | P2 | Questions asked by a crashed agent never close; the owner must decide on a withdrawn event and the blocked-task status. | Engine |
-| 134 | P2 | When one agent hits a usage limit, idle agents on the same account still get work and each wastes a turn. | Engine |
-| 152 | P2 | A paused agent that cannot reload after a restart can only be stopped and started anew, leaving its queued work stuck. | Engine |
-| 194 | P2 | After a service kill, a prompt sent but not yet accepted is delivered to the agent twice; the owner must confirm this is acceptable. | Engine |
-| 261 | P2 | Changing an account silently drops fields left out, and an account can be removed while agents still use it. | Engine |
-| 326 | P2 | A board post cannot be deleted, so a secret posted by mistake stays in the log and receipts. | Board and roles |
-| 347 | P2 | The recorded harness fixtures hold no tool call or permission request, so permission matching cannot be tested on real traffic. | Tests |
-| 469 | P2 | The roles live check has never observed a real first stall; the owner must run it with a real account. | Tests |
-| 470 | P2 | The repaired roles live observer still needs the owner's real-account rerun to close the proof gap. | Tests |
-| 686 | P2 | The Mocks tab is hidden for a project with no mocks, and the owner has not said whether it should always show. | Website |
-| 687 | P2 | The owner called Subscriptions and Service settings unfinished but has not yet said what is missing. | Website |
-| 692 | P2 | The owner cannot manually open another channel named General or Leads because channel names must be unique per manager. | Board and roles |
-| 728 | P2 | Workflow changes leave no event or receipt, and the owner must decide how they appear in the audit history. | Engine |
-| 729 | P2 | Two tabs editing the same workflow silently overwrite each other; the last save wins. | Client API and command line |
-| 750 | P2 | Any agent in a project can read other teams' builder worktrees through the Git read requests; the owner must rule on it. | Security |
-| 752 | P2 | Merging a builder into its team holds the builder's lock, not the team's, so another team command could collide. | Git |
-| 794 | P2 | The automatic Gemini installation has never been tried for real; the owner must try it before a release. | Harnesses and agent running |
-| 1133 | P2 | The reviewer default settings are saved but nothing uses them; the owner must decide whether to hide the controls. | Board and roles |
-| 1150 | P2 | The stop message promises Resume continues from the last turn, but a fresh resume loses memory and may repeat steps. | Website |
-| 1151 | P2 | Restart confirmations still say running agents are stopped, although a restart now keeps them for recovery. | Client API and command line |
-| 1171 | P2 | The owner must decide whether role instruction files inside a repository may be trusted to instruct agents. | Security |
-| 1174 | P2 | Two documents hold private project references and owner quotations that need the owner's decision before publication. | Documents |
-| 1264 | P2 | Hiding the first character of a possible secret delays some sentence endings and following tool calls; the owner must decide whether to keep this. | Security |
-| 1546 | P2 | Two screens and the sample data tie each account to one machine, although accounts are shared by all machines. | Website |
-| 1547 | P2 | The design document and the screens disagree in thirteen places, and each needs a decision on which side is right. | Website |
-| 1548 | P2 | Many screens still carry explaining sentences, which the owner ruled out, and removing them from existing screens needs his approval. | Website |
-| 1555 | P2 | Git and Files content is very narrow beside the conversation and their lists, and the layout needs the owner's choice. | Website |
-| 1569 | P2 | A blind review of the bars above a project found fifteen faults; several were settled, and the rest need the owner's yes. | Website |
-| 1572 | P2 | The owner's review of every screen left eleven questions awaiting his answers and eight blind review findings open in the new port. | Website |
-| 38 | P3 | A normal Cursor greeting recording is still missing; the owner must record it once the account has usage. | Tests |
-| 118 | P3 | When an account pauses, the provider's own error text is dropped, so odd limit messages are hard to diagnose. | Engine |
-| 195 | P3 | The acceptance suite does not itself check several specification clauses; the owner decides whether lower-level tests are enough. | Tests |
-| 336 | P3 | A board duty the engine keeps refusing is retried after each later batch, adding a refusal event each time. | Board and roles |
-| 353 | P3 | Every file under a harness folder counts as settings, so edits in worktrees under such folders all wait for the owner. | Security |
-| 670 | P3 | An answered question card shows the accepted answer inside the button row; the owner wants it on its own line. | Website |
-| 730 | P3 | Renaming a workflow changes only its display name, not its identifier or filename; the owner must decide if that is wanted. | Client API and command line |
-| 731 | P3 | The visual workflow editor shows a block's inner steps but cannot change them; only the API and terminal can. | Website |
-| 775 | P3 | Automatic harness installs ignore proxy settings, so they can fail behind a required proxy. | Harnesses and agent running |
-| 1161 | P3 | The thread's "requests below" indicator leaves out a held permission card that the owner can answer. | Website |
-| 1162 | P3 | A collapsed team's request count includes a held permission that its expanded agent rows do not show. | Website |
-| 1549 | P3 | Home lets only one request be open at a time, against the owner's newer rule that each item opens on its own. | Website |
-| 1561 | P3 | Of nineteen sprint page faults, three remain: a tall phone header, faint button edges and a request not naming its blocked task. | Website |
-| 1566 | P3 | In dark mode the attention colour and the link colour look alike, and changing the approved palette needs the owner. | Website |
-
-## P2: minor, rare or cosmetic
-
-### Engine (25)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 1 | The event log keeps every event forever, so the database grows without limit and startup slows as it rebuilds. | high |
-| 46 | If updating the in-memory views fails after a commit, the views silently fall behind the stored log until restart. | medium |
-| 47 | Each agent's live thread is copied in full on every event and held in memory forever, so busy agents get slower. | high |
-| 59 | One unreadable stored receipt or failed read during a command blocks every later command until the service restarts. | medium |
-| 150 | An owner prompt carries no identifier, so after a restart it may be sent again and the agent repeats work. | high |
-| 184 | The agent tool server writes no log at all, so a failed tool call leaves no record to debug. | high |
-| 231 | The last output an agent wrote before it exited or was stopped can be missing from its thread, with no warning. | medium |
-| 246 | Output from tools other than the terminal is stored whole, with no size limit. | high |
-| 254 | A stale account return can mark an agent working after a newer sign-out, leaving it stranded when the account is cleared. | low |
-| 256 | A failed save followed by a failed undo can escape the rule that the service refuses commands after a storage fault. | low |
-| 259 | If saving a permission request fails, the agent stays blocked on a request that nobody can see or answer. | high |
-| 268 | A cancelled start can wait without limit on the event writer, and cannot record its end after a real storage failure. | medium |
-| 280 | A secret that matches a short internal word can make an agent's terminal output vanish from the thread. | medium |
-| 332 | After a restart, an interrupted agent whose session cannot reload stays interrupted until the owner asks for a fresh session. | medium |
-| 352 | All agents' runner events pass through one sequential worker, so one slow agent can delay the others. | medium |
-| 624 | The engine reports no processor, memory, operating system, version or agent slot limit for its machine. | medium |
-| 657 | An agent is told the owner's answer is data from another agent. | high |
-| 723 | Workflows can be edited and saved, but a project cannot choose one and none is executed. | medium |
-| 737 | The engine cannot generate commit or pull request text because no bounded model task with a chosen account and model exists. | high |
-| 790 | The engine hashes the whole installed harness tree while blocking other work, on every status read and agent launch. | high |
-| 818 | A stop signal sent just after a restart request can still let the service start again. | medium |
-| 852 | Saving a file from the Files tab works only on Linux and is refused on macOS. | high |
-| 1076 | The engine records no times for the Verify and Keep running phases or for skipped phases, so the Workflow tab shows blanks. | medium |
-| 1083 | The launcher can report "started" and the service can then refuse to finish starting, with its output discarded. | high |
-| 1286 | If a login store becomes unreadable, an agent's permission request is refused with no event, and the turn just fails. | medium |
-
-### Client API and command line (16)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 76 | Notices written by the engine name the owner as sender, so a client cannot tell them from the owner's own prompts. | high |
-| 212 | A permission option that saves a rule does not say where it saves it, so the saved-permission security check cannot pass. | medium |
-| 300 | The reason on an owner-needed alert is free text, so a wording change could silently break client alert handling. | high |
-| 673 | The role settings read returns only stored overrides, so the website cannot show the limits actually in effect. | high |
-| 791 | A harness installation can run for ten minutes and the owner cannot cancel it. | high |
-| 849 | Text files over 512 kilobytes are not shown, though the feature list promises one megabyte. | high |
-| 850 | A binary or large file cannot be downloaded because no request returns a file's bytes. | high |
-| 878 | A project lead's subscription cannot be changed after it starts; only model and effort can. | high |
-| 879 | A project cannot set the permission level for every agent in it. | medium |
-| 880 | A project has no write-tests-first setting in the engine. | high |
-| 881 | A project has no agent-review setting in the engine. | high |
-| 883 | A project cannot set or approve which harness, model and effort each kind of work uses. | high |
-| 888 | When a lead's model or effort change is refused, the owner sees only 'command refused' and not the reason. | high |
-| 899 | The Files screen detects a changed file by matching the engine's English refusal sentence, which breaks if the wording changes. | high |
-| 1172 | There are no client commands to list, read or save individual role instruction files, so they can only be edited on disk. | medium |
-| 1537 | A repository cannot be removed from the registry, so it keeps constraining the workspace folder after its last project is deleted. | high |
-
-### Git (7)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 354 | One git clean command at the repository root would delete every worktree, including unmerged work. | medium |
-| 738 | The owner cannot manually edit a hosted pull request's title or description from the page. | medium |
-| 1016 | The engine cannot safely remove a worktree, so deleting a project leaves all its folders and branches behind. | high |
-| 1135 | The engine stores the approval decision the page sends without checking that the current evidence supports it. | medium |
-| 1253 | Stopped workers and deleted teams leave their checkouts and branches behind, and there is no safe command to remove them. | high |
-| 1254 | A service crash between creating a checkout and registering it leaves an unregistered checkout that is never reconciled. | high |
-| 1514 | When creating a worker fails, its worktree is left behind if it contains a submodule link, because Git refuses to remove it. | medium |
-
-### Security (14)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 91 | The settings cannot express the Claude adapter's only way to deny tools, so it is recorded as having none. | high |
-| 104 | Codex, Gemini and Cursor have no verified launch rule stopping them from reading the state folder or writing harness settings. | high |
-| 240 | A Claude Code agent's token appears in a process command line, readable by any process of the same user. | high |
-| 269 | An account whose login folder equals a stored secret value fails to save and can block later account commands. | medium |
-| 312 | A secret typed under an ordinary variable name in an account is written to the log and shown to clients. | medium |
-| 321 | Events an agent reads through the subscribe command are not marked as data, so they could be taken as instructions. | medium |
-| 323 | An agent in a Herdr pane could read the owner's web password from Herdr's environment. | medium |
-| 329 | The permission ceiling is checked when an agent starts but not when it is prompted, unlike the design says. | medium |
-| 783 | A hostile program running as the same user can swap the installed harness despite the installation check. | high |
-| 817 | Restart runs whatever program is in the writable checkout, so an agent as the same user could change it first. | high |
-| 834 | A registered secret inside a compressed design file is not caught by the save check. | medium |
-| 1021 | A short registered secret such as "one" can alter a board post's fixed reply mode during redaction, so the post is refused. | medium |
-| 1195 | An agent with shell access can write role override files that become the next agent's engine instructions. | medium |
-| 1540 | Committing a single file no longer refuses a copied secret file that the repository's ignore rules expose, so it can reach agent reviews. | low |
-
-### Board and roles (8)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 331 | The service keeps every board post's text in memory, so memory grows with history. | medium |
-| 346 | During a model-capacity outage the board can still mark a wake undeliverable after two returns. | high |
-| 363 | An agent given the name 'owner' would share its board read records with the human owner. | high |
-| 520 | The owner's ruling on replacement advice for a stalled lead is not built: no mark on the lead and no workers-done notice. | medium |
-| 801 | The saved reviewer count and different-vendor rule do nothing, because no engine code picks reviewers. | medium |
-| 1152 | A lead that already received a permission request is never told when the owner answers it first. | medium |
-| 1173 | The engine does not enforce that a done report names a real tested branch head, or that merges exclude scratch files. | medium |
-| 1364 | A task cannot exist without a team, so a lead must create a placeholder team before its first tasks. | high |
-
-### Harnesses and agent running (14)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 193 | Only four built-in harness names can be recognised as signed out or out of usage; any other harness is never paused. | high |
-| 237 | Approval prompts from other tool servers are cancelled inside the adapter instead of reaching LGTM Studio's permission flow. | high |
-| 272 | In ask mode, Codex can simply refuse to write a file instead of asking the owner for permission. | high |
-| 273 | Terminal output can show a silent gap, grow with mixed status reports, and lag until the next update. | medium |
-| 274 | Terminal output that contains a launch secret disappears entirely instead of appearing as a redacted line. | low |
-| 516 | Grok cannot be run through Cursor's protocol mode without its Fast setting, which the owner forbids. | medium |
-| 792 | Automatic harness installation is refused when the home folder is reached through a symbolic link. | high |
-| 865 | A second Cursor account cannot be added because no known way isolates Cursor's login credentials. | medium |
-| 906 | The owner cannot watch or take over an agent's terminal, because the engine has no way to attach to it. | high |
-| 938 | A Cursor account cannot be given its own separate sign-in folder, so only one Cursor sign-in is possible. | high |
-| 942 | The project lead's first reply feels slow, the delay has never been measured, and the page shows only dots while waiting. | medium |
-| 1141 | A paused agent cannot be given a fresh session, because the engine refuses resume in the paused state. | medium |
-| 1239 | A small Claude lead given long role instructions sometimes does not run the exact commands the owner asks for. | medium |
-| 1457 | A review left five small faults in custom harness mode defaults, a session-record document sentence, one test assumption and a lost startup warning. | medium |
-
-### Website (16)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 517 | In a long project list the sidebar does not scroll to the selected agent, so the selection can be out of sight. | medium |
-| 615 | The Git tab shows one centred empty message instead of keeping its columns when a project has no worktree. | high |
-| 842 | Picking a checkout from the global menu can show old file rows because it skips the fresh Git read. | high |
-| 890 | The Project settings screen has no control for the project's shell, though the engine supports it. | high |
-| 891 | A goal change from another client silently replaces the owner's unsaved goal draft. | medium |
-| 937 | The Add account dialog is confusing in five ways, and account rows show raw model identifiers and no usage figures. | high |
-| 940 | A new project is still named from the first words of its goal instead of a name the owner chooses. | medium |
-| 1034 | The chat shows a link to a local file as raw brackets and a full path instead of its label. | medium |
-| 1146 | An agent that belongs to no project has no chat the owner can reach on the website. | medium |
-| 1154 | A merge or sprint alert that names an agent opens that agent's chat instead of the merge or sprint. | medium |
-| 1375 | The roster's 'Doing now' can show work from an earlier turn or the wrong task, and one journey check is fragile. | high |
-| 1544 | In the draft design, open Define questions are counted in the sidebar but not on Home or the bell, so counts disagree. | low |
-| 1552 | Removing the Chat tab from the design left no place for the agent details panel or the permission mode menu. | medium |
-| 1560 | With the list hidden in Files or Git, there is no way to open another file without showing the list again. | medium |
-| 1567 | The approved Questions view has many open points, is not on the live website, and agents are not told to write its sections. | medium |
-| 1571 | Porting the screens found fourteen code faults, mostly in live website paths, and the website build cannot yet use the port. | medium |
-
-### Tests (11)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 264 | A test for a process group that survives a kill may time out before the sweep it waits for can finish. | medium |
-| 524 | The live check's Codex tool step fails when the model simply does not call the tool, with no second prompt. | medium |
-| 727 | The service-settings journey sometimes never sees the saved state after changing the heartbeat in a full run. | low |
-| 732 | The Git browser journey sometimes cannot click Approve without evidence in a full run, and passes alone. | medium |
-| 863 | The Mocks journey sometimes misses the short-lived Editor changes saved notice in a loaded full run. | medium |
-| 875 | The retired older page's code and tests remain, because many journeys still test the engine through it. | high |
-| 966 | Several browser journeys fail their fixed five-second waits or the six-minute limit when the computer is busy, and pass alone. | medium |
-| 984 | The saved harness recordings contain only greetings, so no test uses real tool call, edit or question traffic. | medium |
-| 1066 | Two engine Git concurrency tests miss a five-second startup marker when the computer is heavily loaded, and pass alone. | medium |
-| 1397 | Some tests run with the real home folder, so readiness checks can look at real login paths. | high |
-| 1445 | The hosted pull request browser journey sometimes runs past its waits, even when run alone, and the cause is unknown. | medium |
-
-### Documents (3)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 1459 | The roadmap and the mock's introduction still describe connected website actions as not connected or as future work. | medium |
-| 1545 | The owner decided mocks are drawn after Define, but the build loop design and default workflow still place them inside Define. | medium |
-| 1554 | The documented command for serving the mock lets a browser mix old and new scripts, which can leave a gray page. | high |
-
-### Process (2)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 521 | Finished review seats leave full repository copies in the temporary folder, which can exhaust its file limit and break every shell. | medium |
-| 1474 | The change that lets the owner choose a project lead was merged without an independent code review or a whole test run. | medium |
-
-## P3: records, unlikely to be scheduled
-
-### Engine (26)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 48 | The event log and the views modules still import each other, which works only while every use stays inside a function. | high |
-| 60 | A retried list command with an old-format receipt would return today's data instead of the first reply; no command reaches this today. | medium |
-| 114 | It is not stated or tested whether a parent blocked in a wait also gets a separate crash notice. | low |
-| 120 | Leftover agent processes cannot be identified or cleaned up on macOS; recovery leaves them alone there. | high |
-| 211 | The account reset timer is tested with one account only, and its immediate recheck has no minimum wait. | high |
-| 314 | A phone alert that keeps failing adds one event to the log every ten minutes for as long as the outage lasts. | medium |
-| 317 | The secret store reports a failed read the same way as a missing secret, hiding the real cause. | high |
-| 318 | Internal projection hands pieces placeholder event details, which would mislead any piece that reads more than the event. | high |
-| 340 | Nothing stops a future piece from forgetting its redaction table entries, which would redact its identifiers as text. | medium |
-| 348 | Events from agents' runners are recorded as the owner's, so an automatic answer would look like the owner's own. | medium |
-| 349 | The turn-started event is declared and read by views but nothing ever writes it. | high |
-| 350 | A single tool call's input has no size limit, so one call can make an oversized event. | medium |
-| 351 | Permission path checks use blocking file calls, so a slow file system stalls every agent. | high |
-| 851 | Files and Git work only for worktrees on this computer, until machine pairing is built. | high |
-| 1022 | A terminal can finish opening just after its project is deleted, leaving a shell in an unregistered folder. | medium |
-| 1023 | The deletion filter matches field names, not ownership, so replay could drop a surviving record that merely mentions a deleted one. | medium |
-| 1028 | Builder folder registrations carry no owning project, so project deletion leaves them behind under a shared worktree. | medium |
-| 1029 | Deleting one project could remove a workspace marked for a surviving project if it sits below the removed root. | medium |
-| 1030 | After a deletion, a kept workspace can still point to a removed parent, so a later update of it could fail. | medium |
-| 1208 | Hung credential file reads no longer block later reads logically, but can still occupy all four system worker threads. | medium |
-| 1209 | Every redaction does a blocking check of every account's credential file, including accounts never launched. | medium |
-| 1271 | With a very large set of secrets, the first match still builds every spelling at once, costing time and memory. | medium |
-| 1283 | Text that repeats the opening characters of many secrets makes the redaction scan about forty times slower than before. | medium |
-| 1284 | Scanning a megabyte of text against many long secrets is four to five times slower than the original matcher. | medium |
-| 1502 | Copying preparation files safely works only on Linux, so other operating systems refuse configured copying. | high |
-| 1539 | The preparation message says the base branch was trusted for submodules even when the repository has no submodules. | high |
-
-### Client API and command line (11)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 51 | Harness settings are not held in the live views, so a client can only read them from a list reply. | medium |
-| 66 | A request held by the owner still carries a delivery identifier that points at no delivery. | high |
-| 164 | An agent following its own event stream may not see its refused commands or messages queued for it. | low |
-| 177 | The agent tool server may report a failed exit when its input simply closes after successful calls. | low |
-| 315 | Stopped agents accumulate in the client snapshot without a cap, so it could outgrow its size budget. | medium |
-| 319 | A very large reply cannot be read over a very slow connection because heartbeats are missed. | medium |
-| 359 | The contract states no largest size for an alert event or an alert-list page. | medium |
-| 882 | A project cannot choose to remove agent credit lines when merging. | high |
-| 884 | A team's need-to-know setting does not exist in the engine. | high |
-| 885 | A project cannot set a prefix for its task labels. | high |
-| 1099 | The request named board.read is treated as a plain read but also moves the caller's read marker. | medium |
-
-### Git (5)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 355 | A child's new worktree starts from the last commit, so a lead's uncommitted changes are missing. | medium |
-| 600 | Common SSH and HTTPS sign-in refusals from a remote are reported as uncertain instead of as sign-in required. | medium |
-| 1427 | GitHub cannot pin the reviewed base during a merge, so the base can move between the check and the merge. | medium |
-| 1521 | Ignore rules added for copy patterns stay forever in every checkout, and no command removes them. | high |
-| 1541 | A repository with thousands of tracked files matching a copy pattern could make agent file listings, reads and searches fail. | high |
-
-### Security (8)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 49 | The folder limit's duties are met, but SECURITY.md does not state the remaining non-Linux mount limit and worktree limit. | medium |
-| 70 | Request identifiers accept any text; the engine refuses secret-bearing ones, but no bounded character set is defined. | high |
-| 182 | The client checks the socket and then connects by path, so the same user could swap the socket in between. | high |
-| 185 | The client reads the owner credential file without checking it is a regular, private file; a hardening note, not a break. | high |
-| 243 | For Codex, the live check cannot prove the ancestry refusal because the shell fails earlier on a socket ownership check. | medium |
-| 320 | While the web server is down, another local user could take its port and show a fake page. | medium |
-| 793 | An npm configuration file or cache inside the agent-writable install folder can affect or break a harness installation. | medium |
-| 1212 | A base64 secret written with escaped slashes or partial percent escapes is not recognised and hidden. | medium |
-
-### Board and roles (4)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 327 | Nothing forces every piece to keep its events under the network message size limit. | medium |
-| 330 | The agents view forgets an agent's starting permission ceiling once its mode changes. | medium |
-| 343 | A standing permission rule answered outside the engine still costs the holder agent a full wake. | medium |
-| 1134 | When standing permission rules are built, the hidden website switch for them must be restored in the same change. | high |
-
-### Harnesses and agent running (8)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 16 | The protocol schema generator script ends with a formatter that is not installed, so it fails after writing its files. | high |
-| 93 | The rule for whether a version 2 agent can be reloaded is built, but never confirmed against the real adapters. | medium |
-| 128 | No real recording yet proves the form in which an adapter reports when a usage limit resets. | medium |
-| 366 | An agent in a very long Claude project folder path gets no cache timing from the transcript fallback. | medium |
-| 719 | Model discovery sessions may leave session history in the Claude, Codex and Gemini account folders, which is never cleaned. | medium |
-| 761 | Cursor cannot be installed from the page; the owner must run its official installer by hand. | high |
-| 1196 | A compaction started by the harness itself is not detected, so instructions are not restored after it. | medium |
-| 1210 | A broken default Cursor credential file refuses a Cursor account whose own configured folder is healthy. | medium |
-
-### Website (18)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 613 | Sample data files and one engine test still use the invented agent names Rowan and Sage. | high |
-| 614 | The design file has fewer colours and variables than the code and still shows an invented agent name. | medium |
-| 616 | The Design page loads a full live copy of the mock for every screen frame, which is slow and heavy. | high |
-| 631 | Message post action buttons may be hidden when the message panel is narrow. | low |
-| 900 | A file beyond the 500-entry folder listing limit can open without its Commit control or change badge. | medium |
-| 905 | A service settings field once came back empty after a reload; the likely cause was fixed but the failure was never reproduced. | low |
-| 1026 | A chat tool title still shows the shell wrapper when the command is written as several joined quoted pieces. | medium |
-| 1033 | The Git screen sends too many refresh requests; four attempts to rework the scheduling failed review and were not merged. | medium |
-| 1098 | Five engine reads the website does not yet use are missing from its list of requests that wait for the connection. | high |
-| 1106 | After a cancelled file open, the Files view can keep saying Reading although nothing is being read. | medium |
-| 1107 | After a failed terminal settings read, the screen keeps saying Reading terminal settings although the read has ended. | medium |
-| 1340 | A plan update rewrites a plan row that sits above later tool calls in the chat. | high |
-| 1341 | The starting badge can show old recovery counts for one retry after the service stops answering. | high |
-| 1551 | Nine small inconsistencies exist in the screens, such as differing warning thresholds, a stale label and missing search results. | medium |
-| 1553 | A tooltip on a button in the row of project views is clipped to a thin dark line. | medium |
-| 1556 | Four small gaps remain in the design: a missing paste button, limited unpinning, fixed pin order and a crowded session picker. | medium |
-| 1558 | The conflict view in Git cannot have its list resized on its own, because two tests rebuild it from source text. | medium |
-| 1570 | Space checks found large empty areas under the lead's conversation and an uneven margin on one document. | medium |
-
-### Tests (31)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 26 | Tests may not prove that a secret inside a malformed-frame or encoding failure stays out of the logs. | low |
-| 37 | The fixture scrubber hides every environment value of eight or more characters, which can corrupt ordinary words in recordings. | high |
-| 197 | The live check could not search harness session files for agent tokens because it never sees the tokens. | medium |
-| 198 | The recorder script does not export two of its types, so the live check derives them indirectly. | high |
-| 199 | Two separate copies of the 'is the service answering' probe exist and could drift apart. | high |
-| 205 | No test proves the live check spares a process whose number was reused by a stranger. | medium |
-| 206 | The live check's last-resort error handler, which hides possible secrets, is not exercised by any test. | high |
-| 235 | Some engine tests fail when the machine is heavily loaded; two remain unexplained, including a possible real race in the orphan sweep. | medium |
-| 247 | A live-check test waits a fixed 20 milliseconds after killing a process and can fail under load. | high |
-| 258 | A spawn or log-file error during the live check crashes it without cleanup and can leave processes running. | high |
-| 303 | The per-package test command runs nothing and passes, which gives false confidence. | medium |
-| 356 | A recorder test once failed at the base commit in one environment and the cause was never found. | low |
-| 360 | Starting two services at once timed out once in a merge gate and the cause was never found. | low |
-| 593 | Git wrapper tests time out at five seconds when the machine is heavily loaded. | high |
-| 611 | A browser test of the mock preview fails now and then in full parallel runs, with the cause unproved. | high |
-| 782 | The older admin page's journey sometimes misses the token-cleared label and passes when rerun alone. | low |
-| 839 | A browser journey sometimes clicks a permission answer that never reaches the test runner. | low |
-| 901 | The Files screen's offline state is tested only by forcing the status, never by a real network interruption. | medium |
-| 902 | No test checks that the Files screen releases an image's temporary address when the image changes or the view closes. | medium |
-| 970 | In the retired admin page a background refresh can swallow a click on Clear token, making its journey fail about one run in four. | medium |
-| 1114 | The test helper that tracks services started by tests misses several ways of launching a program, so those need manual cleanup. | medium |
-| 1124 | The live check's reload step occasionally fails with a socket read error, cause unknown. | low |
-| 1198 | The sign-in process cleanup test failed once in a full run and passed alone, attributed to load. | low |
-| 1240 | Several browser journeys and one sign-in cleanup test fail when the whole suite runs on a busy computer and pass alone. | medium |
-| 1241 | The test of two foreground launches racing for one lock failed once in a whole run under load. | medium |
-| 1257 | The installer stops a timed-out recipe without waiting for every child process to exit, so one test sometimes sees a live process. | medium |
-| 1295 | A service shutdown test sometimes exits with code 13 in a whole run, and four journeys fail under load. | medium |
-| 1387 | A test of stopping the runner while a secret prefix is held failed once in a whole run and passed alone. | medium |
-| 1415 | The large-output terminal test can take the echoed command for the finish marker and check too early. | high |
-| 1416 | A Git overlap test sometimes fails before its held subprocess starts, also on the base commit. | medium |
-| 1442 | The file-editor browser journey fails about one time in five, even on the base commit. | medium |
-
-### Documents (7)
-
-| Issue | What is wrong | Confidence |
-| --- | --- | --- |
-| 2 | The README says pnpm is needed but does not say Node.js 26 lacks it or how to install it. | high |
-| 161 | The engine refuses the owner credential when ancestry headers are missing, but the decision record does not state that rule. | medium |
-| 324 | The engine design document still describes device pairing and per-device credentials that were dropped. | high |
-| 722 | The build-loop diagram still shows a forced exit after round six, though the owner removed that limit. | high |
-| 795 | Install recipes cite vendor web pages with no saved copy, so their claims cannot be checked from the repository. | high |
-| 1178 | The foundry guide still tells agents to use two commands that only the owner may run. | high |
-| 1573 | The feature list holds two entries for the same usage page idea, and they should be merged into one. | high |
-
-## Reported fixed, not verified
-
-A reviewer found signs that these are fixed, without high confidence.
-
-| Issue | What is wrong | Area | Confidence |
-| --- | --- | --- | --- |
-| 14 | Copied helpers fall back to the whole service environment, but both LGTM Studio callers now pass an explicit base environment. | Security | medium |
-| 30 | Three follow-ups from the unit 8a review: the parse error export, absolute harness paths, and the owner reading the first recording. | Engine | medium |
-| 45 | Production startup now turns on the database's write-ahead log before the live views first load. | Engine | medium |
-| 234 | Registering very many secrets could make the output redactor crash, and it rebuilt its patterns on every call. | Security | medium |
-| 515 | A design critique found fifteen misleading or blocking problems in the mock; those fifteen were fixed. | Website | medium |
-| 522 | The mock could not start with no projects and offered no harness choice for a new lead. | Website | medium |
-| 535 | An idle agent's configuration dispatch entered the delivery writer with no queued work and logged an extra failure line. | Engine | low |
-| 540 | The reservation cancellation test could cancel before its fake agent had started the second turn. | Tests | medium |
-| 554 | An empty project requests page could return a reply larger than the allowed size. | Client API and command line | medium |
-| 566 | Reading review evidence while the owner approved could leave both calls stuck forever. | Git | medium |
-| 588 | Building a combined diff rescanned the whole repository once per untracked file, making it very slow. | Git | medium |
-| 601 | The engine could not find the editor image by its digest on the test machine. | Engine | medium |
-| 627 | The live board guessed a sprint's column from its phase instead of using the engine's status. | Website | medium |
-| 760 | The Git journey once failed to find the Use both button after a conflict and refresh. | Tests | medium |
-| 769 | Managed harness programs were run without checking they were unchanged; an installation receipt now guards that. | Security | medium |
-| 772 | One unreadable login file used to break every harness section of the status. | Harnesses and agent running | medium |
-| 813 | The merged full check failed once while the Git journey waited for the Use both button. | Tests | medium |
-| 944 | The first project lead skipped the Define step, went straight to sprints, lacked rename and delete tools, and had a persona name. | Board and roles | medium |
-| 945 | The lead's chat showed duplicated text, lost lists, raw tool names and repeated file changes. | Website | medium |
-| 1156 | The email notification browser fixture failed when run from packages/web because it looked for the mock relative to the working folder. | Tests | medium |
-| 1330 | During agent recovery the website and its sign-in form were unavailable. | Engine | medium |
-| 1331 | Reloading a browser tab lost unsent chat messages. | Website | medium |
-| 1332 | An account that was merely available was shown as signed in without proof. | Engine | medium |
-| 1333 | Each plan update appeared as a new chat row. | Website | medium |
-| 1335 | Signing out left unsent drafts in the browser. | Website | medium |
-| 1336 | Accounts with unknown sign-in status lost controls that used to work. | Website | medium |
-| 1337 | Recovery progress counted agents that were not part of the recovery. | Engine | medium |
-| 1338 | A very long saved draft could come back cut short after a reload. | Website | medium |
-| 1339 | The first page during recovery looked like an empty installation. | Website | medium |
-| 1342 | Recovery tests did not cover bad Host or Origin headers, and the feature list was stale. | Tests | medium |
-| 1343 | A first fix let an account become available before ordinary reloads finished. | Engine | medium |
-| 1344 | Opening a Setup bookmark skipped the loading guard during recovery. | Website | medium |
-| 1345 | The too-long-draft notice stayed silent for the next long draft. | Website | medium |
-| 1346 | A missing local credential was taken as proof of sign-out and disabled usable accounts. | Engine | medium |
-| 1347 | Automatic account checks had no limit and repeated inconclusive reads. | Engine | medium |
-| 1348 | Startup could reload a paused agent that already held a live token. | Engine | medium |
-| 1349 | An unreadable stored event stopped ordinary agents from reloading at startup. | Engine | medium |
-| 1350 | A refused first snapshot left the page loading forever. | Website | medium |
-| 1351 | A sample account added without sign-in looked usable in the mock. | Website | medium |
-| 1352 | The accounts header read zero signed in out of zero when every account was unknown. | Website | medium |
-| 1377 | Older harness settings had no mapping for the automatic permission mode. | Harnesses and agent running | medium |
-| 1378 | Changing HOME or XDG_CONFIG_HOME could put a harness login store inside a worktree. | Security | medium |
-| 1394 | Folder documentation left out shared Git settings and clean subfolders. | Documents | medium |
-
-## Open entries that live only in a screen that is being rebuilt
-
-The owner is rebuilding the website's screens.
-These 51 entries are about a present screen, so the rebuild decides them: 517, 611, 615, 616, 631, 670, 686, 687, 731, 782, 842, 890, 891, 900, 901, 902, 905, 937, 939, 966, 970, 1026, 1033, 1034, 1098, 1106, 1107, 1161, 1162, 1340, 1341, 1375, 1442, 1445, 1544, 1546, 1547, 1548, 1549, 1551, 1552, 1553, 1554, 1555, 1556, 1558, 1560, 1561, 1566, 1569, 1570.
-
-## Behaviour of the retired page worth keeping in the rebuilt website
-
-Issues 571, 573, 594 and 603 were closed as obsolete, because the fault sat in the retired `packages/web` page.
-The reviewer judged the behaviour they ask for worth restating as requirements for the rebuilt website.
-They are in `issues-closed.md`.
-
-## 118. A classified pause drops the provider's error text
-
-Triage (2026-11-23): waits for the owner's decision, P3, engine. When an account pauses, the provider's own error text is dropped, so odd limit messages are hard to diagnose. Basis: Entry: "no change planned until the owner asks".
-
-Owner ruling (2026-11-25): The recommendation to keep dropping the text is not taken. A provider's own error code is not dropped. The person who uses the software is told the error that the provider gave. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-01, by engine-u6bb, building unit 6b.
-State: open; no change planned until the owner asks.
-
-What happens: the `promptReply` pause outcome carries an `error` string, but the pause path writes only the fixed reasons ("account needs sign-in", "account is out of usage, no reset time known") so that no provider text reaches the log, a view or a reply.
-What should happen: if a diagnostic is wanted, unit 6c classifies and redacts it before it is stored, and the owner decides where it is shown.
-Why it matters: an owner sees that an account is paused but not what the provider said, which makes odd limit messages harder to diagnose.
-
-## 134. An out-of-usage account still sends work to its idle siblings
-
-Triage (2026-11-23): waits for the owner's decision, P2, engine. When one agent hits a usage limit, idle agents on the same account still get work and each wastes a turn. Basis: Entry: "open question for the owner".
-
-Owner ruling (2026-11-25): When one agent hits a usage limit, the idle agents on the same account are paused too. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-01, in the focused review of unit 6b (finding C3).
-State: open question for the owner.
-
-What happens: rows 28 and 53 make only a sign-out account-wide. When one agent reports a usage limit, the account is marked out of usage and that agent pauses, but its idle siblings keep receiving work, and each may hit the limit once before it pauses itself.
-What should happen: the owner decides whether idle siblings should pause (and their queued work wait) as soon as the account is known to be out of usage.
-Why it matters: each sibling's first turn after the limit is wasted, and a turn that fails with the limit costs a delivery requeue.
-
-## 194. A sent but unaccepted prompt reaches the agent twice after a restart
-
-Triage (2026-11-23): waits for the owner's decision, P2, engine. After a service kill, a prompt sent but not yet accepted is delivered to the agent twice; the owner must confirm this is acceptable. Basis: Entry's own state: allowed by the specification, a decision to confirm; no later mention in docs/issues.md.
-
-Owner ruling (2026-11-25): The recommendation to accept the repeat is not taken. A prompt that may be a repeat is marked as a possible repeat, and only when the transcript cannot prove that it was delivered. The agent must not answer twice. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-02, while writing the acceptance suite (unit 8b).
-State: open. Allowed by the specification ("may be sent twice"), so it is a
-decision to confirm, not a defect.
-
-What happens: when the service is killed after a prompt was sent to an agent
-and before the agent accepted it, recovery requeues the delivery and sends it
-again. The agent's transcript then holds the same prompt twice. The log shows
-one delivery, so a reader of the log sees nothing wrong.
-What should happen: the owner confirms that a double delivery is acceptable,
-or the sent event records enough for the engine to tell the agent that the
-prompt may be a repeat.
-Why it matters: an agent that acts twice on the same instruction can do
-harm, for example by repeating a commit or a message to a third party.
-
-## 261. Account replacement drops omitted fields, and removal ignores running agents
-
-Triage (2026-11-23): waits for the owner's decision, P2, engine. Changing an account silently drops fields left out, and an account can be removed while agents still use it. Basis: commands/accounts.ts: set writes the supplied account whole; remove case has no running-agent check. Entry says owner has not chosen the policy.
-
-Owner ruling (2026-11-25): The recommendation to refuse the removal is not taken. An account may be removed while agents use it. A dialog first states that the active agents on it will stop. The dialog links to a list of all agents, filtered to that account. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-03, in the post-build review of commit `8ff4c9b`, finding s13 F-3.
-State: open, deferred by the owner on 2026-11-03.
-
-Evidence: `.scratch/foundry-runs/engine-build-1/review-post-build/results/lgtm-engine-s13.md` (not tracked), F-3, confirms the path by source
-inspection and hand reasoning.
-
-What happens: `accounts set` in `packages/engine/src/commands/accounts.ts`
-writes exactly the supplied account into `AccountChanged`.
-In `packages/engine/src/views/apply.ts`, that event replaces the whole record.
-Omitting `environment` or `home` therefore drops the old values and references.
-Superseded secret values remain in `packages/engine/src/accounts/SecretStore.ts`
-until restart collection.
-Reusing a secret's name through `set-secret` can also leave the old value stored.
-The remove handler checks no running agent's account usage.
-Those agents can therefore reference an account that no longer exists.
-The review did not establish the later resume outcome.
-
-What should happen: document full replacement or define field merging.
-Refuse removal while agents still use the account and collect superseded values.
-The owner has not chosen the replacement policy.
-
-Score: MINOR, severity 4 × fallout 3 × probability 6 = 72, band schedule.
-Why it matters: an ordinary settings change can surprise the owner and
-require setting the account fields or secrets again.
-
-## 272. Codex's ask mode can refuse a write without requesting permission
-
-Triage (2026-11-23): open, P2, harnesses and agent running, high confidence. In ask mode, Codex can simply refuse to write a file instead of asking the owner for permission. Basis: runner/harnesses.ts:56 still maps ask to Codex read-only mode; entry says probe changes do not fix it.
-
-Found: 2026-11-03, in live-check run 4 at commit
-`f94dd9996a93cf658ddf3ee52cdbbf7fb5fc1ab9`.
-Status: open, recorded; the engine is not changed in fix round 8.
-
-`packages/engine/src/runner/harnesses.ts:60` maps LGTM Studio's `ask` level to
-Codex's `read-only` mode.
-In `@agentclientprotocol/codex-acp` version 2.5.0, the installed source at
-`dist/index.js:40424-40449` gives that mode an `on-request` approval policy
-and a read-only sandbox.
-The adapter passes the selected mode's approval policy into each turn at
-`dist/index.js:42079`.
-The policy relies on the model choosing to request approval for a write.
-It does not require a permission question before every attempted change.
-
-The lead's event-log inspection reports that run 3 requested approval for
-a Python write at event 81, and the live-view criterion passed.
-In run 4, event 78 attempted `touch hello.txt`.
-Event 80 reported a read-only file-system refusal and exit code 1.
-The worker then said it could not create the file because the workspace
-was read-only, and event 98 ended its turn without a PermissionRequested.
-The person sees a worker that could not write and no permission question.
-The failure direction is safe: the sandbox refuses the write.
-The original live-view step then waited 300 seconds for a request that
-could no longer arrive from that turn.
-These observations come from the lead's round-8 task and the run-4 log at
-`.scratch/foundry-runs/engine-build-1/live-check-2/live-check-run4.log`.
-They are not a new real-adapter run by this worker.
-
-One option to weigh is an approval policy that always asks before a write,
-if the adapter can expose that behavior while preserving the sandbox.
-The four session presets exposed by version 2.5.0 at
-`dist/index.js:40424-40494` and `dist/index.js:40528-40547` offer read-only,
-workspace-write, agent, and full-access modes.
-Their approval policies are `on-request` or `never`.
-None is an always-ask preset.
-A future adapter integration change would need separate verification.
-Widening the sandbox merely to obtain a passing probe would not establish
-ask-before-write behavior.
-
-Fix round 8 changes the live-check prompt to request approval explicitly,
-including one retry after a read-only refusal, with an honest failure path.
-It makes live-view fail as soon as a worker's turn ends without a request,
-and continues collecting independent probe evidence after journey failures.
-It still requires a real permission request and a preceding thread item
-on the second connection to pass live-view.
-These probe changes do not fix the engine's ask-mode semantics or close
-this issue.
-
-Checked on 2026-12-02 (s1-fix-b4): still open, and its cause is a decision for the owner. The Go client maps both Read only and Ask before every change to Codex's mode `read-only` in `src/client/internal/runner/harness_profile.go`. The pinned Codex adapter 2.12.1 gives that mode the approval policy `on-request`, like every built-in mode except Full access, which uses `never`. The adapter sends the mode's approval policy with every turn, so no setting of the session changes it. Only a mode made from a permission profile takes its approval policy from Codex's own setting `approval_policy`. Codex 0.172.0 refuses `approval_policy = "untrusted"`, its only policy that asked before every command, as no longer supported. So no supported setting makes Codex ask before every change. The owner chooses one of three ways: keep the level for Codex with the meaning that Codex asks when the model requests it, leave the level out for Codex, or map it to another mode. Each way needs one live check with the pinned adapter, which a fixer may not run.
-
-## 320. Another local user can hold the web server's loopback port while it is down
-
-Triage (2026-11-23): open, P3, security, medium confidence. While the web server is down, another local user could take its port and show a fake page. Basis: Entry open; only the owner being told is decided. No later fix text.
-
-Found: 2026-11-03, while planning the client API plan.
-State: open.
-
-What happens: While the web server is down, another local user can hold its loopback port and serve a long-cached page (client API row 167).
-What should happen: The owner is told. Not otherwise decided.
-Why it matters: A browser could be shown a page that did not come from LGTM Studio.
-
-## 326. Board posts cannot be deleted or purged
-
-Triage (2026-11-23): waits for the owner's decision, P2, board and roles. A board post cannot be deleted, so a secret posted by mistake stays in the log and receipts. Basis: Entry open: 'A purge path is not planned', 'Not decided'.
-
-Owner ruling (2026-11-25): A purge of a board post is recorded as a feature and is not built now. The owner added a direction for secrets: a vault that the server holds. An agent's tool call goes through the client to the server, and the server adds the secret. An agent can use a tool that needs a key without ever reading the key. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-03, while planning the message board plan.
-State: open.
-
-What happens: A post's text stays in `board.PostWritten`, in every wake's `DeliveryQueued`, in the engine's `PromptSent`, in client caches and in harness session files. Command receipts copy every committed envelope, including post text and wake bodies. The log is append-only. A purge path is not planned (board review round 1, threat m3, and round 2, R2-TM-4).
-What should happen: Not decided. Any purge path must also cover the receipts table.
-Why it matters: A secret posted by mistake cannot be removed.
-
-## 347. The recorded fixtures hold no tool call and no permission request
-
-Triage (2026-11-23): waits for the owner's decision, P2, tests. The recorded harness fixtures hold no tool call or permission request, so permission matching cannot be tested on real traffic. Basis: No tool-call or permission lines grep-matched in packages/testing/fixtures/*.ndjson; AGENTS.md: rules wait for the owner's harness recordings.
-
-Owner ruling (2026-11-25): Leave it open. A tool call and a permission request are recorded when the owner next uses those harnesses.
-
-Found: 2026-11-03, while planning the foundry roles plan.
-State: open.
-
-What happens: `packages/testing/fixtures/claude.ndjson` and `codex.ndjson` hold neither, so no test can pin a harness's shell-permission shape from them.
-What should happen: The roles plan adds a recording task (2g).
-Why it matters: A permission matcher cannot be tested against real traffic.
-Note (2026-12-02, s1-fix-linktest): left open for the owner's recording. The recordings in `packages/testing/fixtures/` still hold no tool call and no permission request. The Go tests drive both through the stand-in in `src/linktest/testdata/stand-in/`: `TestStageOnePermissions` (checks P1 to P6) sends `session/request_permission` in Codex's shape and answers it from the website, and `TestSprintSevenTools` and `TestSprintEightCodexTools` send tool calls. Those shapes are constructed, so a real recording is still needed.
-
-## 353. `isHarnessSettings` treats every path under a harness folder as a settings path
-
-Triage (2026-11-23): waits for the owner's decision, P3, security. Every file under a harness folder counts as settings, so edits in worktrees under such folders all wait for the owner. Basis: identity/ceiling.ts:417-422 still matches any path segment .claude/.codex/.gemini/.cursor/.lgtm; narrowing relaxes a protection, so owner's decision.
-
-Owner ruling (2026-11-25): The rule is narrowed to the real settings files. Because many harnesses must be supported, the settings files are named for each harness. How to keep that list for about thirty harnesses is open. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-03, while planning the foundry roles plan.
-State: open.
-
-What happens: `isHarnessSettings` at `packages/engine/src/identity/ceiling.ts:317-322` treats every path under a `.claude/`, `.codex/`, `.gemini/` or `.cursor/` folder as a settings path, without regard to case. Every file edit in a worktree under `.claude/worktrees/` goes to the owner (roles row 85).
-What should happen: Narrowing the test to the settings files and folders inside a harness folder would fix it, but it relaxes a protection, so it is the owner's decision. Foundry worktrees move to `<repo>/.worktrees/`, which avoids the problem.
-Why it matters: Every file edit by an agent in a Foundry worktree waits for the owner.
-
-## 516. LGTM Studio cannot run Grok without Fast through Cursor's Agent Client Protocol
-
-Triage (2026-11-23): open, P2, harnesses and agent running, medium confidence. Grok cannot be run through Cursor's protocol mode without its Fast setting, which the owner forbids. Basis: Entry open, not fixed; an upstream Cursor limit, no Grok handling found in engine or contracts source.
-
-Found: 2026-11-06, while setting up the advisory board on a private engine.
-State: open. Not fixed.
-
-Cursor's Agent Client Protocol (ACP) mode offers Grok 4.7 only as
-`grok-4.7[context=256k,reasoning_effort=high,fast=true]`. It refused the same
-value with `fast=false`, and it refused `grok-4.7-high`. Launch arguments and a
-private `CURSOR_CONFIG_DIR` did not change the offered value. The interactive
-`cursor-agent --model grok-4.7-high` runs without Fast. The owner's rule is no
-fast modes, so a Grok agent cannot run under LGTM Studio's engine today. The board
-used Herdr Synapse's team board and interactive panes instead.
-
-## 614. The design file lags the rebuilt mock's tokens and names
-
-Triage (2026-11-23): open, P3, website, medium confidence. The design file has fewer colours and variables than the code and still shows an invented agent name. Basis: Entry state open, checked 2026-11-15 against design/mock/js/screens/design.js:87; design/lgtm.fig still present.
-
-State: open. Checked against the code on 2026-11-15. design/mock/js/screens/design.js:87 FILE_COLORS still lists only 15 colours, so the file still lags the 38 code tokens; later issue 621 does not claim full parity. Kind: internal.
-
-Open: found on 2026-11-10 while building the repository Design page in `design/mock/`.
-The design file is `design/lgtm.fig`.
-Its `Agent row` variants show the name "Rowan", which breaks the rule that agents are named
-by role.
-It has 15 colour variables, while `design/mock/css/tokens.css` has 38 colours.
-Thirteen of the shared colours were retuned in code, and only `surface` and
-`primary-contrast` still agree.
+A dated note stays in an entry only when it holds a fact that a fixer needs and that the code does not show.
+The history of an entry is in Git.
+
+## Blocks the move
+
+Nothing blocks the move.
+
+## Stage 2 and later
+
+Stage 2 is the work after the move, in parts 6 to 12 of `.plans/epics/go-rewrite/epic.md`.
+Its designs are the files of 2026-12-02 in `docs/specs/`.
+
+## 134. An out-of-usage account still sends work to its idle agents
+
+Found on 2026-11-01 by the review of unit 6b of the old engine. State: open.
+The owner ruled on 2026-11-25 that when one agent hits a usage limit, the idle agents on the same account pause too.
+The Go server only refuses new workers on an exhausted account.
+The account usage design leaves the agents that already run alone, so an idle agent on that account still takes its next message and spends a turn on the limit.
+What must hold: once an account is known to be out of usage, its idle agents and their queued work wait until the account resets.
+Where: `src/server/internal/usage/accounts.go`, `src/server/internal/usage/ledger.go`, and the delivery of messages in `src/server/internal/agents/`.
+It does not block the move.
+
+## 261. Removing a sign-in does not stop the agents that use it
+
+Found on 2026-11-03 by the review of the old engine's accounts. State: open, for part 6 of stage 2.
+The owner ruled on 2026-11-25 that an account may be removed while agents use it, after a dialog that says the active agents on it will stop and links to a list of those agents.
+In stage 1 the Go server has no sign-in that the owner removes.
+The design of part 6 lists the agents in the dialog, but its rule 12 lets those agents keep running until they end.
+What must hold: removing a sign-in stops the agents that use it, after a dialog that names them, as the ruling says.
+Where: rule 12 and the paragraph "The owner manages each sign-in" of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+## 320. Another local user can hold the website's loopback port while the stack is down
+
+Found on 2026-11-03 while the old client interface was planned. State: open, for the penetration testing sprint.
+While the stack is down, another user of the same computer can listen on its loopback port.
+A browser then shows that user's page as if it were LGTM Studio.
+Hypertext Transfer Protocol Secure (HTTPS) with the server's own certificate would expose such a page, and plain loopback does not.
+What must hold: the owner is told of this limit, or the website is reached only over HTTPS.
+Where: the listen address in `deploy/Caddyfile` and `src/server/internal/config/`.
+It does not block the move.
+
+## 326. A board post cannot be purged
+
+Found on 2026-11-03 while the board was planned. State: open.
+A post's text stays on the server for good, also in the message that woke an agent.
+A secret posted by mistake therefore cannot be removed.
+The owner agreed on 2026-11-25 to a purge, and `docs/features.md` records it under "Purge a board post".
+What must hold: the owner can purge a post, and the purge reaches every copy of its text that the server keeps.
+Where: `src/server/internal/board/posts.go`.
+It does not block the move.
+
+## 516. Grok runs through Cursor only in its Fast mode
+
+Found on 2026-11-06 while an advisory board was set up. State: open, an upstream limit.
+Cursor's Agent Client Protocol (ACP) mode offers Grok 4.7 only with `fast=true`, and it refuses the model with Fast off.
+The owner allows no fast mode of a model, so no Grok agent can run under LGTM Studio.
+The design of part 7 keeps fast models away by its rule 39.
+What must hold: a Grok agent runs without Fast, or LGTM Studio offers no Grok through Cursor.
+Where: `docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`.
+It does not block the move.
+
+## 614. The design file lags the website's tokens
+
+Found on 2026-11-10 while the Design page was built. State: open.
+`design/lgtm.fig` has 15 colour variables, and most of the colours it shares with the code were retuned in the code.
 It has no type, space, density, shape or motion variables.
-The Design page marks every such value "Only in code" or "Retuned in code" until the file
-catches up.
-The full list of changes is in `design/mock/feedback/2026-11-10-design-categories.md`,
-under "What LGTM Studio's file must change to meet the standard".
-The Design lead agent proposes those changes, and the owner approves them.
-
-Update (2026-12-02, s1-fix-web5): left open. The fix is a change of the design file `design/lgtm.fig`, and the owner approves such a change, as this entry says. The website's palette sheet still compares the code's colours with the 15 colours of the file (`FILE_COLORS` in `src/frontend/src/screens/design.tsx`). The file's canvas is stored compressed, so the name in its agent rows was not checked again.
-
-## 719. Account homes can retain discovery session history.
-
-Triage (2026-11-23): open, P3, harnesses and agent running, medium confidence. Model discovery sessions may leave session history in the Claude, Codex and Gemini account folders, which is never cleaned. Basis: Entry: cleaning arbitrary account-home history is not implemented; only the Cursor session directory is removed.
-
-State: open. Checked against the code on 2026-11-15. Recorded limitation about account-home discovery history; no later entry or code found that cleans arbitrary account homes beyond the Cursor directory. Kind: internal.
-
-The Agent Client Protocol (ACP) recordings show session identifiers and configuration replies.
-They do not record filesystem writes in account homes.
-A temporary working folder therefore does not prove that discovery leaves no persistent harness metadata.
-No real harness was started for this investigation.
-
-Claude Code documents transcripts under `~/.claude/projects/<encoded-working-directory>/<session-id>.jsonl`.
-Its directory documentation also lists per-session debug, tool-result, and memory data.
-The documentation establishes storage outside the working folder, but it does not establish whether a prompt-free ACP session always creates a transcript.
-The sources are [session storage](https://code.claude.com/docs/en/sessions#export-and-locate-session-data) and [the account directory](https://code.claude.com/docs/en/claude-directory).
-
-The Codex ACP adapter creates a Codex thread during `session/new`.
-Codex has a persistent rollout recorder and state index under its configured account home.
-The source distinguishes recorder creation from explicit persistence, so it does not prove that every prompt-free discovery produces a rollout file.
-LGTM Studio's named-account shadow home also shares entries from its source home.
-The sources are [the adapter's new-session implementation](https://raw.githubusercontent.com/zed-industries/codex-acp/main/src/codex_agent.rs), [the rollout recorder](https://raw.githubusercontent.com/openai/codex/main/codex-rs/rollout/src/recorder.rs), and `packages/engine/src/accounts/shadowHome.ts`.
-
-Gemini's ACP new-session handler initializes a chat before returning its model report.
-The chat initializes its recording service, which creates a chats directory and writes initial session metadata.
-Its documented session location is `~/.gemini/tmp/<project_hash>/chats/`.
-A distinct temporary project folder can therefore leave a distinct project history directory outside that folder.
-The sources are [the ACP session manager](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/packages/cli/src/acp/acpSessionManager.ts), [chat initialization](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/packages/core/src/core/client.ts), [the recording service](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/packages/core/src/services/chatRecordingService.ts), and [session management](https://geminicli.com/docs/cli/session-management/).
-
-The installed Cursor runtime's `acp-storage.ts` stores its session database beneath `CURSOR_CONFIG_DIR/acp-sessions`.
-The existing `cursorMcp.ts` integration redirects that location into the engine's per-agent session folder.
-Discovery now removes both its disposable settings and its redirected session directory.
-The runtime evidence and version are recorded in `packages/engine/src/runner/cursorMcp.ts`.
-The recordings do not establish whether Cursor writes other account-wide session metadata.
-
-Cleaning arbitrary account-home history is not implemented in this change.
-Those stores can contain the owner's other sessions and use version-dependent layouts.
-The bounded cache reduces repeated discovery without deleting account data or altering login settings.
-A future harness-specific discovery mode could disable persistence where its supported interface permits it.
-
-Checked on 2026-12-02 (s1-fix-b4): still open, and it waits for a harness home that the client owns. The Go client's description runs the adapter with the account's own home, and it removes only its private working folder (`guarded` in `src/client/internal/runner/describe.go`). The pinned Codex adapter 2.12.1 starts a normal thread for each new session, not an ephemeral one. Whether a session without a prompt leaves a history file needs a run of a real harness, which a fixer may not start. The fix is a home folder that the client owns for each account, so that the client can remove what a description leaves there. The owner placed that folder after the move, with the server holding every sign-in (the decision on issue 1850), so this issue belongs with issues 946 and 1855.
-
-## 728. Workflow actions have no event or receipt.
-
-Triage (2026-11-23): waits for the owner's decision, P2, engine. Workflow changes leave no event or receipt, and the owner must decide how they appear in the audit history. Basis: Entry: 'This is open for the owner'; no later entry resolves it.
-
-State: open. Checked against the code on 2026-11-15. Entry waits for an owner decision on audit history of workflow actions; no later entry resolves it. Kind: waits for a decision.
-Owner ruling (2026-11-23): no event and no receipt. A workflow change is recorded as a version beside the workflow file, as described in docs/features.md under "Versions of a workflow, kept beside its file". The owner said that a person who makes their own workflows keeps their own backups, and that the default is cloned, not modified.
-
-This is open for the owner.
-Workflow actions operate directly on configuration files.
-They write neither an engine event nor an action receipt.
-The owner must decide how workflow changes should appear in the audit history.
-
-## 729. Two browser tabs can overwrite a workflow without a warning.
-
-Triage (2026-11-23): waits for the owner's decision, P2, client api and command line. Two tabs editing the same workflow silently overwrite each other; the last save wins. Basis: No revision or etag found in packages/engine/src/workflows or contracts/src/workflows.ts; entry is open for the owner.
-
-State: open. Checked against the code on 2026-11-15. No revision or etag check found in engine workflow code and no later entry resolves the last-save-wins owner question. Kind: waits for a decision.
-Owner ruling (2026-11-23): the version number of a workflow file is the revision check. A save names the version it edited, and a stale save is refused. See docs/features.md under "Versions of a workflow, kept beside its file".
-
-This is open for the owner.
-The last successful save wins when two tabs edit the same workflow.
-The editor has no revision check or conflict warning.
-
-## 731. The visual editor cannot change inner steps.
-
-Triage (2026-11-23): waits for the owner's decision, P3, website. The visual workflow editor shows a block's inner steps but cannot change them; only the API and terminal can. Basis: Entry: open for the owner; workflows.js shows only a count of inner moves. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-State: open. Checked against the code on 2026-11-15. design/mock/js/screens/workflows.js line 120 only shows the count of inner moves per block with no step editing control. Kind: waits for a decision.
-
-This is open for the owner.
-The editor shows and preserves a block's inner steps.
-Only the application programming interface (API) and terminal can edit these steps.
-
-
-## 737. Git message generation has no configured execution boundary.
-
-Triage (2026-11-23): open, P2, engine, high confidence. The engine cannot generate commit or pull request text because no bounded model task with a chosen account and model exists. Basis: No generate-message request in packages/contracts/src; packages/studio/src/git.ts:48 keeps gitModel as a placeholder.
-
-State: open. Checked against the code on 2026-11-15. packages/studio/src/git.ts line 47 still sets gitModel to an empty placeholder, so Git message generation keeps its refusal. Kind: visible to the owner.
-
-ProjectSettings has no Git text-model or account selection.
-The live service mapping's gitModel value is an empty placeholder.
-The runner has a temporary discovery operation, but it sends no prompt and returns only choices.
-Ordinary prompts require a registered agent, an incarnation, a delivery, and durable thread routing.
-There is no bounded short task that returns generated Git text with an owner-selected account and model.
-Commit and pull request generation therefore retain their existing refusal.
-This assignment adds no implicit account selection and sends no repository content to a model.
-
-## 738. Hosted pull request text editing has no authenticated provider update action.
-
-Triage (2026-11-23): open, P2, git, medium confidence. The owner cannot manually edit a hosted pull request's title or description from the page. Basis: docs/issues.md line 19478 says manual editing in issue 738 remains unavailable; gh pr edit runs only inside Prepare (git/index.ts:1104).
-
-State: open for manual title and description editing.
-Checked against the code on 2026-11-17 after the s27 change.
-Kind: visible to the owner.
-
-The review originally stored only a local approval record for a reviewed pair of heads.
-The s27 change adds an optional GitHub delivery record with the pull request number, provider identity, title, description, and state.
-Prepare now creates or finds that pull request with redacted text from the project and reported evidence.
-Approval now merges that pull request when GitHub is available.
-No authenticated provider text update operation exists in the engine.
-The title and description controls therefore retain their refusal of manual live edits.
-A bounded authenticated provider update action is still required to connect those editors.
-
-
-## 849. The Files tab shows text files up to 512 kilobytes, not 1 megabyte
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. Text files over 512 kilobytes are not shown, though the feature list promises one megabyte. Basis: packages/contracts/src/project/git.ts:40: fileTextLimit = 512 * 1024.
-
-Found: 2026-11-14, while building the Files tab on the branch `area/files-settings`.
-State: open.
-
-`docs/features.md` says a file over 1 megabyte is not returned as text.
-The service's WebSocket accepts messages of at most 1 mebibyte (`packages/engine/src/client/web/server.ts`).
-A save sends the whole text in one message, and a read reply escapes the text as JSON.
-The built limit is therefore 512 kilobytes, set by `fileTextLimit` in `packages/contracts/src/project/git.ts`.
-A larger text file shows "Too large to show".
-Raising the limit needs replies and saves that are split across messages, or a larger message limit.
-
-## 850. The Files tab cannot download a binary or large file
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. A binary or large file cannot be downloaded because no request returns a file's bytes. Basis: No download request in packages/contracts/src or packages/engine/src; readFile returns only kind and size for large or binary files.
-
-Found: 2026-11-14, while building the Files tab.
-State: open.
-
-`docs/features.md` says the client offers a binary or large file as a download, which the service streams from the machine.
-No client request returns a file's bytes, so the tab only names the file's kind and size.
-A download needs a streamed request with the same path checks as `project.files.read`.
-
-## 857. An image file can carry a registered secret to the page
-
-Triage (2026-11-23): open, P0, security, high confidence. An image file, including a text-based SVG, is sent to the page without the registered-secret check. Basis: packages/engine/src/project/git/index.ts:834-835 returns base64 image bytes directly; entry cites SECURITY.md rule 6; no later fix found.
-
-Found: 2026-11-14, in the review of pull request 47.
-State: fixed in unit f3-security. `project.files.read` now checks an image's bytes against the registered secrets, shows a Scalable Vector Graphics file that holds one as its redacted source, and reports any other such image as binary.
-The reply-wide redactor already replaced a long secret inside the base64 text, which broke the image, but it missed a secret too short to form an eight-character base64 run.
-The check guards against accidents, not against an agent that hides a secret on purpose.
-These known forms pass the check:
-a Scalable Vector Graphics file encoded as UTF-16, which is not valid UTF-8 and is checked only as Latin-1 bytes;
-a secret written with character entities, such as `&#x41;`;
-a secret split by markup, such as `ab<tspan/>cd`;
-and a secret inside compressed data, such as a PNG `zTXt` or `iTXt` chunk or a compressed image body.
-
-`project.files.read` checks a text file against the service's registered secrets before it replies.
-An image is sent as base64 bytes with no check, and a Scalable Vector Graphics image is text.
-A registered secret inside such a file reaches the owner's page, which rule 6 of `SECURITY.md` forbids.
-The fix is to check the decoded text of a Scalable Vector Graphics file and to report it as private data when it changes.
-
-## 865. Cursor has no established variable for isolating its login credentials.
-
-Triage (2026-11-23): open, P2, harnesses and agent running, medium confidence. A second Cursor account cannot be added because no known way isolates Cursor's login credentials. Basis: Entry: account creation refuses a second Cursor account; no later entry establishes credential isolation.
-
-State: open. Checked against the code on 2026-11-15. packages/engine/src/runner/AcpRunner.ts line 425 still overrides CURSOR_CONFIG_DIR with the tool directory; no later entry establishes credential isolation. Kind: visible to the owner.
-
-Cursor documents `CURSOR_CONFIG_DIR` for its configuration.
-Its authentication documentation does not establish that this moves login credentials.
-The existing adapter also replaces that configuration directory with its own temporary tool configuration.
-The account creation request therefore refuses a second Cursor account with a fixed reason.
-A separate Cursor sign-in remains unavailable until the credential isolation can be established.
-
-## 878. A project lead cannot change its subscription.
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. A project lead's subscription cannot be changed after it starts; only model and effort can. Basis: packages/contracts/src/commands.ts:75-76: configure payload holds only model and effort.
-
-State: open. Checked against the code on 2026-11-15. The configure command in packages/contracts/src/commands.ts still takes only model and effort; no subscription change command exists. Kind: visible to the owner.
-
-The engine reports the lead's account, but `configure` accepts only a model and an effort.
-The live subscription picker shows the account and is disabled.
-
-## 882. A project cannot choose to remove agent credits when merging.
-
-Triage (2026-11-23): open, P3, client api and command line, high confidence. A project cannot choose to remove agent credit lines when merging. Basis: Grep of packages/contracts/src finds no project preference for credit removal.
-
-State: open. Checked against the code on 2026-11-15. grep of packages/contracts/src finds no project preference for removing agent credit lines. Kind: visible to the owner.
-
-The engine has no project preference for removing agent credit lines.
-The live switch is disabled.
-
-## 883. A project cannot configure or approve the assignment table.
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. A project cannot set or approve which harness, model and effort each kind of work uses. Basis: No assignment record or apply/approve command in packages/contracts/src/project/commands.ts.
-
-State: open. Checked against the code on 2026-11-15. No assignment table record or apply and approve commands exist in packages/contracts/src/project. Kind: visible to the owner.
-
-The engine has no project work-kind assignment record or commands to apply or approve it.
-The live harness, model, and effort choices are disabled for each work kind.
-The Every row picker, Apply button, and Approve button are disabled.
-
-## 884. A team cannot change its need-to-know setting.
-
-Triage (2026-11-23): open, P3, client api and command line, high confidence. A team's need-to-know setting does not exist in the engine. Basis: Grep of packages/contracts/src finds no need-to-know record or command.
-
-State: open. Checked against the code on 2026-11-15. grep of packages/contracts/src finds no team need-to-know record or command. Kind: visible to the owner.
-
-The engine has no team need-to-know record or command.
-The live team switches are disabled.
-
-## 899. File conflict detection depends on an English engine refusal.
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. The Files screen detects a changed file by matching the engine's English refusal sentence, which breaks if the wording changes. Basis: design/mock/js/live/files.js:107 still tests e.message.startsWith('the file changed since you opened it').
-
-Found: 2026-11-14, in the first review of the connected Files screen.
-State: open.
-
-The Files screen recognizes a stale version by matching the engine's English refusal sentence.
-A change to that sentence could prevent the comparison controls from appearing.
-
-## 906. Agent terminal watching and takeover need engine support.
-
-Triage (2026-11-23): open, P2, harnesses and agent running, high confidence. The owner cannot watch or take over an agent's terminal, because the engine has no way to attach to it. Basis: Entry and issue 1129 (checked 2026-11-16) both say unbuilt; terminalRequests.ts opens project owner shells only.
-
-State: open. Checked by s20-controls on 2026-11-16. Watch agent session and Take over agent session remain disabled with Engine work needed. Interactive terminal attachment and keyboard handoff are unbuilt. Agent Client Protocol mode has no terminal to attach. Kind: visible to the owner.
-
-The project terminal API opens private owner shells only.
-It cannot attach to an agent's terminal or transfer that terminal's keyboard.
-The live Session actions menu draws Watch agent session and Take over agent session disabled.
-Both controls show “Engine work needed” on hover.
-
-## 938. A separate sign-in cannot be chosen for a Cursor account.
-
-Triage (2026-11-23): open, P2, harnesses and agent running, high confidence. A Cursor account cannot be given its own separate sign-in folder, so only one Cursor sign-in is possible. Basis: packages/engine/src/accounts/loginHome.ts: no homeVariable for cursor throws the unsupported reason; a second cursor account is refused.
-
-Found: 2026-11-14, by the owner, while adding a Cursor account on the real service.
-Status: open. The owner asked for it to be fixed later.
-
-The "Add account" dialog disables "A separate sign-in" for Cursor.
-The dialog allows it only for Claude Code, Codex and Gemini CLI, in `design/mock/js/screens/service.js`.
-The engine refuses it too, with "Separate sign-in folders are not supported by this harness.", in `packages/engine/src/accounts/loginHome.ts`.
-The cause is that those three harnesses have a variable that moves their login folder, and the engine knows none for Cursor.
-The owner's view is that every harness only needs its home folder overridden.
-Starting Cursor with a different `HOME` would give it a separate login folder.
-One cost must be settled first.
-A different `HOME` also hides the owner's Git settings, SSH keys and other tool settings from that agent, unless they are linked or copied in.
-The dialog does not say why the choice is disabled.
-This belongs to the overhaul in `docs/features.md` under "A simpler way to set up harnesses and subscriptions", and to "One agreed layout for the `~/.lgtm` folder".
-
-## 940. A new project took its name from the first words of its goal.
-
-Triage (2026-11-23): open, P2, website, medium confidence. A new project is still named from the first words of its goal instead of a name the owner chooses. Basis: design/mock/js/live/board.js line 49 still calls nameFromGoal(input.goal); the lead instruction now only offers to suggest a rename.
-
-Found: 2026-11-14, by the owner, on the real service.
-Status: open.
-
-The owner gave a new project a goal whose first sentence was about wiring up the whole LGTM Studio website.
-The project was named "Goal here is fully", after the first words of that goal.
-The owner called the name weird, and had expected the goal to be kept as the thing to build.
-The name should be chosen by the owner, or be a short sensible title that the owner can change.
-
-## 942. The project lead felt slow to reply.
-
-Triage (2026-11-23): open, P2, harnesses and agent running, medium confidence. The project lead's first reply feels slow, the delay has never been measured, and the page shows only dots while waiting. Basis: Entry says nothing was measured; no later entry records a measurement.
-
-Found: 2026-11-14, by the owner, on the real service.
-Status: open. Nothing was measured.
-
-The owner's first messages to a Claude Code lead took long enough that the owner thought the lead was stuck.
-The lead did reply in the end.
-The time from sending a message to the first visible sign of an answer should be measured, and the page should show more than dots while it waits.
-Measured on 2026-12-02 (s1-fix-web2), with a loopback server and a lead thread of 400 rich rows: the website showed the Working row 31 ms after the agent's record said Working, and each growth step of the answer 29 ms after it arrived. The page shows the state word Working, a Working row and each tool call while the lead works, so it shows more than dots. The rest of the delay lies in the client and the harness, and it needs one run with a real Claude Code lead on the host, which a sandboxed test may not start.
-
-## 946. An agent inside LGTM Studio shares this machine's Claude Code memory and hooks.
-
-Triage (2026-11-23): waits for the owner's decision, P1, harnesses and agent running. An agent in a project reads and writes the owner's ordinary Claude Code memory and runs the owner's hooks. Basis: Status: needs an owner decision; issue text at docs/issues.md line 20700 still cites it; no isolation setting found in packages/engine/src/harnesses.
-
-Owner ruling (2026-11-25): The recommendation of a separate settings home for each agent is not taken as written. All agents have one source for their memory files, possibly a database of memories. The aim is that a change of account, and a fleet of several machines, share the same memories. The owner noted that this may be hard to build. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-14, by reading the same chat.
-Status: open. It needs a decision by the owner.
-
-The lead ran with the owner's ordinary Claude Code settings.
-It read the memory notes of the sessions that build LGTM Studio in a terminal.
-It wrote a new note, "Lead creates no teams unasked", into that same memory folder and its index.
-It also ran the owner's session-start hooks and reported their notices in the project chat.
-So an agent in a project and a terminal session can change each other's standing rules without either one being told.
-The design of the `~/.lgtm` folder should decide which settings, memory and hooks an agent in a project gets.
-
-## 984. The committed harness recordings do not cover tool calls.
-
-Triage (2026-11-23): open, P2, tests, medium confidence. The saved harness recordings contain only greetings, so no test uses real tool call, edit or question traffic. Basis: Entry states open and that tests use constructed protocol inputs; no later entry mentions issue 984.
-
-Found: 2026-11-15, while fixing issue 945.
-Status: open.
-
-The Claude Code and Codex recordings in `packages/testing/fixtures/` contain read-only greeting exchanges.
-Their prompts explicitly prohibit tools and file changes.
-They cannot verify the titles or payloads that current real harnesses send for edits, reads, commands, searches, or questions.
-The chat regression tests use the engine contracts and the tool shapes already exercised by the runner tests.
-A recorded tool session from each harness remains needed.
-For Claude Code in Agent Client Protocol mode, the recording must include an edit with several fragments for one path and its completing update.
-It must show whether later updates repeat snapshots or append fragments.
-It must also cover a diff-first file write and the raw tool titles and command arguments.
-The repository still has no real recording of that multi-hunk shape.
-The round 1 tests use explicitly constructed protocol inputs, rather than invented recordings.
-
-Unit s15-chat2 inspected the installed `@agentclientprotocol/codex-acp` version 2.6.0.
-Its `commandActionFacts` reports quoted read and list titles.
-Its unknown command report retains the full command in `rawInput.command`.
-Its `McpToolReporter` names a call `mcp.<server>.<tool>`.
-Its renderer sends these fields as Agent Client Protocol tool updates.
-The unit also inspected the installed `@agentclientprotocol/claude-agent-acp` version 0.99.1.
-Its read reporter supplies a display path, line range and locations.
-Its Bash reporter uses the command as the title.
-Its renderer carries the tool input as `rawInput`.
-The new tests reconstruct these shapes with synthetic paths and arguments.
-Their comments distinguish adapter-derived reports from constructed command edge cases and question events.
-They are not harness recordings.
-
-A real Codex project-lead recording must include `ask`, its recommendation, the later reply and the owner's answer.
-It must include the durable `QuestionAsked` and `ThreadItem` events, with their sequences and times.
-The orchestrator supplied the observed three-paragraph message in s15 fix round 1.
-It begins with the bold question title, continues with a recommendation, and ends with "Sent through LGTM Studio.".
-That final sentence is the lead's own announcement.
-No engine delivery code produces it.
-The engine's ask planner records a question without writing a board post.
-For an owner holder, routing emits only `OwnerNeeded`.
-A prompt delivery is queued only when another agent holds the question.
-The website maps agent messages only from thread text events.
-It does not turn board posts into agent messages.
-A board-originated tool result can therefore only appear as lead speech if the harness emits it again as agent text.
-A real event export is still needed to confirm the message's tool correlation and turn boundaries.
-A real Claude Code question recording is also still needed.
-Note (2026-12-02, s1-fix-linktest): left open for the owner's recording, which needs a real account. No recording in the repository holds a tool call, an edit with several fragments, or a question. The stand-in's constructed tool calls and permission requests are covered by `TestStageOnePermissions`, `TestSprintSevenTools` and `TestSprintEightCodexTools`, which do not replace a real recording.
-
-## 1171. Repository role overrides need an owner decision about trust.
-
-Triage (2026-11-23): waits for the owner's decision, P2, security. The owner must decide whether role instruction files inside a repository may be trusted to instruct agents. Basis: State open; overrides load only from the home's .lgtm/roles folder until the owner decides.
-
-Owner ruling (2026-11-25): Role files inside a repository may instruct agents only after the owner approves that repository's role files once, and again when they change. Anything inside a repository needs approval at least once. The repository agent is the part that would handle this. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-State: open.
-
-A repository could carry instructions written by a stranger.
-This unit loads role overrides only from the configured home's `.lgtm/roles` folder.
-The owner must decide whether repository files may instruct agents before repository overrides are built.
-
-## 1172. Role instruction files have no editor or file-management API.
-
-Triage (2026-11-23): open, P2, client api and command line, medium confidence. There are no client commands to list, read or save individual role instruction files, so they can only be edited on disk. Basis: State open; grep of packages/contracts/src finds no role instruction file list, read or save commands.
-
-State: open.
-
-The owner can replace instruction files on disk.
-The existing authenticated role-file command can replace named advice.
-There are no commands to list, read or save individual Markdown instruction files.
-An editor and those application programming interface (API) actions remain future work.
-
-## 1173. Done reports and product-only commits remain prose rules.
-
-Triage (2026-11-23): open, P2, board and roles, medium confidence. The engine does not enforce that a done report names a real tested branch head, or that merges exclude scratch files. Basis: State open; these remain prose rules in the shipped instructions; no later entry mentions issue 1173.
-
-State: open.
-
-The engine does not require a completion report to name an existing branch head with finished checks.
-It does not reject a merge that includes run notes or scratch files.
-The shipped instructions require these checks from agents and leads.
-Mechanical enforcement remains future work.
-
-## 1195. Agents running as the engine's user can write future role instructions.
-
-Triage (2026-11-23): open, P2, security, medium confidence. An agent with shell access can write role override files that become the next agent's engine instructions. Basis: State: open, pending the planned agent sandbox; exposure documented in docs/roles.md.
-
-State: open, pending the planned agent sandbox.
-
-An agent with shell access or full permission can write an override as the same operating-system user.
-The next agent of that role receives the override as engine instructions.
-This is the same file-access exposure as `~/.lgtm/workflows`.
-Safe file opening does not isolate programs that run as the same user.
-The exposure is now stated in `docs/roles.md`.
-
-## 1537. A repository has no removal command
-
-Triage (2026-11-23): open, P2, client api and command line, high confidence. A repository cannot be removed from the registry, so it keeps constraining the workspace folder after its last project is deleted. Basis: README.md:141 "There is currently no command to remove a repository from the registry"; no remove command found in contracts or engine.
-
-Found in review round 1 of unit s32-workspacesetting on 2026-11-20.
-State: Open.
-
-Deleting the last project leaves its repository in the registry.
-That repository and its retained registrations still constrain a changed workspace folder.
-No command currently removes the repository registration.
-The README now states this limit.
-
-## 1545. "Design" names two different things in the build loop and in the project stages
-
-Triage (2026-11-23): open, P2, documents, medium confidence. The owner decided mocks are drawn after Define, but the build loop design and default workflow still place them inside Define. Basis: Entry: build loop design and design/mock/workflows/build-loop.json still place mockups in Define; the phase name "Design and teams" is unsettled.
-
-Found: 2026-11-20, when the owner asked whether screen design is set up in Define or in a Design phase.
-State: Open. The owner decided the order on 2026-11-20; the documents and the default workflow still say otherwise.
-
-The build loop design puts screen mockups inside phase 1, Define.
-The mockups are made before the end-result page is written, and the owner reads both before answering "Build this?".
-Phase 2 of the loop is "Design and teams", which means reading the code, splitting the work by domain, and setting sprints and teams.
-
-The project stages in `design/DESIGN.md` and in the engine are Define, Design, Plan, Build, Review and Hand over.
-There the Design stage is the time when a Design team draws the mocks, and "Approve mocks" moves the project to Plan.
-A project in the Design stage is therefore still in the loop's Define phase.
-The mock's sample project "Phone companion" shows this: its stage is Design and its phase is Define.
-
-The owner decided on 2026-11-20: agree to the end result first, then design.
-Agreement ends Define, and the mocks are drawn in the Design stage that follows.
-The draft Project view in the mock now follows that order and shows the stages in its top line.
-The build loop design and `design/mock/workflows/build-loop.json` still place the mockups inside Define.
-The name "Design and teams" for the loop's second phase is still to be settled.
-
-## 1546. The mock's Harnesses and Machines pages tie each account to one machine
-
-Triage (2026-11-23): waits for the owner's decision, P2, website. Two screens and the sample data tie each account to one machine, although accounts are shared by all machines. Basis: Entry state: needs the owner's decision because it changes existing screens; engine accounts code names no machine. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-20, while revising the draft Usage page in `design/mock/`.
-State: Open. It needs the owner's decision, because it changes existing screens.
-
-The owner said on 2026-11-20 that accounts are signed in through the server, so every machine has the same accounts to choose from.
-The mock's sample data gives every account one machine.
-The mock's Harnesses page shows that machine on each account, and its Machines page lists accounts under a machine.
-`docs/features.md` records a request of 2026-11-06 that says each account "has its own machine".
-The engine's account code in `packages/engine/src/accounts/` names no machine.
-The draft Usage page no longer shows a machine on an account.
-The Harnesses page, the Machines page and the sample data are unchanged.
-
-## 1547. `design/DESIGN.md` and the mock disagree in many places
-
-Triage (2026-11-23): waits for the owner's decision, P2, website. The design document and the screens disagree in thirteen places, and each needs a decision on which side is right. Basis: Entry state: each item needs a decision; items were reported by researchers and not all re-checked. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-20, by the screen reference research in `docs/research/2026-11-20-screen-references/`.
-State: Open. Each item needs a decision on which side is right.
-
-The researchers compared `design/DESIGN.md` with the mock's code and reported the differences below.
-The designer did not re-check every item.
-Each research file lists its own items under "What is planned and not built".
-
-- Sidebar: the record says the service pages are one row of icons, the selected project has a second line, and the rail keeps the owner's initials. The code has six text rows, one line for every project, and no owner in the rail.
-- Top bar: the record says "Inspecting" has a search field and groups by project. The code has a flat menu.
-- Home: the record says filters stay selected on return. The code forgets the search, the menus and the sort.
-- First run: the record describes three pages (what it does, what was found, the New project form). The code's steps are Subscription, Repository and First project.
-- New project: the record lists a "Project name" field. The code has none.
-- Board: the record says a card shows a goal line and a progress bar. The code shows the goal on hover and progress as a count.
-- Sprint page: the record says a sprint's status is one line under its title. The code shows a row of seven labelled facts.
-- Git: the record describes a worktree rail, sync pinned at the top, a Conflicts section above Staged, "Open in Terminal", and an "All files" view. The code has a worktree menu, an integrate strip, a separate Conflicts view, and none of the other three.
-- Terminal: the record says a session is renamed in place by a double click or F2. The code opens a dialog and has no F2 handler.
-- Thread: the record describes "Delivery details", "Message not delivered" and "Refresh this request". The code renders none of them.
-- Machines: the record has "New project here", "Over limit", Disconnect, and a second placement table. The code has none of them.
-- Service settings: the record describes one scrolling page with no Save buttons. The code shows one section at a time, and several forms have Save buttons.
-- Notifications: the record says recent notifications are a four-column table. The code has a list.
-
-## 1551. Small inconsistencies in the mock found by the screen research
-
-Triage (2026-11-23): open, P3, website, medium confidence. Nine small inconsistencies exist in the screens, such as differing warning thresholds, a stale label and missing search results. Basis: Entry state open; all items are in design/mock screen code or sample data. It lives only in a screen that is being rebuilt.
-
-Found: 2026-11-20, by the screen reference research. The designer checked the first four.
-State: Open.
-
-- The context meter turns amber at 70 percent on the roster (`js/screens/messages.js`) and at 80 percent in the message box (`js/ui.js`).
-- The roster's total still reads "Subscriptions in use", although the Harnesses page replaced Subscriptions.
-- The Workflow tab's settings stop at six review rounds. The build loop design removed the hard limit on 2026-11-11.
-- A comment in `js/screens/git.js` still calls Files "a placeholder until the file view is chosen".
-- The switcher cannot find the Usage and Workflows pages, and teams are not results.
-- The usage meter turns amber at 80 percent in the code and at 90 percent in `design/DESIGN.md`.
-- The end result appears in two places: the Project view and the Workflow tab's End result view.
-- The mock's sample data has no General channel, although the feature list says each project starts with one.
-- `design/DESIGN.md` says Control B does nothing while the terminal has focus. The researcher did not find that guard in the code.
-
-Update (2026-12-02, s1-fix-web5): six points are fixed, one is stale, and two stay open.
-
-- Point 1 is fixed. Every place that shows an agent's context turns amber from 80 percent, through `CONTEXT_WARN_PERCENT` in `src/frontend/src/data.ts`. The roster, the agent's page and the team's table used 70 percent, and the message box and "About this agent" used 80.
-- Point 6 is fixed. Every meter of an account's usage turns amber from 90 percent, through `USAGE_WARN_PERCENT` in `src/frontend/src/data.ts`. That is the share of `design/DESIGN.md` and of the server's warning, and `WARN_BASIS_POINTS` in `src/frontend/src/server/usage.ts` is now made from it. The Command center and the roster used 85 percent, and the Harnesses rows and the Usage page used 80. A machine's processor and memory still warn from 80 percent.
-- Point 2 is fixed. The roster's total reads "Accounts in use", the word of the Harnesses page, and it links to Harnesses. The roster shows only with the retired engine, so no browser test reaches it.
-- Point 4 is fixed. The comment in `src/frontend/src/screens/git.tsx` is gone.
-- Point 5 is fixed. The search of projects and agents lists Usage and Workflows where those pages work, and each team of an open project, which opens the team's page (`Switcher` in `src/frontend/src/dialogs.tsx`).
-- Point 9 is fixed. Control and B in the terminal goes to the terminal, which moves the cursor back one character, and the sidebar stays as it is (`src/frontend/src/screens/terminal.tsx`). Outside the terminal the keys still fold the sidebar.
-- Point 7 is stale. The website has one End result view: it is the first view in Define, and a view of Status after Define (`ProjectView` in `src/frontend/src/app.tsx`).
-- Point 3 stays open. The Workflow tab's settings are a sample page of the workflow editor of stage 2. The design of 2026-12-01 in `docs/specs/2026-12-01-teams-tasks-build-loop-design.md` has full rounds and an approval from a round on, and no hard limit. What the setting becomes is a choice of the design.
-- Point 8 stays open. `ChannelKind` in `src/contracts/proto/lgtm/v1/work.proto` has team, direct and leads channels, and no General channel. Whether a project starts with a General channel is the owner's decision. The feature list describes the retired engine.
-
-The tests are "an agent's context turns amber at one share in the message box, on the agent's page and in its team's table", "an account's usage turns amber at the share of the server's warning on every meter", "the search of projects and agents finds Usage, Workflows and a team" and "the terminal keeps Control and B, and the sidebar stays as it is" in `src/frontend/e2e/later-website-points.spec.ts`. Each fails without its fix.
-
-## 1555. Git and Files are too narrow beside the conversation
-
-Triage (2026-11-23): waits for the owner's decision, P2, website. Git and Files content is very narrow beside the conversation and their lists, and the layout needs the owner's choice. Basis: Entry state: needs the owner's choice; the list was moved right on 2026-11-21 but the narrow content remains. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-20, by the owner, after the conversation moved to the left of every project view in `design/mock/`.
-State: Open. It needs the owner's choice.
-
-Git and Files each have their own list beside their content.
-With the sidebar open, the page then has four columns: the sidebar, the conversation, the list, and the content.
-On a 1440 pixel screen the diff in Git gets about 400 pixels.
-On a 1280 pixel screen it gets about 295 pixels.
-Both views already have a one-column layout for a phone: the list first, then one file with a back arrow.
-That layout follows the width of the window today, not the width of the view.
-
-On 2026-11-21 the owner said the width was not his main complaint.
-The list sat in the middle, between the conversation and the content, and drew the eye.
-The mock now puts the list of Git and Files on the far right.
-The narrow content remains: the list and the conversation still take the same room.
-
-Update (2026-12-02, s1-fix-web5): left open, by the owner's ruling of 2026-11-25. A server shows Git and Files as not connected (`NotConnected` in `ProjectView`, `src/frontend/src/app.tsx`), so their layout is decided with their contract in stage 2.
-
-## 1556. Smaller gaps left by the changes of 2026-11-20 in the mock
-
-Triage (2026-11-23): open, P3, website, medium confidence. Four small gaps remain in the design: a missing paste button, limited unpinning, fixed pin order and a crowded session picker. Basis: Entry state open; all four are in design/mock screens. It lives only in a screen that is being rebuilt.
-
-Found: 2026-11-20, while building the divider, the pins and "Paste in terminal" in `design/mock/`.
-State: Open.
-
-Another agent's thread in the conversation's column has no "Paste in terminal" button, because it still uses the older thread component.
-A pinned project can only be unpinned from the open sidebar, not from its tile in the folded sidebar.
-The pinned tiles cannot be put in a different order.
-The session picker in the Terminal view shows a plain browser menu and crowds its row when the view is narrow.
-
-Update (2026-12-02, s1-fix-web5): the first point is fixed, and three stay open.
-
-- A shell block in any agent's thread now has "Paste in terminal". It pastes the command into the project's terminal and opens the terminal beside the view (`samplePageThread` in `src/frontend/src/thread.tsx`). The test "a shell block in another agent's thread pastes into the terminal" in `src/frontend/e2e/later-website-points.spec.ts` fails without the fix.
-- Unpinning from the folded sidebar, an order of the pins and a new session picker are additions that the design has not made yet. On a server the sidebar has no pins and no terminal.
-
-## 1560. With its list hidden, Files has no way to open another file
-
-Triage (2026-11-23): open, P2, website, medium confidence. With the list hidden in Files or Git, there is no way to open another file without showing the list again. Basis: Entry state open; the search box lives inside the hidden tree in design/mock. It lives only in a screen that is being rebuilt.
-
-Found: 2026-11-21, while adding the button that hides a view's list in `design/mock/`.
-State: Open.
-
-The search box "Go to file" lives inside the tree of Files.
-Hiding the list hides the search box too, so the owner must show the list again to open another file.
-Git has the same gap for choosing another changed file.
-
-Update (2026-12-02, s1-fix-web5): left open. Where "Go to file" goes while the list is hidden is a choice of the design. A server shows Files and Git as not connected (`NotConnected` in `ProjectView`, `src/frontend/src/app.tsx`), so the place is decided with their contract in stage 2.
-
-## 1561. Faults the evaluation of the sprint page found
-
-Triage (2026-11-23): waits for the owner's decision, P3, website. Of nineteen sprint page faults, three remain: a tall phone header, faint button edges and a request not naming its blocked task. Basis: Entry state: items 2, 9 and 19 are open and each needs the owner; the rest fixed on 2026-11-22, dates of item 12 excepted. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-21, by measuring the sprint page in `design/mock/` against the rules of the UI skills.
-State: Open in part. Items 13 to 19 come from the blind review of the same day. The new layout of the sprint page, which the owner chose on 2026-11-22, fixed items 1, 3, 8, 10, 13, 14, 15, 17 and 18 in the mock. The owner asked on 2026-11-22 for all the issues to be addressed, and items 5, 6, 7, 11 and 16 were fixed that day. Item 4 was fixed the same day, after the owner said yes. Item 12 is fixed except for the dates. Items 2, 9 and 19 are open, and each needs the owner. The notes under the list say what was done.
-
-The rules were the eight space checks, the scan and state rules of the screen-build skill, Vercel's Web Interface Guidelines, and the behaviour rules of Vercel's UI SDK.
-
-1. **Open requests push the task list off the first screen.** With two requests the list starts at 71 percent of a 1440 by 900 window. On a phone it starts below the first screen, at 113 percent. The requests sit in the page's header, `design/mock/js/screens/project.js`, above the plan and the tasks.
-2. **On a phone the header takes most of the first screen.** The task list starts at 61 to 69 percent. The facts strip alone is 143 pixels in three rows.
-3. **A long sprint name is cut and cannot be read.** `design/mock/css/screens.css:216` cuts the name with an ellipsis. A name of 104 characters loses 357 pixels, and the heading has no tooltip. Wrap or cut is the owner's decision.
-4. **The coloured left edge is still on other parts.** The owner had it removed from the question dock on 2026-11-20. It is still on a request block (`design/mock/css/base.css:540`), on a blocked task row (`design/mock/css/base.css:181`), on an expanded request row (`design/mock/css/screens.css:38`) and on a post of the message board (`design/mock/css/messages.css:49`).
-5. **The menu says nothing to a screen reader while the arrow keys move.** `design/mock/js/ui.js:128` keeps focus on the button and marks the active item only with `data-active`. It sets no `aria-activedescendant`. The key listener at `design/mock/js/ui.js:144` is attached again after each move, so two fast presses can lose one.
-6. **A dialog leaves the page behind it reachable.** `design/mock/js/ui.js:174` traps the Tab key by hand. The page behind is not marked `inert`, so a screen reader can still walk into it. The dialog sets no `overscroll-behavior`.
-7. **Two requests give two buttons of the same name.** "Deny", "Details" and "Open thread" each appear twice on `/p/console/sprint/sp3`, from `design/mock/js/ui.js:458`. A screen reader user, or an agent that uses the page, cannot tell which request a button belongs to.
-8. **The facts strip has uneven padding.** `design/mock/css/screens.css:221` puts the words 7 pixels from the top and 11 from the side. At some widths the last fact wraps alone onto a second row.
-9. **A button's edge is too faint to count as an edge.** The border of `.btn` at `design/mock/css/base.css:46` has a contrast of 1.58 to 1 in light mode and 1.91 to 1 in dark mode. The rule for the edge of a control is 3 to 1. The label inside is readable.
-10. **The plan pane takes half the page to say "No plan yet".** A sprint without a plan could open on its tasks alone.
-11. **The sample contradicts the new rule.** SP-02, SP-03 and SP-04 are in progress or in review and have no plan, and In progress now needs an approved plan.
-12. **Smaller gaps against the Web Interface Guidelines.** The mock sets no `touch-action: manipulation`, no tap highlight colour, no `text-wrap: balance` on a heading and no skip link. The choice of Plan or Tasks is kept in the browser and not in the address. The roadmap writes dates with the fixed locale `en-GB` at `design/mock/js/screens/project.js:146`.
-13. **The plan and the tasks are two fixed columns, whichever has content.** On a sprint with a plan and no tasks, the plan reads at about 37 characters a line beside a blank column. The blind reviewer of 2026-11-21 found this.
-14. **Tasks are two-line rows on a desktop.** They are 55 to 74 pixels tall beside the plan, and have no column headings. "Sprint and task pages" in `design/DESIGN.md` says tasks are one line. The number at the right end of a row has no label.
-15. **The Plan and Tasks switch shows no state.** Both are on by default, and both look the same as a button that is off would.
-16. **Button heights on a phone favour the wrong action.** A plain button is about 36 pixels tall and the small Accept and Deny of a request are about 28.
-17. **A plan repeats the sprint's name as its own first heading.** It is the largest type on the page, about 215 pixels under the same name in the page's title.
-18. **Two default values are blue.** They are the "TL;DR:" label and the "Active" pill of a task. Blue is neither the link colour nor the attention colour on this page.
-19. **A request block does not name the task it blocks.** The owner matches it by reading "Blocked by a question" in the task list below.
-
-What was done on 2026-11-22, by item:
-
-- **Item 2 is open.** On a phone the task list starts at 40 to 53 percent. The owner said the phone is not the focus for now.
-- **Item 4 is fixed.** The owner said yes on 2026-11-22. The coloured left edge is gone from a request block, from every table row, from an expanded request row and from a post of the message board. The rule for a blocked task row was the rule for every table, so the agents tables and the projects table lost the edge too. The edge is still on five parts the item did not name: a subscription row (`design/mock/css/service.css:112`), an agent row of the message board (`design/mock/css/messages.css:160`), a rail of the Usage page (`design/mock/css/usage.css:47`), a list on the Mocks page (`design/mock/css/mocks.css:82`) and a merged pull request on Workflow (`design/mock/css/workflow.css:143`). The request block's padding is 12 pixels on each side.
-- **Item 5 is fixed.** The item under the arrow keys now holds the focus, so a screen reader says it. The key listener is attached once while the menu is open. Home and End work, and Tab closes the menu.
-- **Item 6 is fixed.** The page behind a dialog is marked `inert`, and the dialog's body sets `overscroll-behavior`.
-- **Item 7 is fixed.** Each button of a request block is described by its block's question, through `aria-describedby`. The names stay "Accept", "Deny" and "Details", because the browser journeys of the live website look for those exact names.
-- **Item 9 is open.** The edge of a button comes from the approved palette in `design/lgtm.fig`. The change belongs in the design file.
-- **Item 11 is fixed.** SP-01, SP-02, SP-03 and SP-04 each have an approved sample plan in `design/mock/plans/`.
-- **Item 12 is fixed in part.** The mock now sets `touch-action: manipulation`, a tap highlight colour and `text-wrap: balance` on headings. The first Tab stop is "Skip to content". The open tab of a sprint is in the address. Dates still use the fixed locale `en-GB`. Following the browser's language would change how every date on every screen reads, so it waits for the owner.
-- **Item 16 is fixed.** On a phone every button of a request block is 36 pixels tall.
-- **Item 19 is open.** The design document says a brief shows the question, the wait and one line. Naming the blocked task adds to it, so it waits for the owner. The Questions view of issue 1567 names the blocked task and links it, so approving that view may close this item.
-Checked on 2026-12-02 against the port (s1-fix-web3). Item 19 is closed: a question's or an approval's page in the Questions view names the task it blocks and links it (`QuestionDoc` in `src/frontend/src/screens/questions.tsx`), and a request of the server carries no task at all. Item 9 is still open: in `src/frontend/src/css/tokens.css` the edge of a button (`--color-line-strong`) has a contrast of 1.7 to 1 on a surface in light mode and 1.8 to 1 in dark mode, against the rule of 3 to 1 for the edge of a control, and the palette belongs to the design file. Item 2 is still open, because the owner said the phone is not the focus for now.
-
-## 1567. The approved Questions view has open points
-
-Triage (2026-11-23): open, P2, website, medium confidence. The approved Questions view has many open points, is not on the live website, and agents are not told to write its sections. Basis: Entry lists the open points: view not wired live, Define questions absent, no instruction for Background and Impact, several owner preferences.
-
-Found: 2026-11-22, while building the owner's idea of a place for questions.
-State: Open. The owner approved the view on 2026-11-22. The points below are still open.
-
-The owner proposed a tab for one question on 2026-11-22. The first prototype put that tab on the sprint page. The owner answered the same day that the tab belongs beside Board, with a list of the questions and a full view of one question, and that a question then has no expanded view. The tab on the sprint page was taken out.
-
-The mock now has a Questions view. It is the third view in a project's row of views, and its tab counts the questions that wait. The middle holds one question as a page to read. The page is a report to skim. The question stands alone at the top. A block of facts follows: who asked, what it blocks, how long it has waited, and "Open thread". Ruled sections follow: "Background" and "Impact" as short points. The answers come last, with the agent's recommended answer first and marked, each with a "Choose" button, and then "Your own answer". The owner asked for this order on 2026-11-22: no Accept button and no recommendation at the top. A first build ended with "Before it asked", the last messages of the asking agent. The owner had it removed the same day, because the list on the right already shows the questions over time. The list of the project's questions is on the far right, in the groups Waiting and Answered, and the list's button hides it. The addresses are `/p/console/questions` and `/p/console/questions/q-open`.
-
-A question's card no longer opens a report in place. Its Details opens the question in the Questions view, and so does Deny, with "Your own answer" focused. This holds for a card in an agent's thread and on the sprint page. In the lead's conversation, a question above the message box has Details in place of "Why it matters" and "Open thread".
-
-The owner approved the view on 2026-11-22, and `design/DESIGN.md` has its rules under "The Questions view". These points are open:
-
-- Approvals are in the view for now, since the owner's yes of 2026-11-22. He said that an approval is an agent's action and not a question, and that it needs a better design of its own. The tab still reads "Questions" although it lists and counts approvals. The owner said on 2026-11-22 not to rename it, because approvals will get a home of their own later.
-- An approval's page lists four decisions, each with "Choose". On a card the same four are two buttons, each with a menu. On the page the one-time Allow reads "Allow once", and on a card it reads "Allow".
-- A row of Home that is a question or an approval now opens the Questions view. It can no longer be answered on Home. A merge and a failed start still open in place, so Home's rows behave in two ways.
-- The questions of the Define phase are not in the list. A project in Define shows "No questions" in the view while the bar above says that questions are open.
-- The page leaves out the agent's own wording of the question when the question has a report, because the report says it again. A question with no report shows that wording as its "Background".
-- A long answer wraps in the list and is not cut. The owner may prefer it cut to two lines.
-- The live website does not have the view. A question's card there still opens its details in place, until builders wire the view.
-- In an answered row of the list, the answer stands beside the picture of the agent that asked. It reads as if the agent gave the answer. The owner's picture or a check mark would say it right.
-- The two groups of the list run in opposite directions of time. Waiting starts with the longest wait. Answered starts with the newest answer.
-- The question page shows "Background" and "Impact" as short points, one claim each. An agent must write them that way. Nothing tells an agent to yet, so a real question would arrive as paragraphs.
-- Every answer on the page has an outlined "Choose" button, as the design document says of a request's buttons. The layer rules of the screen-build skill want one filled button in a row of actions.
-
-The blind review of 2026-11-22 added these points. Its table is in `design/builds/questions-view.md`.
-
-- The answers are the last thing on a tall page. With a long question and three answers, "Your own answer" is below the fold at 1440 by 900. The owner asked for the answers at the end.
-- A row of the list is 54 pixels high. The design document allows 46 for a record. The asking agent's picture sets the height of the second line.
-- An answered question shows an age in the list, such as "4 hr 56 min", and a clock time on its page, such as "16:33".
-- Blue marks every "[1]". Green marks "Recommended" and "Your answer", which cannot be pressed, and green is also the colour of a link.
-- A reference under "References" is plain text. It does not open the file.
-- At 1920 each "Choose" stands far from its answer, and the lower part of both panes is empty.
-- On a phone the question's page edge is 13 pixels and the list's is 17. The word "Questions" shows three times above the question.
-Checked on 2026-12-02 against the port (s1-fix-web3). Fixed: the live website had the question's page but hid the list of the project's questions, because only the Message board turned the list on (`ProjectView` in `src/frontend/src/app.tsx`); it now shows. An answered row of the list shows a check in the place of the asking agent's picture, and gives the answer's time as the page does, the clock time today and the day before that (`QuestionsTab` in `src/frontend/src/screens/questions.tsx`). The check is the browser test "an answered row of the Questions list marks the answer and gives the page time" in `src/frontend/e2e/permission-screens.spec.ts`. Stale: a long answer keeps to two lines in the list, a reference under References is a link to its file, and the answers are radio buttons with one "Send answer" button. Still open, each for the owner or the designer: Background and Impact have no field in the `Question` record of `src/contracts/proto/lgtm/v1/requests.proto`, because a question comes from the harness's own question tool, and giving agents a way to write them is a design decision; the name of the tab while it lists approvals; Home's two behaviours; the questions of Define; the order of the two groups; the place of the answers on a tall page; the height of a row; the colours; and the edges on a phone.
-
-## 1569. The blind review of the row of views and the stage line found fifteen faults
-
-Triage (2026-11-23): waits for the owner's decision, P2, website. A blind review of the bars above a project found fifteen faults; several were settled, and the rest need the owner's yes. Basis: Entry: findings 1, 3, 4, 7, 8, 10, 11, 14, 15 open plus new points after the stage line removal; both bars are approved screens. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-22, by a blind review the owner asked for.
-State: Open. Both bars are approved screens, so each change needs the owner's yes.
-
-The owner asked on 2026-11-22 for a review of the two bars under the top bar of a project: the row of views, and the stage line under it. A fresh reviewer was sent nineteen pictures of them, across six views, the widths 1440, 1920, 1100 and 390, dark mode, and three projects in different stages. It read the design document. It did not see the source. Its verdict was "no", with no blocker, eight findings labelled major and seven labelled minor. Nothing was changed.
-
-The findings labelled major:
-
-1. Three amber counts sit in three stacked rows: 7 on the bell, 2 on the Questions tab, and "4 requests" in the stage line. They share one colour and one shape, and none names what it counts. The project's 4 is also in the sidebar, on the Project lead's row, and in "Waiting on 4 answers", in three wordings.
-2. Nothing in the stage line shows what can be pressed. The done stages look like unselected tabs, so the line reads as a second row of tabs with "Build" chosen. "4 requests" is drawn like a label, although it opens the waiting decisions.
-3. The stage line and the board's own line disagree. For the project "Phone companion" the stage line marks Design, and the board's line 40 pixels below reads "Define · Phase 1 of 8". The stage line has six stages, and the board's line counts eight phases.
-4. The conversation button and the list button are tinted green while their panel shows, which is their normal state. The tint is the same as the current stage's. The current view, which the owner needs most, has only dark text and a thin underline.
-5. Five ruled rows and about 198 pixels stand above the first line of a diff in Git. The stage line takes 36 of those pixels on every view for one stage and one count, and more than half of its width is empty.
-6. At 1100 pixels the word "Board" shows three times in three stacked rows. "Current" is drawn four ways within 120 pixels: an underline, a green pill, and two white raised segments. The conversation's control changes its bar, its end and its shape between 1440 and 1100.
-7. The tabs move between projects. Without a count on Questions, every later tab sits 26 pixels to the left. Without Mocks, Agents to Settings sit 64 pixels to the left. Answering the last question would move seven tabs under the pointer. The design document says the tab row stays still.
-8. The tabs sit over the wrong column. They span 325 to 1003 pixels, and the pane they change starts at 758. The underlined "Board" stands above the conversation.
-
-The findings labelled minor:
-
-9. "Review" and "Hand over" in the stage line have a contrast of about 3.65 to 1 in light mode. The design document asks for 4.5 to 1.
-10. A project with no Mocks tab shows Design with the check of a finished stage. It does not say whether the stage was done or skipped.
-11. The left and right ends of the three bars share no line. On the left, six elements start at six places between 276 and 325 pixels. On the right, three end at 1419.5, 1424 and 1428.
-12. A dash in the stage line sits 12.5 pixels after the stage before it and 8 to 9.5 pixels before the next.
-13. At 1100 pixels "4 requests" starts at 838 on Board and at 856 on Git, because the switch beside it is as wide as the view's name.
-14. On a phone "Mock" is cut at the screen's edge with no fade, and the stage line shows only "Build". The "Inspecting" line of the design document is absent.
-15. The tab reads "Settings" and the design document's Names table says "Project settings". The first tab reads "End result" and the design document also calls it "the Project tab". The speech-bubble icon at the left end can read as "open chat".
-
-The reviewer also found a gap in the pictures. The worst-case data changes nothing in the two bars, so a long project name, a long branch name and a count of three digits were not judged.
-
-### The stage line was removed on 2026-11-22
-
-The owner said yes on 2026-11-22 to removing the stage line as a row. The stage is now one word at the right end of the row of views, and it opens the list of the six stages. The view below starts 36 pixels higher.
-
-- Findings 2, 5 and 12 are settled. Nothing in the row looks like a second row of tabs, the row is gone, and the dashes are gone.
-- Finding 9 is settled. A later stage in the list has the muted colour, not the faint one.
-- Finding 13 is settled above 1100 pixels. The stage sits at one place on every view.
-- Finding 6 is settled. The owner's window is 1100 pixels or narrower, and he saw the stage on a third line there. That line is gone at every width. The conversation button at the left end of the row switches between the conversation and the view.
-- Finding 1 is open. The count of requests still stands in the row, before the stage. Below 1280 pixels it leaves the row.
-- Finding 3 is open. The stage has six values, and the board's own line still counts eight phases.
-- Finding 10 is open. A skipped Design stage still has the check of a finished one, now in the list.
-- Findings 4, 7, 8, 11, 14 and 15 are open and unchanged.
-
-Two new points came with the change.
-
-- The list of stages uses the menu part, with the list in the menu's head and no items. A screen reader hears a menu with nothing to choose. A builder should give it the part for a plain pop-up.
-- Below 1280 pixels the count of requests is not in the row. With the conversation hidden, only the Questions tab and the bell then say that something waits.
-- Below about 1140 pixels the tabs of the Agent console do not all fit beside the stage. They scroll under it. At 1000 pixels two tabs are out of sight until the row scrolls. The stage takes 77 of those pixels.
-- On a narrow screen the switch between the conversation and the view is an icon with no word. The two worded buttons it replaced were easier to find.
-- On a phone the stage is not shown at all.
-- A tab that scrolls under the conversation button is cut with no fade.
-
-Update (2026-12-02, s1-fix-web4): the row of views on a server now holds every view from 1000 pixels up, so the point that the tabs scroll under the stage below about 1140 pixels is settled; the test is "every view of a project on a server fits the row from 1000 pixels up" in `src/frontend/e2e/project-view-row.spec.ts`. The list of stages is gone, so the point about a menu with nothing to choose is settled too. The row is a navigation now (issue 1619). The other findings are choices of the design, and they wait for the owner's ruling of 2026-11-25 that the rebuild decides them.
-
-## 1572. The owner's review of the website on 2026-11-23
-
-Triage (2026-11-23): waits for the owner's decision, P2, website. The owner's review of every screen left eleven questions awaiting his answers and eight blind review findings open in the new port. Basis: Entry: first list done in design/mock-vite; second list waits for the owner's answers; table in design/builds/review-2026-11-23.md.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-23, by the owner, who read every screen of the mock.
-State: Open. The first list is done in the port, `design/mock-vite/`. The second list waits for the owner's answers.
-
-The owner said that nothing in the mock is frozen for this review. All changes are in the port only. The older mock in `design/mock/` and the live website do not have them.
-
-Done in the port:
-
-1. A project opens on the Board. The End result was the first view before.
-2. The row of views no longer repeats the count of requests. The Questions tab carries the count.
-3. The button that shows and hides the conversation is named "Project lead".
-4. The End result is a document. Each statement is one line with its state as a word. The "Needs you" list became one button that opens Questions. A statement names the question that waits on it.
-5. A waiting decision above the message box has two lines: the question, then its kind, its asker and its wait. A button beside the fold opens the question in Questions.
-6. The separators between waiting decisions are brighter in dark mode.
-7. A question's answers are radio buttons, or checkboxes when more than one may be chosen, with one "Send answer" button.
-8. "Open thread" is named "Discuss", and it sits beside the asker's name.
-9. A reference on a question's page is a link to its file.
-10. An approval has two buttons, "Allow" and "Deny". Each has an arrow that offers the lasting answer. No sentence explains them.
-11. The question page had three layouts behind a switch. The owner chose on 2026-11-23: the order of the report with the one-line header. The switch is removed.
-12. A sprint's lane is one button at the top of its rail. Its menu moves the sprint. The words "Next lane" and "Force to" are gone.
-13. A move that stops a working team asks first. The dialog offers "Safe shutdown" and "Terminate".
-14. A fix sprint's label has its own column in Workflow, and the columns have space between them.
-15. The agents under Waiting and Working keep one width for the name, so the activities start on one line.
-16. A review round is a small bar chart. Each reviewer has a bar, a colour and its points. The round's total is under the bars, and everything is centred.
-17. A round's findings are rows of two lines: what was found, then its number, its statement and its reviewer.
-18. Workflow has no End result tab. The project's own End result view replaces it.
-19. The workflow's settings are a page of the project's Settings.
-20. A screen's picture in Mocks is whole, and it no longer touches the next one. Its note sits under its name.
-21. The preview of the request block on the Components tab is as tall as the other previews.
-
-Open, and each needs the owner's answer before it is drawn:
-
-1. Home. The owner wants a talk about what "Needs attention" is for, and less clutter.
-2. The three controls at the top right: "Live", the bell and Home. The owner says all three can be given another job.
-3. The two top bars. The branch menu is out of place.
-4. The stage. It is too far from the eye at the right end of the row of views. Drawn on 2026-11-23: the Status tab carries the stage, and the control at the right end is gone. It waits for the owner's look.
-5. The sidebar. The plus beside "Repositories" adds a project, not a repository. A project needs its own button, and repositories need their own place.
-6. The End result. The owner asked whether it should have a short form and a detailed form.
-7. The Phases tab of Workflow. It cannot be skimmed within a second. The owner asked what brings a person to this view at all. The owner answered on 2026-11-23 that it is a status page about agents, not about tasks. Drawn the same day: the view is named Status, its first tab is Now, the phases are one strip, and the agents come first. It waits for the owner's look. The owner also suggested a new layout for the command center, and that is not drawn.
-8. The Test runs tab of Workflow. The owner gave no change for it at first. The owner decided on 2026-11-23 to reuse the workflow elsewhere and to replace the tests with it. Drawn on 2026-11-23: it is a view of its own named Actions, after Status in the row of views. A run names its workflow file, and a Build action stands beside the test ones. It waits for the owner's look.
-9. The Agents view. The owner set it aside. The owner decided on 2026-11-23 that the tab becomes the message board. Drawn the same day, with a page for one agent beside its conversation. Issue 1593 lists what the Agents view held that has no place now.
-10. The Design view. A project may change the design too, so the view may belong in a project, where it could clash with Mocks.
-11. Where approvals live. They are in Questions for now.
-
-A blind review of the changed screens ran on 2026-11-23. Its table is in `design/builds/review-2026-11-23.md`. These findings stay open:
-
-1. Test runs cuts its step names, its log lines and its run titles while the conversation is open. A "Jobs" column holds one item, and a run's state is an icon with no word. Fixed in part on 2026-11-23: the jobs are one row above the steps when the run is narrow, so no step is cut. A run's title in the list is still cut, and a run's state in the list is still an icon.
-2. The deciding control of a question and of an approval is below the fold in the "Report" layout. At 1000 by 680 an approval's "Allow" and "Deny" are out of sight.
-3. A state is a pill in some places and a word in others: "Approved" in Mocks, "Being scored" in Review rounds.
-4. The sprint's tabs are underlined, and the tabs of Workflow, Mocks and Settings are filled.
-5. Mocks says "Approved" in its status line and again on every row.
-6. A long answer in the list of Questions is cut after two lines.
-7. Two rows of the workflow's settings are facts that cannot be changed, and they look like settings.
-8. "Stage" in the row of views and "Phase" in Workflow name one thing. Since 2026-11-23 the Status tab shows the stage, of six, and the strip under it shows the phase, of eight. The two lists are still two.
-
-Three points are about the port's own code.
-
-- The switch between the three layouts of a question was a prototype control. It was removed on 2026-11-23, when the owner chose.
-- The colours of the three reviewers are three new tokens, `--color-series-1` to `--color-series-3`. The design document does not name them yet.
-- The sample data gives each finding to one of three reviewers in turn. The engine does not record which reviewer made a finding.
-
-## 1593. Facts of the old Agents view have no place in the port
-
-Found: 2026-11-23, when the Agents tab became the message board.
-State: open.
-
-The Agents view listed every agent of a project in lanes or in a table.
-The Status view lists the agents now, and an agent has its own page beside its conversation.
-These facts and controls were only in the Agents view, and the port's mock shows them nowhere now:
-
-1. The tokens the project has used so far, and its count of turns.
-2. The subscriptions in use, each with its share used.
-3. The count "May be stuck", for agents with no output for ten minutes, and the warning on such an agent's row.
-4. The tokens of one agent. Its page shows context and turns, not tokens.
-5. The buttons on an agent's row to message it and to stop it. The conversation of an agent still has "Stop agent" where the owner may write to it.
-6. The filter by team, and the choice between lanes and a table.
-
-The live mode of the port still has the Agents tab, because its message board is a separate tab there.
-
-One more point is about the agent's page.
-In a window under 1100 pixels only one half shows, and the page half does not name the agent. The top bar's path names it, and the path is cut at that width.
-
-A second point is about the agent's page.
-With the conversation open at 1440 pixels, the task table is wider than the page. Its Points column is out of sight, and the last owner's name is cut.
-The sprint page stacks its task rows at that width, and this page does not.
-
-A third point is about what a worker changed.
-A commit on the agent's page opens the Git view, not that commit.
-An agent that writes in its team's worktree shows only the changed files that its task names, so a file it changed outside its task is not shown.
-Checked on 2026-12-02 against the port (s1-fix-web3). Fixed: in a window under 1100 pixels the agent's page names the agent in its own heading (`AgentPage` in `src/frontend/src/screens/project.tsx`). Still open: points 1 to 6 each need a place in the design, which is a designer's addition, and the task table at 1440 pixels and the commit link were not measured again.
-
-## 1594. Open points after the row of views was shortened
-
-Found: 2026-11-23, in the design of the port.
-State: open. Item 1 is fixed in 8de408af.
-
-1. The statements of the End result are not on the board. The owner expected them there. Answered on 2026-11-23: a sprint's page lists the statements it delivers, and the End result is a tab of Status after Define. Both are drawn. The owner will have the End result tab redesigned later. In the sample data only four sprints name their statements.
-2. The terminal and a change of project. The owner said this needs a discussion. In the port the panel stays open and shows the sessions of the project that is now open.
-3. The terminal outside a project. The sidebar's item switches the panel on, and nothing shows until a project is open.
-4. The layout of Status. The owner liked the earlier version too: the phases as a vertical line on the left and the facts on the right. The port keeps the strip across the top. Both are not drawn side by side.
-5. Mocks and Design. The owner said both are needed and that the mocks will be redone. Whether they become one view is not decided.
-6. Files. The owner opens it rarely and still wants it. It stays in the row.
-7. A window under 1100 pixels has no button for the conversation with a name. It is an icon, as before.
-
-## 1613. Most of the website's records are not in the contract yet
-
-Found: 2026-11-23, when the owner split the product into a website, a server and a client.
-State: open.
-Where: `src/frontend/`, `src/contracts/` and `src/mock-server/`.
-
-What happens: the website reads only the session and the machines from a server. Every other record is sample data that the page makes itself and changes in the browser's memory.
-What should happen: the website holds no sample data. Every record comes from the server through the contract, and every change is a call.
-Why it matters: the owner cannot write the server in Go against the contract until the contract covers what the website does.
-
-The records still inside the page, in the order they should move:
-
-1. Harnesses and their accounts. They belong to a machine, so they follow the machines.
-2. Repositories and projects, with creating, renaming and archiving a project.
-3. Teams and agents, with stopping and resuming an agent.
-4. Questions and approvals, with their answers. Home and the Questions view read them.
-5. An agent's conversation, with sending a message. This is the largest stream.
-6. The board: epics, sprints and tasks.
-7. The End result and Define.
-8. Status and review rounds, Actions, and the message board.
-9. Git, Files and the terminal.
-10. Mocks and Design, notifications, usage, and the settings of the service and of a project.
-
-The port has 395 places that ask `live.on`. They belong to the older live website, for the engine in `packages/`. Each one leaves when its records move.
-
-Open points for the owner:
-
-1. An address with no scheme is `https`, unless it is this computer or port 80. A server on the local network over `http` must be typed with `http://`. The website connects to it, and then blocks the sign-in, because the owner's rule is "HTTPS or loopback". The rule covers both the page's address and the server's address. The owner had HTTPS turned on for the development server on 2026-11-23, with a certificate it signs itself. A browser on another computer signs in at `https://<address>:4179/` with the server address `/`. From that HTTPS page, the address `:4180` fails, because the mock server speaks `http` only.
-2. The session is a cookie with `SameSite=Strict`. A website on another site than its server cannot send it. A website and a server on one host with two ports can. A website whose host passes the calls on to the server can too, and the address `/` does that since 2026-11-23. A hosted website for many servers needs another answer.
-3. `ReconnectClient` asks the server to call an offline client. A client that dials the server cannot be called. The call may have to go.
-4. The Machines page shows the roles "Master" and "Worker". The contract has no roles: one client runs on the server's machine, and the page shows that one as "Master".
-5. A client's name may repeat the name of a client that waits for approval. The mock server allows it.
-
-Open points in the code:
-
-1. The website still reads the fonts, CodeMirror, the plans and the default workflow from `design/mock/`.
-2. The user interface parts are not a package of their own. `src/frontend/src/ui.tsx` imports the store and the actions, so it cannot be used alone yet.
-3. Removing a machine also removes its subscriptions and stops its agents. The page does that itself, because those records are not on the server yet.
-4. The mock's menu of preview states sets the session in the page only. The server does not know.
-5. No test covers the address rules, the mock server or the contract. The owner asked for no tests during design.
-6. The older documents and the hand-over files in `design/builds/` still say `design/mock-vite/`.
-
-## 1614. Open points of the Map view
-
-Found: 2026-11-23, when the Map view was drawn in the website at the owner's request.
-State: open.
-Where: `src/frontend/src/screens/map.tsx`, `src/contracts/proto/lgtm/v1/map.proto` and `src/mock-server/`.
-
-What happens: the Map view works against the mock server only.
-What should happen: the view reads the map of the project's own checkout from the real server.
-Why it matters: the owner sees a sample map, not the map of the project that is open.
-
-Open points:
-
-1. The sample map is the map of a private repository. The mock server reads it from that repository's folder by a path in `LGTM_MOCK_MAP`. It is not in this repository, because it describes another product's code. With no path, the view shows a placeholder page. This repository has no map of its own yet.
-2. The live website hides the Map view. The engine already has `project.map`, `project.map.open` and `project.map.release`. Joining them to this view is builders' work.
-3. The real server must serve the page from a separate hostname, as `SECURITY.md` says. The mock server serves it from its own address with a sandbox only.
-4. Floorplan's page has its own "Ask" bar. It cannot work inside the frame, and it says "Asking is unavailable". The conversation with the project lead is beside the map. Hiding the bar would mean changing the page.
-5. "Build map" and "Update map" leave no line in the project lead's conversation. In the real product an agent does the work, and the owner should see it there.
-6. The line says when the map was built. It cannot say whether the map still matches the code.
-7. The row of views now has nine entries on a project with mocks. Issue 1592 is about that row's length.
-8. The website has no map icon. The empty state uses the network icon. The icon list is generated from `third_party/lucide/`.
-9. The view was checked at 1440 and 1000 pixels in dark and light, in Chromium only. No blind review and no space checks were run.
-
-## 1615. What the Actions view does not have yet, measured against GitHub
-
-Found: 2026-11-23, when the Actions view got a rail of its actions, with GitHub's Actions tab as the yardstick.
-State: open.
-Where: `src/frontend/src/screens/workflow.tsx`, the part named `Runs`, and `src/frontend/src/actions-data.ts`.
-
-What happens: the view lists the runs and the actions, and it opens an action's file. It leaves out several things GitHub has.
-What should happen: the owner decides which of them this product needs.
-Why it matters: the owner named GitHub as the yardstick.
-
-The yardstick was GitHub's layout as I know it. Mobbin has no picture of GitHub's Actions tab, and no page of GitHub was read for this change.
-
-Not drawn:
-
-1. Filters by status, branch, event and who started the run. The view filters by action only.
-2. Pages of runs. The list shows every run. A project with hundreds of runs needs pages or a "Load more".
-3. Stopping a run, and running only the failed jobs again.
-4. Turning an action off.
-5. A summary of a run: the drawing of its jobs, its notes and the files it left.
-6. GitHub's management pages: caches, runners and usage. Machines and Usage in the sidebar cover part of this.
-
-Open points:
-
-1. With the conversation open on a screen 1440 pixels wide, the list of runs is 208 pixels wide. A run's title takes two lines there, and a longer title is cut after the second line.
-2. The sample has the same four actions for every repository.
-3. The actions and their runs are still sample data inside the page. They are item 8 of issue 1613.
-4. No blind review and no space checks were run on this view.
-
-## 1616. Several views forget their choice when Back returns to them
-
-Found: 2026-11-23, when a view's own header got a Back button.
-State: open.
-Where: `design/flows.md`; `src/frontend/src/lib.tsx`, the part named "where the owner came from"; `Back` in `src/frontend/src/ui.tsx`.
-
-What happens: Back shows on every screen that `design/flows.md` marks for it, after the owner followed a link to get there. It returns to the address they came from. A view that keeps its choice in the page, not in the address, opens at its start.
-What should happen: a view opens as the owner left it.
-Why it matters: the owner asked that Back takes them to where they came from.
-
-Views that open as they were left: Files (the open file), a sprint (its tab and its task), one question, Actions (the chosen action and the open run).
-
-Views that forget, found by reading the code and not by trying each one:
-
-1. Status: the chosen phase, and on Review rounds the chosen round and its filter.
-2. The message board: the search text and its filters.
-3. The board: the search text and the chosen epic.
-4. Mocks: the open item and the filter of the data.
-5. Git: the open file and the open commit. Back from Git to a file works. Back to Git opens its first file.
-6. No view returns to where it was scrolled.
-
-Open points of the button itself:
-
-1. A task opened from its own sprint shows the arrow to the board, not Back. The task has a Close button that shows every task again.
-2. On a screen 1000 pixels wide, Back in the Git bar leaves less room for the name of the worktree's owner, which is cut.
-3. The Git view with no worktrees has no Back. The end result of a project in Define has none either.
-4. Back on Review rounds and on one screen of the mocks is built and cannot show today, because no link from another view opens them.
-5. A phone has no Back in the file header or above a question. That place holds the arrow to the list.
-6. On a wide screen a file chosen in the tree takes the place of the open file in the browser's history. The browser's own Back no longer steps through the files.
-7. A move counts as a link when the address changes within one second of a click outside the standing lists of places. A move that a screen makes later than that shows no Back.
-8. A move from the search of projects and agents by the keyboard shows no Back.
-9. The older layout in the same code, used when the live engine is on, was not checked.
-10. All twenty-one flows in `design/flows.md` were walked by hand-written scripts, in Chromium only. No test in the repository covers any of them, and no blind review was run.
-
-Update (2026-12-02, s1-fix-web5): two points are fixed, one is stale, and the rest stay open.
-
-- Point 6 of the views is fixed. Back and Forward return a view to where it was scrolled. The page keeps, for each entry of its history, how far each scrolled box was down, and sets it again when the owner returns ("where the owner came from" in `src/frontend/src/lib.tsx`). A conversation keeps its own place at its end. The positions last as long as the page, so a reload forgets them.
-- Point 8 of the button is fixed. A move chosen in the search of projects and agents by the keyboard now offers Back, as a click does (`followed` in `src/frontend/src/lib.tsx`, used by `Switcher` in `src/frontend/src/dialogs.tsx`).
-- Point 5 of the views is stale. Git keeps the open file and the open commit in the page's state, so Back to Git opens the file that was open. This was checked in a browser on the sample workspace.
-- Points 1 to 3 of the views were settled with issue 1623: Status, the Message board and the Board keep their choices in the address.
-- Point 4 of the views stays open. Mocks keeps its open change and its filter of the data in the page. A server shows Design as not connected, so this waits for its contract in stage 2.
-- Points 1 to 7, 9 and 10 of the button stay open as choices of the design or notes on what was not tried.
-
-The tests are "Back returns a view to where it was scrolled" and "a move chosen in the search by the keyboard offers Back" in `src/frontend/e2e/later-website-points.spec.ts`. Each fails without its fix.
-
-## 1617. What the project's Settings does not have yet, after its rework
-
-Found: 2026-11-23, in the owner's review of the views of a project.
-State: open. The rework is built in the website and the mock server. The points below remain.
-Where: `ProjectSettings` in `src/frontend/src/screens/service.tsx`; `Settings` in `src/frontend/src/screens/workflow.tsx`; `PreviewSettings` in `src/frontend/src/screens/browser.tsx`; `design/builds/project-settings.md`.
-
-What happened: the owner wanted the project settings page reworked, and asked for a critique and an overhaul. An independent reviewer scored the old page 19 of 40. Settings now has four short pages, and `design/builds/project-settings.md` records what changed and why.
-
-What remains:
-
-- An assignment that waits for the owner's approval shows only as a dot on the Settings tab and on its Agents page. The reviewer's advice was to raise it as a question in the Questions view. That is not built.
-- "Delete team" is still in Settings, as an icon. The reviewer's advice was to move it to the team's own page.
-- The Workflow page names the workflow, "Build loop", as a link to the Workflows page. A project cannot choose another workflow here.
-- A project has no settings for its own notifications or for a limit on its usage. The reviewer looked for both.
-- The previews come through the contract. Every other setting on these pages is still sample data in the page, as issue 1613 records.
-- A preview's command runs on the owner's machine, and the Previews page lets the website set it. Issue 1618 records the rule the real server needs.
-- A preview has no worktree of its own. It runs in the project's worktree.
-- The older layout, used when the live engine is on, shows General and Agents as one page. It was not opened in a browser after this change.
-- At 1000 by 680 three of the four pages scroll, by 40 to 80 pixels.
-- The pages were not tried with worst-case data, and the space checks were not run.
-
-Fixed in the same change: the sample data named the real owner's account in the address of the sample repository, in `src/frontend/src/data.ts` and `src/frontend/src/screens/design.tsx`. It names the sample owner now.
-
-Reviewed on 2026-11-23, after the build: one blind reviewer, the space checks and the scripted access checks. `design/builds/project-settings.md` lists each finding and its answer. The reviewer's blocker was real: the port field of a preview was 22 pixels wide and showed half a digit. It is fixed. Left open from that review:
-
-- A row's help covers the row under it while it is open.
-- The select beside "Use for Plan, Build, Review and Test" has no visible name.
-- "Need-to-know", "Remove agent credits" and "Stuck at" are the product's own words, explained only in the row's help.
-- A control that is off, such as "Delete project", gives its reason only as hover text.
-- The Previews page is mostly empty, and the General page is a third empty, at 1440 by 900.
-
-Update (2026-12-02, s1-fix-web5): left open. Each remaining point is an addition that the design has not made, or a record for stage 2. These pages are the sample's (`ProjectSettings` in `src/frontend/src/screens/service.tsx`). A server shows `RealProjectGeneral` and `RealProjectSettings` instead.
-
-## 1618. The Browser page shows a product only when the product works without an origin of its own
-
-Found: 2026-11-23, when the Browser page of the Design view was built.
-State: open. The page works on the mock server's sample page.
-Where: `src/contracts/proto/lgtm/v1/preview.proto`; `src/mock-server/src/engine.ts` and `serve.ts`; `src/frontend/src/screens/browser.tsx`.
-
-What happens: the product's pages are code that agents wrote, so the website shows them in a frame with `sandbox="allow-scripts allow-forms allow-popups"`. The frame has no origin. That keeps the product's code away from the owner's session. It also means a product cannot use cookies, `localStorage` or a service worker there, and many real products need one of them to start.
-
-What a real server must do before this limit can go:
-
-- Serve each preview from a hostname of its own, apart from the website's, as `SECURITY.md` requires for a codebase map. Only then may the frame have `allow-same-origin`.
-- Pass on every path of the product, with its scripts, its styles and its pictures. The mock server answers one address with one page.
-- Pass on the WebSocket that a development server uses to reload the page.
-- End every open address of a preview when the preview stops. The mock server does this.
-
-Other open points of the page:
-
-- A preview's command runs on the owner's machine. Starting one from the website is the same power as running a command, so the real server needs a rule for which commands a preview may have.
-- The sizes are Phone, Tablet and Full. A size cannot be turned on its side, and no size can be typed.
-- The page was not tried with a real product, with a game, or with an Expo web build.
-- Reload opens a new address and loads the product's first page. It does not reload the page the owner had moved to inside the product.
-- The row of pages of Design has seven entries. At 1000 pixels they fit with 0 pixels to spare in the sample, so a longer count or one more page makes the row scroll.
-- A link from Status into Design (flow F-25 in `design/flows.md`) was not walked in a browser.
-
-Added on 2026-11-23: the Browser page has a "Pick an element" button. It turns on and off, and it picks nothing. The picker needs a browser extension, as `docs/research/2026-11-23-element-picker-and-browser.md` records. The owner also asked for the Browser page to load a plain address, with no command. That is not built, and the Previews page of Settings still holds a command.
-
-## 1619. The shell fails five access checks on every page
-
-Found: 2026-11-23, by the scripted access checks of the design plugin, run on seven pages of the website.
-State: open. Three findings of the same run are fixed, and they are listed at the end.
-Where: `src/frontend/src/app.tsx`, `src/frontend/src/ui.tsx`, `src/frontend/src/css/base.css`, `src/frontend/src/screens/files.tsx`.
-
-What happened: the check runs axe-core, walks the page with the Tab key, and applies the text spacing of the Web Content Accessibility Guidelines (WCAG). These failures are in the parts around every view, so every page reports them.
-
-- **The row of views is a list of tabs that holds other things (WCAG 1.3.1).** `.tabrow` has the role `tablist`, and it also holds the "Project lead" button. The views are links, so the row is navigation: a `nav` with `aria-current` on the open view.
-- **Faint text is below the contrast bar (WCAG 1.4.3).** The faint colour on the raised surface measures 4.19 to 1 in the dark theme, and the bar is 4.5 to 1. It shows in the head of the chat column and in the context meter, at 11 and 12 pixels.
-- **Three menus of the message box have a name that leaves out their words (WCAG 2.5.3).** The buttons are named "Subscription", "Model" and "Effort", and they show "Claude Code · Max", "Opus 5.5" and "High".
-- **The file editor holds the Tab key (WCAG 2.1.2).** Tab indents inside the editor, so the keyboard cannot leave it with Tab. The editor's focus ring also changes too few pixels to be seen (WCAG 2.4.7).
-- **Seven labels are cut off under the WCAG text spacing (WCAG 1.4.12).** They are in the sidebar and in the row of views.
-- **The folder of a worktree is cut off in the side of Files.** The space check reports it. The end of the path shows, and the whole path is hover text only.
-
-Not tested by the script, and not tested by hand: a screen reader, status messages (WCAG 4.1.3), content on hover (WCAG 1.4.13), forced colours, and the keyboard beyond the Tab walk.
-
-Fixed in the same change: a sidebar link said "pressed" where a link is "current"; the "Add a task or a file" button had no name; the pickers of Browser and Files had a name that left out their words; the help mark in a table's header stayed invisible when the keyboard reached it; the "Skip to content" link slid in over 120 milliseconds and now shows at once.
-
-Update (2026-12-02, s1-fix-web4): points 1 and 2 are fixed, and points 3 to 6 stay open.
-
-- Point 1 is fixed. The row of views of a project and of a repository is a `nav` with its name, and the open view's link carries `aria-current="page"` (`Tabs` in `src/frontend/src/ui.tsx`, the rows in `src/frontend/src/app.tsx` and `src/frontend/src/screens/repo.tsx`). The test "the row of views is a navigation whose open view is the current page" in `src/frontend/e2e/project-view-row.spec.ts` fails without the fix.
-- Point 2 is fixed. The faint colour on the raised surface measures 4.57 to 1 in the dark theme with the present tokens.
-- Point 3 is open. The menus of the message box and of the lead's choices in the new project form still have names that leave out their words.
-- Points 4 and 6 are open. They are in the sample's Files view; on a server the Files view is not connected yet.
-- Point 5 is open. It was not measured again.
-
-## 1620. What the blind review of the Design view left open
-
-Found: 2026-11-23, by a blind reviewer who read twenty pictures of the Design view, Files and Git.
-State: open. Four findings are fixed, and they are listed at the end.
-Where: `src/frontend/src/screens/mocks.tsx`, `src/frontend/src/screens/browser.tsx`, `src/frontend/src/screens/map.tsx`, `src/frontend/src/screens/design.tsx`.
-
-What remains:
-
-- **"Open in a new tab" does not show on sample data.** The Browser page and the Architecture page show it only against a server, because a sample page has no address that a new tab can open.
-- **One kind of picker has three looks.** Git has a bordered select, Browser has bold text with no border, and Files has code text with its arrow at the far right.
-- **"Approved" is a green pill on every row of Screens,** and once more in the line above the table. It is the usual state.
-- **"Request changes" does not say on what,** on a Screens page where every screen is approved.
-- **The Design file opens at 20 percent in a narrow pane.** The frames are too small to read until the owner zooms.
-- **The name of the design file is cut off** in the bar, in a pane of 680 pixels.
-- **The line beside Generate is empty while Commit is off.** The text "Write a message first" was removed at the owner's request on 2026-11-23, so this stays.
-- **The icon button of the Architecture page has no word.** Its hover text says "Focus on the diagram".
-- The reviewer named colour pairs to measure. Only the faint text was measured, in issue 1619.
-
-Fixed in the same change: the Design file opened with its first column of frames cut off, because the framed sign-in screen took the focus and the browser scrolled to it; the row of pages cut "Architecture" when Back stood in it, and Back now gives up its word in a tight row; at 320 pixels the open page was out of sight in the row, and the row now scrolls to it; the worktree menu said "Assigned" where the other rows name a machine.
-
-## 1621. What the command centers and the repository's view leave open
-
-Found on 2026-11-23, while the command centers and the repository's view were drawn in `src/frontend/`.
-The owner chose the grid for both on 2026-11-24, and the other layouts were removed.
-Three points were closed in the same change: the scripted access checks were run, the worst-case data was tried, and a blind review was done.
-What is left is not fixed.
-
-1. **Some numbers are made up.** The tasks finished on each day, the tokens on each day, the sprints merged in each week and the full runs in each week come from the id of the project or the repository. They are not records. They are not in the contract, and neither are the plan of a repository and the repository agent. They join the list in issue 1613.
-2. **The command center and Status overlap, and the owner keeps both.** "Needs you", "Working now", the phases and the checks are on Status as well. The owner decided on 2026-11-24 that Status keeps its Overview page. Nothing is left to do here.
-3. **A chart's numbers were not heard with a screen reader.** Fixed in part on 2026-11-24: "Show the numbers" under a bar chart puts a table in its place, which a keyboard reaches. The small line of Usage has no table.
-4. **A widget cannot be dragged, and the arrangement is not on the server.** Fixed in part on 2026-11-24: "Arrange the widgets" moves a widget, sets its width and hides it, and the browser remembers. Another browser shows the usual arrangement. There is one dashboard for all projects, and one for all repositories.
-5. **The Git view of a repository says "Agents never edit it directly".** A repository agent that works in the main checkout does not fit that sentence. The owner has not said whether that agent may commit there.
-6. **A repository had no architecture diagram on sample data.** Fixed on 2026-11-24: the sample starts with a diagram of the main checkout of `lgtm-studio`.
-7. **The live website keeps the older repository page.** The engine knows no repository agent.
-8. **The first address of a project changed.** A project past Define opened on `board`, and it now opens on `center`. The lead's own address shows the command center as well.
-9. **The sidebar cuts a very long project name.** Kept on 2026-11-24: the row now says its whole name on hover, and the space check is told that the cut is meant.
-10. **The shell around the command center still fails the access checks of issue 1619.** The row of views, the composer and the sidebar have the same findings as on every other page.
-11. **The blind review was not repeated after its fixes.** `design/builds/command-center.md` lists its fifteen findings and what was done. The reviewer did not see the worst-case pictures, the empty states, the open menu or a width of 320 pixels.
-12. **The contrast of the phase segments and of a meter's empty track was not measured.** The reviewer estimated the track at about 1.2 to 1 against its tile. The track is the website's own `.progress`, so a change reaches every meter.
-
-## 1622. What the lead menu, the arranged widgets and the workflow versions leave open
-
-Found on 2026-11-24, while the three were drawn in `src/frontend/` on sample data. Nothing here is fixed.
-
-1. **Workflow versions are not in the contract.** The Workflows page still asks the engine with its own request names, and the sample keeps the versions in the browser. The requests for the list of versions and for one version do not exist in the engine, so the live website shows no versions. This joins issue 1613.
-2. **The owner has not settled three points of the versions.** The number kept is 20, as proposed. Whether the engine adds to an existing `.lgtm/.gitignore` is open. What else that file ignores is open.
-3. **The menu of versions shows no difference.** A version must be put in the editor to be read. It does not say what changed.
-4. **The lead menu lists only leads.** A builder, a reviewer or a test runner opens from the sidebar or from Status, and stays read only.
-5. **The chosen lead is not in the address.** A reload goes back to the project lead.
-6. **The arrow of the lead menu scrolls away in a narrow window.** The conversation's button stays at the left end of the row, and the arrow beside it does not.
-7. **A repository has no lead menu.** Its conversation is with the repository agent only.
-8. **A tile's content is dimmed while the owner arranges.** Its links are not pressed by a pointer, and a keyboard still reaches them.
-9. **None of the three had a blind review, worst-case data or the scripted access checks.** The eight space checks pass on the command center while arranging, at 1440 by 900 and at 1000 by 680.
-10. **A read-only review of the older open issues is in `docs/research/2026-11-24-website-leftovers-review.md`.** It says which points of issues 1572, 1593 to 1595 and 1613 to 1620 still hold, and which issue texts are out of date. The issue texts were not updated.
-
-## 1623. What adding a repository and the terminal's place leave open, and what the same change fixed
-
-Found on 2026-11-24, while both were drawn in `src/frontend/` on sample data, by the owner's word of that day.
-
-### Open
-
-1. **Nothing of "Add a repository" is in the contract.** The dialog, the tracked state and "Set up" change the sample in the browser. The live website keeps "New project" on the plus. The contract needs a tracked repository with no folder, a request to set one up on a client, and the progress of the clone.
-2. **How the server reaches GitHub is not decided.** The owner is not sure. Claude Code in the cloud offers two ways: a GitHub App that is installed on each account or organization, and the token of the owner's own `gh` command, sent from a terminal. The sources are https://code.claude.com/docs/en/web-quickstart and https://code.claude.com/docs/en/claude-code-on-the-web. Either way the server would hold a credential for GitHub. `SECURITY.md` has no rule for that yet, so it needs one before this is built. The owner said on 2026-11-24 that a GitHub App is preferred and that OpenBao holds the secrets. The owner decided on the same day that pushes and pull requests appear as the app's bot by default, and that the owner can choose "Me" for the service or for one project. "Me" relies on a GitHub App's user access token, which acts for a person without a `gh` login on each client. That needs a check against GitHub's documentation before it is built. Whether a commit made on a client gets GitHub's "Verified" mark is a separate question, and it is open.
-3. **A link alone does not prove access.** An SSH link works only when the chosen client machine has a key for it. The page does not check that before "Set up".
-4. **The sample connects GitHub with one press.** No sign-in is drawn, and neither is the making of the GitHub App. Service settings has a "GitHub" section since 2026-11-24, with the account, the bot's name and "Disconnect". The live website does not show the section.
-5. **Only GitHub is drawn.** The owner named other hosts as a later menu.
-6. **The owner asked for variants from Mobbin, and one was built.** It follows v0's "Import from GitHub": the link above, the account's list under it. Two others were looked at and not drawn: Render's page with the hosts in a side column, and a three-step wizard as Greptile and Amazon Web Services Amplify have.
-7. **The plus of the folded sidebar still adds a project.** Only the plus beside the "Repositories" label changed.
-8. **The contract has no word for a machine that only runs the server.** The list of places for a terminal shows every machine. `hosts_server` says that a machine runs the server, and not that it runs nothing else.
-9. **A repository on two machines offers one place.** The terminal opens in the first folder of the repository.
-10. **The terminal of a machine is a sample shell.** It lists the folders of the repositories on that machine and knows little else.
-11. **"Pick an element" stays as it is.** The owner said on 2026-11-24 that it is only drawn for now, and that how it works is still to be decided. This is point 11 of issue 1618.
-12. **None of this had a blind review, worst-case data, the scripted access checks or a look in the light theme.** The new faint colour was measured by its numbers on the five surfaces of both themes. The space checks were run again on the command centers, the repository and the workflows page, and they found nothing new.
-13. **The board's "empty-pane" findings and one "uneven-padding" finding on Workflows are older.** The space checks report them at 1440 by 900. This change did not cause them, and they are not fixed.
-
-### Fixed in the same change
-
-The read-only review in `docs/research/2026-11-24-website-leftovers-review.md` listed these as still open. The texts of the older issues were not edited.
-
-- **Issue 1594, point 3.** "Terminal" outside a project now asks for a place and opens there.
-- **Issue 1572, question O5.** The plus beside "Repositories" adds a repository.
-- **Issue 1593, point c.** A commit on an agent's page and on the command center opens that commit in Git's History.
-- **Issue 1572, finding B5, and issue 1620, point 3.** The Design table says "Approved" once.
-- **Issue 1572, finding B1, and issue 1615, point O1.** A run says its state in a word, and its title wraps.
-- **Issue 1593, point a, and issue 1594, point 7.** In a narrow window an agent's page names the agent, and the conversation's button says a word.
-- **Issue 1616, points 1 to 3.** Status, the board and the message board keep their choice in the address.
-- **Issue 1595, faults 3 to 5.** A wrong sprint tab moves to the tab that opens. An unknown agent says "This agent does not exist". A team's page marks Status.
-- **Issue 1619, point 2.** Faint text is at least 4.57 to 1 on every surface.
-
-## 1624. What the move of four pages into Settings leaves open
-
-Found on 2026-11-24, while Machines, Harnesses, Notifications and Workflows moved into Settings in `src/frontend/`, as the owner asked that day. Nothing here is fixed.
-
-1. **The Machines table is wider than its place at 1440 by 900.** The list of Settings takes 208 pixels, so the "Mem" column is cut and the table scrolls sideways.
-2. **Two entries have nearly the same name.** "Workflows" is the page of workflow files. "Workflow" is the section of the service's settings for the build loop. They sit in one list now.
-3. **Settings opens on "Appearance", the fifth entry.** The first four entries are the pages that moved in.
-4. **The list has twelve entries.** In a narrow window it is one row that scrolls sideways.
-5. **The live website is unchanged.** Its sidebar keeps the five entries in the foot.
-6. **"Usage" is alone in the sidebar's foot.** The owner did not say where it goes.
-7. **The move had no blind review, no space checks and no look in the light theme.** It was walked at 1440 by 900 and at 1000 by 680 in the dark theme, and no page was wider than the window.
-
-## 1625. What the board of a repository leaves open
-
-Found on 2026-11-24, while the board of a repository was drawn in `src/frontend/`, as the owner asked that day. Nothing here is fixed.
-
-1. **Two cards could carry the same identifier.** This was closed the same day: every identifier now starts with the letters of its repository and its project.
-2. **A drag orders cards across projects.** A card dropped between two cards of another project takes a rank among them. A project's own board then shows its cards in that order.
-3. **There is no epic on the repository's board.** The card, the Table and the filter name the project in place of the epic.
-4. **The Roadmap lists a project that has no sprint as an empty row.** "Phone companion" and "We're trying issue 940" are such rows in the sample data.
-5. **The live website is unchanged.** A repository has no page of this kind there.
-6. **Nothing new is in the contract.** The board reads the sprints the website already holds, and the contract does not yet say that a server sends the sprints of every project of a repository in one answer.
-7. **The board had no blind review, no space checks and no look in the light theme.** It was walked at 1440 by 900 and at 1000 by 680 in the dark theme, with no page error and no page wider than the window.
-
-## 1626. What the drawn screens of a repository leave open
-
-Found on 2026-11-24, while the "Screens" page was added to a repository's Design view in `src/frontend/`, as the owner asked that day. Nothing here is fixed.
-
-1. **Nothing says how a project's screens reach the main checkout.** The sample data holds the two lists apart. A merge does not move a screen from a project's list to the repository's list.
-2. **"Changing in" matches a screen by its identifier.** The contract has no field that ties a project's screen to a screen of the main checkout.
-3. **A project's list is not checked against the main checkout.** The owner said that a project shows only what it changed. The sample data of each project already holds only such screens, and no code enforces it.
-4. **The owner cannot ask for a change from the repository's screen.** There is no comment box there. A change starts in a project.
-5. **A repository has no "Components" and no "Data" page.** A project's Design view has both.
-6. **The tools above an open screen wrap to two rows at 1000 by 680.** The arrow to the next screen drops under the name. A project's screen has the same row.
-7. **The sample drawing of "Service settings" is the phone's notification screen.** The sample data has five drawings, and none is of the service's settings.
-8. **The contract and the live website are unchanged.**
-9. **The page had no blind review, no space checks and no look in the light theme.** It was walked at 1440 by 900 and at 1000 by 680 in the dark theme, with no page error and no page wider than the window.
-
-## 1627. What the new identifiers of sprints and tasks leave open
-
-Found on 2026-11-24, while the identifiers changed to the form "LS-AC-12" in `src/frontend/`, as the owner decided that day. Nothing here is fixed.
-
-1. **The form is the designer's reading of the owner's words.** The owner named the repository's letters, the project's letters and a number. The hyphens between them, and "AC" for "Agent console" in place of "AA", are choices the owner has not confirmed. The owner answered the same day: a project has a code given in order, "A01" to "A99" and then "B01", so an identifier is "LS-A01-12". The hyphens are still the designer's choice.
-2. **The letters are taken from the name.** The owner's example "AA" may mean letters given in order, "AA" then "AB". The website gives letters from the name and the next free pair on a clash. This was closed the same day for a project, which now has a code given in order. A repository's letters are still taken from its name.
-3. **Nobody can change a repository's or a project's letters.** The project's settings only show them. A repository's letters are shown nowhere but in an identifier.
-4. **A card no longer says that a sprint is a fix sprint.** "FX" said so. The sprint's own page still says "Fix sprint".
-5. **A repository's own sprints and tasks are not drawn.** The owner said a repository makes them too. The form "LS-12" is written in the design and nothing shows it.
-6. **The contract is unchanged.** It has no field for a repository's letters, and it does not say that the server gives the numbers. The server has to give them, because two clients can add a task at the same moment.
-7. **A team's branch takes the identifier in small letters,** such as `feat/agent-console/ls-ac-3`.
-8. **The live website keeps its old labels.**
-9. **The change had no blind review, no space checks and no look in the light theme.** It was walked at 1440 by 900 and at 1000 by 680 in the dark theme, with no old identifier left on eleven pages and no page error.
-
-## 1628. What the new "Add a repository" dialog and Connections leave open
-
-Found on 2026-11-24, while the dialog was drawn again and "Connections" was added to Settings in `src/frontend/`, as the owner asked that day. Nothing here is fixed.
-
-1. **Connections lists GitHub only.** The owner said the secrets are in OpenBao. Nothing shows whether the server reaches OpenBao, or at which address. The notification server and the subscriptions of the harnesses are on other pages.
-2. **"Connect GitHub" connects at once.** The real step leaves the website for GitHub, where the owner installs the GitHub App and chooses its repositories. That step is not drawn.
-3. **Nobody can change which repositories an account shares.** The table says "All repositories" or a count, and GitHub's own page is where it changes. There is no link to that page.
-4. **Adding a repository closes the dialog.** The owner who wants three repositories opens the dialog three times.
-5. **The search looks in one account at a time.** A word does not find a repository of the other account.
-6. **A link to another host than GitHub is taken as it is.** Nothing says whether the server can reach that host.
-7. **The address of the old section, `settings?section=github`, now opens the first section.**
-8. **The contract and the live website are unchanged.**
-9. **The three changes had no blind review, no space checks and no look in the light theme.** They were walked at 1440 by 900 and at 1000 by 680 in the dark theme, with no page error.
-
-## 1629. What the audit of the wording leaves open
-
-Found on 2026-11-24, while conversational headings and labels were renamed in `src/frontend/`, as the owner asked that day. The section "A heading is a noun label" of `design/DESIGN.md` lists every name that changed. Nothing here is fixed.
-
-1. **The new names are the designer's choices.** The owner named one, "Breakdown". The owner has not read the others.
-2. **Instructions on screens were removed the same day, except these.** The first-run pages lost the line under each step's heading the same day, when the owner said so. The dialog that adds a folder and the Workflows page lost their sentences the same day too. The Workflows page now does not say that choosing a workflow for a project is not built, so a saved workflow looks as if it applies. The owner has not read the removals.
-3. **Sentences that report an event still say "you".** A toast says "You stopped this reply.", and a status says "Waiting for your answer".
-4. **The drawn phone screens of the sample project keep the old notification names,** such as "An agent asks you a question". They are sample drawings of another project.
-5. **The live website is unchanged.** It is still built from `design/mock/`, which holds the old names.
-6. **A project's code cannot be changed, and the contract does not hold it.** The server has to give the code, because two clients can create a project at the same moment.
-7. **Older sections of `design/DESIGN.md` and older entries of this file still quote some old names.** Five names were replaced across the documents, and the rest were left as history.
-8. **Nothing here had a blind review, a light-theme look or a test.**
-9. **Two harnesses of the first-run step show a line that starts with a dot.** "Gemini CLI" and "Cursor" have no models in the sample, so the line under each reads "· ACP mode". This was seen on 2026-11-24 and is older than the audit. It was closed the same day: the step no longer lists models or the run mode.
-
-## 1630. What the first-run list of harnesses leaves open
-
-Found on 2026-11-24, while the first step of the first-run setup was redrawn in `src/frontend/`, as the owner asked that day. Nothing here is fixed.
-
-1. **"Add harness" installed at once.** This was closed the same day: a dialog now shows the commands and asks first. The rest of this point is still open. The step did not show the commands that run on the server, and it did not ask first. The dialog "Add account" in Settings shows the install recipe and its source. A program installed from a web page is a security matter, and `SECURITY.md` has not been read against this step.
-2. **The sample installs Cursor like any other harness.** Its recipe in the sample is a script fetched from the internet, and Settings marks it as not automatic. The step should send the owner to the recipe for a harness the server may not install by itself.
-3. **"Detected" means two things.** The engine ships its own copy of Claude Code and of Codex with their Agent Client Protocol (ACP) adapters, in `packages/engine/src/harnesses/programs.ts`. Gemini CLI and Cursor are found on the machine's `PATH`. The step shows one list and does not tell the two apart.
-4. **Interactive mode will need the terminal program of Claude Code and of Codex.** The adapters do not open it. The step does not say whether that program is on the machine.
-5. **A failed install is not drawn.** The row says "Installing…" and then shows a version.
-6. **The live first-run page is unchanged.** `LiveFirstRun` in `auth.tsx` still has the heading "Connect a subscription". The contract is unchanged.
-7. **The word "subscription" left this step.** Settings still calls a sign-in a subscription or an account.
-8. **Nothing here had a blind review, a light-theme look or a test.**
-9. **Seven of the nine offered harnesses have never been started by the engine.** They are OpenCode, GitHub Copilot, Pi, Kiro CLI, Grok Build, Google Antigravity and Amp. `docs/research/harnesses.md` says how they were chosen.
-10. **The list of supported harnesses is written into the website.** It belongs to the server, which should read the ACP registry and say what it may install. The contract has no call for it.
-11. **The install commands in the dialog are the designer's sketch.** The engine's own recipe for Gemini CLI uses `npm ci` with a lockfile. The dialog shows `npm install`, `curl` and `tar` lines that no code runs.
-12. **Cursor's archive has no checksum in the registry.** The dialog says "Not published" and still lets the owner install it.
-13. **Pi and Amp reach ACP through adapters by other authors.** The dialog does not say so.
-14. **The versions and archive addresses are for Linux on x86-64 only.** A machine with another system would need another archive.
-15. **An account row on the Harnesses page has a coloured left edge, and a helper sentence under a subscription at its limit.** Both are older than this change and go against the owner's standing rules.
-16. **The sign-in drawn on the first-run step is a demonstration, and real harnesses differ.** The owner raised this on 2026-11-24. The step shows a code to compare, for every harness. Claude Code and others give a link to open and no code. How OpenCode signs in was not looked up, and a harness may have no proper sign-in at all. The step has to draw what each harness really does before it is built.
-
-## 1632. What the design of the Go rewrite leaves open
-
-Found on 2026-11-25, while `docs/specs/2026-11-25-go-rewrite-foundation-design.md` was written. Nothing here is fixed.
-
-1. **`AGENTS.md` named the wrong language for new code.** This was closed the same day: the owner had the file rewritten short, and it now names Go. Its "Language" section says TypeScript with the Effect library on Node.js 26. The owner decided on 2026-11-24 that the server and the client are written in Go. A builder who reads the file will write the wrong language.
-2. **Rule 4 of `SECURITY.md` kept web sessions in a file.** This was closed the same day: the owner removed `SECURITY.md`, because its rules described the old engine. The design keeps sessions in the database.
-3. **`ClientService.ReconnectClient` cannot work as the contract describes it.** A machine dials the server, so the server cannot call a machine that is offline.
-4. **`WatchMap` and `WatchPreviews` send the whole record or list on each change.** The design gives every `Watch` call one shape: everything first, then one change at a time.
-5. **A plain database sequence does not give commit order.** A check against PostgreSQL 16 showed a reader missing a change that committed late. The change feed must take its positions under a lock, and a test must prove it.
-6. **Cursor does not steer or queue over the Agent Client Protocol (ACP).** A second prompt cancels the running turn, starts a new one in the same conversation, stops that turn's subagents, and leaves the interrupted tool call open. Real steering exists only in Cursor's own terminal program. The owner decided on 2026-11-25 that version one uses ACP only.
-7. **The Go library for ACP speaks protocol version 1.** The old engine asks for version 2 first. Claude and Codex answer a version 2 greeting with a different shape, which the library does not send.
-8. **The terminal library `github.com/creack/pty` has no Windows support.** A client on Windows needs another library or a finished upstream change.
-9. **A website hosted on another site than its server cannot sign in with a strict cookie.** The compose stack avoids this by serving both from one address.
-10. **A client has no way yet to trust a certificate that no public authority signed.**
-11. **The project has no security document.** The owner removed `SECURITY.md` on 2026-11-25. A new one is written when the design has settled. Until then, nothing tells a person how to report a vulnerability.
-12. **Older documents still point at `SECURITY.md` and at numbered rules of the old `AGENTS.md`.** They are `docs/remote-access.md`, `docs/features.md`, two files in `docs/research/`, the older files in `docs/specs/`, the plans in `.plans/`, and comments in `packages/`. The three scope files in `.plans/scopes/engine/` name sections of `AGENTS.md` that no longer exist.
-13. **Two tests of the old engine read `SECURITY.md`.** The test in `packages/engine/test/harnesses/signin-documentation.test.ts` was removed with the file. The test in `packages/contracts/test/permission-scale.test.ts` now reads only the decisions record.
-14. **`README.md` still describes the old engine.**
-
-State on 2026-12-02 (s1-fix-docs): eleven of the fourteen points are settled. Points 1, 2 and 13 were closed on 2026-11-25. Point 3 is settled: `ReconnectClient` restarts a connected client (`src/contracts/proto/lgtm/v1/clients.proto`, line 43). Point 5 is settled: the feed takes its positions under an advisory lock (`flushFeed` in `src/server/internal/store/feed.go`). Point 6 is the owner's decision of 2026-11-25, which the design records. Point 7 no longer applies, because `go.mod` does not name `github.com/coder/acp-go-sdk`. Point 9 is settled by the design's cookie rule: `SameSite=None` and `Secure` for a listed other site. Point 10 is built: a token for an https address pins the key of the server's certificate, and `src/client/internal/transport/transport.go` checks the pin. Point 12 names older documents, which are records under the rule of 2026-11-25. Point 14 is fixed: `README.md` now describes the three parts in Go, how to run the stack and how to work on the code, and it points at the old engine's README at commit `1d16e5e7`.
-
-Three points stay open. Point 4: `WatchMap` and `WatchPreviews` still send the whole record or the whole list, and the design changes them when their services are built in Go. Point 8: the design leaves a client on Windows out, and the client has no terminal library yet. Point 11: the owner writes a new security document when the design has settled.
-
-## 1633. The design of the Go rewrite does not say where encryption ends for the link
-
-Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing here is fixed.
-
-1. **The server is reachable only inside the compose stack.** A web server stands in front of it and holds the certificate. The design says the join token carries the fingerprint of the server's certificate. It does not say how the server learns the fingerprint of a certificate that another service holds.
-2. **A certificate that a machine presents stops at the web server.** The design says the machine presents a self-signed certificate made from its own key. The server never sees it when the web server ends the encrypted connection.
-3. **The challenge that both ends sign already proves the machine.** The design does not say whether the machine's certificate adds anything to it.
-4. **The link is one long two-way stream.** The web server must pass it on without cutting it, and no check has shown that yet.
-
-The plans `go-s2-stack-web`, `go-s3-server-machines` and `go-s3-client-link` settle this before sprint 3 is built.
-
-State on 2026-12-02 (s1-fix-docs): point 4 is settled. `deploy/Caddyfile` passes the link's stream on to the server over HTTP/2 without encryption, with a read limit of ten minutes on `/lgtm.link.v1.LinkService/Open`, and the plan `go-s2-stack-web` proved that a silent stream is not cut. Point 1 is settled for wave 1 only: a token carries the loopback address and no pin, and the server refuses an https address with `ErrNoCertificatePin` (`NormalizeAddress` in `src/server/internal/machines/tokens.go`). How the server learns the key of a certificate that the web server holds waits for the later work on a proxy. Points 2 and 3 wait for the owner: row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asks whether a machine presents its own certificate, and it is unanswered. Until then, the signed challenge of each stream is the machine's proof, and the design's sentence about the machine's self-signed certificate stays as it is.
-
-## 1635. The build loop sizes work in points and gives each lead a cap, and no document defines either
-
-Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing here is fixed.
-
-`docs/specs/2026-11-05-build-loop-design.md` says that work is sized in points, and that what is over a lead's cap is split.
-No document says what a point is worth, or how many points a lead may hold.
-The epic of the Go rewrite sizes each work item as low, medium or high instead, and it tries to split a high item first.
-
-State on 2026-12-02 (s1-fix-docs): the current design, `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`, gives each task points, at most 100 (`src/contracts/proto/lgtm/v1/work.proto`), and lets a workflow set a cap of points for a lead. The shipped build loop sets no cap: `lead_cap_points` is 0 in `src/server/internal/workflow/build-loop.json`. Its steps still tell the lead to size work in points and to split what is over a lead's cap. No document and no role file says what a point is worth. That is a decision for the owner, and nothing enforces a cap until a workflow sets one.
-
-## 1639. Wave 1 has no way to replace the server's signing key or the key of its certificate
-
-Found on 2026-11-26, while the contract of the Go rewrite was planned. Nothing here is fixed.
-
-A machine keeps the server's key and the fingerprint of the certificate's key from the moment it joins.
-When either is replaced, every machine that joined before has to join again.
-The plan `go-s3-server-machines` says what the owner sees then.
-
-## 1641. Wave 1 does not handle a database or a state folder that was restored to an earlier state
-
-Found on 2026-11-26, in the review rounds of the plans of the Go rewrite. Nothing here is fixed.
-
-The design does not promise that a restore works, and the plans of wave 1 name it as outside their scope.
-
-1. **The server's database is restored to an earlier state.** A machine's event numbers then run ahead of the number the server remembers. The server refuses that machine with one code, and the client stops and reports. A machine that was removed after the restored state is known again.
-2. **A client's state folder is restored to an earlier state.** Its event numbers and its command receipts then go back, so an event number can be used twice and a command can run twice.
-
-Until a later wave handles it, the owner removes the machine and joins it again after a restore.
+Its agent rows show a personal name, against the rule that agents are named by role.
+The owner decided on 2026-12-02 that what the website shows is decided, so the file follows the code.
+What must hold: the design file holds the website's tokens, and no agent in it has a personal name.
+Where: `design/lgtm.fig`, `src/frontend/src/css/tokens.css`, and `FILE_COLORS` in `src/frontend/src/screens/design.tsx`.
+It does not block the move.
+
+## 719. A harness description can leave session history in the owner's harness folder
+
+Found on 2026-11-15 by the work on model discovery in the old engine. State: open, for parts 6 and 7 of stage 2.
+The Go client describes a harness through a session in a private working folder, which it removes afterwards.
+The session runs with the account's own harness folder, so Claude Code, Codex and Gemini may keep its history there.
+Whether a session without a prompt leaves such a file needs a run of a real harness.
+Part 6 gives each description a harness folder of its own, which the client removes (its rule 27).
+What must hold: a description leaves nothing in the owner's own harness folders.
+Where: `guarded` in `src/client/internal/runner/describe.go`.
+It does not block the move.
+
+## 857. A picture read through Files must be screened for registered secrets
+
+Found on 2026-11-14 in the review of pull request 47. State: open, for Files in part 9 of stage 2.
+The old engine sent a picture, and the text of a Scalable Vector Graphics (SVG) file, to the page without the check for registered secrets.
+The Go server has no Files read yet, and the design of part 9 names no check of a picture's bytes.
+Known forms that pass a byte check are an SVG file in UTF-16, character entities, a secret split by markup, and compressed data such as a text chunk of a Portable Network Graphics (PNG) file.
+What must hold: the Files read screens a picture and the text of an SVG file as it screens a text file, and it reports a picture that holds a secret as private.
+Where: the Files calls of `docs/specs/2026-12-02-rest-of-the-website-design.md`, and the outgoing filter in `src/client/internal/link/filter.go`.
+It does not block the move.
+
+## 878. A lead's account cannot be changed after it starts
+
+Found on 2026-11-15 by a check of the old engine's live pickers. State: open, for parts 6 and 8 of stage 2.
+The Go server lets the owner change an agent's permission level, and no call moves a lead to another account.
+In stage 1 each harness on each machine has one active sign-in, so there is no other account to move to.
+The design of part 8 leaves the change out for that reason, in its open point 1.
+What must hold: once part 6 gives a harness several sign-ins, the owner can move a lead to another sign-in.
+Where: `src/contracts/proto/lgtm/v1/agents.proto`; `docs/specs/2026-12-02-conversation-extras-design.md`.
+It does not block the move.
+
+## 938. A Cursor account cannot have a sign-in of its own
+
+Found on 2026-11-14 by the owner, while adding a Cursor account. State: open, for part 7 of stage 2.
+The Go client runs no Cursor agent yet.
+The old engine refused a second Cursor account, because no known setting moves Cursor's sign-in out of its shared folder.
+The design of part 7 keeps each Cursor sign-in as a key and gives each agent a folder of its own.
+What must hold: several Cursor accounts work side by side, each with its own sign-in.
+Where: `docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`.
+It does not block the move.
+
+## 940. A new project is named after the first words of its goal
+
+Found on 2026-11-14 by the owner, on the real service. State: open.
+The Go server names a new project after the first six words of its goal.
+A goal that opens with filler words gives the project a name that says nothing.
+No call renames a project, because `UpdateProject` changes only the merge target.
+What must hold: a project has a short sensible name, and the owner can change it.
+Where: `nameFromProjectGoal` in `src/server/internal/projects/create_project.go`; `UpdateProject` in `src/contracts/proto/lgtm/v1/projects.proto`.
+It does not block the move.
+
+## 942. The delay before a lead's first reply was never measured end to end
+
+Found on 2026-11-14 by the owner, on the real service. State: open.
+The owner's first messages to a Claude Code lead took long enough to look stuck.
+On 2026-12-02 the website's share was measured with a loopback server: about 30 milliseconds from the agent's record to the Working row.
+The page shows the word Working, a Working row and each tool call while the lead works.
+The rest of the delay lies in the client and the harness, and it needs one run with a real Claude Code lead.
+What must hold: the time from a sent message to the first visible sign of the answer is measured with a real lead, and a large share of it gets an issue of its own.
+Where: the start of a turn in `src/client/internal/runner/`.
+It does not block the move.
+
+## 946. An agent shares the owner's Claude Code memory and hooks
+
+Found on 2026-11-14 by reading a lead's conversation. State: open, for part 6 of stage 2.
+The Go client starts a Claude Code agent with the owner's own harness folder.
+The agent can read and write the owner's memory notes and run the owner's hooks, so an agent and a terminal session can change each other's standing rules.
+Part 6 gives each agent a harness folder of its own.
+The owner's ruling of 2026-11-25, one shared source of memories for all agents, is a feature of its own.
+What must hold: an agent gets only the memory, settings and hooks that LGTM Studio gives it.
+Where: `guardEnvironment` in `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+## 1171. A repository's own instruction files reach agents without the owner's approval
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
+The owner ruled on 2026-11-25 that instruction files inside a repository may instruct agents only after the owner approves them once, and again when they change.
+The Go server takes replacing role texts only from its own settings folder, so no repository file reaches an agent today.
+The design of part 10 gives a repository's own `AGENTS.md` or `CLAUDE.md` to every agent that works in it, and it has no approval step.
+What must hold: an instruction file inside a repository reaches an agent only after the owner approved its current content.
+Where: `docs/specs/2026-12-02-guardrail-files-design.md`; `src/server/internal/teams/roles/roles.go`.
+It does not block the move.
+
+## 1172. Role texts can be changed only on disk
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
+A file of the same name in the folder that `LGTM_ROLES_FOLDER` names replaces a shipped role text.
+No call lists, reads or saves a role's text.
+Sprint A of part 10 adds the role texts to the page "Agent files".
+What must hold: the owner reads and changes each role's text on the website.
+Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-guardrail-files-design.md`.
+It does not block the move.
+
+## 1173. A finished task is not tied to a tested branch head
+
+Found before 2026-11-23, while the old engine's roles were built. State: open.
+The Go server accepts a task's finish with an optional commit and checks only that it has the form of a commit hash.
+It does not check that the commit is the head of the team's branch with passing checks.
+It does not check that a merge leaves out run notes and scratch files.
+The role texts ask agents to do both.
+What must hold: a task finishes only with a commit that is the tested head of its branch, and a merge holds only product files.
+Where: the finish of a task in `src/server/internal/board/tasks.go`.
+It does not block the move.
+
+## 1195. An agent can write the server's role texts
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 12 of stage 2.
+The server reads replacing role texts from the folder that `LGTM_ROLES_FOLDER` names.
+An agent that runs on the server's machine as the same user can write a file there.
+The next agent of that role then takes the file as its instructions.
+What must hold: no agent can write a file that becomes another agent's instructions.
+Where: `src/server/internal/teams/roles/roles.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+## 1537. A repository with a checkout cannot be removed
+
+Found on 2026-11-20 in review round 1 of unit s32-workspacesetting. State: open.
+`UntrackRepository` removes only a repository with no folder, no project and no running agent.
+A repository whose checkout was added stays in the list after its last project is archived.
+What must hold: the owner can remove a repository, together with its folders on the machines, once no project uses it.
+Where: `UntrackRepository` in `src/server/internal/projects/track.go`.
+It does not block the move.
+
+## 1547. `design/DESIGN.md` disagrees with the website
+
+Found on 2026-11-20 by the screen reference research. State: open.
+The research found thirteen places where `design/DESIGN.md` and the old mock disagree.
+They are in the sidebar, the top bar, Home, the first run, New project, the Board, the sprint page, Git, the terminal, the thread, Machines, Service settings and Notifications.
+The owner decided on 2026-12-02 that what the website shows is decided, so the document follows the website.
+The places were measured against the retired mock, so each needs a look at `src/frontend/`.
+What must hold: `design/DESIGN.md` describes what `src/frontend/` shows.
+Where: `design/DESIGN.md`.
+It does not block the move.
+
+## 1561. The edge of a button is too faint
+
+Found on 2026-11-21 by measuring the sprint page against accessibility rules. State: open.
+The edge of a button, `--color-line-strong`, has a contrast of 1.7 to 1 on a surface in light mode and 1.8 to 1 in dark mode.
+The Web Content Accessibility Guidelines (WCAG) ask 3 to 1 for the edge of a control.
+The label inside the button is readable.
+What must hold: the edge of a control has a contrast of at least 3 to 1 in both themes.
+Where: `src/frontend/src/css/tokens.css`.
+It does not block the move.
+
+## 1567. A question carries no background and no impact
+
+Found on 2026-11-22 while the Questions view was built. State: open.
+The Questions view shows a question with "Background" and "Impact" as short points.
+The `Question` record has no field for them, because a question comes from the harness's own question tool, and no role text tells an agent to write them.
+A real question therefore shows only its own wording.
+The questions of the Define phase were missing from the list, and this was not checked again.
+What must hold: a question carries its background and its impact, and the questions of Define appear in the Questions view.
+Where: `Question` in `src/contracts/proto/lgtm/v1/requests.proto`; `src/frontend/src/screens/questions.tsx`.
+It does not block the move.
+
+## 1593. The task table of an agent's page may be wider than the page
+
+Found on 2026-11-23 when the Agents tab became the message board. State: open, not measured again.
+With the conversation open at 1440 pixels, the task table on an agent's page was wider than the page.
+Its Points column was out of sight, and the last owner's name was cut.
+The sprint page stacks its rows at that width, and the agent's page did not.
+What must hold: the task table of an agent's page fits at 1440 pixels with the conversation open.
+Where: `AgentPage` in `src/frontend/src/screens/project.tsx`.
+It does not block the move.
+
+## 1613. The screens of part 9 still show sample data
+
+Found on 2026-11-23 when the product was split into a website, a server and a client. State: open, for part 9 of stage 2.
+The records of stage 1 come from the Go server through the contract.
+Git, Files, the terminal, Actions, the workflow editor, Design, notifications and the settings are still sample data that the page makes itself.
+The page still reads its fonts and the default workflow from `design/mock/`.
+`src/frontend/src/ui.tsx` imports the store and the actions, so its parts cannot be used alone.
+What must hold: every record comes from the server, and the website reads nothing from `design/mock/`.
+Where: `src/frontend/`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
+It does not block the move.
+
+## 1616. Mocks and Files lose their place on Back
+
+Found on 2026-11-23 when a view's header got a Back button. State: open.
+Mocks keeps its open change and its filter of the data in the page, so Back to Mocks opens it at its start.
+On a wide screen a file chosen in the tree of Files replaces the open file in the browser's history, so the browser's own Back does not step through the files.
+A move that a screen makes more than one second after a click shows no Back.
+What must hold: a view opens as the owner left it, and the browser's Back steps through the files the owner opened.
+Where: "where the owner came from" in `src/frontend/src/lib.tsx`; `src/frontend/src/screens/mocks.tsx` and `files.tsx`.
+It does not block the move.
+
+## 1618. The Browser page cannot open a plain address
+
+Found on 2026-11-23 when the Browser page of the Design view was built. State: open.
+The owner asked for the Browser page to load a plain address, with no command.
+A preview still needs a command, a port and a machine, in the website and in section G of the design of part 9.
+What must hold: the Browser page opens an address that the owner types.
+Where: `src/frontend/src/screens/browser.tsx`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
+It does not block the move.
+
+## 1619. Five access checks fail on the website
+
+Found on 2026-11-23 by scripted access checks on seven pages. State: open.
+The menus of the message box and of the lead's choices in the new project form are named "Subscription", "Model" and "Effort", while they show their values (WCAG 2.5.3).
+The select beside "Use for Plan, Build, Review and Test" in a project's Settings has no visible name.
+The file editor holds the Tab key, and its focus ring changes too few pixels to be seen (WCAG 2.1.2 and 2.4.7).
+Seven labels of the sidebar and the row of views are cut under the WCAG text spacing (WCAG 1.4.12), and the folder of a worktree is cut in the side of Files.
+What must hold: the website passes these checks.
+Where: `Composer` in `src/frontend/src/ui.tsx`; `src/frontend/src/screens/files.tsx` and `service.tsx`; `src/frontend/src/css/base.css`.
+It does not block the move.
+
+## 1621. The command centers show made-up trends
+
+Found on 2026-11-23 while the command centers were drawn. State: open.
+The tasks finished each day, the tokens each day, the sprints merged each week and the full runs each week are made from the identifier of the project or the repository.
+They are not records, and the contract has none of them.
+The small line of Usage has no table for a screen reader.
+The contrast of a meter's empty track was estimated at about 1.2 to 1 and never measured.
+What must hold: a chart shows records of the server, offers its numbers as a table, and has measured contrast.
+Where: `src/frontend/src/screens/center.tsx` and `repo.tsx`; `.progress` in `src/frontend/src/css/base.css`.
+It does not block the move.
+
+## 1622. The chosen lead is lost on a reload
+
+Found on 2026-11-24 while the lead menu and the arranged widgets were drawn. State: open.
+The choice of the lead menu is not in the address, so a reload goes back to the project lead.
+The arrow of the lead menu scrolls away in a narrow window.
+While the owner arranges the widgets, the links of a dimmed tile still take the keyboard.
+What must hold: the chosen lead is in the address, the arrow stays in reach, and a dimmed tile takes no focus.
+Where: the lead menu and the arranged widgets in `src/frontend/src/`.
+It does not block the move.
+
+## 1623. Adding a repository leaves five points open
+
+Found on 2026-11-24 while adding a repository and the terminal's place were drawn. State: open.
+The server reaches GitHub with a personal access token in OpenBao, while the owner preferred a GitHub App on 2026-11-24, and the identity "Me" needs that app's user token.
+A link alone does not prove that the chosen machine can reach the repository, because a Secure Shell (SSH) link works only where a key is.
+The plus of the folded sidebar still adds a project, and the contract has no word for a machine that only runs the server.
+A repository on two machines offers one place for a terminal.
+What must hold: GitHub is reached the way the owner chose, a link is checked from the chosen machine, and each repository and machine offers its own places.
+Where: `src/contracts/proto/lgtm/v1/connections.proto`; `src/frontend/src/dialogs.tsx` and `app.tsx`.
+It does not block the move.
+
+## 1624. The Machines table is cut in Settings
+
+Found on 2026-11-24 when Machines moved into Settings. State: open, not measured again.
+At 1440 by 900 pixels the list of Settings takes 208 pixels.
+The "Mem" column of the Machines table is then cut, and the table scrolls sideways.
+What must hold: the Machines table fits Settings at 1440 by 900 pixels.
+Where: `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## 1625. A drag on a repository's board mixes the order of projects
+
+Found on 2026-11-24 when the board of a repository was drawn. State: open.
+A card dropped between two cards of another project takes a rank among them.
+That project's own board then shows its cards in that order.
+The contract has no call that sends the sprints of every project of a repository in one answer.
+What must hold: a drag orders cards only within their own project, and the server sends a repository's sprints in one answer.
+Where: `src/frontend/src/screens/repo.tsx`; `src/contracts/proto/lgtm/v1/work.proto`.
+It does not block the move.
+
+## 1626. A project's screens are not tied to the screens of the main checkout
+
+Found on 2026-11-24 when "Screens" was added to a repository's Design view. State: open, for part 9 of stage 2.
+The sample keeps a project's screens and the repository's screens apart, and nothing says how a merge moves a screen from one list to the other.
+"Changing in" matches a screen by its identifier, and the contract has no field that ties the two.
+The tools above an open screen wrap to two rows at 1000 by 680 pixels.
+What must hold: a project's screen names the screen of the main checkout that it changes, and a merge updates the repository's list.
+Where: `src/frontend/src/screens/mocks.tsx` and `design.tsx`; the Design part of `docs/specs/2026-12-02-rest-of-the-website-design.md`.
+It does not block the move.
+
+## 1627. Repository letters and project codes are not in the contract
+
+Found on 2026-11-24 when identifiers changed to the form "LS-A01-12". State: open.
+An identifier holds the repository's letters, the project's code and a number.
+The server gives the numbers of sprints and tasks, but the contract has no repository letters and no project code, so the website makes both.
+A repository's own sprints and tasks, in the form "LS-12", are not drawn and not in the contract.
+What must hold: the server gives each repository its letters and each project its code in order, and a repository can hold sprints of its own.
+Where: `src/contracts/proto/lgtm/v1/projects.proto` and `work.proto`; `src/frontend/src/data.ts`.
+It does not block the move.
+
+## 1630. The list of harnesses and their install recipes live in the website
+
+Found on 2026-11-24 when the first step of the first run was redrawn. State: open, for parts 6 and 7 of stage 2.
+The first run and "Add account" list nine harnesses with install commands that no code runs.
+The list belongs to the server, which reads the ACP registry and says what it may install.
+Cursor's archive has no checksum and can still be installed.
+An account row on the Harnesses page has a coloured left edge and a helper sentence, against the owner's standing rules.
+What must hold: the server gives the list of harnesses and their recipes, nothing installs without a checksum, and the rows follow the standing rules.
+Where: `src/frontend/src/screens/auth.tsx` and `service.tsx`; `src/frontend/src/harnesses.tsx`.
+It does not block the move.
+
+## 1632. Three points of the Go design are open
+
+Found on 2026-11-25 while the design of the Go rewrite was written. State: open.
+`WatchMap` and `WatchPreviews` send the whole record or list on each change, while every other `Watch` call sends everything first and then one change at a time.
+A client on Windows has no terminal library.
+The project has no security document, so nothing tells a person how to report a vulnerability, and the owner writes one when the design has settled.
+What must hold: every watch has one shape, the Windows client has a terminal, and a security document exists.
+Where: `src/contracts/proto/lgtm/v1/map.proto` and `preview.proto`.
+It does not block the move.
+
+## 1639. Replacing the server's keys makes every machine join again
+
+Found on 2026-11-26 while the contract of the Go rewrite was planned. State: open.
+A machine keeps the server's signing key and the key of its certificate from the moment it joins.
+Nothing replaces either key, so every machine has to join again after a change.
+What must hold: the owner can replace either key, and the machines follow without joining again.
+Where: `src/server/internal/machines/tokens.go`.
+It does not block the move.
+
+## 1641. A database or state folder restored to an earlier state is not supported
+
+Found on 2026-11-26 in the review rounds of the plans of the Go rewrite. State: open, outside the design.
+After a restore of the server's database, a machine's event numbers run ahead of the server's mark, results and events arrive again, and the server refuses the machine.
+A machine removed after the restored state is then known again, and the website can repeat a request that the server once answered.
+After a restore of a client's state folder, or its replacement by one whose numbering looks real, an event number can be used twice and a command can run twice.
+The way out today is to remove the machine and join it again.
+What must hold: a design reconciles history and results across the two stores, or the product states that a restore is not supported.
+Where: `src/server/internal/link/inbox.go`; `src/client/internal/link/replay.go`.
+It does not block the move.
 
 ## 1642. Two live copies of one machine's state confuse the server
 
-Found on 2026-11-26, in the third review round of the contract plan of the Go rewrite. Nothing here is fixed.
-
-The contract states that one machine has one outbox.
+Found on 2026-11-26 in the third review round of the contract plan. State: open.
 If a machine's state folder is copied and both copies run, both send events under the same numbers.
-The server's acknowledgement of one copy's report can then make the other copy forget a different report.
-Wave 1 does not detect this, like the restore in issue 1641.
-A later wave needs either an acknowledgement that names the report itself, or a way to detect a second copy.
-
-## 1646. Limits of the installer of the client that are outside wave 1
-
-Found on 2026-11-26, by the second review round of the plan `go-s3-stack-client`. The plan accepts each of them for wave 1.
-
-1. The installer cannot join a machine again after a removal, a changed port, a restore, or another stack on the same port. The owner does it by hand.
-2. Two runs of the installer at the same time by one user can join twice, and both write the service file.
-3. The installer checks no owner and no mode of the parent folders of the program, of the service unit and of the launch agent.
-
-## 1653. Small findings of the review of the built installer of the client on macOS
-
-Found on 2026-11-26, by the review after the build of work item 3 of the plan `go-s3-stack-client`. The report is `.plans/plans/go-s3-stack-client/attack/post-build-b.md`. Its verdict was to ship. The macOS branch ran only on Linux with stand-ins, so the check on a Mac is still owed. These minor findings are open.
-
-1. The search path of the macOS agent is not tested for unsafe entries, and relative and empty entries are copied into the service.
-2. The macOS branch is tested only with GNU tools, and the wait for the agent has no test of its timeout.
-3. An agent file in another layout makes the installer refuse the right state folder.
-4. The process type `Background` may slow the harnesses that the client starts.
-5. The installer does not wait for the old agent to stop before it loads the new one.
-
-Update of 2026-12-02 (s1-fix-deploy): finding 1 is fixed, because the search path of the agent keeps only absolute entries (`relative_path_entries_dropped` in `deploy/test/installer.sh`). Finding 3 is fixed: the installer reads the state folder with `plutil -extract` first, which reads every layout, binary included, and falls back to the XML layout that it writes (`macos_agent_in_another_layout`). The timeout of the wait for the agent now has a test (`waits_for_the_service`). Open: the check on a real Mac, the GNU-only tools of the tests, finding 4 (the process type `Background` limits the resources of the harnesses that the client starts; `Standard` is the likely choice, but it needs the check on a Mac), and finding 5, which needs the behaviour of `launchctl bootout` on a Mac.
-
-## 1660. A machine reports the full path of a workspace that lies outside the home folder
-
-Found on 2026-11-26 by the review of the built client reports (finding post-c 2 of the plan `go-s3-client-link`). The client shortens a workspace path that lies under the home folder. A workspace on another volume cannot be shortened, and the client then sends the full local path to the server as a fact of the machine. The contract permits the field, and the plan asks for the path, shortened when possible. The server belongs to the same single user, so this was ruled not a fault of the build. Whether such a path is left out or shown is a choice about what the Machines page shows.
-
-## 1661. The dialog that adds a machine shows the commands of the old engine
-
-Found on 2026-11-26, when the Machines page was opened in a browser against the Go server. The page renders, and "Add machine" gets a real join token from the Go server. The dialog then shows two commands that do not exist for the Go client.
-
-1. Step 1 shows `npm install -g lgtm`. The Go client is installed by `deploy/install-client.sh`.
-2. Step 2 shows `lgtm client join <address> --token <token>`. The Go client's command is `lgtm-client join`.
-
-A person who follows the dialog cannot add a machine. A change to what the dialog shows needs the owner's approval.
-
-Update of 2026-11-26: the owner approved the change, and commit `fce76a10` made it. Step 2 now shows `lgtm-client join <address> <token>` with the address that the server put in the token. Step 1 shows a `go build` command that needs a checkout of the repository, because the Go client has no installer for another machine yet. Step 1 stays open until such an installer exists.
-
-## 1663. The launcher has faults when a caller overrides Docker Compose through environment variables
-
-Found on 2026-11-26 by the fourth review of the launcher `deploy/up.sh` (findings post-d 1 to post-d 5 of the plan `go-s2-stack-web`). The default start from the deployment folder passes every check, and so does the way the test scripts call the launcher. Each fault below needs a caller who sets `COMPOSE_FILE`, `COMPOSE_ENV_FILES` or `COMPOSE_PROFILES` in a particular way.
-
-1. With both `COMPOSE_FILE` and `COMPOSE_ENV_FILES` set, and an override file that sets the project name, the launcher starts PostgreSQL in one project and prepares the database in another.
-2. With an explicit settings list and an override whose service reads the original settings file as its `env_file`, a settings file damaged during the launch can print the password.
-3. A `COMPOSE_PROFILES` value from the working folder is displaced by the launcher's own profile, and services that only that profile enables are missing.
-4. The operator guide says to look up the port from the repository root. With `COMPOSE_FILE` set, the lookup must run from the folder of the launch.
-5. A termination signal sent to the launcher alone, while it reads a settings source that blocks, leaves the private copy on disk until the read ends.
-
-The review loop on the launcher was stopped here by the orchestrator after four reviews. A simpler rule may serve better than five more repairs: the launcher could refuse a caller's Compose overrides that it does not support, and the test scripts could use one supported way to make a private stack.
-
-Update of 2026-12-02 (s1-fix-deploy): item 1 is fixed at its cause. `deploy/stack-prepare.sh` took the base file with `-f` whenever the launcher had no snapshot, so Compose ignored `COMPOSE_FILE` and the project name of an override; it now uses the caller's `COMPOSE_FILE` as the launcher does. The case `up_keeps_one_project_with_compose_file_and_settings` in `deploy/test/stack-up.sh` failed before the change, with the database helper in the base file's project `lgtm`, and passes after it. Item 4 is fixed in `deploy/README.md`: the port lookup runs from the folder of the launch. Items 2, 3 and 5 stay open for the owner's choice of the simpler rule above.
-
-## 1666. Ten minor findings of the review of the server program
-
-Found on 2026-11-26 by the review of the server program (findings post-f 1 to post-f 10 of the plan `go-s2-server-signin`, item 9). The review found no major fault and graded the build 8 out of 10. The report is `.plans/plans/go-s2-server-signin/attack/post-build-f.md`. None of the ten blocks the build.
-
-Findings about the program:
-
-1. After a silent loss of the instance lock, the old instance answers until the next probe fails. That is at most six seconds. During a graceful stop nothing probes the lock while the drain runs, for up to five seconds (post-f 4).
-2. A failed unlock and a failed close of the store leave no line in the log (post-f 5). Closed on 2026-12-02 (s1-fix-b16): the release logs the unlock's sentence as a store report, and `Close` returns it; `TestReleaseReportsFailedUnlock`.
-3. An invalid value of `LGTM_ALLOW_PRIVATE_STACK` is reported with the sentence for invalid PostgreSQL settings (post-f 6). Closed on 2026-12-02 (s1-fix-b16): `config.Config.PrivateStackInvalid` makes startup print "The LGTM_ALLOW_PRIVATE_STACK setting is invalid."; `TestStartNamesTheFaultySetting` and `TestInvalidPrivateStackValueIsRecorded`.
-
-Findings about the tests and the test server:
-
-4. The test server ties a restarted application to the test that calls `Restart`, so a restart from a subtest ends with the subtest (post-f 1). Closed on 2026-12-02 (s1-fix-b16): the fixture starts the application under a context that it owns; `TestRestartFromSubtestOutlivesIt`.
-5. No test separates a busy database from another failure of the lock query (post-f 2). Closed on 2026-12-02 (s1-fix-b16): `TestAcquireSeparatesFailureFromBusy`.
-6. No test fixes the error that `Wait` returns after a lost lock, although the exit code depends on it (post-f 3). Closed on 2026-12-02 (s1-fix-b16): `TestWaitReportsLostLock`.
-7. The test server reports a refused start with one generic sentence and drops the lines that name the cause (post-f 7). Closed before 2026-12-02: the fixture fails with the text of the startup error.
-8. The test server reserves its port, releases it, and binds it again later, so another process can take it in between (post-f 8). Closed before 2026-12-02: the fixture holds its port with `porttest.Hold` and binds through it.
-9. Two fields of the test server are written and read by different goroutines without synchronisation (post-f 9). Closed on 2026-12-02 (s1-fix-b16): a mutex guards the fixture's application, and the type's comment says on which goroutine `SigningPublicKey` is read; `TestConcurrentStopsShareTheFixture`.
-
-The tenth finding is about the review's own task file, which named a heading that no file has (post-f 10). It needs no change of the code.
-
-The next step is a small repair pass for points 2, 3, 6 and 9, which are cheap. Points 1 and 8 need a decision on whether the short windows matter.
-
-State on 2026-12-02 (s1-fix-b16): open for point 1 only, which waits for the owner's decision on whether the two windows matter.
-
-## 1667. The server's statement about how a replaced stream ends keeps drawing findings
-
-Found on 2026-11-27, in the fifth review of the built server stream (`.plans/plans/go-s3-server-stream/attack/post-build-e.md`).
-
-The link contract says that an older stream ends with `aborted` when a newer stream of the same machine is admitted, and that the current stream ends with `unknown_machine` when its machine is removed.
-Reviews b, d and e each found one more rare ordering in which the server gives another status.
-The orderings of reviews b and d are repaired.
-The ordering of review e is open: the reply to the newer stream's commit is lost, and a removal commits at the same moment. The older stream then ends with `unavailable`.
-
-The client retries after `aborted` and after `unavailable` alike, and its next dial gets the lasting answer, so no machine ends in a wrong state.
-By the build loop's rule, a statement that draws a major finding in three rounds is stuck, and the owner keeps, changes or drops it.
-Until the owner decides, no further repair round runs on this statement.
-
-Two minor findings of the same review are open with it:
-
-- An approval's reply can show Offline for a machine whose original stream is still live while a replacement that later fails is waiting. The watch shows Joining, and the website discards the approval's reply.
-- No test covers a frame of a displaced stream that arrives while the replacement's publication is held.
-
-## 1670. A sign-in of Claude Code that the client cannot read is outside the output filter
-
-Found on 2026-11-27, in the second review round of the design for running an agent (`.plans/designs/running-an-agent/round-2-fit.md`, finding fit 2).
-
-The client and the harness run as one user, by the owner's decision of 2026-11-25.
-The client's output filter knows the client's own secrets, and the sign-in of Claude Code where that is a file the client can read.
-On macOS the sign-in is in the keychain, and the filter does not know it.
-An agent that prints that value sends it into the thread on the owner's own server.
-
-This does not stop the build, by the owner's decision of 2026-11-02 on security problems.
-Sprint 9 gives the filter the sign-ins that the server hands out.
-The design of the secrets of tools answers whether the sandbox of Claude Code applies when it is driven through the Agent Client Protocol.
-
-## 1671. A harness process that leaves its process group outlives the client's guard
-
-Found on 2026-11-27, while the design for running an agent was rewritten for its third review round.
-
-The client starts each harness under a guard that ends its whole process group when the client stops or dies.
-A process that moves itself into another group or another session is not ended.
-Nothing in sprint 5 looks for such a process.
-
-The next step belongs to sprint 8: decide whether the service manager's own cleanup covers this on Linux and on macOS, and test it.
-
-Note of 2026-12-02 (s1-fix-b12): the service managers do not cover it, and the issue stays open. The client's systemd unit sets `KillMode=process` and its launch agent sets `AbandonProcessGroup`, by the full survival design of 2026-12-01, so a stop of the client leaves every process of an agent running, an escaped one included. On Linux, a process namespace of the agent's own, as the isolation by bubblewrap gives, would end such a process with the agent; a supervisor that is a subreaper would inherit it once its parent ends. macOS has neither. The repair therefore waits for the agent isolation after the move.
-
-## 1675. Five controls of the real website promise more than they do
-
-Found on 2026-11-27 by reading the source, while the list of website features was made ([website-checklist.md](website-checklist.md)). None was run against the stack.
-
-1. "Reconnect now" in the connection menu changes the badge in the browser. The watch of the machines retries by itself, so the entry does nothing real.
-2. "Try to reconnect" is offered for an offline machine. The server refuses a restart of a machine that is not connected, so the entry can only fail.
-3. "Scan harnesses again" on the Harnesses page reports that nothing changed. It does not compare with the scan that follows.
-4. The sign-in screen says that the owner returns to where they were after an expired session. The owner lands on Home.
-5. Logging out clears the browser's view also when the server did not confirm the logout.
-
-The next step is to run each one against the stack, and to bring the visible changes to the owner, because the visible website changes only with the owner's approval.
-
-## 1676. A server database set back in time, and a client history that cannot be told from the real one, are not supported
-
-Found on 2026-11-27, in the fold of the first review round of the plan `go-s4-contract`.
-
-Link revision 2 makes a result wait for the events before it, and gives no command to a new client process before its past is applied. Both rules compare the client's event numbers with the mark that the server saved.
-
-1. When the server's database is restored to an earlier state, the server's mark is behind the client's history, and results and events that the server once applied arrive again. No mechanism reconciles the two stores.
-2. When a client's saved state is replaced by one whose numbering cannot be told from the real one, the server cannot detect the loss.
-
-3. When the server's database is restored to an earlier state, the website can also hold request keys that the server no longer knows, and repeats a request that the server once answered.
-
-None of these is promised by a check of wave 1 or of sprint 4. Support needs a design for reconciling history and results across the two stores. A client whose history is behind the server's mark is covered: the Machines page names it, and the owner restores the client's saved state or removes the machine and joins it again.
-
-## 1677. A path that the owner types is stored before any filter sees it
-
-Found on 2026-11-27, in the review of the plan `go-s4-server-projects` (threat-r1 04).
-
-The one filter for what leaves a machine runs on the client. A path that the owner types into "Add repository" travels the other way: the website sends it to the server, and the server stores it in the folder operation and in the waiting command before the client reads it.
-What must hold: a credential that is pasted into the path field by mistake is not kept by the server longer than the operation needs it, and never reaches a log or a watch.
-Sprint 4 keeps the stored path as it is. The operation and its command are retired one day after they settle. Protecting the waiting payload needs encryption of stored commands, which is a design of its own.
-
-## 1678. Two tests of the longest resolved folder path skip on Linux
-
-Found on 2026-11-27, in the build of item 4 of the plan `go-s4-client-folders`.
-
-The contract allows a resolved folder path of up to 8,192 bytes. The subtests `resolved_path_of_8192_bytes` and `resolved_path_of_8193_bytes` of `TestInspectFolderRefusals` in `src/client/internal/folders/checkout_test.go` build a checkout at that depth, and skip when the file system refuses the folder. They skip on the Linux host of the build.
-The builder checked the rule that compares the length by itself, and it accepts 8,192 bytes and refuses 8,193.
-What is missing: a run of both subtests without a skip on a machine whose file system holds such a path, or a fixture that reaches the boundary another way. The plan asks for a run with no skip.
-Since 2026-11-27 the test `TestCheckoutReviewResolvedPathLimit` reaches the boundary without a deep folder, so the rule itself is tested without a skip. The two older subtests still skip.
-
-On 2026-12-02 the fixer of batch 26 found the cause of the skip on the build host: every file operation on a path of 8,192 bytes or more fails there with "file name too long", also relative to an open folder and also after a short top folder is renamed to a longer name, while 8,191 bytes work. The limit matches the path buffer of AppArmor, 8,192 bytes with its terminator; that AppArmor confines the host's containers is likely but was not checked. Git cannot run in such a folder either, because it cannot read its working folder. So no fixture can hold a checkout at the boundary on this host, and the skip is the right answer there. Whether to keep the two subtests for a machine without that limit, or to drop them in favour of `TestCheckoutReviewResolvedPathLimit`, is a decision of the owner.
-
-## 1682. The Files editor keeps unsaved text outside the workspace
-
-Found on 2026-11-27, in the repair of item 1 of the plan `go-s4-web-repositories`.
-
-The Files editor of the website holds unsaved text in a map that belongs to the page and not to the workspace. The map is keyed by worktree and path. A second sample workspace reuses the identifiers of the first and can show its unsaved text.
-Where: `src/frontend/src/screens/files.tsx`. A real server sends no worktree in sprint 4, so the real workspace is not affected today. The map must move into the workspace before Files reads real data.
-
-## 1684. A checkout that borrows objects from another repository is refused
-
-Found on 2026-11-27, in the repair of item 4 of the plan `go-s4-client-folders`.
-
-The client refuses a checkout as not readable when its object folder names another object store, or when a folder or file below its Git folders is a link. A clone made with a shared or reference object store is such a checkout. The refusal is deliberate: the client reads no file and no object outside a checkout and its own Git folders.
-Where: `checkObjectFolder` in `src/client/internal/folders/checkout.go`. A linked worktree of a normal repository is still admitted. What is missing is a decision of the owner on whether such clones are ever admitted, and how.
-
-## 1685. Three limits of the rule that a checkout cannot make the client read outside itself
-
-Found on 2026-11-27, in the second review of item 4 of the plan `go-s4-client-folders` (post-4b 1, 2 and 3). The first review's cases are closed and tested. The owner's standing decision is that a security finding does not block the build, so these three are recorded and item 4 is closed.
-
-What must hold: the client and the Git process it starts read no file and no object outside a checkout and its own Git folders, from discovery until the last status command has ended.
-
-1. The check of the object folder must classify every entry, also on a file system that does not report the type of an entry with its name.
-2. The object folder that Git reads must be the one that was checked, for as long as Git reads it. Today the check ends before Git starts.
-3. A Git folder that a checkout names must belong to that checkout before the client reads it. Today only a linked worktree is checked against its main repository; a link at `.git`, a separate Git folder and a submodule are not.
-
-Where: `checkObjectFolder`, `checkoutView.prepare` and `checkoutDirectories` in `src/client/internal/folders/checkout.go`. Item 5 of the plan runs status commands on the same view, so point 2 covers them as well.
-Note (2026-12-02, s1-fix-b8): point 1 is fixed. `checkObjectEntries` classifies every entry by its own status, read relative to the open folder. Before, Go's listing of a folder opened without a name looked an entry of unknown type up at the path `/<name>`, and skipped the entry when that path was missing. `TestCheckoutObjectFolderEntriesClassified` in `src/client/internal/folders/checkout_objects_test.go` refuses a pipe and a linked pack; the test machine's file systems report the type of an entry, so the test passes before and after the change. Points 2 and 3 stay open. They need the repair that issue 1691 names: Git runs on a private copy that the client filled, or inside a boundary of the operating system. The owner decided on 2026-11-30 that agents run in bubblewrap on Linux and in Seatbelt on macOS after the move, and that work is where this choice belongs.
-Note (2026-12-02, s1-fix-b17): points 2 and 3 checked again and left open. Point 2 is a race between the client's check of the object folder and Git's reads, and it shares its repair with point 3 of issue 1691: Git reads a private copy, or runs inside a boundary of the operating system, such as Landlock on Linux and Seatbelt on macOS. Point 3 needs the owner's choice of what proves that a Git folder belongs to a checkout. Git writes a link back only for a linked worktree and for a submodule that `git submodule add` made (`core.worktree` in its configuration). A checkout made with `git init --separate-git-dir` and a `.git` link have none, so a check by a link back would refuse those layouts. The status fixture `statusSubmodule` in `src/client/internal/folders/status_test.go` uses such a separate Git folder for its submodule.
-
-
-## 1687. Some late answers of sample screens can still reach the current workspace
-
-Found on 2026-11-27, in the build of item 2 of the plan `go-s4-web-repositories`.
-
-The website now drops a discovery answer, a sign-in answer and a sample workflow copy that arrive after the server or the workspace changed. The builder looked for other late writers of the same kind and left these, because their files were outside the item:
-
-1. The Map and Browser screens, and the copy action of the terminal, can show a message in the current workspace when an action of an earlier workspace ends.
-2. The waiting confirmation dialog and the rename dialog can close the current dialog when an earlier request answers.
-3. The sample account helper writes its answer to the current workspace.
-4. The Design canvas channel keeps its last state after its view is gone.
-
-Where: `src/frontend/src/screens/` and the shared toast and dialog actions. All of these screens show sample data only in sprint 4. Each must be bound to its workspace before its screen reads real data. Issue 1682 is the same kind of fault in the Files editor.
-
-## 1691. Three more limits of the same rule, in the status of a checkout
-
-Found on 2026-11-27, in the review of item 5 of the plan `go-s4-client-folders` (post-5 1, 2 and 3). The owner's standing decision is that a security finding does not block the build, so these three are recorded and item 5 is closed. Issue 1685 holds the first three limits.
-
-What must hold: while the client reads the status of a checkout, the Git process it starts reads no file outside that checkout and its own Git folders.
-
-1. The status of a parent checkout must not make Git read the Git folder of a submodule before the client has checked that submodule.
-2. The check for content filters must read attribute files only from inside the checkout, also when a folder on the way to a tracked file leads elsewhere.
-3. The comparison of tracked files must read the file that was checked, also when the checkout changes during the comparison.
-
-Where: `workingTreeClean` and the status commands in `src/client/internal/folders/status.go`. One repair covers this issue and points 2 and 3 of issue 1685: Git runs on a private copy that the client filled through its own bounded reads, or inside a boundary of the operating system.
-Note (2026-12-02, s1-fix-b8): left open. The repair that this entry names is a design choice between a private copy that the client fills through its own bounded reads and Git inside a boundary of the operating system. The owner decided on 2026-11-30 that agents run in bubblewrap on Linux and in Seatbelt on macOS after the move, and that work is where this choice belongs.
-Note (2026-12-02, s1-fix-b17): points 1 and 2 are fixed in `src/client/internal/folders/status.go`. Point 1: the parent's `git status --ignore-submodules=all` still opened the submodule's `.git`, `HEAD`, `config` and branch file in its index refresh. `unsuppressStatusEntries` now marks each gitlink as unchanged in the private index, so Git leaves the submodule alone until `submoduleClean` has checked it. Point 2: `attributeTree` copies the in-tree attribute files of the tracked files' folders into the private view through the client's contained reads, and `check-attr` runs on that copy; a folder that is not a real directory below the checkout is skipped, because Git's status counts its files as deleted. `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go` watches the outside folders with inotify; before the change, the parent's status read 20 times in the submodule's Git folder and the filter check read twice through the link. Point 3, a checkout that changes while Git compares it, stays open with point 2 of issue 1685.
-
-
-
-## 1696. Two smaller points of the client's stop for recovery
-
-Found on 2026-11-27, in the review of item 3 of the plan `go-s4-client-folders` (post-3c 2 and post-3c 3). The major finding of that review, that every failure to open the store counts as damaged history, is repaired in the build and is not part of this issue.
-
-1. A store file that is unsafe, for example one that others can read, ends the client with exit 1 and the one line "Could not use client.db." The line does not say what to change. A service that restarts on failure then retries without end. This was so before item 3.
-2. Several checks of the replay validation cover each other, so no test can tell whether one of them is missing. Nothing behaves wrongly today. A comment at each check should say that the overlap is intended.
-
-Where: `stopForStore` in `src/client/internal/link/session.go`, `validateReplay` and `validateReplayBatch` in `src/client/internal/link/replay.go`, and the unit file of the client's service for the restart limit.
-State: narrowed on 2026-12-02 (s1-fix-b10). An unsafe `client.db` now ends the client with the code `store_unsafe` and a line that names the required owner and mode 0600; `TestRunNamesAnUnsafeStoreFile` in `src/client/internal/link/stop_diagnostics_test.go` failed before. Point 2 is done: comments at `replayRange`, `validateReplayBatch`, the skip of `settleScan` in `Run` and the fence of `updateContext` say that their overlap is intended. Open: the service still restarts without end. `deploy/lgtm-client.service` sets `StartLimitIntervalSec=0` and `Restart=on-failure`, and `deploy/test/installer.sh` checks both lines, so a limit, or an exit status the unit does not restart on, is the owner's decision with the stack team.
-
-## 1715. No rule says what a machine shows when its event numbers are used up
-
-Found on 2026-11-28 in the fold of the plan `go-hist-contract`.
-The highest event number is 2^63 - 1. A client that reaches it stops, as it does today, also after a Welcome at that mark.
-The history design of 2026-11-28 gives no standing on the website and no way back for that state.
-A machine does not reach the number by honest work. It can be reached through a raised mark (issue 1714).
-What must hold, once someone decides it: the website says what happened to such a machine, and removing and enrolling it again stays the way out.
-Where: `src/client/internal/link/` and the Machines page.
-
-## 1717. Two limits of the server's history reset that the plan leaves outside the build
-
-Found on 2026-11-28 in the fold of the plan `go-hist-server`.
-
-1. The log line of a reset or of a raised mark is written after the admitting write is confirmed. When the database commits and its answer is lost, the write holds and the line is missing. The next admission reads the committed state and finds nothing to do, so it writes no line either. What must hold, if this matters to an operator: a reset can be found afterwards, from the command records that ended as `history_restored`, without the log.
-2. A watch that resumes from an earlier position gets the machine's record as it is now, with the failed-request list of now. It does not get the list as it was at each earlier position. This is how the Machines watch works for every field. An entry that arrived and left while a page was away is never shown to that page.
-
-Neither blocks the build.
-Where: `src/server/internal/link/handshake.go` for point 1, and the projection of the machine record in `src/server/internal/machines/` for point 2.
-
-## 1718. A folder replaced at the same path with the same first commit is not detected before a lead starts
-
-Found on 2026-11-28 in the review of the plan `go-s5-contract`.
-
-Sprint 5 refuses a start when the reserved folder was redirected to another folder, and when a managed process already owns the folder on disk. The runner opens the reserved folder and starts the lead in that opened folder.
-It does not notice a folder that was deleted and made again at the same canonical path from a clone with the same first commit, between the attachment and a later start.
-
-What must hold: a lead starts only in the folder that was attached, or the start is refused with the reason that the folder changed.
-Where: the identity of a folder that the client saves at attachment in `src/client/internal/folders/`, and its comparison at the start in `src/client/internal/runner/`.
-It does not block the build of sprint 5.
-Note (2026-12-02, s1-fix-b8): left open as a design decision. The client keeps no record of an attachment: `LookAtFolder`, `MakeRepository` and `CloneRepository` return facts, and `StartAgent` carries only `resolved_path` and `first_commit`. A device and inode number does not prove identity, because a file system can give the inode of a deleted folder to a new folder at the same path. A fix needs two choices. The first is where the identity is kept: a new field of `FolderFacts` that the server stores and returns in `StartAgent`, or a record in the client's state folder. The second is what the identity holds, for example the device, the inode and the birth time of the folder and of its Git folder.
-
-## 1737. The table of all projects has no decided text for a project whose machine was removed
-
-Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. A project is kept after its machine and its folder are removed. The table of all projects looks up the machine of every project and expects to find one. The plan names the kept record and the links of the tree, and it does not say what the machine cell shows for such a project.
-
-What must hold: the owner decides what the machine cell shows, and the table renders such a project without an error.
-Where: `src/frontend/src/screens/home.ts`; items 7 and 8 of the plan `go-s5-web-agents`.
-It is a change of a visible screen and waits for the owner.
-
-Decision of the owner on 2026-11-28: the machine cell shows the name of the removed machine in muted text.
-What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
-Update of 2026-12-02 (s1-fix-web1): the website keeps the name of a machine that the machine watch removes during the session, and the machine cell of All projects shows it in its muted text (`removedMachineName` in `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/home.tsx`); the case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` checks it. What remains: a fresh visit after the removal has no name to show, because no record of the server keeps the name of a removed machine. That needs a field of the project record in `src/contracts/proto/lgtm/v1/projects.proto` that the server fills, which is outside the website.
-
-## 1772. Five sentences for database outcomes exist in four copies, and three server sentences instruct the person
-
-Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. The mapping of a cancelled request, a deadline, a busy write, an unknown commit and an outage to a public sentence is written out in the project part, in the two watches of the agents part and now in the actions of the agents part. A change of one sentence would leave three screens with the old one. Two of these sentences end with an instruction to retry or to try again. The sentence that asks to sign in is used by the whole server and is an instruction too. Screen texts are statements, by the owner's decision of 2026-11-20.
-
-What must hold: one shared function gives these five outcomes their sentences for both parts; the two database sentences are statements; the sign-in sentence gets one decision of the owner for all its places.
-Where: `src/server/internal/agents/errors.go`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/thread_watch.go`; `src/server/internal/projects/errors.go`; `src/server/internal/api/session_check.go`.
-It does not block the build. The owner sees the proposed statements on the page of screen texts.
-
-Partly fixed on 2026-12-02 (s1-fix-b13). The new package `src/server/internal/publicerr` holds the five sentences and one mapping, `publicerr.Of`, and every part of the server now uses it: agents, projects, machines, link, board, reviews, requests, usage, connections, and the constants in `src/server/internal/api/session_check.go`. The two database sentences are now statements: "The database was busy, and the request was rolled back." and "The server cannot reach its database." `TestNoOtherPartWritesTheSentences` in `src/server/internal/publicerr/publicerr_test.go` fails when a part writes one of the five sentences, or one of the two old instructions, again.
-What stays open for the owner: the sentence "Sign in to continue.", which about a dozen places of the server and the website's tests use. These sentences at HEAD instruct the person in the same way: "The change feed is unavailable, try again." in `src/server/internal/store/read_feed.go`, "The watch authorization check is unavailable, try again." in `src/server/internal/watch/watch.go`, "The server could not issue a session, retry sign-in." in `src/server/internal/api/session_check.go`, and the four refusals of Join in `src/server/internal/machines/join.go` that end with "Make a new one." or "Make a new token."
-
-## 1783. The reserved checkout's Git metadata is not tied from start to release
-
-Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. The repair compares the Git metadata inside one observation. The release resolves the metadata afresh and does not compare it with what the start saw, so a release after the `.git` entry was pointed elsewhere reports a first commit of another repository. The tests also pass when the identity comparison is replaced by a comparison of resolved paths, and when the second check of the `.git` entry is removed, because one other layer catches every swap the tests make.
-
-What must hold: the reserved checkout keeps the identity of its `.git` entry and of its Git and common folders from the start, and the release requires the same identities while allowing new commits. Cases move a different metadata folder onto the same path, swap an in-tree `.git` folder, and swap between two linked worktrees.
-Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved_test.go`.
-It does not block the build. It is also on the security list.
-Note (2026-12-02, s1-fix-b8): fixed for a start and its release in the same runner. `OpenReserved` keeps the Git association of the start, and `FirstCommitAtRelease` requires the same `.git` entry, Git folder and common folder. `TestReservedCheckoutGitIdentityFromStartToRelease` in `src/client/internal/folders/reserved_identity_test.go` moves a different metadata folder onto the same path, swaps an in-tree `.git` folder and swaps two linked worktrees; each case fails without the comparison, and new commits are still allowed. Still open: a checkout that the runner builds again from its guard journal after a client restart, in `reopenCheckout` and `Runner.firstCommit`, has no saved identity, so its release reads the metadata afresh as before. The guard journal and the keeper's handoff would have to carry the identity.
-Note (2026-12-02, s1-fix-b17): checked again; the path after a client restart still has no saved identity (`reopenCheckout` in `src/client/internal/runner/keeper_client.go`). Closing it needs the identity in the guard journal and in the keeper's handoff, in `src/client/internal/runner/` and `src/contracts/proto/lgtm/keeper/v1/keeper.proto`, outside the folder package. A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
-
-
-## 1811. On macOS, a sign-in to Claude Code made in a remote shell is not seen by the client's background service
-
-Found on 2026-11-29 by the rerun of the adapter preflight on the macOS host. The owner signed in to Claude Code over a remote shell. A prompt through the pinned adapter then passed in that remote shell and failed under the LaunchAgent with "Authentication required", in the same minute and with the same binaries. The client on macOS runs under a LaunchAgent, so a lead on that machine would end signed out. The remote shell cannot open the login keychain, and the sign-in there wrote a credentials file. A process of the desktop session reads the keychain and finds no valid entry: asked from inside a temporary LaunchAgent, Claude Code reports signed out, and the keychain entry was last changed before that sign-in.
-
-What must hold: the guide of the macOS client says that the sign-in to Claude Code is made in the desktop session of that Mac, in its own Terminal, not over a remote shell. A first goal that ends signed out on such a machine shows the reason signed out, as issue 1724 already asks.
-Where: the macOS part of the client's guide in `deploy/README.md`; `deploy/dev.lgtmstudio.client.plist`; the record in `.plans/plans/go-s5-client-runner/preflight.md`.
-It does not block the build. It blocks the macOS half of the adapter pin until the owner signs in at the Mac's own screen.
-
-Decision of the owner on 2026-11-29: no client asks a person for a sign-in. The person signs in once, on the server, and the server stores the sign-in and hands it to each machine. This is a key feature of the product, and sprint 9 of the design for running an agent builds it. The sign-in on the machine itself, and with it this issue, is a stopgap until then.
-Note of 2026-11-29: a sign-in over a remote shell does reach the background service when the login keychain is unlocked first in that same shell, with `security unlock-keychain`. The prompt under the LaunchAgent passed after that. The guide may name this as the way for a Mac without a screen.
-What sprint 9 must prove for Claude Code: a long-lived token that Claude Code issues for a subscription, placed in the environment of the adapter and never written to the disk of the machine, starts a session under a LaunchAgent on a Mac whose own Claude Code is signed out.
-
-## 1813. The text catalog leaves 654 strings for a person
-
-Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. The script moves a text only where its place proves that a person reads it. It reports the rest and leaves them in the screen files. Every text is unchanged on screen, so nothing is wrong today. A second language would leave these strings in English.
-
-What must hold, before a second language is started:
-- The single words and the words in groups of strings, about 550, are each moved by hand or named as code. The script's own lists `TEXT_KEYS` and `TEXT_ATTRS` take a property name that always holds a text.
-- The 39 messages of thrown errors that reach a screen carry a text key.
-- The 36 sentences that the server sends get a reason code in the contract, and the website picks the text by that code. The comparison of sentences in `src/frontend/src/server/agent-copy.ts` goes.
-- The 11 compared sentences and the visible labels among the compared values are compared by a code.
-- The 18 texts with two counts, two conditions or a plural of a variable word are written by hand.
-- The six declarations of sample content in `SAMPLE_DECLARATIONS` are confirmed to hold sample content only.
-- The 88 entries that begin or end with a space lose that space to the code.
-Where: `node scripts/texts-extract.mjs --dry-run --report <file>` writes the list with each file and line.
-It does not block the build. The script uses an interface of the TypeScript package that is marked unstable; after an upgrade of that package the script may stop, and it then changes nothing.
-
-## 1819. The first real lead failed with "The machine has no adapter for the agent" although the adapter is cached
-
-Found on 2026-11-29 during the check A22 on commit `83d331b5`, with a Linux client run as a user service. The client had downloaded and unpacked the pinned adapter 0.113.0 into its cache. The lead still ended before its start with the reason adapter missing. The client writes nothing to its log about why the start was refused.
-
-The client gives this reason in two places: when the guard refuses the cached adapter files or cannot start them, and when the adapter's first report lists a server, plugin or skill that is not built in.
-What must hold: a lead starts on a machine whose adapter is cached and whose harness is signed in. A refused start names its real cause, and the client logs which check refused it.
-Where: `runGuardLeader` and `openGuardLaunchMembers` in `src/client/internal/runner/guard.go`, `handleStartReport` in `src/client/internal/runner/acp_wire.go`, and `acpStartReportProof` in `src/client/internal/runner/acp_decode.go`.
-It blocks the check A22.
-Note on 2026-12-02: the failure has not come back, and leads start on the same adapter. Two parts remain. The runner has no log, and an agent runs in a keeper process whose standard error is the null device, so logging which check refused a start needs a log channel from the keeper to the client. A possible cause of the first failure is a built-in plugin or skill of the account that is missing from the fixed list in `adapterBuiltinsForVersion` (`src/client/internal/runner/adapter_pins.go`): the start report then reads as unclean, and the start ends as adapter missing.
-
-Note of 2026-11-29 on issue 1819: the failure did not come back. A client built from the same commit with logging of every refusal started the next three leads, and none was refused. The scout found that the earlier refusal came from the adapter's first report, not from the guard: the adapter started, and its report listed a server, plugin or skill outside the built-in lists. Which entry it was is not known. The issue stays open until the client logs the refused names and the cause is found.
-
-Note of 2026-12-02 on issue 1819 (s1-fix-1819): the likely cause is found, and three parts remain for the owner. Which entry the check A22 refused is still not known. The companion of the pinned asset 0.113.0 registers 14 built-in plugins and at least 36 bundled skills, and the account's settings at Anthropic turn several of them on without a change on the machine (for example `cc-plugin-easel`, `keybindings-help`, `claude-in-chrome` and the artifact skills). The fixed list held 4 plugins and 20 skills, so a start whose account had one of the others on ended as adapter missing. `adapterBuiltinsForVersion` now lists every built-in plugin and every bundled skill whose name the binary's registrations show; `TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter` proves a start with them. A refused start report now writes `start_report_refused` with the refusing lists and up to eight entries to the client's log, also from a keeper, whose standard error is now the client's (`TestStartReportRefusalNamesRefusedEntriesInLog`, `TestKeeperLogsStartReportRefusal`). Open for the owner: the end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website; two bundled skills named through variables (with the aliases `ship` and `ship:steward`) and any server that a built-in plugin brings, such as the chart tool of `cc-plugin-easel`, are still refused; and whether skills are compared by name at all, since an empty settingSources list is meant to keep out every skill that is not built in.
-
-Note of 2026-12-02 on issue 1819 (s1-fix-keeperlog): a keeper no longer writes to the client's standard error, because a keeper outlives its client and held that descriptor open, so a parent that reads the client's output, such as a service manager with a pipe or the check `TestSprint5NativeRecoveryBeforeDial`, waited for a killed client until its keeper ended. Each keeper now appends its log to the file `keepers.log` in the client's state folder, which the client opens for each keeper it starts and moves aside to `keepers.log.1` above one mebibyte. A file was chosen over a report through the keeper's socket, because a file also keeps what a keeper writes while no client is attached, for example a crash, and it needs no new frame in the keeper protocol. `TestKilledClientStderrClosesWhileKeeperLives` proves that a killed client's standard error closes while its keeper lives, and `TestKeeperLogsStartReportRefusal` proves that the refusal reaches the file.
-
-## 1827. On macOS, a pending join to the agent's group can follow the proof that the group is gone
-
-Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 3). State: open, deferred.
-This is a case of a hostile process. The owner decided that security issues do not block the build, so it is deferred to the penetration testing sprint after sprint 10.
-
-What happens: the guard starts the agent in a new process group inside the session of the client. On macOS, a process of the same session can call `setpgid` to join that group while the group still has a member. The kernel takes its reference to the group before it inserts the process. If the last member is reaped in between, the supervisor's probe can be answered "no such process" while the group is empty, and the pending join then inserts a live process into the same group after the proof.
-What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
-Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.
-Finding of 2026-12-02: since stage 1, part 1, every agent runs in a keeper that leads a session of its own, and the supervisor and the group of that agent start inside it. That session holds only the keeper, the supervisor and the agent's group, so no process of the client or of another agent can name the group in `setpgid`. Only a process of the same agent that left its group can still join it, and such a process already outlives the teardown, as issue 1597 records. Closing that gap needs the sandbox that the owner planned for after the move.
-
-## 1840. The termination case of an ignored cancel while the buffer is full timed out in the pool
-
-Found on 2026-11-30 by the repair of issue 1835, in one of three runs of the smoke check C12 on HEAD `df484b91` plus that repair, which changes only two test files of the history cases. State: open, not examined.
-`TestSprintFiveTermination/CancelIgnoredWhileFull` in `src/linktest/` failed after 55.5 seconds at `sprint_five_lifecycle_test.go:2027` with "Timed out waiting for the scripted agent to reach prefix-written."
-That run took 154 seconds, against about 112 seconds for a run without failures, because another pool ran on the same machine at the time.
-In the same three runs, `TestProjectStartupRepositoryWatch/LargeRemoval` in `src/server/internal/app/` failed once after 0.66 seconds with "The assembled application did not start." That test starts its application through `appConfig`, whose listen address is a closed port, so issue 1833 is a likely cause. The test discards the start error, so the cause was not confirmed.
-What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-Where: the wait for the marker `prefix-written` in `src/linktest/sprint_five_lifecycle_test.go`.
-
-## 1843. The browser case of a reader above the end of a growing transcript failed once on the phone
-
-Found on 2026-11-30 by the repair of issue 1842, in one of two runs of the whole browser suite with eight workers on HEAD `9b4848ee` plus that repair, which changes only one test file. State: open, not examined.
-`lead follows growth at the end › Grow the last item while the reader is above the end` in `src/frontend/e2e/agent-transcript.spec.ts:288` failed on the phone project at line 347 with "The reader has left the end." The reader's distance from the end was 0 after the case scrolled the transcript to the middle, where the case expects more than 200 pixels.
-What must hold: the case passes in 30 runs alone on both projects and in the whole suite, or its failure is a fault of the website that gets its own issue.
-Where: the scroll to the middle before line 347 of `src/frontend/e2e/agent-transcript.spec.ts`.
-
-## 1844. The harness scan's trust check can still be passed by a hostile process
-
-Found on 2026-11-30 by the Codex review of the repair of issue 1834, read from the code. State: open, waits for the penetration testing sprint.
-What remains: the scan checks the harness program, not the helpers it calls, so a helper in a trusted folder can be a link into a checkout. The path is checked and then run by a new lookup, so it can change in between. The check reads permission bits and not access control lists. The private-group rule does not see members held in a directory service or in nested groups on macOS. The exemption of `~/.nvm` also covers the target of its link.
-Each case needs a process or a person that can already write in the user's own folders or change the accounts of the machine.
+The server's acknowledgement of one copy's report can make the other copy forget a different report.
+Nothing detects a second copy.
+What must hold: an acknowledgement names the report itself, or the server detects a second copy.
+Where: `src/server/internal/link/inbox.go`.
+It does not block the move.
+
+## 1646. Limits of the client's installer
+
+Found on 2026-11-26 by the second review round of the plan `go-s3-stack-client`. State: open.
+The installer cannot join a machine again after a removal, a changed port, a restore or another stack on the same port, so the owner does it by hand.
+Two runs at the same time by one user can join twice, and both write the service file.
+The installer checks no owner and no mode of the parent folders of the program, the service unit and the launch agent.
+What must hold: the installer joins again by itself, runs once at a time, and checks the folders it writes into.
+Where: `deploy/install-client.sh`.
+It does not block the move.
+
+## 1653. The macOS installer has not run on a Mac
+
+Found on 2026-11-26 by the review of item 3 of the plan `go-s3-stack-client`. State: open.
+The macOS branch of the installer ran only on Linux with stand-ins, and its tests use only GNU tools.
+The process type `Background` may slow the harnesses that the client starts, and `Standard` is the likely choice.
+The installer does not wait for the old launch agent to stop before it loads the new one, which needs the behaviour of `launchctl bootout` on a Mac.
+What must hold: the installer passes its checks on a real Mac.
+Where: `deploy/install-client.sh`; `deploy/dev.lgtmstudio.client.plist`; `deploy/test/installer.sh`.
+It does not block the move.
+
+## 1661. "Add machine" shows a build from a checkout
+
+Found on 2026-11-26 when Machines was opened against the Go server. State: open.
+Step 1 of "Add machine" shows a `go build` command that needs a checkout of the repository, because no installer exists for another machine.
+Step 2 shows the right `lgtm-client join` command.
+What must hold: step 1 shows an installer that runs on a machine without a checkout.
+Where: `src/frontend/src/screens/service.tsx`; `deploy/install-client.sh`.
+It does not block the move.
+
+## 1670. The output filter does not know a Claude Code sign-in in the macOS keychain
+
+Found on 2026-11-27 in the second review round of the design for running an agent. State: open, for part 6 of stage 2.
+The client's output filter knows the client's own secrets and the sign-in files of Claude Code and Codex in the home folder.
+On macOS Claude Code keeps its sign-in in the keychain, which the filter does not read.
+An agent that prints that value sends it into the thread on the owner's server.
+Part 6 gives the filter every token that the server hands out, but not the owner's own keychain value.
+What must hold: no sign-in value of a harness leaves the machine.
+Where: `runnerSignInSource` in `src/client/internal/app/client.go`; `src/client/internal/link/filter.go`.
+It does not block the move.
+
+## 1671. A harness process that leaves its process group outlives the agent
+
+Found on 2026-11-27 while the design for running an agent was rewritten. State: open, for part 12 of stage 2.
+The client ends an agent's whole process group, and a process that moves into another group or session is not ended.
+The client's service units leave an agent's processes running at a stop, by the survival design, so the service manager does not help.
+A process namespace of the agent's own would end such a process on Linux, and macOS has none.
+What must hold: ending an agent ends every process it started.
+Where: `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+## 1675. The sign-in screen promises a return that does not happen
+
+Found on 2026-11-27 by reading the website's source for the feature checklist. State: open.
+The sign-in screen says that the owner returns to where they were after an expired session, but the owner lands on Home.
+"Scan harnesses again" was reported to say that nothing changed without comparing the scans, and this was not checked again.
+What must hold: after a sign-in the owner returns to the page they were on, and a rescan reports what changed.
+Where: `src/frontend/src/screens/auth.tsx`; `src/frontend/src/harnesses.tsx`.
+It does not block the move.
+
+## 1677. A path typed into "Add repository" is stored before any filter sees it
+
+Found on 2026-11-27 in the review of the plan `go-s4-server-projects`. State: open, a security limit.
+The website sends the path to the server, which stores it in the folder operation and the waiting command before the client's filter sees it.
+A credential pasted into the field by mistake stays until the operation is retired, one day after it settles.
+What must hold: such a credential is kept no longer than the operation needs it, and never reaches a log or a watch.
+Where: `src/server/internal/projects/operations.go`.
+It does not block the move.
+
+## 1685. Git can read outside a checkout while the client checks it
+
+Found on 2026-11-27 in the reviews of items 4 and 5 of the plan `go-s4-client-folders`. State: open, a security limit.
+The client checks a checkout's object folder before Git runs, so a change between the check and Git's reads is not seen.
+A checkout that changes while Git compares its tracked files can make Git read a file that was not checked.
+A Git folder that a checkout names is checked against its main repository only for a linked worktree, and not for a `.git` link, a separate Git folder or a submodule.
+One repair covers all of this: Git reads a private copy that the client filled, or runs inside a boundary of the operating system, as part 12 plans.
+What must hold: the client and its Git processes read no file outside a checkout and its own Git folders.
+Where: `checkObjectFolder`, `checkoutView.prepare` and `checkoutDirectories` in `src/client/internal/folders/checkout.go`; `src/client/internal/folders/status.go`.
+It does not block the move.
+Note: what proves that a Git folder belongs to a checkout is a choice. Git writes a link back only for a linked worktree and for a submodule that `git submodule add` made, so a check by that link would refuse `git init --separate-git-dir` and the status fixture `statusSubmodule`.
+
+## 1687. Sample screens keep state outside the current workspace
+
+Found on 2026-11-27 in items 1 and 2 of the plan `go-s4-web-repositories`. State: open, for part 9 of stage 2.
+Late answers of the Map and Browser screens and of the terminal's copy action can show a message in the current workspace.
+The waiting confirmation dialog and the rename dialog can close the current dialog when an earlier request answers.
+The sample account helper writes to the current workspace, and the Design canvas channel keeps its state after its view is gone.
+The Files editor keeps unsaved text in a map of the page keyed by worktree and path, so another workspace can show it.
+What must hold: each screen is bound to its workspace before it reads real data.
+Where: `src/frontend/src/screens/`, and the unsaved text in `src/frontend/src/screens/files.tsx`.
+It does not block the move.
+
+## 1715. Nothing says what a machine shows when its event numbers are used up
+
+Found on 2026-11-28 in the fold of the plan `go-hist-contract`. State: open.
+The highest event number is 2^63 − 1, and a client that reaches it stops.
+Honest work does not reach it, but a raised mark can.
+The website gives such a machine no state.
+What must hold: the website says what happened to such a machine, and removing and joining it again stays the way out.
+Where: `src/client/internal/link/`; the Machines page.
+It does not block the move.
+
+## 1717. Two limits of the server's history reset
+
+Found on 2026-11-28 in the fold of the plan `go-hist-server`. State: open.
+The log line of a reset is written after the write is confirmed, so when the database commits and its answer is lost, the line is missing for good.
+A watch that resumes from an earlier position gets a machine's failed-request list as it is now.
+An entry that came and went while a page was away is never shown on that page.
+What must hold: a reset can be found afterwards from the command records that ended as `history_restored`.
+Where: `src/server/internal/link/handshake.go`; the machine record in `src/server/internal/machines/`.
+It does not block the move.
+
+## 1718. A folder replaced at the same path is not noticed before a lead starts
+
+Found on 2026-11-28 in the review of the plan `go-s5-contract`. State: open.
+The client keeps no record of an attachment, and a start carries only the resolved path and the first commit.
+A folder deleted and made again at the same path from a clone with the same first commit passes.
+A device and inode number do not prove identity, because a file system can give them to a new folder.
+What must hold: a lead starts only in the folder that was attached, or the start is refused because the folder changed.
+Where: `FolderFacts` and `StartAgent` in `src/contracts/proto/lgtm/link/v1/`; `src/client/internal/folders/`; `src/client/internal/runner/`.
+It does not block the move.
+
+## 1737. A removed machine's name is lost on a fresh visit
+
+Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. State: open.
+The owner decided on 2026-11-28 that All projects shows a removed machine's name in muted text.
+The website keeps the name while the session that saw the removal lasts.
+A fresh visit has no name to show, because no record of the server keeps it.
+What must hold: the project record keeps the name of its removed machine, and All projects shows it muted.
+Where: `Project` in `src/contracts/proto/lgtm/v1/projects.proto`; `removedMachineName` in `src/frontend/src/server/sync.ts`.
+It does not block the move.
+
+## 1772. Some server sentences still instruct the person
+
+Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-agents`. State: open.
+Screen texts are statements, by the owner's decision of 2026-11-20.
+"The change feed is unavailable, try again." and "The watch authorization check is unavailable, try again." still instruct, and so does "The server could not issue a session, retry sign-in."
+Four refusals of Join end with "Make a new one." or "Make a new token."
+"Sign in to continue." is used in about a dozen places and waits for one decision of the owner.
+What must hold: every sentence of the server is a statement.
+Where: `src/server/internal/store/read_feed.go`; `src/server/internal/watch/watch.go`; `src/server/internal/api/session_check.go`; `src/server/internal/auth/sessions.go`; `src/server/internal/machines/join.go`.
+It does not block the move.
+
+## 1783. The Git identity of a reopened checkout is not kept across a client restart
+
+Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. State: open, a security limit.
+A start and its release in the same runner compare the `.git` entry, the Git folder and the common folder.
+A checkout that the runner rebuilds from its guard journal after a client restart has no saved identity, so its release reads the metadata afresh.
+A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
+What must hold: the release after a restart requires the Git identity that the start saw.
+Where: `reopenCheckout` and `Runner.firstCommit` in `src/client/internal/runner/keeper_client.go`; `src/contracts/proto/lgtm/keeper/v1/keeper.proto`.
+It does not block the move.
+
+## 1811. A Mac's client cannot use a Claude Code sign-in made over a remote shell
+
+Found on 2026-11-29 by the adapter preflight on the macOS host. State: open, for part 6 of stage 2.
+A sign-in made over a remote shell writes a credentials file, while Claude Code under the client's LaunchAgent reads the keychain.
+A lead on that Mac therefore ends signed out.
+A sign-in works when the login keychain is unlocked first in the same shell with `security unlock-keychain`.
+Part 6 has the server hand each machine its sign-in, which ends this.
+What must hold: a lead on a Mac runs without a sign-in made on that Mac.
+Where: `deploy/README.md`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+## 1813. 654 texts are not in the text catalog
+
+Found on 2026-11-29 by the first run of `scripts/texts-extract.mjs`. State: open.
+Every text is right on screen, but a second language would leave these texts in English.
+They are about 550 single words and grouped strings, 39 messages of thrown errors, 36 server sentences that the website compares, 18 texts with two counts or plurals, and 88 entries with a leading or trailing space.
+`node scripts/texts-extract.mjs --dry-run --report <file>` lists each with its file and line.
+What must hold: before a second language starts, every text that a person reads is in the catalog, and the website picks a server's sentence by a reason code.
+Where: `src/frontend/src/texts/`; `src/frontend/src/server/agent-copy.ts`.
+It does not block the move.
+
+## 1827. On macOS, a process of the same agent can rejoin its group after the proof that the group is gone
+
+Found on 2026-11-30 by the third review of the macOS guard. State: open, for part 12 of stage 2 and the penetration testing sprint.
+Each agent runs in a keeper that leads a session of its own, so no process of the client or of another agent can join the agent's group.
+A process of the same agent that left its group can still call `setpgid` to join it while it has a member.
+If the last member is reaped in between, the probe can find the group gone, and the pending join then puts a live process into it after the proof.
+What must hold: the proof that a group is gone rests on an answer after which no process can join it.
+Where: `terminateAfterReap` in `src/client/internal/runner/guard.go`.
+It does not block the move.
+
+## 1840. A termination case of the paired checks timed out once under load
+
+Found on 2026-11-30 in one of three runs of the smoke check C12. State: open, not examined.
+`TestSprintFiveTermination/CancelIgnoredWhileFull` failed once after 55.5 seconds, waiting for the marker `prefix-written`.
+Another pool ran on the same machine at the time.
+By the owner's rule of 2026-11-30, a single failure under load is recorded and not chased.
+What must hold: a second failure of this case is examined, and its cause gets an issue of its own.
+Where: `src/linktest/sprint_five_lifecycle_test.go`.
+It does not block the move.
+
+## 1843. A browser case of a growing transcript failed once on the phone
+
+Found on 2026-11-30 in one of two runs of the browser suite. State: open, not examined.
+"Grow the last item while the reader is above the end" failed once on the phone project.
+The reader's distance from the end was 0 after the case scrolled the transcript to the middle, where the case expects more than 200 pixels.
+What must hold: a second failure of this case is examined, and its cause gets an issue of its own.
+Where: `src/frontend/e2e/agent-transcript.spec.ts`, before line 347.
+It does not block the move.
+
+## 1844. The harness scan's trust check can be passed by a hostile process
+
+Found on 2026-11-30 by the review of the repair of issue 1834. State: open, for the penetration testing sprint.
+The scan checks a harness program and not the helpers it calls, and a path is checked and then run by a new lookup.
+The check reads permission bits and not access control lists, and on macOS it misses group members held in a directory service or in nested groups.
+The exemption of `~/.nvm` also covers the target of its link.
+Each case needs someone who can already write in the user's own folders or change the machine's accounts.
+What must hold: the scan runs only programs that it checked, as it checked them.
 Where: `src/client/internal/harness/trust.go`, `scan.go` and `accounts*.go`.
+It does not block the move.
 
-## 1850. A Codex session's tools and approvals depend on the owner's own Codex configuration
+## 1850. A Codex session depends on the owner's own Codex configuration
 
-Found on 2026-12-01 by the builder of sprint 8's client item. State: open.
-What happens:
-1. A tool server named `lgtm` in the owner's Codex configuration wins over the one the runner names, because the Codex adapter skips a requested server whose name the configuration already defines. The lead then has no LGTM Studio tools, or reaches another program under that name. The runner still allows only the five tools on a server called `lgtm`.
-2. In the mode "Automatic review", Codex may decide some approvals itself without asking the client. Which approvals reach the client in that mode is not verified with a real Codex.
-3. The tool server's secret travels in the session request, because Codex starts a tool server with an empty environment. Whether the Codex app-server logs that request is not verified.
-4. A Codex lead gets no role instructions yet.
-What must hold: a Codex session gets exactly LGTM Studio's tools and its role instructions, and no secret reaches a log.
-Where: `src/client/internal/runner/acp.go` and the Codex parts of the runner. Items 1 and 3 meet the decision on a private Codex folder, which waits for the sign-in that the server holds.
-Item 4 repaired on 2026-12-01: a Codex session gets the start's role instructions as its system prompt in append mode, which the pinned Codex adapter 2.12.1 adds to Codex's developer instructions on a new session and on a resume.
-Item 3 repaired on 2026-12-02: the Codex adapter 2.12.1 writes the whole of CODEX_CONFIG, the secret of the tool server included, into the first line of its log. It writes that log only when `APP_SERVER_LOGS` names a folder, and the guard now never passes that name to an adapter. Codex 0.172.0's app-server traces a request by its method only, and its clients of tool servers trace no command and no environment. The check is `TestCodexAdapterGetsNoLogFolder`.
-Item 1 read again on 2026-12-02: since the repair of issue 1861, the runner names no tool server in the session request, so the adapter skips nothing. Codex merges the table `lgtm` of CODEX_CONFIG key by key over a table of the same name in the owner's configuration, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply. The owner's other tool servers stay in every Codex session. Only a Codex home of LGTM Studio's own removes both, and that home waits for the owner's decision on the sign-in that the server holds.
-Item 2 read on 2026-12-02: the adapter's mode `agent`, which is "Automatic review", sends its approvals to Codex's own reviewer, by the mode's design. Which requests still reach the client is not verified with a real Codex.
+Found on 2026-12-01 by the builder of sprint 8's client item. State: open, item 1 for part 6 of stage 2.
+Codex merges the table `lgtm` of the client's configuration key by key over the owner's own, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply.
+The owner's other tool servers stay in every Codex session.
+In the mode "Automatic review", Codex's own reviewer decides some approvals, and which requests still reach the client is not verified with a real Codex.
+What must hold: a Codex session gets exactly LGTM Studio's tools, and the approvals that reach the client in "Automatic review" are known.
+Where: `src/client/internal/runner/acp.go` and `harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
 
-## 1855. A Codex agent reads the owner's own global Codex instructions and skills
+## 1855. A Codex agent reads the owner's global Codex instructions and skills
 
-Found on 2026-12-01 by check E7 of sprint 10. State: open.
-What happens: two Codex workers, one under a Codex lead and one under a Claude Code lead, began by naming a router of the owner's own global instructions, and one offered to review the owner's plugins. The client sets `project_doc_max_bytes` to zero, so Codex reads no AGENTS.md of the repository. Codex still reads the owner's global instructions and skills from its home folder.
-What must hold: an agent of LGTM Studio follows its role instructions, and the owner's global harness files apply only as the owner chooses.
-Where: the Codex session configuration in `src/client/internal/runner/harness_profile.go`, and the feature of 2026-12-01 on guardrail files and harness settings, global and per project, which is planned after the move.
-Read on 2026-12-02: Codex 0.172.0 reads `AGENTS.override.md` or `AGENTS.md` from its home folder, and no setting turns that off (`codex-rs/codex-home/src/instructions/mod.rs`). The setting `skills.include_instructions` hides the list of skills from a turn, but not the global instructions. Only a Codex home of LGTM Studio's own removes both, so the repair waits for the owner's decision on that home and on the sign-in that the server holds.
+Found on 2026-12-01 by check E7 of sprint 10. State: open, for part 6 of stage 2.
+Codex reads `AGENTS.override.md` or `AGENTS.md` and the skills from its home folder, and no setting turns that off.
+Two Codex workers began by naming the owner's own global instructions.
+Part 6 gives each Codex agent a home folder of its own.
+What must hold: an agent follows its role text, and the owner's own harness files apply only as the owner chooses.
+Where: `src/client/internal/runner/harness_profile.go`; sprint B of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
 
-## 1857. A Codex agent under bubblewrap leaves empty `.git`, `.codex` and `.agents` folders in the shared temporary folder
+## 1857. Codex's sandbox leaves empty `.git`, `.codex` and `.agents` folders in `/tmp`
 
-Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open.
-What happens: empty folders named `.git`, `.codex` and `.agents` appeared in the shared temporary folder at the same moment, during the Codex checks of 2026-12-01. These three names are the mount points that Codex's bubblewrap sandbox binds read-only inside each writable root, and bubblewrap creates a missing mount point on the host. A folder that holds `.git` counts as part of a Git work tree, so the client's scan refused every harness program below the temporary folder as an untrusted folder.
-What must hold: an agent's sandbox leaves no files outside the agent's own folders.
-Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Codex sandbox settings in `src/client/internal/runner/harness_profile.go`. The tests of `src/linktest` no longer use the shared temporary folder.
-Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` and `.aws` in every writable root of its sandbox. For a missing name, its sandbox launcher creates an empty mount point on the host and removes it after the command (`codex-rs/linux-sandbox/src/bwrap.rs` and `linux_run_main.rs`). The removal runs in the launcher's supervising process. Codex kills that process with SIGKILL when a command times out, and after a short grace when a turn is cancelled (`codex-rs/core/src/exec.rs`), so the mount points stay. A run of the pinned `codex sandbox` in a private namespace reproduced it: four empty folders stayed in its `/tmp` after the launcher was killed.
-`/tmp` is a writable root of every turn at "Edit without asking" and "Automatic review", because the adapter 2.12.1 sends `excludeSlashTmp: false` with each turn. CODEX_CONFIG therefore cannot remove it. The client can keep these folders out of the shared `/tmp` only by giving each Codex agent a private `/tmp`, which belongs to the isolation of agents that the owner placed after the move on 2026-11-30. The defect itself is Codex's.
-
-Note (2026-12-02, orchestrator): the empty `/tmp/.git` appeared again several times during the afternoon, created by this machine's user and removed within seconds, while no test of the repository had `/tmp` as its working folder. While it exists, `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` in `src/client/internal/app/` fails, because the harness scan does not trust a probe below a folder that holds a `.git` entry. A test that depends on the shared temporary folder having no `.git` entry is therefore not reliable on a machine that runs Codex agents.
+Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open, for part 12 of stage 2.
+Codex 0.172.0 protects these names in every writable root of its sandbox and makes an empty mount point for a missing one.
+It removes them after the command, but not when Codex kills its launcher, and `/tmp` is a writable root of every turn below "Full access".
+A folder that holds `.git` makes the harness scan refuse every program below it.
+A test that needs `/tmp` without a `.git` entry is therefore not reliable on a machine that runs Codex agents.
+What must hold: an agent's sandbox leaves no file outside the agent's own folders.
+Where: `src/client/internal/runner/harness_profile.go`; `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
 
 ## 1883. The paired checks of account usage do not prove the reviewer refusal, the retry, the bell and the stage of a turn
 
@@ -2443,3 +697,167 @@ No browser spec starts the Go server today, so this needs a harness of its own: 
 Such a harness would also serve every other browser check that a design asks to run against a real server.
 Until then, the owner's check P8 on the deployed stack covers the same ground by hand.
 It does not block the move.
+
+## Waits for the owner
+
+## 118. A provider's error text does not reach the owner
+
+Found on 2026-11-01 by the build of unit 6b of the old engine. State: waits for the owner.
+The owner ruled on 2026-11-25 that the person is told the error that the provider gave.
+The account usage design of 2026-12-01 keeps the provider's error text on the machine, and `src/contracts/proto/lgtm/link/v1/usage.proto` says so in its header.
+The ruling and the design disagree.
+What must hold: the owner chooses between showing the provider's text, screened by the client's filter, and keeping it on the machine, and the contract follows.
+Where: `src/contracts/proto/lgtm/link/v1/usage.proto`; `src/client/internal/runner/usage*.go`.
+It does not block the move.
+
+## 194. A message resent after a restart is not marked as a possible repeat
+
+Found on 2026-11-02 while the acceptance suite of the old engine was written. State: waits for the owner.
+The owner ruled on 2026-11-25 that a prompt that may be a repeat is marked as such when the transcript cannot prove its delivery, so that the agent does not act twice.
+Open default 8 of the full survival design sends such a message again without a mark, because a lost message is worse than a repeat.
+No mark exists in the code.
+What must hold: the owner chooses between the ruling and the default, and the client follows it.
+Where: open default 8 of `docs/specs/2026-12-01-full-survival-design.md`; the resend in `src/client/internal/runner/`.
+It does not block the move.
+
+## 272. Codex has no mode that asks before every change
+
+Found on 2026-11-03 in a live check of the old engine. State: waits for the owner.
+The Go client maps both "Read only" and "Ask before every change" to Codex's mode `read-only`.
+The pinned Codex adapter 2.12.1 gives that mode the approval policy `on-request`, so Codex asks only when its model chooses to, and a write can be refused without a question.
+Codex 0.172.0 refuses `approval_policy = "untrusted"`, so no supported setting makes Codex ask before every change.
+What must hold: the owner chooses to keep the level for Codex with the meaning "asks when the model requests it", to leave the level out for Codex, or to map it to another mode, and one live check with the pinned adapter proves the choice.
+Where: `src/client/internal/runner/harness_profile.go`.
+It does not block the move.
+
+## 884. The website's need-to-know switch has no meaning on the server
+
+Found on 2026-11-15 by a check of the old engine's team settings. State: waits for the owner.
+The website shows a switch for need-to-know messages in Settings → Defaults and for each team.
+The Go server has no such setting: every agent of a team reads its team's channel, and no agent reads another team's channel.
+The design of part 3 leaves a finer rule to the owner, at line 815 of `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
+What must hold: the owner says what the switch changes, and the server does it.
+Where: `src/frontend/src/screens/service.tsx`; the channels of `src/server/internal/board/`.
+It does not block the move.
+
+## 984. No recording holds a real tool call, permission request or question
+
+Found on 2026-11-15 while issue 945 was fixed. State: waits for the owner's recordings.
+The recordings of Claude Code and Codex in `packages/testing/fixtures/` hold only greetings.
+The Go tests drive tool calls and permission requests through a stand-in whose messages are constructed, in `TestStageOnePermissions`, `TestSprintSevenTools` and `TestSprintEightCodexTools`.
+No test checks what the pinned adapters really send for an edit in several fragments, a diff-first write, a command, a permission request or a question.
+What must hold: a recorded session of each harness, with an edit in several fragments, a permission request and a question, backs the tests, and the owner records it with a real account.
+Where: `src/linktest/testdata/stand-in/`; `packages/testing/fixtures/`.
+It does not block the move.
+
+## 1545. The build loop draws mockups before the end result is agreed
+
+Found on 2026-11-20 when the owner asked where screen design is set up. State: waits for the owner.
+The owner decided on 2026-11-20 that the end result is agreed first and the mockups are drawn after.
+The shipped build loop still makes mockups inside 1 Define, before the end-result page, and the design of 2026-12-01 keeps that order.
+What must hold: the owner confirms which order holds, and the shipped workflow follows it.
+Where: `src/server/internal/workflow/build-loop.json`; `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
+It does not block the move.
+
+## 1633. Whether a machine presents its own certificate is undecided
+
+Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: waits for the owner.
+The design says that a machine presents a self-signed certificate made from its own key, but the web server ends the encrypted connection, so the server never sees it.
+The challenge that both ends sign already proves the machine.
+Row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asks the owner whether the certificate stays, and it is unanswered.
+How the server learns the key of a certificate that the web server holds waits for the work on a proxy, and until then a token carries the loopback address and no pin.
+What must hold: the owner answers row 36, and the design follows the answer.
+Where: `docs/specs/2026-11-25-go-rewrite-foundation-design.md`; `NormalizeAddress` in `src/server/internal/machines/tokens.go`.
+It does not block the move.
+
+## 1635. No document says what a point of work is worth
+
+Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: waits for the owner.
+Each task has points, at most 100, and a workflow may set a cap of points for a lead.
+The shipped build loop sets no cap, but its steps tell the lead to size work in points and to split what is over a cap.
+No document and no role text says what a point is worth.
+What must hold: the owner defines a point, and the role texts and the build loop use that definition.
+Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
+It does not block the move.
+
+## 1660. A workspace outside the home folder is reported with its full path
+
+Found on 2026-11-26 by the review of the built client reports. State: waits for the owner.
+The client shortens a workspace path under the home folder, and it sends a path on another volume in full.
+The server belongs to the same single user, so the review ruled this not a fault of the build.
+What must hold: the owner decides whether such a path is shown or left out.
+Where: the facts of a machine in `src/client/internal/link/`.
+It does not block the move.
+
+## 1663. The launcher has three faults when a caller overrides Docker Compose
+
+Found on 2026-11-26 by the fourth review of `deploy/up.sh`. State: waits for the owner.
+An override whose service reads the original settings file can print the password when that file is damaged during the launch.
+A `COMPOSE_PROFILES` value of the working folder is displaced by the launcher's own profile.
+A termination signal during a blocking read leaves the private copy on disk until the read ends.
+Each case needs a caller that sets `COMPOSE_FILE`, `COMPOSE_ENV_FILES` or `COMPOSE_PROFILES` in a particular way.
+What must hold: the owner chooses between a repair of each case and a simpler rule, under which the launcher refuses the Compose overrides that it does not support.
+Where: `deploy/up.sh`; `deploy/stack-prepare.sh`.
+It does not block the move.
+
+## 1666. A lost instance lock leaves two short windows
+
+Found on 2026-11-26 by the review of the server program (finding post-f 4). State: waits for the owner.
+After a silent loss of the instance lock, the old instance answers until the next probe fails, which is at most six seconds.
+During a graceful stop nothing probes the lock while the drain runs, for up to five seconds.
+The other findings of that review are closed.
+What must hold: the owner decides whether the two windows matter.
+Where: `src/server/internal/app/start.go`.
+It does not block the move.
+
+## 1667. A replaced stream can end with `unavailable` instead of `aborted`
+
+Found on 2026-11-27 in the fifth review of the built server stream. State: waits for the owner.
+The link contract says that an older stream ends with `aborted` when a newer stream of the same machine is admitted.
+When the reply to the newer stream's commit is lost and a removal commits at the same moment, the older stream ends with `unavailable`.
+The client retries after both, so no machine ends in a wrong state, and by the build loop's rule a statement that drew a major finding in three rounds goes to the owner.
+Two minor findings wait with it: an approval's reply can show Offline for a machine whose first stream is still live, and no test covers a frame of a displaced stream while the replacement's publication is held.
+What must hold: the owner keeps, changes or drops the statement.
+Where: `src/contracts/proto/lgtm/link/v1/link.proto`; `src/server/internal/link/stream.go`.
+It does not block the move.
+
+## 1678. Two tests of the longest folder path skip on Linux
+
+Found on 2026-11-27 in the build of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
+The subtests `resolved_path_of_8192_bytes` and `resolved_path_of_8193_bytes` of `TestInspectFolderRefusals` skip on the build host.
+Every file operation on a path of 8,192 bytes or more fails there, which matches the path buffer of AppArmor.
+`TestCheckoutReviewResolvedPathLimit` tests the rule itself without a skip.
+What must hold: the owner decides whether to keep the two subtests for a machine without that limit or to drop them.
+Where: `src/client/internal/folders/checkout_test.go`.
+It does not block the move.
+
+## 1684. A checkout that borrows objects from another repository is refused
+
+Found on 2026-11-27 in the repair of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
+The client refuses a checkout whose object folder names another object store, as a shared or reference clone does.
+It does so on purpose, because it reads no object outside a checkout and its own Git folders.
+A linked worktree of a normal repository is admitted.
+What must hold: the owner decides whether such clones are ever admitted, and how.
+Where: `checkObjectFolder` in `src/client/internal/folders/checkout.go`.
+It does not block the move.
+
+## 1696. A client that cannot use its store restarts without end
+
+Found on 2026-11-27 in the review of item 3 of the plan `go-s4-client-folders`. State: waits for the owner.
+An unsafe `client.db` ends the client with the code `store_unsafe` and a line that names the required owner and mode.
+The service unit sets `StartLimitIntervalSec=0` and `Restart=on-failure`, so the service restarts the client without end, and `deploy/test/installer.sh` checks both lines.
+What must hold: the owner decides on a restart limit, or on an exit status that the unit does not restart on.
+Where: `deploy/lgtm-client.service`; `stopForStore` in `src/client/internal/link/session.go`.
+It does not block the move.
+
+## 1819. A start refused by the adapter's first report is named "adapter missing"
+
+Found on 2026-11-29 during the check A22. State: waits for the owner.
+Leads start again on the pinned adapter, and a refused start report is now logged to `keepers.log` with the refused entries.
+The end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website.
+Two bundled skills named through variables, and any tool server that a built-in plugin brings, are still refused.
+Whether skills are compared by name at all is open, because an empty `settingSources` list is meant to keep out every skill that is not built in.
+What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
+Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
+It does not block the move.
+

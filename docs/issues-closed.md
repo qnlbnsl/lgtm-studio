@@ -25151,3 +25151,127 @@ Where: the main branch in `src/client/internal/folders/checkout.go`, and `Reques
 It does not block the move, because the owner can run `git remote set-head origin --auto` in the checkout before adding it.
 
 State: closed on 2026-12-02 as fixed (s1-fix-1884-1885), by the orchestrator's decision under the owner's standing order; the owner saw it happen on 2026-12-02 with a repository whose base branch is dev. Without `refs/remotes/origin/HEAD`, the client asks the origin for its default branch with `git ls-remote --symref origin HEAD` under a time limit of two seconds, before it falls back to the branch checked out (`remoteDefaultBranch` in `src/client/internal/folders/checkout.go`). Only an inspection asks, and only for an origin that it sends. The comments of `FolderFacts.main_branch` and `LookAtFolder` say so, in the same amendment of link revision 4. The owner can correct a stored main branch: the new call `UpdateRepository` of `lgtm.v1.ProjectService` stores it (`src/server/internal/projects/repository_main_branch.go`), and Repository setup and the base branch of a repository's command center show the main branch with "Change the main branch" (`src/frontend/src/screens/main-branch.tsx`). Tests: `TestInspectFolderMainBranchFromRemote` in `src/client/internal/folders/checkout_remote_head_test.go`, `TestUpdateRepositoryMainBranch` in `src/server/internal/projects/repository_main_branch_test.go`, the case 'Repository setup shows the main branch and changes it on the server' in `src/frontend/e2e/repository-tracking.spec.ts`, and new rules in `src/contracts/rules_test.go`. Each fails at HEAD `60583158` and passes with the fix.
+
+## 347. The recorded fixtures hold no tool call and no permission request
+
+State: closed on 2026-12-02 as a duplicate of issue 984 (s1-issues-cleanup). Both entries ask for a real recording of each harness with a tool call and a permission request, and both wait for the owner's recording with a real account. Issue 984 now names the permission request as well.
+
+## 353. `isHarnessSettings` treats every path under a harness folder as a settings path
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The rule lived in `packages/engine/src/identity/ceiling.ts` of the old engine. The Go client has no rule that sends an edit to the owner by its path; a request waits for the owner by the agent's permission level and the standing rules of `docs/specs/2026-12-01-permissions-design.md`. The runner opens a Claude Code session with empty `settingSources`, so an agent reads no settings file of a harness folder, and part 10 of stage 2 (`docs/specs/2026-12-02-guardrail-files-design.md`) owns the harness settings that an agent gets.
+
+## 728. Workflow actions have no event or receipt.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The workflow actions of the old engine wrote configuration files with no record. The owner ruled on 2026-11-23 that a change of a workflow is kept as a version beside its file. The Go server has no workflow save yet, and part 9 of stage 2 builds the ruling: "Each save is a version", and the server keeps the last 20 versions of each override (`docs/specs/2026-12-02-rest-of-the-website-design.md`, section D, line 388).
+
+## 729. Two browser tabs can overwrite a workflow without a warning.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The Go server has no workflow save, so no tab can overwrite a workflow. Part 9 of stage 2 builds the owner's ruling of 2026-11-23: a save names the version it edited, and a newer version gets `aborted` with "The workflow changed since you opened it." (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 388).
+
+## 731. The visual editor cannot change inner steps.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The editor in `src/frontend/src/screens/workflows.tsx` edits the old engine's model, as line 137 of `docs/specs/2026-12-02-rest-of-the-website-design.md` states. Section D of that design rebuilds the editor on the Go server, and it sets each block's role and steps and adds or removes moves (lines 85 and 86).
+
+## 737. Git message generation has no configured execution boundary.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The refusal sat in `packages/studio/src/git.ts` of the old engine. Part 9 of stage 2 builds the generated message: Settings → Git messages chooses the model, and "Generate" in the Git view writes a commit message from the staged changes (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 199, section B).
+
+## 738. Hosted pull request text editing has no authenticated provider update action.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The Go server opens no hosted pull request, and the website's Git view has no editor for a pull request's title or description. A pull request through GitHub's interface is only a later option of `docs/specs/2026-12-01-repositories-in-full-design.md` (line 474).
+
+## 849. The Files tab shows text files up to 512 kilobytes, not 1 megabyte
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The limit of 512 kilobytes came from the message size of the old engine's WebSocket. Part 9 of stage 2 opens a text file of at most 1 mebibyte in the editor and reads a download in parts (`docs/specs/2026-12-02-rest-of-the-website-design.md`, lines 289 and 290).
+
+## 850. The Files tab cannot download a binary or large file
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). On a Go server the Files view is not connected yet, so it offers no download that fails. Part 9 of stage 2 builds the download: a larger text file and a binary file show their size, type and a download, read in parts of 1 mebibyte up to 64 mebibytes (`docs/specs/2026-12-02-rest-of-the-website-design.md`, lines 289 and 290).
+
+## 865. Cursor has no established variable for isolating its login credentials.
+
+State: closed on 2026-12-02 as a duplicate of issue 938 (s1-issues-cleanup). Both entries record that a Cursor account cannot have a sign-in of its own. The design of part 7 of stage 2 names the two issues together and closes them with one change (`docs/specs/2026-12-02-cursor-gemini-harnesses-design.md`, line 280).
+
+## 882. A project cannot choose to remove agent credits when merging.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The disabled switch belonged to the old engine's live website. Part 9 of stage 2 builds the setting: Settings → Defaults and a project's settings choose whether merges remove agent credits, the client removes the credit lines from the merge messages it writes, and Claude Code's own credit lines are turned off in the agent's harness folder (`docs/specs/2026-12-02-rest-of-the-website-design.md`, lines 198, 327 and 328, section B).
+
+## 883. A project cannot configure or approve the assignment table.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The disabled controls belonged to the old engine's live website. Part 10 of stage 2 builds the table as "Models of each kind of work", and its choice 13 makes the owner's change the approval (`docs/specs/2026-12-02-guardrail-files-design.md`, lines 294 and 323).
+
+## 899. File conflict detection depends on an English engine refusal.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The match of the sentence is in `src/frontend/src/live/files.tsx`, the Files screen of the old engine. Part 9 of stage 2 refuses a save of a changed file with the code `aborted`, by the Secure Hash Algorithm 256 (SHA-256) digest of the text that the owner opened, so the website can tell the case by its code (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 292).
+
+## 906. Agent terminal watching and takeover need engine support.
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The owner decided on 2026-11-25 that version one runs agents over the Agent Client Protocol only, so a Go agent has no terminal to watch or take over. The two disabled entries are drawn only in `src/frontend/src/live/terminal.tsx`, the terminal of the old engine. The terminal of part 9 of stage 2 is a shell of a place, with its own "Take over" between pages (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 363).
+
+## 1546. The mock's Harnesses and Machines pages tie each account to one machine
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The owner decided on 2026-12-02 that what the website mock in `src/frontend/` shows is decided (`docs/specs/2026-12-02-server-holds-every-sign-in-design.md`, line 26). The design of part 6 of stage 2 follows the mock's account rows, which show the machine and "Use for new agents" on that machine, while each sign-in reaches every machine and Usage lists a sign-in once (lines 52 to 60 and rule 8 of that design).
+
+## 1551. Small inconsistencies in the mock found by the screen research
+
+State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Points 1, 2, 4, 5, 6 and 9 were fixed by s1-fix-web5 on 2026-12-02, with their cases in `src/frontend/e2e/later-website-points.spec.ts`, and point 7 was stale. Point 3 is stale: part 9 of stage 2 makes the rounds a project setting, `full_rounds` from 1 to 20, with no hard limit (`docs/specs/2026-12-02-rest-of-the-website-design.md`, line 597). Point 8 is settled by the website: the website shows no General channel, and the owner decided on 2026-12-02 that what the website shows is decided.
+
+## 1555. Git and Files are too narrow beside the conversation
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The owner said on 2026-11-21 that the width was not the main complaint, and the list of Git and Files moved to the far right. The owner decided on 2026-12-02 that what the website shows is decided, so the layout of `src/frontend/src/screens/git.tsx` and `files.tsx` stands, and part 9 of stage 2 connects both views to the Go server.
+
+## 1556. Smaller gaps left by the changes of 2026-11-20 in the mock
+
+State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 1 was fixed by s1-fix-web5: a shell block in any agent's thread has "Paste in terminal" (`samplePageThread` in `src/frontend/src/thread.tsx`), with its case in `src/frontend/e2e/later-website-points.spec.ts`. The other points, unpinning from the folded sidebar, an order of the pins and another session picker, are additions that the website does not show, and the owner decided on 2026-12-02 that what the website shows is decided. The terminal and its picker are rebuilt in section C of part 9 of stage 2.
+
+## 1560. With its list hidden, Files has no way to open another file
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The list button shows the list and its "Go to file" again. The owner decided on 2026-12-02 that what the website shows is decided, so the place of the search in `src/frontend/src/screens/files.tsx` stands.
+
+## 1569. The blind review of the row of views and the stage line found fifteen faults
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The stage line was removed on 2026-11-22, and s1-fix-web4 made the row of views a navigation that holds every view from 1000 pixels up ("every view of a project on a server fits the row from 1000 pixels up" in `src/frontend/e2e/project-view-row.spec.ts`). The remaining findings are choices of the row's look, and the owner decided on 2026-12-02 that what the website shows is decided. The six stages beside the eight phases are the question of issue 1545.
+
+## 1572. The owner's review of the website on 2026-11-23
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The 21 changes of the first list are in the website. The eleven questions of the second list and the eight findings of the blind review ask what the screens should show, and the owner decided on 2026-12-02 that what the website mock in `src/frontend/` shows is decided (`docs/specs/2026-12-02-server-holds-every-sign-in-design.md`, line 26). Findings 1 and 5 of the blind review were fixed with issue 1623.
+
+## 1594. Open points after the row of views was shortened
+
+State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 1 was fixed in commit `8de408af`, and points 3 and 7 were fixed with issue 1623. Point 6 was settled by the owner: Files stays in the row. Points 2, 4 and 5 are settled by the website as it stands, by the owner's decision of 2026-12-02 that what the website shows is decided: the terminal shows the sessions of the open project, Status keeps its strip, and Mocks and Design stay two views.
+
+## 1614. Open points of the Map view
+
+State: closed on 2026-12-02 as stale (s1-issues-cleanup). The open points were about the mock server's sample map and the old engine's `project.map`. Section G of part 9 of stage 2 builds the map on the Go server: "Draw" and "Update" send the lead or the repository agent a message, which shows in its conversation, and a map frame never shares the website's origin (`docs/specs/2026-12-02-rest-of-the-website-design.md`, lines 15, 111, 444 and 461).
+
+## 1615. What the Actions view does not have yet, measured against GitHub
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The question was which features of GitHub's Actions tab the view needs. The owner decided on 2026-12-02 that what the website shows is decided, and section F of part 9 of stage 2 builds the Actions view as the website shows it. Open point 1 was fixed with issue 1623, and points 2 and 3 are sample data that part 9 replaces.
+
+## 1617. What the project's Settings does not have yet, after its rework
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The remaining points are additions that the reviewer advised and the website does not show, notes on sample data that part 9 of stage 2 replaces, and the old engine's layout. The owner decided on 2026-12-02 that what the website shows is decided. The one access fault, the select beside "Use for Plan, Build, Review and Test" with no visible name, moved to issue 1619.
+
+## 1620. What the blind review of the Design view left open
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). "Approved" once in the Design table was fixed with issue 1623. The other findings are choices of the look of the Design view, and the owner decided on 2026-12-02 that what the website shows is decided. A server shows Design as not connected, and sections G and H of part 9 of stage 2 build it on the Go server.
+
+## 1628. What the new "Add a repository" dialog and Connections leave open
+
+State: closed on 2026-12-02 as fixed (s1-issues-cleanup). Point 8 is fixed: `ConnectionService` in `src/contracts/proto/lgtm/v1/connections.proto` connects a GitHub account with a personal access token that the server keeps in OpenBao, and point 2 is fixed with it, since the website asks for that token. Point 6 is the same as point 3 of issue 1623, which stays open. Points 1, 3, 4, 5 and 7 are settled by the website as it stands, by the owner's decision of 2026-12-02 that what the website shows is decided.
+
+## 1629. What the audit of the wording leaves open
+
+State: closed on 2026-12-02 as settled by the website (s1-issues-cleanup). The new names and the removed sentences are what the website shows, and the owner decided on 2026-12-02 that what the website shows is decided. Point 6, the project's code that the contract does not hold, is the same as issue 1627, which stays open. Point 9 was closed on 2026-11-24, and points 4, 5 and 7 are sample drawings, the old engine and older documents.
+
+## 1676. A server database set back in time, and a client history that cannot be told from the real one, are not supported
+
+State: closed on 2026-12-02 as a duplicate of issue 1641 (s1-issues-cleanup). Both entries record that a restored server database or client state folder is not supported. Issue 1641 now holds this entry's point that the website can repeat a request that the server once answered.
+
+## 1682. The Files editor keeps unsaved text outside the workspace
+
+State: closed on 2026-12-02 as a duplicate of issue 1687 (s1-issues-cleanup). Issue 1687 records the same kind of fault in the other sample screens, and it now holds this one: the unsaved text of the Files editor sits in a map of the page in `src/frontend/src/screens/files.tsx`. Each screen must be bound to its workspace before it reads real data.
+
+## 1691. Three more limits of the same rule, in the status of a checkout
+
+State: closed on 2026-12-02 as a duplicate of issue 1685 (s1-issues-cleanup). Points 1 and 2 were fixed by s1-fix-b17, with `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go`. Point 3, a checkout that changes while Git compares it, shares its repair with issue 1685, which now holds it.
