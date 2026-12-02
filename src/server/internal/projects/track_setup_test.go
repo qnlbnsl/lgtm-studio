@@ -271,6 +271,35 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 	requireOperationRefusal(t, f.setUp(t, repository, "setup-again"), connect.CodeAlreadyExists, setupFolderOnHost)
 }
 
+// TestSetUpRepositoryAgentRefused checks a clone whose repository agent cannot start: the folder
+// is stored, and the set-up stays failed with the reason until the agent starts on the folder (m6
+// of the conformance review of repositories in full).
+func TestSetUpRepositoryAgentRefused(t *testing.T) {
+	f := newSetupFixture(t)
+	repository := f.track(t, setupLink, "track-refused").GetId()
+	f.setUp(t, repository, "setup-refused")
+	operation, command, _ := f.clone(t, repository)
+	f.applyLimit(t, f.machine, 0)
+	f.apply(t, clonedFacts(operation, command))
+	refused := f.repository(t, repository)
+	if len(refused.GetFolders()) != 1 || refused.GetSetup().GetState() != webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_FAILED ||
+		refused.GetSetup().GetFailure() != webv1.CloneFailureReason_CLONE_FAILURE_REASON_AGENT_REFUSED {
+		t.Fatalf("A clone whose agent was refused must store its folder and fail the set-up with the reason, got %v.", refused.GetSetup())
+	}
+	if observeCreateProject[bool](t, f.createProjectFixture,
+		"SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1)", repository) {
+		t.Fatal("A refused agent must leave no project.")
+	}
+
+	f.applyLimit(t, f.machine, 4)
+	msg := createProjectRequest(f.machine, repository)
+	msg.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	requireCreatedProject(t, runCreateProject(t.Context(), f.service, msg, "start-refused-agent"))
+	if started := f.repository(t, repository); started.Setup != nil || len(started.GetFolders()) != 1 {
+		t.Fatalf("The repository agent's start on the folder must end the failed set-up, got %v.", started.GetSetup())
+	}
+}
+
 // TestTrackedRepositoryRemoval checks that a machine's removal keeps a tracked repository, fails
 // its running set-up, and archives the repository project of a main checkout on the machine.
 func TestTrackedRepositoryRemoval(t *testing.T) {

@@ -97,6 +97,9 @@ const (
 	CloneFailureReason_CLONE_FAILURE_REASON_NOT_TAKEN CloneFailureReason = 7
 	// The machine was removed.
 	CloneFailureReason_CLONE_FAILURE_REASON_MACHINE_REMOVED CloneFailureReason = 8
+	// The clone succeeded and its folder is stored, but the repository agent could not start on it:
+	// the machine's limit of agents, a start gate that is not open, or a choice that is not available.
+	CloneFailureReason_CLONE_FAILURE_REASON_AGENT_REFUSED CloneFailureReason = 9
 )
 
 // Enum value maps for CloneFailureReason.
@@ -111,6 +114,7 @@ var (
 		6: "CLONE_FAILURE_REASON_UNKNOWN",
 		7: "CLONE_FAILURE_REASON_NOT_TAKEN",
 		8: "CLONE_FAILURE_REASON_MACHINE_REMOVED",
+		9: "CLONE_FAILURE_REASON_AGENT_REFUSED",
 	}
 	CloneFailureReason_value = map[string]int32{
 		"CLONE_FAILURE_REASON_UNSPECIFIED":     0,
@@ -122,6 +126,7 @@ var (
 		"CLONE_FAILURE_REASON_UNKNOWN":         6,
 		"CLONE_FAILURE_REASON_NOT_TAKEN":       7,
 		"CLONE_FAILURE_REASON_MACHINE_REMOVED": 8,
+		"CLONE_FAILURE_REASON_AGENT_REFUSED":   9,
 	}
 )
 
@@ -3219,7 +3224,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14RepositorySetupState\x12&\n" +
 	"\"REPOSITORY_SETUP_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_SETUP_STATE_CLONING\x10\x01\x12!\n" +
-	"\x1dREPOSITORY_SETUP_STATE_FAILED\x10\x02*\xec\x02\n" +
+	"\x1dREPOSITORY_SETUP_STATE_FAILED\x10\x02*\x94\x03\n" +
 	"\x12CloneFailureReason\x12$\n" +
 	" CLONE_FAILURE_REASON_UNSPECIFIED\x10\x00\x12$\n" +
 	" CLONE_FAILURE_REASON_NAME_EXISTS\x10\x01\x12(\n" +
@@ -3229,7 +3234,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1eCLONE_FAILURE_REASON_TIMED_OUT\x10\x05\x12 \n" +
 	"\x1cCLONE_FAILURE_REASON_UNKNOWN\x10\x06\x12\"\n" +
 	"\x1eCLONE_FAILURE_REASON_NOT_TAKEN\x10\a\x12(\n" +
-	"$CLONE_FAILURE_REASON_MACHINE_REMOVED\x10\b*d\n" +
+	"$CLONE_FAILURE_REASON_MACHINE_REMOVED\x10\b\x12&\n" +
+	"\"CLONE_FAILURE_REASON_AGENT_REFUSED\x10\t*d\n" +
 	"\rPlanGoalState\x12\x1f\n" +
 	"\x1bPLAN_GOAL_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PLAN_GOAL_STATE_OPEN\x10\x01\x12\x18\n" +

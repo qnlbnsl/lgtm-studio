@@ -28,9 +28,9 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				t.Fatalf("Projects manifest application %d failed.", run)
 			}
 			if version := storetest.Scalar[int](t, observer,
-				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 7 {
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 8 {
 				// Sprint 6 adds the table of folder holds as migration 3, and stage 1 the kinds of a project as 4 and the plan as 7.
-				t.Errorf("Projects manifest application %d recorded version %d, want 7.", run, version)
+				t.Errorf("Projects manifest application %d recorded version %d, want 8.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
 				t.Errorf("Projects manifest application %d left the projects table absent.", run)

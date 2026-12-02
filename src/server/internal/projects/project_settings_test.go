@@ -243,6 +243,19 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 			t.Error("A replay of UpdateProject must return the original reply.")
 		}
 	})
+	// The reply carries the project's merge, as the watch does (m10 of the conformance review of
+	// repositories in full).
+	t.Run("UpdateReplyCarriesTheMerge", func(t *testing.T) {
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1, 'waiting', 'develop', now())`, work.GetProjectId())
+		defer execProjectMigrationSQL(t, f.observer, "DELETE FROM project_merges WHERE project_id = $1", work.GetProjectId())
+		msg := &webv1.UpdateProjectRequest{ProjectId: work.GetProjectId(), MergeTarget: "release"}
+		result := runProjectCall(t.Context(), s.UpdateProject, msg, "update-with-merge")
+		reply, ok := result.reply.(*webv1.UpdateProjectResponse)
+		if result.err != nil || !ok || reply.GetProject().GetMerge().GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER {
+			t.Fatalf("UpdateProject's reply must carry the project's waiting merge, got %v and %v.", reply.GetProject().GetMerge(), result.err)
+		}
+	})
 	t.Run("UpdateRefusals", func(t *testing.T) {
 		for _, tc := range []struct {
 			msg      *webv1.UpdateProjectRequest

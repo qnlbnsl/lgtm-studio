@@ -153,6 +153,11 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
 	}
+	// A merge that a stop of the client cut off left its temporary worktree, which would refuse
+	// every later merge into its target as busy.
+	if err := folders.RemoveCutMerges(ctx, settings.RepositoriesFolder); err != nil {
+		logger.Warn("merge_cleanup_failed", "message", "Could not remove the temporary worktree of a merge that was cut off.")
+	}
 	linkOptions := link.RunOptions{
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
 		ScanOptions: harness.DefaultScanOptions(opts.Getenv), Version: opts.Version, Logger: logger,

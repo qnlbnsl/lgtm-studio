@@ -446,6 +446,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		if err := refreshEarlierLeads(ctx, tx, folder.id, id); err != nil {
 			return nil, err
 		}
+		// A set-up that failed because its agent was refused ends when the agent starts.
+		if tag, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1 AND state = 'failed'", msg.RepositoryId); err != nil {
+			return nil, err
+		} else if tag.RowsAffected() > 0 {
+			if err := recordRepository(ctx, tx, msg.RepositoryId); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {
 		return nil, err

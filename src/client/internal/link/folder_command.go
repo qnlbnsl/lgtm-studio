@@ -319,21 +319,29 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 			Workspace: h.runner.repositoryRoot,
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
 		})
-		if ctx.Err() != nil || err != nil {
+		switch {
+		case ctx.Err() != nil:
+			// The started receipt stays, and the next run answers it as interrupted.
 			return
-		}
-		merged := &linkv1.BranchMerged{OperationId: request.GetOperationId(), CommandId: id}
-		if result.Done != nil {
-			merged.Result = &linkv1.BranchMerged_Merged{Merged: result.Done}
-		} else {
-			merged.Result = &linkv1.BranchMerged_Refusal{Refusal: result.Refusal}
-			merged.ConflictedPaths, merged.ConflictedPathsCut = conflictedPaths(result.Conflicted, result.ConflictedCut)
-		}
-		completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
-			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_BranchMerged{BranchMerged: merged},
-		})
-		if ctx.Err() != nil {
-			return
+		case err != nil:
+			// The merge could not be confirmed undone, so a fixed refusal would be untrue. Without a
+			// report, the server refuses it as unknown, as after a restart, and the repository agent
+			// checks the checkout.
+			completion.outcome = outcomeInterrupted
+		default:
+			merged := &linkv1.BranchMerged{OperationId: request.GetOperationId(), CommandId: id}
+			if result.Done != nil {
+				merged.Result = &linkv1.BranchMerged_Merged{Merged: result.Done}
+			} else {
+				merged.Result = &linkv1.BranchMerged_Refusal{Refusal: result.Refusal}
+				merged.ConflictedPaths, merged.ConflictedPathsCut = conflictedPaths(result.Conflicted, result.ConflictedCut)
+			}
+			completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
+				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_BranchMerged{BranchMerged: merged},
+			})
+			if ctx.Err() != nil {
+				return
+			}
 		}
 	}
 	h.complete(ctx, completion)

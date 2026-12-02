@@ -128,8 +128,16 @@ FROM projects WHERE id = $1`
 	return p, err == nil, err
 }
 
+// work reports whether the project is a work project. A project from before the kinds counts as
+// work.
+func (p mergeProject) work() bool {
+	return p.kind == nil || *p.kind != projectKindRepository
+}
+
+// mergeable reports whether the work project has a branch of its own and a merge target, which a
+// project in a worktree made from the main checkout always has.
 func (p mergeProject) mergeable() bool {
-	return p.kind != nil && *p.kind == projectKindWork && p.branch != nil && p.mergeTarget != ""
+	return p.work() && p.branch != nil && p.mergeTarget != ""
 }
 
 // madeFrom reports whether the project's worktree was made from the main checkout.
@@ -170,14 +178,16 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 	if err != nil {
 		return unspecified, err
 	}
-	if !found || project.repositoryID != repositoryID || !project.mergeable() || project.archived {
+	if !found || project.repositoryID != repositoryID || !project.work() || project.archived {
 		return unspecified, ErrMergeUnknownProject
 	}
 	checkout, found, err := readMainCheckout(ctx, tx, repositoryID)
 	if err != nil {
 		return unspecified, err
 	}
-	if !found || !project.madeFrom(checkout) {
+	// A project without a branch of its own was not made from the main checkout. Without the
+	// main branch, a merge into the base branch could not wait for the owner.
+	if !found || !project.mergeable() || !project.madeFrom(checkout) || checkout.baseBranch == "" {
 		return unspecified, ErrMergeUnavailable
 	}
 	// The machine lock comes before the project's rows, as for a report of the machine.
@@ -189,8 +199,10 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 	}
 	if project, found, err = readMergeProject(ctx, tx, id, true); err != nil {
 		return unspecified, err
-	} else if !found || !project.mergeable() || project.archived {
+	} else if !found || !project.work() || project.archived {
 		return unspecified, ErrMergeUnknownProject
+	} else if !project.mergeable() {
+		return unspecified, ErrMergeUnavailable
 	}
 	stored, exists, err := lockStoredMerge(ctx, tx, id)
 	if err != nil {
@@ -362,7 +374,8 @@ UPDATE project_merges SET approved = true, decided_at = transaction_timestamp() 
 	})
 }
 
-// DeclineMerge declines a merge into the base branch that waits for the owner.
+// DeclineMerge declines a merge into the base branch that waits for the owner, or that the owner
+// approved and that was refused afterwards.
 func (s *Service) DeclineMerge(ctx context.Context, req *connect.Request[webv1.DeclineMergeRequest]) (*connect.Response[webv1.DeclineMergeResponse], error) {
 	msg := req.Msg
 	if msg == nil || !projectID.MatchString(msg.ProjectId) {
@@ -411,11 +424,15 @@ func (s *Service) DeclineMerge(ctx context.Context, req *connect.Request[webv1.D
 		if err != nil {
 			return nil, err
 		}
-		if !exists || stored.state != mergeStateWaiting {
+		// The owner's approval holds until the merge succeeds or the owner declines, so a merge
+		// that was refused after the approval can be declined too.
+		declinable := stored.state == mergeStateWaiting || (stored.state == mergeStateRefused && stored.approved)
+		if !exists || !declinable {
 			return nil, errNoMergeWaiting
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE project_merges SET state = 'declined', approved = false, decided_at = transaction_timestamp(), decline_note = $2
+UPDATE project_merges SET state = 'declined', approved = false, decided_at = transaction_timestamp(), decline_note = $2,
+    refusal = NULL, conflicted_paths = '{}', conflicted_paths_cut = false
 WHERE project_id = $1`, msg.ProjectId, note); err != nil {
 			return nil, err
 		}

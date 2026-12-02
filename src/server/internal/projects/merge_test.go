@@ -479,6 +479,39 @@ func TestDeclineMerge(t *testing.T) {
 	}
 }
 
+// TestDeclineApprovedRefusedMerge: the owner's approval holds until the merge succeeds or the owner
+// declines, so a merge that was refused after the approval can still be declined, and a later
+// request waits for the owner again (m2 of the conformance review of repositories in full).
+func TestDeclineApprovedRefusedMerge(t *testing.T) {
+	f := newMergeFixture(t)
+	project, _, _ := f.workProject(t, f.repository, f.main, "main")
+	if _, err := f.request(t, project, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.ApproveMerge(t.Context(), keyed(&webv1.ApproveMergeRequest{ProjectId: project}, "approve")); err != nil {
+		t.Fatalf("The owner's approval was refused: %v", err)
+	}
+	f.report(t, f.link.sent()[0], &linkv1.BranchMerged{
+		Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT}, ConflictedPaths: []string{"src/a.go"},
+	})
+	declined, err := f.service.DeclineMerge(t.Context(), keyed(&webv1.DeclineMergeRequest{ProjectId: project}, "decline"))
+	if err != nil {
+		t.Fatalf("The owner must be able to decline a merge that was refused after the approval: %v", err)
+	}
+	merge := declined.Msg.GetProject().GetMerge()
+	if merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_DECLINED || merge.GetApproved() ||
+		merge.GetRefusal() != webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED || len(merge.GetConflictedPaths()) != 0 {
+		t.Fatalf("The decline must withdraw the approval and leave a declined merge, got %v.", merge)
+	}
+	if notice := f.notices.last(); notice.Kind != projects.MergeDeclined {
+		t.Fatalf("The repository agent must hear of the decline, got %v.", notice.Kind)
+	}
+	if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER ||
+		len(f.link.sent()) != 1 {
+		t.Fatalf("After the decline, a new request must wait for the owner and send nothing, got %v and %v.", outcome, err)
+	}
+}
+
 // TestMergeRefusedRequests: only a work project of the repository, made from the main checkout
 // of a repository with an agent, can be merged.
 func TestMergeRefusedRequests(t *testing.T) {
@@ -508,6 +541,29 @@ func TestMergeRefusedRequests(t *testing.T) {
 			}
 		})
 	}
+	// A project from before the kinds counts as a work project. It has no branch of its own, so it
+	// was not made from the main checkout (m4 of the conformance review).
+	t.Run("WorkProjectWithoutBranch", func(t *testing.T) {
+		project := mergeID(t)
+		f.exec(t, `
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal)
+VALUES ($1, $2, $3, $4, $5, 'Old work', 'Build it.')`, project, f.repository, f.main, f.machine, mergeID(t))
+		if _, err := f.request(t, project, ""); !errors.Is(err, projects.ErrMergeUnavailable) {
+			t.Fatalf("A work project without a branch must be refused as not mergeable, got %v.", err)
+		}
+	})
+	// Without a main branch, the base branch is unknown, and a merge would not wait for the owner
+	// (M1 of the conformance review).
+	t.Run("RepositoryWithoutMainBranch", func(t *testing.T) {
+		project, _, _ := f.workProject(t, f.repository, f.main, "main")
+		// Only a tracked repository can be without its main branch.
+		f.exec(t, `UPDATE repositories SET main_branch = '', tracked = true, clone_link = 'https://example.test/owner/repository.git'
+WHERE id = $1`, f.repository)
+		defer f.exec(t, "UPDATE repositories SET main_branch = 'main' WHERE id = $1", f.repository)
+		if _, err := f.request(t, project, ""); !errors.Is(err, projects.ErrMergeUnavailable) {
+			t.Fatalf("A merge in a repository without a main branch must be refused, got %v.", err)
+		}
+	})
 	t.Run("NoRepositoryAgent", func(t *testing.T) {
 		project, _, _ := f.workProject(t, f.repository, f.main, "main")
 		f.exec(t, "UPDATE projects SET archived = true WHERE kind = 'repository'")

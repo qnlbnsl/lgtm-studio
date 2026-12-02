@@ -338,6 +338,9 @@ enum CloneFailureReason {
   CLONE_FAILURE_REASON_NOT_TAKEN = 7;
   // The machine was removed.
   CLONE_FAILURE_REASON_MACHINE_REMOVED = 8;
+  // The clone succeeded and its folder is stored, but the repository agent could not start on it:
+  // the machine's limit of agents, a start gate that is not open, or a choice that is not available.
+  CLONE_FAILURE_REASON_AGENT_REFUSED = 9;
 }
 
 // PlanGoal is one line of a repository's plan.

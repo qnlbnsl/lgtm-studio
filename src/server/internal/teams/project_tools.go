@@ -110,14 +110,13 @@ type repositoryAgent struct {
 // called inside a turn.
 func checkRepositoryAgent(ctx context.Context, tx *store.Tx, machineID, agentID string) (repositoryAgent, error) {
 	var role, state, kind string
-	var permission int32
 	var archived bool
 	caller := repositoryAgent{id: agentID}
 	err := tx.QueryRow(ctx, `
-SELECT a.role, a.state, a.permission_level, p.repository_id, coalesce(p.kind, ''), p.archived
+SELECT a.role, a.state, p.repository_id, coalesce(p.kind, ''), p.archived
 FROM agents a JOIN projects p ON p.id = a.project_id
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
-		Scan(&role, &state, &permission, &caller.repositoryID, &kind, &archived)
+		Scan(&role, &state, &caller.repositoryID, &kind, &archived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return repositoryAgent{}, errNotARepositoryAgent
 	}
@@ -130,7 +129,11 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
 	if state != "working" {
 		return repositoryAgent{}, errRepositoryAgentNotWorking
 	}
-	caller.permission = webv1.PermissionLevel(permission)
+	// The caller's level is its effective level, which counts a lowering that waits to be
+	// applied, as for a lead that starts a worker.
+	if caller.permission, err = agents.EffectiveLevel(ctx, tx, agentID); err != nil {
+		return repositoryAgent{}, err
+	}
 	return caller, nil
 }
 

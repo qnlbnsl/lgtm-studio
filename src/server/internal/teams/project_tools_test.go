@@ -127,7 +127,7 @@ func TestRepositoryAgentTools(t *testing.T) {
 	exec(`
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, role text NOT NULL,
-    state text NOT NULL, permission_level integer NOT NULL);
+    state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text);
 CREATE TABLE started_projects (effort text NOT NULL);
 INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r1', 'work', false), ('old-p', 'r1', 'repository', true)`)
 	exec(`
@@ -206,6 +206,12 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 		reply, err = f.call(t, repositoryCall(testLead, 7, &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "gemini"}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE)
+		// A lowering of the caller that waits to be applied caps the lead's level too (m3 of the
+		// conformance review of repositories in full).
+		exec("UPDATE agents SET permission_level = 5, requested_level = 3 WHERE id = $1", testLead)
+		defer exec("UPDATE agents SET requested_level = NULL WHERE id = $1", testLead)
+		reply, err = f.call(t, repositoryCall(testLead, 50, wider))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH)
 		if len(repositories.starts) != 1 {
 			t.Errorf("A refused start reached the Projects part: %d starts.", len(repositories.starts))
 		}

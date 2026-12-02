@@ -206,6 +206,9 @@ func savedProjectReply(ctx context.Context, tx *store.Tx, id string, reply func(
 	if err != nil {
 		return nil, err
 	}
+	if err := withProjectMerge(ctx, tx, project); err != nil {
+		return nil, err
+	}
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}

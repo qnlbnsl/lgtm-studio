@@ -31,6 +31,11 @@ const maxConflictedPathBytes = 4096
 // run after the merge's own limit ended.
 const mergeUndoLimit = 15 * time.Second
 
+// ErrMergeUnknown says that a merge was cut off or failed, and that its undo could not be
+// confirmed: the checkout may hold a lock, a change or a commit of the merge. No report is due, so
+// the server refuses the merge with the reason "unknown", as after a restart.
+var ErrMergeUnknown = errors.New("folders: the merge could not be confirmed undone")
+
 // fallbackMergeIdentity names the merge commit when the client's own Git settings name no one.
 var fallbackMergeIdentity = []string{"-c", "user.name=LGTM Studio", "-c", "user.email=lgtm-studio@localhost"}
 
@@ -70,7 +75,8 @@ func mergeRefused(refusal linkv1.MergeRefusal) MergeResult { return MergeResult{
 // is undone and refused. Nothing is pushed.
 //
 // A nil error carries the result. The context's error means the merge was cut off; it is undone as
-// far as possible, and no report is due.
+// far as possible, and no report is due. ErrMergeUnknown means that a merge that the limit cut
+// off, or that failed, could not be confirmed undone.
 func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOptions) (MergeResult, error) {
 	main, reason := OpenReserved(ctx, command.GetResolvedPath(), command.FirstCommit)
 	if main == nil {
@@ -101,10 +107,14 @@ func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOpt
 		m.undo()
 		return MergeResult{}, ctx.Err()
 	case mergeCtx.Err() != nil:
-		m.undo()
+		if !m.undo() {
+			return MergeResult{}, ErrMergeUnknown
+		}
 		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_TIMED_OUT), nil
 	case err != nil:
-		m.undo()
+		if !m.undo() {
+			return MergeResult{}, ErrMergeUnknown
+		}
 		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
 	}
 	if m.temporary != "" {
@@ -279,17 +289,56 @@ func (m *merge) abort(ctx context.Context) bool {
 	return true
 }
 
-// undo undoes a merge that its limit or the client's stop cut off, and removes the temporary
-// worktree. It runs under its own short limit.
-func (m *merge) undo() {
+// undo undoes a merge that its limit or the client's stop cut off, or that failed, and removes the
+// temporary worktree. It runs under its own short limit, and reports whether the merge is undone:
+// the target holds its commit again, and nothing of the merge is left.
+//
+// A Git process that the limit killed leaves its index lock and the temporary files of its merge
+// drivers. In a temporary worktree, which only the client uses, the client removes them and resets
+// the target. In the main checkout, where an agent may run Git too, it only checks that the
+// checkout holds no lock and no change, and that its HEAD is the target's commit.
+func (m *merge) undo() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), mergeUndoLimit)
 	defer cancel()
+	undone := true
 	if m.started && m.dir != "" {
-		m.abort(ctx)
+		if m.dir == m.temporary {
+			undone = m.resetTemporary(ctx)
+		} else {
+			undone = m.abort(ctx) && m.mainUndone(ctx)
+		}
 	}
 	if m.temporary != "" {
-		m.removeTemporaryWithin(ctx)
+		undone = m.removeTemporaryWithin(ctx) && undone
 	}
+	return undone
+}
+
+// mainUndone reports whether the main checkout holds no index lock and no change, and holds the
+// target's commit at HEAD.
+func (m *merge) mainUndone(ctx context.Context) bool {
+	if gitPathExists(ctx, m.git, m.dir, "index.lock") {
+		return false
+	}
+	status, code, err := m.git1(ctx, m.dir, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil || code != 0 || status != "" {
+		return false
+	}
+	head, err := gitCommit(ctx, m.git, m.dir, "HEAD", true)
+	return err == nil && head == m.targetHead
+}
+
+// resetTemporary undoes a merge in the client's own temporary worktree: it removes the worktree's
+// index lock, resets the target to its commit before the merge, and reports whether it holds it.
+func (m *merge) resetTemporary(ctx context.Context) bool {
+	if !removeGitLock(ctx, m.git, m.dir) {
+		return false
+	}
+	if _, code, err := m.git1(ctx, m.dir, "reset", "--hard", "--quiet", m.targetHead); err != nil || code != 0 {
+		return false
+	}
+	head, err := gitCommit(ctx, m.git, m.dir, "HEAD", true)
+	return err == nil && head == m.targetHead
 }
 
 // targetHolder returns the worktree that has the target checked out, or an empty string. The main
@@ -372,9 +421,94 @@ func (m *merge) removeTemporary() bool {
 
 // removeTemporaryWithin removes the temporary worktree without force, and reports whether it is gone.
 func (m *merge) removeTemporaryWithin(ctx context.Context) bool {
-	if _, code, err := m.git1(ctx, m.main, "worktree", "remove", m.temporary); err != nil || code != 0 {
+	return removeMergeWorktree(ctx, m.git, m.temporary)
+}
+
+// removeMergeWorktree removes a temporary worktree of a merge without force, and reports whether it
+// is gone. It first removes the untracked and ignored files that a merge driver left, which would
+// stop the removal.
+func removeMergeWorktree(ctx context.Context, git, path string) bool {
+	if _, code, err := runRepositoryGit(ctx, git, path, true, nil, "clean", "-ffdxq"); err != nil || code != 0 {
 		return false
 	}
-	_, err := os.Lstat(m.temporary)
+	if _, code, err := runRepositoryGit(ctx, git, path, true, nil, "worktree", "remove", path); err != nil || code != 0 {
+		return false
+	}
+	_, err := os.Lstat(path)
 	return errors.Is(err, fs.ErrNotExist)
+}
+
+// gitPathExists reports whether the file that Git names by name in the Git folder of the checkout
+// dir exists. A failure to ask counts as present.
+func gitPathExists(ctx context.Context, git, dir, name string) bool {
+	path, code, err := runRepositoryGit(ctx, git, dir, true, nil, "rev-parse", "--path-format=absolute", "--git-path", name)
+	if err != nil || code != 0 {
+		return true
+	}
+	_, err = os.Lstat(strings.TrimSuffix(path, "\n"))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// removeGitLock removes the index lock of a worktree that only the client uses, and reports whether
+// none is left.
+func removeGitLock(ctx context.Context, git, dir string) bool {
+	path, code, err := runRepositoryGit(ctx, git, dir, true, nil, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+	if err != nil || code != 0 {
+		return false
+	}
+	err = os.Remove(strings.TrimSuffix(path, "\n"))
+	return err == nil || errors.Is(err, fs.ErrNotExist)
+}
+
+// RemoveCutMerges removes the temporary worktree of every merge that a stop of the client cut off,
+// at the client's start: the folders of the folder merges of the workspace. It aborts an unfinished
+// merge there and removes the worktree without force. A merge commit that Git made before the stop
+// stays on the target: the server refused the merge as unknown, and the repository agent checks
+// the target. It returns the first error.
+func RemoveCutMerges(ctx context.Context, workspace string) error {
+	if !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
+		return nil
+	}
+	parent := filepath.Join(workspace, mergesFolder)
+	entries, err := os.ReadDir(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	git := FindGit()
+	if git == "" {
+		return errFolderUnreadable
+	}
+	var first error
+	for _, entry := range entries {
+		// Only a folder named after an operation is a temporary worktree of a merge.
+		if !entry.IsDir() || !validCloneNoteName(entry.Name()) {
+			continue
+		}
+		path := filepath.Join(parent, entry.Name())
+		if info, err := os.Lstat(filepath.Join(path, ".git")); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(ctx, mergeUndoLimit)
+		// The folder must be the top of its own worktree, so that nothing outside it is reset.
+		top, code, err := runRepositoryGit(ctx, git, path, true, nil, "rev-parse", "--show-toplevel")
+		removed := err == nil && code == 0 && samePath(strings.TrimSuffix(top, "\n"), path) && removeGitLock(ctx, git, path)
+		if removed {
+			if _, code, err := runRepositoryGit(ctx, git, path, true, nil, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); err == nil && code == 0 {
+				_, code, err = runRepositoryGit(ctx, git, path, true, nil, "merge", "--abort")
+				removed = err == nil && code == 0
+			}
+		}
+		if removed {
+			_, code, err := runRepositoryGit(ctx, git, path, true, nil, "reset", "--hard", "--quiet")
+			removed = err == nil && code == 0 && removeMergeWorktree(ctx, git, path)
+		}
+		cancel()
+		if !removed {
+			first = cmpFirst(first, errFolderUnreadable)
+		}
+	}
+	return first
 }

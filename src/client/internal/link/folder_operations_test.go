@@ -144,6 +144,23 @@ func TestFolderOperationsReport(t *testing.T) {
 		f.reply(t, cmd, commandDone)
 	})
 
+	// A merge that its limit cut off and that could not be confirmed undone sends no report and
+	// is answered as interrupted, so that the server refuses it as unknown (M3 of the conformance
+	// review of repositories in full).
+	t.Run("merge with an unknown outcome sends no report", func(t *testing.T) {
+		f := newFolderOperationFixture(t)
+		replaceFolderOperation(t, &mergeBranch, func(context.Context, *linkv1.MergeBranch, folders.MergeOptions) (folders.MergeResult, error) {
+			return folders.MergeResult{}, folders.ErrMergeUnknown
+		})
+		cmd := folderOperationCommand(1, &linkv1.MergeBranch{OperationId: sprint5ID(2), ResolvedPath: f.root, Target: "main", Branch: "lgtm/work-abcdef"})
+		requireContinues(t, f.commandFixture, cmd)
+		f.finish(t)
+		f.reply(t, cmd, commandInterrupted)
+		if len(f.events) != 0 {
+			t.Fatal("a merge with an unknown outcome sent a report")
+		}
+	})
+
 	t.Run("log", func(t *testing.T) {
 		f := newFolderOperationFixture(t)
 		log := &linkv1.BranchLog{Commits: []*linkv1.BranchCommit{{Commit: strings.Repeat("a", 40), Subject: "First", Author: "Owner", CommittedUnix: 1}}}

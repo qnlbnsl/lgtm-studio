@@ -215,6 +215,25 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 		})
 	}
 
+	// A tracked repository has no main branch and no first commit until a folder brings them. An
+	// existing checkout added into it brings them, as a clone does, so that a merge into its main
+	// branch waits for the owner (M1 of the conformance review of repositories in full).
+	t.Run("TrackedRepositoryLearnsItsMainBranch", func(t *testing.T) {
+		tracked, _ := seedRepository(t, f, owner.ID, configured)
+		f.exec(t, `UPDATE repositories SET main_branch = '', first_commit = NULL, tracked = true,
+    clone_link = 'https://example.test/Git/Shared.git' WHERE id = $1`, tracked.GetId())
+		op, caller := startRepositoryAdd(t, f, f.machine, new(tracked.GetId()), "~/tracked checkout")
+		applyRepositoryEvent(t, f, streamID, op, &mark, configured.report(op, "/workspace/tracked-checkout"))
+		_, reply := requireRepositoryAdd(t, f, op, caller.Wait(t))
+		if reply.GetRepository().GetMainBranch() != "main" || reply.GetRepository().GetFirstCommit() != equalCommit {
+			t.Fatalf("The checkout must give the tracked repository its main branch and first commit, got %q and %q.",
+				reply.GetRepository().GetMainBranch(), reply.GetRepository().GetFirstCommit())
+		}
+		if repositoryObserve[string](t, f, "SELECT main_branch FROM repositories WHERE id = $1", tracked.GetId()) != "main" {
+			t.Fatal("The stored repository must keep the main branch of its first checkout.")
+		}
+	})
+
 	t.Run("MissingTargetAndOwnership", func(t *testing.T) {
 		owner, folder := seedRepository(t, f, f.machine, configured)
 		other, _ := seedRepository(t, f, f.machine, configured)

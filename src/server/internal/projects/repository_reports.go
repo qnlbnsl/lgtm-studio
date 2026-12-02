@@ -210,13 +210,19 @@ SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END,
 WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", repositoryID); err != nil {
-		return err
-	}
 	if err := recordRepository(ctx, tx, repositoryID); err != nil {
 		return err
 	}
-	return s.startSetupAgent(ctx, tx, repositoryID, machineID, choice)
+	started, err := s.startSetupAgent(ctx, tx, repositoryID, machineID, choice)
+	if err != nil {
+		return err
+	}
+	if !started {
+		// The folder stays stored, and the set-up says why the repository has no agent.
+		return failSetup(ctx, tx, repositoryID, "agent_refused")
+	}
+	_, err = tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", repositoryID)
+	return err
 }
 
 // cloneFolderFacts accepts the facts of a clone only for the folder that the set-up named.

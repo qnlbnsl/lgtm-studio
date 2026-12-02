@@ -34,8 +34,8 @@ const cloneNotesFolder = "clones"
 
 const maxCloneLinkBytes = 2048
 
-// ErrCloneUnknown means a clone published its folder and its facts could not be read. A fixed
-// refusal would be untrue, so the caller sends no report.
+// ErrCloneUnknown means a clone published its folder, its facts could not be reported, and the
+// folder could not be removed again. A fixed refusal would be untrue, so the caller sends no report.
 var ErrCloneUnknown = errors.New("The outcome of the clone is unknown.")
 
 // CloneOptions supplies screening, the notes of the clone and its limit.
@@ -63,8 +63,9 @@ func CloneNoteFolder(stateDir string) string { return filepath.Join(stateDir, cl
 // in the state folder until it is gone, so that RemoveCutClones removes it at the next start when a
 // clone was cut off. Git never asks a question, and its standard error output stays on the machine.
 //
-// A nil error carries facts or a fixed refusal. ErrCloneUnknown means the folder was published and
-// its facts could not be read. The context's error means the clone was cut off.
+// A nil error carries facts or a fixed refusal. A published folder whose facts cannot be read, or
+// hold a known secret, is removed again and refused. ErrCloneUnknown means that such a folder could
+// not be removed. The context's error means the clone was cut off.
 func CloneRepository(ctx context.Context, configured string, command *linkv1.CloneRepository, opts CloneOptions) (
 	*linkv1.FolderFacts, linkv1.CloneRefusal, error,
 ) {
@@ -175,10 +176,40 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	if ctx.Err() != nil {
 		return nil, none, ctx.Err()
 	}
-	if refusal != folderOK || facts == nil || facts.GetResolvedPath() != path || facts.GetName() != name {
-		return nil, none, ErrCloneUnknown
+	unusable := none
+	switch {
+	case refusal != folderOK || facts == nil || facts.GetResolvedPath() != path || facts.GetName() != name:
+		unusable = readRefuse
+	case !cloneFactsSafe(facts, opts.SafeKey):
+		// The link would turn these facts into a refusal, and the folder would block the next set-up.
+		unusable = pathRefuse
+	}
+	if unusable != none {
+		// A clone whose facts cannot be reported is taken back into a temporary folder and removed,
+		// so that a new set-up can clone again. A folder that cannot be taken back stays unknown.
+		if writeCloneNote(note, stage) != nil {
+			return nil, none, ErrCloneUnknown
+		}
+		if unix.Renameat(rootFD, name, rootFD, stageName) != nil {
+			_ = os.Remove(note)
+			return nil, none, ErrCloneUnknown
+		}
+		retire()
+		return nil, unusable, nil
 	}
 	return facts, none, nil
+}
+
+// cloneFactsSafe reports whether the facts of a clone hold no known secret, as the link's filter
+// checks them before it sends them.
+func cloneFactsSafe(facts *linkv1.FolderFacts, safe func(string) bool) bool {
+	for _, value := range []string{facts.GetResolvedPath(), facts.GetName(), facts.GetMainBranch(),
+		facts.GetCheckedOutBranch(), facts.GetFirstCommit(), facts.GetCurrentCommit()} {
+		if value != "" && !safe(value) {
+			return false
+		}
+	}
+	return true
 }
 
 // RemoveCutClones removes the temporary folder of every clone that a stop of the client cut off,

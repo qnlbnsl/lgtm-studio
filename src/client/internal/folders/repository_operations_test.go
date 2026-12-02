@@ -1,6 +1,7 @@
 package folders
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,6 +209,103 @@ func TestMergeBranch(t *testing.T) {
 	})
 }
 
+// slowMergeCheckout is a main checkout whose branches dev and slow both change shared.txt, which a
+// merge driver of the repository's own settings merges by sleeping, so that the merge's limit kills
+// Git in the middle of the merge. Git then holds the index lock, and the driver's temporary files
+// are in the checkout.
+func slowMergeCheckout(t *testing.T) (checkoutFixture, string, string) {
+	t.Helper()
+	f, root, first := mergeCheckout(t)
+	f.gitCommand(t, root, "config", "--local", "merge.slow.driver", "sleep 30")
+	f.gitCommand(t, root, "switch", "--quiet", "dev")
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("shared.txt merge=slow\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.gitCommand(t, root, "add", "--", ".gitattributes")
+	f.commitFile(t, root, "shared.txt", "base\n", "Shared file")
+	f.gitCommand(t, root, "switch", "--quiet", "-c", "slow")
+	f.commitFile(t, root, "shared.txt", "slow\n", "Slow changes the shared file")
+	f.gitCommand(t, root, "switch", "--quiet", "dev")
+	f.commitFile(t, root, "shared.txt", "dev\n", "Dev changes the shared file")
+	f.gitCommand(t, root, "switch", "--quiet", "main")
+	return f, root, first
+}
+
+// TestMergeCutOffInsideGit: a merge that its limit cuts off in the middle of Git's merge is undone
+// in a temporary worktree, which is removed without force, and is reported unknown in the main
+// checkout, where its index lock stays (M3 of the conformance review of repositories in full).
+func TestMergeCutOffInsideGit(t *testing.T) {
+	t.Run("in a temporary worktree", func(t *testing.T) {
+		f, root, first := slowMergeCheckout(t)
+		workspace := filepath.Join(f.base, "workspace")
+		makeCheckoutDir(t, workspace)
+		devBefore := f.gitCommand(t, root, "rev-parse", "dev")
+		result, err := MergeBranch(t.Context(), mergeCommand(root, first, "dev", "slow"), MergeOptions{
+			Workspace: workspace, SafeKey: safeEverything, Limit: time.Second,
+		})
+		if err != nil || result.Refusal != linkv1.MergeRefusal_MERGE_REFUSAL_TIMED_OUT {
+			t.Fatalf("result = %+v, %v; want TIMED_OUT", result, err)
+		}
+		if f.gitCommand(t, root, "rev-parse", "dev") != devBefore {
+			t.Fatal("the target moved after a merge over its limit")
+		}
+		requireCheckoutAbsent(t, filepath.Join(workspace, "merges", testOperation))
+		if listed := f.gitCommand(t, root, "worktree", "list", "--porcelain"); strings.Contains(listed, "merges") {
+			t.Fatal("the temporary worktree of the cut-off merge is still registered")
+		}
+		// A later merge into the target is not refused as busy.
+		f.gitCommand(t, root, "config", "--local", "--unset", "merge.slow.driver")
+		later := mergeCommand(root, first, "dev", "work")
+		later.OperationId = "0190a0b0-0000-7000-8000-00000000c0df"
+		if result := runMerge(t, workspace, later); result.Done == nil {
+			t.Fatalf("a later merge into the target = %+v, want it merged", result)
+		}
+	})
+
+	t.Run("in the main checkout", func(t *testing.T) {
+		f, root, first := slowMergeCheckout(t)
+		f.gitCommand(t, root, "switch", "--quiet", "dev")
+		result, err := MergeBranch(t.Context(), mergeCommand(root, first, "dev", "slow"), MergeOptions{
+			Workspace: f.base, SafeKey: safeEverything, Limit: time.Second,
+		})
+		if !errors.Is(err, ErrMergeUnknown) {
+			t.Fatalf("result = %+v, %v; want the merge reported unknown, because the index lock stays", result, err)
+		}
+	})
+
+	t.Run("the next start removes the temporary worktree of a merge that was cut off", func(t *testing.T) {
+		f, root, _ := slowMergeCheckout(t)
+		workspace := filepath.Join(f.base, "workspace")
+		makeCheckoutDir(t, workspace)
+		left := filepath.Join(workspace, "merges", testOperation)
+		f.gitCommand(t, root, "worktree", "add", "--quiet", left, "dev")
+		devBefore := f.gitCommand(t, root, "rev-parse", "dev")
+		// A merge that a stop cut off: a lock, a temporary file of a driver, an ignored file and a
+		// change of a tracked file.
+		lock := f.gitCommand(t, left, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+		writeCheckoutFile(t, lock, nil, 0o600)
+		writeCheckoutFile(t, filepath.Join(left, ".merge_file_a1b2c3"), []byte("slow\n"), 0o600)
+		writeCheckoutFile(t, filepath.Join(left, "shared.txt"), []byte("half\n"), 0o600)
+		// A folder that is no worktree is left alone.
+		other := filepath.Join(workspace, "merges", "0190a0b0-0000-7000-8000-0000000000aa")
+		makeCheckoutDir(t, other)
+
+		if err := RemoveCutMerges(t.Context(), workspace); err != nil {
+			t.Fatalf("RemoveCutMerges = %v", err)
+		}
+		requireCheckoutAbsent(t, left)
+		if listed := f.gitCommand(t, root, "worktree", "list", "--porcelain"); strings.Contains(listed, "merges") {
+			t.Fatal("the temporary worktree of the cut-off merge is still registered")
+		}
+		if f.gitCommand(t, root, "rev-parse", "dev") != devBefore {
+			t.Fatal("the cleanup moved the target")
+		}
+		if _, err := os.Lstat(other); err != nil {
+			t.Fatal("the cleanup removed a folder that is no temporary worktree")
+		}
+	})
+}
+
 // cloneFixture is a bare remote that an HTTPS link reaches through a rewrite in the client's own
 // Git settings, and a repository folder.
 func cloneFixture(t *testing.T) (checkoutFixture, string, string, string) {
@@ -291,6 +389,12 @@ func TestCloneRepository(t *testing.T) {
 			"over its limit": {"https://git.example.invalid/team/demo.git",
 				CloneOptions{SafeKey: safeEverything, Home: f.home, StateDir: state, Limit: time.Nanosecond},
 				linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT},
+			// The clone's main branch holds a known secret, so the link could not send its facts. The
+			// published folder is removed again, so that a new set-up can clone (m5 of the
+			// conformance review of repositories in full).
+			"facts with a known secret": {"https://git.example.invalid/team/demo.git",
+				CloneOptions{SafeKey: func(value string) bool { return value != "trunk" }, Home: f.home, StateDir: state},
+				linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE},
 		} {
 			command := &linkv1.CloneRepository{OperationId: testOperation, CloneLink: check.link, Name: "demo", ExpectedRoot: repositories}
 			facts, refusal, err := CloneRepository(t.Context(), repositories, command, check.opts)

@@ -41,6 +41,7 @@ var cloneFailureReasons = map[string]webv1.CloneFailureReason{
 	"unknown":         webv1.CloneFailureReason_CLONE_FAILURE_REASON_UNKNOWN,
 	"not_taken":       webv1.CloneFailureReason_CLONE_FAILURE_REASON_NOT_TAKEN,
 	"machine_removed": webv1.CloneFailureReason_CLONE_FAILURE_REASON_MACHINE_REMOVED,
+	"agent_refused":   webv1.CloneFailureReason_CLONE_FAILURE_REASON_AGENT_REFUSED,
 }
 
 // SetUpRepository stores a set-up of a tracked repository and the command CloneRepository under
@@ -221,10 +222,11 @@ var setupAgentRefusals = []error{
 }
 
 // startSetupAgent starts the repository agent of a set-up on its new folder, in the write of the
-// clone's report. A refused start is undone to a savepoint, so that the folder is still stored.
-func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryID, machineID string, choice setupChoice) error {
+// clone's report. A refused start is undone to a savepoint, so that the folder is still stored, and
+// returns false.
+func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryID, machineID string, choice setupChoice) (bool, error) {
 	if _, err := tx.Exec(ctx, "SAVEPOINT repository_setup_agent"); err != nil {
-		return err
+		return false, err
 	}
 	request := &webv1.CreateProjectRequest{
 		ClientId: machineID, RepositoryId: repositoryID, Goal: setupMessage, Harness: choice.harness,
@@ -235,14 +237,14 @@ func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryI
 	for _, refusal := range setupAgentRefusals {
 		if errors.Is(err, refusal) {
 			_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT repository_setup_agent")
-			return err
+			return false, err
 		}
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = tx.Exec(ctx, "RELEASE SAVEPOINT repository_setup_agent")
-	return err
+	return err == nil, err
 }
 
 // setupChoice holds the choices of the repository agent that a set-up stored.

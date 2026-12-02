@@ -213,6 +213,18 @@ VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.R
 		if err != nil {
 			return nil, err
 		}
+		if targetID != nil {
+			// A tracked repository learns its main branch and first commit from its first
+			// checkout, as it does from its first clone. Without the main branch, a merge into
+			// it would not wait for the owner.
+			if _, err := tx.Exec(ctx, `
+UPDATE repositories
+SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END,
+    first_commit = COALESCE(first_commit, $3)
+WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != nil {
+				return nil, err
+			}
+		}
 		change := store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved}
 		if link.UseFeedRefresh(ctx) {
 			change.Key = repositoryRefreshKey

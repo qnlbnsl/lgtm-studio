@@ -1486,6 +1486,14 @@ export enum CloneFailureReason {
    * @generated from enum value: CLONE_FAILURE_REASON_MACHINE_REMOVED = 8;
    */
   MACHINE_REMOVED = 8,
+
+  /**
+   * The clone succeeded and its folder is stored, but the repository agent could not start on it:
+   * the machine's limit of agents, a start gate that is not open, or a choice that is not available.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_AGENT_REFUSED = 9;
+   */
+  AGENT_REFUSED = 9,
 }
 
 /**
