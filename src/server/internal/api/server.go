@@ -154,6 +154,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceApproveMergeProcedure:      true,
 	lgtmv1connect.ProjectServiceDeclineMergeProcedure:      true,
 	lgtmv1connect.ProjectServiceReadBaseBranchProcedure:    true,
+	lgtmv1connect.ProjectServiceUpdateRepositoryProcedure:  true,
 
 	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
 	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
@@ -342,7 +343,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceArchiveProjectProcedure,
 			lgtmv1connect.ProjectServiceApproveMergeProcedure,
 			lgtmv1connect.ProjectServiceDeclineMergeProcedure,
-			lgtmv1connect.ProjectServiceReadBaseBranchProcedure)
+			lgtmv1connect.ProjectServiceReadBaseBranchProcedure,
+			// Issue 1885: the owner's correction of a repository's main branch.
+			lgtmv1connect.ProjectServiceUpdateRepositoryProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},

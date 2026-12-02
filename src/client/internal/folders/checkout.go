@@ -109,6 +109,7 @@ func readResolvedCheckout(ctx context.Context, paths checkoutPaths, physical str
 	if err := view.prepare(); err != nil {
 		return checkoutPaths{}, nil, folderNotReadable
 	}
+	view.askRemote = true
 	facts, err := view.facts(paths.root)
 	if errors.Is(err, errFolderUnusable) {
 		return checkoutPaths{}, nil, folderPathNotUsable
@@ -726,6 +727,9 @@ type checkoutView struct {
 	hashSize int
 	shallow  map[string]bool
 	common   string
+	// askRemote lets the facts ask the origin for its default branch when the checkout has no
+	// refs/remotes/origin/HEAD. Only an inspection asks; a reserved checkout reads local facts.
+	askRemote bool
 }
 
 func newCheckoutView(ctx context.Context, paths checkoutPaths) (*checkoutView, error) {
@@ -1258,6 +1262,18 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		if err != nil {
 			return nil, err
 		}
+	} else if branch := v.remoteDefaultBranch(); branch != "" {
+		// The remote's own default branch tells dev from main where both exist on the remote.
+		main = branch
+		if v.config.get("extensions.refstorage") != "reftable" {
+			if err := v.copyLooseRefs(origin + branch); err != nil {
+				return nil, err
+			}
+		}
+		tip, err = v.resolveRef(origin + branch)
+		if err != nil {
+			return nil, err
+		}
 	} else if branch, ok := strings.CutPrefix(checkedOut, heads); ok {
 		main = branch
 	}
@@ -1325,6 +1341,46 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		}
 	}
 	return facts, nil
+}
+
+// remoteHeadLimit bounds the lookup of the remote's default branch, within the budget of a folder
+// inspection.
+const remoteHeadLimit = 2 * time.Second
+
+// remoteDefaultBranch asks the configured origin for the branch that its HEAD names, with
+// git ls-remote --symref, under the client's own Git settings and keys and remoteHeadLimit. Only
+// an origin that the facts would send, and that is an HTTPS or SSH link, is asked. Git runs
+// outside the checkout, so the checkout's configuration takes no part. It returns an empty string
+// when the lookup fails, runs out of time or names no valid branch.
+func (v *checkoutView) remoteDefaultBranch() string {
+	if !v.askRemote {
+		return ""
+	}
+	if _, configured := v.config["remote.origin.url"]; !configured {
+		return ""
+	}
+	link := v.config.get("remote.origin.url")
+	if sanitizeOrigin(link) == "" || !validCloneLink(link) {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(v.ctx, remoteHeadLimit)
+	defer cancel()
+	out, code, err := runRepositoryGit(ctx, v.git, "/", true, nil,
+		"-c", "protocol.ext.allow=never", "ls-remote", "--symref", link, "HEAD")
+	if err != nil || code != 0 {
+		return ""
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		target, name, found := strings.Cut(line, "\t")
+		if !found || name != "HEAD" {
+			continue
+		}
+		branch, symbolic := strings.CutPrefix(target, "ref: refs/heads/")
+		if symbolic && validGitBranch(ctx, v.git, branch) {
+			return branch
+		}
+	}
+	return ""
 }
 
 func (v *checkoutView) symbolicRef(ref string) (string, error) {

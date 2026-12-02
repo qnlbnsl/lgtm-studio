@@ -25100,3 +25100,32 @@ What must hold: the command center offers "Decline" for an approved merge that w
 Where: `src/frontend/src/screens/center.tsx`, `src/frontend/src/screens/service.tsx` and `src/frontend/src/texts/en.json`.
 It does not block the move.
 State: closed on 2026-12-02 as fixed (s1-fix-web7). Open requests of a repository's command center lists a merge that the owner approved and that was refused, marks it "Merge refused" and offers only Decline (`declinable` and `WaitingMerge` in `src/frontend/src/screens/center.tsx`). `cloneFailure` in `src/frontend/src/screens/service.tsx` names the refused agent with its own sentence. Tests: the new case 'the command center offers only Decline for an approved merge that was refused, and no row for an unapproved refusal' in `src/frontend/e2e/repository-page.spec.ts`, and a new step of 'Repository setup sets up a tracked repository' in `src/frontend/e2e/repository-tracking.spec.ts`. Both fail at HEAD `730f83ea` and pass with the fix.
+
+## 1884. A checkout whose remote has the short SSH form is never matched by tracking
+
+Found on 2026-12-02 by the conformance review of stage 1, part 5 (finding M2). State: open, waits for a decision of the owner.
+The client sends a remote of the short Secure Shell (SSH) form `user@host:owner/repo.git` as withheld, with `remote_omitted` set.
+The frozen link contract requires this in the comment of `FolderFacts.remote` in `src/contracts/proto/lgtm/link/v1/folders.proto`, because a path relative to an account's home is no proof that two checkouts hold the same repository.
+The design of repositories in full tracks a repository from GitHub by its SSH link, which has this short form, and `parseTrackedLink` compares such a link as `ssh://host/owner/repo.git`.
+So a checkout with this remote, as this repository's own checkout has, is stored without a remote.
+Tracking the same repository by its link, or from GitHub, then stores a second repository, and "Add a repository" of the checkout into the tracked repository is refused as a mismatch.
+The fix of the review left the code as it is, because the change needs a new revision of the link.
+The choice for the owner is whether the client sends the short form as `ssh://host/path`, as tracking reads it, in a new link revision.
+Where: `sanitizeOrigin` in `src/client/internal/folders/origin.go`, `normalizeOrigin` in `src/server/internal/projects/origins.go`, and the rules in `src/contracts/rules_test.go` and `src/contracts/projects_test.go`.
+It does not block the move, because a checkout can be added without tracking it first.
+
+State: closed on 2026-12-02 as fixed (s1-fix-1884-1885), by the orchestrator's decision under the owner's standing order. The client sends the shorthand `[user@]host:path` whose path starts with neither a slash nor a tilde as `ssh://host/path`, the form in which `parseTrackedLink` compares a link; a path that starts with a tilde stays withheld (`relativeShorthandOrigin` in `src/client/internal/folders/origin.go`). The comment of `FolderFacts.remote` and the origin rules of `projects.proto` say so, as an amendment in place of link revision 4 with the same base, recorded in `src/contracts/README.md`. Tests: new rows of `TestInspectFolderOrigin` in `src/client/internal/folders/checkout_test.go`, and a new rule of `TestRevisionTwoLinkRulesAreWritten` in `src/contracts/rules_test.go`. Both fail at HEAD `60583158` and pass with the fix.
+
+## 1885. The base branch of a checkout without `origin/HEAD` is the branch checked out when it was added
+
+Found on 2026-12-02 by the conformance review of stage 1, part 5 (finding m1). State: open, waits for a decision of the owner.
+The client takes a checkout's main branch from `refs/remotes/origin/HEAD`, and otherwise from the branch that is checked out, as the frozen link contract orders it in the comment of `FolderFacts.main_branch`.
+This repository's checkout has no `origin/HEAD`.
+When the owner adds it while a working branch is checked out, that working branch becomes the base branch.
+A merge into the real main branch is then a merge into another branch, and it does not wait for the owner's approval.
+The fix of the review left the code as it is, because the client reads a checkout without the network and the order is part of the frozen link.
+The choices for the owner are a way to change a repository's main branch on Repository setup, which needs a call of the public contract, or a new link revision with another order.
+Where: the main branch in `src/client/internal/folders/checkout.go`, and `RequestMerge` in `src/server/internal/projects/merge.go`.
+It does not block the move, because the owner can run `git remote set-head origin --auto` in the checkout before adding it.
+
+State: closed on 2026-12-02 as fixed (s1-fix-1884-1885), by the orchestrator's decision under the owner's standing order; the owner saw it happen on 2026-12-02 with a repository whose base branch is dev. Without `refs/remotes/origin/HEAD`, the client asks the origin for its default branch with `git ls-remote --symref origin HEAD` under a time limit of two seconds, before it falls back to the branch checked out (`remoteDefaultBranch` in `src/client/internal/folders/checkout.go`). Only an inspection asks, and only for an origin that it sends. The comments of `FolderFacts.main_branch` and `LookAtFolder` say so, in the same amendment of link revision 4. The owner can correct a stored main branch: the new call `UpdateRepository` of `lgtm.v1.ProjectService` stores it (`src/server/internal/projects/repository_main_branch.go`), and Repository setup and the base branch of a repository's command center show the main branch with "Change the main branch" (`src/frontend/src/screens/main-branch.tsx`). Tests: `TestInspectFolderMainBranchFromRemote` in `src/client/internal/folders/checkout_remote_head_test.go`, `TestUpdateRepositoryMainBranch` in `src/server/internal/projects/repository_main_branch_test.go`, the case 'Repository setup shows the main branch and changes it on the server' in `src/frontend/e2e/repository-tracking.spec.ts`, and new rules in `src/contracts/rules_test.go`. Each fails at HEAD `60583158` and passes with the fix.

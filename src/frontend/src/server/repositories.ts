@@ -181,6 +181,15 @@ export async function untrackRepository(scope: SessionScope, repositoryId: strin
   if (scope.isCurrent()) update((s) => { s.repos = s.repos.filter((r) => r.id !== repositoryId); });
 }
 
+/** Changes a repository's main branch. A merge into the new main branch waits for the owner. */
+export async function setMainBranch(scope: SessionScope, repositoryId: string, mainBranch: string): Promise<Repository | undefined> {
+  const mark = deliveries;
+  const reply = await keyedCall(scope, `main-branch:${repositoryId}:${mainBranch}`,
+    (options) => scope.clients.projects.updateRepository({ repositoryId, mainBranch }, options));
+  if (reply.repository && scope.isCurrent()) keepRepository(reply.repository, mark);
+  return reply.repository;
+}
+
 /** What the owner chose for the set-up of a tracked repository. */
 export interface RepositorySetUp {
   repositoryId: string; clientId: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel;

@@ -29,6 +29,7 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
+import { MainBranch } from './main-branch';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -732,7 +733,7 @@ function BaseActivity({ s, r, now }: { s: State; r: Repo; now: number }) {
   }, [r.id, !!agent, round]);
   const again = <button type="button" class="icon-btn" disabled={!agent || read.phase === 'reading'} aria-label={t('repositories.page.read_the_base_branch_again')} data-tip={t('repositories.page.read_again')} onClick={() => setRound(round + 1)}><Icon name="refresh-cw" size={14} /></button>;
   return <Widget title={t('center.repo_center.base_branch')} wide end={again}>
-    <p class="cc-line"><b class="mono">{r.main}</b></p>
+    <p class="cc-line"><MainBranch r={r} /></p>
     {!agent ? <None>{t('repositories.page.no_main_checkout')}</None>
       : read.phase === 'reading' ? <p class="cc-none muted" aria-busy="true">{t('repositories.page.reading_the_base_branch')}</p>
       : read.phase === 'refused' ? <p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p>

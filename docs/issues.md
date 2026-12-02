@@ -2425,31 +2425,6 @@ What must hold: an agent under a keeper of another build moves to a keeper of th
 Where: `handOverLocked`, `handedOver` and `resumeHandover` in `src/client/internal/runner/keeper_client.go`, and the wait for the moved keeper in `src/linktest/survival_update_test.go`.
 It blocks the move, because survival of an update is part 1 of stage 1.
 
-## 1884. A checkout whose remote has the short SSH form is never matched by tracking
-
-Found on 2026-12-02 by the conformance review of stage 1, part 5 (finding M2). State: open, waits for a decision of the owner.
-The client sends a remote of the short Secure Shell (SSH) form `user@host:owner/repo.git` as withheld, with `remote_omitted` set.
-The frozen link contract requires this in the comment of `FolderFacts.remote` in `src/contracts/proto/lgtm/link/v1/folders.proto`, because a path relative to an account's home is no proof that two checkouts hold the same repository.
-The design of repositories in full tracks a repository from GitHub by its SSH link, which has this short form, and `parseTrackedLink` compares such a link as `ssh://host/owner/repo.git`.
-So a checkout with this remote, as this repository's own checkout has, is stored without a remote.
-Tracking the same repository by its link, or from GitHub, then stores a second repository, and "Add a repository" of the checkout into the tracked repository is refused as a mismatch.
-The fix of the review left the code as it is, because the change needs a new revision of the link.
-The choice for the owner is whether the client sends the short form as `ssh://host/path`, as tracking reads it, in a new link revision.
-Where: `sanitizeOrigin` in `src/client/internal/folders/origin.go`, `normalizeOrigin` in `src/server/internal/projects/origins.go`, and the rules in `src/contracts/rules_test.go` and `src/contracts/projects_test.go`.
-It does not block the move, because a checkout can be added without tracking it first.
-
-## 1885. The base branch of a checkout without `origin/HEAD` is the branch checked out when it was added
-
-Found on 2026-12-02 by the conformance review of stage 1, part 5 (finding m1). State: open, waits for a decision of the owner.
-The client takes a checkout's main branch from `refs/remotes/origin/HEAD`, and otherwise from the branch that is checked out, as the frozen link contract orders it in the comment of `FolderFacts.main_branch`.
-This repository's checkout has no `origin/HEAD`.
-When the owner adds it while a working branch is checked out, that working branch becomes the base branch.
-A merge into the real main branch is then a merge into another branch, and it does not wait for the owner's approval.
-The fix of the review left the code as it is, because the client reads a checkout without the network and the order is part of the frozen link.
-The choices for the owner are a way to change a repository's main branch on Repository setup, which needs a call of the public contract, or a new link revision with another order.
-Where: the main branch in `src/client/internal/folders/checkout.go`, and `RequestMerge` in `src/server/internal/projects/merge.go`.
-It does not block the move, because the owner can run `git remote set-head origin --auto` in the checkout before adding it.
-
 ## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
 
 Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: open.

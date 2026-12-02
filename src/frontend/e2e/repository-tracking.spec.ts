@@ -52,6 +52,7 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
   const track = controlledAgentUnary(ProjectService.method.trackRepository);
   const untrack = controlledAgentUnary(ProjectService.method.untrackRepository);
   const setUp = controlledAgentUnary(ProjectService.method.setUpRepository);
+  const mainBranch = controlledAgentUnary(ProjectService.method.updateRepository);
   const accounts = controlledAgentUnary(ConnectionService.method.listGitHubAccounts);
   const connect = controlledAgentUnary(ConnectionService.method.connectGitHub);
   const disconnect = controlledAgentUnary(ConnectionService.method.disconnectGitHub);
@@ -79,14 +80,14 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
         yield { change: { case: 'all', value: { choices: [choice] } } };
         await untilAborted(signal);
       });
-      for (const endpoint of [repositoryWatch, track, untrack, setUp, accounts, connect, disconnect, search]) endpoint.register(router);
+      for (const endpoint of [repositoryWatch, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search]) endpoint.register(router);
     },
   });
   const repositoriesSent = async () => {
     await expect.poll(() => repositoryWatch.attempts.length).toBeGreaterThan(0);
     repositoryWatch.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories } } });
   };
-  return { origin: server.origin, close: server.stop, repositoryWatch, repositoriesSent, track, untrack, setUp, accounts, connect, disconnect, search };
+  return { origin: server.origin, close: server.stop, repositoryWatch, repositoriesSent, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search };
 }
 
 type Peer = Awaited<ReturnType<typeof peer>>;
@@ -355,4 +356,36 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
   expect(rig.untrack.calls[0]!.requestKey).toMatch(/^[0-9a-f]{32}$/);
   rig.untrack.calls[0]!.reply({});
   await expect(page.locator('[data-gone]'), 'The untracked repository leaves the list at once.').toBeVisible();
+});
+
+// Issue 1885: a checkout added while a working branch was checked out can report that branch as the main branch. The
+// owner changes it on Repository setup, the server stores it, and the page shows the stored branch.
+probeTest('Repository setup shows the main branch and changes it on the server', async ({ page, rig }) => {
+  await open(page, rig, `/r/${tracked.id}`);
+  const facts = page.locator('.rs-facts');
+  await expect(facts.getByText('Main branch', exact)).toBeVisible();
+  await expect(facts.getByText('main', exact)).toBeVisible();
+
+  await facts.getByRole('button', { name: 'Change the main branch', ...exact }).click();
+  const field = facts.getByLabel('New main branch', exact);
+  await expect(field).toHaveValue('main');
+  await expect(facts.getByRole('button', { name: 'Make main the main branch', ...exact }), 'The same branch is no change.').toBeDisabled();
+  await field.fill('dev..x');
+  await facts.getByRole('button', { name: 'Make dev..x the main branch', ...exact }).click();
+  await expect.poll(() => rig.mainBranch.calls.length).toBe(1);
+  rig.mainBranch.calls[0]!.refuse(new ConnectError('The branch name is invalid.', Code.InvalidArgument));
+  await expect(facts.getByRole('alert')).toHaveText('The branch name is invalid.');
+  await expect(rig.setUp.calls, 'The change does not submit the set-up around it.').toHaveLength(0);
+
+  await field.fill('dev');
+  await field.press('Enter');
+  await expect.poll(() => rig.mainBranch.calls.length).toBe(2);
+  const call = rig.mainBranch.calls[1]!;
+  expect(call.body).toMatchObject({ repositoryId: tracked.id, mainBranch: 'dev' });
+  expect(call.requestKey).toMatch(/^[0-9a-f]{32}$/);
+  expect(rig.setUp.calls, 'Enter in the field does not submit the set-up.').toHaveLength(0);
+  call.reply({ repository: { ...tracked, mainBranch: 'dev' } });
+  await expect(page.getByText('The main branch is dev.', exact)).toBeVisible();
+  await expect(facts.getByLabel('New main branch', exact)).toHaveCount(0);
+  await expect(facts.getByText('dev', exact), 'The reply shows the stored branch at once.').toBeVisible();
 });

@@ -28,6 +28,7 @@ import {
 } from '../server/connections';
 import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepository } from '../server/repositories';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
+import { MainBranch } from './main-branch';
 import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
 import {
   addRepository, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
@@ -1279,6 +1280,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
         <dt>{tx('service.repo_setup.link')}</dt><dd class="mono">{cloneLink ?? r.remote ?? '—'}</dd>
         <dt>{tx('service.repo_setup.state')}</dt><dd>{state}</dd>
         <dt>{tx('service.repo_setup.folder')}</dt><dd class="mono">{folderOn?.workspace ? `${folderOn.workspace}/${r.name}` : '—'}</dd>
+        <dt>{tx('repositories.page.main_branch')}</dt><dd><MainBranch r={r} disabled={busy} /></dd>
       </dl>
       <div class="col" style="gap:var(--space-3);max-width:480px">
         {field('rs-harness', tx('repositories.page.harness'), <select id="rs-harness" class="select" value={harness ?? ''} disabled={busy || !options.length}

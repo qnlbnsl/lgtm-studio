@@ -11,7 +11,9 @@ import (
 
 const maxOriginBytes = 2048
 
-// sanitizeOrigin preserves the address spelling after removing user information.
+// sanitizeOrigin preserves the address spelling after removing user information. The Secure Shell
+// shorthand [user@]host:path, whose path starts with neither a slash nor a tilde, becomes
+// ssh://host/path, the form in which the server reads a tracked link.
 func sanitizeOrigin(raw string) string {
 	if !utf8.ValidString(raw) || strings.ContainsAny(raw, "\\?#") ||
 		strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
@@ -33,6 +35,11 @@ func sanitizeOrigin(raw string) string {
 			!validOriginPath(path, strings.EqualFold(scheme, "ssh")) {
 			return ""
 		}
+	} else if !strings.Contains(raw, ":/") {
+		address = relativeShorthandOrigin(raw)
+		if address == "" {
+			return ""
+		}
 	} else {
 		authority, path, ok := strings.Cut(raw, ":/")
 		if user, _, hasUser := strings.Cut(authority, "@"); hasUser && strings.ContainsAny(user, ":/[]") {
@@ -50,6 +57,26 @@ func sanitizeOrigin(raw string) string {
 		return ""
 	}
 	return address
+}
+
+// relativeShorthandOrigin returns ssh://host/path for the shorthand [user@]host:path whose path
+// is relative to the login, or an empty string. The host ends at the first colon, so a password,
+// which would put a colon before the at sign, leaves an at sign in the path and is refused there.
+// A slash before the colon makes a local path, and a single-letter host a drive. A path that
+// starts with a tilde names an account's home and is withheld.
+func relativeShorthandOrigin(raw string) string {
+	authority, path, ok := strings.Cut(raw, ":")
+	if !ok || strings.Contains(authority, "/") || strings.Contains(path, "@") || strings.HasPrefix(path, "~") {
+		return ""
+	}
+	if user, _, hasUser := strings.Cut(authority, "@"); hasUser && strings.ContainsAny(user, "[]") {
+		return ""
+	}
+	host := withoutOriginUser(authority)
+	if len(host) <= 1 || !validOriginHost(host) || !validOriginPath(path, false) {
+		return ""
+	}
+	return "ssh://" + host + "/" + path
 }
 
 func withoutOriginUser(authority string) string {

@@ -298,8 +298,9 @@ func (MergeRefusal) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{3}
 }
 
-// LookAtFolder performs read-only inspection of local repository facts without network access
-// or execution of repository-controlled programs. The client commits FolderSeen before
+// LookAtFolder performs read-only inspection of local repository facts without execution of
+// repository-controlled programs. Its only network access is the short lookup of the remote's
+// default branch that FolderFacts.main_branch describes. The client commits FolderSeen before
 // recording its result.
 // Done means it buffered either the facts or a fixed refusal. Failed without a report means
 // it could not buffer a report and carries the unchanged durable watermark.
@@ -477,16 +478,23 @@ type FolderFacts struct {
 	ResolvedPath string `protobuf:"bytes,1,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The last component of the resolved path, within its budget.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// The main branch is the locally known remote head, the checked-out branch, or main,
-	// in that order.
+	// The main branch is the locally known remote head, the remote's own default branch, the
+	// checked-out branch, or main, in that order. The locally known remote head is
+	// refs/remotes/origin/HEAD. Without it, the client asks the configured HTTPS or Secure Shell
+	// origin for its default branch with git ls-remote --symref origin HEAD, under the client's own
+	// Git settings and keys and a time limit of two seconds. This tells dev from main where both
+	// exist on the remote. A lookup that fails, answers no branch or runs out of time is skipped.
 	MainBranch string `protobuf:"bytes,3,opt,name=main_branch,json=mainBranch,proto3" json:"main_branch,omitempty"`
 	// The checked-out branch, absent for a detached checkout.
 	CheckedOutBranch *string `protobuf:"bytes,4,opt,name=checked_out_branch,json=checkedOutBranch,proto3,oneof" json:"checked_out_branch,omitempty"`
 	// Strip user information from the origin before measuring or sending it.
+	// Send the Secure Shell shorthand whose path after the colon starts with neither a slash nor a
+	// tilde in its Uniform Resource Locator (URL) form, which is how the server reads a tracked
+	// link: user@host:owner/repo.git is sent as ssh://host/owner/repo.git.
 	// Withheld origins are absent with remote_omitted set to true. Withhold ambiguous,
 	// unsupported or unsafe origins, including those over 2,048 bytes after sanitization.
-	// Withhold account-relative Secure Shell origins, including home markers after the slash
-	// of a Uniform Resource Locator (URL), and set remote_omitted to true.
+	// Withhold account-relative Secure Shell origins, including home markers after the colon
+	// of the shorthand or after the slash of a URL, and set remote_omitted to true.
 	Remote *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
 	// The opaque Git object identifier of the first commit, absent if unavailable.
 	FirstCommit *string `protobuf:"bytes,6,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`

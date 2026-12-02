@@ -40,8 +40,10 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // The client sends credential-free origin text. Compare network Uniform Resource Locators
 // (URLs) for Hypertext Transfer Protocol (http), its secure form (https), Secure Shell
 // (ssh) or git. Compare independently absolute Secure Shell shorthand like its URL form.
-// Account-relative Secure Shell origins, including home markers after a URL slash, are
-// withheld and never compared. The client withholds local paths, ambiguous forms, queries,
+// The client sends shorthand whose path does not start with a slash or a tilde,
+// user@host:owner/repo.git, in its URL form ssh://host/owner/repo.git, which is how
+// TrackRepository reads such a link. Account-relative Secure Shell origins, whose path starts
+// with a home marker after the colon or after a URL slash, are withheld and never compared. The client withholds local paths, ambiguous forms, queries,
 // fragments, escaped paths and dot segments. Fold scheme and host case and ignore default
 // ports (80, 443, 22 and 9418 respectively). Keep nondefault ports, transport, path case,
 // suffix and trailing slash significant.
@@ -85,7 +87,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // project is the agent of the repository, and it works in the repository's main checkout. A work
 // project works in a worktree of its own, on a branch that the server chooses at creation, made
 // from the project's merge target. The calls TrackRepository, UntrackRepository, SetUpRepository,
-// UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge and ReadBaseBranch each require
+// UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge, ReadBaseBranch and UpdateRepository each require
 // Lgtm-Request-Key under the rules of the creation calls. Each refusal has one fixed sentence that
 // the server chooses.
 service ProjectService {
@@ -245,6 +247,12 @@ service ProjectService {
   // branch, as a folder operation that waits at most 25 seconds. A repository without a main
   // checkout returns `failed_precondition`. The other refusals are those of a folder operation.
   rpc ReadBaseBranch(ReadBaseBranchRequest) returns (ReadBaseBranchResponse);
+
+  // UpdateRepository changes a repository's main branch, the owner's correction of the branch that
+  // the first checkout or clone reported. A merge into the new main branch waits for the owner,
+  // from the next merge request on. The server does not ask a machine whether the branch exists.
+  // An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
+  rpc UpdateRepository(UpdateRepositoryRequest) returns (UpdateRepositoryResponse);
 }
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
@@ -400,7 +408,8 @@ message FolderFacts {
   string resolved_path = 1;
   // The last component of the resolved path.
   string name = 2;
-  // The locally known remote head, the checked-out branch, or main, in that order.
+  // The locally known remote head, the remote's own default branch, the checked-out branch, or
+  // main, in that order.
   string main_branch = 3;
   // The checked-out branch, absent for a detached checkout.
   optional string checked_out_branch = 4;
@@ -746,6 +755,20 @@ message ReadBaseBranchResponse {
   repeated BaseBranchCommit commits = 1;
   // True when the base branch does not exist in the main checkout.
   bool branch_missing = 2;
+}
+
+// UpdateRepositoryRequest names a repository and its new main branch.
+message UpdateRepositoryRequest {
+  // The identifier of the repository.
+  string repository_id = 1;
+  // The new main branch, a branch name of at most 255 bytes.
+  string main_branch = 2;
+}
+
+// UpdateRepositoryResponse returns the repository as it is now.
+message UpdateRepositoryResponse {
+  // The repository after the change, with all its folders.
+  Repository repository = 1;
 }
 
 // BaseBranchCommit is one commit of the base branch.

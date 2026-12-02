@@ -391,7 +391,8 @@ export declare type FolderFacts = Message<"lgtm.v1.FolderFacts"> & {
   name: string;
 
   /**
-   * The locally known remote head, the checked-out branch, or main, in that order.
+   * The locally known remote head, the remote's own default branch, the checked-out branch, or
+   * main, in that order.
    *
    * @generated from field: string main_branch = 3;
    */
@@ -1349,6 +1350,53 @@ export declare type ReadBaseBranchResponse = Message<"lgtm.v1.ReadBaseBranchResp
 export declare const ReadBaseBranchResponseSchema: GenMessage<ReadBaseBranchResponse>;
 
 /**
+ * UpdateRepositoryRequest names a repository and its new main branch.
+ *
+ * @generated from message lgtm.v1.UpdateRepositoryRequest
+ */
+export declare type UpdateRepositoryRequest = Message<"lgtm.v1.UpdateRepositoryRequest"> & {
+  /**
+   * The identifier of the repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The new main branch, a branch name of at most 255 bytes.
+   *
+   * @generated from field: string main_branch = 2;
+   */
+  mainBranch: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateRepositoryRequest.
+ * Use `create(UpdateRepositoryRequestSchema)` to create a new message.
+ */
+export declare const UpdateRepositoryRequestSchema: GenMessage<UpdateRepositoryRequest>;
+
+/**
+ * UpdateRepositoryResponse returns the repository as it is now.
+ *
+ * @generated from message lgtm.v1.UpdateRepositoryResponse
+ */
+export declare type UpdateRepositoryResponse = Message<"lgtm.v1.UpdateRepositoryResponse"> & {
+  /**
+   * The repository after the change, with all its folders.
+   *
+   * @generated from field: lgtm.v1.Repository repository = 1;
+   */
+  repository?: Repository | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateRepositoryResponse.
+ * Use `create(UpdateRepositoryResponseSchema)` to create a new message.
+ */
+export declare const UpdateRepositoryResponseSchema: GenMessage<UpdateRepositoryResponse>;
+
+/**
  * BaseBranchCommit is one commit of the base branch.
  *
  * @generated from message lgtm.v1.BaseBranchCommit
@@ -1750,8 +1798,10 @@ export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
  * The client sends credential-free origin text. Compare network Uniform Resource Locators
  * (URLs) for Hypertext Transfer Protocol (http), its secure form (https), Secure Shell
  * (ssh) or git. Compare independently absolute Secure Shell shorthand like its URL form.
- * Account-relative Secure Shell origins, including home markers after a URL slash, are
- * withheld and never compared. The client withholds local paths, ambiguous forms, queries,
+ * The client sends shorthand whose path does not start with a slash or a tilde,
+ * user@host:owner/repo.git, in its URL form ssh://host/owner/repo.git, which is how
+ * TrackRepository reads such a link. Account-relative Secure Shell origins, whose path starts
+ * with a home marker after the colon or after a URL slash, are withheld and never compared. The client withholds local paths, ambiguous forms, queries,
  * fragments, escaped paths and dot segments. Fold scheme and host case and ignore default
  * ports (80, 443, 22 and 9418 respectively). Keep nondefault ports, transport, path case,
  * suffix and trailing slash significant.
@@ -1795,7 +1845,7 @@ export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
  * project is the agent of the repository, and it works in the repository's main checkout. A work
  * project works in a worktree of its own, on a branch that the server chooses at creation, made
  * from the project's merge target. The calls TrackRepository, UntrackRepository, SetUpRepository,
- * UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge and ReadBaseBranch each require
+ * UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge, ReadBaseBranch and UpdateRepository each require
  * Lgtm-Request-Key under the rules of the creation calls. Each refusal has one fixed sentence that
  * the server chooses.
  *
@@ -2058,6 +2108,19 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof ReadBaseBranchRequestSchema;
     output: typeof ReadBaseBranchResponseSchema;
+  },
+  /**
+   * UpdateRepository changes a repository's main branch, the owner's correction of the branch that
+   * the first checkout or clone reported. A merge into the new main branch waits for the owner,
+   * from the next merge request on. The server does not ask a machine whether the branch exists.
+   * An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.UpdateRepository
+   */
+  updateRepository: {
+    methodKind: "unary";
+    input: typeof UpdateRepositoryRequestSchema;
+    output: typeof UpdateRepositoryResponseSchema;
   },
 }>;
 

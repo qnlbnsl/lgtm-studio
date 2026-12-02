@@ -77,6 +77,9 @@ const (
 	// ProjectServiceReadBaseBranchProcedure is the fully-qualified name of the ProjectService's
 	// ReadBaseBranch RPC.
 	ProjectServiceReadBaseBranchProcedure = "/lgtm.v1.ProjectService/ReadBaseBranch"
+	// ProjectServiceUpdateRepositoryProcedure is the fully-qualified name of the ProjectService's
+	// UpdateRepository RPC.
+	ProjectServiceUpdateRepositoryProcedure = "/lgtm.v1.ProjectService/UpdateRepository"
 )
 
 // ProjectServiceClient is a client for the lgtm.v1.ProjectService service.
@@ -226,6 +229,11 @@ type ProjectServiceClient interface {
 	// branch, as a folder operation that waits at most 25 seconds. A repository without a main
 	// checkout returns `failed_precondition`. The other refusals are those of a folder operation.
 	ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error)
+	// UpdateRepository changes a repository's main branch, the owner's correction of the branch that
+	// the first checkout or clone reported. A merge into the new main branch waits for the owner,
+	// from the next merge request on. The server does not ask a machine whether the branch exists.
+	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
+	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
 }
 
 // NewProjectServiceClient constructs a client for the lgtm.v1.ProjectService service. By default,
@@ -323,6 +331,12 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("ReadBaseBranch")),
 			connect.WithClientOptions(opts...),
 		),
+		updateRepository: connect.NewClient[v1.UpdateRepositoryRequest, v1.UpdateRepositoryResponse](
+			httpClient,
+			baseURL+ProjectServiceUpdateRepositoryProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("UpdateRepository")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -342,6 +356,7 @@ type projectServiceClient struct {
 	approveMerge      *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
 	declineMerge      *connect.Client[v1.DeclineMergeRequest, v1.DeclineMergeResponse]
 	readBaseBranch    *connect.Client[v1.ReadBaseBranchRequest, v1.ReadBaseBranchResponse]
+	updateRepository  *connect.Client[v1.UpdateRepositoryRequest, v1.UpdateRepositoryResponse]
 }
 
 // WatchRepositories calls lgtm.v1.ProjectService.WatchRepositories.
@@ -412,6 +427,11 @@ func (c *projectServiceClient) DeclineMerge(ctx context.Context, req *connect.Re
 // ReadBaseBranch calls lgtm.v1.ProjectService.ReadBaseBranch.
 func (c *projectServiceClient) ReadBaseBranch(ctx context.Context, req *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error) {
 	return c.readBaseBranch.CallUnary(ctx, req)
+}
+
+// UpdateRepository calls lgtm.v1.ProjectService.UpdateRepository.
+func (c *projectServiceClient) UpdateRepository(ctx context.Context, req *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error) {
+	return c.updateRepository.CallUnary(ctx, req)
 }
 
 // ProjectServiceHandler is an implementation of the lgtm.v1.ProjectService service.
@@ -561,6 +581,11 @@ type ProjectServiceHandler interface {
 	// branch, as a folder operation that waits at most 25 seconds. A repository without a main
 	// checkout returns `failed_precondition`. The other refusals are those of a folder operation.
 	ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error)
+	// UpdateRepository changes a repository's main branch, the owner's correction of the branch that
+	// the first checkout or clone reported. A merge into the new main branch waits for the owner,
+	// from the next merge request on. The server does not ask a machine whether the branch exists.
+	// An invalid branch name returns `invalid_argument`, and an unknown repository `not_found`.
+	UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error)
 }
 
 // NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -654,6 +679,12 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("ReadBaseBranch")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceUpdateRepositoryHandler := connect.NewUnaryHandler(
+		ProjectServiceUpdateRepositoryProcedure,
+		svc.UpdateRepository,
+		connect.WithSchema(projectServiceMethods.ByName("UpdateRepository")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProjectServiceWatchRepositoriesProcedure:
@@ -684,6 +715,8 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceDeclineMergeHandler.ServeHTTP(w, r)
 		case ProjectServiceReadBaseBranchProcedure:
 			projectServiceReadBaseBranchHandler.ServeHTTP(w, r)
+		case ProjectServiceUpdateRepositoryProcedure:
+			projectServiceUpdateRepositoryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -747,4 +780,8 @@ func (UnimplementedProjectServiceHandler) DeclineMerge(context.Context, *connect
 
 func (UnimplementedProjectServiceHandler) ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ReadBaseBranch is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) UpdateRepository(context.Context, *connect.Request[v1.UpdateRepositoryRequest]) (*connect.Response[v1.UpdateRepositoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.UpdateRepository is not implemented"))
 }
