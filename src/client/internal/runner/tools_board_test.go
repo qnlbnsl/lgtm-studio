@@ -20,7 +20,8 @@ import (
 var (
 	wantLeadTools = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project"}
+		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
+		"start_review_round", "close_review_round"}
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
 )
 
@@ -254,7 +255,7 @@ func TestBoardToolRequests(t *testing.T) {
 		{"plan_sprint", `{"name":"Parser","goal":"x","statement":[1]}`},     // Not an argument.
 		{"plan_sprint", `{"name":"Parser","goal":"x","priority":"urgent"}`}, // Not a word of the enumeration.
 		{"plan_sprint", `{"name":"Parser","goal":"x","priority":"unspecified"}`},
-		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","findings":[]}`},
+		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","finding":[]}`}, // Not an argument.
 		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"x","brief":"y","owner":"me"}]}`},
 		{"add_tasks", `{"sprint_id":"s-1","tasks":{"title":"x"}}`},
 		{"read_posts", `{"limit":-1}`},
@@ -321,7 +322,7 @@ func TestBoardToolSchemas(t *testing.T) {
 			continue
 		}
 		if !slices.Contains(wantLeadTools, name) && !slices.Contains(wantWorkerTools, name) {
-			t.Fatalf("the tool server defines %s, which no set of sprints A and B holds", name)
+			t.Fatalf("the tool server defines %s, which no set of sprints A to C holds", name)
 		}
 		field := request.Fields().ByName(protoreflect.Name(name))
 		if field == nil || field.ContainingOneof() == nil || field.ContainingOneof().Name() != "tool" {
@@ -337,8 +338,8 @@ func TestBoardToolSchemas(t *testing.T) {
 		check(name, field.Message(), schema)
 		listed++
 	}
-	if listed != 19 {
-		t.Fatalf("the tool server defines %d tools, want 19", listed)
+	if listed != 21 {
+		t.Fatalf("the tool server defines %d tools, want 21", listed)
 	}
 }
 
@@ -396,8 +397,8 @@ func TestCodexApprovesBoardTools(t *testing.T) {
 		}
 	}
 	calls := &codexCalls{}
-	calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: "start_review_round", status: "in_progress"})
+	calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: "decide_statement", status: "in_progress"})
 	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
-		t.Fatal("a Codex call of a tool that the server lgtm does not offer yet was approved")
+		t.Fatal("a Codex call of a tool that the server lgtm does not offer was approved")
 	}
 }

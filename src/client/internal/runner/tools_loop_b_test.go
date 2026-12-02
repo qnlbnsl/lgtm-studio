@@ -78,7 +78,7 @@ func TestSprintBToolRequests(t *testing.T) {
 		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","verdict":"fail"}`},
 		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","flags":["lazy"]}`},
 		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","grade":-1}`},
-		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","findings":[]}`}, // A field of sprint C.
+		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","findings":[{"text":"x","grade":3}]}`}, // Not a field of a finding.
 		{"write_end_result", `{"statements":[{"text":"x","owner":"me"}]}`},
 		{"write_end_result", `{"statements":[{"number":1.5,"text":"x"}]}`},
 		{"plan_sprint", `{"name":"x","goal":"y","statements":["E1"]}`},

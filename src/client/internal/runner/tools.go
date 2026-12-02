@@ -640,27 +640,30 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
 }
 
-// The tools of each set (items s1-loop-A-C1, s1-repo-C3 and s1-loop-B-C1). A lead has its workers'
-// tools and every tool of the board except claim_task and finish_task, with write_end_result and
-// move_project of sprint B. A team lead lists the same tools, and the server refuses it the tools
+// The tools of each set (items s1-loop-A-C1, s1-repo-C3, s1-loop-B-C1 and s1-loop-C-C1). A lead has
+// its workers' tools and every tool of the board except claim_task and finish_task, with
+// write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
 // of a project lead. A worker has the tools of its tasks and the posts. The agent of a repository
 // has the set of a lead and the ten tools of projects and of the plan.
 var (
 	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project"}
+		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
+		"start_review_round", "close_review_round"}
 	workerToolNames     = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
 	repositoryToolNames = append(slices.Clone(leadToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal")
 )
 
-// boardTools are the twelve tools of the board of sprint A and the two tools of sprint B. Their
-// requests and results are written field by field under the contract's names.
+// boardTools are the twelve tools of the board of sprint A, the two tools of sprint B and the two
+// tools of sprint C. Their requests and results are written field by field under the contract's
+// names.
 var boardTools = map[string]bool{
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
 	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
+	"start_review_round": true, "close_review_round": true,
 }
 
 // projectTools are the ten tools of the agent of a repository (item s1-repo-C3). Their requests
@@ -698,8 +701,9 @@ type toolSchema struct {
 }
 
 // boardToolDefinitions returns the schemas of the twelve tools of the board and of the two tools
-// of sprint B, with the fields of sprint B (item s1-loop-B-C1). str and object are the helpers of
-// toolDefinitions.
+// of sprint B, with the fields of sprint B (item s1-loop-B-C1), and of the two tools of the review
+// rounds of sprint C with the findings of finish_task (item s1-loop-C-C1). str and object are the
+// helpers of toolDefinitions.
 func boardToolDefinitions(str func(string) map[string]any,
 	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
 	text := func(limit int, description string) map[string]any {
@@ -728,6 +732,16 @@ func boardToolDefinitions(str func(string) map[string]any,
 	complexity := words("How demanding the task is, which chooses the model and effort of its worker: low, medium or high.",
 		"low", "medium", "high")
 	taskStates := []string{"queued", "claimed", "review", "blocked", "done", "dropped"}
+	finding := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
+		"properties": map[string]any{
+			"statement": text(16, "The statement that the finding concerns, from the list of your brief: E and a number "+
+				"for the end result, P and a number for a line of the plan, or O and a number for an answer of the owner. "+
+				"Empty for none, and then the finding counts no points."),
+			"severity": words("For a finding of a plan review: minor, major or blocker.", "minor", "major", "blocker"),
+			"risk_score": map[string]any{"type": "integer", "minimum": 0, "description": "For a finding of a product review: " +
+				"its risk score. Under 150 is a minor, 150 to 399 a major, and 400 or more a blocker."},
+			"text": text(384, "The finding."),
+		}}
 	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind"},
 		"properties": map[string]any{
 			"title": text(256, "The task's title."),
@@ -831,6 +845,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"grade": whole(0, 10, "For a review task: your grade of the work, from 0 to 10."),
 			"flags": list(5, map[string]any{"type": "string", "enum": []string{"unverified_claim", "instruction_breach",
 				"test_gaming", "scope_creep", "stub"}}, "For a review task: the flags of the model ledger that the work raises."),
+			"findings": list(48, finding, "For a review task of a review round: your findings, at most 48. Each names the "+
+				"statement of your brief that it concerns."),
 		}, "task_id", "outcome", "summary")},
 		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Only a "+
 			"post that needs a reply wakes the agents it is for. After a question to the owner, end your turn: the owner's "+
@@ -869,6 +885,30 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"output":      text(4096, "What the project's work in the phase it leaves produced. May be empty."),
 			"output_url":  text(2048, "An https link to that output."),
 		}, "to_phase_id")},
+		{"start_review_round", object("Open the next round of a sprint's plan review, in the plan phase, or of its "+
+			"product review, in the review phase. Its reviewers are the review tasks of the round, which you start with "+
+			"start_worker; name each reviewer's lens in its brief. It is refused while a stuck statement waits for the "+
+			"owner, after round 3 while no blocker or major is open, and from round 5 until the owner approved the round. "+
+			"Returns the series, the round's number, and whether the round is a full review or looks only for blockers "+
+			"and majors.", map[string]any{
+			"sprint_id": sprint,
+			"kind":      words("Whether the round reviews the sprint's plan or its finished product.", "plan", "product"),
+			"scope_change": text(1024, "The reason of the owner's change of the plan's scope. The count starts again for "+
+				"the changed part, and the round is a full review. Absent without one."),
+		}, "sprint_id", "kind")},
+		{"close_review_round", object("Close a round when its reviewers have finished, naming the findings that repeat "+
+			"another. LGTM Studio merges them and adds up the points of each statement: a minor is 1 point, a major 3 and "+
+			"a blocker 9. Returns the series' state and the points of each statement in the round; a stuck statement "+
+			"stops the series until the owner keeps, changes or drops it.", map[string]any{
+			"series_id": str("The identifier of the review series."),
+			"round":     map[string]any{"type": "integer", "minimum": 1, "description": "The number of the round to close."},
+			"repeats": map[string]any{"type": "array", "description": "The groups of findings that repeat each other.",
+				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"finding_ids"},
+					"properties": map[string]any{
+						"finding_ids": map[string]any{"type": "array", "items": path, "minItems": 2,
+							"description": "The identifiers of the findings. The first is kept, and the others repeat it."},
+					}}},
+		}, "series_id", "round")},
 	}
 }
 
