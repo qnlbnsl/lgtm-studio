@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -757,6 +758,8 @@ func TestSprintFiveFirstFrameAfterLostWelcome(t *testing.T) {
 		})
 	}
 	t.Run("DirectEntryPoints", testFirstFrameDirectEntryPoints)
+	t.Run("PriorHandoffEntryPoints", testFirstFramePriorHandoff)
+	t.Run("ResultsThatDoNotQualify", testFirstFrameResultsKeepWait)
 }
 
 func testFirstFrameIgnoredFrames(t *testing.T) {
@@ -844,4 +847,141 @@ func testFirstFrameDirectEntryPoints(t *testing.T) {
 	}
 	requireHandoff(t, f.presenceFixture, s.ordinary.id, false, false)
 	requireFirstFramePending(t, f.presenceFixture, s.machine, true, "after the direct entry points")
+}
+
+// deliveryResultFrame wraps a command result in a client frame.
+func deliveryResultFrame(result *linkv1.CommandResult) *linkv1.OpenRequest {
+	return &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: result}}
+}
+
+// awaitFirstFrameCleared waits for the stream to clear the stored wait after a qualifying frame.
+// The stream clears it after the frame's answer, so the answer alone does not order the read.
+func awaitFirstFrameCleared(t *testing.T, f *presenceFixture, machineID, when string) {
+	t.Helper()
+	storetest.Poll(t, "the stored first-frame wait clearing "+when, func() bool {
+		return !storetest.Scalar[bool](t, f.obs,
+			"SELECT history_first_frame_pending FROM link_machines WHERE machine_id = $1", machineID)
+	})
+}
+
+// testFirstFramePriorHandoff covers rows whose handoff marker an earlier stream already stored
+// (issue 1786). Such a row skips the first write of a send, so only the second write's checks of
+// the first-frame wait and of the fresh inventory hold it. Neither entry point may claim it or reach
+// the transport under the stored wait, and the start may not before its inventory.
+func testFirstFramePriorHandoff(t *testing.T) {
+	s := newLostWelcomeScenario(t, false)
+	f := s.f
+	actions := sprintFiveActionCases()
+	// The rows stand for handoffs that an earlier stream committed before its transport write.
+	earlier := fixtureStreamID(t)
+	for _, row := range []deliveryRow{s.ordinary, s.start} {
+		outboxFixtureExec(t, f.obs, "UPDATE link_commands SET sent_stream_id = $2, handoff_started = true WHERE id = $1", row.id, earlier)
+	}
+	peer, stream := s.admit(t, s.wire, 1)
+	requireFirstFramePending(t, f.presenceFixture, s.machine, true, "after the admission under the stored wait")
+	claim := func(when string) {
+		t.Helper()
+		if got := claimAt(t, f.presenceFixture, s.machine, stream, &commandCursor{}); got != nil {
+			t.Errorf("A direct claim took %s %s.", s.rows.name(got), when)
+		}
+	}
+	send := func(row deliveryRow, action *linkv1.Command) (bool, int) {
+		t.Helper()
+		// The row stands for a claim that reached this stream.
+		outboxFixtureExec(t, f.obs, "UPDATE link_commands SET sent_stream_id = $2 WHERE id = $1", row.id, stream)
+		writes := 0
+		sent, err := f.state.sendClaimed(t.Context(), s.machine, stream, claimedDelivery(action, row.id, 1), func(context.Context) error {
+			writes++
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("The direct send of the %s failed.", row.label)
+		}
+		return sent, writes
+	}
+
+	claim("under the stored wait")
+	requireDeliveryClaim(t, f.presenceFixture, s.ordinary, earlier, 1, false)
+	requireDeliveryClaim(t, f.presenceFixture, s.start, earlier, 1, false)
+	for i, row := range []deliveryRow{s.ordinary, s.start} {
+		if sent, writes := send(row, actions[1-i].action); sent || writes != 0 {
+			t.Errorf("A direct send of the marked %s reached the transport under the stored wait.", row.label)
+		}
+		requireHandoff(t, f.presenceFixture, row.id, true, false)
+	}
+	requireFirstFramePending(t, f.presenceFixture, s.machine, true, "after the direct entry points")
+
+	// A valid heartbeat qualifies. The ordinary row may now go, and the start still waits for inventory.
+	sendHandshake(t, peer, heartbeatFrame(nil, nil))
+	s.rows.requireHeartbeatAck(t, peer)
+	awaitFirstFrameCleared(t, f.presenceFixture, s.machine, "after a valid heartbeat")
+	outboxFixtureExec(t, f.obs, "UPDATE link_commands SET sent_stream_id = $2 WHERE id = $1", s.start.id, earlier)
+	claim("before the fresh inventory")
+	requireDeliveryClaim(t, f.presenceFixture, s.start, earlier, 1, false)
+	if sent, writes := send(s.start, actions[0].action); sent || writes != 0 {
+		t.Error("A direct send of the marked start reached the transport before the fresh inventory.")
+	}
+	requireHandoff(t, f.presenceFixture, s.start.id, true, false)
+	if sent, writes := send(s.ordinary, actions[1].action); !sent || writes != 1 {
+		t.Error("The marked ordinary row did not reach the transport once after the wait cleared.")
+	}
+	requireHandoff(t, f.presenceFixture, s.ordinary.id, true, true)
+
+	sendInventoryEvent(t, peer, inventoryEvent(2), 2)
+	requireInventoryReady(t, f.presenceFixture, s.machine, true)
+	if sent, writes := send(s.start, actions[0].action); !sent || writes != 1 {
+		t.Error("The marked start did not reach the transport once after the fresh inventory.")
+	}
+	requireHandoff(t, f.presenceFixture, s.start.id, true, true)
+	s.requireOneReset(t)
+}
+
+// testFirstFrameResultsKeepWait sends results that do not qualify as the first frame (issue 1786):
+// an outcome outside 1 to 5, a watermark above the bound and a result from a waiting machine. Each
+// keeps the stored wait, and an eligible result or a heartbeat afterwards clears it.
+func testFirstFrameResultsKeepWait(t *testing.T) {
+	t.Run("OutcomeOutsideRange", func(t *testing.T) {
+		s := newLostWelcomeScenario(t, true)
+		peer, _ := s.admit(t, s.wire, 1)
+		mark := uint64(1)
+		for _, outcome := range []linkv1.CommandOutcome{linkv1.CommandOutcome_COMMAND_OUTCOME_UNSPECIFIED, 6} {
+			sendHandshake(t, peer, deliveryResultFrame(settlementFrame(fixtureStreamID(t), 1, outcome, 0)))
+			// The acknowledgement of the next report follows the writer turn of the result.
+			mark++
+			sendHandshake(t, peer, eventFrame(invalidDeliveryReport(mark)))
+			s.rows.requireAck(t, peer, mark)
+			requireFirstFramePending(t, s.f.presenceFixture, s.machine, true, fmt.Sprintf("after a result with outcome %d", outcome))
+			requireDeliveryUnoffered(t, s.f.presenceFixture, fmt.Sprintf("after a result with outcome %d", outcome), s.ordinary, s.start)
+		}
+		sendHandshake(t, peer, deliveryResultFrame(settlementFrame(fixtureStreamID(t), 1, linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, 0)))
+		s.rows.requireCommand(t, peer, s.ordinary, 1)
+		requireFirstFramePending(t, s.f.presenceFixture, s.machine, false, "after an eligible result")
+	})
+	t.Run("WatermarkAboveBound", func(t *testing.T) {
+		// Without the command writer the stream does not settle results, so only the qualifying check reads the watermark.
+		s := newLostWelcomeScenario(t, false)
+		peer, _ := s.admit(t, s.wire, 1)
+		sendHandshake(t, peer, deliveryResultFrame(settlementFrame(fixtureStreamID(t), 1, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, math.MaxUint64)))
+		sendHandshake(t, peer, eventFrame(invalidDeliveryReport(2)))
+		s.rows.requireAck(t, peer, 2)
+		requireFirstFramePending(t, s.f.presenceFixture, s.machine, true, "after a result with a watermark above the bound")
+		sendHandshake(t, peer, deliveryResultFrame(settlementFrame(fixtureStreamID(t), 1, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, math.MaxInt64)))
+		awaitFirstFrameCleared(t, s.f.presenceFixture, s.machine, "after a result at the bound")
+	})
+	t.Run("WaitingMachine", func(t *testing.T) {
+		f := newServerStreamFixture(t, handshakeFixtureOptions{})
+		m, key := f.register(t, "waiting machine first frame")
+		enableDeliveryWriter(f)
+		// The client offers number 1 below the stored mark 3, so the admission resets history and stores the wait.
+		seedAdmissionMark(t, f, m.ID, 3)
+		peer, _ := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 1, 3)
+		requireFirstFramePending(t, f.presenceFixture, m.ID, true, "after the waiting machine's reset")
+		sendHandshake(t, peer, deliveryResultFrame(settlementFrame(fixtureStreamID(t), 1, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, 0)))
+		sendHandshake(t, peer, eventFrame(invalidDeliveryReport(4)))
+		deliveryRows{}.requireAck(t, peer, 4)
+		requireFirstFramePending(t, f.presenceFixture, m.ID, true, "after a result from a waiting machine")
+		sendHandshake(t, peer, heartbeatFrame(nil, nil))
+		deliveryRows{}.requireHeartbeatAck(t, peer)
+		awaitFirstFrameCleared(t, f.presenceFixture, m.ID, "after a waiting machine's heartbeat")
+	})
 }

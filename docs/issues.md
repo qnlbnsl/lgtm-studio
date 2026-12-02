@@ -2341,14 +2341,6 @@ What must hold: the case does not depend on timing that a busy host breaks.
 Where: `src/frontend/e2e/agent-workspace.spec.ts`.
 It does not block the build.
 
-## 1776. Two paths of the fresh inventory in the link have no test
-
-Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-link`. A covered settlement that errors after both inventory hooks rolls back the hooks, the inventory bit, the mark and the wake, and the retry applies the event once. The built code does this. Every test passes when that error is ignored for a fresh inventory, and a staged prompt would then be marked terminal although its owner refused the settlement. A valid inventory whose start identifiers ascend while its agent identifiers descend is applied; every test passes when the link also demands ascending agent identifiers, because the fixture generates both in one order.
-
-What must hold: a case with a covered settlement that errors once after both hooks requires the full rollback, the command still staged, and one application on the retry; and a positive case with two differing identifier orders requires that both hooks receive the original order.
-Where: `src/server/internal/link/sprint_five_inventory_test.go`; `src/server/internal/link/inbox.go`; `src/server/internal/link/agent_readiness.go`.
-It does not block the build. Item 6 of the plan may carry both cases, because it changes the same files.
-
 ## 1783. The reserved checkout's Git metadata is not tied from start to release
 
 Found on 2026-11-29 by the review of the repair of item 1 of the plan `go-s5-client-runner`. The repair compares the Git metadata inside one observation. The release resolves the metadata afresh and does not compare it with what the start saw, so a release after the `.git` entry was pointed elsewhere reports a first commit of another repository. The tests also pass when the identity comparison is replaced by a comparison of resolved paths, and when the second check of the `.git` entry is removed, because one other layer catches every swap the tests make.
@@ -2359,22 +2351,6 @@ It does not block the build. It is also on the security list.
 Note (2026-12-02, s1-fix-b8): fixed for a start and its release in the same runner. `OpenReserved` keeps the Git association of the start, and `FirstCommitAtRelease` requires the same `.git` entry, Git folder and common folder. `TestReservedCheckoutGitIdentityFromStartToRelease` in `src/client/internal/folders/reserved_identity_test.go` moves a different metadata folder onto the same path, swaps an in-tree `.git` folder and swaps two linked worktrees; each case fails without the comparison, and new commits are still allowed. Still open: a checkout that the runner builds again from its guard journal after a client restart, in `reopenCheckout` and `Runner.firstCommit`, has no saved identity, so its release reads the metadata afresh as before. The guard journal and the keeper's handoff would have to carry the identity.
 Note (2026-12-02, s1-fix-b17): checked again; the path after a client restart still has no saved identity (`reopenCheckout` in `src/client/internal/runner/keeper_client.go`). Closing it needs the identity in the guard journal and in the keeper's handoff, in `src/client/internal/runner/` and `src/contracts/proto/lgtm/keeper/v1/keeper.proto`, outside the folder package. A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
 
-
-## 1786. Two sets of cases for the handoff fences of the link are missing
-
-Found on 2026-11-29 by the review of item 6 of the plan `go-s5-server-link`. The plan asks for the first-frame test to be repeated with a prior handoff. No test sends a row whose handoff marker is already stored, so the second write's checks of the first-frame wait and of the fresh inventory are reached by no case. The conditions of a qualifying result are also untested: a result from a waiting machine, an outcome outside 1 to 5, and a watermark above the bound each have to keep the stored wait. The two cases of issue 1776 are still open as well.
-
-What must hold: a case marks an ordinary row and a start on an earlier stream, admits a stream under a stored wait, and requires no claim and no transport write from both entry points, and again for the start before its inventory; three negative cases beside the positive controls of the first-frame test keep the wait set.
-Where: `src/server/internal/link/sprint_five_delivery_test.go`; `src/server/internal/link/outbox_send.go`; `src/server/internal/link/stream.go`.
-It does not block the build.
-
-## 1790. No test fixes the order of subscribing before a required report is appended
-
-Found on 2026-11-29 by the review of the repair of item 8 of the plan `go-s5-client-runner`. The built emitter of required action reports takes the signal for freed room before each attempt to append, which is correct. Every test also passes when the emitter appends first and subscribes afterwards. That order can miss the only signal and leave the receipt of a completed action started for good.
-
-What must hold: a case frees room between the refused append and the wait, and requires the report and the done receipt.
-Where: `src/client/internal/link/sprint5_dispatch_repair_test.go`; `src/client/internal/link/runner_commands.go`.
-It does not block the build.
 
 ## 1811. On macOS, a sign-in to Claude Code made in a remote shell is not seen by the client's background service
 

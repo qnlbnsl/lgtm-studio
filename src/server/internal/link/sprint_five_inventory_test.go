@@ -194,6 +194,8 @@ func TestSprintFiveInventoryCommit(t *testing.T) {
 	t.Run("HookRollback", testInventoryHookRollback)
 	t.Run("CommitSeam", testInventoryCommitSeam)
 	t.Run("CleanupProvider", testInventoryCleanupProvider)
+	t.Run("CoveredSettlementRollback", testInventoryCoveredSettlementRollback)
+	t.Run("IdentifierOrders", testInventoryIdentifierOrders)
 }
 
 func testInventoryUnreportedEnqueue(t *testing.T) {
@@ -513,6 +515,111 @@ func testInventoryCleanupProvider(t *testing.T) {
 			requireInventoryRow(t, f.presenceFixture, m.ID, stream, 0, true)
 			requireInventoryStartRefused(t, f.presenceFixture, m.ID, tc.want)
 		})
+	}
+}
+
+// testInventoryCoveredSettlementRollback fails a covered settlement once, after both inventory
+// hooks ran in the fresh inventory's write (issue 1776). The write rolls back as a whole: the hooks'
+// rows, the inventory bit, the mark and the wake. The prompt stays staged, and the retry settles it once.
+func testInventoryCoveredSettlementRollback(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "inventory covered settlement rollback")
+	f.approve(t, m.ID)
+	newInventoryJournal(t, f.presenceFixture)
+	prompt := sprintFiveActionCases()[1]
+	var failOnce, failed atomic.Bool
+	failOnce.Store(true)
+	newSprintFiveHistoryAudit(t, f.presenceFixture, PartHooks{
+		AllowAgentStart:    sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
+		AgentStartsApplied: journalInventoryHook("agents", nil),
+	}, func(ctx context.Context, tx *store.Tx, settlement Settlement) error {
+		if err := recordInventoryStep(ctx, tx, settlement.MachineID, "result", nil); err != nil {
+			return err
+		}
+		var steps int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM fixture_inventory_journal WHERE machine_id=$1 AND step IN ('agents', 'projects')",
+			settlement.MachineID).Scan(&steps); err != nil {
+			return err
+		}
+		if steps == 2 && failOnce.CompareAndSwap(true, false) {
+			failed.Store(true)
+			return store.NewDomainError("The fixture's owner refused the covered settlement after both inventory hooks.")
+		}
+		return nil
+	})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: journalInventoryHook("projects", nil)})
+	wire := inventoryWire(t, f)
+	run := fixtureStreamID(t)
+	peer, stream := openInventoryPeer(t, f, wire, m.ID, key, run, 1, 0, 0, 0)
+	row := seedSprintFiveHistoryStage(t, f.presenceFixture, m.ID, stream, prompt, 1)
+
+	head := f.head(t)
+	sendHandshake(t, peer, eventFrame(inventoryEvent(1, inventoryEntries(1)...)))
+	if _, err := peer.Receive(); err == nil {
+		t.Error("The fresh inventory acknowledged although its covered settlement failed.")
+	}
+	if !failed.Load() {
+		t.Fatal("The covered settlement did not run after both inventory hooks.")
+	}
+	requireInventorySteps(t, f.presenceFixture, m.ID)
+	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 0, false)
+	if eventMark(t, f.presenceFixture, m.ID) != 0 {
+		t.Error("The failed covered settlement advanced the event mark.")
+	}
+	f.requireSaved(t, head)
+	if !hasSettlementStage(t, f.presenceFixture, row.id, string(prompt.outcome), 1) {
+		t.Error("The refused settlement left the prompt terminal instead of staged.")
+	}
+	if storetest.Scalar[int64](t, f.obs, "SELECT count(*) FROM fixture_history_effects WHERE command_id=$1", row.id) != 0 {
+		t.Error("The refused settlement kept its owner's effect.")
+	}
+
+	// The retry replays number 1 on a new stream, which settles the prompt once; a later fresh
+	// inventory then runs both hooks once.
+	next, nextStream := openInventoryPeer(t, f, wire, m.ID, key, run, 1, 0, 1, 0)
+	sendInventoryEvent(t, next, inventoryEvent(1, inventoryEntries(1)...), 1)
+	mark := uint64(1)
+	requireSprintFiveHistoryEffect(t, f.presenceFixture, m.ID, row.id,
+		sprintFiveHistoryEffect{outcome: prompt.outcome, mark: mark}, &mark)
+	requireSettlementTerminal(t, f.presenceFixture, row.id, string(prompt.outcome))
+	sendInventoryEvent(t, next, inventoryEvent(2, inventoryEntries(1)...), 2)
+	requireInventorySteps(t, f.presenceFixture, m.ID, "result", "agents", "projects")
+	requireInventoryRow(t, f.presenceFixture, m.ID, nextStream, 1, true)
+	requireInventoryReady(t, f.presenceFixture, m.ID, true)
+}
+
+// testInventoryIdentifierOrders sends a valid inventory whose start identifiers ascend while its
+// agent identifiers descend (issue 1776). Only the start identifiers must ascend, so the link applies
+// it, and both hooks receive the entries in their original order.
+func testInventoryIdentifierOrders(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "inventory identifier orders")
+	f.approve(t, m.ID)
+	registerInventoryJournal(t, f, sprintFiveCleanupClear)
+	entries := inventoryEntries(3)
+	agents := make([]string, len(entries))
+	for i, held := range entries {
+		agents[len(entries)-1-i] = held.AgentId
+	}
+	for i := range entries {
+		entries[i].AgentId = agents[i]
+	}
+	if entries[0].AgentId <= entries[1].AgentId || entries[0].StartId >= entries[1].StartId {
+		t.Fatal("The fixture did not give the two identifiers opposite orders.")
+	}
+	peer, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
+	event := inventoryEvent(1, entries...)
+	sendInventoryEvent(t, peer, event, 1)
+	requireInventorySteps(t, f.presenceFixture, m.ID, "agents", "projects")
+	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 0, true)
+	requireInventoryReady(t, f.presenceFixture, m.ID, true)
+	for _, step := range []string{"agents", "projects"} {
+		payloads := storetest.Rows[[]byte](t, f.obs, "SELECT payload FROM fixture_inventory_journal WHERE step=$1", step)
+		got := new(linkv1.AgentStarts)
+		if len(payloads) != 1 || proto.Unmarshal(payloads[0], got) != nil || !proto.Equal(got, event.GetAgentStarts()) {
+			t.Errorf("The %s callback did not receive the entries in their original order.", step)
+		}
 	}
 }
 

@@ -17484,6 +17484,16 @@ Where: `src/client/internal/runner/runner.go`; `src/client/internal/runner/turn.
 It does not block the build.
 State: closed on 2026-12-02 as fixed by stating the bound (s1-fix-b11). The comment of `saveJournal` in `src/client/internal/runner/runner.go` states it: the lease wait is bounded by `guardLeaseWait`, and the journal's read or write is bounded by the disk of the client's state folder, which also holds `client.db`. The link saves a command's receipt there before admission and numbers every report there inside the gate where `CommitRelease` and `WithInventory` take the lock, so a stalled disk stalls admission and numbering with or without the lock. Moving the journal out of the lock would split the durable half of a start's exclusion from its lookup. A comment has no failing test.
 
+## 1776. Two paths of the fresh inventory in the link have no test
+
+Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-link`. A covered settlement that errors after both inventory hooks rolls back the hooks, the inventory bit, the mark and the wake, and the retry applies the event once. The built code does this. Every test passes when that error is ignored for a fresh inventory, and a staged prompt would then be marked terminal although its owner refused the settlement. A valid inventory whose start identifiers ascend while its agent identifiers descend is applied; every test passes when the link also demands ascending agent identifiers, because the fixture generates both in one order.
+
+What must hold: a case with a covered settlement that errors once after both hooks requires the full rollback, the command still staged, and one application on the retry; and a positive case with two differing identifier orders requires that both hooks receive the original order.
+Where: `src/server/internal/link/sprint_five_inventory_test.go`; `src/server/internal/link/inbox.go`; `src/server/internal/link/agent_readiness.go`.
+It does not block the build. Item 6 of the plan may carry both cases, because it changes the same files.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b24). The code was right; the gap was the test. `TestSprintFiveInventoryCommit` in `src/server/internal/link/sprint_five_inventory_test.go` has two new cases. `CoveredSettlementRollback` fails the settlement of a covered prompt once, after both inventory hooks. It requires that the hooks' rows, the inventory bit, the mark and the wake roll back, that the prompt stays staged, and that the retry settles it once. `IdentifierOrders` sends a fresh inventory whose start identifiers ascend while its agent identifiers descend, and both hooks receive the original order. A copy of `inbox.go` that ignores the settlement's error for a fresh inventory fails the first case. A copy of `agent_readiness.go` that demands ascending agent identifiers fails the second.
+
 ## 1778. Two valid frame shapes from an adapter end the agent or its setup
 
 Found on 2026-11-29 by the same review. A frame whose top-level key straddles the 4,096-byte buffer of the header read ends the session as an invalid frame, although the frame is valid. A blank line between frames does the same. A setup or configuration reply larger than 32,768 bytes ends setup with the general failure, so a long list of choices cannot be cut as the plan describes.
@@ -17520,6 +17530,16 @@ Where: `src/frontend/e2e/agent-actions.test.ts`.
 It does not block the build. The visible texts of the real composer, which the same review found untested, are covered by the tests of item 7.
 State: closed on 2026-12-02 as fixed (s1-fix-tests2). The new case "issue 1785: two guards of the lead actions" in `src/frontend/e2e/agent-actions.test.ts` moves the agents watch to a working turn that the thread has not shown and requires no fresh send and no cancel, then requires both to open once the thread shows the turn. It also moves the page's clock 23 hours past a lost send and requires no replay and no call. On a copy of the website, a replay window that always holds fails it, and so does a readiness without the thread's evidence. Removing only the comparison `shown === agent` does not fail it, because the thread view marks itself not ready whenever the agent record is ahead of it (`reconcileAgent` in `src/frontend/src/server/agent-thread.ts`), so that comparison has no visible effect of its own.
 
+## 1786. Two sets of cases for the handoff fences of the link are missing
+
+Found on 2026-11-29 by the review of item 6 of the plan `go-s5-server-link`. The plan asks for the first-frame test to be repeated with a prior handoff. No test sends a row whose handoff marker is already stored, so the second write's checks of the first-frame wait and of the fresh inventory are reached by no case. The conditions of a qualifying result are also untested: a result from a waiting machine, an outcome outside 1 to 5, and a watermark above the bound each have to keep the stored wait. The two cases of issue 1776 are still open as well.
+
+What must hold: a case marks an ordinary row and a start on an earlier stream, admits a stream under a stored wait, and requires no claim and no transport write from both entry points, and again for the start before its inventory; three negative cases beside the positive controls of the first-frame test keep the wait set.
+Where: `src/server/internal/link/sprint_five_delivery_test.go`; `src/server/internal/link/outbox_send.go`; `src/server/internal/link/stream.go`.
+It does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b24). The code was right; the gap was the test. `TestSprintFiveFirstFrameAfterLostWelcome` in `src/server/internal/link/sprint_five_delivery_test.go` has two new cases. `PriorHandoffEntryPoints` marks an ordinary row and a start on an earlier stream and admits a stream under the stored wait. Neither the direct claim nor the direct send reaches either row, and after a valid heartbeat the start still waits for its inventory. The ordinary row and then the start each reach the transport once as controls. `ResultsThatDoNotQualify` keeps the wait after results with the outcomes 0 and 6, after a watermark above the bound, and after a result from a waiting machine, each beside an eligible control. Copies of `outbox_send.go` without either check of the second write fail the first case. Copies of `stream.go` without each condition of a qualifying result fail the second. The two cases of issue 1776 are closed with that issue.
+
 ## 1787. A marked handoff is rewritten on every retry, and a live seam sits in a file named as a stub
 
 Found on 2026-11-29 by the same review. The first write of a send marks the row again when the marker is already stored, so each retry rewrites the row and uses two transactions under the machine lock. The key that the send reads on every handoff is declared in `sprint_five_delivery_stub.go`, whose name says it is scaffolding.
@@ -17528,6 +17548,16 @@ What must hold: the first write reads the stored marker and skips the update whe
 Where: `src/server/internal/link/outbox_send.go`; `src/server/internal/link/sprint_five_delivery_stub.go`.
 It does not block the build. The builder of items 8 and 9 moves the key.
 State: closed on 2026-12-02 as fixed (s1-fix-b14): the stub file was already gone and the key sits in `outbox_send.go`. The first write of `sendClaimed` now marks the row only when the marker is not set, and a stored marker sends in that first transaction; `TestStoredHandoffMarkerIsNotWrittenAgain` in `src/server/internal/link/outbox_handoff_marker_test.go` fails when the marker is written again.
+
+## 1790. No test fixes the order of subscribing before a required report is appended
+
+Found on 2026-11-29 by the review of the repair of item 8 of the plan `go-s5-client-runner`. The built emitter of required action reports takes the signal for freed room before each attempt to append, which is correct. Every test also passes when the emitter appends first and subscribes afterwards. That order can miss the only signal and leave the receipt of a completed action started for good.
+
+What must hold: a case frees room between the refused append and the wait, and requires the report and the done receipt.
+Where: `src/client/internal/link/sprint5_dispatch_repair_test.go`; `src/client/internal/link/runner_commands.go`.
+It does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b24). The code was right; the gap was the test. `TestSprint5RequiredReportKeepsSignalDuringRefusal` in `src/client/internal/link/sprint5_dispatch_repair_test.go` frees room inside a refused attempt and lets other evidence take that room again. It acts through the filter's refresh, which runs after the emitter subscribed and before the store checks its room. Only the signal can start the next attempt, which finds room. The case requires the report and the done receipt, for a description and for a repository. A copy of `runner_commands.go` that appends first and subscribes afterwards fails both.
 
 ## 1792. A failed runner shutdown hides a store fault and a close error
 

@@ -485,3 +485,124 @@ func TestSprint5HeldReportWarnsOncePerPause(t *testing.T) {
 		}
 	})
 }
+
+// TestSprint5RequiredReportKeepsSignalDuringRefusal fixes the order of the required emitter
+// (issue 1790). It takes the signal for freed room before each attempt to append. Room freed
+// while an attempt is refused must wake it, so that the report and the done receipt still land.
+// An emitter that appends first and subscribes afterwards misses that signal and waits for good.
+// No seam lies after the refusal, so the fixture acts inside the refused attempt itself: the
+// filter's refresh runs under the numbering lock, after the emitter subscribed and before the
+// store checks its room.
+func TestSprint5RequiredReportKeepsSignalDuringRefusal(t *testing.T) {
+	for _, action := range []string{"description", "repository"} {
+		t.Run(action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				testSprint5RequiredReportKeepsSignalDuringRefusal(t, action)
+			})
+		})
+	}
+}
+
+func testSprint5RequiredReportKeepsSignalDuringRefusal(t *testing.T, action string) {
+	f := newSprint5Peer(t)
+	store := mustCreate(t, f.opts.Folder, StoreOptions{MaxEvents: 2})
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal("could not resolve the repository fixture root")
+	}
+	commands := sprint5Commands(root)
+	cmd := commands[4]
+	if action == "repository" {
+		cmd = commands[5]
+	}
+	f.configure(t, store)
+
+	reached, resume := make(chan struct{}, 1), make(chan struct{})
+	barrier := func(ctx context.Context) error {
+		reached <- struct{}{}
+		select {
+		case <-resume:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.run.commands.setRunnerCommands(runnerCommandOptions{
+		describe: func(ctx context.Context, _ string, _ *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
+			return &linkv1.HarnessDescribed{Result: &linkv1.HarnessDescribed_Description{
+				Description: &linkv1.HarnessDescription{
+					AdapterVersion: "fixture-version",
+					SignedIn:       true,
+					Modes:          []*linkv1.HarnessOption{{Id: "auto", Label: "Automatic review"}},
+				},
+			}}, barrier(ctx)
+		},
+		repositoryRoot: root,
+		initRepository: func(context.Context, *os.File) error {
+			return nil
+		},
+		checkpoint: func(ctx context.Context, point, agent, id string, number uint64) error {
+			if point == "after-repository-created" && agent == "" && id == cmd.GetId() && number == 0 {
+				return barrier(ctx)
+			}
+			return nil
+		},
+	})
+
+	active := f.approve(t)
+	active.send(t, commandFrame(cmd))
+	receiveNow(t, reached, "the action did not reach its completion barrier")
+	sprint5Receipt(t, store, cmd, receiptStarted, 0)
+	for range 2 {
+		if _, err := store.Append(fixtureFactsPayload(t, "retained capacity fixture")); err != nil {
+			t.Fatal("could not fill the outbox with retained evidence")
+		}
+	}
+	if store.Len() != 2 {
+		t.Fatal("the outbox was not full before completing the action")
+	}
+	// Retire the attempt, so that the emitter is the only writer that refreshes the filter.
+	active.refuse <- peerError(connect.CodeUnavailable, "", "")
+	synctest.Wait()
+	if f.run.live != nil {
+		t.Fatal("the attempt did not retire")
+	}
+
+	// The first numbered attempt frees room, which closes the broadcast, and other retained
+	// evidence takes that room again before the store checks it, so the attempt is refused.
+	// The next attempt, which only the signal can start, frees room for good.
+	var attempts atomic.Int32
+	ackOldest := func() {
+		if err := store.Ack(store.Next() - uint64(store.Len())); err != nil {
+			t.Error("could not acknowledge the oldest retained event")
+		}
+	}
+	f.run.opts.Filter.mu.Lock()
+	f.run.opts.Filter.refresh = func() ([]string, error) {
+		// Only a numbered append holds the numbering lock while it refreshes.
+		if f.run.numbering.TryLock() {
+			f.run.numbering.Unlock()
+			return nil, nil
+		}
+		switch attempts.Add(1) {
+		case 1:
+			ackOldest()
+			if _, err := store.Append(fixtureFactsPayload(t, "retained capacity fixture")); err != nil {
+				t.Error("could not take the freed room with retained evidence")
+			}
+		case 2:
+			ackOldest()
+		}
+		return nil, nil
+	}
+	f.run.opts.Filter.mu.Unlock()
+
+	refill := store.Next()
+	close(resume)
+	synctest.Wait()
+
+	if got := attempts.Load(); got != 2 {
+		t.Errorf("the emitter made %d numbered attempts, want 2: the signal sent during the refused attempt was lost", got)
+	}
+	requireSprint5DurableActionReport(t, store, cmd, refill+1)
+}
