@@ -26,7 +26,7 @@ import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { currentChoices, repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import type { ProjectIntent } from '../server/agent-actions';
-import { repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
+import { repoTracking, repositoryAgentIntent, startRepositoryAgent } from '../server/repositories';
 import { captureSession, expireSession, reason } from '../server/sync';
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
@@ -95,7 +95,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const tabLinks = <Tabs tabs={REPO_TABS} current={tab} base={`/r/${r.id}/`} />;
 
   if (s.server.repositoryMode) {
-    if (!r.folderRecords?.length) return s.server.agentMode ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
+    if (!r.folderRecords?.length) return s.server.agentMode && repoTracking(r).tracked ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
     if (!isWatchedRepositoryPage(route.parts, child)) return <div class="view-body"><div class="page">
       <Empty title={t('repo.repo_view.this_page_does_not_exist')}><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></Empty>
     </div></div>;

@@ -9299,3 +9299,10 @@ Found on 2026-12-02 by the orchestrator of stage 1. State: open.
 What happens: 223 processes `lgtm-client agent-keeper` from tests of `src/linktest`, `src/client/internal/app` and `src/client/cmd/lgtm-client` outlived their tests by up to 13 hours. Their test folders and binaries were deleted. Each used about 20 percent of a core, and together they raised the host's load average to 266. SIGTERM did not end them, and SIGKILL did. The tests named on them included `TestSprint5NativeRecoveryBeforeDial`, `TestSprint5RemovedStopsRunner`, `TestSprintSevenRolesReplacingFile`, `TestSprintEightCodexTools`, `TestSprintEightCodexSteeringRunningTurn` and `TestSprintNineRestartSupervisorKilled`.
 What must hold: a keeper without an agent and without a client ends after a bounded wait, and it waits without a busy loop. A keeper ends on SIGTERM. Every test that starts a keeper ends it in its cleanup.
 Where: the keeper's loop in `src/client/internal/runner/` (the files of the keeper), and the cleanup of the tests that start a keeper.
+
+## 1864. The repository page holds five watches, and a sixth blocks the owner's calls on a loopback address
+
+Found on 2026-12-02 by item s1-repo-W4. State: open.
+What happens: over HTTP/1.1, which a loopback address uses, the browser keeps at most six connections to one server. The repository page on a server that runs agents already holds five watches. When the trends of the command center held a sixth watch, the owner's calls such as "Start repository agent", "Approve" and "Create project" waited without end, and 8 of 20 checks of `e2e/repository-page.spec.ts` failed. The trends now read the first list of sprints and close the stream.
+What must hold: no screen holds so many streams that the owner's calls wait. A new watch on any page counts against the same six connections.
+Where: the watches of `src/frontend/src/server/`. One way is to share streams through one watch of several topics; another is HTTP/2 on the loopback address.

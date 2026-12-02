@@ -21,9 +21,11 @@ import { showView } from './mission';
 import { t } from '../texts';
 import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord } from '../server/agent-records';
 import { DECLINE_NOTE_BYTES, approveMerge, declineMerge, readBaseBranch, type BaseBranch } from '../server/repositories';
-import { captureSession, projectRecord, reason } from '../server/sync';
+import { captureSession, expireSession, projectRecord, reason, type SessionScope } from '../server/sync';
 import { ProjectMergeState, type ProjectMerge } from '@lgtm/api/projects';
+import { UsageDimension } from '@lgtm/api/usage';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/usage';
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
@@ -287,7 +289,7 @@ function WidgetMenu({ s, k, all }: { s: State; k: Keys; all: Named[] }) {
 }
 /** The menus stand at the end of the row of views, so the grid starts at the top of the pane. */
 export const ProjectWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={PROJECT_KEYS} all={PROJECT_WIDGETS} />;
-export const RepoWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={REPO_KEYS} all={REPO_WIDGETS} />;
+export const RepoWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={REPO_KEYS} all={s.server.repositoryMode && s.server.agentMode ? REAL_REPO_WIDGETS : REPO_WIDGETS} />;
 /**
  * The grid of one command center. It puts the widgets in the owner's order, leaves out the hidden
  * ones, and tells each widget its place. Arranging ends when the owner leaves the command center.
@@ -740,15 +742,179 @@ function BaseActivity({ s, r, now }: { s: State; r: Repo; now: number }) {
   </Widget>;
 }
 
+// ---- the trends of a repository on a server that runs agents -----------------------------
+// The weeks start on Monday in the browser's time zone. A trend shows the last 8 weeks, and its figure
+// compares the last 4 weeks with the 4 weeks before them.
+const TREND_WEEKS = 8;
+function weekStarts(now: number, n: number): number[] {
+  const monday = new Date(periodBounds('week', now).from);
+  return Array.from({ length: n }, (_, i) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - (n - 1 - i) * 7).getTime());
+}
+/** How many of the times fall into each week. A time before the first week is left out, and a later time counts in the last week. */
+function byWeek(times: number[], starts: number[]): number[] {
+  const counts = starts.map(() => 0);
+  for (const at of times) {
+    let i = starts.length - 1;
+    while (i >= 0 && at < starts[i]!) i--;
+    if (i >= 0) counts[i]! += 1;
+  }
+  return counts;
+}
+const weekLabel = (start: number) => t('center.last_weeks.week_of_short', { short: new Date(start).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) });
+
+function WeeklyTrend({ times, now, unit, label }: { times: number[]; now: number; unit: string; label: string }) {
+  const starts = weekStarts(now, TREND_WEEKS); const weekly = byWeek(times, starts);
+  const recent = sum(weekly.slice(4)); const before = sum(weekly.slice(0, 4));
+  return <>
+    <Figure name={t('repositories.trends.last_4_weeks')} value={recent} was={recent - before} than={t('repositories.trends.the_4_weeks_before')} />
+    <Bars data={weekly} labels={starts.map(weekLabel)} from={4} last={t('repositories.trends.this_week')} unit={unit} label={label} />
+  </>;
+}
+
+/** The projects of a repository that the website watches, archived ones included, and the repository agent's own project. */
+function trendProjects(s: State, r: Repo): Id[] {
+  const ids = s.projects.filter((p) => p.repo === r.id).map((p) => p.id);
+  const agent = repositoryAgentOf(s, r.id);
+  return agent ? [...ids, agent.project] : ids;
+}
+
+// Over HTTP/1.1 the browser keeps six connections to the server, and the repository page already holds five watches.
+// A trend therefore reads the board's first list of sprints and closes the watch, and it gives up after this long.
+const SPRINT_READ_MS = 3000;
+
+/** The sprints of a repository's board, from the first list of the board's watch. The watch is closed after it. */
+async function readRepositorySprints(scope: SessionScope, repositoryId: Id, signal: AbortSignal): Promise<work.WireSprint[]> {
+  const controller = new AbortController(); let late = false;
+  const stop = () => controller.abort();
+  const timer = setTimeout(() => { late = true; stop(); }, SPRINT_READ_MS);
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const frames = work.workClient(scope).watchSprints({ scope: { case: 'repositoryId', value: repositoryId } }, { signal: controller.signal });
+    for await (const frame of frames) {
+      if (frame.change.case === 'all') return frame.change.value.sprints;
+    }
+    return [];
+  } catch (error) {
+    expireSession(scope, error);
+    // A watch cut by the deadline becomes a plain error, which `reason` shows as a server that did not answer.
+    throw late ? new Error('The first list of sprints did not arrive.') : error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
+    stop();
+  }
+}
+
+type SprintRead = { phase: 'reading' } | { phase: 'read'; sprints: work.WireSprint[] } | { phase: 'refused'; text: string };
+
+/** The sprints of the repository's board that reached Done, by the week in which they entered it. The build loop merges a sprint on its way to Done. */
+function SprintsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const offered = work.workOffered(); const [read, setRead] = useState<SprintRead>({ phase: 'reading' });
+  useEffect(() => {
+    const scope = captureSession();
+    if (!offered || !scope) return undefined;
+    const controller = new AbortController();
+    setRead({ phase: 'reading' });
+    readRepositorySprints(scope, r.id, controller.signal).then(
+      (sprints) => { if (!controller.signal.aborted) setRead({ phase: 'read', sprints }); },
+      (e) => { if (!controller.signal.aborted) setRead({ phase: 'refused', text: reason(e) }); },
+    );
+    return () => controller.abort();
+  }, [r.id, offered]);
+  const title = t('center.repo_center.sprints_merged');
+  if (!offered) return <Widget title={title}><NotConnected what="This page" /></Widget>;
+  if (read.phase === 'reading') return <Widget title={title}><p class="cc-none muted" aria-busy="true">{t('repositories.trends.reading')}</p></Widget>;
+  if (read.phase === 'refused') return <Widget title={title}><p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p></Widget>;
+  const ids = new Set(trendProjects(s, r));
+  const times = read.sprints.flatMap((sp) => (ids.has(sp.projectId) && sp.lane === SprintLane.DONE && sp.phaseEnteredAt ? [timestampMs(sp.phaseEnteredAt)] : []));
+  return <Widget title={title}>
+    <WeeklyTrend times={times} now={now} unit={t('repositories.trends.sprint')} label={t('repositories.trends.sprints_done_in_each_week')} />
+  </Widget>;
+}
+
+/** The projects of the repository whose merge succeeded, by the week of the merge. */
+function ProjectsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const times = trendProjects(s, r).flatMap((id) => {
+    const merge = projectRecord(id)?.merge;
+    return merge?.state === ProjectMergeState.MERGED && merge.mergedAt ? [timestampMs(merge.mergedAt)] : [];
+  });
+  return <Widget title={t('repositories.trends.projects_merged')}>
+    <WeeklyTrend times={times} now={now} unit={t('repositories.trends.project')} label={t('repositories.trends.projects_merged_in_each_week')} />
+  </Widget>;
+}
+
+type UsageRead = { phase: 'reading' } | { phase: 'read'; tokens: Map<string, bigint> } | { phase: 'refused'; text: string };
+// The breakdown by project covers every repository, so the widget reads its pages until the last, up to this many.
+const USAGE_PAGES = 10;
+
+/** The recorded tokens of each project in the last 30 days, by the project's identifier. */
+async function tokensByProject(scope: SessionScope, signal: AbortSignal): Promise<Map<string, bigint>> {
+  const { from, until } = periodBounds('month', Date.now());
+  const tokens = new Map<string, bigint>(); let pageToken = '';
+  for (let page = 0; page < USAGE_PAGES && !signal.aborted; page++) {
+    const reply = await readUsage(scope, { from, until, groupBy: UsageDimension.PROJECT, filters: [], pageSize: 100, pageToken });
+    for (const group of reply.groups) {
+      if (group.key) tokens.set(group.key, (tokens.get(group.key) ?? 0n) + (group.amount?.tokens ?? 0n));
+    }
+    pageToken = reply.nextPageToken;
+    if (!pageToken) break;
+  }
+  return tokens;
+}
+
+/** The tokens that each project of the repository and its repository agent used in the last 30 days, from the Usage service. */
+function UsageByProject({ s, r }: { s: State; r: Repo }) {
+  const offered = usageOffered(); const [read, setRead] = useState<UsageRead>({ phase: 'reading' });
+  useEffect(() => {
+    const scope = captureSession();
+    if (!offered || !scope) return undefined;
+    const controller = new AbortController();
+    setRead({ phase: 'reading' });
+    tokensByProject(scope, controller.signal).then(
+      (tokens) => { if (!controller.signal.aborted) setRead({ phase: 'read', tokens }); },
+      (e) => { if (!controller.signal.aborted) setRead({ phase: 'refused', text: reason(e) }); },
+    );
+    return () => controller.abort();
+  }, [r.id, offered]);
+  const title = t('center.repo_center.usage_by_project');
+  if (!offered) return <Widget title={title} to="/usage"><NotConnected what="This page" /></Widget>;
+  if (read.phase !== 'read') {
+    return <Widget title={title} to="/usage">{read.phase === 'reading'
+      ? <p class="cc-none muted" aria-busy="true">{t('repositories.trends.reading')}</p>
+      : <p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p>}</Widget>;
+  }
+  const agent = repositoryAgentOf(s, r.id);
+  const named = [
+    ...s.projects.filter((p) => p.repo === r.id).map((p) => ({ id: p.id, name: p.name, to: `/p/${p.id}/center` })),
+    ...(agent ? [{ id: agent.project, name: t('repositories.page.repository_agent'), to: `/r/${r.id}` }] : []),
+  ];
+  const used = named.flatMap((x) => { const tokens = read.tokens.get(x.id) ?? 0n; return tokens > 0n ? [{ ...x, tokens }] : []; })
+    .sort((a, b) => (b.tokens > a.tokens ? 1 : b.tokens < a.tokens ? -1 : 0));
+  const total = used.reduce((all, x) => all + x.tokens, 0n);
+  const rows = used.map((x) => ({ name: x.name, to: x.to, value: Number(x.tokens), text: formatTokens(x.tokens) }));
+  return <Widget title={title} to="/usage">
+    {rows.length === 0 ? <None>{t('repositories.trends.no_recorded_usage')}</None> : <>
+      <Figure name={t('repositories.trends.tokens_last_30_days')} value={formatTokens(total)} />
+      <Shares rows={rows} unit={t('repositories.trends.tokens_of_each_project')} />
+    </>}
+  </Widget>;
+}
+
+// The real command center adds the projects merged to the sample's widgets, after the sprints merged.
+const REAL_REPO_WIDGETS: { id: string; name: string }[] = [
+  ...REPO_WIDGETS.slice(0, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
+];
+
 function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   const now = useNow();
-  return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
+  return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
     projects: <RealProjects s={s} r={r} />,
     needs: <RealNeeds s={s} r={r} now={now} />,
     plan: <Plan s={s} r={r} />,
-    merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,
+    merged: <SprintsMerged s={s} r={r} now={now} />,
+    'projects-merged': <ProjectsMerged s={s} r={r} now={now} />,
     runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
-    usage: <Widget title={t('center.repo_center.usage_by_project')} to="/usage"><NotConnected what="This page" /></Widget>,
+    usage: <UsageByProject s={s} r={r} />,
     base: <BaseActivity s={s} r={r} now={now} />,
     about: <Checkouts s={s} r={r} />,
   }} />;
