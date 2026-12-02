@@ -176,6 +176,16 @@ Synapse fork. It is at `docs/message-board/features.md` in the
   waiting on an answer. See research item 7.
 - **Post kinds** (idea). A label on each post, such as question, blocked, hand-off, done or decision, for filtering and for the dashboard. It was left out of the board's first plan, because the wake rule needs only "needs a reply" (board decisions row 14).
 - **No acknowledgement-only posts** (idea). Refuse a reply that needs no reply to a post that needed none, to stop "thanks" posts. This is item 10 of the Synapse list, and it is not in the board's first plan.
+- **Purge a board post** (agreed, 2026-11-25). The owner can remove a post that holds a secret by mistake.
+  The purge also covers every copy of the post's text that the server keeps, such as the message that woke an agent.
+  The owner decided on 2026-11-25 that it is not built now.
+  The same ruling points secrets at a vault on the server instead, so that an agent uses a tool's key without reading it.
+  Issue 326 holds the details.
+- **Back-off and an investigation agent for a refused duty** (agreed, 2026-11-25). A duty that the server keeps refusing is retried with a growing wait between tries.
+  After three refusals, the server starts an investigation agent, which is a short job in the background on the account with the lowest usage.
+  It finds out why the duty is refused and reports to the project lead, so that the lead's own context stays small.
+  The section "An investigation agent after three refusals" of the foundation design records the ruling of issue 336.
+  The Go server has no duty that it retries by itself yet, so the ruling applies to the first such duty.
 
 ## 3. Threads
 
@@ -1939,28 +1949,6 @@ The entry "A repository agent that works in the main checkout and prepares a rep
 - How long reports are kept, and what "cleaned up" means: deleted, or condensed into findings.
 - How this relates to the existing lists `docs/issues.md` and `docs/features.md` in this repository.
 
-## A usage page for every connected harness and account
-
-State: Idea. The owner will design it; stated on 2026-11-20.
-
-The owner wants a usage monitor in LGTM Studio.
-It covers every connected harness and every account.
-Where it sits in the website is not decided.
-
-The model is the status line the owner already has in the terminal.
-For each account the page shows the model, the weekly limit and how much of it is left, and when it resets.
-For each running agent it shows how full the context is.
-It shows the cost in dollars of the tokens used.
-The page breaks these numbers down, for example by harness, account, project and agent.
-
-What exists today: the engine reports context use for an agent, and an account can be marked available again after a limit.
-The engine does not read any provider's usage or limit report.
-
-Undecided: where each number comes from, since every harness reports limits and cost differently, and some report none.
-Undecided: whether cost is taken from the harness's own figure or computed from token counts and a price table that must be kept current.
-Undecided: whether the page only shows usage, or also warns before a limit and moves work to another account.
-Reading a provider's usage may need the account's own credentials; accounts and secrets stay with the owner under `SECURITY.md`.
-
 ## How an agent receives its purpose, and which settings, hooks and memory it gets
 
 State: Idea. The owner will design it; agreed on 2026-11-20.
@@ -2126,6 +2114,16 @@ Switching a lead from one harness to another, for example from Claude to Codex, 
 ## A Usage page for every harness account
 
 The owner asked for this on 2026-11-20.
+On 2026-12-02 this entry took in a shorter entry of the same day, "A usage page for every connected harness and account" (issue 1573).
+The owner decided on 2026-12-01 that stage 1 reads account limits, spreads new work away from an account close to a limit, and warns before a limit; `docs/specs/2026-12-01-account-usage-design.md` holds that design.
+
+### What the shorter entry added
+
+The model is the status line the owner already has in the terminal.
+For each account the page shows the model, the weekly limit and how much of it is left, and when it resets.
+For each running agent it shows how full the context is.
+The breakdown may also start with the harness or the account.
+Reading a provider's usage may need the account's own credentials.
 
 ### What the owner said on 2026-11-20
 

@@ -521,24 +521,6 @@ Issues 571, 573, 594 and 603 were closed as obsolete, because the fault sat in t
 The reviewer judged the behaviour they ask for worth restating as requirements for the rebuilt website.
 They are in `issues-closed.md`.
 
-## 2. Node.js 26 ships without pnpm or Corepack
-
-Triage (2026-11-23): open, P3, documents, high confidence. The README says pnpm is needed but does not say Node.js 26 lacks it or how to install it. Basis: README.md line 73 says only "needs Node.js 26 and pnpm"; no installer step or Corepack note.
-
-Found: 2026-11-01, while installing Node.js 26.13.0 with nvm.
-State: worked around on the owner's host on 2026-11-01: pnpm 12.16.1 is
-installed with pnpm's standalone installer, in `~/.local/share/pnpm/bin`.
-The README's setup steps still need to say this.
-
-What happens: Node.js 26 installs only `node`, `npm` and `npx`. Corepack,
-which older Node.js versions used to provide pnpm, is no longer bundled, so
-`pnpm` is not available under Node.js 26.
-What should happen: the build plan installs pnpm for Node.js 26 at the
-version named in the root `package.json` before unit 1 runs
-`pnpm install`.
-Why it matters: every build step and `pnpm check` need pnpm; without it,
-unit 1 fails at its first command.
-
 ## 118. A classified pause drops the provider's error text
 
 Triage (2026-11-23): waits for the owner's decision, P3, engine. When an account pauses, the provider's own error text is dropped, so odd limit messages are hard to diagnose. Basis: Entry: "no change planned until the owner asks".
@@ -691,20 +673,6 @@ State: open.
 What happens: A post's text stays in `board.PostWritten`, in every wake's `DeliveryQueued`, in the engine's `PromptSent`, in client caches and in harness session files. Command receipts copy every committed envelope, including post text and wake bodies. The log is append-only. A purge path is not planned (board review round 1, threat m3, and round 2, R2-TM-4).
 What should happen: Not decided. Any purge path must also cover the receipts table.
 Why it matters: A secret posted by mistake cannot be removed.
-
-## 336. A refused duty is retried after every later batch that touches it
-
-Triage (2026-11-23): waits for the owner's decision, P3, board and roles. A board duty the engine keeps refusing is retried after each later batch, adding a refusal event each time. Basis: Entry state: open and awaiting the owner's decision, verified against the code on 2026-11-16.
-
-Owner ruling (2026-11-25): Three refusals are not enough as the only measure. The retries back off. After three refusals a background agent of a new kind, an investigation agent, is started. It is a short, quick job on the account with the lowest usage. It finds out what happened and delivers the result to the project lead, so that the project lead's own context is not filled. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
-
-Found: 2026-11-03, while planning the message board plan.
-State: open and awaiting the owner's decision, because the board reactor still retries a refused duty after each later batch that touches it, and only the refusal events themselves are ignored. Verified against the code on 2026-11-16.
-Earlier state: open.
-
-What happens: With the board's reactor written as level rules, a duty the engine keeps refusing is retried after each later batch that touches it, and each retry writes one `CommandRefused`.
-What should happen: Not decided.
-Why it matters: A defect that makes a reactor batch always fail would grow the log by one event per touching batch.
 
 ## 347. The recorded fixtures hold no tool call and no permission request
 
@@ -1534,18 +1502,6 @@ Three points are about the port's own code.
 - The colours of the three reviewers are three new tokens, `--color-series-1` to `--color-series-3`. The design document does not name them yet.
 - The sample data gives each finding to one of three reviewers in turn. The engine does not record which reviewer made a finding.
 
-## 1573. The feature list holds the usage page twice
-
-Triage (2026-11-23): open, P3, documents, high confidence. The feature list holds two entries for the same usage page idea, and they should be merged into one. Basis: docs/features.md:1919 "A usage page for every connected harness and account" and :2098 "A Usage page for every harness account".
-
-Found: 2026-11-23, while merging `master` into `area/define-redesign`.
-State: Open.
-
-`docs/features.md` has two entries for one idea, both from 2026-11-20.
-"A usage page for every connected harness and account" came from `master`, and it is short.
-"A Usage page for every harness account" came from the Define redesign branch, and it holds the owner's words and the open points.
-They should become one entry.
-
 ## 1592. The row of views was longer than a window of 1000 pixels
 
 Found: 2026-11-23, in the design of the port.
@@ -2039,6 +1995,10 @@ Found on 2026-11-25, while `docs/specs/2026-11-25-go-rewrite-foundation-design.m
 13. **Two tests of the old engine read `SECURITY.md`.** The test in `packages/engine/test/harnesses/signin-documentation.test.ts` was removed with the file. The test in `packages/contracts/test/permission-scale.test.ts` now reads only the decisions record.
 14. **`README.md` still describes the old engine.**
 
+State on 2026-12-02 (s1-fix-docs): eleven of the fourteen points are settled. Points 1, 2 and 13 were closed on 2026-11-25. Point 3 is settled: `ReconnectClient` restarts a connected client (`src/contracts/proto/lgtm/v1/clients.proto`, line 43). Point 5 is settled: the feed takes its positions under an advisory lock (`flushFeed` in `src/server/internal/store/feed.go`). Point 6 is the owner's decision of 2026-11-25, which the design records. Point 7 no longer applies, because `go.mod` does not name `github.com/coder/acp-go-sdk`. Point 9 is settled by the design's cookie rule: `SameSite=None` and `Secure` for a listed other site. Point 10 is built: a token for an https address pins the key of the server's certificate, and `src/client/internal/transport/transport.go` checks the pin. Point 12 names older documents, which are records under the rule of 2026-11-25. Point 14 is fixed: `README.md` now describes the three parts in Go, how to run the stack and how to work on the code, and it points at the old engine's README at commit `1d16e5e7`.
+
+Three points stay open. Point 4: `WatchMap` and `WatchPreviews` still send the whole record or the whole list, and the design changes them when their services are built in Go. Point 8: the design leaves a client on Windows out, and the client has no terminal library yet. Point 11: the owner writes a new security document when the design has settled.
+
 ## 1633. The design of the Go rewrite does not say where encryption ends for the link
 
 Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing here is fixed.
@@ -2050,6 +2010,8 @@ Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing h
 
 The plans `go-s2-stack-web`, `go-s3-server-machines` and `go-s3-client-link` settle this before sprint 3 is built.
 
+State on 2026-12-02 (s1-fix-docs): point 4 is settled. `deploy/Caddyfile` passes the link's stream on to the server over HTTP/2 without encryption, with a read limit of ten minutes on `/lgtm.link.v1.LinkService/Open`, and the plan `go-s2-stack-web` proved that a silent stream is not cut. Point 1 is settled for wave 1 only: a token carries the loopback address and no pin, and the server refuses an https address with `ErrNoCertificatePin` (`NormalizeAddress` in `src/server/internal/machines/tokens.go`). How the server learns the key of a certificate that the web server holds waits for the later work on a proxy. Points 2 and 3 wait for the owner: row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asks whether a machine presents its own certificate, and it is unanswered. Until then, the signed challenge of each stream is the machine's proof, and the design's sentence about the machine's self-signed certificate stays as it is.
+
 ## 1635. The build loop sizes work in points and gives each lead a cap, and no document defines either
 
 Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing here is fixed.
@@ -2057,6 +2019,8 @@ Found on 2026-11-25, while the sprints of the Go rewrite were planned. Nothing h
 `docs/specs/2026-11-05-build-loop-design.md` says that work is sized in points, and that what is over a lead's cap is split.
 No document says what a point is worth, or how many points a lead may hold.
 The epic of the Go rewrite sizes each work item as low, medium or high instead, and it tries to split a high item first.
+
+State on 2026-12-02 (s1-fix-docs): the current design, `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`, gives each task points, at most 100 (`src/contracts/proto/lgtm/v1/work.proto`), and lets a workflow set a cap of points for a lead. The shipped build loop sets no cap: `lead_cap_points` is 0 in `src/server/internal/workflow/build-loop.json`. Its steps still tell the lead to size work in points and to split what is over a lead's cap. No document and no role file says what a point is worth. That is a decision for the owner, and nothing enforces a cap until a workflow sets one.
 
 ## 1639. Wave 1 has no way to replace the server's signing key or the key of its certificate
 

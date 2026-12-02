@@ -3767,6 +3767,21 @@ incarnation. The withdrawn entry remains absent, and the third entry stays
 queued. Temporary duplicate-send and continuation-overdrain faults fail the
 corrected assertions.
 
+## 336. A refused duty is retried after every later batch that touches it
+
+Triage (2026-11-23): waits for the owner's decision, P3, board and roles. A board duty the engine keeps refusing is retried after each later batch, adding a refusal event each time. Basis: Entry state: open and awaiting the owner's decision, verified against the code on 2026-11-16.
+
+Owner ruling (2026-11-25): Three refusals are not enough as the only measure. The retries back off. After three refusals a background agent of a new kind, an investigation agent, is started. It is a short, quick job on the account with the lowest usage. It finds out what happened and delivers the result to the project lead, so that the project lead's own context is not filled. Because the server and the client are being rewritten in Go, this ruling is an input to that design.
+
+Found: 2026-11-03, while planning the message board plan.
+State: closed.
+Earlier state: open.
+
+What happens: With the board's reactor written as level rules, a duty the engine keeps refusing is retried after each later batch that touches it, and each retry writes one `CommandRefused`.
+What should happen: Not decided.
+Why it matters: A defect that makes a reactor batch always fail would grow the log by one event per touching batch.
+Closed on 2026-12-02 as stale, by the fix of batch 6 (s1-fix-b6): the board reactor of level rules is in the retired engine; the Go board writes a post's wakes inside the caller's own write (`writePost` in `src/server/internal/board/posts.go`), and a failed command to a client becomes a failed request that the owner retries (`src/server/internal/link/failed_requests.go`), so no duty is retried by itself and no refusal grows the log. The ruling of 2026-11-25 is kept in the foundation design and in `docs/features.md`.
+
 ## 337. The dispatcher wrote a send-time withdrawal without its wait checks
 
 Found: 2026-11-03, while planning the message board plan.
@@ -24162,3 +24177,37 @@ A wider probe gave the filter one secret that begins with each printable charact
 What must hold: no test checks a text end that a registered secret can begin while the agent waits. The repair of issue 1836 shows one way: the text ends with an emoji, which only a raw key could begin with, by a chance of one in 2^32. The repair of issue 1835 shows another: the test takes the text that the client sent.
 Where: the lines above, and the frozen scenario of `writeSprintFiveA1Scenario`.
 State: closed on 2026-12-02 as fixed (s1-fix-b27), in the tests only. `testPairedGrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` takes the first update as a non-empty beginning of "first", as the repair of issue 1835 did, and still requires the whole answer "first second" in the same item. The first text of `sprintFiveOutputAckScenario` in `src/linktest/sprint_five_output_test.go`, the new constant `sprintFiveOutputAckFirst`, ends in the emoji of the repair of issue 1836. With a server that made every connection token begin with "t", `GrowingAnswer` failed at HEAD and passed with the repair.
+
+## 2. Node.js 26 ships without pnpm or Corepack
+
+Triage (2026-11-23): open, P3, documents, high confidence. The README says pnpm is needed but does not say Node.js 26 lacks it or how to install it. Basis: README.md line 73 says only "needs Node.js 26 and pnpm"; no installer step or Corepack note.
+
+Found: 2026-11-01, while installing Node.js 26.13.0 with nvm.
+State: worked around on the owner's host on 2026-11-01: pnpm 12.16.1 is
+installed with pnpm's standalone installer, in `~/.local/share/pnpm/bin`.
+The README's setup steps still need to say this.
+
+What happens: Node.js 26 installs only `node`, `npm` and `npx`. Corepack,
+which older Node.js versions used to provide pnpm, is no longer bundled, so
+`pnpm` is not available under Node.js 26.
+What should happen: the build plan installs pnpm for Node.js 26 at the
+version named in the root `package.json` before unit 1 runs
+`pnpm install`.
+Why it matters: every build step and `pnpm check` need pnpm; without it,
+unit 1 fails at its first command.
+
+State: closed on 2026-12-02 as fixed (s1-fix-docs). The README's section "What a checkout needs" says that Node.js 26 installs only `node`, `npm` and `npx` and no longer bundles Corepack, and it installs pnpm 12.16.1, the version of `packageManager` in `package.json`, with `npm install --global pnpm@12.16.1` before the first `pnpm install`. A change to a document has no failing test; the step was checked against the Node.js 26.13.0 install of the host, which holds only those three programs, and against `npm view pnpm@12.16.1`.
+
+## 1573. The feature list holds the usage page twice
+
+Triage (2026-11-23): open, P3, documents, high confidence. The feature list holds two entries for the same usage page idea, and they should be merged into one. Basis: docs/features.md:1919 "A usage page for every connected harness and account" and :2098 "A Usage page for every harness account".
+
+Found: 2026-11-23, while merging `master` into `area/define-redesign`.
+State: Open.
+
+`docs/features.md` has two entries for one idea, both from 2026-11-20.
+"A usage page for every connected harness and account" came from `master`, and it is short.
+"A Usage page for every harness account" came from the Define redesign branch, and it holds the owner's words and the open points.
+They should become one entry.
+
+State: closed on 2026-12-02 as fixed (s1-fix-docs). `docs/features.md` keeps one entry, "A Usage page for every harness account". Its new section "What the shorter entry added" holds the points that only the other entry had, and it names the account usage design of 2026-12-01. A change to a document has no failing test; the feature list now has one heading about a usage page.
