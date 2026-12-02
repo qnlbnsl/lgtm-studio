@@ -9,8 +9,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// registerProjectHooks installs the Projects block after the Agents block: two typed reports,
-// the two repository settlements with the full settlement, the second inventory hook and removal.
+// registerProjectHooks installs the Projects block after the Agents block: the typed reports of the
+// folder and repository commands, their settlements, the second inventory hook and removal. The
+// clone, the merge and the branch log are the repository commands of stage 1, part 5.
 func registerProjectHooks(state *link.State, service *projects.Service) error {
 	return state.RegisterPart(link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
@@ -20,10 +21,22 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 			link.ReportRepositoryMade: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyRepositoryMade(ctx, tx, machineID, event.GetRepositoryMade())
 			},
+			link.ReportRepositoryCloned: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyRepositoryCloned(ctx, tx, machineID, event.GetRepositoryCloned())
+			},
+			link.ReportBranchMerged: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyBranchMerged(ctx, tx, machineID, event.GetBranchMerged())
+			},
+			link.ReportBranchLogSeen: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyBranchLogSeen(ctx, tx, machineID, event.GetBranchLogSeen())
+			},
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
-			link.CommandLookAtFolder:   service.SettleRepositoryCommand,
-			link.CommandMakeRepository: service.SettleRepositoryCommand,
+			link.CommandLookAtFolder:    service.SettleRepositoryCommand,
+			link.CommandMakeRepository:  service.SettleRepositoryCommand,
+			link.CommandCloneRepository: service.SettleCloneCommand,
+			link.CommandMergeBranch:     service.SettleRepositoryCommand,
+			link.CommandReadBranchLog:   service.SettleRepositoryCommand,
 		},
 		MachineRemoved:     service.RemoveMachine,
 		AgentStartsApplied: service.AgentStartsApplied,

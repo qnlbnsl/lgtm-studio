@@ -119,6 +119,33 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot,
 			}},
 		}, nil
+	case *linkv1.Command_CloneRepository:
+		if action == nil {
+			break
+		}
+		if clone := cleanCloneRepository(action.CloneRepository); clone != nil {
+			return string(CommandCloneRepository), &linkv1.Command{
+				Action: &linkv1.Command_CloneRepository{CloneRepository: clone},
+			}, nil
+		}
+	case *linkv1.Command_MergeBranch:
+		if action == nil {
+			break
+		}
+		if merge := cleanMergeBranch(action.MergeBranch); merge != nil {
+			return string(CommandMergeBranch), &linkv1.Command{
+				Action: &linkv1.Command_MergeBranch{MergeBranch: merge},
+			}, nil
+		}
+	case *linkv1.Command_ReadBranchLog:
+		if action == nil {
+			break
+		}
+		if read := cleanReadBranchLog(action.ReadBranchLog); read != nil {
+			return string(CommandReadBranchLog), &linkv1.Command{
+				Action: &linkv1.Command_ReadBranchLog{ReadBranchLog: read},
+			}, nil
+		}
 	case *linkv1.Command_AnswerRequest:
 		if action == nil {
 			break
@@ -220,9 +247,18 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
-		validReportText(start.Goal, agentTextLimit) && strings.TrimSpace(start.Goal) != "" &&
+		validReportText(start.Goal, agentTextLimit) && validStartGoal(start) &&
 		start.OpeningTurn <= math.MaxInt64 &&
 		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId))
+}
+
+// validStartGoal requires a nonblank goal, except on a resume that writes no message: such a start
+// names the session to resume, has an empty goal, and has the opening turn 0. Stage 1, part 1.
+func validStartGoal(start *linkv1.StartAgent) bool {
+	if start.Goal == "" && start.ResumeSessionId != nil && start.OpeningTurn == 0 {
+		return true
+	}
+	return strings.TrimSpace(start.Goal) != ""
 }
 
 // validWorktreeBranch checks Git's branch name rules without running a command.

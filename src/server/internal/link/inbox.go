@@ -280,6 +280,18 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validRequestClosed(report.RequestClosed) {
 			return ReportRequestClosed
 		}
+	case *linkv1.Event_RepositoryCloned:
+		if report != nil && validRepositoryCloned(report.RepositoryCloned) {
+			return ReportRepositoryCloned
+		}
+	case *linkv1.Event_BranchMerged:
+		if report != nil && validBranchMerged(report.BranchMerged) {
+			return ReportBranchMerged
+		}
+	case *linkv1.Event_BranchLogSeen:
+		if report != nil && validBranchLogSeen(report.BranchLogSeen) {
+			return ReportBranchLogSeen
+		}
 	}
 	return ""
 }
@@ -315,6 +327,7 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:
@@ -335,6 +348,8 @@ func validAgentEnded(report *linkv1.AgentEnded) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:

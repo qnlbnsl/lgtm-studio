@@ -151,7 +151,7 @@ func TestBecomeCurrent(t *testing.T) {
 	f := newPresenceFixture(t, nil)
 	if !storetest.Scalar[bool](t, f.obs, `SELECT to_regclass('link_machines') IS NOT NULL
 		AND to_regclass('link_connections') IS NOT NULL
-		AND EXISTS (SELECT FROM schema_migrations WHERE part = 'link' AND version = 6)`) {
+		AND EXISTS (SELECT FROM schema_migrations WHERE part = 'link' AND version >= 6)`) {
 		t.Error("Link migration version 6 or the Part B tables were missing before admission.")
 	}
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")

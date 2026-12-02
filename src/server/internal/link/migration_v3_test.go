@@ -19,8 +19,8 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 
 	t.Run("PostgreSQL", func(t *testing.T) {
 		f := newPresenceFixture(t, nil)
-		if got := storetest.Scalar[int](t, f.obs, "SELECT version FROM schema_migrations WHERE part = 'link'"); got != 6 {
-			t.Errorf("The fresh Link schema recorded migration %d, want 6.", got)
+		if got := storetest.Scalar[int](t, f.obs, "SELECT version FROM schema_migrations WHERE part = 'link'"); got < 6 {
+			t.Errorf("The fresh Link schema recorded migration %d, want 6 or later.", got)
 		}
 
 		machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "sprint five schema")

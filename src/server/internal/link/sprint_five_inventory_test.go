@@ -228,7 +228,7 @@ func testInventoryHelloCutoff(t *testing.T) {
 	}, func(ctx context.Context, tx *store.Tx, settlement Settlement) error {
 		return recordInventoryStep(ctx, tx, settlement.MachineID, "result", nil)
 	})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects", inventoryBitStillClosed)})
+	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects", inventoryBitAlreadyOpen)})
 	wire := inventoryWire(t, f)
 	peer, stream := openInventoryPeer(t, f, wire, m.ID, key, fixtureStreamID(t), 2, 0, 1, 0)
 	requireInventoryReady(t, f.presenceFixture, m.ID, false)
@@ -260,13 +260,15 @@ func testInventoryHelloCutoff(t *testing.T) {
 	f.requireSaved(t, head, m.ID)
 }
 
-func inventoryBitStillClosed(ctx context.Context, tx *store.Tx, machine string, _ *linkv1.AgentStarts) error {
+// inventoryBitAlreadyOpen checks the survival design's order: the inventory's write opens the start
+// gate before the inventory hooks, so that a hook may enqueue the automatic resumes of its agents.
+func inventoryBitAlreadyOpen(ctx context.Context, tx *store.Tx, machine string, _ *linkv1.AgentStarts) error {
 	var ready bool
 	if err := tx.QueryRow(ctx, "SELECT agent_starts_received FROM link_connections WHERE machine_id=$1", machine).Scan(&ready); err != nil {
 		return err
 	}
-	if ready {
-		return store.NewDomainError("The inventory bit opened before the Projects callback finished.")
+	if !ready {
+		return store.NewDomainError("The inventory bit was still closed when the Projects callback ran.")
 	}
 	return nil
 }
@@ -389,7 +391,7 @@ func testInventoryHookRollback(t *testing.T) {
 		AgentStartsApplied: journalInventoryHook("agents", nil)})
 	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects",
 		func(ctx context.Context, tx *store.Tx, machine string, report *linkv1.AgentStarts) error {
-			err := inventoryBitStillClosed(ctx, tx, machine, report)
+			err := inventoryBitAlreadyOpen(ctx, tx, machine, report)
 			entered <- err == nil
 			if !fail.CompareAndSwap(true, false) {
 				return err
@@ -407,15 +409,16 @@ func testInventoryHookRollback(t *testing.T) {
 	sendHandshake(t, peer, eventFrame(inventoryEvent(1)))
 	outcome := storetest.Start(t, func() openReceiveResult { return receiveOpenFrame(peer) })
 	select {
-	case closed := <-entered:
-		if !closed {
-			t.Error("The Projects hook observed the inventory bit open before it finished.")
+	case open := <-entered:
+		if !open {
+			t.Error("The Projects hook observed the inventory bit still closed in the inventory's write.")
 		}
 	case <-outcome.Done():
 		t.Fatal("The fresh inventory acknowledged before it reached the blocking Projects hook.")
 	case <-time.After(storetest.ObservationTimeout):
 		t.Fatal("The fresh inventory did not reach the blocking Projects hook.")
 	}
+	// The open bit stays inside the blocked write until it commits.
 	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 0, false)
 	requireInventorySteps(t, f.presenceFixture, m.ID)
 	f.requireSaved(t, head)

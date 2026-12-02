@@ -43,8 +43,12 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 	projects = PartHooks{
 		CommandSettled: map[CommandKind]settlementHook{
 			CommandMakeRepository: settle, CommandLookAtFolder: settle,
+			CommandCloneRepository: settle, CommandMergeBranch: settle, CommandReadBranchLog: settle,
 		},
-		ReportApplied:      map[ReportKind]reportHook{ReportRepositoryMade: report, ReportFolderSeen: report},
+		ReportApplied: map[ReportKind]reportHook{
+			ReportRepositoryMade: report, ReportFolderSeen: report,
+			ReportRepositoryCloned: report, ReportBranchMerged: report, ReportBranchLogSeen: report,
+		},
 		AgentStartsApplied: sprintFiveProjectsInventory,
 		MachineRemoved:     removed,
 	}

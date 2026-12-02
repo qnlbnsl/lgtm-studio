@@ -24,6 +24,12 @@ const (
 	CommandAnswerRequest CommandKind = "answer_request"
 	// CommandSetLevel sets the mode of a living session to a permission level. Stage 1, part 2.
 	CommandSetLevel CommandKind = "set_level"
+	// CommandCloneRepository clones a tracked repository. Stage 1, part 5.
+	CommandCloneRepository CommandKind = "clone_repository"
+	// CommandMergeBranch merges a project's branch into its merge target. Stage 1, part 5.
+	CommandMergeBranch CommandKind = "merge_branch"
+	// CommandReadBranchLog reads the latest commits of a branch. Stage 1, part 5.
+	CommandReadBranchLog CommandKind = "read_branch_log"
 )
 
 type ReportKind string
@@ -45,6 +51,12 @@ const (
 	ReportRequestAsked ReportKind = "request_asked"
 	// ReportRequestClosed is a request that the adapter withdrew. Stage 1, part 2.
 	ReportRequestClosed ReportKind = "request_closed"
+	// ReportRepositoryCloned is the result of a clone. Stage 1, part 5.
+	ReportRepositoryCloned ReportKind = "repository_cloned"
+	// ReportBranchMerged is the result of a merge. Stage 1, part 5.
+	ReportBranchMerged ReportKind = "branch_merged"
+	// ReportBranchLogSeen is the result of a branch log. Stage 1, part 5.
+	ReportBranchLogSeen ReportKind = "branch_log_seen"
 )
 
 type SettlementOutcome string
@@ -139,18 +151,25 @@ var (
 	}
 )
 
-// The Projects block owns these routes and the second inventory hook.
+// The Projects block owns these routes and the second inventory hook. The clone, the merge and the
+// branch log are the repository commands of stage 1, part 5.
 var (
-	projectsSettlements = []CommandKind{CommandMakeRepository, CommandLookAtFolder}
-	projectsReports     = []ReportKind{ReportRepositoryMade, ReportFolderSeen}
+	projectsSettlements = []CommandKind{
+		CommandMakeRepository, CommandLookAtFolder, CommandCloneRepository, CommandMergeBranch, CommandReadBranchLog,
+	}
+	projectsReports = []ReportKind{
+		ReportRepositoryMade, ReportFolderSeen, ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen,
+	}
 )
 
 // requiredSettlement names the new settlements whose absent owner fails the write even before the seal.
-// The two commands of requests and levels need an owner, because only an owner enqueues them.
+// The two commands of requests and levels need an owner, because only an owner enqueues them, and
+// so do the three repository commands.
 func requiredSettlement(kind CommandKind) bool {
 	switch kind {
 	case CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
-		CommandMakeRepository, CommandAnswerRequest, CommandSetLevel:
+		CommandMakeRepository, CommandAnswerRequest, CommandSetLevel,
+		CommandCloneRepository, CommandMergeBranch, CommandReadBranchLog:
 		return true
 	default:
 		return false
@@ -159,11 +178,12 @@ func requiredSettlement(kind CommandKind) bool {
 
 // requiredReport names the new ordinary reports whose absent owner fails the write even before the seal.
 // A request without an owner fails the write, so that an agent never waits on a request that the
-// server dropped.
+// server dropped. The reports of the three repository commands need an owner too.
 func requiredReport(kind ReportKind) bool {
 	switch kind {
 	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportMessageDelivered, ReportTurnEnded, ReportAgentEnded,
-		ReportHarnessDescribed, ReportRepositoryMade, ReportRequestAsked, ReportRequestClosed:
+		ReportHarnessDescribed, ReportRepositoryMade, ReportRequestAsked, ReportRequestClosed,
+		ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen:
 		return true
 	default:
 		return false

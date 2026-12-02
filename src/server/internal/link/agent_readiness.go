@@ -94,13 +94,15 @@ func validAgentStarts(report *linkv1.AgentStarts) bool {
 	return true
 }
 
-// applyInventory runs the accepted inventory hooks in registration order and then opens the bit.
+// applyInventory opens the bit and then runs the accepted inventory hooks in registration order.
 func (s *State) applyInventory(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarts) error {
-	if err := s.dispatchAgentStarts(ctx, tx, machineID, report); err != nil {
-		return err
-	}
+	// The start gate opens before the inventory hooks, in the same write, so that a hook may enqueue
+	// the automatic resumes of its agents. A hook that fails rolls the gate back with the write.
 	if _, err := tx.Exec(ctx, `
 UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1`, machineID); err != nil {
+		return err
+	}
+	if err := s.dispatchAgentStarts(ctx, tx, machineID, report); err != nil {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: outboxTopic, Key: machineID, Change: store.Saved})
