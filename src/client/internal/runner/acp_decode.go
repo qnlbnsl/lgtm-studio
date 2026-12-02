@@ -50,6 +50,13 @@ func readACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, s
 
 // decodeACPFrame uses reader and lookahead credit already held by the caller.
 func decodeACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string, sink acpFrameSink) error {
+	return decodeACPFrameObserved(ctx, reader, sessionID, sink, nil)
+}
+
+// decodeACPFrameObserved decodes a frame like decodeACPFrame. An output frame's tool details go to
+// observe before the frame is recorded, so that the session remembers the kind of each tool call
+// that a later permission request names.
+func decodeACPFrameObserved(ctx context.Context, reader *bufio.Reader, sessionID string, sink acpFrameSink, observe func(*toolFrame)) error {
 	// The output sender only needs display fields. A protocol dispatcher
 	// can still receive permission options and other request parameters.
 	output, outputOnly := sink.(*outputSink)
@@ -76,6 +83,9 @@ func decodeACPFrame(ctx context.Context, reader *bufio.Reader, sessionID string,
 	}
 	if _, err := d.read(); err != nil {
 		return d.frameError(err)
+	}
+	if outputOnly && observe != nil {
+		observe(&output.frame)
 	}
 	if d.streaming || d.discard {
 		return nil

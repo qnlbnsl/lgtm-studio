@@ -158,21 +158,8 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 		Refresh: r.opts.Refresh, Checkpoint: r.opts.Checkpoint,
 		spaceAvailable: r.opts.SpaceAvailable, haltRead: l.haltRead, abort: l.startAbort, lifetime: r.ctx,
 		TryEmit: func(ctx context.Context, event *linkv1.Event) (bool, error) {
-			select {
-			case <-l.startNumber:
-			case <-l.startAbort:
-				return false, errRunnerReport
-			case <-ctx.Done():
-				return false, ctx.Err()
-			}
-			if t.delivered != nil {
-				select {
-				case <-t.delivered:
-				case <-l.startAbort:
-					return false, errRunnerReport
-				case <-ctx.Done():
-					return false, ctx.Err()
-				}
+			if err := turnReportReady(ctx, l, t); err != nil {
+				return false, err
 			}
 			number, err := r.opts.Emit(ctx, event)
 			return number > 0, err
@@ -189,6 +176,11 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 			return nil
 		},
 	}
+	session.requests.beginTurn(requestTurn{agent: l.agent, start: l.id, run: l.run, number: t.number,
+		emit: func(ctx context.Context, event *linkv1.Event) error {
+			return r.emitRequestReport(ctx, l, t, event)
+		},
+	})
 	return session.promptWithHooks(ctx, text, opts, acpPromptHooks{
 		beforeWrite: func() error {
 			r.mu.Lock()
@@ -225,9 +217,60 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 	})
 }
 
+// turnReportReady waits until a report of the turn may be numbered: after the start's
+// AgentStarted, and after the report that a steered message began the turn.
+func turnReportReady(ctx context.Context, l *lead, t *runnerTurn) error {
+	select {
+	case <-l.startNumber:
+	case <-l.startAbort:
+		return errRunnerReport
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if t.delivered != nil {
+		select {
+		case <-t.delivered:
+		case <-l.startAbort:
+			return errRunnerReport
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// emitRequestReport numbers a report of the turn's requests, RequestAsked or RequestClosed, after
+// the turn's output that the session read before the request. The session's reader waits for it,
+// so the wait ends when the agent's output stops or the start ends.
+func (r *Runner) emitRequestReport(ctx context.Context, l *lead, t *runnerTurn, event *linkv1.Event) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(r.ctx, cancel)
+	defer stop()
+	go func() {
+		select {
+		case <-l.haltRead:
+		case <-l.startAbort:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
+	if err := turnReportReady(ctx, l, t); err != nil {
+		return err
+	}
+	_, err := r.emit(ctx, event)
+	return err
+}
+
 func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.TurnOutcome) {
+	session := l.session
 	l.turnReports.Go(func() {
 		outcome, ok := <-reply
+		// A request that still waits when the turn ends is answered with the outcome cancelled.
+		// The server closes it when it applies the end of the turn.
+		if session != nil {
+			_ = session.cancelRequests(r.ctx, t.number)
+		}
 		if ok {
 			r.waitSteers(t)
 		}
@@ -490,6 +533,11 @@ func (r *Runner) deliverCancel(ctx context.Context, l *lead, t *runnerTurn) erro
 		return r.waitCancelEvidence(ctx, l, t)
 	}
 	if !result.written {
+		return r.waitCancelEvidence(ctx, l, t)
+	}
+	// ACP asks the client to answer every request of a cancelled turn with the outcome cancelled.
+	if err := l.session.cancelRequests(ctx, t.number); err != nil {
+		r.endUnansweredTurn(l, t, reasonOther)
 		return r.waitCancelEvidence(ctx, l, t)
 	}
 	r.mu.Lock()

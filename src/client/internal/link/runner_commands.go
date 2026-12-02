@@ -54,6 +54,7 @@ const (
 	runnerDescribe
 	runnerRepository
 	runnerSteer
+	runnerAnswer
 )
 
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
@@ -123,6 +124,11 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerStop, nil
+	case *linkv1.Command_AnswerRequest:
+		if action == nil || !validAnswerRequest(action.AnswerRequest) {
+			return 0, ErrInvalidCommand
+		}
+		return runnerAnswer, nil
 	case *linkv1.Command_DescribeHarness:
 		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) {
 			return 0, ErrInvalidCommand
@@ -138,6 +144,53 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 	default:
 		return 0, nil
 	}
+}
+
+// The limits of an answer to a question, from link revision 4 as amended on 2026-12-01.
+const (
+	answerQuestionLimit = 4
+	answerOptionLimit   = 8
+	answerTextLimit     = 4096
+	// answerChoiceLimit bounds a choice, which is the runner's number of one of the first sixteen
+	// options of a request.
+	answerChoiceLimit = 16
+)
+
+// validAnswerRequest checks the shape of AnswerRequest as the server checks it: its target, the
+// runner's number of the request, and exactly one answer, whose option indexes are distinct. The
+// runner judges whether the request offers the answer.
+func validAnswerRequest(answer *linkv1.AnswerRequest) bool {
+	if answer == nil || !validLinkCommandID(answer.GetAgentId()) || !validLinkCommandID(answer.GetStartId()) ||
+		answer.GetRequest() == 0 || answer.GetRequest() > 1<<63-1 {
+		return false
+	}
+	switch a := answer.GetAnswer().(type) {
+	case *linkv1.AnswerRequest_Decision:
+		return a.Decision == linkv1.RequestDecision_REQUEST_DECISION_ALLOW ||
+			a.Decision == linkv1.RequestDecision_REQUEST_DECISION_DENY
+	case *linkv1.AnswerRequest_Choice:
+		return a.Choice < answerChoiceLimit
+	case *linkv1.AnswerRequest_Answers:
+		answers := a.Answers.GetAnswers()
+		if len(answers) == 0 || len(answers) > answerQuestionLimit {
+			return false
+		}
+		for _, answer := range answers {
+			if answer == nil || len(answer.GetOptions()) > answerOptionLimit ||
+				answer.Text != nil && !validReportString(answer.GetText(), answerTextLimit) {
+				return false
+			}
+			var seen uint32
+			for _, option := range answer.GetOptions() {
+				if option >= answerOptionLimit || seen&(1<<option) != 0 {
+					return false
+				}
+				seen |= 1 << option
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // validRevisionFourStart checks the fields that revision 4 adds to StartAgent. The runner judges
@@ -185,6 +238,8 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 		keys = []string{action.CancelTurn.GetAgentId(), action.CancelTurn.GetStartId()}
 	case *linkv1.Command_StopAgent:
 		keys = []string{action.StopAgent.GetAgentId(), action.StopAgent.GetStartId()}
+	case *linkv1.Command_AnswerRequest:
+		keys = []string{action.AnswerRequest.GetAgentId(), action.AnswerRequest.GetStartId()}
 	case *linkv1.Command_MakeRepository:
 		keys = []string{action.MakeRepository.GetOperationId()}
 	}
@@ -210,7 +265,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	work := &runnerWork{attempt: attempt, kind: kind}
 	switch kind {
-	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop:
+	case runnerStart, runnerPrompt, runnerSteer, runnerCancel, runnerStop, runnerAnswer:
 		if h.runner.admit == nil {
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}

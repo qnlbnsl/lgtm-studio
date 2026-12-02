@@ -141,6 +141,16 @@ func ownWorktreePath(workspace, agentID string) string {
 	return filepath.Join(parent, agentID)
 }
 
+// removeAtRelease removes agentID's worktree at path at the release of a start that ended with
+// reason, and reports whether it is gone. A start that ended with a restart of the machine keeps
+// its worktree, because the server resumes the agent in it.
+func removeAtRelease(workspace, agentID, path string, reason linkv1.AgentReportReason) bool {
+	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED {
+		return false
+	}
+	return removeWorktree(workspace, agentID, path)
+}
+
 // removeWorktree removes agentID's worktree at path and reports whether it is gone.
 //
 // It removes only the agent's own folder in the workspace, and only when Git lists that folder as

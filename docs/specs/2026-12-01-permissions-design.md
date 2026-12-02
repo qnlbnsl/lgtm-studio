@@ -149,6 +149,7 @@ The sweep of sprint 7 skips it, so the lead gets no notice that its worker wrote
 
 The shapes below were read from earlier releases of both adapters, Claude Code's adapter 0.99.1 and Codex's adapter 2.6.0, in a local package store.
 The builders of items s1-perm-C1 and s1-perm-C2 confirm them on the pinned releases 0.113.0 and 2.12.1 before they write the classification, and record any difference in this section.
+Item s1-perm-C1 confirmed the permission requests on 2026-12-01; the differences follow the table.
 
 | Harness | Request | How the runner reads it |
 |---|---|---|
@@ -163,6 +164,33 @@ The builders of items s1-perm-C1 and s1-perm-C2 confirm them on the pinned relea
 | Codex | A change of files: kind `edit`, `locations` | Edit, with the paths. |
 | Codex | More sandbox permissions: options `allow_permissions_turn`, `allow_permissions_turn_strict_auto_review`, `allow_permissions_session`, `reject_permissions` | Sandbox. |
 | Codex | A tool of a tool server: `_meta.is_mcp_tool_approval` | Tool, as sprint 8 reads it. A call of the server `lgtm` is allowed by the runner, as today. |
+
+#### Differences on the pinned releases, confirmed by item s1-perm-C1
+
+The runner announces the client capability of the JetBrains AIR client, and both pinned adapters change their requests for such a client.
+
+Claude Code's adapter 0.113.0 differs in these ways:
+
+- A request's `toolCall` has no `kind` and no tool name. It holds `toolCallId`, `title`, `rawInput`, and `_meta.claudeCode.mcpServer` for a tool of a tool server. The kind comes only in the earlier `tool_call` update of the same call.
+- The runner therefore remembers the kind, the tool server and the tool of each tool call of the turn, by its identifier, and classifies a request without a kind by the call that it names. A request that names no known call and has no command is a shape the runner does not know.
+- The options of a tool are `allow-once` of the kind `allow_once`, `allow-with-updates` of the kind `allow_always`, and `reject` of the kind `reject_once`.
+- Leaving plan mode is titled "Ready to code?" and carries the plan in `rawInput.plan`. Its options are not mode names. They are `exit-plan-auto`, `exit-plan-bypass` or `exit-plan-accept-edits` of the kind `allow_always`, `exit-plan-default` of the kind `allow_once`, the options `exit-plan-clear-*`, and `reject`, which keeps planning.
+- The runner maps each `exit-plan-` option to the mode that it names, and its level comes from that mode. It leaves out the options `exit-plan-clear-*`, because they also clear the conversation.
+- Entering plan mode offers `allow-once` and `reject`. The runner reads it as Mode with one choice at the level of plan mode.
+- The title of a tool of a tool server is "server: tool". The runner takes the tool's name from the title.
+
+Codex's adapter 2.12.1 differs in these ways:
+
+- A command that already started carries no `kind` in the request. The runner reads a request without a kind and with `rawInput.command` as Execute.
+- `rawInput.command` is already the script, without the shell around it.
+- Network access has the title "<protocol> network access to <host>" and `rawInput.url`. Its `rawInput.command` is the command that wants the network, and the runner reads the request as Fetch.
+- A change of files that already started has no kind, only `locations`. The runner classifies it by the call that it names.
+- More sandbox permissions arrive as a tool call named `request_permissions` of the kind `other`. A command with `rawInput.additionalPermissions` also asks for more sandbox permissions, and the runner reads it as Sandbox.
+- A tool approval of a tool server names a call of the kind `execute` with no input, or has `rawInput.serverName` when it names no call. The runner takes the server and the tool from the earlier tool update of that call.
+- The options come in the order `allow_once`, then `allow_always`, then the rejecting ones, with `decline` before `cancel`.
+
+Both adapters withdraw a request with the notification `$/cancel_request` and the parameter `requestId`. The runner answers the withdrawn request with the outcome `cancelled` and reports `RequestClosed`.
+The runner never selects an option of the kind `allow_always`, so no harness stores a standing permission of its own.
 
 Every text of a request for display passes the client's filter and is masked.
 A path and a folder are keys: they are never changed, and the runner leaves out a path that holds a secret, as the section "What leaves a machine passes one filter" of the running-an-agent design demands.

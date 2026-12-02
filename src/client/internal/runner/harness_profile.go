@@ -54,6 +54,48 @@ func harnessRecognizedMode(harness string) func(string) bool {
 	}
 }
 
+// harnessModeLevel returns the level whose mode the harness names by the identifier, or the
+// unspecified level for a mode that no level maps to. Codex's read-only serves two levels, and the
+// lower one is its level.
+func harnessModeLevel(harness, mode string) linkv1.PermissionLevel {
+	for level := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY; level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS; level++ {
+		if mode != "" && harnessPermissionMode(harness, level) == mode {
+			return level
+		}
+	}
+	return linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+}
+
+// requestOptionMode returns the mode that an option of a request to change the mode sets, or ""
+// when the option sets no mode that the runner knows.
+//
+// The pinned Claude Code adapter 0.113.0 names the options of leaving plan mode exit-plan-default,
+// exit-plan-accept-edits, exit-plan-auto and exit-plan-bypass. Its options that also clear the
+// context (exit-plan-clear-*) deny the call and start over, so they set no mode here. Its request
+// to enter plan mode offers allow-once, which sets plan. An option named by the mode itself, the
+// shape of earlier releases, sets that mode.
+func requestOptionMode(harness, option string) string {
+	switch option {
+	case "exit-plan-default":
+		return "default"
+	case "exit-plan-accept-edits":
+		return "acceptEdits"
+	case "exit-plan-auto":
+		return "auto"
+	case "exit-plan-bypass":
+		return "bypassPermissions"
+	case "allow-once":
+		if harness != codexHarness {
+			return "plan"
+		}
+		return ""
+	}
+	if harnessModeLevel(harness, option) != linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED {
+		return option
+	}
+	return ""
+}
+
 // harnessDefaultMode is the mode of the default level, Automatic review. A signed-in
 // description must offer it.
 func harnessDefaultMode(harness string) string {

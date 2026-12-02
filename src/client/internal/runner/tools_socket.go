@@ -35,9 +35,9 @@ const (
 	// toolsFrameLimit bounds one message on the socket. A request of the link is at most 64
 	// kibibytes, and its JSON escaping can grow it several times.
 	toolsFrameLimit = 1 << 20
-	// toolsRelayBudget is how long a call tries to reach the server. After it, the tool returns an
-	// error to the agent.
-	toolsRelayBudget = 30 * time.Second
+	// toolsRelayBudget is how long a call tries to reach the server. The full survival design holds a
+	// call through an outage of up to 10 minutes; after it, the tool returns an error to the agent.
+	toolsRelayBudget = 10 * time.Minute
 	// toolsReplySlack is the time that a reply may take beyond the budget of the link's tries.
 	toolsReplySlack = 15 * time.Second
 	// toolsRequestLimit bounds the reading of one request on the client's side.

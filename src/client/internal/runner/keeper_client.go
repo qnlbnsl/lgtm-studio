@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -36,7 +39,17 @@ const (
 	keeperSecretsInterval = 5 * time.Second
 )
 
-var errKeeperLost = errors.New("runner: the keeper of the agent is gone")
+var (
+	errKeeperLost = errors.New("runner: the keeper of the agent is gone")
+	// errKeeperVersion is the error of an attach to a keeper of another protocol version. The client
+	// sent it EndNow.
+	errKeeperVersion = errors.New("runner: the keeper speaks another version of the keeper protocol")
+)
+
+const (
+	reasonMachineRestarted = linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED
+	reasonClientUpdated    = linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED
+)
 
 // keeperLink is the client's side of the connection to one keeper.
 type keeperLink struct {
@@ -52,11 +65,25 @@ type keeperLink struct {
 	taken uint64
 	gone  chan struct{}
 	end   *keeperv1.GroupGone
+	// tools counts the keeper's tool calls that wait for their answer. mu guards it.
+	tools int
+
+	// The handover after an update. Runner.mu guards these fields. older says that the keeper runs
+	// another build of the client program. turnOpen says that a turn may run, from a sent message
+	// until its TurnEnded. handover is made when the client asks the keeper to hand over, and is
+	// closed once a keeper of the current build holds the session, or once the agent ends. Commands
+	// of the agent wait for it. A keeper of the current build shares its predecessor's channel and is
+	// resuming until its AgentStarted arrives. handed is the session that the keeper handed over.
+	older    bool
+	turnOpen bool
+	handover chan struct{}
+	resuming bool
+	handed   *string
 }
 
 func newKeeperLink(conn *keeperConn, attached *keeperv1.Attached, taken uint64) *keeperLink {
 	link := &keeperLink{
-		conn: conn, attached: attached, taken: taken, gone: make(chan struct{}),
+		conn: conn, attached: attached, taken: taken, gone: make(chan struct{}), turnOpen: !attached.GetIdle(),
 		waits: make(map[string]chan linkv1.CommandOutcome), outcomes: make(map[string]linkv1.CommandOutcome),
 	}
 	for _, command := range attached.GetCommands() {
@@ -95,6 +122,34 @@ func (k *keeperLink) settle(done *keeperv1.CommandDone) {
 // endNow asks the keeper to end the agent at once.
 func (k *keeperLink) endNow() {
 	k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_EndNow{EndNow: &keeperv1.EndNow{}}})
+}
+
+// quiet reports whether no command and no tool call of the keeper waits for an answer.
+func (k *keeperLink) quiet() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.waits) == 0 && k.tools == 0
+}
+
+// waitHandover returns the channel that a command waits for while a handover runs, or nil.
+// Runner.mu is held.
+func (k *keeperLink) waitHandover() <-chan struct{} {
+	if k.handover == nil {
+		return nil
+	}
+	select {
+	case <-k.handover:
+		return nil
+	default:
+		return k.handover
+	}
+}
+
+// endHandover lets the commands that wait for a handover go on. Runner.mu is held.
+func (k *keeperLink) endHandover() {
+	if wait := k.waitHandover(); wait != nil {
+		close(k.handover)
+	}
 }
 
 // alive reports whether the keeper is attached and its agent's group is not gone.
@@ -191,6 +246,58 @@ func (r *Runner) writeTaken(start string, taken uint64) error {
 	return state.WriteAtomic(filepath.Dir(path), filepath.Base(path), []byte(strconv.FormatUint(taken, 10)))
 }
 
+// startPath is the file that holds the encoded StartAgent of a start that runs in a keeper.
+func (r *Runner) startPath(start string) string {
+	return strings.TrimSuffix(r.journalPath(start), ".json") + ".start"
+}
+
+func (r *Runner) writeStartRequest(start string, encoded []byte) error {
+	path := r.startPath(start)
+	return state.WriteAtomic(filepath.Dir(path), filepath.Base(path), encoded)
+}
+
+func (r *Runner) readStartRequest(start string) (*linkv1.StartAgent, error) {
+	file, err := openGuardPrivateFile(r.startPath(start), unix.O_RDONLY)
+	if err != nil {
+		return nil, errGuardJournal
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, keeperHandoffLimit+1))
+	request := &linkv1.StartAgent{}
+	if err != nil || len(data) > keeperHandoffLimit || proto.Unmarshal(data, request) != nil {
+		return nil, errGuardJournal
+	}
+	return request, nil
+}
+
+// bootChanged reports whether a record names a boot of the machine other than the current one.
+// Every process of such a record ended with a restart of the machine.
+func bootChanged(record guardJournal) bool {
+	recorded := record.KeeperBoot
+	if recorded == "" {
+		recorded = record.BootIdentity
+	}
+	if recorded == "" {
+		return false
+	}
+	boot, err := nativeGuardBoot()
+	return err == nil && boot != recorded
+}
+
+// recoveryEvidence names the end of a start that the recovery found without a release. ended is
+// the reason that the attach decided, or zero. A start whose record names an earlier boot ended
+// with a restart of the machine. A start of a keeper whose AgentStarted no client took ended
+// before it started.
+func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportReason) releaseEvidence {
+	if ended == 0 && bootChanged(record) {
+		ended = reasonMachineRestarted
+	}
+	if ended == 0 {
+		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED}
+	}
+	return releaseEvidence{Reason: ended, BeforeStart: record.kept() && r.readTaken(record.StartID) == 0}
+}
+
 // keeperInnerJournal is the journal of the guard that a keeper's runner started.
 func keeperInnerJournal(record guardJournal) string {
 	return filepath.Join(record.KeeperDir, "runner", fmt.Sprintf("%x.json", sha256.Sum256([]byte(record.StartID))))
@@ -277,6 +384,10 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	data, err := json.Marshal(handoff)
 	if err != nil || len(data) > keeperHandoffLimit {
 		return nil, errGuardStart
+	}
+	// A later client reads the start's command when it moves the agent onto its own build.
+	if r.writeStartRequest(l.id, encoded) != nil {
+		return nil, errGuardJournal
 	}
 	var handoffPipe, status guardPipe
 	if !openGuardPipes(&handoffPipe, &status) {
@@ -365,7 +476,14 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	}
 	first, err := readKeeperFrame(raw)
 	attached := first.GetAttached()
-	if err != nil || attached == nil || attached.GetProtocolVersion() != keeperProtocolVersion ||
+	if err == nil && attached != nil && attached.GetProtocolVersion() != keeperProtocolVersion {
+		// Only the version and EndNow are the same in every version of the protocol. The keeper ends
+		// its agent at once, as a stop does.
+		_ = writeKeeperFrame(raw, &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_EndNow{EndNow: &keeperv1.EndNow{}}})
+		_ = raw.Close()
+		return nil, errKeeperVersion
+	}
+	if err != nil || attached == nil ||
 		attached.GetAgentId() != record.AgentID || attached.GetStartId() != record.StartID {
 		_ = raw.Close()
 		return nil, errKeeperLost
@@ -377,10 +495,24 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	return link, nil
 }
 
-// program returns the SHA-256 of the client's own program, read once.
+// program returns the SHA-256 of the program that this client starts its keepers with, read once.
+// It is the client's own program, unless the options name another helper.
 func (r *Runner) program() []byte {
-	r.programOnce.Do(func() { r.programSum = programSHA256() })
+	r.programOnce.Do(func() {
+		if r.opts.HelperExecutable == "" {
+			r.programSum = programSHA256()
+			return
+		}
+		r.programSum = fileSHA256(r.opts.HelperExecutable)
+	})
 	return r.programSum
+}
+
+// olderKeeper reports whether a keeper runs another build than the keepers that this client starts.
+// A hash that cannot be read decides nothing.
+func (r *Runner) olderKeeper(attached *keeperv1.Attached) bool {
+	own, theirs := r.program(), attached.GetKeeperProgramSha256()
+	return len(own) != 0 && len(theirs) != 0 && !bytes.Equal(own, theirs)
 }
 
 // runKeeperStart starts a prepared start in a keeper, and waits until its AgentStarted is numbered
@@ -463,6 +595,15 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 	for {
 		frame, err := readKeeperFrame(link.conn.raw)
 		if err != nil {
+			r.mu.Lock()
+			handed := link.handed != nil
+			r.mu.Unlock()
+			if handed {
+				// The keeper ended after the client took its handover.
+				link.conn.close()
+				r.resumeHandover(l, link)
+				return
+			}
 			r.keeperLost(l, link)
 			return
 		}
@@ -473,12 +614,20 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 			}
 		case *keeperv1.KeeperFrame_CommandDone:
 			link.settle(f.CommandDone)
+			r.mu.Lock()
+			r.handOverLocked(l, link)
+			r.mu.Unlock()
 		case *keeperv1.KeeperFrame_ToolCall:
+			link.mu.Lock()
+			link.tools++
+			link.mu.Unlock()
 			r.workers.Go(func() { r.answerKeeperTool(l, link, f.ToolCall) })
 		case *keeperv1.KeeperFrame_GetInstructions:
 			r.workers.Go(func() { r.answerKeeperInstructions(l, link) })
 		case *keeperv1.KeeperFrame_GroupGone:
 			r.keeperGone(l, link, f.GroupGone)
+		case *keeperv1.KeeperFrame_HandedOver:
+			r.handedOver(l, link, f.HandedOver)
 		}
 	}
 }
@@ -490,9 +639,18 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 		return true
 	}
 	r.mu.Lock()
-	run := l.run
+	run, resuming := l.run, link.resuming
 	r.mu.Unlock()
 	event := keeperEvent(report, run)
+	if resuming && event.GetAgentStarted() != nil {
+		// A keeper of the current build resumed the session of a handover. The start is the same, so
+		// nothing is reported, and the commands that waited go on.
+		r.mu.Lock()
+		link.resuming = false
+		link.endHandover()
+		r.mu.Unlock()
+		event = nil
+	}
 	if event != nil {
 		event.HappenedAt = timestamppb.Now()
 		var err error
@@ -523,6 +681,12 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ReportsTaken{
 		ReportsTaken: &keeperv1.ReportsTaken{ThroughSequence: link.taken},
 	}})
+	if event.GetTurnEnded() != nil {
+		r.mu.Lock()
+		link.turnOpen = false
+		r.handOverLocked(l, link)
+		r.mu.Unlock()
+	}
 	return true
 }
 
@@ -590,6 +754,13 @@ func (r *Runner) takeStarted(l *lead, event *linkv1.Event) error {
 // keeperGone starts the release of a start whose keeper proved its group gone.
 func (r *Runner) keeperGone(l *lead, link *keeperLink, gone *keeperv1.GroupGone) {
 	r.mu.Lock()
+	if link.resuming {
+		// The keeper of the current build could not resume the session of a handover. The start
+		// had started, so the agent ends.
+		gone = &keeperv1.GroupGone{Reason: reasonClientUpdated}
+	}
+	link.resuming = false
+	link.endHandover()
 	link.end = gone
 	select {
 	case <-link.gone:
@@ -633,7 +804,12 @@ func (r *Runner) keeperLost(l *lead, link *keeperLink) {
 	if l.endReason == 0 {
 		l.endReason = reasonExited
 		l.beforeStart = l.preparing
+		if link.resuming || link.handover != nil {
+			l.endReason, l.beforeStart = reasonClientUpdated, false
+		}
 	}
+	link.resuming = false
+	link.endHandover()
 	l.preparing = false
 	close(link.gone)
 	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason, BeforeStart: l.beforeStart})
@@ -659,6 +835,12 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		answer.Answer = &keeperv1.ToolAnswer_Response{Response: response}
 	}
 	link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolAnswer{ToolAnswer: answer}})
+	link.mu.Lock()
+	link.tools--
+	link.mu.Unlock()
+	r.mu.Lock()
+	r.handOverLocked(l, link)
+	r.mu.Unlock()
 }
 
 // answerKeeperInstructions fetches the start's instructions once for its keeper.
@@ -707,6 +889,22 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		return nil, false
 	}
 	link := l.keeper
+	if wait := link.waitHandover(); wait != nil {
+		// The command waits until a keeper of the current build holds the session, and then takes
+		// the path of any command.
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			select {
+			case <-wait:
+			case <-ctx.Done():
+				return actionFailed, ctx.Err()
+			}
+			run, err := r.Admit(cmd, canStart)
+			if err != nil {
+				return actionFailed, err
+			}
+			return run(ctx)
+		}), true
+	}
 	if !link.alive() {
 		if !stop {
 			return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -723,6 +921,10 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	if stop && l.endReason == 0 {
 		l.endReason = reasonStopped
 		l.beforeStart = l.preparing
+	}
+	switch command.GetCommand().(type) {
+	case *keeperv1.AgentCommand_Prompt, *keeperv1.AgentCommand_Steer:
+		link.turnOpen = true
 	}
 	answer := link.send(command)
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -760,20 +962,26 @@ func agentOf(cmd *linkv1.Command) string {
 }
 
 // keeperRecovery attaches to the keeper of a record that a keeper wrote. A keeper that cannot be
-// attached is ended through its process, and the record then takes the path of an ended start.
-func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) *lead {
+// attached is ended through its process, and the record then takes the path of an ended start. A
+// keeper of another protocol version was sent EndNow, and its start ends with "client updated",
+// which the second result names.
+func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead, linkv1.AgentReportReason) {
 	if !record.kept() || record.Phase != guardKept || record.GroupGone || len(record.ReleaseReason) != 0 {
-		return nil
+		return nil, 0
 	}
 	held, err := keeperLeaseHeld(r.journalPath(record.StartID))
 	if err != nil || !held {
-		return nil
+		return nil, 0
 	}
 	link, err := r.attachKeeper(ctx, record)
+	if errors.Is(err, errKeeperVersion) {
+		return nil, reasonClientUpdated
+	}
 	if err != nil {
 		endKeeperProcess(record)
-		return nil
+		return nil, 0
 	}
+	link.older = r.olderKeeper(link.attached)
 	l := newLead(record.AgentID, record.StartID, r.opts.RunID)
 	l.record, l.held, l.keeper, l.kept, l.worktree = record, true, link, true, record.Worktree
 	l.startNumber = make(chan struct{})
@@ -785,7 +993,7 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) *lead 
 			_ = checkout.Dir.Close()
 		}
 	}
-	return l
+	return l, 0
 }
 
 // reopenCheckout opens the folder of a record again, when it is still the recorded folder.
@@ -849,6 +1057,7 @@ func (r *Runner) removeKeeperFiles(record guardJournal) {
 		removeKeeperSockets(socketDir)
 	}
 	_ = os.Remove(r.takenPath(record.StartID))
+	_ = os.Remove(r.startPath(record.StartID))
 }
 
 // keeperSocketBase is the folder that holds the keepers' socket folders: the user's runtime
@@ -916,6 +1125,10 @@ func EndAgentsMain(stateDir string) int {
 func endKeeperByFrame(dir string, record guardJournal) bool {
 	r := &Runner{dir: dir, opts: Options{RunID: "end-agents"}}
 	link, err := r.attachKeeper(context.Background(), record)
+	if errors.Is(err, errKeeperVersion) {
+		// The attach sent EndNow already.
+		return true
+	}
 	if err != nil {
 		return false
 	}
@@ -935,4 +1148,124 @@ func endKeeperByFrame(dir string, record guardJournal) bool {
 	}
 	link.conn.close()
 	return true
+}
+
+// handOverLocked asks a keeper of another build to hand its agent over, at a moment when the
+// client sees no turn, command or tool call of it open. The keeper waits for its own idle moment
+// as well. From here, the commands of the agent wait in the client. Runner.mu is held.
+func (r *Runner) handOverLocked(l *lead, link *keeperLink) {
+	if !link.older || link.handover != nil || link.turnOpen || r.closing || l.keeper != link ||
+		l.endReason != 0 || l.release != nil || !link.alive() || !link.quiet() {
+		return
+	}
+	link.handover = make(chan struct{})
+	link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_HandOver{HandOver: &keeperv1.HandOver{}}})
+}
+
+// handedOver takes the session that a keeper handed over after the proof that its group is gone.
+// EndNow tells the keeper that the client took it, and the keeper then ends. A keeper that names
+// no session failed the handover.
+func (r *Runner) handedOver(l *lead, link *keeperLink, handed *keeperv1.HandedOver) {
+	session := handed.GetSessionId()
+	if !acpIdentifier(session, acpResumedSessionLimit) {
+		r.keeperGone(l, link, &keeperv1.GroupGone{Reason: reasonClientUpdated})
+		return
+	}
+	r.mu.Lock()
+	link.handed = &session
+	if link.handover == nil {
+		// A keeper that an earlier client asked hands over to this one.
+		link.handover = make(chan struct{})
+	}
+	select {
+	case <-link.gone:
+	default:
+		close(link.gone)
+	}
+	r.mu.Unlock()
+	link.endNow()
+}
+
+// resumeHandover starts a keeper of the client's current build for a start whose keeper handed its
+// agent over. The new keeper resumes the same session without a turn, in the same folder, with the
+// start's mode, model, effort, instructions and tools. The start stays the same, so the client
+// reports nothing. A handover that fails ends the agent with "client updated", and the server
+// resumes it by itself.
+func (r *Runner) resumeHandover(l *lead, old *keeperLink) {
+	link, err := r.respawnKeeper(l, old)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil {
+		link.handover, link.resuming = old.handover, true
+		l.keeper = link
+		if r.closing {
+			// The client ends. The new keeper keeps the agent for the next client.
+			link.conn.close()
+			return
+		}
+		if l.endReason != 0 {
+			link.endNow()
+		}
+		r.workers.Go(func() { r.readKeeper(l, link) })
+		return
+	}
+	if l.endReason == 0 {
+		l.endReason = reasonClientUpdated
+	}
+	l.beforeStart = false
+	old.endHandover()
+	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
+}
+
+// respawnKeeper waits until the keeper that handed over has ended, makes the start's record ready
+// for a new keeper, and starts one of the client's current build that resumes the handed session.
+func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
+	ctx, cancel := context.WithTimeout(r.ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
+	defer cancel()
+	r.mu.Lock()
+	record, session, checkout := l.record, *old.handed, l.checkout
+	r.mu.Unlock()
+	path := r.journalPath(l.id)
+	for {
+		held, err := keeperLeaseHeld(path)
+		if err != nil {
+			return nil, err
+		}
+		if !held && keeperProcessGone(record) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(guardPollInterval):
+		}
+	}
+	request, err := r.readStartRequest(l.id)
+	if err != nil || checkout == nil {
+		return nil, errGuardJournal
+	}
+	request.ResumeSessionId, request.Goal, request.OpeningTurn = &session, "", 0
+	pending := guardJournal{
+		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
+		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
+		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
+	}
+	r.mu.Lock()
+	err = r.saveJournal(pending)
+	if err == nil {
+		l.record = pending
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	// The new keeper numbers its reports from one.
+	if err := r.writeTaken(l.id, 0); err != nil {
+		return nil, err
+	}
+	launch, err := r.resolveLaunch(ctx, l, request)
+	if err != nil {
+		return nil, err
+	}
+	return r.spawnKeeper(ctx, l, request, launch)
 }

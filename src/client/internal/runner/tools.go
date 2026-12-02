@@ -202,6 +202,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		fields := map[string]any{
 			"worker_id": result.StartWorker.GetWorkerId(), "name": result.StartWorker.GetName(),
 			"model_id": result.StartWorker.GetModelId(), "effort_id": result.StartWorker.GetEffortId(),
+			// The harness is the one the worker starts on, which a usage limit may have changed.
+			"harness": result.StartWorker.GetHarness(),
 		}
 		// The branch is absent for a worker in the lead's checkout.
 		if result.StartWorker.Branch != nil {
@@ -299,9 +301,13 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		InLeadCheckout  *bool   `json:"in_lead_checkout"`
 		WorkerID        *string `json:"worker_id"`
 		Text            *string `json:"text"`
+
+		// FallbackHarnesses is the only argument that is a list.
+		FallbackHarnesses []string `json:"fallback_harnesses"`
 	}
 	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return nil, "The arguments must be an object whose values are text, and in_lead_checkout is true or false."
+		return nil, "The arguments must be an object whose values are text, in_lead_checkout is true or false, " +
+			"and fallback_harnesses is a list of text."
 	}
 	text := func(value *string) string {
 		if value == nil {
@@ -325,6 +331,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
 			ModelId: optional(arguments.ModelID), EffortId: optional(arguments.EffortID),
 			Branch: optional(arguments.Branch), InLeadCheckout: arguments.InLeadCheckout != nil && *arguments.InLeadCheckout,
+			FallbackHarnesses: arguments.FallbackHarnesses,
 		}
 		if level := optional(arguments.PermissionLevel); level != nil {
 			value, known := permissionLevels[*level]
@@ -361,6 +368,11 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 			return nil, "An argument holds a zero byte."
 		}
 	}
+	for _, value := range arguments.FallbackHarnesses {
+		if strings.ContainsRune(value, 0) {
+			return nil, "An argument holds a zero byte."
+		}
+	}
 	return request, ""
 }
 
@@ -393,11 +405,14 @@ func toolDefinitions() []map[string]any {
 		schema map[string]any
 	}{
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
-			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the model and "+
-			"effort it starts with; an empty model_id or effort_id is the harness's default.", map[string]any{
+			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
+			"model and effort it starts with; an empty model_id or effort_id is the harness's default.", map[string]any{
 			"role":    map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
 			"task":    map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message."},
 			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own."},
+			"fallback_harnesses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 8,
+				"description": "The harnesses to try in order when every choice of harness is close to a usage limit. " +
+					"Absent for harness only. Not with model_id or effort_id."},
 			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": "How demanding the task is: " +
 				"low for a small, mechanical task, medium for an ordinary one, high for design, a subtle fault or a hard review. " +
 				"LGTM Studio chooses the model and effort from it. Absent for medium."},

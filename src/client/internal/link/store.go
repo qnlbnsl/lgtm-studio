@@ -50,6 +50,9 @@ type Store struct {
 	// space is closed and replaced when an acknowledgement or adoption frees room.
 	space   chan struct{}
 	running map[string]time.Time
+	// keptStart tells whether the keeper of a start is attached to this process. It is nil
+	// without a runner.
+	keptStart func(start string) bool
 }
 
 var (

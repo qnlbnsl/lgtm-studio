@@ -275,6 +275,8 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return r.stopAgent(ctx, request, canStart)
 		}), nil
+	case *linkv1.Command_AnswerRequest:
+		return r.admitAnswer(cmd.GetAnswerRequest(), canStart)
 	default:
 		return nil, errRunnerCommand
 	}
@@ -291,6 +293,9 @@ func validKeptCommand(cmd *linkv1.Command) bool {
 		return validTarget(action.CancelTurn.GetAgentId(), action.CancelTurn.GetStartId()) && action.CancelTurn.GetTurn() != 0
 	case *linkv1.Command_StopAgent:
 		return validTarget(action.StopAgent.GetAgentId(), action.StopAgent.GetStartId())
+	case *linkv1.Command_AnswerRequest:
+		return validTarget(action.AnswerRequest.GetAgentId(), action.AnswerRequest.GetStartId()) &&
+			action.AnswerRequest.GetRequest() != 0 && action.AnswerRequest.GetAnswer() != nil
 	}
 	return false
 }
@@ -366,6 +371,10 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	opening := max(request.GetOpeningTurn(), 1)
 	l.turn, l.latest = newRunnerTurn(opening), opening
 	l.turn.initial = true
+	if resumeWithoutTurn(request) {
+		// The resumed session gets no message. The agent's next message opens its next turn.
+		l.turn, l.latest = finishedTurn(), 0
+	}
 	count := 0
 	for _, current := range r.leads {
 		if current.held {
@@ -414,19 +423,22 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
 	initial := l.turn
-	reply, err := r.writePrompt(setupCtx, l, initial, session, request.Goal, nil)
-	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
-	}
+	var reply <-chan linkv1.TurnOutcome
+	if !resumeWithoutTurn(request) {
+		reply, err = r.writePrompt(setupCtx, l, initial, session, request.Goal, nil)
+		if err != nil {
+			return r.finishStartup(ctx, l, startupReason(err))
+		}
 
-	select {
-	case err = <-initial.proof:
-	case <-setupCtx.Done():
-		err = setupCtx.Err()
-	}
-	if err != nil {
-		close(l.startAbort)
-		return r.finishStartup(ctx, l, startupReason(err))
+		select {
+		case err = <-initial.proof:
+		case <-setupCtx.Done():
+			err = setupCtx.Err()
+		}
+		if err != nil {
+			close(l.startAbort)
+			return r.finishStartup(ctx, l, startupReason(err))
+		}
 	}
 
 	started := &linkv1.AgentStarted{
@@ -441,9 +453,11 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
-	r.mu.Lock()
-	r.watchTurnLocked(l, initial, reply)
-	r.mu.Unlock()
+	if reply != nil {
+		r.mu.Lock()
+		r.watchTurnLocked(l, initial, reply)
+		r.mu.Unlock()
+	}
 
 	err = r.checkpoint(ctx, "before-agent-started-buffered", l, 0)
 	var number uint64
@@ -907,7 +921,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 				path = ownWorktreePath(r.opts.Workspace, l.agent)
 			}
 			r.mu.Unlock()
-			evidence.WorktreeRemoved = removeWorktree(r.opts.Workspace, l.agent, path)
+			evidence.WorktreeRemoved = removeAtRelease(r.opts.Workspace, l.agent, path, evidence.Reason)
 		}
 	}
 	record.Phase, record.GroupGone = guardCleanupPending, true
@@ -1068,12 +1082,60 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errGuardUnproved
 		}
+		// A start that this process attached in its recovery is kept. Its run is this process's run,
+		// which the server adopts.
 		starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
-			AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: live,
+			AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: live, Kept: l.kept,
 		})
 	}
 	sort.Slice(starts.Starts, func(i, j int) bool { return starts.Starts[i].StartId < starts.Starts[j].StartId })
 	return commit(starts)
+}
+
+// KeptStart reports whether this process attached the keeper of a start in its recovery, and
+// whether that keeper is still attached with its agent's group. The link holds the reports of a
+// kept start until its first AgentStarts is numbered, and it hands an earlier process's command of
+// a kept start to the keeper again.
+func (r *Runner) KeptStart(start string) (kept, alive bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.leads[start]
+	if l == nil || !l.kept {
+		return false, false
+	}
+	return true, l.keeper != nil && l.keeper.alive()
+}
+
+// EndAgents ends every agent of the client at once and then stops the runner as Shutdown does. The
+// link calls it after a verified removal of the machine: the orchestrator decided on 2026-12-01
+// that a removal ends every agent of the machine at once, as before the keeper. It returns after
+// each keeper's process is gone, or after keeperEndLimit.
+func (r *Runner) EndAgents(ctx context.Context) error {
+	r.mu.Lock()
+	var keepers []guardJournal
+	for _, l := range r.leads {
+		if l.keeper == nil || !l.keeper.alive() {
+			continue
+		}
+		// EndNow ends the agent as a stop does, and it also tells the keeper that the client took
+		// the end, so the keeper exits once the agent's group is gone.
+		l.keeper.endNow()
+		if l.record.kept() {
+			keepers = append(keepers, l.record)
+		}
+	}
+	r.mu.Unlock()
+	wait, cancel := context.WithTimeout(ctx, keeperEndLimit)
+	for _, record := range keepers {
+		for wait.Err() == nil && !keeperProcessGone(record) {
+			select {
+			case <-wait.Done():
+			case <-time.After(guardPollInterval):
+			}
+		}
+	}
+	cancel()
+	return r.Shutdown(ctx)
 }
 
 // Recover proves all prior groups gone before starting the release senders.
@@ -1095,8 +1157,11 @@ func (r *Runner) Recover(ctx context.Context) error {
 		}
 		path := filepath.Join(r.dir, entry.Name())
 		// A keeper that outlived the earlier client keeps its agent, and this client attaches it.
+		// A keeper of another protocol version ends its agent, which ends with "client updated".
+		var ended linkv1.AgentReportReason
 		if record, err := readGuardJournal(path); err == nil && r.journalPath(record.StartID) == path {
-			if l := r.keeperRecovery(ctx, record); l != nil {
+			var l *lead
+			if l, ended = r.keeperRecovery(ctx, record); l != nil {
 				if heldAgents[l.agent] || len(heldAgents) == 64 {
 					return errGuardJournal
 				}
@@ -1128,7 +1193,8 @@ func (r *Runner) Recover(ctx context.Context) error {
 				return errGuardJournal
 			}
 		} else if record.Phase != guardCleanupPending {
-			evidence.Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED
+			// "client restarted", or "machine restarted" when the record names an earlier boot.
+			evidence = r.recoveryEvidence(record, ended)
 		}
 		l := newLead(record.AgentID, record.StartID, record.RunID)
 		l.record, l.held = record, !evidence.Unheld
@@ -1169,6 +1235,8 @@ func (r *Runner) Recover(ctx context.Context) error {
 		r.leads[l.id] = l
 		link := l.keeper
 		r.workers.Go(func() { r.readKeeper(l, link) })
+		// A keeper of another build that is idle hands its agent over at once.
+		r.handOverLocked(l, link)
 	}
 	return nil
 }

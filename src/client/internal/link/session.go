@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -23,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type RunOptions struct {
@@ -157,6 +159,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 	}
 	linkErr := supervise(ctx, r.attempt, opts.ReconnectDelays...)
 	revisionStop := isRevisionRefusal(linkErr)
+	r.removed = isVerifiedRemoval(linkErr)
 	r.cancel()
 
 	outageErr := r.stopOutage()
@@ -225,6 +228,14 @@ type clientRun struct {
 	prepared  bool
 	// priority is the approved stream whose next numbered fresh report is its inventory.
 	priority *approvedReports
+	// inventoried says that this process numbered its first AgentStarts. Until then the reports of
+	// a kept start wait, because the server adopts a kept start into this process's run from it.
+	inventoried atomic.Bool
+	// keptStart is the runner's KeptStart.
+	keptStart func(start string) (kept, alive bool)
+	// removed says that the server verified that it no longer knows the machine. The runner then
+	// ends every agent instead of leaving them to their keepers.
+	removed bool
 }
 
 func (r *clientRun) startRunner() error {
@@ -238,7 +249,7 @@ func (r *clientRun) startRunner() error {
 		root = prepareRepositoryRoot(configured)
 	}
 	runtime := runner.Runtime{
-		RunID: r.announcement.id, Emit: r.emitRunner, SpaceAvailable: r.store.spaceAvailable,
+		RunID: r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
 		Workspace: root,
 	}
 	if r.opts.Calls != nil {
@@ -249,6 +260,11 @@ func (r *clientRun) startRunner() error {
 	if err != nil || r.runner == nil {
 		return errRunnerLifecycle
 	}
+	r.keptStart = r.runner.KeptStart
+	r.store.setKeptStarts(func(start string) bool {
+		kept, alive := r.keptStart(start)
+		return kept && alive
+	})
 	if linkRevision >= 3 {
 		r.reports.repositoryRoot = root
 		var initRepository func(context.Context, *os.File) error
@@ -258,7 +274,7 @@ func (r *clientRun) startRunner() error {
 			}
 		}
 		r.commands.setRunnerCommands(runnerCommandOptions{
-			admit: r.runner.Admit, describe: r.runner.Describe, repositoryRoot: root,
+			admit: r.admitAgentCommand, describe: r.runner.Describe, repositoryRoot: root,
 			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint,
 		})
 		r.commands.required = r.appendRunnerRequired
@@ -294,7 +310,80 @@ func (r *clientRun) shutdownRunner() error {
 		return nil
 	}
 	ctx := context.WithoutCancel(r.ctx)
+	if r.removed {
+		return errors.Join(r.runner.EndAgents(ctx), r.runner.RecoverDescriptions(ctx))
+	}
 	return errors.Join(r.runner.Shutdown(ctx), r.runner.RecoverDescriptions(ctx))
+}
+
+// isVerifiedRemoval reports a refusal of the server, after the machine proved its key, that says
+// the server no longer knows the machine.
+func isVerifiedRemoval(err error) bool {
+	var refusal terminalRefusal
+	return errors.As(err, &refusal) && refusal.fromWire && refusal.Code == "unknown_machine"
+}
+
+// admitAgentCommand admits a command of the runner. A command of an agent first gets its start
+// written into its receipt, so that a later process can hand it to the start's keeper again.
+func (r *clientRun) admitAgentCommand(cmd *linkv1.Command, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
+	if start := agentCommandStart(cmd); start != "" {
+		if err := r.store.markAgentCommand(cmd.GetId(), start); err != nil {
+			return nil, err
+		}
+	}
+	return r.runner.Admit(cmd, canStart)
+}
+
+// agentCommandStart returns the start of a command that a keeper runs, or "".
+func agentCommandStart(cmd *linkv1.Command) string {
+	switch action := cmd.GetAction().(type) {
+	case *linkv1.Command_Prompt:
+		return action.Prompt.GetStartId()
+	case *linkv1.Command_Steer:
+		return action.Steer.GetStartId()
+	case *linkv1.Command_CancelTurn:
+		return action.CancelTurn.GetStartId()
+	case *linkv1.Command_StopAgent:
+		return action.StopAgent.GetStartId()
+	}
+	return ""
+}
+
+// emitKept numbers a report of the runner. A report of a start whose keeper this process attached
+// in its recovery carries this process's run, so it waits until the process numbered its first
+// AgentStarts, which names the start as kept. The runner then tries again on the space broadcast.
+func (r *clientRun) emitKept(ctx context.Context, event *linkv1.Event) (uint64, error) {
+	if !r.inventoried.Load() {
+		if start := reportStart(event); start != "" {
+			if kept, _ := r.keptStart(start); kept {
+				return 0, nil
+			}
+		}
+	}
+	return r.emitRunner(ctx, event)
+}
+
+// reportStart returns the start that a report of an agent names in its field start_id, or "".
+func reportStart(event *linkv1.Event) string {
+	message := event.ProtoReflect()
+	field := message.WhichOneof(message.Descriptor().Oneofs().ByName("report"))
+	if field == nil || field.Message() == nil {
+		return ""
+	}
+	report := message.Get(field).Message()
+	start := report.Descriptor().Fields().ByName("start_id")
+	if start == nil || start.Kind() != protoreflect.StringKind || start.IsList() {
+		return ""
+	}
+	return report.Get(start).String()
+}
+
+// inventoryNumbered records that this process numbered its first AgentStarts, and wakes the
+// reports of kept starts that waited for it.
+func (r *clientRun) inventoryNumbered() {
+	if !r.inventoried.Swap(true) {
+		r.store.notifySpace()
+	}
 }
 
 func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
@@ -836,6 +925,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			var err error
 			if generation != nil {
 				err = l.run.publishApprovedReports(generation)
+				if err == nil {
+					// The generation's AgentStarts is numbered.
+					l.run.inventoryNumbered()
+				}
 			} else {
 				err = l.run.captureFacts()
 				if err == nil {

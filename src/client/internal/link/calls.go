@@ -24,9 +24,11 @@ const linkTokenHeader = "Lgtm-Link-Token"
 // Limits of the calls beside the stream, from revision 4.
 const (
 	instructionsLimit = 32768
-	toolCallBudget    = 30 * time.Second
-	callRetryFirst    = 250 * time.Millisecond
-	callRetryMost     = 2 * time.Second
+	// toolCallBudget is how long a tool call tries to reach the server. A call is held while the
+	// server is away, so that a restart or an update of the server does not fail it.
+	toolCallBudget = 10 * time.Minute
+	callRetryFirst = 250 * time.Millisecond
+	callRetryMost  = 2 * time.Second
 )
 
 var (
@@ -174,8 +176,9 @@ func (c *Calls) GetStartInstructions(ctx context.Context, agentID, startID strin
 }
 
 // CallTool runs one tool call through the server. It fills an empty run identifier with this run's
-// and an empty call identifier with a new version 7 UUID, which every try keeps. It tries for at
-// most 30 seconds, or until ctx ends. A tool's own refusal is a reply and not an error.
+// and an empty call identifier with a new version 7 UUID, which every try keeps, so that the
+// server's receipt answers a repeated try with its first reply. It tries for at most 10 minutes,
+// or until ctx ends. A tool's own refusal is a reply and not an error.
 func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	if c == nil || request == nil {
 		return nil, fmt.Errorf("%w: no call", ErrCallRefused)

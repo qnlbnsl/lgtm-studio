@@ -140,6 +140,16 @@ type keeper struct {
 	ending       bool
 	acknowledged bool
 	changed      chan struct{}
+
+	// The handover to a keeper of the client's current build. handing says that a client asked for
+	// it. inputClosed says that the keeper closed the adapter's input at an idle moment, with the
+	// session handSession. forced says that the adapter did not end in time and was stopped.
+	// handed is the frame that names the saved session once the group is gone.
+	handing     bool
+	inputClosed bool
+	forced      bool
+	handSession string
+	handed      *keeperv1.HandedOver
 }
 
 // keeperWait is one question of the keeper that waits for the client's answer.
@@ -225,6 +235,11 @@ func programSHA256() []byte {
 	if err != nil {
 		return nil
 	}
+	return fileSHA256(path)
+}
+
+// fileSHA256 returns the SHA-256 of a program file, or nil when it cannot be read.
+func fileSHA256(path string) []byte {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -294,7 +309,8 @@ func (k *keeper) run() int {
 	detached := time.Now()
 	for {
 		k.mu.Lock()
-		gone, attached, acknowledged := k.gone != nil, k.conn != nil, k.acknowledged
+		// A handover ends the agent as well, with its session saved.
+		gone, attached, acknowledged := k.gone != nil || k.handed != nil, k.conn != nil, k.acknowledged
 		k.mu.Unlock()
 		if gone && acknowledged {
 			break
@@ -313,12 +329,13 @@ func (k *keeper) run() int {
 				if gone {
 					break
 				}
-				// An hour without any client: the agent ends as a stop ends it.
+				// An hour without any client: the agent ends as a stop ends it. The keeper then waits
+				// for the end without a timer, so the loop does not spin.
 				k.endNow()
-				continue
+			} else {
+				timer = time.NewTimer(left)
+				expire = timer.C
 			}
-			timer = time.NewTimer(left)
-			expire = timer.C
 		}
 		select {
 		case <-terms:
@@ -366,6 +383,13 @@ func (k *keeper) wake() {
 func (k *keeper) endNow() {
 	k.mu.Lock()
 	k.acknowledged = true
+	k.mu.Unlock()
+	k.stopAgent()
+}
+
+// stopAgent ends the agent once, as a stop does.
+func (k *keeper) stopAgent() {
+	k.mu.Lock()
 	ending := k.ending
 	k.ending = true
 	k.mu.Unlock()
@@ -438,6 +462,9 @@ func (k *keeper) serve(raw net.Conn) {
 	if k.gone != nil {
 		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_GroupGone{GroupGone: k.gone}})
 	}
+	if k.handed != nil {
+		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_HandedOver{HandedOver: k.handed}})
+	}
 	k.mu.Unlock()
 	if previous != nil {
 		previous.close()
@@ -473,6 +500,8 @@ func (k *keeper) serve(raw net.Conn) {
 			k.filter.set(f.FilterSecrets.GetSecrets())
 		case *keeperv1.KeeperFrame_EndNow:
 			k.endNow()
+		case *keeperv1.KeeperFrame_HandOver:
+			k.handOver()
 		}
 	}
 }
@@ -535,12 +564,12 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	switch report := event.GetReport().(type) {
 	case *linkv1.Event_AgentEnded:
 		return k.inner.CommitRelease(event, func() (uint64, error) {
-			k.groupGone(report.AgentEnded.GetReason(), false)
+			k.ended(report.AgentEnded.GetReason(), false)
 			return 1, nil
 		})
 	case *linkv1.Event_AgentStartFailed:
 		return k.inner.CommitRelease(event, func() (uint64, error) {
-			k.groupGone(report.AgentStartFailed.GetReason(), true)
+			k.ended(report.AgentStartFailed.GetReason(), true)
 			return 1, nil
 		})
 	}
@@ -562,6 +591,116 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
 	}
 	return k.sequence, nil
+}
+
+// ended tells the client how the agent ended, after the proof that its group is gone. An adapter
+// that exited after the keeper closed its input for a handover saved its session, and the keeper
+// names it. Any other end after that close is a failed handover: the agent ends with "client
+// updated".
+func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
+	k.mu.Lock()
+	closed, forced, session := k.inputClosed, k.forced, k.handSession
+	k.mu.Unlock()
+	switch {
+	case closed && !forced && reason == reasonExited && session != "":
+		k.handedOver(session)
+	case closed:
+		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false)
+	default:
+		k.groupGone(reason, before)
+	}
+}
+
+// handedOver names the saved session to the client. Like groupGone, it lets go of the lease first.
+func (k *keeper) handedOver(session string) {
+	closeGuardFiles(k.lease)
+	k.mu.Lock()
+	k.handed = &keeperv1.HandedOver{SessionId: session}
+	if k.conn != nil {
+		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_HandedOver{HandedOver: k.handed}})
+	}
+	k.mu.Unlock()
+	k.wake()
+}
+
+// handOver ends the agent at its next idle moment with its session saved, so that a keeper of the
+// client's current build can resume the session. A second request changes nothing.
+func (k *keeper) handOver() {
+	k.mu.Lock()
+	if k.handing || k.ending || k.gone != nil {
+		k.mu.Unlock()
+		return
+	}
+	k.handing = true
+	k.mu.Unlock()
+	go k.awaitHandover()
+}
+
+// awaitHandover waits until the agent is idle and closes the adapter's input. The adapter then saves
+// its session and exits. An adapter that has not ended within the cleanup limit is stopped, and the
+// handover fails.
+func (k *keeper) awaitHandover() {
+	ticker := time.NewTicker(guardPollInterval)
+	defer ticker.Stop()
+	for !k.closeWhenIdle() {
+		k.mu.Lock()
+		ending := k.ending || k.gone != nil
+		k.mu.Unlock()
+		if ending {
+			return
+		}
+		select {
+		case <-k.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+	timer := time.NewTimer(acpCleanupLimit)
+	defer timer.Stop()
+	select {
+	case <-k.ctx.Done():
+		return
+	case <-timer.C:
+	}
+	k.mu.Lock()
+	done := k.gone != nil || k.handed != nil
+	k.forced = !done
+	k.mu.Unlock()
+	if !done {
+		k.stopAgent()
+	}
+}
+
+// closeWhenIdle closes the adapter's input when no turn runs, no message waits, and no command,
+// tool call or question for the instructions is open. It reports whether it closed the input.
+func (k *keeper) closeWhenIdle() bool {
+	k.mu.Lock()
+	busy := len(k.tools) != 0 || k.guidance != nil || k.inner == nil
+	for _, taken := range k.commands {
+		if taken.Outcome == nil {
+			busy = true
+			break
+		}
+	}
+	k.mu.Unlock()
+	if busy {
+		return false
+	}
+	// The keeper's lock may be taken under the inner runner's lock, never the other way round.
+	r := k.inner
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.leads[k.handoff.StartID]
+	if l == nil || l.session == nil || l.process == nil || l.session.id == "" || l.preparing ||
+		l.endReason != 0 || l.interrupted || l.turn != nil && !l.turn.finished && l.turn.report == nil ||
+		len(l.session.messages.waiting) != 0 {
+		return false
+	}
+	k.mu.Lock()
+	k.handSession, k.inputClosed = l.session.id, true
+	k.mu.Unlock()
+	_ = l.process.Input.Close()
+	return true
 }
 
 // groupGone records the end of the agent after the proof that its group is gone. The keeper lets

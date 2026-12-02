@@ -99,10 +99,13 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		if output == nil {
 			return skipACPLine(reader)
 		}
-		return decodeACPFrame(output.readCtx, reader, id, output.sink)
+		return decodeACPFrameObserved(output.readCtx, reader, id, output.sink, s.requests.observe)
 	}
 	if method == acpPermissionMethod {
 		return s.readPermission(ctx, reader, pending)
+	}
+	if method == acpCancelRequestMethod {
+		return s.readWithdrawal(ctx, reader)
 	}
 
 	if pending.needsProof() && pending.output == nil {
@@ -647,6 +650,18 @@ type acpPermission struct {
 	mcpApproval bool
 	callID      string
 	serverName  string
+
+	// The facts below describe a request that the runner holds for the owner. They are read only
+	// for a proven turn. kind and name are the tool call's, input its rawInput, paths the paths of
+	// its locations, text the first text of its content, and options every option of the request.
+	kind, name string
+	input      requestInput
+	paths      []string
+	pathsCut   bool
+	text       string
+	textCut    bool
+	options    []requestOption
+	optionsCut bool
 }
 
 func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
@@ -691,17 +706,15 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 					p.callID = id
 					return true, err
 				case "rawInput":
-					return true, acpReadFields(d, 3, func(key string) (bool, error) {
-						if key != "serverName" {
-							return false, nil
-						}
-						if next, err := d.peek(); err != nil || next != '"' {
-							return false, err
-						}
-						name, err := d.boundedString(toolNameRead, false)
-						p.serverName = name
-						return true, err
-					})
+					return true, p.readRequestInput(d, 3)
+				case "kind":
+					return true, d.toolString(&p.kind, toolKindRead, 3)
+				case "name":
+					return true, d.toolString(&p.name, toolNameRead, 3)
+				case "locations":
+					return true, p.readRequestLocations(d, 3)
+				case "content":
+					return true, p.readRequestContent(d, 3)
 				}
 				if key != "title" || pending.output == nil {
 					return false, nil
@@ -719,35 +732,49 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 	})
 }
 
+// readOptions reads the request's options. It keeps the first sixteen with their names, and
+// finds the first option of the kind allow_once and the option of the kind reject_once that lets
+// the turn continue among all of them.
 func (p *acpPermission) readOptions(d *acpDecoder) error {
 	if next, err := d.peek(); err != nil || next != '[' {
 		return d.value(2)
 	}
-	return acpReadArray(d, func() error {
-		if p.option != "" && p.allow != "" {
-			return d.value(3)
-		}
-		var id, kind string
+	err := acpReadArray(d, func() error {
+		keep := len(p.options) < requestOptionLimit
+		var option requestOption
 		err := acpReadFields(d, 3, func(key string) (bool, error) {
 			switch key {
 			case "optionId":
 				value, err := d.boundedString(256, false)
-				id = value
+				option.id = value
 				return true, err
 			case "kind":
-				return true, d.discriminator(&kind, 32)
+				return true, d.discriminator(&option.kind, 32)
+			case "name":
+				if !keep {
+					return false, nil
+				}
+				name, _, err := d.requestString(2*requestLabelLimit, 4)
+				option.name = name
+				return true, err
 			default:
 				return false, nil
 			}
 		})
-		if kind == "reject_once" && p.option == "" {
-			p.option = id
+		if option.kind == "reject_once" && (p.option == "" || option.id == "decline") {
+			p.option = option.id
 		}
-		if kind == "allow_once" && p.allow == "" {
-			p.allow = id
+		if option.kind == "allow_once" && p.allow == "" {
+			p.allow = option.id
+		}
+		if keep {
+			p.options = append(p.options, option)
+		} else {
+			p.optionsCut = true
 		}
 		return err
 	})
+	return err
 }
 
 func readACPPermissionTitle(d *acpDecoder, filter OutputFilter) (string, error) {
@@ -831,7 +858,14 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 	return s.answerPermission(ctx, pending, control.id, control.permission)
 }
 
+// answerPermission answers a request of the adapter. The runner holds a request for the owner
+// and answers it later, except a call of its own tool server lgtm, which it allows, and a request
+// that it refuses by itself, which leaves the note "permission refused" in the thread. A request
+// outside an active proven turn is answered with the outcome cancelled.
 func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
+	if !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
+		return nil
+	}
 	note, unproved := false, false
 	if pending.needsProof() || pending == nil || pending.output == nil {
 		var endWrite context.CancelFunc

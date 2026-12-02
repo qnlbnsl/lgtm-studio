@@ -44,6 +44,10 @@ type receipt struct {
 	Standing        bool      `json:"standing"`
 	LastEventNumber *uint64   `json:"last_event_number"`
 	Result          []byte    `json:"result,omitempty"`
+	// Start names the start of a command of an agent. The client writes it before it hands the
+	// command to the start's keeper, and a later process uses it to ask that keeper again. Only a
+	// revision 2 receipt that is started or interrupted holds it.
+	Start string `json:"start,omitempty"`
 }
 
 type savedResult struct {
@@ -101,6 +105,9 @@ func readReceipt(data []byte, maxResult int) (receipt, []byte, bool) {
 		return receipt{}, nil, false
 	}
 
+	if r.Start != "" && (r.Version != 2 || r.State == receiptFinished || !validCommandID(r.Start)) {
+		return receipt{}, nil, false
+	}
 	switch r.State {
 	case receiptStarted, receiptInterrupted:
 		return r, nil, fields.Result == nil && !r.Standing
@@ -231,6 +238,8 @@ func (s *Store) Begin(c Command, now time.Time) (Decision, []byte, error) {
 }
 
 func (s *Store) begin(c Command, now time.Time) (Decision, savedResult, error) {
+	// The runner is asked without the store lock, because its own lock comes before the store's.
+	kept := s.keptInheritedStart(c.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ready(); err != nil {
@@ -241,6 +250,15 @@ func (s *Store) begin(c Command, now time.Time) (Decision, savedResult, error) {
 	}
 
 	decision, result, err := s.findReceipt(c.ID)
+	if err == nil && decision == DecisionInterrupted && kept != "" {
+		adopted, err := s.adoptReceipt(c.ID, kept)
+		if err != nil {
+			return 0, savedResult{}, err
+		}
+		if adopted {
+			return DecisionRun, savedResult{}, nil
+		}
+	}
 	if err != nil || decision != 0 {
 		return decision, result, err
 	}
@@ -259,6 +277,101 @@ func (s *Store) begin(c Command, now time.Time) (Decision, savedResult, error) {
 	}
 	s.running[c.ID] = c.ExpiresAt
 	return DecisionRun, savedResult{}, nil
+}
+
+// setKeptStarts gives the store the runner's answer whether the keeper of a start that this
+// process attached is still attached. The process sets it once, before the first command.
+func (s *Store) setKeptStarts(kept func(start string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keptStart = kept
+}
+
+// keptInheritedStart returns the start of an earlier process's command of an agent, when the
+// keeper of that start is attached to this process. Such a command is handed to the keeper again
+// instead of being answered as interrupted. It returns "" otherwise.
+func (s *Store) keptInheritedStart(id string) string {
+	s.mu.Lock()
+	kept := s.keptStart
+	var start string
+	if kept != nil && s.ready() == nil {
+		_ = s.db.View(func(tx *bolt.Tx) error {
+			r, _, valid := readReceipt(tx.Bucket(receiptsBucket).Get([]byte(id)), s.opts.MaxResultBytes)
+			if _, running := s.running[id]; valid && !running && r.State == receiptInterrupted {
+				start = r.Start
+			}
+			return nil
+		})
+	}
+	s.mu.Unlock()
+	if start == "" || !kept(start) {
+		return ""
+	}
+	return start
+}
+
+// adoptReceipt makes an interrupted command of an agent a command that this process runs. Its
+// receipt is started again, with its start, so that a later process can hand it to the keeper once
+// more. The caller holds the store lock. It reports false when the receipt changed in between.
+func (s *Store) adoptReceipt(id, start string) (bool, error) {
+	var r receipt
+	adoptable := false
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		var valid bool
+		r, _, valid = readReceipt(tx.Bucket(receiptsBucket).Get([]byte(id)), s.opts.MaxResultBytes)
+		adoptable = valid && r.Version == 2 && r.State == receiptInterrupted && r.Start == start
+		return nil
+	}); err != nil || !adoptable {
+		return false, err
+	}
+	data, err := json.Marshal(receipt{Version: 2, ExpiresAt: r.ExpiresAt.UTC(), State: receiptStarted, Start: start})
+	if err != nil {
+		return false, ErrInvalidCommand
+	}
+	if err := s.update(func(tx *bolt.Tx) error {
+		return tx.Bucket(receiptsBucket).Put([]byte(id), data)
+	}); err != nil {
+		return false, err
+	}
+	s.running[id] = r.ExpiresAt
+	return true, nil
+}
+
+// markAgentCommand writes the start of a running command of an agent into its receipt. The link
+// calls it before the runner hands the command to the start's keeper.
+func (s *Store) markAgentCommand(id, start string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ready(); err != nil {
+		return err
+	}
+	if _, running := s.running[id]; !running || !validCommandID(start) {
+		// Only a command that this process runs has a receipt to mark. The runner refuses a
+		// command whose start is not a canonical identifier.
+		return nil
+	}
+	var r receipt
+	var valid bool
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		r, _, valid = readReceipt(tx.Bucket(receiptsBucket).Get([]byte(id)), s.opts.MaxResultBytes)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !valid || r.Version != 2 || r.State != receiptStarted {
+		return ErrStoreDamaged
+	}
+	if r.Start == start {
+		return nil
+	}
+	r.Start = start
+	data, err := json.Marshal(r)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	return s.update(func(tx *bolt.Tx) error {
+		return tx.Bucket(receiptsBucket).Put([]byte(id), data)
+	})
 }
 
 // Decline records an expired command without reserving a start.

@@ -14,6 +14,17 @@ package runner
 // The runner therefore remembers the calls of its own server lgtm in each turn, and approves a
 // request only for those calls. A title or a tool name alone never grants it, and a mark of
 // Claude Code does not either.
+//
+// The time limit of one call of the server lgtm. The client holds a tool call for up to 10 minutes
+// while the server is away. Codex 0.172.0 ends an MCP tool call after its server's
+// tool_timeout_sec, which is 300 seconds when it is not set (codex-rs/codex-mcp/src/rmcp_client.rs,
+// DEFAULT_TOOL_TIMEOUT). The pinned Codex adapter 2.12.1 copies only command, args and env of a
+// session's stdio server into Codex's configuration (prepareMcpServer), and an entry of the same
+// name in CODEX_CONFIG is either skipped or replaced as a whole. So the runner cannot set the
+// limit for the server lgtm, and a Codex agent's call ends after 300 seconds of an outage. Claude
+// Code needs no setting. In Claude Code 2.1.322, a call of a stdio MCP server ends after
+// 100,000,000 milliseconds, and after 30 minutes without progress, when neither MCP_TOOL_TIMEOUT
+// nor the server's own timeout is set. The pinned adapter 0.113.0 uses Claude Code 2.1.331.
 
 // codexCallLimit bounds the calls of the server lgtm that one turn remembers. A call beyond it is
 // not remembered, so its approval is refused.

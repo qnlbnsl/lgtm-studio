@@ -93,6 +93,9 @@ type acpSession struct {
 	// The control count covers the reader, lookahead and replies still in use.
 	controlCredit acpControlCredit
 	creditReport  func(int)
+
+	// requests are the permission requests that wait for the owner (requests.go).
+	requests acpRequests
 }
 
 type acpBuiltins struct {
@@ -548,6 +551,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 		return sessionChoices{}, acpChoiceRefused
 	}
 	choices := sessionChoices{ModeID: mode}
+	s.requests.setLevel(start.GetPermissionLevel())
 	if s.safeKey(model.Current) {
 		choices.ModelID = model.Current
 	}

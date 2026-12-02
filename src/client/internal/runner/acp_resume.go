@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -16,6 +17,22 @@ const (
 )
 
 const acpSessionMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING)
+
+// resumeWithoutTurn reports whether a start resumes a saved session without a message: the server's
+// resume of an idle agent, or a keeper of the client's current build after a handover. The runner
+// resumes the session, writes nothing, and reports the start once the session is configured.
+func resumeWithoutTurn(request *linkv1.StartAgent) bool {
+	return request.GetResumeSessionId() != "" && strings.TrimSpace(request.GetGoal()) == ""
+}
+
+// finishedTurn stands for the turn before the first message of a start that resumed without a turn.
+// It has the number zero, it is finished, and its terminal report counts as numbered.
+func finishedTurn() *runnerTurn {
+	t := newRunnerTurn(0)
+	t.finished = true
+	close(t.numbered)
+	return t
+}
 
 // reopen continues the saved session resume in directory, after initialize has read the
 // adapter's capabilities. It uses session/resume when the adapter offers it, because a resume
