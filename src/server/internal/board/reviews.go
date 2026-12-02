@@ -1,0 +1,343 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// Stage 1, part 3, sprint B: reviews of the other vendor, tests written first, and the cap of a
+// team's points.
+//
+// When a build or tests task finishes as complete and the sprint's workflow has agent review on,
+// the task goes to review and keeps its holder. The server adds a review task to the same sprint.
+// The reviewer's pass makes the subject done. Its request for changes returns the subject to its
+// last holder, who hears the review's summary.
+
+// maxGrade is the highest grade of a review.
+const maxGrade = 10
+
+// reviewDoneWhen is the "done when" check of a review task that the server adds.
+const reviewDoneWhen = "Finish the review with finish_task as complete, with the verdict pass or changes, a grade from 0 to 10, " +
+	"and the flags of the model ledger that the work earned."
+
+var (
+	errReviewOwnWork = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH,
+		"The worker holds or finished the task under review, and the holder of a task never reviews it.")
+	errTestsAuthor = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_AUTHOR,
+		"The worker wrote the tests of this build task, and tests are written first, so another worker builds it.")
+)
+
+// sprintSettings returns the settings of the copy of the workflow that a sprint keeps.
+func sprintSettings(ctx context.Context, q querier, sprintID string) (*webv1.WorkflowSettings, error) {
+	var sum []byte
+	if err := q.QueryRow(ctx, "SELECT workflow_sha256 FROM sprints WHERE id = $1", sprintID).Scan(&sum); err != nil {
+		return nil, err
+	}
+	w, err := workflow.Kept(ctx, q, sum)
+	if err != nil {
+		return nil, err
+	}
+	return w.GetSettings(), nil
+}
+
+// vendorOf returns the vendor of an agent's harness and model, by the selection registry.
+func vendorOf(harness, model string) string {
+	if harness == "" {
+		return ""
+	}
+	return selection.Shipped().Vendor(harness, model)
+}
+
+// goesToReview reports whether a task that finishes as complete goes to review: a build or tests
+// task, while the sprint's workflow has agent review on.
+func goesToReview(ctx context.Context, q querier, task taskRow) (bool, error) {
+	if task.Kind != linkv1.TaskKind_TASK_KIND_BUILD && task.Kind != linkv1.TaskKind_TASK_KIND_TESTS {
+		return false, nil
+	}
+	settings, err := sprintSettings(ctx, q, task.SprintID)
+	return settings.GetAgentReview(), err
+}
+
+// lastHolder returns the agent that holds a task, or that last finished it as complete.
+func lastHolder(ctx context.Context, q querier, taskID string) (string, error) {
+	var holder *string
+	err := q.QueryRow(ctx, "SELECT coalesce(holder_agent_id, completed_by_agent_id) FROM tasks WHERE id = $1", taskID).Scan(&holder)
+	return deref(holder), err
+}
+
+// checkTaker returns the refusal that stops one worker from taking a task, before the rules of
+// its role: the holder of a task never holds its review, and with tests written first the author
+// of a build task's tests never takes the build task.
+func checkTaker(ctx context.Context, q querier, task taskRow, workerID string) error {
+	if task.SubjectID != nil {
+		holder, err := lastHolder(ctx, q, *task.SubjectID)
+		if err != nil {
+			return err
+		}
+		if holder == workerID {
+			return errReviewOwnWork
+		}
+	}
+	if task.TestsTaskID == nil {
+		return nil
+	}
+	settings, err := sprintSettings(ctx, q, task.SprintID)
+	if err != nil || !settings.GetTestsFirst() {
+		return err
+	}
+	var author *string
+	err = q.QueryRow(ctx, "SELECT completed_by_agent_id FROM tasks WHERE id = $1", *task.TestsTaskID).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if deref(author) == workerID {
+		return errTestsAuthor
+	}
+	return nil
+}
+
+// checkCap returns the refusal of a claim or an assignment that would put the claimed tasks of the
+// lead's team above the cap of points of the task's workflow. A task that is claimed already, and
+// moves from a holder that ended, adds no points. Zero is no cap.
+func checkCap(ctx context.Context, q querier, task taskRow, leadID string) error {
+	if task.State == stateClaimed {
+		return nil
+	}
+	settings, err := sprintSettings(ctx, q, task.SprintID)
+	if err != nil {
+		return err
+	}
+	limit := int(settings.GetLeadCapPoints())
+	if limit == 0 {
+		return nil
+	}
+	var held int
+	if err := q.QueryRow(ctx, `
+SELECT coalesce(sum(t.points), 0)::integer FROM tasks t
+WHERE t.project_id = $2 AND t.state = 'claimed' AND `+inTeamOf("t.sprint_id", "$1::text"),
+		leadID, task.ProjectID).Scan(&held); err != nil {
+		return err
+	}
+	if held+int(task.Points) > limit {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP, "The claim would put the team's claimed tasks at "+
+			strconv.Itoa(held+int(task.Points))+" points, above the workflow's cap of "+strconv.Itoa(limit)+".")
+	}
+	return nil
+}
+
+// checkReviewFinish checks the verdict, the grade and the flags of a finish. Only a review task
+// has them, and only with the outcome complete. A review task that the server added for a subject
+// finishes as complete only with a verdict.
+func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
+	verdict := req.GetVerdict()
+	given := verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED || req.Grade != nil || len(req.GetFlags()) > 0
+	complete := req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE
+	switch {
+	case given && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW:
+		return invalid("Only a review task has a verdict, a grade and flags.")
+	case given && !complete:
+		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
+	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
+		return invalid("The verdict must be pass or changes.")
+	case task.SubjectID != nil && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
+		return invalid("A review finishes as complete with the verdict pass or changes.")
+	case req.Grade != nil && req.GetGrade() > maxGrade:
+		return invalid("The grade of a review is from 0 to 10.")
+	}
+	seen := map[linkv1.LedgerFlag]bool{}
+	for _, flag := range req.GetFlags() {
+		if flag == linkv1.LedgerFlag_LEDGER_FLAG_UNSPECIFIED || linkv1.LedgerFlag_name[int32(flag)] == "" || seen[flag] {
+			return invalid("Each flag must be one of the model ledger's five flags, named once.")
+		}
+		seen[flag] = true
+	}
+	return nil
+}
+
+// addReviewTask adds the review task of a subject that went to review. Its title is "Review" and
+// the subject's label, its complexity is the subject's, and its brief holds the subject's brief,
+// "done when" checks, summary and commit, within 16 kibibytes. The summary is cut first; the
+// reviewer reads the rest with read_task.
+func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string) error {
+	var complexity int32
+	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", subject.ID).Scan(&complexity); err != nil {
+		return err
+	}
+	var head strings.Builder
+	head.WriteString("Review task " + subject.label() + ", " + subject.Title + ", a " + kindWord(subject.Kind) + " task.\n")
+	head.WriteString("Its identifier: " + subject.ID + "\n")
+	if commit != nil {
+		head.WriteString("Its commit: " + *commit + "\n")
+	} else {
+		head.WriteString("Its commit: none. Your worktree starts from the head of its holder's branch.\n")
+	}
+	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
+	if subject.DoneWhen != "" {
+		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")
+	}
+	head.WriteString("\nThe summary of its holder:\n")
+	const tail = "\n\nThe summary is cut here. Read the whole task with read_task."
+	brief := head.String()
+	if room := maxBriefBytes - len(brief); len(summary) <= room {
+		brief += summary
+	} else {
+		brief = cut(brief+summary, maxBriefBytes-len(tail)) + tail
+	}
+	spec := &linkv1.TaskSpec{
+		Title: "Review " + subject.label(), Brief: brief, Kind: linkv1.TaskKind_TASK_KIND_REVIEW, DoneWhen: reviewDoneWhen,
+		Complexity: linkv1.WorkerComplexity(complexity),
+	}
+	id, _, err := insertTask(ctx, tx, subject.ProjectID, subject.SprintID, spec, nil, false)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", id, subject.ID); err != nil {
+		return err
+	}
+	return addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ADDED,
+		note: "LGTM Studio added the review of task " + subject.label() + "."})
+}
+
+// settleSubject applies a review's verdict to its subject while the subject is in review. A pass
+// makes it done. A request for changes returns it to its last holder: claimed, or blocked when the
+// holder holds another claimed task. A living holder hears the review's summary.
+func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow, reviewer Agent, req *linkv1.FinishTaskRequest) error {
+	subject, found, err := readTask(ctx, tx, review.ProjectID, *review.SubjectID)
+	if err != nil || !found || subject.State != stateReview || subject.Holder == nil {
+		return err
+	}
+	grade := ""
+	if req.Grade != nil {
+		grade = ", with the grade " + strconv.Itoa(int(req.GetGrade()))
+	}
+	if req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'done', holder_agent_id = NULL WHERE id = $1", subject.ID); err != nil {
+			return err
+		}
+		return addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
+			note: "Review " + review.label() + " passed it" + grade + "."})
+	}
+	holder := *subject.Holder
+	state := stateClaimed
+	if holds, err := holdsClaim(ctx, tx, holder); err != nil {
+		return err
+	} else if holds {
+		state = stateBlocked
+	}
+	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = $2 WHERE id = $1", subject.ID, state); err != nil {
+		return err
+	}
+	if err := addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
+		note: "Review " + review.label() + " asked for changes" + grade + "."}); err != nil {
+		return err
+	}
+	owner, err := ReadAgent(ctx, tx, holder)
+	if err != nil || owner.Ended() || b.tellLead == nil {
+		var refusal *Refusal
+		if errors.As(err, &refusal) {
+			return nil
+		}
+		return err
+	}
+	text := "Review " + review.label() + " asks for changes to your task " + subject.label() + ", " + subject.Title + "."
+	if state == stateClaimed {
+		text += " The task is yours again."
+	} else {
+		text += " You hold another task, so the task is blocked and stays with you until your lead decides."
+	}
+	text += "\n\nThe review's summary:\n"
+	return b.tellLead(ctx, tx, owner.MachineID, owner.ID, cut(text+req.GetSummary(), maxMessageBytes))
+}
+
+// maxMessageBytes is the longest message that an agent receives.
+const maxMessageBytes = 32 << 10
+
+// markReviewVendor records whether the holder of a review task runs on the vendor of its subject's
+// holder.
+func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Agent) error {
+	if task.SubjectID == nil {
+		return nil
+	}
+	holder, err := lastHolder(ctx, tx, *task.SubjectID)
+	if err != nil || holder == "" {
+		return err
+	}
+	subjectHolder, err := ReadAgent(ctx, tx, holder)
+	var refusal *Refusal
+	if errors.As(err, &refusal) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	same := vendorOf(subjectHolder.Harness, subjectHolder.ModelID) == vendorOf(worker.Harness, worker.ModelID)
+	_, err = tx.Exec(ctx, "UPDATE tasks SET same_vendor = $2 WHERE id = $1", task.ID, same)
+	return err
+}
+
+// ReviewStart is what the start of a reviewer on a review task needs: the vendor of its subject's
+// holder, the workflow's rule for the reviewer's vendor, and the start point of its worktree.
+type ReviewStart struct {
+	// SubjectID is the task under review.
+	SubjectID string
+	// SubjectVendor is the vendor of the subject's holder, or of its last holder.
+	SubjectVendor string
+	// Rule is the review_vendor setting of the sprint's workflow.
+	Rule webv1.ReviewVendorRule
+	// StartPoint is the subject's commit, or the branch of its holder when it has no commit. It is
+	// empty when neither is known, and the worktree then starts from the lead's commit.
+	StartPoint string
+}
+
+// ReviewOf returns the start of a reviewer on a review task that the server added for a subject.
+// found is false for any other task. The Teams part calls it before start_worker starts a reviewer.
+func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool, error) {
+	task, found, err := readTask(ctx, q, "", taskID)
+	if err != nil || !found || task.SubjectID == nil {
+		return ReviewStart{}, false, err
+	}
+	subject, found, err := readTask(ctx, q, task.ProjectID, *task.SubjectID)
+	if err != nil || !found {
+		return ReviewStart{}, false, err
+	}
+	settings, err := sprintSettings(ctx, q, task.SprintID)
+	if err != nil {
+		return ReviewStart{}, false, err
+	}
+	review := ReviewStart{SubjectID: subject.ID, Rule: settings.GetReviewVendor()}
+	holder, err := lastHolder(ctx, q, subject.ID)
+	if err != nil {
+		return ReviewStart{}, false, err
+	}
+	var branch *string
+	if holder != "" {
+		agent, err := ReadAgent(ctx, q, holder)
+		if err != nil {
+			return ReviewStart{}, false, err
+		}
+		review.SubjectVendor = vendorOf(agent.Harness, agent.ModelID)
+		if err := q.QueryRow(ctx, "SELECT branch FROM agents WHERE id = $1", holder).Scan(&branch); err != nil {
+			return ReviewStart{}, false, err
+		}
+	}
+	switch {
+	case subject.Commit != nil:
+		review.StartPoint = *subject.Commit
+	case branch != nil:
+		review.StartPoint = *branch
+	}
+	return review, true, nil
+}

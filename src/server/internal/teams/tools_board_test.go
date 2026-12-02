@@ -182,8 +182,9 @@ func TestBoardTools(t *testing.T) {
 	finished := mustCall(testWorker, &linkv1.FinishTaskRequest{
 		TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", Commit: &commit,
 	}).GetFinishTask()
-	if finished.GetState() != linkv1.TaskState_TASK_STATE_DONE {
-		t.Fatalf("finish_task returned %v, want done.", finished)
+	// From sprint B a complete build task goes to review, and its worker may take another task.
+	if finished.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {
+		t.Fatalf("finish_task returned %v, want review.", finished)
 	}
 	posted := mustCall(testWorker, &linkv1.PostRequest{ToLead: true, Kind: linkv1.PostKind_POST_KIND_QUESTION,
 		Text: "Which parser style?", NeedsReply: true}).GetPost()

@@ -132,6 +132,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
+		// A reviewer of a review task gets a harness of another vendor than the reviewed work's.
+		review, err := p.reviewChoice(ctx, tx, request)
+		if err != nil {
+			return nil, err
+		}
 		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
 			LeadID:  leadID,
 			Role:    agentRole(request.GetRole()),
@@ -145,6 +150,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			PermissionLevel:   webv1.PermissionLevel(request.GetPermissionLevel()),
 			Branch:            request.Branch,
 			InLeadCheckout:    request.GetInLeadCheckout(),
+			Review:            review,
 		})
 		if err != nil {
 			return nil, err
@@ -162,6 +168,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
 			ModelId: started.ModelID, EffortId: started.EffortID, Harness: started.Harness, TaskLabel: label,
+			SameVendor: started.SameVendor,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:
@@ -618,6 +625,20 @@ func (p *Part) holdStartTask(ctx context.Context, tx *store.Tx, leadID string, r
 		label = proto.String(assigned.Label)
 	}
 	return label, board.TeamChanged(ctx, tx, workerID)
+}
+
+// reviewChoice returns what the start of a reviewer on a review task that the server added needs:
+// the vendor of the reviewed work's holder, the workflow's rule and the worktree's start point. It
+// returns nil for any other start.
+func (p *Part) reviewChoice(ctx context.Context, tx *store.Tx, request *linkv1.StartWorkerRequest) (*agents.ReviewChoice, error) {
+	if p.work() == nil || request.TaskId == nil || request.GetRole() != linkv1.WorkerRole_WORKER_ROLE_REVIEWER {
+		return nil, nil
+	}
+	review, found, err := board.ReviewOf(ctx, tx, request.GetTaskId())
+	if err != nil || !found {
+		return nil, err
+	}
+	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint}, nil
 }
 
 // storedRole maps a role of the tools to the stored role of a worker, which the Board reads.

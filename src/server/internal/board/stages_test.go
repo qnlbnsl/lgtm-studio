@@ -64,7 +64,11 @@ func TestGatedMoves(t *testing.T) {
 		!strings.Contains(told, "Teams started -> Plan read: Read the plan") {
 		t.Errorf("The lead was told on planning:\n%s", told)
 	}
-	task := f.add(sprint, build("the gate", []string{"gate.go"}))[0].GetTaskId()
+	// From sprint B a complete build task goes to review, so the task is of the kind other, which is
+	// done when it finishes as complete.
+	gate := build("the gate", []string{"gate.go"})
+	gate.Kind = linkv1.TaskKind_TASK_KIND_OTHER
+	task := f.add(sprint, gate)[0].GetTaskId()
 	if err := f.leadMove(sprint, "build", false); err != nil {
 		t.Fatalf("The move to 4 Build failed: %v", err)
 	}

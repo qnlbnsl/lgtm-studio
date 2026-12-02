@@ -69,7 +69,14 @@ var (
 		"not in the lead's checkout.")
 	errWorkerUsageLimit = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT, "Every permitted harness, model "+
 		"and effort is close to a usage limit of its account.")
+	errWorkerNoOtherVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No harness of another vendor than "+
+		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
+	errWorkerReviewFallbacks = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer without a harness "+
+		"gets the harness that LGTM Studio chooses, so it takes no fallback harnesses.")
 )
+
+// maxStartPointBytes is the longest start point of a worktree, as the contract allows.
+const maxStartPointBytes = 255
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
@@ -99,6 +106,21 @@ type WorkerStart struct {
 	// InLeadCheckout asks for a worker that works in its lead's folder with the lead's claim. It
 	// may not be combined with Branch.
 	InLeadCheckout bool
+	// Review is set for a reviewer that starts on a review task of the board. Harness may then be
+	// empty, and the server chooses a harness of another vendor than the subject's holder.
+	Review *ReviewChoice
+}
+
+// ReviewChoice is what the start of a reviewer on a review task needs from the Board (stage 1,
+// part 3, sprint B).
+type ReviewChoice struct {
+	// SubjectVendor is the vendor of the holder of the task under review.
+	SubjectVendor string
+	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
+	Rule webv1.ReviewVendorRule
+	// StartPoint is the commit or branch from which the reviewer's new worktree branch is made, or
+	// empty for the lead's commit.
+	StartPoint string
 }
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
@@ -110,9 +132,11 @@ type StartedWorker struct {
 	// ModelID and EffortID are what the worker starts with, whether the lead named them or the
 	// registry chose them. They are empty for the adapter's defaults.
 	ModelID, EffortID string
-	// Harness is the harness that the worker starts on: the named one, or a fallback that usage
-	// selected.
+	// Harness is the harness that the worker starts on: the named one, a fallback that usage
+	// selected, or the one that the server chose.
 	Harness string
+	// SameVendor is true when a reviewer runs on the vendor of its subject's holder.
+	SameVendor bool
 }
 
 // StartWorker stores a worker, its first item, its start, its hold, its role instructions and the
@@ -138,9 +162,16 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if request.Branch != nil && !validWorkerBranch(*request.Branch) {
 		return StartedWorker{}, errWorkerBranch
 	}
-	if !validWorkerChoice(&request.Harness) || !validOptionalWorkerChoice(request.ModelID) ||
+	// From stage 1 the harness may be empty: a reviewer of a review task then gets a harness of
+	// another vendor, and any other worker its lead's harness.
+	if (request.Harness != "" && !validWorkerChoice(&request.Harness)) || !validOptionalWorkerChoice(request.ModelID) ||
 		!validOptionalWorkerChoice(request.EffortID) {
 		return StartedWorker{}, errWorkerChoice
+	}
+	serverChoosesReviewer := request.Harness == "" && request.Review != nil &&
+		request.Review.Rule != webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY
+	if serverChoosesReviewer && len(request.FallbackHarnesses) > 0 {
+		return StartedWorker{}, errWorkerReviewFallbacks
 	}
 	if _, known := linkv1.WorkerComplexity_name[int32(request.Complexity)]; !known {
 		return StartedWorker{}, errWorkerComplexity
@@ -148,7 +179,7 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if request.PermissionLevel != webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED && !validPermissionLevel(request.PermissionLevel) {
 		return StartedWorker{}, errWorkerLevelTooHigh
 	}
-	if !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
+	if request.Harness != "" && !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
 		request.ModelID != nil || request.EffortID != nil) {
 		return StartedWorker{}, errWorkerFallbacks
 	}
@@ -158,15 +189,15 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	}
 
 	var lead struct {
-		role, state, projectID string
-		permission             webv1.PermissionLevel
+		role, state, projectID, harness string
+		permission                      webv1.PermissionLevel
 		// branch is the project's branch of a lead that works in a worktree of its own, and
 		// worktree is the path that its start reported.
 		branch, worktree *string
 	}
 	err = tx.QueryRow(ctx, `
-SELECT role, state, project_id, permission_level, branch, worktree_path FROM agents WHERE id = $1 AND machine_id = $2`,
-		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.permission, &lead.branch, &lead.worktree)
+SELECT role, state, project_id, harness, permission_level, branch, worktree_path FROM agents WHERE id = $1 AND machine_id = $2`,
+		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.harness, &lead.permission, &lead.branch, &lead.worktree)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedWorker{}, errWorkerNotALead
 	}
@@ -209,7 +240,24 @@ SELECT role, state, project_id, permission_level, branch, worktree_path FROM age
 	if teamLead {
 		choiceRole = "lead"
 	}
-	launch, accountID, err := s.chooseWorkerLaunch(ctx, tx, machineID, request, choiceRole)
+	var launch selection.Candidate
+	var accountID string
+	var sameVendor bool
+	if serverChoosesReviewer {
+		launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, request, choiceRole, lead.harness)
+	} else {
+		if request.Harness == "" {
+			request.Harness = lead.harness
+			if !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
+				request.ModelID != nil || request.EffortID != nil) {
+				return StartedWorker{}, errWorkerFallbacks
+			}
+		}
+		launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, request, choiceRole)
+		if err == nil && request.Review != nil {
+			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, request, choiceRole, launch)
+		}
+	}
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -257,7 +305,7 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	}
 	worker := StartedWorker{
 		ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
-		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness,
+		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
 	if !request.InLeadCheckout {
 		switch {
@@ -292,6 +340,10 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
+		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
+		if review := request.Review; review != nil && review.StartPoint != "" && len(review.StartPoint) <= maxStartPointBytes {
+			start.WorktreeStartPoint = proto.String(review.StartPoint)
+		}
 	} else {
 		start.SharedClaimAgentId = proto.String(request.LeadID)
 	}
@@ -400,19 +452,10 @@ func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineI
 	}
 	now := time.Now()
 	for i, harness := range append([]string{request.Harness}, request.FallbackHarnesses...) {
-		description, err := readLeadHarnessDescription(ctx, tx, machineID, harness)
+		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
 		if err != nil {
 			return selection.Candidate{}, "", err
 		}
-		accountID, limits, err := s.workerAccount(ctx, tx, machineID, harness)
-		if err != nil {
-			return selection.Candidate{}, "", err
-		}
-		launch, outcome := selection.Choose(
-			selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID), now,
-			func(candidate selection.Candidate) bool {
-				return supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
-			}, limits)
 		switch {
 		case outcome == selection.Chosen:
 			return launch, accountID, nil
@@ -421,6 +464,112 @@ func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineI
 		}
 	}
 	return selection.Candidate{}, "", errWorkerUsageLimit
+}
+
+// launchOn returns the first choice of one harness that the machine's latest description offers
+// and that the account's usage does not exclude, with the account that its start expects.
+func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness string, request WorkerStart, role string,
+	now time.Time) (selection.Candidate, string, selection.Outcome, error) {
+	description, err := readLeadHarnessDescription(ctx, tx, machineID, harness)
+	if err != nil {
+		return selection.Candidate{}, "", 0, err
+	}
+	accountID, limits, err := s.workerAccount(ctx, tx, machineID, harness)
+	if err != nil {
+		return selection.Candidate{}, "", 0, err
+	}
+	launch, outcome := selection.Choose(
+		selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID), now,
+		func(candidate selection.Candidate) bool {
+			return supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
+		}, limits)
+	return launch, accountID, outcome, nil
+}
+
+// reviewLaunch is a harness that can start a reviewer now, with its choice and account.
+type reviewLaunch struct {
+	launch    selection.Candidate
+	accountID string
+}
+
+// reviewOffers returns the harnesses of the registry, in the order of its file, that can start a
+// reviewer now: signed in, with a choice that the description offers, and not close to a usage limit.
+// limited is true when usage excluded a harness that offered a choice.
+func (s *Service) reviewOffers(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (
+	[]selection.Offer, map[string]reviewLaunch, bool, error) {
+	var offers []selection.Offer
+	launches := map[string]reviewLaunch{}
+	limited := false
+	now := time.Now()
+	for _, harness := range selection.Shipped().Harnesses() {
+		if !leadHarness(harness) {
+			continue
+		}
+		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		switch outcome {
+		case selection.Chosen:
+			offers = append(offers, selection.Offer{Harness: harness, Vendor: selection.Shipped().Vendor(harness, launch.Model)})
+			launches[harness] = reviewLaunch{launch: launch, accountID: accountID}
+		case selection.UsageLimited:
+			limited = true
+		}
+	}
+	return offers, launches, limited, nil
+}
+
+// chooseReviewLaunch chooses the harness of a reviewer that the lead started without one: the first
+// harness of the registry whose vendor differs from the subject holder's, or, by the workflow's
+// rule, one of the same vendor with the mark. sameVendor reports the mark.
+func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role, leadOwn string) (
+	launch selection.Candidate, accountID string, sameVendor bool, err error) {
+	offers, launches, limited, err := s.reviewOffers(ctx, tx, machineID, request, role)
+	if err != nil {
+		return selection.Candidate{}, "", false, err
+	}
+	pick, same, ok := selection.PickReview(offers, request.Review.SubjectVendor, request.Review.Rule, leadOwn)
+	switch {
+	case ok:
+		chosen := launches[pick.Harness]
+		return chosen.launch, chosen.accountID, same, nil
+	case len(offers) > 0:
+		return selection.Candidate{}, "", false, errWorkerNoOtherVendor
+	case limited:
+		return selection.Candidate{}, "", false, errWorkerUsageLimit
+	default:
+		return selection.Candidate{}, "", false, errWorkerChoice
+	}
+}
+
+// checkNamedReviewer checks a reviewer's harness that the lead named, or that the rule "any" gave,
+// by the workflow's rule. A harness of the subject holder's vendor is refused while a harness of
+// another vendor can start, unless the rule is "any"; without one, "other required" refuses it. It
+// reports whether the reviewer runs on the subject holder's vendor.
+func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string,
+	launch selection.Candidate) (bool, error) {
+	review := request.Review
+	if selection.Shipped().Vendor(launch.Harness, launch.Model) != review.SubjectVendor {
+		return false, nil
+	}
+	if review.Rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY {
+		return true, nil
+	}
+	offers, _, _, err := s.reviewOffers(ctx, tx, machineID, request, role)
+	if err != nil {
+		return false, err
+	}
+	for _, offer := range offers {
+		if offer.Vendor != review.SubjectVendor {
+			return false, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The harness "+offer.Harness+
+				" of another vendor can review this task, and the workflow prefers it. Leave the harness out, or name "+offer.Harness+".")
+		}
+	}
+	if review.Rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED {
+		return false, errWorkerNoOtherVendor
+	}
+	return true, nil
 }
 
 // workerAccount returns the account that a new start of the harness would expect, and its usage.

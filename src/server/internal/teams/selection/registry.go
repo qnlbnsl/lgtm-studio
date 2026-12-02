@@ -8,11 +8,14 @@ package selection
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -31,9 +34,16 @@ type Choice struct {
 	Effort string `json:"effort"`
 }
 
-// Registry holds an ordered list of choices for each harness, role and complexity.
+// Registry holds an ordered list of choices for each harness, role and complexity, the harnesses in
+// the order of the file, and the vendor of each harness and of each model choice that names one.
 type Registry struct {
 	lists map[string]map[string]map[string][]Choice
+	// order holds the harnesses in the order of the file.
+	order []string
+	// vendors holds the vendor of each harness, and modelVendors the vendor of a model choice that
+	// names its own.
+	vendors      map[string]string
+	modelVendors map[string]map[string]string
 }
 
 // roles and complexities are the keys that every harness of the file must hold. A harness may
@@ -45,46 +55,138 @@ var (
 	complexities = []string{"low", "medium", "high"}
 )
 
+// vendorKey is the key of a harness's vendor in the file. It sits beside the roles.
+const vendorKey = "vendor"
+
+// defaultVendors are the vendors of the harnesses that LGTM Studio supports, for a file that names
+// no vendor of a harness (stage 1, part 3, sprint B).
+var defaultVendors = map[string]string{"claude": "anthropic", "codex": "openai"}
+
+// fileChoice is a choice as the file holds it. A choice may name the vendor of its model.
+type fileChoice struct {
+	Model  string  `json:"model"`
+	Effort string  `json:"effort"`
+	Vendor *string `json:"vendor"`
+}
+
 // Parse reads a registry file. Every harness holds every role of a worker and may hold the role of
 // a lead, every role holds every complexity, and every list holds at least one choice with a model
-// and an effort.
+// and an effort. A harness may name its vendor, and a choice the vendor of its model. Without one,
+// a harness of LGTM Studio has its default vendor, and another harness is its own vendor.
 func Parse(data []byte) (*Registry, error) {
-	var lists map[string]map[string]map[string][]Choice
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&lists); err != nil {
+	order, raw, err := orderedObject(data)
+	if err != nil {
 		return nil, fmt.Errorf("the selection registry could not be read: %w", err)
 	}
-	if len(lists) == 0 {
+	if len(order) == 0 {
 		return nil, errors.New("the selection registry names no harness")
 	}
-	for harness, byRole := range lists {
+	r := &Registry{
+		lists: map[string]map[string]map[string][]Choice{}, order: order,
+		vendors: map[string]string{}, modelVendors: map[string]map[string]string{},
+	}
+	for _, harness := range order {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw[harness], &fields); err != nil {
+			return nil, fmt.Errorf("the selection registry's harness %q could not be read: %w", harness, err)
+		}
+		vendor := cmp.Or(defaultVendors[harness], harness)
+		if value, ok := fields[vendorKey]; ok {
+			if err := json.Unmarshal(value, &vendor); err != nil || !validVendor(vendor) {
+				return nil, fmt.Errorf("the selection registry's harness %q names an invalid vendor", harness)
+			}
+			delete(fields, vendorKey)
+		}
+		r.vendors[harness] = vendor
 		named := roles
-		if _, ok := byRole[leadRole]; ok {
+		if _, ok := fields[leadRole]; ok {
 			named = append(slices.Clone(roles), leadRole)
 		}
-		if len(byRole) != len(named) {
-			return nil, fmt.Errorf("the selection registry's harness %q must name exactly the roles %v, and may name %q", harness, roles, leadRole)
+		if len(fields) != len(named) {
+			return nil, fmt.Errorf("the selection registry's harness %q must name exactly the roles %v, and may name %q and %q", harness, roles, leadRole, vendorKey)
 		}
+		byRole := map[string]map[string][]Choice{}
 		for _, role := range named {
-			byComplexity, ok := byRole[role]
-			if !ok || len(byComplexity) != len(complexities) {
+			value, ok := fields[role]
+			if !ok {
+				return nil, fmt.Errorf("the selection registry's harness %q must name exactly the roles %v, and may name %q and %q", harness, roles, leadRole, vendorKey)
+			}
+			var byComplexity map[string][]fileChoice
+			decoder := json.NewDecoder(bytes.NewReader(value))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&byComplexity); err != nil {
+				return nil, fmt.Errorf("the selection registry's %q role %q could not be read: %w", harness, role, err)
+			}
+			if len(byComplexity) != len(complexities) {
 				return nil, fmt.Errorf("the selection registry's %q role %q must name exactly the complexities %v", harness, role, complexities)
 			}
+			byRole[role] = map[string][]Choice{}
 			for _, complexity := range complexities {
 				choices, ok := byComplexity[complexity]
 				if !ok || len(choices) == 0 {
 					return nil, fmt.Errorf("the selection registry's %q role %q has no choice for %q", harness, role, complexity)
 				}
 				for _, choice := range choices {
-					if !validIdentifier(choice.Model) || !validIdentifier(choice.Effort) {
+					if !validIdentifier(choice.Model) || !validIdentifier(choice.Effort) ||
+						(choice.Vendor != nil && !validVendor(*choice.Vendor)) {
 						return nil, fmt.Errorf("the selection registry's %q role %q holds an invalid choice for %q", harness, role, complexity)
 					}
+					if choice.Vendor != nil {
+						if r.modelVendors[harness] == nil {
+							r.modelVendors[harness] = map[string]string{}
+						}
+						r.modelVendors[harness][choice.Model] = *choice.Vendor
+					}
+					byRole[role][complexity] = append(byRole[role][complexity], Choice{Model: choice.Model, Effort: choice.Effort})
 				}
 			}
 		}
+		r.lists[harness] = byRole
 	}
-	return &Registry{lists: lists}, nil
+	return r, nil
+}
+
+// orderedObject reads a JSON object and returns its keys in the order of the text and the value of
+// each key. A key that comes twice is refused.
+func orderedObject(data []byte) ([]string, map[string]json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil {
+		return nil, nil, err
+	} else if token != json.Delim('{') {
+		return nil, nil, errors.New("the file is not an object")
+	}
+	var order []string
+	values := map[string]json.RawMessage{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, nil, err
+		}
+		key, _ := token.(string)
+		if _, seen := values[key]; seen {
+			return nil, nil, fmt.Errorf("the harness %q is named twice", key)
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, nil, err
+		}
+		order, values[key] = append(order, key), value
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, nil, err
+	}
+	if decoder.More() {
+		return nil, nil, errors.New("the file holds more than one object")
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, nil, errors.New("the file holds more than one object")
+	}
+	return order, values, nil
+}
+
+// validVendor reports whether a vendor's name is usable: nonblank and at most 128 bytes.
+func validVendor(vendor string) bool {
+	return strings.TrimSpace(vendor) != "" && validIdentifier(vendor)
 }
 
 func validIdentifier(id string) bool {
@@ -114,4 +216,20 @@ func (r *Registry) Choices(harness, role string, complexity linkv1.WorkerComplex
 		word = "high"
 	}
 	return slices.Clone(r.lists[harness][role][word])
+}
+
+// Harnesses returns the harnesses of the registry in the order of the file.
+func (r *Registry) Harnesses() []string { return slices.Clone(r.order) }
+
+// Vendor returns the vendor of a model choice of a harness: the vendor that a choice of the model
+// names, or the harness's vendor. An empty model is the adapter's default, of the harness's vendor.
+// A harness that the registry does not hold has its default vendor, or is its own vendor.
+func (r *Registry) Vendor(harness, model string) string {
+	if vendor, ok := r.modelVendors[harness][model]; ok && model != "" {
+		return vendor
+	}
+	if vendor, ok := r.vendors[harness]; ok {
+		return vendor
+	}
+	return cmp.Or(defaultVendors[harness], harness)
 }

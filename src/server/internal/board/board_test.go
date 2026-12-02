@@ -306,7 +306,11 @@ func isRefusal(err error, kind linkv1.ToolRefusalKind) bool {
 func TestFinishHandoffAndEndedHolder(t *testing.T) {
 	f := newFixture(t)
 	sprint := f.plan(lead, "Finishing")
-	refs := f.add(sprint.GetSprintId(), build("the store", []string{"a.go"}), build("the service", []string{"b.go"}, "#1"))
+	// From sprint B a complete build task goes to review, so the first task is of the kind other,
+	// which a builder takes and which is done when it finishes as complete.
+	storeTask := build("the store", []string{"a.go"})
+	storeTask.Kind = linkv1.TaskKind_TASK_KIND_OTHER
+	refs := f.add(sprint.GetSprintId(), storeTask, build("the service", []string{"b.go"}, "#1"))
 	first, second := refs[0].GetTaskId(), refs[1].GetTaskId()
 
 	if _, err := f.claim(builder1, nil); err != nil {

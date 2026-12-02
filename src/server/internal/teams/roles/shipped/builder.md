@@ -18,6 +18,9 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - When your task is a task of the board, your first message holds its label, its title, its files, its dependencies and its "done when" checks. Read the whole task with `read_task` when the message says it is cut.
 - When you finish, call `finish_task` before your last answer. Use `complete` when the task is done, `blocked` when something you cannot fix stops you, and `handoff` when another agent should continue. The summary is your report, and the next holder of a handed-over task reads it.
+- A build task that you finish as `complete` goes to review. Name its commit in `finish_task`, because the reviewer's worktree starts from it. While the task is in review, you may take another task.
+- When a review asks for changes, the task returns to you, and you receive the review's summary as a message. Fix what it names and finish the task again. When you hold another task at that moment, the returned task is blocked until your lead decides.
+- You never take the build task of tests that you wrote.
 - Ask your lead a question with `post` to your lead and a reply needed. The lead's reply begins your next turn.
 - Ask the owner a question with `post` to the owner and a reply needed, and then end your turn. The owner's reply begins your next turn.
 - A post that needs no reply wakes nobody. Read the posts for you with `read_posts` when you start and before you finish.

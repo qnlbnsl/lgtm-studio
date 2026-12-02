@@ -1,5 +1,6 @@
 {
   "claude": {
+    "vendor": "anthropic",
     "builder": {
       "low": [{"model": "sonnet", "effort": "medium"}],
       "medium": [{"model": "opus", "effort": "high"}],
@@ -22,6 +23,7 @@
     }
   },
   "codex": {
+    "vendor": "openai",
     "builder": {
       "low": [{"model": "gpt-6.2-sol", "effort": "medium"}],
       "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],

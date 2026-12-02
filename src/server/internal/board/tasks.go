@@ -1,9 +1,11 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +53,9 @@ const maxBriefMessageBytes = 30 << 10
 
 var commitForm = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
+// maxClaimCandidates is the most ready tasks that an unnamed claim considers, oldest first.
+const maxClaimCandidates = 64
+
 // taskRow is a task as the Board's rules read it.
 type taskRow struct {
 	ID           string
@@ -75,6 +80,10 @@ type taskRow struct {
 	Summary      string
 	Commit       *string
 	HandoffNote  string
+	// TestsTaskID is the tests task of a build task, and SubjectID the task that a review task
+	// that the server added reviews.
+	TestsTaskID *string
+	SubjectID   *string
 }
 
 func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + strconv.Itoa(t.Number) }
@@ -83,7 +92,7 @@ const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.points, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
-    t.outcome, t.summary, t.commit, t.handoff_note
+    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -91,7 +100,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var kind int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
 		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &t.Points, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
-		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote)
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID)
 	t.Kind = linkv1.TaskKind(kind)
 	return t, err
 }
@@ -168,6 +177,10 @@ type taskSpec struct {
 	// tasks of the same call, counted from 1.
 	dependsOn []string
 	earlier   []int
+	// testsTask names an existing tests task of a build task, and testsEarlier the place of a tests
+	// task of the same call. The build task depends on it.
+	testsTask    string
+	testsEarlier int
 }
 
 // checkSpec checks one task to add. A task of a call may depend on an earlier task of the same
@@ -217,7 +230,57 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 		}
 		checked.dependsOn = append(checked.dependsOn, dependency)
 	}
+	if err := checkTestsTask(ctx, q, projectID, spec, place, &checked); err != nil {
+		return checked, err
+	}
 	return checked, nil
+}
+
+// checkTestsTask checks the tests task that a build task names: a tests task of the project, or
+// "#n" for an earlier task of the same call, whose kind AddTasks checks. The build task then
+// depends on it.
+func checkTestsTask(ctx context.Context, q querier, projectID string, spec *linkv1.TaskSpec, place int, checked *taskSpec) error {
+	if spec.TestsTaskId == nil {
+		return nil
+	}
+	if spec.GetKind() != linkv1.TaskKind_TASK_KIND_BUILD {
+		return invalid("Only a build task names its tests task.")
+	}
+	ref := spec.GetTestsTaskId()
+	if rest, ok := strings.CutPrefix(ref, "#"); ok {
+		n, err := strconv.Atoi(rest)
+		if err != nil || n < 1 || n >= place || place == 0 {
+			return invalid("A build task may name an earlier tests task of the same call as \"#n\", where n is its place in the call.")
+		}
+		checked.testsEarlier = n
+		if !slices.Contains(checked.earlier, n) {
+			checked.earlier = append(checked.earlier, n)
+		}
+	} else {
+		tests, found, err := readTask(ctx, q, projectID, ref)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return errTaskUnknown
+		case tests.Kind != linkv1.TaskKind_TASK_KIND_TESTS:
+			return invalid("The tests task of a build task must be a task of the kind tests.")
+		}
+		checked.testsTask = ref
+		if !slices.Contains(checked.dependsOn, ref) {
+			checked.dependsOn = append(checked.dependsOn, ref)
+		}
+	}
+	if len(checked.dependsOn)+len(checked.earlier) > maxTaskDepends {
+		return invalid("A task depends on at most 32 tasks, its tests task among them.")
+	}
+	return nil
+}
+
+// setTestsTask stores the tests task of a build task, or clears it.
+func setTestsTask(ctx context.Context, tx *store.Tx, taskID string, testsTaskID *string) error {
+	_, err := tx.Exec(ctx, "UPDATE tasks SET tests_task_id = $2 WHERE id = $1", taskID, testsTaskID)
+	return err
 }
 
 func checkFiles(files []string) error {
@@ -291,6 +354,9 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 		if checked[i], err = checkSpec(ctx, tx, p.ID, spec, i+1); err != nil {
 			return nil, err
 		}
+		if n := checked[i].testsEarlier; n > 0 && specs[n-1].GetKind() != linkv1.TaskKind_TASK_KIND_TESTS {
+			return nil, invalid("The tests task of a build task must be a task of the kind tests.")
+		}
 	}
 	result := &linkv1.AddTasksResult{}
 	ids := make([]string, len(specs))
@@ -304,6 +370,15 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 			return nil, err
 		}
 		ids[i] = id
+		switch {
+		case c.testsEarlier > 0:
+			err = setTestsTask(ctx, tx, id, &ids[c.testsEarlier-1])
+		case c.testsTask != "":
+			err = setTestsTask(ctx, tx, id, &c.testsTask)
+		}
+		if err != nil {
+			return nil, err
+		}
 		if err := addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ADDED, agent: &lead}); err != nil {
 			return nil, err
 		}
@@ -345,7 +420,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	// The fields are checked as a whole task, with the stored values in place of absent ones.
 	spec := &linkv1.TaskSpec{
 		Title: task.Title, Brief: task.Brief, Kind: task.Kind, Files: task.Files, DoneWhen: task.DoneWhen,
-		Points: uint32(task.Points), PlanSection: task.PlanSection,
+		Points: uint32(task.Points), PlanSection: task.PlanSection, TestsTaskId: task.TestsTaskID,
 	}
 	var complexity int32
 	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", task.ID).Scan(&complexity); err != nil {
@@ -376,6 +451,14 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if req.DependsOn != nil {
 		spec.DependsOn = req.GetDependsOn().GetIds()
 	}
+	// An empty tests task removes it. The dependency on it stays until the lead replaces the list.
+	switch {
+	case req.TestsTaskId == nil:
+	case req.GetTestsTaskId() == "":
+		spec.TestsTaskId = nil
+	default:
+		spec.TestsTaskId = req.TestsTaskId
+	}
 	checked, err := checkSpec(ctx, tx, p.ID, spec, 0)
 	if err != nil {
 		return nil, err
@@ -385,7 +468,11 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 			return nil, err
 		}
 	} else {
-		checked.dependsOn = task.DependsOn
+		dependsOn := task.DependsOn
+		if checked.testsTask != "" && !slices.Contains(dependsOn, checked.testsTask) {
+			dependsOn = append(dependsOn, checked.testsTask)
+		}
+		checked.dependsOn = dependsOn
 	}
 	_, err = tx.Exec(ctx, `
 UPDATE tasks SET title = $2, brief = $3, done_when = $4, points = $5, complexity = $6, plan_section = $7,
@@ -393,6 +480,9 @@ UPDATE tasks SET title = $2, brief = $3, done_when = $4, points = $5, complexity
 WHERE id = $1`, task.ID, spec.GetTitle(), spec.GetBrief(), spec.GetDoneWhen(), int32(spec.GetPoints()),
 		int32(spec.GetComplexity()), emptyNil(spec.PlanSection), nonNil(spec.GetFiles()), nonNil(checked.dependsOn))
 	if err != nil {
+		return nil, err
+	}
+	if err := setTestsTask(ctx, tx, task.ID, spec.TestsTaskId); err != nil {
 		return nil, err
 	}
 	if err := addEvent(ctx, tx, task.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_EDITED, agent: &lead}); err != nil {
@@ -610,6 +700,9 @@ func hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind we
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
 		return err
 	}
+	if err := markReviewVendor(ctx, tx, task, worker); err != nil {
+		return err
+	}
 	e := event{kind: kind, agent: &worker, withSeat: true}
 	if byLead != nil {
 		e.note = "Given by " + byLead.Name + "."
@@ -646,26 +739,59 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkClaimTeam(ctx, tx, worker, task); err != nil {
 			return nil, err
 		}
+		if err := checkTaker(ctx, tx, task, worker.ID); err != nil {
+			return nil, err
+		}
 		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
 			return nil, err
 		}
+		if err := checkCap(ctx, tx, task, worker.LeadID); err != nil {
+			return nil, err
+		}
 	} else {
-		var id string
-		err := tx.QueryRow(ctx, `
+		rows, err := tx.Query(ctx, `
 SELECT t.id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
 WHERE t.project_id = $1 AND t.state = 'queued' AND t.kind = ANY($2)
     AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = ANY(t.depends_on) AND d.state <> 'done')
     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.sprint_id = t.sprint_id AND c.state = 'claimed' AND c.files && t.files)
     AND `+inTeamOf("t.sprint_id", "$3::text")+`
-ORDER BY t.created_at, s.number, t.number LIMIT 1`, worker.ProjectID, kindsOf(worker.Role), worker.LeadID).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
-		}
+ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(worker.Role), worker.LeadID, maxClaimCandidates)
 		if err != nil {
 			return nil, err
 		}
-		if task, _, err = readTask(ctx, tx, worker.ProjectID, id); err != nil {
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
 			return nil, err
+		}
+		// The oldest ready task that this worker may take: not its own work's review, not the build
+		// of its own tests, and within the team's cap of points. Without one, the first of those
+		// refusals answers.
+		var first error
+		for _, id := range ids {
+			candidate, _, err := readTask(ctx, tx, worker.ProjectID, id)
+			if err != nil {
+				return nil, err
+			}
+			err = checkTaker(ctx, tx, candidate, worker.ID)
+			if err == nil {
+				err = checkCap(ctx, tx, candidate, worker.LeadID)
+			}
+			var refusal *Refusal
+			if errors.As(err, &refusal) {
+				first = cmp.Or(first, err)
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			task = candidate
+			break
+		}
+		if task.ID == "" {
+			if first != nil {
+				return nil, first
+			}
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
 		}
 	}
 	if err := hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {
@@ -690,7 +816,8 @@ type assignment struct {
 }
 
 // checkAssign returns the refusal that stops a lead from giving a task to a worker of a role.
-func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, role string) (assignment, error) {
+// workerID names the worker that takes it, or is empty for a worker that start_worker starts.
+func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, role, workerID string) (assignment, error) {
 	lead, p, err := b.callerLead(ctx, tx, leadID)
 	if err != nil {
 		return assignment{}, err
@@ -706,7 +833,15 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 	if err := checkAssignTeam(ctx, tx, lead, task); err != nil {
 		return assignment{}, err
 	}
+	if workerID != "" {
+		if err := checkTaker(ctx, tx, task, workerID); err != nil {
+			return assignment{}, err
+		}
+	}
 	if err := checkTakeable(ctx, tx, task, role, true); err != nil {
+		return assignment{}, err
+	}
+	if err := checkCap(ctx, tx, task, lead.ID); err != nil {
 		return assignment{}, err
 	}
 	return assignment{lead: lead, project: p, task: task}, nil
@@ -716,7 +851,7 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 // before the worker exists. The role is "builder", "test_writer" or "reviewer". The Teams part
 // calls it before start_worker starts a worker, and AssignTask once the worker exists.
 func (b *Board) CheckStartTask(ctx context.Context, tx *store.Tx, leadID, taskID, role string) error {
-	_, err := b.checkAssign(ctx, tx, leadID, taskID, role)
+	_, err := b.checkAssign(ctx, tx, leadID, taskID, role, "")
 	return err
 }
 
@@ -759,7 +894,7 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	} else if holds {
 		return assignment{}, Agent{}, errHoldsTask
 	}
-	a, err := b.checkAssign(ctx, tx, leadID, req.GetTaskId(), worker.Role)
+	a, err := b.checkAssign(ctx, tx, leadID, req.GetTaskId(), worker.Role, worker.ID)
 	return a, worker, err
 }
 
@@ -837,6 +972,9 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 	}
 	b.WriteString("\nBrief:\n" + task.Brief + "\n")
 	b.WriteString("\nFinish the task with finish_task: complete, blocked or handoff, with a summary.")
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		b.WriteString(" A review finishes as complete with the verdict pass or changes, a grade from 0 to 10, and its flags.")
+	}
 	text := b.String()
 	if len(text) > maxBriefMessageBytes {
 		text = cut(text, maxBriefMessageBytes-128) + "\n\nThe brief is cut here. Read the whole task with read_task."
@@ -899,6 +1037,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if total > maxFilesBytes {
 		return nil, invalid("The changed files hold at most 8,192 bytes together.")
 	}
+	if err := checkReviewFinish(task, req); err != nil {
+		return nil, err
+	}
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
@@ -910,9 +1051,37 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
+	// From sprint B, a complete build or tests task goes to review and keeps its holder.
+	if state == stateDone {
+		review, err := goesToReview(ctx, tx, task)
+		if err != nil {
+			return nil, err
+		}
+		if review {
+			state = stateReview
+		}
+	}
 	holder := &worker.ID
-	if state != stateBlocked {
+	if state != stateBlocked && state != stateReview {
 		holder = nil
+	}
+	var verdict *int32
+	if req.GetVerdict() != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED {
+		value := int32(req.GetVerdict())
+		verdict = &value
+	}
+	var grade *int32
+	if req.Grade != nil {
+		value := int32(req.GetGrade())
+		grade = &value
+	}
+	flags := make([]int32, 0, len(req.GetFlags()))
+	for _, flag := range req.GetFlags() {
+		flags = append(flags, int32(flag))
+	}
+	var completedBy *string
+	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		completedBy = &worker.ID
 	}
 	handoff := task.HandoffNote
 	if state == stateQueued {
@@ -920,9 +1089,10 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE tasks SET state = $2, holder_agent_id = $3, outcome = $4, summary = $5, commit = $6, files_changed = $7,
-    handoff_note = $8
+    handoff_note = $8, verdict = $9, grade = $10, flags = $11,
+    completed_by_agent_id = coalesce($12, completed_by_agent_id)
 WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(), req.Commit,
-		nonNil(req.GetFilesChanged()), handoff); err != nil {
+		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy); err != nil {
 		return nil, err
 	}
 	outcome := req.GetOutcome()
@@ -931,6 +1101,16 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		note: req.GetSummary(),
 	}); err != nil {
 		return nil, err
+	}
+	if state == stateReview {
+		if err := addReviewTask(ctx, tx, task, req.GetSummary(), req.Commit); err != nil {
+			return nil, err
+		}
+	}
+	if task.SubjectID != nil && verdict != nil {
+		if err := b.settleSubject(ctx, tx, task, worker, req); err != nil {
+			return nil, err
+		}
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
 }
@@ -998,7 +1178,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	linkSpec := &linkv1.TaskSpec{
 		Title: spec.GetTitle(), Brief: spec.GetBrief(), Kind: linkv1.TaskKind(spec.GetKind()), Files: spec.GetFiles(),
 		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(), Points: spec.GetPoints(),
-		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection,
+		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection, TestsTaskId: spec.TestsTaskId,
 	}
 	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
 	var refusal *Refusal
@@ -1011,6 +1191,11 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, linkSpec, checked.dependsOn, true)
 	if err != nil {
 		return "", err
+	}
+	if checked.testsTask != "" {
+		if err := setTestsTask(ctx, tx, id, &checked.testsTask); err != nil {
+			return "", err
+		}
 	}
 	if err := addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ADDED, byOwner: true}); err != nil {
 		return "", err
@@ -1029,7 +1214,9 @@ const taskSelect = `
 SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
     t.done_when, t.points, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
-    t.handoff_note, t.added_by_owner
+    t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
+    array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
+    t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, '')
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 // listTasks reads the tasks that match a condition on t, with their history.
@@ -1041,11 +1228,26 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Task, error) {
 		var t webv1.Task
 		var number, sprintNumber, kind, points, complexity int32
-		var state string
-		var outcome *int32
+		var state, harness, model string
+		var outcome, verdict, grade *int32
+		var flags []int32
 		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
 			&t.DependsOnTaskIds, &t.DoneWhen, &points, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
-			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner)
+			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner,
+			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model)
+		if verdict != nil {
+			value := webv1.ReviewVerdict(*verdict)
+			t.Verdict = &value
+		}
+		if grade != nil {
+			t.Grade = proto.Uint32(uint32(*grade))
+		}
+		for _, flag := range flags {
+			t.Flags = append(t.Flags, webv1.LedgerFlag(flag))
+		}
+		if t.HolderAgentId != nil {
+			t.HolderVendor = vendorOf(harness, model)
+		}
 		t.Number, t.Label = uint32(number), strconv.Itoa(int(sprintNumber))+"."+strconv.Itoa(int(number))
 		t.Kind, t.Points, t.Complexity = webv1.TaskKind(kind), uint32(points), webv1.WorkerComplexity(complexity)
 		t.State = webv1.TaskState(stateValues[state])
