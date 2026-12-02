@@ -186,6 +186,9 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	if h.current == nil {
 		return false, errStream
 	}
+	// The runner is asked before the filter's lock, because the runner's lock comes before it
+	// (issue 1872).
+	kept := h.store.keptInheritedStart(id)
 	unlock := sync.OnceFunc(h.filter.lockSecrets())
 	defer unlock()
 	if h.filter.containsSecret(id) {
@@ -245,7 +248,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		// At expiry, begin can find a receipt without reserving another worker.
 		lookupTime = cmd.ExpiresAt
 	}
-	decision, saved, err := h.store.begin(cmd, lookupTime)
+	decision, saved, err := h.store.begin(cmd, lookupTime, kept)
 	if err != nil {
 		return false, err
 	}

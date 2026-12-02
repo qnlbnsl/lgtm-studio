@@ -2363,16 +2363,6 @@ Note of 2026-11-29 on issue 1819: the failure did not come back. A client built 
 
 Note of 2026-12-02 on issue 1819 (s1-fix-1819): the likely cause is found, and three parts remain for the owner. Which entry the check A22 refused is still not known. The companion of the pinned asset 0.113.0 registers 14 built-in plugins and at least 36 bundled skills, and the account's settings at Anthropic turn several of them on without a change on the machine (for example `cc-plugin-easel`, `keybindings-help`, `claude-in-chrome` and the artifact skills). The fixed list held 4 plugins and 20 skills, so a start whose account had one of the others on ended as adapter missing. `adapterBuiltinsForVersion` now lists every built-in plugin and every bundled skill whose name the binary's registrations show; `TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter` proves a start with them. A refused start report now writes `start_report_refused` with the refusing lists and up to eight entries to the client's log, also from a keeper, whose standard error is now the client's (`TestStartReportRefusalNamesRefusedEntriesInLog`, `TestKeeperLogsStartReportRefusal`). Open for the owner: the end reason still reads adapter missing, and a reason of its own needs a new value in the contract, the server and the website; two bundled skills named through variables (with the aliases `ship` and `ship:steward`) and any server that a built-in plugin brings, such as the chart tool of `cc-plugin-easel`, are still refused; and whether skills are compared by name at all, since an empty settingSources list is meant to keep out every skill that is not built in.
 
-## 1823. Three Go tests fail at random
-
-Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run alone on a clean copy of the commit before the settable limits, and again after them.
-- `TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval` in `src/server/internal/link/` fails in two of three runs alone: "The feed after the barrier contained 1 references, want 0 saved references for the expected machines in order."
-- `TestSprintFiveHistoryEffects` in `src/linktest/` fails in about one of three runs: "Timed out waiting for the exact agent_started report at forwarded."
-- `TestSprintFiveTermination` in `src/linktest/` fails in about one of two runs after the settable limits: "Timed out waiting for the scripted agent to reach answered."
-
-What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-It blocks the gate, so it blocks the close of sprint 5.
-
 ## 1827. On macOS, a pending join to the agent's group can follow the proof that the group is gone
 
 Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 3). State: open, deferred.
@@ -2452,10 +2442,16 @@ Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Co
 Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` and `.aws` in every writable root of its sandbox. For a missing name, its sandbox launcher creates an empty mount point on the host and removes it after the command (`codex-rs/linux-sandbox/src/bwrap.rs` and `linux_run_main.rs`). The removal runs in the launcher's supervising process. Codex kills that process with SIGKILL when a command times out, and after a short grace when a turn is cancelled (`codex-rs/core/src/exec.rs`), so the mount points stay. A run of the pinned `codex sandbox` in a private namespace reproduced it: four empty folders stayed in its `/tmp` after the launcher was killed.
 `/tmp` is a writable root of every turn at "Edit without asking" and "Automatic review", because the adapter 2.12.1 sends `excludeSlashTmp: false` with each turn. CODEX_CONFIG therefore cannot remove it. The client can keep these folders out of the shared `/tmp` only by giving each Codex agent a private `/tmp`, which belongs to the isolation of agents that the owner placed after the move on 2026-11-30. The defect itself is Codex's.
 
-## 1872. A Steer handed to a keeper across a restart once did not settle
+## 1879. The echoed text of a steered turn was missing from the thread once after a client restart
 
-Found on 2026-12-02 by item s1-surv-X2. State: open.
-What happens: in one of three runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` under load, the Steer stayed open for the whole wait, and the restarted client then did not stop on SIGTERM. Alone, the case passed.
-What must hold: a command that a keeper took before a restart settles once after the restart, and the client stops on SIGTERM.
-Where: the keeper's settlement of taken commands (`settledAt` in `src/client/internal/runner/keeper.go`) and the client's attach.
-Note on 2026-12-02 (s1-fix-survival): the failure came back in two of about ten runs of the check, and a goroutine dump was not caught. Two parts are fixed. The restarted client's stop released a kept start that its keeper still held and waited for the keeper's lease (issue 1871). A report that the link refused while the client ran ended the agent, but the client's reader then left, so `link.gone` never closed and a kept command waited for ever (finding M1 of the second review of the keeper). Which report fault started the stall in the check is not known, so the entry stays open: a repeat now shows the lead failed with "other" instead of a Steer that stays open.
+Found on 2026-12-02 by the repair of issue 1872. State: open, not examined.
+In one of 31 loaded runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` after that repair, the Steer settled done and the lead went idle. The case then failed at its check of the lead's first turn with "The lead's first turn holds the piece "survival heard: survival steer message" 0 times, want once." The thread's items were not captured.
+What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the reports of the keeper that the restarted client numbers after the Steer, and the text of turn 1 in the lead's thread.
+
+## 1880. The update case of survival finds the lead not working after the move to the new client
+
+Found on 2026-12-02 by the repair of issue 1872. State: open, not examined.
+`TestSurvivalUpdate/NextIdleMoment` in `src/linktest/` failed in two of three runs on HEAD `ebb1476f`, once on a clean copy of HEAD and once on HEAD with the repair of issue 1872, after about 10.5 seconds each. It failed with "The lead did not stay working under its keeper of the older build while its turn ran." That check follows the wait for the inventory to adopt the kept start into the new run, and it requires the lead's latest state to be working and its keeper of the older build to live.
+What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+Where: the check after the update in `src/linktest/survival_update_test.go`, and the adoption of a kept start by the client of the current build.

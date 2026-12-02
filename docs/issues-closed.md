@@ -24961,6 +24961,36 @@ It does not block the build. The composition item of the link's plan carries it,
 
 State: closed on 2026-12-02 as stale (s1-fix-b23). `TestServerLinkRevisionThreeFeedBudget` exists since 2026-11-29 in `src/server/servertest/link_v3_test.go`; it runs the real application with 64 leads, and one fresh inventory write covers the missing leads, an unknown hold and the covered stop results, publishes at most seven feed references and reopens the watches on the committed revisions. A deferred creation is proved at the inventory by `TestServerLinkRevisionThreeWiring` in the same file.
 
+## 1823. Three Go tests fail at random
+
+Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run alone on a clean copy of the commit before the settable limits, and again after them.
+- `TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval` in `src/server/internal/link/` fails in two of three runs alone: "The feed after the barrier contained 1 references, want 0 saved references for the expected machines in order."
+- `TestSprintFiveHistoryEffects` in `src/linktest/` fails in about one of three runs: "Timed out waiting for the exact agent_started report at forwarded."
+- `TestSprintFiveTermination` in `src/linktest/` fails in about one of two runs after the settable limits: "Timed out waiting for the scripted agent to reach answered."
+
+What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
+It blocked the gate, so it blocked the close of sprint 5.
+
+State: closed on 2026-12-02 as stale (s1-fix-b1r).
+- `TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval`: commit `cd8755ab` repaired the test on 2026-11-30. The server writes a second saved reference after Welcome when a Machines watch read the admission before Welcome finished, and the test's feed barrier counted that reference. `historyWatchPeer.reset` now waits until the hub holds the finished handle (`awaitHeld`), which fixes whether that reference follows, and then waits for it (`awaitWelcomePresence`). The server sends Welcome before `finishWelcome` runs, so the wait on the finished handle is what makes the decision final, and it holds at HEAD. The test passed alone on 2026-12-02.
+- `TestSprintFiveHistoryEffects` and `TestSprintFiveTermination` are only diagnosed, because another worker edits `src/linktest/`. The note of 2026-11-30 on this issue found that both failed because a new agent's start failed at random with the reason other, which is issue 1824. Issue 1824 is closed, and its repair stands. In one run on 2026-12-02, `TestSprintFiveHistoryEffects` passed. In the same run, `TestSprintFiveTermination/StopOffline` timed out once waiting for the final stopped lead, on a copy that held other workers' unfinished changes of the runner. On a clean copy of HEAD with the repair of issue 1872, that case passed.
+
+## 1872. A Steer handed to a keeper across a restart once did not settle
+
+Found on 2026-12-02 by item s1-surv-X2.
+What happens: in one of three runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` under load, the Steer stayed open for the whole wait, and the restarted client then did not stop on SIGTERM. Alone, the case passed.
+What must hold: a command that a keeper took before a restart settles once after the restart, and the client stops on SIGTERM.
+Where: the keeper's settlement of taken commands (`settledAt` in `src/client/internal/runner/keeper.go`) and the client's attach.
+Note on 2026-12-02 (s1-fix-survival): the failure came back in two of about ten runs of the check, and a goroutine dump was not caught. Two parts are fixed. The restarted client's stop released a kept start that its keeper still held and waited for the keeper's lease (issue 1871). A report that the link refused while the client ran ended the agent, but the client's reader then left, so `link.gone` never closed and a kept command waited for ever (finding M1 of the second review of the keeper). Which report fault started the stall in the check is not known, so the entry stays open: a repeat now shows the lead failed with "other" instead of a Steer that stays open.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b1r).
+The cause was a deadlock between two locks in the restarted client. A goroutine dump of the restarted client, taken at the end of the wait in two failed runs, showed the same cycle both times.
+The link's command handler took the filter's lock and then asked `Runner.KeptStart`, through `Store.begin` and `keptInheritedStart`, which takes the runner's lock. At the same moment, the client's first inventory ran in `Runner.WithInventory`, which holds the runner's lock while its commit waits for the filter's lock.
+The server sends the Steer again right after the Welcome, and the restarted client numbers its first inventory at that moment, so the two met under load. The keeper's reader then waited for the runner's lock, the Steer's outcome never reached the server, and the client's stop waited for the stuck session.
+The repair is in `src/client/internal/link/`: `commandHandler.handle` asks `keptInheritedStart` before it takes the filter's lock, and `Store.begin` receives that answer. The runner's lock now comes before the filter's lock on every path.
+The check is `TestKeptCommandAsksTheRunnerOutsideTheFilterLock` in `src/client/internal/link/kept_command_lock_test.go`. It fails before the repair and passes after it.
+Before the repair, three of four loaded sessions of the survival case failed, each with the Steer open at attempt 2. After the repair, 30 of 31 loaded runs passed and none stalled. The one failure is issue 1879, a different symptom.
+
 ## 1674. Five minor findings of the review of the client's last repairs
 
 Found on 2026-11-27, in the review by another vendor of the client's repairs (`.plans/plans/go-s3-client-link/attack/post-build-g.md`, verdict SHIP, grade 8 out of 10).

@@ -238,16 +238,18 @@ func writeReceiptSeals(tx *bolt.Tx, seals []receiptSeal) error {
 // Begin records a new command before returning DecisionRun. It reports an adopted command as
 // DecisionRun; the command handler tells the two apart through begin.
 func (s *Store) Begin(c Command, now time.Time) (Decision, []byte, error) {
-	decision, result, err := s.begin(c, now)
+	decision, result, err := s.begin(c, now, s.keptInheritedStart(c.ID))
 	if decision == DecisionAdopted {
 		decision = DecisionRun
 	}
 	return decision, result.replayBytes(decision), err
 }
 
-func (s *Store) begin(c Command, now time.Time) (Decision, savedResult, error) {
-	// The runner is asked without the store lock, because its own lock comes before the store's.
-	kept := s.keptInheritedStart(c.ID)
+// begin decides a command. kept is keptInheritedStart's answer for the command. The caller asks
+// the runner for it while it holds neither the store's lock nor the filter's, because the runner's
+// lock comes before both: the runner commits its inventory and a release under its own lock
+// (issue 1872).
+func (s *Store) begin(c Command, now time.Time, kept string) (Decision, savedResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ready(); err != nil {
