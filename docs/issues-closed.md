@@ -25113,6 +25113,21 @@ It does not block the build.
 
 State: closed on 2026-12-02 as fixed (s1-fix-1881). The website keeps the teams of every project that is not archived open on a server (`useWorkspaceTeams` in `src/frontend/src/server/work-records.ts`) and puts them in the store, so `teamOf` and `teamsOf` name them. A card and the table of the Board name the team, a sprint's page names it with a link, the End result lists the teams of team leads, and the tree has a row for each team of a team lead with its lead and workers under it. A lane names the sentence of the unmet gate that keeps a card out. A sprint's page lists the gate of each next move and asks before it overrides an unmet gate. A task opens the part of the plan whose Markdown heading names its section. Test: `src/frontend/e2e/work-teams-and-gates.spec.ts`, whose four cases fail at HEAD `19c9a4f4` and pass with the fix.
 
+## 1883. The paired checks of account usage do not prove the reviewer refusal, the retry, the bell and the stage of a turn
+
+Found on 2026-12-02 by the conformance review of stage 1, part 4 (finding m5). State: closed.
+The fixes of that review were made in the server and the client, each with its own unit test. The paired checks in `src/linktest/account_usage_test.go` were left unchanged, because other work held that folder.
+What must hold: each outcome of checks U2, U3 and U4 of the design of account usage has a paired check that runs the real client and server and can fail.
+The missing parts are these.
+- U2 has no reviewer case. With the Codex account at 95 percent and the rule "other required", a reviewer must get the usage refusal and no stored worker.
+- U2 proves a retry that returns the same accepted choice only against a stand-in of the Agents part (`TestToolStartWorkerFallbacks`). The paired check should repeat a worker call with the same call identifier.
+- U3 proves the bell's single entry, its link to the account row and its clearing only against a scripted server (`src/frontend/e2e/account-usage.spec.ts`).
+- U4 requires one stage group with every token. Since the fix, a turn counts under the phase of the sprint whose task its agent holds, or else under its project's phase. U4 should run one turn in a known phase and expect two stage groups.
+Where: `testAccountUsageFallback` and `testAccountUsageLedger` in `src/linktest/account_usage_test.go`.
+It does not block the move.
+
+State: closed on 2026-12-02 as fixed (s1-fix-1883). The paired checks in `src/linktest/account_usage_test.go` now cover the missing parts, and no fault of the product turned up. U2: the new case `Reviewer` has a Claude Code test writer finish its tests with the Codex account at 95 percent and the rule "other required", and expects the usage refusal, no stored reviewer and a queued review task. The case `Fallback` repeats the accepted fallback call with its call identifier after every harness is above the threshold, and expects the first reply and one worker. U4: the case `Ledger` has the owner agree the Claude Code project's end result, and expects three stage groups: the first turns outside a known stage, the turn that entering 1 Define began under `define`, and the turn of the message about 2 Design under `design`. Each check failed under a mutation in a scratch copy: without the usage refusal of finding m1 the reviewer got the refusal of a vendor, with an empty stage at a turn's opening the stages showed one group, and without the read of a call's receipt the retry was refused. U3: the paired check observes the account watch that the bell reads (one row, one window, cleared by a lower reading). The bell's entry and its link to the account row need a browser against the Go server, which issue 1887 records.
+
 ## 1886. The website does not yet show two changes of the server from the fix of review conform-repositories-in
 
 Found on 2026-12-02 by the fix of the conformance review of stage 1, part 5 (findings m2 and m6). State: open.

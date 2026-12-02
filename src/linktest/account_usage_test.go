@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -26,9 +27,11 @@ func TestAccountUsageAccounts(t *testing.T) {
 	t.Run("Exhaustion", parallel(testAccountUsageExhaustion))
 }
 
-// TestAccountUsageWork checks a worker's fallback and the ledger of turns with its breakdown.
+// TestAccountUsageWork checks a worker's fallback and its retry, the usage refusal of a reviewer,
+// and the ledger of turns with its breakdown.
 func TestAccountUsageWork(t *testing.T) {
 	t.Run("Fallback", parallel(testAccountUsageFallback))
+	t.Run("Reviewer", parallel(testAccountUsageReviewer))
 	t.Run("Ledger", parallel(testAccountUsageLedger))
 }
 
@@ -261,13 +264,115 @@ func testAccountUsageFallback(t *testing.T) {
 	if workers := f.agentsWhere(func(agent *webv1.Agent) bool { return agent.GetTask() == "usage task refused" }); len(workers) != 0 {
 		t.Fatal("A refused start stored a worker.")
 	}
+
+	// A retry of the fallback call with its call identifier returns the accepted choice, although
+	// every harness is now above the threshold and a new call is refused.
+	var accepted *sprintSevenSideCall
+	for _, call := range f.relay.sideCalls() {
+		request, ok := call.request.(*linkv1.CallToolRequest)
+		if call.method == "CallTool" && !call.failed && ok && request.GetStartWorker().GetTask() == "usage task fallback" {
+			accepted = &call
+		}
+	}
+	if accepted == nil {
+		t.Fatal("The relay forwarded no answered call of start_worker for the fallback task.")
+	}
+	retry := connect.NewRequest(proto.Clone(accepted.request).(*linkv1.CallToolRequest))
+	retry.Header().Set(sprintSevenTokenHeader, accepted.token)
+	repeated, err := f.server.Link().CallTool(t.Context(), retry)
+	if err != nil || !proto.Equal(repeated.Msg, accepted.reply) || repeated.Msg.GetStartWorker().GetHarness() != "codex" ||
+		repeated.Msg.GetStartWorker().GetWorkerId() != second.GetId() {
+		t.Fatalf("The retry of the fallback call returned %v (%s), want the first reply with the Codex worker.", repeated, sprintSevenErr(err))
+	}
+	if workers := f.agentsWhere(func(agent *webv1.Agent) bool { return agent.GetTask() == "usage task fallback" }); len(workers) != 1 {
+		t.Fatalf("The retry left %d workers with the fallback task, want one.", len(workers))
+	}
+}
+
+// U2, a reviewer. With the Codex account above the threshold and the workflow's rule "other
+// required", the review of a Claude Code test writer's tests has no harness of another vendor
+// below its limit. The lead's start_worker gets the usage refusal, which it can wait out, not the
+// refusal of a vendor, and no reviewer is stored.
+func testAccountUsageReviewer(t *testing.T) {
+	f := newAccountUsageFixture(t)
+	board := &partThreeBFixture{partThreeAFixture: &partThreeAFixture{sprintSevenFixture: f.sprintSevenFixture,
+		work: lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}}
+	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
+		config := f.config(id)
+		switch n {
+		case 0:
+			config.Turns = [][]sprintSevenAction{{
+				sevenWait(partThreeAAgreed),
+				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
+					"name": "Parser", "goal": "Parse the language."}}),
+				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "added", ArgumentsFile: "tasks"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "writer-started", ArgumentsFile: "start-writer"}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "reviewer", ArgumentsFile: "start-reviewer"}),
+				sevenText("the lead tried to start the review"),
+			}}
+		case 1:
+			config.Turns = [][]sprintSevenAction{{
+				sevenCall(sprintSevenCall{Tool: "finish_task", Result: "finished", ArgumentsFile: "finish"}),
+				sevenText("the test writer finished its tests"),
+			}}
+		}
+		return config
+	}
+	lead, leadStart, project := board.createLead(t, "account usage reviewer goal")
+	board.agree(t, project, leadStart)
+	sprintID := partThreeAText(board.succeeded(t, leadStart, "plan"), "sprint_id")
+	board.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
+		partThreeATask("Lexer tests", "tests", []string{"lexer_test.go"})}})
+	tests := partThreeATaskIDs(t, board.succeeded(t, leadStart, "added"))["1.1"]
+	start := partThreeAStartOnTask(tests)
+	start["role"] = "test_writer"
+	board.writeArguments(t, leadStart, "start-writer", start)
+	writer := partThreeAText(board.succeeded(t, leadStart, "writer-started"), "worker_id")
+	writerStart, writerCommand := board.startAgentOf(t, writer)
+	if writerCommand.GetHarness() != "claude" {
+		t.Fatalf("The test writer started on %q, want Claude Code.", writerCommand.GetHarness())
+	}
+	board.writeArguments(t, writerStart, "finish", map[string]any{"task_id": tests, "outcome": "complete",
+		"summary": "The lexer's tests are written."})
+	if state := partThreeAText(board.succeeded(t, writerStart, "finished"), "state"); state != "review" {
+		t.Fatalf("finish_task of the tests task returned the state %q, want review.", state)
+	}
+	review := board.reviewOf(t, project, tests)
+
+	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 95, accountUsageHours(2), 55, accountUsageHours(120))))
+	f.rescan(t)
+	f.account(t, "codex", "the Codex account above the threshold", func(account *webv1.AccountUsage) bool {
+		return accountUsageLimit(account, "codex.primary").GetUsedBasisPoints() == 9500
+	})
+	board.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
+		partThreeBSetReviewVendor(t, workflow, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED)
+	})
+	board.writeArguments(t, leadStart, "start-reviewer", map[string]any{"role": "reviewer", "task_id": review.GetId()})
+	board.refusedWith(t, leadStart, lead, "reviewer", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT,
+		func(request *linkv1.CallToolRequest) bool {
+			return request.GetStartWorker().GetTaskId() == review.GetId()
+		})
+	f.log.wait(t, sprintSixWait, "the lead to end its turn", lead, sprintFiveIdle)
+	if reviewers := f.agentsWhere(func(agent *webv1.Agent) bool {
+		return agent.GetRole() == webv1.AgentRole_AGENT_ROLE_REVIEWER
+	}); len(reviewers) != 0 {
+		t.Fatal("A refused start of a reviewer stored a reviewer.")
+	}
+	if task := partThreeALabel(board.tasks(t, project), review.GetLabel()); task.GetState() != webv1.TaskState_TASK_STATE_QUEUED ||
+		task.GetHolderAgentId() != "" {
+		t.Fatalf("The review task is %s held by %q after the refusal, want it queued without a holder.", task.GetState(), task.GetHolderAgentId())
+	}
 }
 
 // U4, with the live readings of Claude Code and the turn usage of both harnesses. The two stand-ins
 // finish turns for two projects. The totals and the account shares match the counts they sent, and
 // drilling through project, stage, account and agent shows the same counts. An unknown model counts
 // its tokens with a partial price. A reconnect changes none of them. A live rate-limit event of
-// Claude Code changes its window and keeps the other.
+// Claude Code changes its window and keeps the other. The first turns begin before either project
+// has a phase and count outside a known stage. The owner's agreement of the Claude Code project's
+// end result puts the project into 1 Define, which prompts its lead, and moves it on to 2 Design,
+// whose message the lead reads in a turn after that. Each of those turns counts under the phase
+// in which it began, so the stages show three groups.
 func testAccountUsageLedger(t *testing.T) {
 	const claudeGoal, codexGoal = "account usage claude ledger goal", "account usage codex ledger goal"
 	f := newAccountUsageFixture(t)
@@ -282,6 +387,12 @@ func testAccountUsageLedger(t *testing.T) {
 				Quota: []map[string]any{quotaRow(accountUsageOpus, 100, 2000, 300, 40), quotaRow(accountUsageUnknown, 10, 0, 0, 5)},
 				RateLimits: []map[string]any{claudeRateLimit("overage", "rejected", 1, sevenDayReset),
 					claudeRateLimit("seven_day", "allowed_warning", 0.93, sevenDayReset)},
+			}, {
+				// The turn that the project's entry into 1 Define began: 40 tokens, all priced.
+				Quota: []map[string]any{quotaRow(accountUsageOpus, 30, 0, 0, 10)},
+			}, {
+				// The turn of the message that the project entered 2 Design: 25 tokens.
+				Quota: []map[string]any{quotaRow(accountUsageOpus, 20, 0, 0, 5)},
 			}}
 		case codexGoal:
 			// Codex counts its cached input inside its input: 600 new, 400 cached, 60 out.
@@ -289,7 +400,10 @@ func testAccountUsageLedger(t *testing.T) {
 		}
 		return nil
 	}
-	const claudeTokens, claudePriced, codexTokens = 2455, 2440, 1060
+	const codexTokens, defineTokens, designTokens = 1060, 40, 25
+	claudeTokens, claudePriced := uint64(2455), uint64(2440)
+	// stages are the expected tokens of each stage key; the empty key is outside a known stage.
+	stages := map[string]uint64{"": claudeTokens + codexTokens}
 	claudeLead, _, claudeProject := f.createLead(t, claudeGoal)
 	codexLead, _ := f.createCodexLead(t, codexGoal)
 	codexProject := f.log.wait(t, sprintSixWait, "the Codex lead's project", codexLead, func(agent *webv1.Agent) bool {
@@ -324,9 +438,14 @@ func testAccountUsageLedger(t *testing.T) {
 		if len(byAccount) != 2 || byAccount[claudeAccount].GetTokens() != claudeTokens || byAccount[codexAccount].GetTokens() != codexTokens {
 			t.Fatalf("%s the accounts show %v, want each account's share of the tokens.", when, byAccount)
 		}
-		stages := f.breakdown(t, webv1.UsageDimension_USAGE_DIMENSION_STAGE)
-		if len(stages.GetGroups()) != 1 || stages.GetGroups()[0].GetAmount().GetTokens() != claudeTokens+codexTokens {
-			t.Fatalf("%s the stages show %v, want one unassigned stage with every token.", when, stages.GetGroups())
+		byStage := usageGroups(f.breakdown(t, webv1.UsageDimension_USAGE_DIMENSION_STAGE))
+		if len(byStage) != len(stages) {
+			t.Fatalf("%s the stages show %v, want %v tokens by stage.", when, byStage, stages)
+		}
+		for key, tokens := range stages {
+			if byStage[key].GetTokens() != tokens {
+				t.Fatalf("%s the stages show %v, want %v tokens by stage.", when, byStage, stages)
+			}
 		}
 		agents := usageGroups(f.breakdown(t, webv1.UsageDimension_USAGE_DIMENSION_AGENT,
 			usageFilter(webv1.UsageDimension_USAGE_DIMENSION_PROJECT, claudeProject)))
@@ -350,6 +469,21 @@ func testAccountUsageLedger(t *testing.T) {
 		accountUsageLimit(claude, "overage") != nil {
 		t.Fatalf("The live reading shows %v, want seven_day warned at 93 percent, five_hour kept and no overage.", claude.GetLimits())
 	}
+
+	// The owner agrees the Claude Code project's end result. The project enters the first phase of
+	// the shipped build loop, 1 Define, where its lead's next turn begins, and then 2 Design, where
+	// the turn after it begins.
+	work := lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	if _, err := work.AgreeEndResult(t.Context(), partThreeBKeyed(&webv1.AgreeEndResultRequest{ProjectId: claudeProject})); err != nil {
+		t.Fatalf("The owner could not agree the Claude Code project's end result (%s).", connect.CodeOf(err))
+	}
+	claudeTokens, claudePriced = claudeTokens+defineTokens+designTokens, claudePriced+defineTokens+designTokens
+	stages["define"], stages["design"] = defineTokens, designTokens
+	waitFor(t, sprintSixWait, "the ledger to hold the turns in known phases", func() bool {
+		return f.breakdown(t, webv1.UsageDimension_USAGE_DIMENSION_UNSPECIFIED).GetPeriodTotal().GetTokens() == claudeTokens+codexTokens
+	})
+	f.log.wait(t, sprintSixWait, "the Claude Code lead to answer the agreement", claudeLead, sprintFiveIdle)
+	check("After the turns in known phases")
 
 	f.cut(t)
 	f.reopen(t)
