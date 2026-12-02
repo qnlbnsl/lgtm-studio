@@ -2,6 +2,9 @@ package runner
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -153,6 +156,24 @@ func codexSessionConfig(tools *acpToolServer) string {
 // after 300 seconds when its server sets none. The client holds a call for up to 10 minutes while
 // the server is away, and the limit leaves the client's own answer time to arrive.
 const codexToolTimeout = 12 * time.Minute
+
+// withCodexSearchPath returns the environment with the folder of the pinned ripgrep first on its
+// search path, as Codex's own package puts its folder codex-path first (issue 1856). Codex passes
+// its search path on to an agent's commands. An environment without a search path keeps the
+// system's default, and gets no folder.
+func withCodexSearchPath(env []string, folder string) []string {
+	if folder == "" {
+		return env
+	}
+	env = slices.Clone(env)
+	for i, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			env[i] = "PATH=" + folder + string(filepath.ListSeparator) + value
+			break
+		}
+	}
+	return env
+}
 
 // codexEnvironment is the fixed environment that a Codex adapter receives beside the
 // short list that every adapter receives.

@@ -35,6 +35,9 @@ type adapterLaunch struct {
 	Harness string `json:",omitempty"`
 	// CodexOverride is the verified Codex program that a Codex adapter runs.
 	CodexOverride string `json:",omitempty"`
+	// CodexSearchPath is the folder of the verified ripgrep, which holds nothing else. The guard
+	// puts it first on a Codex adapter's search path, as Codex's own package does (issue 1856).
+	CodexSearchPath string `json:",omitempty"`
 	// CodexTools is the tool server lgtm of a Codex start with tools. The guard writes it into the
 	// adapter's CODEX_CONFIG. Only the runner of the start sets it, after it granted the tools.
 	CodexTools *acpToolServer `json:",omitempty"`

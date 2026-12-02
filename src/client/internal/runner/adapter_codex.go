@@ -9,7 +9,7 @@ import (
 )
 
 // newCodexResolver returns the resolution of the pinned Codex launch for this host from
-// the cache at root. Each of its three parts has its own entry. A description installs
+// the cache at root. Each of its four parts has its own entry. A description installs
 // every missing part; a start only resolves installed parts.
 func newCodexResolver(ctx context.Context, root string) func(context.Context, bool) (adapterLaunch, error) {
 	pins, ok := codexPinsForPlatform(hostAdapterPlatform())
@@ -18,8 +18,8 @@ func newCodexResolver(ctx context.Context, root string) func(context.Context, bo
 }
 
 func newCodexPartsResolver(root string, pins codexPins, ok bool, hooks adapterCacheHooks) func(context.Context, bool) (adapterLaunch, error) {
-	caches := make([]*adapterCache, 0, 3)
-	for _, part := range []adapterPart{pins.Node, pins.Script, pins.Codex} {
+	caches := make([]*adapterCache, 0, 4)
+	for _, part := range []adapterPart{pins.Node, pins.Script, pins.Codex, pins.Ripgrep} {
 		part := part
 		open := func(ctx context.Context, asset string) (io.ReadCloser, error) {
 			for _, companion := range part.Companions {
@@ -50,17 +50,17 @@ func newCodexPartsResolver(root string, pins codexPins, ok bool, hooks adapterCa
 	}
 }
 
-// resolveCodexLaunch joins the verified parts: Node runs the adapter script, and the
-// adapter runs the pinned Codex.
+// resolveCodexLaunch joins the verified parts: Node runs the adapter script, the adapter runs
+// the pinned Codex, and the entry of ripgrep is the folder that the guard puts on the search path.
 func resolveCodexLaunch(ctx context.Context, caches []*adapterCache, install bool) (adapterLaunch, error) {
-	if len(caches) != 3 {
+	if len(caches) != 4 {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	launch := adapterLaunch{
 		Version: codexAdapterRelease, Harness: codexHarness,
-		Members: make(map[string][32]byte, 3), Identities: make(map[string]adapterFileIdentity, 3),
+		Members: make(map[string][32]byte, 4), Identities: make(map[string]adapterFileIdentity, 4),
 	}
-	var paths [3]string
+	var paths [4]string
 	for i, cache := range caches {
 		part, err := cache.resolve(ctx, install)
 		if err != nil {
@@ -76,7 +76,8 @@ func resolveCodexLaunch(ctx context.Context, caches []*adapterCache, install boo
 	}
 	launch.Program, launch.CodexOverride = paths[0], paths[2]
 	launch.Args = []string{paths[1]}
-	if filepath.Base(paths[1]) != codexScriptName {
+	launch.CodexSearchPath = filepath.Dir(paths[3])
+	if filepath.Base(paths[1]) != codexScriptName || filepath.Base(paths[3]) != codexRipgrepName {
 		return adapterLaunch{}, errGuardAdapter
 	}
 	return launch, nil

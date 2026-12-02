@@ -481,6 +481,15 @@ func validGuardLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
+	// The folder that a Codex adapter finds first on its search path holds a verified ripgrep.
+	if folder := launch.CodexSearchPath; folder != "" {
+		if launch.Harness != codexHarness || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder {
+			return false
+		}
+		if _, ok := launch.Members[filepath.Join(folder, codexRipgrepName)]; !ok {
+			return false
+		}
+	}
 	for path := range launch.Members {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return false
@@ -567,6 +576,10 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			}
 		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
 			continue
+		case "APP_SERVER_LOGS":
+			// The Codex adapter 2.12.1 writes a log file into this folder, and its first line holds
+			// the whole of CODEX_CONFIG, the secret of the tool server included (issue 1850).
+			continue
 		default:
 			if !strings.HasPrefix(key, "LC_") && !declared[key] {
 				continue
@@ -578,6 +591,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 		env = append(env, value)
 	}
 	if launch.Harness == codexHarness {
+		env = withCodexSearchPath(env, launch.CodexSearchPath)
 		return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...), true
 	}
 	if launch.ClaudeOverride != "" {

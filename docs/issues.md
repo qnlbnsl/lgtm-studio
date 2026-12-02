@@ -9235,6 +9235,9 @@ What happens:
 What must hold: a Codex session gets exactly LGTM Studio's tools and its role instructions, and no secret reaches a log.
 Where: `src/client/internal/runner/acp.go` and the Codex parts of the runner. Items 1 and 3 meet the decision on a private Codex folder, which waits for the sign-in that the server holds.
 Item 4 repaired on 2026-12-01: a Codex session gets the start's role instructions as its system prompt in append mode, which the pinned Codex adapter 2.12.1 adds to Codex's developer instructions on a new session and on a resume.
+Item 3 repaired on 2026-12-02: the Codex adapter 2.12.1 writes the whole of CODEX_CONFIG, the secret of the tool server included, into the first line of its log. It writes that log only when `APP_SERVER_LOGS` names a folder, and the guard now never passes that name to an adapter. Codex 0.172.0's app-server traces a request by its method only, and its clients of tool servers trace no command and no environment. The check is `TestCodexAdapterGetsNoLogFolder`.
+Item 1 read again on 2026-12-02: since the repair of issue 1861, the runner names no tool server in the session request, so the adapter skips nothing. Codex merges the table `lgtm` of CODEX_CONFIG key by key over a table of the same name in the owner's configuration, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply. The owner's other tool servers stay in every Codex session. Only a Codex home of LGTM Studio's own removes both, and that home waits for the owner's decision on the sign-in that the server holds.
+Item 2 read on 2026-12-02: the adapter's mode `agent`, which is "Automatic review", sends its approvals to Codex's own reviewer, by the mode's design. Which requests still reach the client is not verified with a real Codex.
 
 ## 1851. One refused model failed the whole description of Claude Code
 
@@ -9256,13 +9259,7 @@ Found on 2026-12-01 by check E7 of sprint 10. State: open.
 What happens: two Codex workers, one under a Codex lead and one under a Claude Code lead, began by naming a router of the owner's own global instructions, and one offered to review the owner's plugins. The client sets `project_doc_max_bytes` to zero, so Codex reads no AGENTS.md of the repository. Codex still reads the owner's global instructions and skills from its home folder.
 What must hold: an agent of LGTM Studio follows its role instructions, and the owner's global harness files apply only as the owner chooses.
 Where: the Codex session configuration in `src/client/internal/runner/harness_profile.go`, and the feature of 2026-12-01 on guardrail files and harness settings, global and per project, which is planned after the move.
-
-## 1856. A Codex agent has no `rg`, which a Codex package puts on its search path
-
-Found on 2026-12-01 by check E7 of sprint 10. State: open.
-What happens: a Codex worker listed files with `rg`, and the command failed with "command not found: rg". The worker then used `find`, and its task still worked. A Codex package ships ripgrep as `codex-path/rg`, and Codex's own install adds that folder to the search path. The client pins only `codex`, its two companion programs, Node and the adapter script, and the machine has no `rg`.
-What must hold: a Codex agent finds the tools that Codex's own install gives it.
-Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go` and the agent's environment in `harness_profile.go`. The client could pin ripgrep from the Codex release and put its folder on the agent's search path, or the guide could list `rg` as a requirement of a machine.
+Read on 2026-12-02: Codex 0.172.0 reads `AGENTS.override.md` or `AGENTS.md` from its home folder, and no setting turns that off (`codex-rs/codex-home/src/instructions/mod.rs`). The setting `skills.include_instructions` hides the list of skills from a turn, but not the global instructions. Only a Codex home of LGTM Studio's own removes both, so the repair waits for the owner's decision on that home and on the sign-in that the server holds.
 
 ## 1857. A Codex agent under bubblewrap leaves empty `.git`, `.codex` and `.agents` folders in the shared temporary folder
 
@@ -9270,6 +9267,8 @@ Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open.
 What happens: empty folders named `.git`, `.codex` and `.agents` appeared in the shared temporary folder at the same moment, during the Codex checks of 2026-12-01. These three names are the mount points that Codex's bubblewrap sandbox binds read-only inside each writable root, and bubblewrap creates a missing mount point on the host. A folder that holds `.git` counts as part of a Git work tree, so the client's scan refused every harness program below the temporary folder as an untrusted folder.
 What must hold: an agent's sandbox leaves no files outside the agent's own folders.
 Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Codex sandbox settings in `src/client/internal/runner/harness_profile.go`. The tests of `src/linktest` no longer use the shared temporary folder.
+Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` and `.aws` in every writable root of its sandbox. For a missing name, its sandbox launcher creates an empty mount point on the host and removes it after the command (`codex-rs/linux-sandbox/src/bwrap.rs` and `linux_run_main.rs`). The removal runs in the launcher's supervising process. Codex kills that process with SIGKILL when a command times out, and after a short grace when a turn is cancelled (`codex-rs/core/src/exec.rs`), so the mount points stay. A run of the pinned `codex sandbox` in a private namespace reproduced it: four empty folders stayed in its `/tmp` after the launcher was killed.
+`/tmp` is a writable root of every turn at "Edit without asking" and "Automatic review", because the adapter 2.12.1 sends `excludeSlashTmp: false` with each turn. CODEX_CONFIG therefore cannot remove it. The client can keep these folders out of the shared `/tmp` only by giving each Codex agent a private `/tmp`, which belongs to the isolation of agents that the owner placed after the move on 2026-11-30. The defect itself is Codex's.
 
 ## 1860. A frozen test of sprint 5 expects a restarted client to end an agent that it had not yet reported
 

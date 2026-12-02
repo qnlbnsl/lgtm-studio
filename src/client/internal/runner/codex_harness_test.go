@@ -35,13 +35,14 @@ func TestCodexPins(t *testing.T) {
 		if !ok {
 			t.Fatalf("no Codex pin for %s/%s", platform.OS, platform.Arch)
 		}
-		for _, part := range []adapterPart{pins.Script, pins.Node, pins.Codex} {
+		for _, part := range []adapterPart{pins.Script, pins.Node, pins.Codex, pins.Ripgrep} {
 			if !strings.HasPrefix(part.URL, "https://") || part.Asset == "" || part.Member == "" ||
 				part.MemberSize <= 0 || part.ArchiveSHA256 == ([32]byte{}) || part.MemberSHA256 == ([32]byte{}) {
 				t.Fatalf("an incomplete Codex part for %s/%s", platform.OS, platform.Arch)
 			}
 		}
-		if pins.Script.Stored != codexScriptName || pins.Node.Stored != codexNodeName || pins.Codex.Stored != codexBinaryName {
+		if pins.Script.Stored != codexScriptName || pins.Node.Stored != codexNodeName || pins.Codex.Stored != codexBinaryName ||
+			pins.Ripgrep.Stored != codexRipgrepName {
 			t.Fatal("a Codex part is stored under the wrong name")
 		}
 	}
@@ -64,7 +65,8 @@ func TestCodexPartsInstall(t *testing.T) {
 			return nil
 		})
 	})
-	contents := map[string][]byte{"node": []byte("#!/bin/sh\n"), "script": []byte("export {};\n"), "codex": []byte("#!/bin/sh\n")}
+	contents := map[string][]byte{"node": []byte("#!/bin/sh\n"), "script": []byte("export {};\n"), "codex": []byte("#!/bin/sh\n"),
+		"rg": []byte("#!/bin/sh\nexit 0\n")}
 	archives := map[string][]byte{}
 	part := func(asset, member, stored, key string, extra ...adapterFixtureMember) adapterPart {
 		members := append([]adapterFixtureMember{{name: member, data: contents[key]}}, extra...)
@@ -80,7 +82,8 @@ func TestCodexPartsInstall(t *testing.T) {
 			adapterFixtureMember{name: "package/package.json", data: []byte("{}")}),
 		Node: part("node.tar.gz", "node-v1/bin/node", codexNodeName, "node",
 			adapterFixtureMember{name: "node-v1/README.md", data: []byte("readme")}),
-		Codex: part("codex.tar.gz", "codex-target", codexBinaryName, "codex"),
+		Codex:   part("codex.tar.gz", "codex-target", codexBinaryName, "codex"),
+		Ripgrep: part("ripgrep.tar.gz", "ripgrep-1-target/rg", codexRipgrepName, "rg"),
 	}
 	var fetched []string
 	hooks := adapterCacheHooks{openArchive: func(_ context.Context, asset string) (io.ReadCloser, error) {
@@ -99,18 +102,26 @@ func TestCodexPartsInstall(t *testing.T) {
 	}
 	launch, err := resolve(t.Context(), true)
 	if err != nil {
-		t.Fatal("the description did not install the three Codex parts")
+		t.Fatal("the description did not install the four Codex parts")
 	}
 	if filepath.Base(launch.Program) != codexNodeName || len(launch.Args) != 1 ||
 		filepath.Base(launch.Args[0]) != codexScriptName || filepath.Base(launch.CodexOverride) != codexBinaryName ||
-		launch.Harness != codexHarness || len(launch.Members) != 3 || len(launch.Identities) != 3 || !validGuardLaunch(launch) {
+		launch.Harness != codexHarness || len(launch.Members) != 4 || len(launch.Identities) != 4 || !validGuardLaunch(launch) {
 		t.Fatal("the Codex launch does not run Node on the adapter script with the pinned Codex")
 	}
 	if launch.Members[launch.Args[0]] != sha256.Sum256(contents["script"]) {
 		t.Fatal("the adapter script is not verified by its own digest")
 	}
+	// Issue 1856: the folder on the search path holds the verified ripgrep and nothing else.
+	rg := filepath.Join(launch.CodexSearchPath, codexRipgrepName)
+	if launch.Members[rg] != sha256.Sum256(contents["rg"]) {
+		t.Fatal("the Codex launch has no verified ripgrep in its folder for the search path")
+	}
+	if names, err := os.ReadDir(launch.CodexSearchPath); err != nil || len(names) != 1 {
+		t.Fatal("the folder for the search path holds more than ripgrep")
+	}
 	again, err := resolve(t.Context(), false)
-	if err != nil || again.Program != launch.Program || len(fetched) != 3 {
+	if err != nil || again.Program != launch.Program || again.CodexSearchPath != launch.CodexSearchPath || len(fetched) != 4 {
 		t.Fatal("a start did not resolve the installed Codex parts without fetching")
 	}
 
@@ -145,6 +156,59 @@ func TestCodexGuardEnvironment(t *testing.T) {
 	for _, value := range env {
 		if strings.HasPrefix(value, "CLAUDE_") || strings.HasPrefix(value, "OPENAI_") || strings.HasPrefix(value, "CODEX_HOME=") {
 			t.Fatalf("the Codex environment carries %q", strings.SplitN(value, "=", 2)[0])
+		}
+	}
+}
+
+// Issue 1856: Codex's own package puts the folder of its ripgrep first on the search path. The
+// guard does the same with the verified ripgrep of the launch, and refuses a folder without one.
+func TestCodexSearchPathHoldsRipgrep(t *testing.T) {
+	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
+		CodexSearchPath: "/cache/ripgrep", Members: map[string][32]byte{"/cache/node": {}, "/cache/codex": {}}}
+	if validGuardLaunch(launch) {
+		t.Fatal("the guard accepted a folder for the search path without a verified ripgrep")
+	}
+	launch.Members["/cache/ripgrep/rg"] = [32]byte{}
+	if !validGuardLaunch(launch) {
+		t.Fatal("the guard refused a Codex launch with a verified ripgrep")
+	}
+	claude := launch
+	claude.Harness = ""
+	if validGuardLaunch(claude) {
+		t.Fatal("the guard accepted a folder for the search path of Claude Code")
+	}
+	env, ok := guardEnvironment([]string{"HOME=/home/owner", "PATH=/usr/bin:/bin"}, launch)
+	if !ok || !slices.Contains(env, "PATH=/cache/ripgrep:/usr/bin:/bin") {
+		t.Fatalf("the Codex adapter's search path is not the ripgrep folder before the owner's: %q", env)
+	}
+	if paths := slices.DeleteFunc(slices.Clone(env), func(v string) bool { return !strings.HasPrefix(v, "PATH=") }); len(paths) != 1 {
+		t.Fatal("the Codex environment holds more than one search path")
+	}
+	if env, ok := guardEnvironment([]string{"HOME=/home/owner"}, launch); !ok || slices.ContainsFunc(env, func(v string) bool {
+		return strings.HasPrefix(v, "PATH=")
+	}) {
+		t.Fatal("an environment without a search path got one that lacks the system's default")
+	}
+}
+
+// Issue 1850: the Codex adapter writes a log into the folder APP_SERVER_LOGS, and the log's first
+// line holds CODEX_CONFIG with the secret of the tool server. The owner's pairs cannot turn it on.
+func TestCodexAdapterGetsNoLogFolder(t *testing.T) {
+	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
+		Members:    map[string][32]byte{"/cache/node": {}, "/cache/codex": {}},
+		CodexTools: &acpToolServer{Command: "/cache/lgtm-tools", Secret: "tools-secret-fixture"}}
+	source := append([]string{"HOME=/home/owner", "PATH=/usr/bin"},
+		AgentEnvironment([]string{"APP_SERVER_LOGS=/home/owner/logs", "GOFLAGS=-mod=mod"})...)
+	env, ok := guardEnvironment(source, launch)
+	if !ok {
+		t.Fatal("the guard refused the Codex environment")
+	}
+	if !slices.Contains(env, "GOFLAGS=-mod=mod") {
+		t.Fatal("the guard dropped an ordinary pair of the owner")
+	}
+	for _, value := range env {
+		if strings.HasPrefix(value, "APP_SERVER_LOGS=") {
+			t.Fatal("the Codex adapter received a folder for its log, which would hold the tools' secret")
 		}
 	}
 }

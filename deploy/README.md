@@ -256,7 +256,9 @@ not read.
 
 The installer refuses `PATH`, `HOME`, and every name that starts with
 `LGTM_`, `CLAUDE_`, `CODEX_`, `ANTHROPIC_` or `OPENAI_`. The client keeps
-these away from its agents on purpose. A run without the options keeps the
+these away from its agents on purpose. The client also keeps
+`APP_SERVER_LOGS` away from a Codex agent, because the Codex adapter's log
+would hold the secret of LGTM Studio's tool server. A run without the options keeps the
 limit and the names saved earlier, and a later `--agent-env` adds a name
 beside them. Both are saved in `settings.json` in the client's state folder,
 as `agent_limit` and `agent_environment`.
@@ -320,6 +322,10 @@ bubblewrap:
   Codex's sandbox and answered with its output. The builder's call of `rg`
   failed, because the client does not install the `rg` of a Codex package
   (issue 1856), and the builder used `find` instead.
+
+The client now installs the ripgrep 15.2.0 that Codex 0.172.0's own package
+pins, in an entry of its own, and puts that folder first on a Codex agent's
+search path (issue 1856, closed). No run with a real Codex has checked it yet.
 
 A Codex agent reads the owner's own global Codex instructions and skills
 (issue 1855). The server accepts a Codex builder once the selection registry's

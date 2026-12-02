@@ -7,15 +7,19 @@ import "encoding/hex"
 // The adapter's current home is agentclientprotocol/codex-acp. Its release
 // 2.12.1 of 2026-11-26 is published only as an npm package: one JavaScript
 // file that needs Node and a Codex executable, and no program per platform.
-// The client therefore pins three archives and verifies each by its SHA-256
+// The client therefore pins four archives and verifies each by its SHA-256
 // digest: the adapter's npm package, the Codex release that the adapter
-// requires (^0.172.0), and a Node release on the long-term support line.
+// requires (^0.172.0), a Node release on the long-term support line, and the
+// ripgrep that Codex's own package ships.
 // The adapter receives the pinned Codex through CODEX_PATH, so it never runs
 // a Codex from the search path or from npm.
 const (
 	codexAdapterRelease = "2.12.1"
 	codexRelease        = "0.172.0"
 	codexNodeRelease    = "26.13.1"
+	// codexRipgrepRelease is the ripgrep of Codex 0.172.0's own package
+	// (scripts/codex_package/rg, which pins the archives of the ripgrep release below).
+	codexRipgrepRelease = "15.2.0"
 
 	codexScriptName = "codex-acp.mjs"
 	codexNodeName   = "node"
@@ -30,6 +34,11 @@ const (
 	// lines 149 to 161 and src/bundled_bwrap.rs line 134). So a Codex agent below Full access can
 	// run shell commands on a Linux machine without bubblewrap (issue 1854). macOS uses Seatbelt.
 	codexBwrapName = "bwrap"
+	// codexRipgrepName is ripgrep. A Codex package keeps it in its folder codex-path, which Codex
+	// puts first on its search path (codex-rs/arg0/src/lib.rs, path_env_with_package_path_dir), so
+	// a Codex agent expects rg. The client stores it in an entry of its own, which holds nothing
+	// else, and the guard puts that folder first on a Codex adapter's search path (issue 1856).
+	codexRipgrepName = "rg"
 )
 
 // codexPinRow is one archive of a part. An empty suffix means every platform.
@@ -116,6 +125,26 @@ var codexNodeRows = []codexPinRow{
 		"266dec4dce3a6cdcf5cdc38722a00cf5ae6a12cc51068d2a227655bbb75751ec", 147_366_176},
 }
 
+// The ripgrep of each platform, as Codex 0.172.0 pins it: a static musl program for Linux on
+// amd64, and a GNU program on arm64, where the client's Node needs the GNU C Library anyway.
+var codexRipgrepRows = []codexPinRow{
+	{"linux-amd64",
+		"https://github.com/BurntSushi/ripgrep/releases/download/" + codexRipgrepRelease + "/ripgrep-" + codexRipgrepRelease + "-x86_64-unknown-linux-musl.tar.gz",
+		"33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c",
+		"ripgrep-" + codexRipgrepRelease + "-x86_64-unknown-linux-musl/rg",
+		"e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849", 5_408_904},
+	{"linux-arm64",
+		"https://github.com/BurntSushi/ripgrep/releases/download/" + codexRipgrepRelease + "/ripgrep-" + codexRipgrepRelease + "-aarch64-unknown-linux-gnu.tar.gz",
+		"a740b91c82eaf9914cfedd353572f2791cbe0162c84101ee0951058f4dcbc90d",
+		"ripgrep-" + codexRipgrepRelease + "-aarch64-unknown-linux-gnu/rg",
+		"e36d0eb52e70696bdf1781392722e05a21bb91d3b7b762ef5ec20e5df2ec687b", 4_506_992},
+	{"darwin-arm64",
+		"https://github.com/BurntSushi/ripgrep/releases/download/" + codexRipgrepRelease + "/ripgrep-" + codexRipgrepRelease + "-aarch64-apple-darwin.tar.gz",
+		"3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4",
+		"ripgrep-" + codexRipgrepRelease + "-aarch64-apple-darwin/rg",
+		"a326a1fb48074202e9ad41e4cd1e389eeea372c8c6f7d7e80da81176d5d9430e", 4_014_576},
+}
+
 // adapterPart is one pinned archive that holds exactly one member the launch uses.
 // Other members of the archive are skipped. The member is stored under Stored.
 type adapterPart struct {
@@ -130,9 +159,9 @@ type adapterPart struct {
 	Companions []adapterPart
 }
 
-// codexPins are the three parts of a Codex launch: the script, Node and Codex.
+// codexPins are the four parts of a Codex launch: the script, Node, Codex and ripgrep.
 type codexPins struct {
-	Script, Node, Codex adapterPart
+	Script, Node, Codex, Ripgrep adapterPart
 }
 
 func (row codexPinRow) part(version, stored string) (adapterPart, bool) {
@@ -184,6 +213,7 @@ func codexPinsForPlatform(platform adapterPlatform) (codexPins, bool) {
 	}{
 		{codexNodeRows, &pins.Node, "node-" + codexNodeRelease, codexNodeName},
 		{codexBinaryRows, &pins.Codex, "codex-" + codexRelease, codexBinaryName},
+		{codexRipgrepRows, &pins.Ripgrep, "ripgrep-" + codexRipgrepRelease, codexRipgrepName},
 	} {
 		found := false
 		for _, row := range group.rows {
