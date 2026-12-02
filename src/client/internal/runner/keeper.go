@@ -430,20 +430,34 @@ func (k *keeper) wake() {
 	}
 }
 
-// endNow ends the agent at once, as a stop does. The keeper keeps the end as the client's ack.
+// endNow ends the agent at once, as a stop does. The keeper keeps the end as the client's ack. Once
+// the agent is gone or handed over, EndNow is only the client's word that it took that end: a stop
+// then would release the start a second time and report a second end, which a client could read
+// before the keeper ends and take for a failed handover (issue 1882).
 func (k *keeper) endNow() {
 	k.mu.Lock()
 	k.acknowledged = true
+	over := k.gone != nil || k.handed != nil
 	k.mu.Unlock()
+	if over {
+		k.wake()
+		return
+	}
 	k.stopAgent()
 }
 
-// stopAgent ends the agent once, as a stop does.
+// stopAgent ends the agent once, as a stop does. A start that still waits for its instructions
+// is told at once that it gets none, because it will never spawn (issue 1888).
 func (k *keeper) stopAgent() {
 	k.mu.Lock()
 	ending := k.ending
 	k.ending = true
+	guidance := k.guidance
+	k.guidance = nil
 	k.mu.Unlock()
+	if guidance != nil {
+		close(guidance.done)
+	}
 	k.wake()
 	if ending {
 		return
@@ -692,6 +706,11 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 // agent was stopped, and no keeper resumes it.
 func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	k.mu.Lock()
+	if k.gone != nil || k.handed != nil {
+		// The keeper reports its agent's end once (issue 1882).
+		k.mu.Unlock()
+		return
+	}
 	closed, forced, session := k.inputClosed, k.forced, k.handSession
 	stopped := k.ending && !forced
 	k.mu.Unlock()
@@ -961,10 +980,18 @@ func (k *keeper) answerTool(answer *keeperv1.ToolAnswer) {
 	close(wait.done)
 }
 
+// errKeeperEnding refuses the instructions of a start whose keeper ends its agent. The code is one
+// that fetchInstructions does not try again.
+var errKeeperEnding = connect.NewError(connect.CodeFailedPrecondition, errors.New("runner: the keeper ends its agent"))
+
 // GetStartInstructions asks the client for the start's instructions. The keeper holds the
-// question while no client is attached.
+// question while no client is attached, until it ends its agent.
 func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error) {
 	k.mu.Lock()
+	if k.ending {
+		k.mu.Unlock()
+		return nil, errKeeperEnding
+	}
 	wait := k.guidance
 	if wait == nil {
 		wait = &keeperWait[*keeperv1.Instructions]{
@@ -989,6 +1016,12 @@ func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartIns
 	}
 	if response := wait.answer.GetResponse(); response != nil {
 		return response, nil
+	}
+	k.mu.Lock()
+	ending := k.ending
+	k.mu.Unlock()
+	if ending {
+		return nil, errKeeperEnding
 	}
 	return nil, connect.NewError(connect.CodeUnavailable, errInstructionsMissing)
 }

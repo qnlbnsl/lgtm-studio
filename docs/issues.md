@@ -2417,14 +2417,6 @@ Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` an
 
 Note (2026-12-02, orchestrator): the empty `/tmp/.git` appeared again several times during the afternoon, created by this machine's user and removed within seconds, while no test of the repository had `/tmp` as its working folder. While it exists, `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` in `src/client/internal/app/` fails, because the harness scan does not trust a probe below a folder that holds a `.git` entry. A test that depends on the shared temporary folder having no `.git` entry is therefore not reliable on a machine that runs Codex agents.
 
-## 1882. The update case of survival once found no keeper of the current build after the turn ended
-
-Found on 2026-12-02 by the repair of issue 1880. State: open, not examined.
-In one of 51 runs of `TestSurvivalUpdate/NextIdleMoment`, the lead went idle after its turn, and no keeper of the current build took the same start within 45 seconds. The case failed with "Timed out waiting for a keeper of the current build for the same start." The run gave no further detail. The case now names the start's record, its keeper's program, the lead on the server and the end of the client's log at that point.
-What must hold: an agent under a keeper of another build moves to a keeper of the current build at its next idle moment, or its failure is a fault of the product that gets its own issue.
-Where: `handOverLocked`, `handedOver` and `resumeHandover` in `src/client/internal/runner/keeper_client.go`, and the wait for the moved keeper in `src/linktest/survival_update_test.go`.
-It blocks the move, because survival of an update is part 1 of stage 1.
-
 ## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
 
 Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: open.

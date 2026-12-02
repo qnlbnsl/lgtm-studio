@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,10 +103,11 @@ func testSurvivalUpdateHandover(t *testing.T) {
 			survivalProgram(record.KeeperPID) == current {
 			moved = record
 		} else if time.Now().After(deadline) {
-			t.Fatalf("Timed out waiting for a keeper of the current build for the same start. The start's record: %+v (found %v), its keeper's program %q, the older keeper alive %v. The lead on the server: %s. The end of the client's log: %s",
-				record, ok, survivalProgram(record.KeeperPID), lifecycleProcessAlive(keeper.KeeperPID),
-				scalar[string](t, f.db, "SELECT format('%s, start %s, run %s', state, start_id, run_id) FROM agents WHERE id=$1", lead),
-				survivalClientLog(f.proc))
+			t.Fatalf("Timed out waiting for a keeper of the current build for the same start. The start's record: %+v (found %v), its keeper's program %q, the older keeper %d alive %v. The lead on the server: %s. The stand-in's journal: %s. The end of the client's log: %s. The end of the keepers' log: %s",
+				record, ok, survivalProgram(record.KeeperPID), keeper.KeeperPID, lifecycleProcessAlive(keeper.KeeperPID),
+				scalar[string](t, f.db, "SELECT format('%s, start %s, run %s, failure %s', state, start_id, run_id, failure_reason) FROM agents WHERE id=$1", lead),
+				survivalJournal(f.journal(t, leadStart)),
+				survivalClientLog(f.proc), survivalKeepersLog(f.opts.StateDir))
 		}
 	}
 	waitFor(t, sprintSixWait, "the older keeper to exit", func() bool { return !lifecycleProcessAlive(keeper.KeeperPID) })
@@ -163,6 +165,27 @@ func survivalProgram(pid int) string {
 func survivalClientLog(p *lifecycleProcess) string {
 	data, _ := os.ReadFile(filepath.Join(p.control, "client.log"))
 	return string(data[max(0, len(data)-2048):])
+}
+
+// survivalJournal names the methods of a stand-in's journal in order, for a failure's message. A
+// reply that the stand-in sent is marked.
+func survivalJournal(frames []sprintSixFrame) string {
+	methods := make([]string, 0, len(frames))
+	for _, frame := range frames {
+		method := frame.Method
+		if frame.Sent {
+			method = "sent:" + method
+		}
+		methods = append(methods, method)
+	}
+	return strings.Join(methods, ", ")
+}
+
+// survivalKeepersLog returns the end of the log that the keepers of a client's state folder write,
+// for a failure's message.
+func survivalKeepersLog(stateDir string) string {
+	data, _ := os.ReadFile(filepath.Join(stateDir, "keepers.log"))
+	return string(data[max(0, len(data)-4096):])
 }
 
 // survivalCount counts the items that match.

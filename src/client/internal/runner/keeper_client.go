@@ -1560,11 +1560,21 @@ func endKeeperByFrame(dir string, record guardJournal) bool {
 	}
 	link.endNow()
 	// The writer sends the frame; the keeper's end closes the connection, which the reader sees.
+	// The keeper relays the checkpoints of its runner to the attached client when the client runs
+	// with checkpoints, which only tests do, and its stop of a start that never spawned waits for
+	// stop-latched. This client passes each one, as a client without a checkpoint of its own does,
+	// so that the stop goes on (issue 1888).
 	go func() {
 		for {
-			if _, err := readKeeperFrame(link.conn.raw); err != nil {
+			frame, err := readKeeperFrame(link.conn.raw)
+			if err != nil {
 				link.conn.close()
 				return
+			}
+			if checkpoint := frame.GetCheckpoint(); checkpoint != nil {
+				link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_CheckpointPassed{
+					CheckpointPassed: &keeperv1.CheckpointPassed{Id: checkpoint.GetId()},
+				}})
 			}
 		}
 	}()
