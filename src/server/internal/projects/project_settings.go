@@ -26,10 +26,13 @@ const (
 )
 
 var (
-	errProjectMissing          = store.NewDomainError("The project was not found.")
-	errProjectNoMergeTarget    = store.NewDomainError("This project has no merge target.")
-	errProjectRepositoryKind   = store.NewDomainError("The repository's own project cannot be archived.")
-	errProjectAgentsNotStopped = store.NewDomainError("An agent of the project has not stopped.")
+	errProjectMissing       = store.NewDomainError("The project was not found.")
+	errProjectNoMergeTarget = store.NewDomainError("This project has no merge target.")
+	// errProjectMainBranchUnusable refuses a work project whose default merge target, the
+	// repository's main branch, breaks Git's rules for a branch name.
+	errProjectMainBranchUnusable = store.NewDomainError("The repository's main branch is not a valid branch name.")
+	errProjectRepositoryKind     = store.NewDomainError("The repository's own project cannot be archived.")
+	errProjectAgentsNotStopped   = store.NewDomainError("An agent of the project has not stopped.")
 )
 
 func projectBranchError() error {

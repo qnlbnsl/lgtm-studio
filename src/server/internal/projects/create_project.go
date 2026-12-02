@@ -336,6 +336,11 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 	} else {
 		branch = new(projectBranch(name, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
+		// The default target is the main branch from the folder's facts, which the reports check
+		// only as text. It is the start point of the lead's worktree too.
+		if !validBranchName(*mergeTarget) {
+			return nil, errProjectMainBranchUnusable
+		}
 	}
 	// A work project carries only an open line of its repository's plan. The repository's watch
 	// then shows the project on the line at once.
@@ -456,7 +461,8 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal:
+	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+		errProjectMainBranchUnusable:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:
 		return connect.NewError(connect.CodeAlreadyExists, err)

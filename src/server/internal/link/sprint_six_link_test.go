@@ -53,6 +53,38 @@ func TestRevisionFourCommands(t *testing.T) {
 			t.Error("The outbox accepted an invalid instructions hash.")
 		}
 	})
+	t.Run("StartPointAndToolSetAreChecked", func(t *testing.T) {
+		worktree := func() *linkv1.StartAgent {
+			return &linkv1.StartAgent{
+				AgentId: revisionFourAgent, Harness: "claude", ResolvedPath: "/fixture/checkout",
+				Goal: "Work on the branch.", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+				WorktreeBranch: proto.String("work/topic"), WorktreeStartPoint: proto.String("release/1"),
+				ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+			}
+		}
+		for _, point := range []string{"release/1", "0123456789abcdef0123456789abcdef01234567"} {
+			start := worktree()
+			start.WorktreeStartPoint = proto.String(point)
+			action := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
+			if _, clean, err := commandAction(sprintFiveActionInput(action)); err != nil || !proto.Equal(clean, action) {
+				t.Fatalf("The outbox refused or changed the start point %q: %v.", point, err)
+			}
+		}
+		for _, point := range []string{"", "a..b", "-main", "main.lock", "has space", strings.Repeat("b", 256)} {
+			start := worktree()
+			start.WorktreeStartPoint = proto.String(point)
+			if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}); !errors.Is(err, ErrInvalidMessage) {
+				t.Errorf("The outbox accepted the start point %q.", point)
+			}
+		}
+		for _, set := range []linkv1.AgentToolSet{-1, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY + 1} {
+			start := worktree()
+			start.ToolSet = set
+			if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}); !errors.Is(err, ErrInvalidMessage) {
+				t.Errorf("The outbox accepted the tool set %d.", set)
+			}
+		}
+	})
 	t.Run("SteerKeepsItsTarget", func(t *testing.T) {
 		steer := &linkv1.Steer{AgentId: revisionFourAgent, StartId: revisionFourStart, Turn: 3, Item: 5, Text: " Keep this text. "}
 		action := &linkv1.Command{Action: &linkv1.Command_Steer{Steer: steer}}

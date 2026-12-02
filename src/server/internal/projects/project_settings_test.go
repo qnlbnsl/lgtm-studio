@@ -184,6 +184,18 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 			f.requireUnchanged(t, before)
 		}
 	})
+	t.Run("UnusableMainBranch", func(t *testing.T) {
+		// The main branch comes from the folder's facts. A work project without a target of its
+		// own takes it as its merge target and its lead's start point.
+		defer execProjectMigrationSQL(t, f.observer, "UPDATE repositories SET main_branch = 'main' WHERE id = $1", repo)
+		for _, branch := range []string{"a..b", "-main", strings.Repeat("b", 256)} {
+			execProjectMigrationSQL(t, f.observer, "UPDATE repositories SET main_branch = $2 WHERE id = $1", repo, branch)
+			before := f.snapshot(t)
+			requireOperationRefusal(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "work-unusable-main"),
+				connect.CodeFailedPrecondition, "The repository's main branch is not a valid branch name.")
+			f.requireUnchanged(t, before)
+		}
+	})
 	t.Run("InvalidKindAndPlanLine", func(t *testing.T) {
 		kind := createProjectRequest(f.machine, repo)
 		kind.Kind = webv1.ProjectKind(7)

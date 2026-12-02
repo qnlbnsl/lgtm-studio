@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -59,16 +60,31 @@ func (d *mergeLinkDouble) sent() []mergeSentCommand {
 	return append([]mergeSentCommand(nil), d.commands...)
 }
 
-// mergeNoticeDouble records the merge notices in the order of their writes.
+// mergeNoticeDouble records the merge notices in the order of their writes. With a probe, it also
+// records whether the write that sends a notice holds the lock of the probe's machine, as the real
+// notices need, because they deliver a message to the repository agent.
 type mergeNoticeDouble struct {
 	mu      sync.Mutex
 	notices []projects.MergeNotice
+	probe   *pgx.Conn
+	machine string
+	locked  []bool
 }
 
-func (d *mergeNoticeDouble) MergeChanged(_ context.Context, _ *store.Tx, notice projects.MergeNotice) error {
+func (d *mergeNoticeDouble) MergeChanged(ctx context.Context, _ *store.Tx, notice projects.MergeNotice) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.notices = append(d.notices, notice)
+	if d.probe != nil {
+		// The probe runs outside the write. It takes the machine's row lock at once, or fails because
+		// the write holds it.
+		_, err := d.probe.Exec(ctx, "SELECT FROM machines WHERE id = $1 FOR NO KEY UPDATE NOWAIT", d.machine)
+		var pgErr *pgconn.PgError
+		if err != nil && !(errors.As(err, &pgErr) && pgErr.Code == "55P03") {
+			return err
+		}
+		d.locked = append(d.locked, err != nil)
+	}
 	return nil
 }
 
@@ -283,8 +299,17 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 		notice.RepositoryID != f.repository || notice.Merge.GetMergeCommit() != merge.GetMergeCommit() {
 		t.Fatalf("The repository agent must hear of the merge, about the project's lead, got %+v.", notice)
 	}
-	if again, err := f.request(t, project, ""); err != nil || again != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_ALREADY_MERGED || len(f.link.sent()) != 1 {
-		t.Fatal("A merged project's merge into the same target must be reported as done, and not sent.")
+	// The branch may hold new commits since the merge. Only the client can tell that nothing is
+	// new, so a new request into the same target is sent again.
+	if again, err := f.request(t, project, ""); err != nil || again != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT || len(f.link.sent()) != 2 {
+		t.Fatalf("A merged project's new merge into the same target must be sent again, got %v and %v.", again, err)
+	}
+	if resent := f.link.sent()[1].command.GetMergeBranch(); resent.GetTarget() != "team/sprint" || resent.GetBranch() != branch ||
+		resent.GetOperationId() == sent[0].command.GetMergeBranch().GetOperationId() {
+		t.Fatalf("The new merge must be a new operation of the same branch into the same target, got %v.", resent)
+	}
+	if merge := f.merge(t, project); merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_MERGING || merge.MergeCommit != nil {
+		t.Fatalf("The new merge must run and clear the earlier merge commit, got %v.", merge)
 	}
 	if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = $1)`, project) {
@@ -361,6 +386,61 @@ func TestMergeIntoBaseBranch(t *testing.T) {
 	f.report(t, resent, &linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{BranchHead: "4444", AlreadyMerged: true}}})
 	if merge := f.merge(t, project); merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_MERGED || merge.GetApproved() || merge.MergeCommit != nil {
 		t.Fatalf("A branch that was merged already must leave the project merged, without a merge commit and without the approval, got %v.", merge)
+	}
+
+	// A merged project's new merge into the base branch waits for the owner again.
+	if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER ||
+		len(f.link.sent()) != 2 {
+		t.Fatalf("A merged project's new merge into the base branch must wait for the owner, got %v and %v.", outcome, err)
+	}
+	if merge := f.merge(t, project); merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER || merge.GetApproved() {
+		t.Fatalf("The new merge must wait without the earlier approval, got %v.", merge)
+	}
+}
+
+// TestMergeNoticesHoldTheMachineLock: the owner's approval and decline send a notice to the
+// repository agent, and the notice's delivery needs the lock of the agent's machine. A write that
+// sends a notice without that lock races a message of the owner to the same idle agent.
+func TestMergeNoticesHoldTheMachineLock(t *testing.T) {
+	f := newMergeFixture(t)
+	f.notices.probe, f.notices.machine = f.observer, f.machine
+	declined, _, _ := f.workProject(t, f.repository, f.main, "main")
+	approved, _, _ := f.workProject(t, f.repository, f.main, "main")
+	for _, project := range []string{declined, approved} {
+		if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
+			t.Fatalf("The merge must wait for the owner, got %v and %v.", outcome, err)
+		}
+	}
+	if _, err := f.service.DeclineMerge(t.Context(), keyed(&webv1.DeclineMergeRequest{ProjectId: declined}, "decline-lock")); err != nil {
+		t.Fatalf("The owner's decline was refused: %v", err)
+	}
+	if _, err := f.service.ApproveMerge(t.Context(), keyed(&webv1.ApproveMergeRequest{ProjectId: approved}, "approve-lock")); err != nil {
+		t.Fatalf("The owner's approval was refused: %v", err)
+	}
+	f.notices.mu.Lock()
+	defer f.notices.mu.Unlock()
+	if len(f.notices.locked) != 2 || !f.notices.locked[0] || !f.notices.locked[1] {
+		t.Fatalf("The decline and the approval must hold the machine's lock when they send their notice, got %v.", f.notices.locked)
+	}
+}
+
+// TestApproveMergeOfArchivedProject: the owner's approval of a merge that waited when its project
+// was archived sends nothing, as a request of an archived project's merge is refused.
+func TestApproveMergeOfArchivedProject(t *testing.T) {
+	f := newMergeFixture(t)
+	project, _, _ := f.workProject(t, f.repository, f.main, "main")
+	if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
+		t.Fatalf("The merge must wait for the owner, got %v and %v.", outcome, err)
+	}
+	f.exec(t, "UPDATE projects SET archived = true WHERE id = $1", project)
+	if _, err := f.service.ApproveMerge(t.Context(), keyed(&webv1.ApproveMergeRequest{ProjectId: project}, "approve-archived")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("The approval of an archived project's merge must be refused with failed_precondition, got %v.", err)
+	}
+	if len(f.link.sent()) != 0 || f.merge(t, project).GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER {
+		t.Fatal("A refused approval must send nothing and leave the merge waiting.")
+	}
+	if _, err := f.service.DeclineMerge(t.Context(), keyed(&webv1.DeclineMergeRequest{ProjectId: project}, "decline-archived")); err != nil {
+		t.Fatalf("The owner must still be able to decline the archived project's waiting merge: %v", err)
 	}
 }
 

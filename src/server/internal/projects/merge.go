@@ -217,8 +217,6 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 				}
 			}
 			return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER, nil
-		case stored.state == mergeStateMerged && stored.target == target:
-			return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_ALREADY_MERGED, nil
 		case stored.state == mergeStateRefused && stored.approved && stored.target == target:
 			// The owner's approval holds until the merge succeeds.
 			if err := s.sendMerge(ctx, tx, id, project, checkout); err != nil {
@@ -228,7 +226,9 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 		}
 	}
 
-	// A new request replaces a declined, refused or merged one.
+	// A new request replaces a declined, refused or merged one. A merged project may have new
+	// commits on its branch since, and only the client can tell that nothing is new: its report
+	// says that the branch was merged already.
 	var storedMessage *string
 	if message != "" {
 		storedMessage = &message
@@ -336,7 +336,9 @@ func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id string) ([]
 	if err != nil {
 		return nil, err
 	}
-	if !exists || stored.state != mergeStateWaiting {
+	// An archived project is merged no more, as RequestMerge refuses it. Its waiting merge stays as
+	// it is, and the owner can still decline it.
+	if !exists || stored.state != mergeStateWaiting || project.archived {
 		return nil, errNoMergeWaiting
 	}
 	if _, err := tx.Exec(ctx, `
@@ -382,6 +384,24 @@ func (s *Service) DeclineMerge(ctx context.Context, req *connect.Request[webv1.D
 		return nil, err
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		project, found, err := readMergeProject(ctx, tx, msg.ProjectId, false)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errProjectMissing
+		}
+		// The notice delivers a message to the repository agent, and a delivery holds the lock of
+		// the agent's machine. The machine lock comes before the project's rows, as in approveMerge.
+		checkout, hasCheckout, err := readMainCheckout(ctx, tx, project.repositoryID)
+		if err != nil {
+			return nil, err
+		}
+		if hasCheckout {
+			if _, err := s.registry.Lock(ctx, tx, checkout.machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+				return nil, err
+			}
+		}
 		if _, found, err := readMergeProject(ctx, tx, msg.ProjectId, true); err != nil {
 			return nil, err
 		} else if !found {

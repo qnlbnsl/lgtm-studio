@@ -244,6 +244,11 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validOptionalReportText(start.ResumeSessionId, 256) &&
 		(len(start.InstructionsSha256) == 0 || len(start.InstructionsSha256) == sha256.Size) &&
 		(start.WorktreeBranch == nil || validWorktreeBranch(*start.WorktreeBranch)) &&
+		// A start point is a commit or a local branch, and a commit's hexadecimal name passes the
+		// rules of a branch name too.
+		(start.WorktreeStartPoint == nil || validWorktreeBranch(*start.WorktreeStartPoint)) &&
+		start.ToolSet >= linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
+		start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY &&
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
