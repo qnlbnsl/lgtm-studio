@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -144,4 +145,59 @@ func TestWatchFrameAfterSessionEnded(t *testing.T) {
 		w := servePermitWatch(t, f, s, verifiers[0], func() { time.Sleep(2 * left) }, nil)
 		w.requireRefused(t, "the expiry of the session during the load")
 	})
+}
+
+// TestSignInWithoutRemovalAdmitsFrames covers finding m5 of review s1-review-today-server. A
+// sign-in that ends no session does not hold back the frames of other sessions while its write
+// waits in the database.
+func TestSignInWithoutRemovalAdmitsFrames(t *testing.T) {
+	f := newSessionFixture(t, time.Now().UTC())
+	s := cheapSessions(t, f)
+	_, verifiers := issueN(t, s, 1)
+
+	storetest.Exec(t, f.obs, `
+CREATE FUNCTION gate_session_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(`+fmt.Sprint(sessionGateKey)+`);
+    RETURN NEW;
+END;
+$$`)
+	storetest.Exec(t, f.obs, "CREATE TRIGGER gate_insert BEFORE INSERT ON web_sessions FOR EACH ROW EXECUTE FUNCTION gate_session_insert()")
+	release := storetest.HoldAdvisoryGate(t, f.obs, sessionGateKey)
+	defer release()
+	holder := storetest.Scalar[int32](t, f.obs, "SELECT pg_backend_pid()")
+	key := storetest.BigintKey(sessionGateKey)
+
+	// The sign-in reaches its insert and waits there. It removes no session, because one live
+	// session is below the limit.
+	issue := startIssue(t, s, t.Context())
+	var backend int32
+	storetest.Poll(t, "the sign-in waiting at the insert trigger", func() bool {
+		backend = storetest.Scalar[int32](t, f.obs, `
+SELECT COALESCE(max(pid), 0) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+  AND classid::bigint = $1 AND objid::bigint = $2 AND objsubid = $3`,
+			int64(key.ClassID), int64(key.ObjectID), int16(key.SubID))
+		return backend != 0
+	})
+	storetest.WaitForBlock(t, f.obs, backend, holder, key)
+
+	permit := &framePermit{sessions: s, verifier: verifiers[0], expires: time.Now().Add(time.Hour)}
+	admitted := make(chan error, 1)
+	go func() { admitted <- permit.Admit() }()
+	select {
+	case err := <-admitted:
+		if err != nil {
+			t.Errorf("A frame of a live session was refused during another sign-in: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("A frame of a live session waited for a sign-in that removes no session.")
+	}
+
+	release()
+	if result := issue.Wait(t); result.err != nil || result.token == "" {
+		t.Fatalf("The sign-in returned (%q, %v), want a token.", result.token, result.err)
+	}
+	if err := permit.Admit(); err != nil {
+		t.Errorf("A frame of a live session was refused after another sign-in: %v", err)
+	}
 }

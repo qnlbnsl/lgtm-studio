@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"path"
@@ -77,6 +78,9 @@ type Options struct {
 	// StreamSessionCheck is how often an idle shared stream checks its session. Zero means 30
 	// seconds; a test sets less.
 	StreamSessionCheck time.Duration
+	// Logger records a panic of a watch on a shared stream, as the server's error log records the
+	// panic of a direct call. Nil discards it.
+	Logger *slog.Logger
 }
 
 // sessionReadMaxBytes bounds every message that the Session service reads, after decompression.
@@ -394,7 +398,7 @@ func NewHandler(options Options) http.Handler {
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
-		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions, options.StreamShutdown, options.StreamSessionCheck),
+		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions, options.StreamShutdown, options.StreamSessionCheck, options.Logger),
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.StreamServiceOpenStreamsProcedure,

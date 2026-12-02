@@ -1,9 +1,12 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -187,11 +190,32 @@ func TestSharedStreamEndsWithTheServer(t *testing.T) {
 	}
 }
 
+// lockedBuffer is a log output that the watch's goroutine and the test share.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
 // TestSharedStreamSurvivesAPanickingWatch covers finding m2 of review s1-review-server-usage-api.
 // A watch that panics ends with `internal`, as a direct call ends only its own connection, and the
-// shared stream goes on carrying the other watches.
+// shared stream goes on carrying the other watches. It also covers finding m4 of review
+// s1-review-today-server: the server's log records the panic and its stack, as it records the
+// panic of a direct call.
 func TestSharedStreamSurvivesAPanickingWatch(t *testing.T) {
-	b := newStreamBench(t, api.Options{Projects: panickingProjects{}}, nil)
+	var logged lockedBuffer
+	b := newStreamBench(t, api.Options{Projects: panickingProjects{}, Logger: slog.New(slog.NewJSONHandler(&logged, nil))}, nil)
 	stream, id, err := b.open()
 	if err != nil {
 		t.Fatalf("OpenStreams failed: %v", err)
@@ -208,6 +232,10 @@ func TestSharedStreamSurvivesAPanickingWatch(t *testing.T) {
 	}
 	if err := b.start(id, 2, webrpc.ProjectServiceWatchProjectsProcedure, &webv1.WatchProjectsRequest{}); err != nil {
 		t.Errorf("The shared stream refused a watch after another watch panicked: %v", err)
+	}
+	if log := logged.String(); !strings.Contains(log, "the probe's watch broke") ||
+		!strings.Contains(log, "WatchRepositories") || !strings.Contains(log, `"level":"ERROR"`) {
+		t.Errorf("The server's log after the panic is %q, want an error with the panic's value and its stack.", log)
 	}
 }
 

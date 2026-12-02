@@ -31,7 +31,8 @@ type Sessions struct {
 	cache   []sessionRecord // The least recently used tuple comes first.
 
 	// endMu orders the start of a watch frame with the removal of a session.
-	// A removal takes it after the table lock and holds it across its commit. A frame's permit holds it while it checks.
+	// A removal takes it after the table lock, before its first deletion, and holds it across its commit. A frame's
+	// permit holds it while it checks.
 	endMu sync.RWMutex
 	ended map[Verifier]time.Time // A removed session, until any permit of it has expired anyway.
 }
@@ -101,7 +102,8 @@ func (s *Sessions) Issue(ctx context.Context) (string, error) {
 		if err := lockSessions(ctx, tx); err != nil {
 			return err
 		}
-		s.lockEnding(&ending)
+		// endMu is taken only before the first removal, so a sign-in that ends no session holds
+		// back no frame of another session during its write.
 		var sample time.Time
 		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&sample); err != nil {
 			return err
@@ -114,11 +116,13 @@ func (s *Sessions) Issue(ctx context.Context) (string, error) {
 		for _, existing := range rows {
 			if existing.liveAt(sample) {
 				live = append(live, existing)
-			} else if err := removeSession(ctx, tx, existing.verifier); err != nil {
-				return err
-			} else {
-				removed = append(removed, existing.verifier)
+				continue
 			}
+			s.lockEnding(&ending)
+			if err := removeSession(ctx, tx, existing.verifier); err != nil {
+				return err
+			}
+			removed = append(removed, existing.verifier)
 		}
 
 		row.createdAt = sample
@@ -142,6 +146,7 @@ VALUES ($1, $2, $3, $4)`, row.verifier[:], row.createdAt, row.salt[:], row.bindi
 		}
 		// The new row is strictly newer than every existing row, which is already ordered oldest first.
 		for _, existing := range live[:max(0, len(live)+1-SessionLimit)] {
+			s.lockEnding(&ending)
 			if err := removeSession(ctx, tx, existing.verifier); err != nil {
 				return err
 			}

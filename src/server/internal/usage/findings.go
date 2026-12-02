@@ -47,8 +47,8 @@ var (
 	errFindingAction   = store.NewDomainError("The action on the finding is not valid.")
 	errFindingScope    = store.NewDomainError("Only applying a guardrail takes a scope, and it needs one.")
 	errFindingID       = store.NewDomainError("The identifier of the finding is not valid.")
-	errFindingDismissd = store.NewDomainError("The finding is dismissed. Reopen it before applying its guardrail.")
-	errFindingApplied  = store.NewDomainError("The finding's guardrail is applied. Reopen the finding before dismissing it.")
+	errFindingDismissd = store.NewDomainError("The finding is dismissed, so its guardrail is not applied.")
+	errFindingApplied  = store.NewDomainError("The finding's guardrail is applied, so the finding is not dismissed.")
 	errFindingsToken   = store.NewDomainError("The page token does not belong to this list.")
 )
 
@@ -98,11 +98,13 @@ type evidenceTurn struct {
 }
 
 // RecordReviewRound records the usage finding of a review series after one of its rounds closed,
-// in the write that closed the round. The Reviews part calls it. From the third completed round of
-// the series on, the series has one finding. The first call records it as open, and each later call
-// updates its rounds and its evidence, never its state. The evidence is the recorded turns of the
-// agents that worked the series' review tasks, from the opening of its first round on. A lead's
-// turns are not part of it.
+// in the write that closed the round. The Reviews part calls it. From the third completed automated
+// round of the series on, the series has one finding. A round that the owner approved is not
+// automated, so a series that an applied guardrail held records no new finding. The first call
+// records it as open, and each later call updates its rounds and its evidence, never its state. The
+// evidence is the recorded turns of the agents that worked the series' review tasks, from the
+// opening of its first round or the addition of its first review task, whichever came first. A
+// lead's turns are not part of it.
 func RecordReviewRound(ctx context.Context, tx *store.Tx, seriesID string) error {
 	var projectID, repositoryID string
 	var kind int32
@@ -120,14 +122,18 @@ WHERE s.id = $1`, seriesID).Scan(&projectID, &kind, &repositoryID, &sprint)
 	if step == "" {
 		return nil
 	}
+	// The review tasks that the lead added before the first round opened joined that round, so the
+	// evidence starts at the earlier of the round's opening and the first task's first event.
 	var rounds int
-	var firstOpened *time.Time
+	var evidenceFrom *time.Time
 	if err := tx.QueryRow(ctx, `
-SELECT count(*), min(opened_at) FROM review_rounds WHERE series_id = $1 AND closed_at IS NOT NULL`, seriesID).
-		Scan(&rounds, &firstOpened); err != nil {
+SELECT count(*) FILTER (WHERE NOT approved_by_owner),
+    least(min(opened_at), (SELECT min(e.at) FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.series_id = $1))
+FROM review_rounds WHERE series_id = $1 AND closed_at IS NOT NULL`, seriesID).
+		Scan(&rounds, &evidenceFrom); err != nil {
 		return err
 	}
-	if rounds < findingRounds || firstOpened == nil {
+	if rounds < findingRounds || evidenceFrom == nil {
 		return nil
 	}
 	rows, err := tx.Query(ctx, `
@@ -139,7 +145,7 @@ WHERE u.project_id = $2 AND u.recorded_at >= $3 AND coalesce(a.role, '') NOT IN 
       WHERE t.series_id = $1 AND e.agent_id IS NOT NULL
       UNION SELECT t.completed_by_agent_id FROM tasks t WHERE t.series_id = $1 AND t.completed_by_agent_id IS NOT NULL
       UNION SELECT t.holder_agent_id FROM tasks t WHERE t.series_id = $1 AND t.holder_agent_id IS NOT NULL)
-ORDER BY u.seq`, seriesID, projectID, *firstOpened)
+ORDER BY u.seq`, seriesID, projectID, *evidenceFrom)
 	if err != nil {
 		return err
 	}
@@ -155,7 +161,7 @@ ORDER BY u.seq`, seriesID, projectID, *firstOpened)
 	if err := tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {
 		return err
 	}
-	from, until := *firstOpened, now
+	from, until := *evidenceFrom, now
 	for _, e := range turns {
 		if !e.recordedAt.Before(until) {
 			until = e.recordedAt.Add(time.Microsecond)

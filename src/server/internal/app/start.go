@@ -447,6 +447,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Streams:     true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,
+		// The panic of a watch on a shared stream goes where net/http logs a direct call's panic.
+		Logger: log,
 	})
 
 	// The last probe comes immediately before the listener opens.

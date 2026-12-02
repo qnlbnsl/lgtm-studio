@@ -10,10 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -480,5 +482,132 @@ func TestKeyedConnectWritesTheTokenOnce(t *testing.T) {
 	}
 	if names := secrets.names(); len(names) != 0 {
 		t.Errorf("A new account whose row did not commit left the secrets %v in OpenBao.", names)
+	}
+}
+
+// callKey tags the context of one call of the race test, "a" or "b".
+type callKey struct{}
+
+// raceSecrets is the race test's OpenBao. It calls a hook after each write, inside the write's
+// transaction, and closes deleted at the first deletion.
+type raceSecrets struct {
+	*memorySecrets
+	afterWrite func(context.Context)
+	deleted    chan struct{}
+	once       sync.Once
+}
+
+func (r *raceSecrets) WriteSecret(ctx context.Context, name string, value []byte) error {
+	err := r.memorySecrets.WriteSecret(ctx, name, value)
+	r.afterWrite(ctx)
+	return err
+}
+
+func (r *raceSecrets) DeleteSecret(ctx context.Context, name string) error {
+	err := r.memorySecrets.DeleteSecret(ctx, name)
+	r.once.Do(func() { close(r.deleted) })
+	return err
+}
+
+// beginGate holds the start of a transaction of call "a", once armed, until it is released. It
+// lets the race test place call "a"'s cleanup after call "b"'s write of the token.
+type beginGate struct {
+	armed   atomic.Bool
+	release chan struct{}
+}
+
+func (g *beginGate) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if ctx.Value(callKey{}) == "a" && g.armed.Load() && strings.HasPrefix(strings.ToLower(data.SQL), "begin") {
+		select {
+		case <-g.release:
+		case <-time.After(10 * time.Second):
+		}
+	}
+	return ctx
+}
+
+func (g *beginGate) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestConcurrentConnectKeepsTheStoredToken covers finding m1 of review s1-review-today-server.
+// Call A inserts a new account, writes its token and then fails before its row commits. Call B,
+// a connection of the same login with another request key, inserts the row and writes its token.
+// A's cleanup runs while B has not committed yet. After both calls the account is connected, so
+// its token from B must still be in OpenBao.
+func TestConcurrentConnectKeepsTheStoredToken(t *testing.T) {
+	config := storetest.NewDatabase(t, "connections_race")
+	gate := &beginGate{release: make(chan struct{})}
+	config.ConnConfig.Tracer = gate
+	ctx := t.Context()
+	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
+	if err != nil {
+		t.Fatalf("Opening the fixture store failed: %v", err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.Migrate(ctx, machines.Migrations(), projects.Migrations(), connections.Migrations()); err != nil {
+		t.Fatalf("Applying the migrations failed: %v", err)
+	}
+	const newerOctoToken = "ghp_octoNEWERtokenThatReplacesTheOld4"
+	gh := &gitHub{logins: map[string]string{octoToken: "Octo", newerOctoToken: "Octo"}, repos: map[string][]standInRepo{}}
+	api := httptest.NewServer(gh)
+	t.Cleanup(api.Close)
+
+	// waitingOnLock reports whether a session of the fixture's database waits on a lock.
+	waitingOnLock := func() bool {
+		var waiting bool
+		_ = s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting)
+		})
+		return waiting
+	}
+	poll := func(done func() bool) {
+		for deadline := time.Now().Add(10 * time.Second); !done() && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	ctxA, cancelA := context.WithCancel(context.WithValue(ctx, callKey{}, "a"))
+	defer cancelA()
+	ctxB := context.WithValue(ctx, callKey{}, "b")
+	secrets := &raceSecrets{memorySecrets: &memorySecrets{values: map[string][]byte{}}, deleted: make(chan struct{})}
+	service, err := connections.NewService(s, secrets, connections.Options{APIBase: api.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultB := make(chan error, 1)
+	secrets.afterWrite = func(ctx context.Context) {
+		switch ctx.Value(callKey{}) {
+		case "a":
+			// B starts and waits behind A's row. Then A's call ends before its row commits.
+			go func() {
+				_, err := service.ConnectGitHub(ctxB, keyed(&lgtmv1.ConnectGitHubRequest{Token: newerOctoToken}, "connect-b"))
+				resultB <- err
+			}()
+			poll(waitingOnLock)
+			gate.armed.Store(true)
+			cancelA()
+		case "b":
+			// A's cleanup starts now, and B commits once the cleanup deleted a token or waits on
+			// a lock.
+			close(gate.release)
+			poll(func() bool {
+				select {
+				case <-secrets.deleted:
+					return true
+				default:
+					return waitingOnLock()
+				}
+			})
+		}
+	}
+
+	if _, err := service.ConnectGitHub(ctxA, keyed(&lgtmv1.ConnectGitHubRequest{Token: octoToken}, "connect-a")); err == nil {
+		t.Fatal("A connection whose call ended before its row committed succeeded.")
+	}
+	if err := <-resultB; err != nil {
+		t.Fatalf("The second connection failed: %v", err)
+	}
+	if value, ok, _ := secrets.ReadSecret(ctx, "github/octo"); !ok || !bytes.Equal(value, []byte(newerOctoToken)) {
+		t.Errorf("The connected account's token in OpenBao is %q (found %v), want the second connection's token.", value, ok)
 	}
 }

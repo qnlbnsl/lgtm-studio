@@ -377,3 +377,87 @@ func TestUsageFindings(t *testing.T) {
 		}
 	}
 }
+
+// TestUsageFindingCountsAutomatedRounds checks that a round that the owner approved is not an
+// automated round. A series whose third round waited for the owner, under the guardrail or the
+// workflow's approval rule, records no finding, so an applied rule does not propose itself again.
+func TestUsageFindingCountsAutomatedRounds(t *testing.T) {
+	f := newFindingsFixture(t)
+	alpha := f.seedAgent(t, "claude", "Alpha")
+	opened := time.Now().Add(-6 * time.Hour).UTC().Truncate(time.Second)
+	plan := f.seedSeries(t, alpha, 3, 1, opened)
+	f.recordTurn(t, alpha, plan.reviewer, 1, 100, opened.Add(10*time.Minute))
+
+	approve := func(round int) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE review_rounds SET approved_by_owner = true WHERE series_id = $1 AND number = $2",
+				plan.id, round)
+			return err
+		})
+	}
+	f.closeRound(t, plan)
+	f.closeRound(t, plan)
+	approve(3)
+	f.closeRound(t, plan)
+	approve(4)
+	f.closeRound(t, plan)
+	if open := f.findings(t, false, 0, ""); len(open.GetFindings()) != 0 {
+		t.Fatalf("Two automated rounds and two rounds that the owner approved recorded %v, want no finding.", open)
+	}
+
+	// A third automated round records the finding, and it counts the automated rounds only.
+	f.closeRound(t, plan)
+	open := f.findings(t, false, 0, "")
+	if len(open.GetFindings()) != 1 || open.GetFindings()[0].GetCompletedReviewRounds() != 3 ||
+		open.GetFindings()[0].GetAmount().GetTokens() != 100 {
+		t.Fatalf("Three automated rounds recorded %v, want one finding of 3 rounds with the reviewer's 100 tokens.", open)
+	}
+}
+
+// TestUsageFindingEvidenceBeforeTheFirstRound checks that the evidence holds the turns of a review
+// task that the lead added and a reviewer worked before the first round opened, and still leaves
+// out the reviewer's turns from before the task existed.
+func TestUsageFindingEvidenceBeforeTheFirstRound(t *testing.T) {
+	f := newFindingsFixture(t)
+	alpha := f.seedAgent(t, "claude", "Alpha")
+	opened := time.Now().Add(-6 * time.Hour).UTC().Truncate(time.Second)
+	plan := f.seedSeries(t, alpha, 3, 1, opened)
+	added := opened.Add(-30 * time.Minute)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE task_events SET at = $2 WHERE task_id IN (SELECT id FROM tasks WHERE series_id = $1)",
+			plan.id, added)
+		return err
+	})
+	f.recordTurn(t, alpha, plan.reviewer, 1, 5000, added.Add(-time.Minute))
+	f.recordTurn(t, alpha, plan.reviewer, 2, 100, added.Add(10*time.Minute))
+	f.recordTurn(t, alpha, plan.reviewer, 3, 200, opened.Add(10*time.Minute))
+	for range 3 {
+		f.closeRound(t, plan)
+	}
+	open := f.findings(t, false, 0, "")
+	if len(open.GetFindings()) != 1 {
+		t.Fatalf("Three completed rounds recorded %d findings, want one.", len(open.GetFindings()))
+	}
+	finding := open.GetFindings()[0]
+	if finding.GetAmount().GetTokens() != 300 {
+		t.Errorf("The finding measures %d tokens, want the 300 tokens of the review task's turns.", finding.GetAmount().GetTokens())
+	}
+	if !finding.GetFrom().AsTime().Equal(added) {
+		t.Errorf("The finding starts at %v, want the addition of its first review task at %v.", finding.GetFrom().AsTime(), added)
+	}
+}
+
+// TestFindingRefusalsAreStatements checks that the refusals of an owner's action on a finding state
+// the finding's state and instruct no one.
+func TestFindingRefusalsAreStatements(t *testing.T) {
+	for err, want := range map[error]string{
+		errFindingDismissd: "The finding is dismissed, so its guardrail is not applied.",
+		errFindingApplied:  "The finding's guardrail is applied, so the finding is not dismissed.",
+	} {
+		var connectErr *connect.Error
+		if !errors.As(findingWriteError(err), &connectErr) || connectErr.Code() != connect.CodeFailedPrecondition ||
+			connectErr.Message() != want {
+			t.Errorf("The refusal is %v, want failed precondition with %q.", findingWriteError(err), want)
+		}
+	}
+}

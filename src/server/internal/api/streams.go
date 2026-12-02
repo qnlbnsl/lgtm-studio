@@ -20,9 +20,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,6 +74,7 @@ type streamHub struct {
 	router   http.Handler
 	sessions *auth.Sessions
 	interval time.Duration
+	log      *slog.Logger
 	// shutdown ends every shared stream when it ends. A nil context never ends.
 	shutdown context.Context
 
@@ -94,14 +98,18 @@ type streamWatch struct {
 	cancel context.CancelFunc
 }
 
-func newStreamHub(router http.Handler, sessions *auth.Sessions, shutdown context.Context, interval time.Duration) *streamHub {
+func newStreamHub(router http.Handler, sessions *auth.Sessions, shutdown context.Context, interval time.Duration, log *slog.Logger) *streamHub {
 	if shutdown == nil {
 		shutdown = context.Background()
 	}
 	if interval <= 0 {
 		interval = streamSessionInterval
 	}
-	return &streamHub{router: router, sessions: sessions, interval: interval, shutdown: shutdown, streams: make(map[string]*sharedStream)}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &streamHub{router: router, sessions: sessions, interval: interval, log: log, shutdown: shutdown,
+		streams: make(map[string]*sharedStream)}
 }
 
 // OpenStreams names a new shared stream and then forwards the responses and ends of its watches.
@@ -308,10 +316,16 @@ func (h *streamHub) follow(ctx context.Context, procedure string, request []byte
 	go func() {
 		defer close(served)
 		defer serverEnd.Close()
-		// A direct call's panic ends only its connection, because net/http recovers it. The same
-		// panic here ends only this watch: the pipe closes, and readWatch ends the watch with
-		// internal and its fixed sentence.
-		defer func() { _ = recover() }()
+		// A direct call's panic ends only its connection, because net/http recovers it and logs
+		// it with its stack. The same panic here ends only this watch: the pipe closes, and
+		// readWatch ends the watch with internal and its fixed sentence. The log records it as
+		// net/http does, and leaves out the abort that ends a call on purpose.
+		defer func() {
+			if value := recover(); value != nil && value != http.ErrAbortHandler {
+				h.log.Error("A watch on a shared stream panicked.", "procedure", procedure,
+					"panic", fmt.Sprint(value), "stack", string(debug.Stack()))
+			}
+		}()
 		h.router.ServeHTTP(w, req)
 	}()
 	stopReading := context.AfterFunc(ctx, func() { _ = readEnd.Close() })

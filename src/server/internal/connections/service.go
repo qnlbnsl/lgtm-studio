@@ -138,11 +138,14 @@ func (s *Service) ConnectGitHub(ctx context.Context, req *connect.Request[lgtmv1
 	// The fingerprint names the account and not the token, so no part of the token reaches the
 	// receipt. A retry with the same key and a token of the same account returns the receipt and
 	// writes nothing, and a key of another request writes nothing either. The token is written
-	// only by the first call of a key, under the lock of the account's row and before the row
+	// only by the first call of a key, under the lock of the account's login and before the row
 	// commits, so a stored account always had a token.
 	write := receipt(key, lgtmv1connect.ConnectionServiceConnectGitHubProcedure, loginKey)
 	wroteNew := false
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+		if err := lockLogin(ctx, tx, loginKey); err != nil {
+			return nil, err
+		}
 		var a account
 		var inserted bool
 		err := tx.QueryRow(ctx, `
@@ -172,9 +175,19 @@ RETURNING login_key, login, connected_at, refused, xmax = 0`, loginKey, login).S
 	return connect.NewResponse(response), nil
 }
 
+// lockLogin takes the lock of an account's login until the transaction ends. A connection holds
+// it from before its insert until its row commits or rolls back, and the cleanup of a failed
+// connection holds it while it reads the row and deletes the token. So the cleanup never deletes
+// a token that a later connection wrote and has not committed yet.
+func lockLogin(ctx context.Context, tx *store.Tx, loginKey string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-github-account:' || $1, 0))", loginKey)
+	return err
+}
+
 // forgetUnstoredToken deletes the token of a new account whose row did not commit, so that no
 // token stays in OpenBao without a connected account. When the database could not say whether the
-// write committed, or another call stored the account since, the token stays.
+// write committed, or another call stored the account since, the token stays. The read of the row
+// and the deletion hold the login's lock.
 func (s *Service) forgetUnstoredToken(ctx context.Context, loginKey string, cause error) {
 	var failed *store.Error
 	if errors.As(cause, &failed) && failed.Outcome() == store.OutcomeUnknown {
@@ -182,14 +195,16 @@ func (s *Service) forgetUnstoredToken(ctx context.Context, loginKey string, caus
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
 	defer cancel()
-	stored := true
-	err := s.store.Read(cleanup, func(ctx context.Context, tx *store.ReadTx) error {
-		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_accounts WHERE login_key = $1)`, loginKey).Scan(&stored)
+	_ = s.store.Write(cleanup, func(ctx context.Context, tx *store.Tx) error {
+		if err := lockLogin(ctx, tx, loginKey); err != nil {
+			return err
+		}
+		var stored bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_accounts WHERE login_key = $1)`, loginKey).Scan(&stored); err != nil || stored {
+			return err
+		}
+		return s.secrets.DeleteSecret(ctx, secretName(loginKey))
 	})
-	if err != nil || stored {
-		return
-	}
-	_ = s.secrets.DeleteSecret(cleanup, secretName(loginKey))
 }
 
 // DisconnectGitHub deletes an account's token from OpenBao and removes the account.

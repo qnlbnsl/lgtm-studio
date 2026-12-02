@@ -469,7 +469,7 @@ func publicLinkError(err error) *connect.Error {
 	if connect.IsWireError(err) && errors.As(err, &wireErr) {
 		switch wireErr.Message() {
 		case invalidLinkMessage,
-			"The server cannot reach its database, try again.",
+			"The server cannot reach its database.",
 			"The server does not know this join token.",
 			"This join token has expired. Make a new one.",
 			"This join token was revoked. Make a new one.",
@@ -478,6 +478,7 @@ func publicLinkError(err error) *connect.Error {
 			"The server does not know this machine. Join it again.",
 			"The server speaks revision 1 of the link.",
 			"The server speaks revision 2 of the link.",
+			"The server speaks revision 4 of the link.",
 			"The event leaves a gap after the server's mark.",
 			"The machine's signature did not verify.",
 			"A newer connection of this machine replaced this one.",
