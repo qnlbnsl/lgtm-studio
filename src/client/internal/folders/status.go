@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -101,11 +102,15 @@ func privateCheckoutStatus(ctx context.Context, checkout checkoutPaths, expected
 }
 
 func (v *checkoutView) statusCommand(stdin io.Reader, useWorkTree bool, args ...string) (string, error) {
-	var out folderGitOutput
 	var workTree string
 	if useWorkTree {
 		workTree = v.snapshot.root
 	}
+	return v.statusCommandIn(workTree, stdin, args...)
+}
+
+func (v *checkoutView) statusCommandIn(workTree string, stdin io.Reader, args ...string) (string, error) {
+	var out folderGitOutput
 	args = append([]string{"-c", "advice.sparseIndexExpanded=false"}, args...)
 	err := runFolderGit(v.ctx, v.git, v.snapshot.gitDir, workTree, stdin, &out, args...)
 	return out.String(), err
@@ -167,18 +172,23 @@ func (v *checkoutView) checkStatusFilters(entries []statusEntry) error {
 		return nil
 	}
 	var paths strings.Builder
-	var count int
+	var files []string
 	for _, entry := range entries {
 		if entry.merged && (entry.mode == "100644" || entry.mode == "100755") {
 			paths.WriteString(entry.path)
 			paths.WriteByte(0)
-			count++
+			files = append(files, entry.path)
 		}
 	}
+	count := len(files)
 	if count == 0 {
 		return nil
 	}
-	out, err := v.statusCommand(strings.NewReader(paths.String()), true, "check-attr", "-z", "--stdin", "filter")
+	tree, err := v.attributeTree(files)
+	if err != nil {
+		return err
+	}
+	out, err := v.statusCommandIn(tree, strings.NewReader(paths.String()), "check-attr", "-z", "--stdin", "filter")
 	if err != nil || !strings.HasSuffix(out, "\x00") {
 		return errFolderUnreadable
 	}
@@ -192,6 +202,60 @@ func (v *checkoutView) checkStatusFilters(entries []statusEntry) error {
 		}
 	}
 	return nil
+}
+
+// attributeTree copies the in-tree attribute files of the folders that hold the given tracked
+// paths into a private folder, through the client's own contained reads, and returns that
+// folder. Git then reads attributes from the private folder alone, so a folder on the way to a
+// tracked file that leads outside the checkout gives Git no file to read there.
+//
+// A folder that is not a real directory below the checkout is skipped. Git's status counts the
+// tracked files below it as deleted and reads no attributes for them.
+func (v *checkoutView) attributeTree(paths []string) (string, error) {
+	tree := filepath.Join(v.snapshot.gitDir, "attribute-tree")
+	if err := os.Mkdir(tree, 0o700); err != nil {
+		return "", errFolderUnreadable
+	}
+	folders := map[string]bool{".": true}
+	for _, path := range paths {
+		for dir := filepath.Dir(path); dir != "." && !folders[dir]; dir = filepath.Dir(dir) {
+			folders[dir] = true
+		}
+	}
+	ordered := make([]string, 0, len(folders))
+	for dir := range folders {
+		ordered = append(ordered, dir)
+	}
+	slices.Sort(ordered)
+	roots := []string{v.paths.root}
+	for _, dir := range ordered {
+		source := relativeGitPath(v.paths.root, filepath.Join(dir, ".gitattributes"))
+		if dir != "." {
+			parent, _, err := openContainedParent(v.ctx, roots, source)
+			if err != nil {
+				if v.ctx.Err() != nil {
+					return "", errFolderUnreadable
+				}
+				continue
+			}
+			_ = unix.Close(parent)
+		}
+		data, err := v.source(source, maxMetadataBytes)
+		if err != nil {
+			return "", err
+		}
+		if data == nil {
+			continue
+		}
+		target := filepath.Join(tree, dir, ".gitattributes")
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return "", errFolderUnreadable
+		}
+		if err := os.WriteFile(target, data, 0o600); err != nil {
+			return "", errFolderUnreadable
+		}
+	}
+	return tree, nil
 }
 
 func (v *checkoutView) unsuppressStatusEntries(entries []statusEntry) ([]statusEntry, error) {
@@ -217,6 +281,21 @@ func (v *checkoutView) unsuppressStatusEntries(entries []statusEntry) ([]statusE
 	if refresh.Len() != 0 {
 		_, err := v.statusCommand(strings.NewReader(refresh.String()), false, "-c", "core.sparseCheckout=false",
 			"update-index", "-z", "--index-info")
+		if err != nil {
+			return nil, errFolderUnreadable
+		}
+	}
+	if len(children) != 0 {
+		// The parent's status ignores submodules, yet its index refresh still opens each
+		// gitlink's Git folder to compare its commit. Marking the gitlinks as unchanged in the
+		// private index keeps Git out of a submodule until submoduleClean has checked it.
+		var gitlinks strings.Builder
+		for _, child := range children {
+			gitlinks.WriteString(child.path)
+			gitlinks.WriteByte(0)
+		}
+		_, err := v.statusCommand(strings.NewReader(gitlinks.String()), false, "-c", "core.sparseCheckout=false",
+			"update-index", "--assume-unchanged", "-z", "--stdin")
 		if err != nil {
 			return nil, errFolderUnreadable
 		}

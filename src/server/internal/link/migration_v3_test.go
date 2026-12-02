@@ -81,6 +81,34 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 			})
 		})
 
+		// Issue 1726. A dispatched command of each action newer than revision 2 durably stages a
+		// result whose last event number is ahead of the server's mark, and the stage reads back.
+		// A staging rule that admits only the four older actions fails here.
+		t.Run("StageNewActionResults", func(t *testing.T) {
+			mark := storetest.Scalar[int64](t, f.obs, "SELECT event_mark FROM link_machines WHERE machine_id = $1", machine.ID)
+			outcomes := []string{"done", "failed", "expired", "unsupported", "interrupted"}
+			for i, action := range []string{
+				"start_agent", "prompt", "cancel_turn", "stop_agent", "describe_harness", "make_repository",
+				"steer", "answer_request", "set_level", "clone_repository", "merge_branch", "read_branch_log",
+			} {
+				t.Run(action, func(t *testing.T) {
+					id, outcome, number := fixtureStreamID(t), outcomes[i%len(outcomes)], mark+1+int64(i)
+					outboxFixtureExec(t, f.obs, insertCommand, id, machine.ID, action, now, now.Add(time.Minute))
+					outboxFixtureExec(t, f.obs, `UPDATE link_commands
+						SET dispatched = true, sent_stream_id = $2, staged_outcome = $3, staged_event_number = $4
+						WHERE id = $1`, id, streamID, outcome, number)
+					var stagedOutcome string
+					var stagedNumber int64
+					err := f.obs.QueryRow(t.Context(), `SELECT staged_outcome, staged_event_number FROM link_commands
+						WHERE id = $1 AND outcome IS NULL AND finished_at IS NULL AND payload IS NOT NULL`, id).
+						Scan(&stagedOutcome, &stagedNumber)
+					if err != nil || stagedOutcome != outcome || stagedNumber != number {
+						t.Errorf("The stage of a %s result did not read back with its outcome and event number.", action)
+					}
+				})
+			}
+		})
+
 		t.Run("ExistingCommandConstraints", func(t *testing.T) {
 			scanID, standingID := fixtureStreamID(t), fixtureStreamID(t)
 			outboxFixtureExec(t, f.obs, insertCommand, scanID, machine.ID, "scan_harnesses", now, now.Add(time.Minute))

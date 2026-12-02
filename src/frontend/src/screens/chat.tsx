@@ -196,7 +196,8 @@ function stateWord(record: AgentRecord | undefined, agent: Agent): string | null
 
 // The watch supplies item order. The two uncertain actions move next to their own
 // message or reply when it is present. A note without a visible target stays in order.
-function placeThreadNotes(items: readonly AgentItem[]): readonly AgentItem[] {
+// The lead's column on the project page uses this same rule.
+export function placeThreadNotes(items: readonly AgentItem[]): readonly AgentItem[] {
   const messages = new Map<bigint, bigint>();
   const replies = new Map<bigint, bigint>();
   for (const item of items) {

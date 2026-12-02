@@ -3,12 +3,13 @@
 // answers. Each question holds one decision. An answered question stays where it was asked.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { AgentFailureReason, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as LeadRecord, type ThreadItem as LeadItem } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, ThreadItemKind, ToolStatus, type Agent as LeadRecord } from '@lgtm/api/agents';
 import { Icon, cx, href, go, update, clock, dayLabel, ago, useNow, useMedia, plural } from '../lib';
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar, useRealLeadActions } from '../ui';
 import { pasteCommand } from './terminal';
+import { placeThreadNotes } from './chat';
 import { ThreadView, messageRefs, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
 import { followLeadThread, messageReferences, openThreadView, type LeadThread, type LeadThreadView } from '../server/agent-thread';
@@ -334,39 +335,12 @@ function useLeadThread(scope: SessionScope, agentId: Id): LeadThread {
   return handle;
 }
 
-// The watch supplies item order. The two uncertain actions move next to their own
-// message or reply when it is present. A note without a visible target stays in order.
-function placeLeadNotes(items: readonly LeadItem[]): readonly LeadItem[] {
-  const messages = new Map<bigint, bigint>();
-  const replies = new Map<bigint, bigint>();
-  for (const item of items) {
-    if (item.kind === ThreadItemKind.USER) messages.set(item.turn, item.number);
-    if (item.kind === ThreadItemKind.AGENT || item.kind === ThreadItemKind.TOOLS) replies.set(item.turn, item.number);
-  }
-
-  const notesAfter = new Map<bigint, LeadItem[]>();
-  const rows: LeadItem[] = [];
-  for (const item of items) {
-    const note = item.content.case === 'note' ? item.content.value.kind : undefined;
-    const target = note === ThreadNoteKind.HISTORY_RESTORED ? messages.get(item.turn)
-      : note === ThreadNoteKind.CANCELLATION_UNCONFIRMED ? replies.get(item.turn) ?? messages.get(item.turn)
-        : undefined;
-    if (target === undefined) rows.push(item);
-    else {
-      const notes = notesAfter.get(target);
-      if (notes) notes.push(item);
-      else notesAfter.set(target, [item]);
-    }
-  }
-  return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
-}
-
 /** Maps the server's items of a real lead into rows. A note of a kind that this page does not know shows a neutral sentence; a note with no kind draws nothing. */
 function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
   let lastDay: string | null = null;
-  for (const item of placeLeadNotes(view.items)) {
+  for (const item of placeThreadNotes(view.items)) {
     const { content } = item;
     const key = String(item.number);
     const ts = item.beganAt ? timestampMs(item.beganAt) : undefined;

@@ -2139,6 +2139,7 @@ Found on 2026-11-27, in the review by another vendor of the client's repairs (`.
 5. The test of the acknowledgement ceiling finds its wait point by reading goroutine stacks, which a change of the Go runtime can break (post-g 5).
 
 Points 1 and 2 have their tests since 2026-11-27: `TestReviewGUnacknowledgedEventWindow` and `TestReadJoinTokenAcceptsFullLengthWithFinalCarriageReturn`. Open are one paragraph in the plan for point 3, point 4 with the contract of sprint 4, and point 5, which waits until that test breaks or its file is changed.
+On 2026-12-02 (s1-fix-b23), point 4 is stated in the contract: `events.proto` gives each eligible event one cumulative EventAck through the durable mark. Open are point 3, a paragraph in the plan of the client's link, and point 5, a change of a client test.
 
 ## 1675. Five controls of the real website promise more than they do
 
@@ -2210,6 +2211,8 @@ What must hold: the client and the Git process it starts read no file and no obj
 
 Where: `checkObjectFolder`, `checkoutView.prepare` and `checkoutDirectories` in `src/client/internal/folders/checkout.go`. Item 5 of the plan runs status commands on the same view, so point 2 covers them as well.
 Note (2026-12-02, s1-fix-b8): point 1 is fixed. `checkObjectEntries` classifies every entry by its own status, read relative to the open folder. Before, Go's listing of a folder opened without a name looked an entry of unknown type up at the path `/<name>`, and skipped the entry when that path was missing. `TestCheckoutObjectFolderEntriesClassified` in `src/client/internal/folders/checkout_objects_test.go` refuses a pipe and a linked pack; the test machine's file systems report the type of an entry, so the test passes before and after the change. Points 2 and 3 stay open. They need the repair that issue 1691 names: Git runs on a private copy that the client filled, or inside a boundary of the operating system. The owner decided on 2026-11-30 that agents run in bubblewrap on Linux and in Seatbelt on macOS after the move, and that work is where this choice belongs.
+Note (2026-12-02, s1-fix-b17): points 2 and 3 checked again and left open. Point 2 is a race between the client's check of the object folder and Git's reads, and it shares its repair with point 3 of issue 1691: Git reads a private copy, or runs inside a boundary of the operating system, such as Landlock on Linux and Seatbelt on macOS. Point 3 needs the owner's choice of what proves that a Git folder belongs to a checkout. Git writes a link back only for a linked worktree and for a submodule that `git submodule add` made (`core.worktree` in its configuration). A checkout made with `git init --separate-git-dir` and a `.git` link have none, so a check by a link back would refuse those layouts. The status fixture `statusSubmodule` in `src/client/internal/folders/status_test.go` uses such a separate Git folder for its submodule.
+
 
 ## 1687. Some late answers of sample screens can still reach the current workspace
 
@@ -2224,13 +2227,6 @@ The website now drops a discovery answer, a sign-in answer and a sample workflow
 
 Where: `src/frontend/src/screens/` and the shared toast and dialog actions. All of these screens show sample data only in sprint 4. Each must be bound to its workspace before its screen reads real data. Issue 1682 is the same kind of fault in the Files editor.
 
-## 1690. No test makes a report callback of a part fail
-
-Found on 2026-11-27, in the review of item 1 of the plan `go-s4-server-link` (post-1 1). The review's verdict was to ship, and the code is right.
-
-A part registers a function that the link calls for a report, inside the link's transaction. When that function fails, the link returns the error, and the write rolls back. The tests fail only an admission function. A change that dropped the error of a report function would pass.
-Where: `src/server/internal/link/parts_test.go`. Item 4 of the plan `go-s4-server-projects` wires the first real report function, and its tests are the natural place to close the gap.
-
 ## 1691. Three more limits of the same rule, in the status of a checkout
 
 Found on 2026-11-27, in the review of item 5 of the plan `go-s4-client-folders` (post-5 1, 2 and 3). The owner's standing decision is that a security finding does not block the build, so these three are recorded and item 5 is closed. Issue 1685 holds the first three limits.
@@ -2243,6 +2239,8 @@ What must hold: while the client reads the status of a checkout, the Git process
 
 Where: `workingTreeClean` and the status commands in `src/client/internal/folders/status.go`. One repair covers this issue and points 2 and 3 of issue 1685: Git runs on a private copy that the client filled through its own bounded reads, or inside a boundary of the operating system.
 Note (2026-12-02, s1-fix-b8): left open. The repair that this entry names is a design choice between a private copy that the client fills through its own bounded reads and Git inside a boundary of the operating system. The owner decided on 2026-11-30 that agents run in bubblewrap on Linux and in Seatbelt on macOS after the move, and that work is where this choice belongs.
+Note (2026-12-02, s1-fix-b17): points 1 and 2 are fixed in `src/client/internal/folders/status.go`. Point 1: the parent's `git status --ignore-submodules=all` still opened the submodule's `.git`, `HEAD`, `config` and branch file in its index refresh. `unsuppressStatusEntries` now marks each gitlink as unchanged in the private index, so Git leaves the submodule alone until `submoduleClean` has checked it. Point 2: `attributeTree` copies the in-tree attribute files of the tracked files' folders into the private view through the client's contained reads, and `check-attr` runs on that copy; a folder that is not a real directory below the checkout is skipped, because Git's status counts its files as deleted. `TestPrivateStatusReadsNothingOutside` in `src/client/internal/folders/status_reads_linux_test.go` watches the outside folders with inotify; before the change, the parent's status read 20 times in the submodule's Git folder and the filter check read twice through the link. Point 3, a checkout that changes while Git compares it, stays open with point 2 of issue 1685.
+
 
 
 ## 1696. Two smaller points of the client's stop for recovery
@@ -2304,14 +2302,6 @@ Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/link
 It does not block the build.
 Note (2026-12-02, s1-fix-b27): left open, because the fixtures that still inherit Git variables are all in `src/linktest/`, which that task could not change for this issue. The client's own Git calls in `src/client/internal/folders/` and `src/client/internal/runner/worktree.go` already drop every inherited `GIT_` variable, and the client's test fixtures give Git a fixed environment. `deploy/test/sprint4-fixture.sh` clears the variables that `git rev-parse --local-env-vars` names. Five fixtures in `src/linktest/` still pass the whole environment to Git: `sprint_four_projects_test.go` line 69, `sprint_five_repository_test.go` line 779, `sprint_five_output_test.go` line 2395, `sprint_seven_fixture_test.go` line 449 and `sprint_nine_fixture_test.go` line 235. `deployedCheckoutHead` in `sprint_five_deployed_test.go` already drops them, and its loop is the pattern to copy. The `git -C` calls of `deploy/test/sprint4-fixture-test.sh` also run with the caller's variables.
 
-## 1726. The test of the link schema of sprint 5 never stages a result for a new action
-
-Found on 2026-11-28 by the review of the schema part of item 1 of the plan `go-s5-server-link`. The migration as built stores a staged result for each of the six new actions. The frozen test probes the staging rule only with the actions of revision 2.
-
-What must hold: for each of the six new actions, a dispatched command can durably stage a result whose last event number is ahead of the mark of the server, and the outcome and the event number read back. A schema that allows staging only for the four older actions must fail a test.
-Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
-It does not block the build.
-
 ## 1737. The table of all projects has no decided text for a project whose machine was removed
 
 Found on 2026-11-28 by the test writer of item 2 of the plan `go-s5-web-agents`. A project is kept after its machine and its folder are removed. The table of all projects looks up the machine of every project and expects to find one. The plan names the kept record and the links of the tree, and it does not say what the machine cell shows for such a project.
@@ -2331,22 +2321,6 @@ Found on 2026-11-28 by the same review. The launcher checks the owner and the wr
 What must hold: every folder of the receipt path below its base is owned by the user and closed to others, a test asserts the modes, and the file is complete on disk before the rename.
 Where: `deploy/test/checks-s5.sh`; `deploy/test/checks-s5-assertions-test.sh`.
 It is a security issue, so it does not block the build. It is also in the security list.
-
-## 1769. No test tells the order of covered results by watermark from the order by sequence
-
-Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-link`. The link reads the covered results of a raised mark ordered by their staged event number and then by sequence. The built code does this. Every test passes when the order is by sequence alone, because no fixture enqueues the later-staged command first.
-
-What must hold: a case covers a prompt and a cancellation of the same turn that were enqueued in the opposite order of their staged event numbers, and requires that the owner receives them by staged event number.
-Where: `src/server/internal/link/sprint_five_settlement_test.go`; `src/server/internal/link/inbox.go`.
-It does not block the build.
-
-## 1770. The publication bound of one machine write is proved only with doubles of the owners
-
-Found on 2026-11-28 by the same review. The plan names the test `TestServerLinkRevisionThreeFeedBudget` for the real application: a held start, a stored lead that the inventory does not report, and a deferred creation, in one write. No file holds that test. The link's own tests use doubles of the agents part and the project part. Both real owners already read the refresh marker and the defer flag, so the composed test can be written.
-
-What must hold: the composed test exists and shows that one machine write of the real application stays inside the publication bound of the feed.
-Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-s5-server-link/plan.md`.
-It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
 
 ## 1772. Five sentences for database outcomes exist in four copies, and three server sentences instruct the person
 
@@ -2383,6 +2357,8 @@ What must hold: the reserved checkout keeps the identity of its `.git` entry and
 Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved_test.go`.
 It does not block the build. It is also on the security list.
 Note (2026-12-02, s1-fix-b8): fixed for a start and its release in the same runner. `OpenReserved` keeps the Git association of the start, and `FirstCommitAtRelease` requires the same `.git` entry, Git folder and common folder. `TestReservedCheckoutGitIdentityFromStartToRelease` in `src/client/internal/folders/reserved_identity_test.go` moves a different metadata folder onto the same path, swaps an in-tree `.git` folder and swaps two linked worktrees; each case fails without the comparison, and new commits are still allowed. Still open: a checkout that the runner builds again from its guard journal after a client restart, in `reopenCheckout` and `Runner.firstCommit`, has no saved identity, so its release reads the metadata afresh as before. The guard journal and the keeper's handoff would have to carry the identity.
+Note (2026-12-02, s1-fix-b17): checked again; the path after a client restart still has no saved identity (`reopenCheckout` in `src/client/internal/runner/keeper_client.go`). Closing it needs the identity in the guard journal and in the keeper's handoff, in `src/client/internal/runner/` and `src/contracts/proto/lgtm/keeper/v1/keeper.proto`, outside the folder package. A device number can change at a reboot, so a saved identity must not refuse a release after a reboot by itself.
+
 
 ## 1786. Two sets of cases for the handoff fences of the link are missing
 

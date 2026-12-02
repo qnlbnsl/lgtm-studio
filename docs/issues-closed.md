@@ -18152,6 +18152,17 @@ What must hold: no part of a value that the link's filter knows leaves the machi
 Where: `refreshKeeperSecrets` and `takeReport` in `src/client/internal/runner/keeper_client.go`, and the keeper's text stream in `src/client/internal/runner/keeper_filter.go`.
 State: closed on 2026-12-02 as fixed (s1-fix-b2). The keeper starts with the client's secrets in its handoff, every frame of secrets is numbered, and each text piece and piece of a tool's output names the last frame of the attached client that screened it (`Report.secret_frames`, `FilterSecrets.frame` and `Attach.continues_handoff` in `src/contracts/proto/lgtm/keeper/v1/keeper.proto`; `keeperFilter` in `src/client/internal/runner/keeper_filter.go`; `emit` and `serve` in `keeper.go`). The client masks, with a mark of the same length, the end of a piece that can still grow into a secret that the keeper lacked and the start of the next piece that completes a secret, and gives the keeper the secrets that it lacked at once (`guardPiece` in `keeper_pieces.go`, called by `takeReport`). The checks are `TestKeeperPiecesSplitAValueTheKeeperLacked`, `TestKeeperPiecesKeepTextTheKeeperScreened` and `TestKeeperNamesTheFramesThatScreened` in `src/client/internal/runner/keeper_pieces_test.go`.
 
+## 1877. The note placement of a real lead's conversation exists twice
+
+Found on 2026-12-02 by the repair of issue 1795.
+`placeThreadNotes` in `src/frontend/src/screens/chat.tsx` and `placeLeadNotes` in `src/frontend/src/screens/mission.tsx` hold the same rule: a note of a restored history or of an unconfirmed cancellation moves next to its own message or reply.
+The project page draws the lead's conversation with `RealAgentThread` and `realRows` of `chat.tsx`. The browser cases of issue 1795 reach only that copy: a changed `placeLeadNotes` passes every case, and so does a changed note text in `leadRows`.
+`RealLeadColumn` in `mission.tsx`, which uses `leadRows` and `placeLeadNotes`, is rendered only when `ProjectShell` gets no `other` column and `s.server.agentMode` holds.
+What must hold: one rule places the notes of a real lead, or each copy has a case that reaches it.
+Where: `src/frontend/src/screens/chat.tsx`, `src/frontend/src/screens/mission.tsx`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b17). `placeThreadNotes` in `src/frontend/src/screens/chat.tsx` is exported, and `leadRows` in `src/frontend/src/screens/mission.tsx` uses it; `placeLeadNotes` is gone, so one rule places the notes of a real lead. The case "issue 1795: a cancellation note follows the last reply of its turn" in `src/frontend/e2e/agent-transcript.spec.ts` reaches that rule: with the rule made to leave the order unchanged, it fails on the desktop and the phone. The rest of `leadRows` is still a copy without a case; issue 1878 records it.
+
 ## 1. The engine's event log has no retention rule
 
 Triage (2026-11-23): open, P2, engine, high confidence. The event log keeps every event forever, so the database grows without limit and startup slows as it rebuilds. Basis: No retention or archive code found under packages/engine/src; entry state is open.
@@ -24847,3 +24858,42 @@ Found on 2026-11-26, by the review after the build of work item 2 of the plan `g
 6. A relative `COMPOSE_FILE` is read from another folder than the launcher uses.
 
 State: closed on 2026-12-02 as fixed (s1-fix-deploy). Findings 1 and 2 were test gaps; `deploy/test/installer.sh` now has `failed_join_output_is_redacted`, `waits_for_the_service` (both time limits included) and `unit_template_lines`, and removing the wait or the redaction from a copy of the installer fails them. Finding 3: `deploy/install-client.sh` uses `XDG_CONFIG_HOME` only when it is an absolute path that a service file can carry, refuses an absolute one with other characters, and ignores a relative one, as the base directory specification asks; `xdg_config_home` failed before. Finding 4: the service's search path keeps only absolute entries; `relative_path_entries_dropped` failed before. Finding 5: a state folder of the installed service that is not an absolute path, and a requested folder that differs from it, each get their own sentence, which names the installed folder. Finding 6: Compose runs in the folder that the installer was started from, as the launcher does; `compose_runs_in_the_caller_folder` failed before. The suite passes 370 of 370.
+
+## 1690. No test makes a report callback of a part fail
+
+Found on 2026-11-27, in the review of item 1 of the plan `go-s4-server-link` (post-1 1). The review's verdict was to ship, and the code is right.
+
+A part registers a function that the link calls for a report, inside the link's transaction. When that function fails, the link returns the error, and the write rolls back. The tests fail only an admission function. A change that dropped the error of a report function would pass.
+Where: `src/server/internal/link/parts_test.go`. Item 4 of the plan `go-s4-server-projects` wires the first real report function, and its tests are the natural place to close the gap.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b23). The code was right; the gap was the test. `TestReportCallbackFailureRollsBack` in `src/server/internal/link/report_callback_failure_test.go` fails a part's report function on the folder route and on the harness route, and a report observer, each after the callback wrote a row. It requires the callback's own error, no event mark, no part row, no harness record, no refreshed last-heard time and no feed reference, and then the same event applies once the callback succeeds. A copy of `parts.go` that drops the error of a report function or an observer fails all three cases.
+
+## 1726. The test of the link schema of sprint 5 never stages a result for a new action
+
+Found on 2026-11-28 by the review of the schema part of item 1 of the plan `go-s5-server-link`. The migration as built stores a staged result for each of the six new actions. The frozen test probes the staging rule only with the actions of revision 2.
+
+What must hold: for each of the six new actions, a dispatched command can durably stage a result whose last event number is ahead of the mark of the server, and the outcome and the event number read back. A schema that allows staging only for the four older actions must fail a test.
+Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
+It does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b23). The schema was right; the gap was the test. `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go` has the new case `StageNewActionResults`: a dispatched command of each of the twelve actions newer than revision 2 stages a result ahead of the server's mark, and its outcome and event number read back. A copy of the migration whose staging rule admits only the four older actions fails all twelve.
+
+## 1769. No test tells the order of covered results by watermark from the order by sequence
+
+Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-link`. The link reads the covered results of a raised mark ordered by their staged event number and then by sequence. The built code does this. Every test passes when the order is by sequence alone, because no fixture enqueues the later-staged command first.
+
+What must hold: a case covers a prompt and a cancellation of the same turn that were enqueued in the opposite order of their staged event numbers, and requires that the owner receives them by staged event number.
+Where: `src/server/internal/link/sprint_five_settlement_test.go`; `src/server/internal/link/inbox.go`.
+It does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b23). The code was right; the gap was the test. `TestCoveredResultsSettleByStagedEventNumber` in `src/server/internal/link/covered_results_order_test.go` enqueues a prompt, the cancellation of its turn and a stop, stages the cancellation and the stop at event 5 and the prompt at event 7, and raises the mark to 8 in one reconnect. The owner must receive the cancellation, the stop and then the prompt. A copy of `inbox.go` that orders by sequence alone fails it.
+
+## 1770. The publication bound of one machine write is proved only with doubles of the owners
+
+Found on 2026-11-28 by the same review. The plan names the test `TestServerLinkRevisionThreeFeedBudget` for the real application: a held start, a stored lead that the inventory does not report, and a deferred creation, in one write. No file holds that test. The link's own tests use doubles of the agents part and the project part. Both real owners already read the refresh marker and the defer flag, so the composed test can be written.
+
+What must hold: the composed test exists and shows that one machine write of the real application stays inside the publication bound of the feed.
+Where: `src/server/internal/app/` or `src/server/servertest/`; `.plans/plans/go-s5-server-link/plan.md`.
+It does not block the build. The composition item of the link's plan carries it, before the joint cutover.
+
+State: closed on 2026-12-02 as stale (s1-fix-b23). `TestServerLinkRevisionThreeFeedBudget` exists since 2026-11-29 in `src/server/servertest/link_v3_test.go`; it runs the real application with 64 leads, and one fresh inventory write covers the missing leads, an unknown hold and the covered stop results, publishes at most seven feed references and reopens the watches on the committed revisions. A deferred creation is proved at the inventory by `TestServerLinkRevisionThreeWiring` in the same file.
