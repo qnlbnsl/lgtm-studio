@@ -34,6 +34,7 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 			ReportMessageDelivered: report, ReportTurnEnded: report, ReportAgentEnded: report,
 			ReportHarnessDescribed: report, ReportHarnessesFound: report,
 		},
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: sprintFiveAgentsInventory,
 		AllowAgentStart:    sprintFiveCleanupClear,
 		StreamAdmitted:     admitted,
@@ -49,6 +50,7 @@ func sprintFiveRegistrationParts() (agents, projects PartHooks) {
 			ReportRepositoryMade: report, ReportFolderSeen: report,
 			ReportRepositoryCloned: report, ReportBranchMerged: report, ReportBranchLogSeen: report,
 		},
+		InventoryRole:      InventoryProjects,
 		AgentStartsApplied: sprintFiveProjectsInventory,
 		MachineRemoved:     removed,
 	}

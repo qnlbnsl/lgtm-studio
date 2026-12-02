@@ -312,6 +312,7 @@ func TestRepositoryCommandsTravel(t *testing.T) {
 	projects := PartHooks{
 		CommandSettled:     make(map[CommandKind]func(context.Context, *store.Tx, Settlement) error),
 		ReportApplied:      make(map[ReportKind]reportHook),
+		InventoryRole:      InventoryProjects,
 		AgentStartsApplied: sprintFiveProjectsInventory,
 	}
 	for _, tc := range cases {
@@ -321,7 +322,7 @@ func TestRepositoryCommandsTravel(t *testing.T) {
 	for _, kind := range reports {
 		projects.ReportApplied[kind] = reportOwner(kind)
 	}
-	registerFolderPart(t, f, PartHooks{AllowAgentStart: sprintFiveCleanupClear, AgentStartsApplied: sprintFiveAgentsInventory})
+	registerFolderPart(t, f, PartHooks{AllowAgentStart: sprintFiveCleanupClear, InventoryRole: InventoryAgents, AgentStartsApplied: sprintFiveAgentsInventory})
 	registerFolderPart(t, f, projects)
 	machine, peer := openSprintFiveActionPeer(t, f)
 	streamID := f.current(t, machine.ID).StreamID

@@ -405,10 +405,12 @@ func newSprintFiveActionFixture(t *testing.T) (*handshakeFixture, []sprintFiveAc
 	agents := PartHooks{
 		CommandSettled:     make(map[CommandKind]func(context.Context, *store.Tx, Settlement) error),
 		AllowAgentStart:    sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: sprintFiveAgentsInventory,
 	}
 	projects := PartHooks{
 		CommandSettled:     make(map[CommandKind]func(context.Context, *store.Tx, Settlement) error),
+		InventoryRole:      InventoryProjects,
 		AgentStartsApplied: sprintFiveProjectsInventory,
 	}
 	cases := sprintFiveActionCases()

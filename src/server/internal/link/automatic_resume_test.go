@@ -89,6 +89,7 @@ func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 	agents := PartHooks{
 		CommandSettled:  map[CommandKind]func(context.Context, *store.Tx, Settlement) error{},
 		AllowAgentStart: sprintFiveCleanupClear,
+		InventoryRole:   InventoryAgents,
 		AgentStartsApplied: func(ctx context.Context, tx *store.Tx, machineID string, _ *linkv1.AgentStarts) error {
 			id, err := f.state.EnqueueCommand(ctx, tx, machineID, resumeWithoutMessage(), 5*time.Minute)
 			mu.Lock()
@@ -99,7 +100,7 @@ func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 		},
 	}
 	registerFolderPart(t, f, agents)
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: sprintFiveProjectsInventory})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: sprintFiveProjectsInventory})
 	_, peer := openSprintFiveActionPeer(t, f)
 	mu.Lock()
 	defer mu.Unlock()

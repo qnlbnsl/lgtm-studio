@@ -387,9 +387,10 @@ func TestRequestLinkRoutes(t *testing.T) {
 			CommandSetLevel: sprintFiveSettlementAudit("agents", string(CommandSetLevel)),
 		},
 		AllowAgentStart:    sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: sprintFiveAgentsInventory,
 	})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: sprintFiveProjectsInventory})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: sprintFiveProjectsInventory})
 	registerFolderPart(t, f, PartHooks{
 		CommandSettled: map[CommandKind]func(context.Context, *store.Tx, Settlement) error{
 			CommandAnswerRequest: sprintFiveSettlementAudit("requests", string(CommandAnswerRequest)),

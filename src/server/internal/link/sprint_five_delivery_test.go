@@ -139,11 +139,11 @@ func registerDeliveryParts(t *testing.T, state *State) {
 	}
 	if err := state.RegisterPart(PartHooks{
 		CommandSettled: settled, ReportApplied: reports,
-		AllowAgentStart: sprintFiveCleanupClear, AgentStartsApplied: sprintFiveAgentsInventory,
+		AllowAgentStart: sprintFiveCleanupClear, InventoryRole: InventoryAgents, AgentStartsApplied: sprintFiveAgentsInventory,
 	}); err != nil {
 		t.Fatal("The fixture could not register its Agents stand-in.")
 	}
-	if err := state.RegisterPart(PartHooks{AgentStartsApplied: sprintFiveProjectsInventory}); err != nil {
+	if err := state.RegisterPart(PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: sprintFiveProjectsInventory}); err != nil {
 		t.Fatal("The fixture could not register its Projects stand-in.")
 	}
 }
