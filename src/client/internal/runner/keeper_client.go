@@ -266,9 +266,8 @@ func (k *keeperLink) recordFrameLocked(chunk [][]byte) {
 }
 
 // secretChunks splits secrets into lists whose FilterSecrets each encode in at most room bytes.
-// The first list holds at most first bytes, because it travels in the Attach. A secret that cannot
-// fit in one frame is left out: no sign-in value comes near that size, and the link's final check
-// still refuses a report that holds it.
+// A secret that cannot fit in one frame is left out: no sign-in value comes near that size, and
+// the link's final check still refuses a report that holds it.
 func secretChunks(secrets [][]byte, room int) [][][]byte {
 	var chunks [][][]byte
 	var chunk [][]byte
@@ -648,13 +647,23 @@ func (r *Runner) attachKeeperAfter(ctx context.Context, record guardJournal, han
 			values[i] = []byte(value)
 		}
 		frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: attach}}
-		first := secretChunks(values, keeperSecretsRoom-proto.Size(frame)-protowire.SizeTag(2)-protowire.SizeVarint(attachFrame))
-		attach.Secrets = &keeperv1.FilterSecrets{Frame: attachFrame}
-		if len(first) > 0 {
-			attach.Secrets.Secrets = first[0]
-			values = values[len(first[0]):]
+		room := keeperSecretsRoom - proto.Size(frame) - protowire.SizeTag(2) - protowire.SizeVarint(attachFrame)
+		// The Attach carries the longest front of the list that fits, so that the frames after it
+		// carry exactly the rest. A secret that fits a whole frame but not the room beside the Attach
+		// goes in the first frame after it (finding m2 of the review of the client of 2026-12-02).
+		taken, size := 0, 0
+		for _, value := range values {
+			entry := protowire.SizeTag(1) + protowire.SizeBytes(len(value))
+			if size+entry > room {
+				break
+			}
+			taken, size = taken+1, size+entry
 		}
-		rest = secretChunks(values, keeperSecretsRoom)
+		attach.Secrets = &keeperv1.FilterSecrets{Frame: attachFrame}
+		if taken > 0 {
+			attach.Secrets.Secrets = values[:taken]
+		}
+		rest = secretChunks(values[taken:], keeperSecretsRoom)
 	}
 	_ = raw.SetDeadline(time.Now().Add(keeperAttachLimit))
 	stop := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
@@ -911,7 +920,9 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 			}
 		}
 		if err != nil {
-			if r.ctx.Err() == nil {
+			// A report given up because the agent ends is no fault of the client: the end that was
+			// asked for goes on.
+			if r.ctx.Err() == nil && !errors.Is(err, errUnscreenedAtEnd) {
 				r.mu.Lock()
 				r.fault = err
 				r.signalEndLocked(l, reasonOther, true)
@@ -938,6 +949,10 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 	return true
 }
 
+// errUnscreenedAtEnd says that a keeper's report waited for the screening source while its agent
+// ends, and was given up.
+var errUnscreenedAtEnd = errors.New("The output of an ending agent could not be screened.")
+
 // emitTaken numbers one report of a keeper. A full buffer holds it until there is space, and the
 // client's reader then stands still: the keeper keeps its later reports. The mark names the
 // keeper's report, whose sequence the link writes in the same write as the event.
@@ -958,7 +973,16 @@ func (r *Runner) emitTaken(l *lead, event *linkv1.Event, mark keeperTakenMark) (
 			return 0, err
 		case errors.Is(err, ErrScreeningUnavailable):
 			// The source of the secrets cannot be read for now. The report waits and is tried
-			// again, and the agent goes on (issue 1745).
+			// again, and the agent goes on (issue 1745). The reader of the keeper stands still
+			// meanwhile. Once an end of the agent was asked for, such as a stop, the report is given
+			// up, so that the reader goes on to the stop's outcome and the keeper's end (finding m3
+			// of the review of the client of 2026-12-02).
+			r.mu.Lock()
+			ending := l.endReason != 0
+			r.mu.Unlock()
+			if ending {
+				return 0, errUnscreenedAtEnd
+			}
 			timer := time.NewTimer(outputInterval)
 			select {
 			case <-timer.C:
@@ -1075,7 +1099,11 @@ func (r *Runner) keeperLost(l *lead, link *keeperLink) {
 	if l.endReason == 0 {
 		l.endReason = reasonExited
 		l.beforeStart = l.preparing
-		if link.resuming || link.handover != nil {
+		// A keeper that held its end when the client attached it was not handing over: its channel
+		// only holds commands until the end is read. Its loss ends the start as exited, and the
+		// server does not resume the agent (finding m1 of the review of the client of 2026-12-02).
+		// A handover that such a keeper began reaches handedOver, and the reader then resumes it.
+		if link.resuming || link.handover != nil && !link.heldEnd {
 			l.endReason, l.beforeStart = reasonClientUpdated, false
 		}
 	}
