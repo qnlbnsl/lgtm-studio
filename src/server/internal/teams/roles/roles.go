@@ -1,7 +1,8 @@
 // Package roles composes the role instructions that the server gives each agent at its start.
 //
-// The server ships one file for each role: lead, builder, test writer and reviewer. A file of the
-// same name in the folder that the server's settings name replaces the shipped file of that role.
+// The server ships one file for each role: lead, builder, test writer, reviewer and the agent of a
+// repository. A file of the same name in the folder that the server's settings name replaces the
+// shipped file of that role.
 // The server composes the instructions when it stores a start, stores the text with the start,
 // and puts the text's SHA-256 into StartAgent. The runner fetches the text with
 // GetStartInstructions and checks it against that hash.
@@ -79,6 +80,9 @@ func fileName(role webv1.AgentRole) (string, bool) {
 		return "test-writer.md", true
 	case webv1.AgentRole_AGENT_ROLE_REVIEWER:
 		return "reviewer.md", true
+	case webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT:
+		// The repository agent is stored as a lead, and its start composes its own file.
+		return "repository.md", true
 	default:
 		return "", false
 	}

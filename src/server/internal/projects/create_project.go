@@ -337,6 +337,13 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		branch = new(projectBranch(name, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 	}
+	// A work project carries only an open line of its repository's plan. The repository's watch
+	// then shows the project on the line at once.
+	if msg.PlanGoalId != nil {
+		if err := s.LinkPlanGoal(ctx, tx, msg.RepositoryId, *msg.PlanGoalId); err != nil {
+			return nil, err
+		}
+	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal,
     kind, branch, merge_target, plan_goal_id)
@@ -374,7 +381,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	var instructions roles.Instructions
 	if s.roles != nil {
-		if instructions, err = s.roles.Compose(lead.Role, lead.Name); err != nil {
+		// The repository agent is stored as a lead, and its instructions are those of its own role.
+		role := lead.Role
+		if kind == projectKindRepository {
+			role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
+		}
+		if instructions, err = s.roles.Compose(role, lead.Name); err != nil {
 			return nil, err
 		}
 		start.InstructionsSha256 = instructions.Hash()
@@ -444,7 +456,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable:
+	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:
 		return connect.NewError(connect.CodeAlreadyExists, err)

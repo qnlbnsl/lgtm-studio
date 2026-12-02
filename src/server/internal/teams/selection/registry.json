@@ -14,6 +14,11 @@
       "low": [{"model": "sonnet", "effort": "medium"}],
       "medium": [{"model": "opus", "effort": "high"}],
       "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
+    },
+    "lead": {
+      "low": [{"model": "opus", "effort": "high"}],
+      "medium": [{"model": "opus", "effort": "high"}],
+      "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
     }
   },
   "codex": {
@@ -29,6 +34,11 @@
     },
     "reviewer": {
       "low": [{"model": "gpt-6.2-sol", "effort": "medium"}],
+      "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
+    },
+    "lead": {
+      "low": [{"model": "gpt-6.2-sol", "effort": "high"}],
       "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
       "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
     }

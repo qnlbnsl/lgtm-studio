@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -143,10 +144,29 @@ SELECT EXISTS (
 	t.Run("MergeTargetIsTheStartPoint", func(t *testing.T) {
 		msg := createProjectRequest(f.machine, repo)
 		msg.MergeTarget = new("release/1")
+		// A project carries only an open line of its repository's plan, so the line comes first.
 		msg.PlanGoalId = new(projectMigrationID(t))
+		unknown := f.snapshot(t)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "work-unknown-line"),
+			connect.CodeFailedPrecondition, projects.ErrUnknownPlanGoal.Error())
+		f.requireUnchanged(t, unknown)
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			line, err := s.SetPlanGoal(ctx, tx, repo, &linkv1.SetPlanGoalRequest{Title: "Release one"})
+			msg.PlanGoalId = new(line)
+			return err
+		}); err != nil {
+			t.Fatalf("The line of the plan could not be added: %v", err)
+		}
 		before := f.snapshot(t)
 		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "work-release"))
-		f.requireCommit(t, before, reply, msg, "work-release", createName, main)
+		// The write also publishes the repository, whose line then shows the project, so the feed
+		// gains one entry more than requireCommit expects of a project without a line.
+		if after := f.snapshot(t); after[0] != before[0]+1 || after[6] != before[6]+5 ||
+			!observeCreateProject[bool](t, f, `
+SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC LIMIT 5) AS recent
+    WHERE topic = 'repositories' AND key = $1)`, repo) {
+			t.Errorf("A project with a line must add one project and publish the repository too. Counts were %v and %v.", before, after)
+		}
 		if start := f.leadStart(t, reply.GetLeadAgentId()); start.GetWorktreeStartPoint() != "release/1" {
 			t.Error("The lead's worktree must start from the chosen merge target.")
 		}

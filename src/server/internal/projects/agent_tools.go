@@ -1,0 +1,209 @@
+package projects
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The Projects side of the repository agent's tools, from stage 1, part 5. The Teams part calls
+// these functions in Link's write of a tool call, which holds the lock of the caller's machine,
+// after it checked that the caller is the working agent of the repository.
+
+// maxAgentProjectsListed is the most work projects that AgentProjects returns.
+const maxAgentProjectsListed = 256
+
+var (
+	// ErrAgentProjectUnknown refuses a project that does not exist, or that is not a work project
+	// of the caller's repository.
+	ErrAgentProjectUnknown = store.NewDomainError("The project does not exist, or it is not a work project of this repository.")
+	errAgentProjectBranch  = store.NewDomainError("The merge target breaks Git's rules for a branch name or is longer than 255 bytes.")
+)
+
+// AgentProjectStart is a work project that the repository agent starts with the tool start_project.
+type AgentProjectStart struct {
+	// MachineID is the caller's machine, where the project runs. RepositoryID is the caller's
+	// repository, and StartedBy is the caller.
+	MachineID, RepositoryID, StartedBy string
+	Goal, Harness                      string
+	// ModelID and EffortID are absent for the adapter's default.
+	ModelID, EffortID *string
+	Permission        webv1.PermissionLevel
+	// MergeTarget is absent for the repository's main branch. PlanGoalID is absent without a line.
+	MergeTarget, PlanGoalID *string
+}
+
+// AgentProjectStarted names the project that StartAgentProject stored and its lead.
+type AgentProjectStarted struct {
+	ProjectID, Name, LeadID, Branch string
+}
+
+// StartAgentProject stores a work project of the repository and its lead's start, as CreateProject
+// does for the owner, and names the caller as the agent that started both. The lead therefore
+// sends its notices to the caller. The caller's machine is the machine of the main checkout, so
+// the lead's worktree is made from the main checkout. A rule that the request breaks returns an
+// error that AgentProjectRefusal maps.
+func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start AgentProjectStart) (AgentProjectStarted, error) {
+	if start.MergeTarget != nil && !validBranchName(*start.MergeTarget) {
+		return AgentProjectStarted{}, errAgentProjectBranch
+	}
+	if start.PlanGoalID != nil && !projectID.MatchString(*start.PlanGoalID) {
+		return AgentProjectStarted{}, ErrUnknownPlanGoal
+	}
+	permission := start.Permission
+	msg := &webv1.CreateProjectRequest{
+		ClientId: start.MachineID, RepositoryId: start.RepositoryID, Goal: start.Goal, Harness: start.Harness,
+		ModelId: start.ModelID, EffortId: start.EffortID, PermissionLevel: &permission,
+		Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: start.MergeTarget, PlanGoalId: start.PlanGoalID,
+	}
+	reply, err := s.startProject(ctx, tx, msg, permission)
+	if errors.Is(err, errProjectStartNotReady) {
+		// The start gate opens again shortly, and the client tries the call again.
+		return AgentProjectStarted{}, link.ErrAgentStartsNotReady
+	}
+	if err != nil {
+		return AgentProjectStarted{}, err
+	}
+	var created webv1.CreateProjectResponse
+	if err := proto.Unmarshal(reply, &created); err != nil {
+		return AgentProjectStarted{}, err
+	}
+	started := AgentProjectStarted{ProjectID: created.GetProjectId(), LeadID: created.GetLeadAgentId()}
+	if err := tx.QueryRow(ctx, `
+UPDATE projects SET started_by_agent_id = $2 WHERE id = $1 RETURNING name, branch`,
+		started.ProjectID, start.StartedBy).Scan(&started.Name, &started.Branch); err != nil {
+		return AgentProjectStarted{}, err
+	}
+	// The lead's record names the repository agent, as the Agents part allows for a project lead.
+	if _, err := tx.Exec(ctx, "UPDATE agents SET started_by_agent_id = $2 WHERE id = $1",
+		started.LeadID, start.StartedBy); err != nil {
+		return AgentProjectStarted{}, err
+	}
+	return started, nil
+}
+
+// AgentProject is a work project as the repository agent's tools read it, with its lead.
+type AgentProject struct {
+	ID, Name, MachineID, LeadID string
+	// Branch and MergeTarget are empty for a project from before stage 1.
+	Branch, MergeTarget string
+	// StartedBy is the repository agent that started the project, absent when the owner did.
+	StartedBy *string
+	// LeadState is the lead's stored state, such as "working".
+	LeadState string
+	// LeadActiveTurn is present while the lead's turn is active.
+	LeadActiveTurn *int64
+	// LeadFailure is the stored failure reason of a failed lead.
+	LeadFailure *string
+	// Folder is the lead's worktree, or the project's folder for a lead without one. It is empty
+	// when the lead's worktree was removed.
+	Folder string
+	// Merge is the project's merge, or nil when no merge was asked.
+	Merge *webv1.ProjectMerge
+}
+
+const agentProjectSelect = `
+SELECT p.id, p.name, p.machine_id, p.lead_agent_id, coalesce(p.branch, ''), coalesce(p.merge_target, ''),
+    p.started_by_agent_id, a.state, a.active_turn, a.failure_reason,
+    CASE WHEN a.branch IS NOT NULL THEN coalesce(a.worktree_path, '') ELSE f.resolved_path END
+FROM projects p
+JOIN agents a ON a.id = p.lead_agent_id
+JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
+WHERE p.repository_id = $1 AND p.kind IS DISTINCT FROM 'repository'`
+
+func scanAgentProject(row pgx.Row) (AgentProject, error) {
+	var project AgentProject
+	err := row.Scan(&project.ID, &project.Name, &project.MachineID, &project.LeadID, &project.Branch, &project.MergeTarget,
+		&project.StartedBy, &project.LeadState, &project.LeadActiveTurn, &project.LeadFailure, &project.Folder)
+	return project, err
+}
+
+// AgentProjects reads the repository's work projects that are not archived, at most 256, in the
+// order they were created, each with its merge.
+func AgentProjects(ctx context.Context, q machines.Querier, repositoryID string) ([]AgentProject, error) {
+	rows, err := q.Query(ctx, agentProjectSelect+" AND NOT p.archived ORDER BY p.id LIMIT $2", repositoryID, maxAgentProjectsListed)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AgentProject, error) { return scanAgentProject(row) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Merge, err = ProjectMergeOf(ctx, q, list[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+// AgentProjectOf reads one work project of the repository with its merge, archived or not. A
+// project that does not exist, or that is not a work project of the repository, returns
+// ErrAgentProjectUnknown.
+func AgentProjectOf(ctx context.Context, q machines.Querier, repositoryID, id string) (AgentProject, error) {
+	if !projectID.MatchString(id) {
+		return AgentProject{}, ErrAgentProjectUnknown
+	}
+	project, err := scanAgentProject(q.QueryRow(ctx, agentProjectSelect+" AND p.id = $2", repositoryID, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AgentProject{}, ErrAgentProjectUnknown
+	}
+	if err != nil {
+		return AgentProject{}, err
+	}
+	project.Merge, err = ProjectMergeOf(ctx, q, id)
+	return project, err
+}
+
+// ArchiveAgentProject archives a work project of the repository whose agents are all final, as
+// ArchiveProject does for the owner. A project of another repository, or the repository's own
+// project, returns ErrAgentProjectUnknown.
+func (s *Service) ArchiveAgentProject(ctx context.Context, tx *store.Tx, repositoryID, id string) error {
+	if _, err := AgentProjectOf(ctx, tx, repositoryID, id); err != nil {
+		return err
+	}
+	_, err := s.archiveProject(ctx, tx, id)
+	return err
+}
+
+// AgentProjectRefusal maps a refusal of the Projects part to the fixed refusal of a tool, with its
+// sentence. It returns false for an error that is no refusal.
+func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
+	refusals := []struct {
+		err  error
+		kind linkv1.ToolRefusalKind
+	}{
+		{ErrAgentProjectUnknown, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
+		{errProjectMissing, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
+		{errProjectRepositoryKind, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
+		{ErrMergeUnknownProject, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
+		{errProjectAgentsNotStopped, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_LIVING},
+		{ErrMergeUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE},
+		{ErrMergeMessageInvalid, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
+		{ErrPlanFull, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL},
+		{ErrUnknownPlanGoal, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL},
+		{ErrPlanGoalInvalid, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
+		{errAgentProjectBranch, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID},
+		{errProjectAgentLimit, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL},
+		{errProjectHarnessUnsupported, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
+		{ErrLeadChoiceUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
+		{errProjectFolderUnusable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+		{errProjectFolderHeld, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+		{errProjectRepositoryMissing, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+		{errFolderMachineUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+	}
+	for _, refusal := range refusals {
+		if errors.Is(err, refusal.err) {
+			return refusal.kind, refusal.err.Error(), true
+		}
+	}
+	return linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNSPECIFIED, "", false
+}

@@ -40,8 +40,28 @@ func TestShippedRegistry(t *testing.T) {
 	if got := registry.Choices("gemini", "builder", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
 		t.Errorf("A harness without entries chose %v; want none.", got)
 	}
-	if got := registry.Choices("claude", "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
+	if got := registry.Choices("claude", "manager", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW); got != nil {
 		t.Errorf("A role without entries chose %v; want none.", got)
+	}
+	// Stage 1, part 5: a project lead that the repository agent starts gets the role "lead".
+	leads := map[string]map[linkv1.WorkerComplexity][]Choice{
+		"claude": {
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW:    {{"opus", "high"}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM: {{"opus", "high"}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"opus", "xhigh"}, {"opus", "high"}},
+		},
+		"codex": {
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW:    {{"gpt-6.2-sol", "high"}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM: {{"gpt-6.2-sol", "high"}},
+			linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH:   {{"gpt-6.2-sol", "xhigh"}, {"gpt-6.2-sol", "high"}},
+		},
+	}
+	for harness, byComplexity := range leads {
+		for complexity, choices := range byComplexity {
+			if got := registry.Choices(harness, "lead", complexity); !slices.Equal(got, choices) {
+				t.Errorf("The registry chose %v for a lead on %s, %s; want %v.", got, harness, complexity, choices)
+			}
+		}
 	}
 	// The caller may change the returned list without changing the registry.
 	registry.Choices("claude", "builder", linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW)[0].Model = "changed"
@@ -62,6 +82,14 @@ func TestParseRefuses(t *testing.T) {
 	}
 	if _, err := Parse([]byte("{" + full("claude") + "}")); err != nil {
 		t.Fatalf("A complete registry was refused: %v", err)
+	}
+	withLead := strings.Replace("{"+full("claude")+"}", `"reviewer"`, `"lead": {"low": [{"model": "m", "effort": "e"}], `+
+		`"medium": [{"model": "m", "effort": "e"}], "high": [{"model": "m", "effort": "e"}]}, "reviewer"`, 1)
+	if _, err := Parse([]byte(withLead)); err != nil {
+		t.Fatalf("A complete registry with the role of a lead was refused: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(withLead, `"lead": {"low"`, `"lead": {"lower"`, 1))); err == nil {
+		t.Fatal("A registry whose lead misses a complexity was accepted.")
 	}
 	cases := map[string]string{
 		"Empty":             `{}`,

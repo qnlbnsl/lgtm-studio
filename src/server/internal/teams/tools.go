@@ -117,6 +117,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if set, ok := boardToolSet(req); ok {
 		return p.runBoard(ctx, tx, machineID, leadID, set, req)
 	}
+	if repositoryTool(req) {
+		return p.runRepository(ctx, tx, machineID, leadID, req)
+	}
 	if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
 		return nil, err
 	}
@@ -284,6 +287,8 @@ var failureSentences = map[string]string{
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
 	"account_changed":        "The harness is signed in with another account than the one the start expected.",
+	"machine_restarted":      "The machine restarted, and LGTM Studio could not resume the agent.",
+	"client_updated":         "The client was updated, and LGTM Studio could not resume the agent.",
 }
 
 // FailureSentence returns the server's fixed sentence for a stored failure reason of an agent.
@@ -314,28 +319,34 @@ var (
 	errNotAWorker   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
 )
 
-// withBoard carries the Board part beside the record of workers. SetBoard installs it.
-type withBoard struct {
+// withParts carries the parts that SetBoard and SetRepositories install beside the record of
+// workers.
+type withParts struct {
 	Workers
-	work *board.Board
+	work         *board.Board
+	repositories Repositories
+}
+
+// parts returns the installed parts, with the record of workers.
+func (p *Part) parts() withParts {
+	if wrapped, ok := p.workers.(withParts); ok {
+		return wrapped
+	}
+	return withParts{Workers: p.workers}
 }
 
 // SetBoard installs the Board part, whose sprints, tasks and posts the tools of the Board use, and
 // which keeps the task of a worker that start_worker starts on a task. Call it once, before the
 // server serves. Without it, those tools answer that the Board is not installed.
 func (p *Part) SetBoard(work *board.Board) {
-	if wrapped, ok := p.workers.(withBoard); ok {
-		p.workers = wrapped.Workers
-	}
-	p.workers = withBoard{Workers: p.workers, work: work}
+	parts := p.parts()
+	parts.work = work
+	p.workers = parts
 }
 
 // work returns the installed Board part, or nil.
 func (p *Part) work() *board.Board {
-	if wrapped, ok := p.workers.(withBoard); ok {
-		return wrapped.work
-	}
-	return nil
+	return p.parts().work
 }
 
 // boardToolSet returns the set of a tool of the Board, or false for another tool.

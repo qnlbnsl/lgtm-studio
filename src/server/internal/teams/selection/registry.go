@@ -36,14 +36,18 @@ type Registry struct {
 	lists map[string]map[string]map[string][]Choice
 }
 
-// roles and complexities are the keys that every harness of the file must hold.
+// roles and complexities are the keys that every harness of the file must hold. A harness may
+// also hold the role "lead", whose choices a project's lead gets when the repository agent starts
+// the project (stage 1, part 5).
 var (
 	roles        = []string{"builder", "test_writer", "reviewer"}
+	leadRole     = "lead"
 	complexities = []string{"low", "medium", "high"}
 )
 
-// Parse reads a registry file. Every harness holds every role, every role holds every
-// complexity, and every list holds at least one choice with a model and an effort.
+// Parse reads a registry file. Every harness holds every role of a worker and may hold the role of
+// a lead, every role holds every complexity, and every list holds at least one choice with a model
+// and an effort.
 func Parse(data []byte) (*Registry, error) {
 	var lists map[string]map[string]map[string][]Choice
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -55,10 +59,14 @@ func Parse(data []byte) (*Registry, error) {
 		return nil, errors.New("the selection registry names no harness")
 	}
 	for harness, byRole := range lists {
-		if len(byRole) != len(roles) {
-			return nil, fmt.Errorf("the selection registry's harness %q must name exactly the roles %v", harness, roles)
+		named := roles
+		if _, ok := byRole[leadRole]; ok {
+			named = append(slices.Clone(roles), leadRole)
 		}
-		for _, role := range roles {
+		if len(byRole) != len(named) {
+			return nil, fmt.Errorf("the selection registry's harness %q must name exactly the roles %v, and may name %q", harness, roles, leadRole)
+		}
+		for _, role := range named {
 			byComplexity, ok := byRole[role]
 			if !ok || len(byComplexity) != len(complexities) {
 				return nil, fmt.Errorf("the selection registry's %q role %q must name exactly the complexities %v", harness, role, complexities)

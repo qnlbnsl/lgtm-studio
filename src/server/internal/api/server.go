@@ -95,6 +95,14 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceWatchProjectsProcedure:     true,
 	lgtmv1connect.ProjectServiceCreateRepositoryProcedure:  true,
 	lgtmv1connect.ProjectServiceCreateProjectProcedure:     true,
+	lgtmv1connect.ProjectServiceTrackRepositoryProcedure:   true,
+	lgtmv1connect.ProjectServiceUntrackRepositoryProcedure: true,
+	lgtmv1connect.ProjectServiceSetUpRepositoryProcedure:   true,
+	lgtmv1connect.ProjectServiceUpdateProjectProcedure:     true,
+	lgtmv1connect.ProjectServiceArchiveProjectProcedure:    true,
+	lgtmv1connect.ProjectServiceApproveMergeProcedure:      true,
+	lgtmv1connect.ProjectServiceDeclineMergeProcedure:      true,
+	lgtmv1connect.ProjectServiceReadBaseBranchProcedure:    true,
 
 	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
 	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
@@ -264,7 +272,16 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceAddRepositoryProcedure,
 			lgtmv1connect.ProjectServiceWatchProjectsProcedure,
 			lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
-			lgtmv1connect.ProjectServiceCreateProjectProcedure)
+			lgtmv1connect.ProjectServiceCreateProjectProcedure,
+			// Stage 1, part 5: the repositories in full.
+			lgtmv1connect.ProjectServiceTrackRepositoryProcedure,
+			lgtmv1connect.ProjectServiceUntrackRepositoryProcedure,
+			lgtmv1connect.ProjectServiceSetUpRepositoryProcedure,
+			lgtmv1connect.ProjectServiceUpdateProjectProcedure,
+			lgtmv1connect.ProjectServiceArchiveProjectProcedure,
+			lgtmv1connect.ProjectServiceApproveMergeProcedure,
+			lgtmv1connect.ProjectServiceDeclineMergeProcedure,
+			lgtmv1connect.ProjectServiceReadBaseBranchProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},

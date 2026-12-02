@@ -300,6 +300,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})
+	// The repository agent hears of each change of a merge of its repository's projects.
+	projectService.SetMergeNotices(notices)
 	// Every start of a lead or a worker carries the hash of its composed role instructions.
 	library := roles.New(cfg.RolesFolder, log)
 	projectService.SetRoles(library)
@@ -321,6 +323,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Teams part answers the two calls beside the stream: the tools and the role instructions.
 	// The Board part is installed in it below, before the server serves.
 	tools := teams.New(agentService)
+	// The repository agent's tools of projects and of the plan reach the Projects part.
+	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}

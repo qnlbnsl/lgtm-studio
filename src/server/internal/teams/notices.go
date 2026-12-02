@@ -2,9 +2,11 @@ package teams
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -12,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -46,6 +49,9 @@ func RegisterNotices(service *agents.Service) {
 // WorkerChanged stores the notice of one change of a worker for its lead. It runs in the write of
 // the change, which holds the lock of the machine.
 func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
+	if change.ProjectLead {
+		return n.projectLeadChanged(ctx, tx, change)
+	}
 	worker, err := agents.WorkerOf(ctx, tx, change.LeadID, change.WorkerID)
 	if err != nil {
 		return err
@@ -151,7 +157,11 @@ func outcomeWord(outcome linkv1.TaskOutcome) string {
 // its role and what happened. A worker's answer follows after an empty line. Only the answer comes
 // from a harness, and it passed the client's filter. An unknown change has no notice.
 func noticeText(change agents.WorkerChange, name string, role webv1.AgentRole, answer string, cut bool, stall time.Duration) string {
-	who := name + " (" + roleLabel(role) + ")"
+	return noticeBody(change, name+" ("+roleLabel(role)+")", answer, cut, stall)
+}
+
+// noticeBody composes the notice of one change of the agent that who names.
+func noticeBody(change agents.WorkerChange, who, answer string, cut bool, stall time.Duration) string {
 	switch change.Kind {
 	case agents.WorkerTurnEnded:
 		if change.Outcome != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
@@ -207,4 +217,141 @@ func turnEndPhrase(outcome linkv1.TurnOutcome) string {
 	default:
 		return "the turn ended for another reason"
 	}
+}
+
+// noticeBytes is the most bytes of a notice, which a message to a lead allows.
+const noticeBytes = 32_768
+
+// projectLeadChanged stores the notice of one change of a project's lead for the repository agent
+// that started the project. The notice names the project. It carries no task lines, because the
+// tasks of a project belong to its own lead.
+func (n *Notices) projectLeadChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
+	var project, name string
+	err := tx.QueryRow(ctx, "SELECT id, name FROM projects WHERE lead_agent_id = $1", change.WorkerID).Scan(&project, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var answer string
+	var cut bool
+	if change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		if answer, cut, err = agents.LastAnswer(ctx, tx, change.WorkerID, noticeAnswerBytes); err != nil {
+			return err
+		}
+	}
+	text := noticeBody(change, projectLeadName(name, project), answer, cut, n.stall.WorkerStall())
+	if text == "" {
+		return nil
+	}
+	return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, text)
+}
+
+// projectLeadName names a project's lead in a notice, by the project's name and identifier.
+func projectLeadName(name, project string) string {
+	return "The lead of project " + strconv.Quote(name) + " (" + project + ")"
+}
+
+// MergeChanged stores the notice of one change of a project's merge for the agent of the project's
+// repository, on that agent's machine. A repository without an agent has no notice. The Projects
+// part calls it in the write of the change.
+func (n *Notices) MergeChanged(ctx context.Context, tx *store.Tx, notice projects.MergeNotice) error {
+	var agentID, machineID string
+	err := tx.QueryRow(ctx, `
+SELECT a.id, a.machine_id FROM projects p JOIN agents a ON a.id = p.lead_agent_id
+WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, notice.RepositoryID).Scan(&agentID, &machineID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	text := mergeNoticeText(notice)
+	if text == "" {
+		return nil
+	}
+	return n.sender.SendNotice(ctx, tx, machineID, agentID, notice.LeadAgentID, text)
+}
+
+// mergeNoticeText composes the server's fixed notice of one change of a merge. Only the owner's note
+// and the names of conflicted files come from outside the server, and the text stays within the
+// bytes of a message.
+func mergeNoticeText(notice projects.MergeNotice) string {
+	project := "project " + strconv.Quote(notice.ProjectName) + " (" + notice.ProjectID + ")"
+	merge := notice.Merge
+	target := strconv.Quote(merge.GetTarget())
+	var text string
+	switch notice.Kind {
+	case projects.MergeApproved:
+		text = "The owner approved the merge of " + project + " into " + target + ", and the merge has started."
+	case projects.MergeDeclined:
+		text = "The owner declined the merge of " + project + " into " + target + "."
+		if note := merge.GetDeclineNote(); note != "" {
+			text += "\nThe owner's note:\n\n" + note
+		}
+	case projects.MergeMerged:
+		if commit := merge.GetMergeCommit(); commit != "" {
+			text = "The " + project + " was merged into " + target + " with the merge commit " + commit + "."
+		} else {
+			text = "The " + project + " was merged into " + target + " already, so no merge commit was made."
+		}
+	case projects.MergeRefused:
+		text = "The merge of " + project + " into " + target + " was refused: " + mergeRefusalPhrase(merge.GetRefusal()) + "."
+		if paths := merge.GetConflictedPaths(); len(paths) > 0 {
+			text += "\nThe conflicted files are:"
+			for _, path := range paths {
+				text += "\n- " + path
+			}
+			if merge.GetConflictedPathsCut() {
+				text += "\nMore files conflicted than are listed."
+			}
+		}
+	default:
+		return ""
+	}
+	return cutNotice(text)
+}
+
+// mergeRefusalPhrase says why a merge was refused.
+func mergeRefusalPhrase(reason webv1.MergeRefusalReason) string {
+	switch reason {
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING:
+		return "the main checkout is absent"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_CHANGED:
+		return "the main checkout failed its checks"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_MISSING:
+		return "the target branch does not exist"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_BRANCH_MISSING:
+		return "the project's branch does not exist"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_BUSY:
+		return "the target branch is checked out in another worktree"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_CLEAN:
+		return "the checkout that holds the target branch has a change"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_CONFLICT:
+		return "the merge conflicted and was undone"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_TIMED_OUT:
+		return "the merge took longer than 60 seconds and was undone"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNKNOWN:
+		return "its outcome is unknown, so the main checkout may be half merged"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_TAKEN:
+		return "the machine did not take the merge"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_MACHINE_REMOVED:
+		return "the machine was removed"
+	default:
+		return "Git could not merge"
+	}
+}
+
+// cutNotice cuts a notice at a whole character so that it fits in a message.
+func cutNotice(text string) string {
+	const cutLine = "\n[The notice is cut here.]"
+	if len(text) <= noticeBytes {
+		return text
+	}
+	end := noticeBytes - len(cutLine)
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + cutLine
 }

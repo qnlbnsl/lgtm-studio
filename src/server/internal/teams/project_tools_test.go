@@ -1,0 +1,254 @@
+package teams_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+)
+
+const (
+	testWorkLead    = "0190a000-0000-7000-8000-000000000011"
+	testProject     = "0190a000-0000-7000-8000-000000000012"
+	testOtherCaller = "0190a000-0000-7000-8000-000000000013"
+)
+
+// fakeRepositories stands in for the Projects and Agents parts behind the repository agent's tools.
+type fakeRepositories struct {
+	starts      []projects.AgentProjectStart
+	unavailable map[string]bool
+	list        []projects.AgentProject
+	project     projects.AgentProject
+	messages    []string
+	planErr     error
+}
+
+// StartProject stores a row for each try, so that a try that the savepoint rolls back leaves none.
+func (f *fakeRepositories) StartProject(ctx context.Context, tx *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error) {
+	effort := "default"
+	if start.EffortID != nil {
+		effort = *start.EffortID
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO started_projects VALUES ($1)", effort); err != nil {
+		return projects.AgentProjectStarted{}, err
+	}
+	// The machine offers only the harness claude, and not the effort that unavailable names.
+	if start.Harness != "claude" || f.unavailable[effort] {
+		return projects.AgentProjectStarted{}, projects.ErrLeadChoiceUnavailable
+	}
+	f.starts = append(f.starts, start)
+	return projects.AgentProjectStarted{ProjectID: testProject, Name: "Import the data", LeadID: testWorkLead, Branch: "lgtm/import"}, nil
+}
+
+func (f *fakeRepositories) ListProjects(context.Context, *store.Tx, string) ([]projects.AgentProject, error) {
+	return f.list, nil
+}
+
+func (f *fakeRepositories) ReadProject(_ context.Context, _ *store.Tx, _, projectID string) (projects.AgentProject, error) {
+	if projectID != f.project.ID {
+		return projects.AgentProject{}, projects.ErrAgentProjectUnknown
+	}
+	return f.project, nil
+}
+
+func (f *fakeRepositories) MessageLead(_ context.Context, _ *store.Tx, _, _, _, text string) (agents.DeliveredMessage, error) {
+	f.messages = append(f.messages, text)
+	return agents.DeliveredMessage{Turn: 4, Item: 4}, nil
+}
+
+func (f *fakeRepositories) StopProject(context.Context, *store.Tx, string) error { return nil }
+
+func (f *fakeRepositories) MergeProject(context.Context, *store.Tx, string, string, string) (linkv1.MergeProjectOutcome, error) {
+	return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER, nil
+}
+
+func (f *fakeRepositories) ArchiveProject(context.Context, *store.Tx, string, string) error {
+	return projects.ErrAgentProjectUnknown
+}
+
+func (f *fakeRepositories) ListPlan(context.Context, *store.Tx, string) ([]*linkv1.PlanLine, error) {
+	return nil, nil
+}
+
+func (f *fakeRepositories) SetPlanGoal(context.Context, *store.Tx, string, *linkv1.SetPlanGoalRequest) (string, error) {
+	return "", f.planErr
+}
+
+func (f *fakeRepositories) RemovePlanGoal(context.Context, *store.Tx, string, string) error {
+	return nil
+}
+
+// repositoryCall builds a tool call of the repository agent's tools.
+func repositoryCall(agentID string, n int, tool any) *linkv1.CallToolRequest {
+	req := &linkv1.CallToolRequest{AgentId: agentID, StartId: testStart, RunId: testRun,
+		CallId: fmt.Sprintf("0190a000-0000-7000-8000-0000000002%02d", n)}
+	switch tool := tool.(type) {
+	case *linkv1.StartProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_StartProject{StartProject: tool}
+	case *linkv1.ListProjectsRequest:
+		req.Tool = &linkv1.CallToolRequest_ListProjects{ListProjects: tool}
+	case *linkv1.MessageProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_MessageProject{MessageProject: tool}
+	case *linkv1.MergeProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_MergeProject{MergeProject: tool}
+	case *linkv1.ArchiveProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_ArchiveProject{ArchiveProject: tool}
+	case *linkv1.SetPlanGoalRequest:
+		req.Tool = &linkv1.CallToolRequest_SetPlanGoal{SetPlanGoal: tool}
+	}
+	return req
+}
+
+// Stage 1, part 5: only the working agent of a repository has the tools of projects and of the
+// plan. A project's lead starts with a narrowed level and the registry's first choice for a lead
+// that the machine offers, and the Projects part's refusals reach the agent as fixed refusals.
+func TestRepositoryAgentTools(t *testing.T) {
+	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_repository_tools"), store.ConnectionPolicy{})
+	if err != nil {
+		t.Fatal("The fixture store could not open.")
+	}
+	t.Cleanup(db.Close)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, sql, args...)
+			return err
+		}); err != nil {
+			t.Fatalf("The stand-in tables could not change: %v", err)
+		}
+	}
+	exec(`
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL);
+CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, role text NOT NULL,
+    state text NOT NULL, permission_level integer NOT NULL);
+CREATE TABLE started_projects (effort text NOT NULL);
+INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r1', 'work', false), ('old-p', 'r1', 'repository', true)`)
+	exec(`
+INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p', $3, 'lead', 'working', 5),
+    ($4, 'old-p', $3, 'lead', 'working', 5)`, testLead, testWorkLead, testMachine, testOtherCaller)
+	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
+		t.Fatalf("The schema could not migrate: %v", err)
+	}
+	repositories := &fakeRepositories{unavailable: map[string]bool{"xhigh": true}}
+	part := teams.NewWithWorkers(&fakeWorkers{})
+	part.SetRepositories(repositories)
+	f := toolsFixture{db: db, part: part}
+	refusal := func(t *testing.T, reply *linkv1.CallToolResponse, err error, want linkv1.ToolRefusalKind) {
+		t.Helper()
+		if err != nil || reply.GetRefusal().GetKind() != want || reply.GetRefusal().GetSentence() == "" {
+			t.Fatalf("The call returned %v, %v; want the refusal %v with a sentence.", reply, err, want)
+		}
+	}
+	start := &linkv1.StartProjectRequest{Goal: "Import the data", Harness: "claude",
+		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}
+
+	t.Run("OnlyTheRepositoryAgent", func(t *testing.T) {
+		reply, err := f.call(t, repositoryCall(testWorkLead, 1, &linkv1.ListProjectsRequest{}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+		reply, err = f.call(t, repositoryCall(testOtherCaller, 2, &linkv1.ListProjectsRequest{}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+		exec("UPDATE agents SET state = 'idle' WHERE id = $1", testLead)
+		reply, err = f.call(t, repositoryCall(testLead, 3, &linkv1.ListProjectsRequest{}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING)
+		exec("UPDATE agents SET state = 'working' WHERE id = $1", testLead)
+	})
+
+	t.Run("StartProject", func(t *testing.T) {
+		reply, err := f.call(t, repositoryCall(testLead, 4, start))
+		got := reply.GetStartProject()
+		if err != nil || got.GetProjectId() != testProject || got.GetLeadId() != testWorkLead ||
+			got.GetModelId() != "opus" || got.GetEffortId() != "high" {
+			t.Fatalf("start_project returned %v, %v; want the project with the registry's next choice after the unavailable one.", reply, err)
+		}
+		if len(repositories.starts) != 1 {
+			t.Fatalf("The project started %d times, want once.", len(repositories.starts))
+		}
+		started := repositories.starts[0]
+		if started.StartedBy != testLead || started.RepositoryID != "r1" || started.MachineID != testMachine ||
+			started.Permission != webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
+			t.Errorf("The project started as %+v, want the caller's repository and machine and automatic review.", started)
+		}
+		var tries []string
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			rows, err := tx.Query(ctx, "SELECT effort FROM started_projects")
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var effort string
+				if err := rows.Scan(&effort); err != nil {
+					return err
+				}
+				tries = append(tries, effort)
+			}
+			return rows.Err()
+		}); err != nil || len(tries) != 1 || tries[0] != "high" {
+			t.Errorf("The write kept the tries %v (%v), want only the choice that started.", tries, err)
+		}
+	})
+
+	t.Run("StartProjectRefusals", func(t *testing.T) {
+		exec("UPDATE agents SET permission_level = 3 WHERE id = $1", testLead)
+		defer exec("UPDATE agents SET permission_level = 5 WHERE id = $1", testLead)
+		wider := &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "claude",
+			PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW.Enum()}
+		reply, err := f.call(t, repositoryCall(testLead, 5, wider))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH)
+		reply, err = f.call(t, repositoryCall(testLead, 6, &linkv1.StartProjectRequest{Goal: " ", Harness: "claude"}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
+		reply, err = f.call(t, repositoryCall(testLead, 7, &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "gemini"}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE)
+		if len(repositories.starts) != 1 {
+			t.Errorf("A refused start reached the Projects part: %d starts.", len(repositories.starts))
+		}
+	})
+
+	t.Run("ProjectsAndPlan", func(t *testing.T) {
+		repositories.list = []projects.AgentProject{
+			{ID: testProject, Name: "Import the data", LeadState: "working", Branch: "lgtm/import", StartedBy: new(testLead),
+				Merge: &webv1.ProjectMerge{State: webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER}},
+			{ID: "owner-project", Name: "Owner's", LeadState: "stopped"},
+		}
+		reply, err := f.call(t, repositoryCall(testLead, 8, &linkv1.ListProjectsRequest{}))
+		list := reply.GetListProjects().GetProjects()
+		if err != nil || len(list) != 2 || !list[0].GetStartedByCaller() || list[1].GetStartedByCaller() ||
+			list[0].GetLeadState() != linkv1.WorkerState_WORKER_STATE_WORKING || list[1].GetLeadState() != linkv1.WorkerState_WORKER_STATE_STOPPED ||
+			list[0].GetMergeState() != linkv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER {
+			t.Fatalf("list_projects returned %v, %v; want both projects with their states and the caller's own marked.", reply, err)
+		}
+
+		repositories.project = projects.AgentProject{ID: testProject, MachineID: "machine-2", LeadID: testWorkLead, LeadState: "working"}
+		message := &linkv1.MessageProjectRequest{ProjectId: testProject, Text: "Rebase on main."}
+		reply, err = f.call(t, repositoryCall(testLead, 9, message))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+		repositories.project.MachineID, repositories.project.LeadState = testMachine, "failed"
+		reply, err = f.call(t, repositoryCall(testLead, 10, message))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED)
+		repositories.project.LeadState = "idle"
+		reply, err = f.call(t, repositoryCall(testLead, 11, message))
+		if err != nil || reply.GetMessageProject().GetDelivery() != linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN ||
+			len(repositories.messages) != 1 {
+			t.Fatalf("message_project returned %v, %v; want a turn begun with the message.", reply, err)
+		}
+		reply, err = f.call(t, repositoryCall(testLead, 12, &linkv1.MessageProjectRequest{ProjectId: "unknown", Text: "Hello."}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
+
+		reply, err = f.call(t, repositoryCall(testLead, 13, &linkv1.MergeProjectRequest{ProjectId: testProject}))
+		if err != nil || reply.GetMergeProject().GetOutcome() != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
+			t.Fatalf("merge_project returned %v, %v; want the merge to wait for the owner.", reply, err)
+		}
+		reply, err = f.call(t, repositoryCall(testLead, 14, &linkv1.ArchiveProjectRequest{ProjectId: testProject}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
+		repositories.planErr = projects.ErrPlanFull
+		reply, err = f.call(t, repositoryCall(testLead, 15, &linkv1.SetPlanGoalRequest{Title: "One more"}))
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL)
+	})
+}
