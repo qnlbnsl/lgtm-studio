@@ -9307,3 +9307,10 @@ What happens: every case of `TestCodexToolsPermission` in `src/client/internal/r
 What must hold: the test passes, or it records why it cannot.
 Where: the test, and the start of a scripted Codex agent in a keeper since commit `499edc58`.
 
+
+## 1863. A keeper left behind by a test spins at a fifth of a core and ignores SIGTERM
+
+Found on 2026-12-02 by the orchestrator of stage 1. State: open.
+What happens: 223 processes `lgtm-client agent-keeper` from tests of `src/linktest`, `src/client/internal/app` and `src/client/cmd/lgtm-client` outlived their tests by up to 13 hours. Their test folders and binaries were deleted. Each used about 20 percent of a core, and together they raised the host's load average to 266. SIGTERM did not end them, and SIGKILL did. The tests named on them included `TestSprint5NativeRecoveryBeforeDial`, `TestSprint5RemovedStopsRunner`, `TestSprintSevenRolesReplacingFile`, `TestSprintEightCodexTools`, `TestSprintEightCodexSteeringRunningTurn` and `TestSprintNineRestartSupervisorKilled`.
+What must hold: a keeper without an agent and without a client ends after a bounded wait, and it waits without a busy loop. A keeper ends on SIGTERM. Every test that starts a keeper ends it in its cleanup.
+Where: the keeper's loop in `src/client/internal/runner/` (the files of the keeper), and the cleanup of the tests that start a keeper.
