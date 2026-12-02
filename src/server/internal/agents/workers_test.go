@@ -42,10 +42,10 @@ func TestStartWorker(t *testing.T) {
 	}
 	start := f.lastStart(t)
 	if start.GetAgentId() != builder.ID || start.GetGoal() != workerTestTask || start.GetOpeningTurn() != 1 ||
-		start.GetSharedClaimAgentId() != lead.agent || start.WorktreeBranch != nil || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED ||
+		start.GetSharedClaimAgentId() != lead.agent || start.WorktreeBranch != nil || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER ||
 		start.GetResolvedPath() != "/checkout/"+lead.folder ||
 		start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
-		t.Fatal("The builder's StartAgent did not share its lead's claim with the task as its first turn.")
+		t.Fatal("The builder's StartAgent did not share its lead's claim with the task as its first turn, with the tool set of a worker.")
 	}
 	if !storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM folder_holds WHERE folder_id = $1 AND agent_id = $2 AND start_id = $3)`,

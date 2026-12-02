@@ -93,22 +93,17 @@ func validCallTool(msg *linkv1.CallToolRequest) bool {
 		!runUUID.MatchString(msg.GetCallId()) || proto.Size(msg) > unaryLinkLimit {
 		return false
 	}
-	// The answering part interprets values chosen by the agent and can return a typed refusal.
-	switch tool := msg.GetTool().(type) {
-	case *linkv1.CallToolRequest_StartWorker:
-		return tool != nil && tool.StartWorker != nil
-	case *linkv1.CallToolRequest_MessageWorker:
-		return tool != nil && tool.MessageWorker != nil
-	case *linkv1.CallToolRequest_ReadWorker:
-		return tool != nil && tool.ReadWorker != nil
-	case *linkv1.CallToolRequest_StopWorker:
-		return tool != nil && tool.StopWorker != nil
-	case *linkv1.CallToolRequest_ListWorkers:
-		return tool != nil && tool.ListWorkers != nil
-	default:
-		return false
-	}
+	// Every tool of the contract is admitted when its request is present. The values inside it are
+	// chosen by the agent, so the answering part checks them against the contract's bounds and
+	// returns a typed refusal, which the agent reads. The message as a whole stays within the limit
+	// of a unary call, checked above.
+	request := msg.ProtoReflect()
+	arm := request.WhichOneof(toolArms)
+	return arm != nil && arm.Message() != nil && request.Get(arm).Message().IsValid()
 }
+
+// toolArms is the choice of tools of CallToolRequest.
+var toolArms = (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor().Oneofs().ByName("tool")
 
 func serveUnaryLink[Reply any, Message interface {
 	*Reply

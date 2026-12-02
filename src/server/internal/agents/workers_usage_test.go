@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
@@ -48,6 +49,10 @@ func newUsageWorkersFixture(t *testing.T) *workersFixture {
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
 	f.service.commands = usageCommands{resumeCommandFixture{f.commands}, usage.NewService(f.db, nil, nil, t.Context())}
+	f.service.SetAccountUsage(func(ctx context.Context, tx *store.Tx, machineID, harness string) (string, selection.Usage, bool, error) {
+		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
+		return account.AccountID, account, found, err
+	})
 	all := []string{"medium", "high", "xhigh"}
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": all, "opus": all}, "sonnet", "opus")
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.2-sol": all}, "gpt-6.2-sol")

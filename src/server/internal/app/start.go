@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -328,6 +329,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := registerUsageHooks(state, usageService); err != nil {
 		return nil, []string{err.Error()}
 	}
+	// A worker's start skips the choices that its account's usage excludes.
+	agentService.SetAccountUsage(func(ctx context.Context, tx *store.Tx, machineID, harness string) (string, selection.Usage, bool, error) {
+		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
+		return account.AccountID, account, found, err
+	})
 	// The Workflow part finds each project's workflow, and the Board part holds its sprints and
 	// tasks. The server has no setting for a folder of workflow files yet, so every project uses
 	// the shipped build loop. The Board tells a lead what the owner changed with a notice.

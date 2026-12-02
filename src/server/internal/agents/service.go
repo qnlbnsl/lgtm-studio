@@ -50,6 +50,8 @@ type Service struct {
 	workerChanges WorkerChangeFunc
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
+	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
+	accountUsage AccountUsageFunc
 }
 
 // NewService creates the Agents service for one server with an optional set of limits.

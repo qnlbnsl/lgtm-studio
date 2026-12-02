@@ -18,7 +18,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
 const (
@@ -390,7 +389,7 @@ func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineI
 
 // workerAccount returns the account that a new start of the harness would expect, and its usage.
 // Link's binding names the slot's current account; without a binding, or for an account of unknown
-// identity, both are empty and nothing is excluded.
+// identity, both are empty and nothing is excluded. The usage comes from the installed reader.
 func (s *Service) workerAccount(ctx context.Context, tx *store.Tx, machineID, harness string) (string, selection.Usage, error) {
 	binding, binds := s.commands.(accountStartBinding)
 	if !binds {
@@ -401,11 +400,25 @@ func (s *Service) workerAccount(ctx context.Context, tx *store.Tx, machineID, ha
 	if err := binding.PrepareAgentStart(ctx, tx, machineID, probe); err != nil || probe.GetAccountId() == "" {
 		return "", nil, err
 	}
-	account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
-	if err != nil || !found || account.AccountID != probe.GetAccountId() {
+	if s.accountUsage == nil {
+		return probe.GetAccountId(), nil, nil
+	}
+	accountID, limits, found, err := s.accountUsage(ctx, tx, machineID, harness)
+	if err != nil || !found || accountID != probe.GetAccountId() {
 		return probe.GetAccountId(), nil, err
 	}
-	return account.AccountID, account, nil
+	return accountID, limits, nil
+}
+
+// AccountUsageFunc reads the stored usage of a machine's account of one harness. accountID is
+// empty while the account's identity is unknown, and found is false when the machine described no
+// such account. The app wires the Usage part in, so that this package does not import it.
+type AccountUsageFunc func(ctx context.Context, tx *store.Tx, machineID, harness string) (accountID string, limits selection.Usage, found bool, err error)
+
+// SetAccountUsage installs the reader of account usage before the service starts serving. Without
+// it, a worker's start excludes no choice for usage.
+func (s *Service) SetAccountUsage(read AccountUsageFunc) {
+	s.accountUsage = read
 }
 
 // serverBranch is the branch that the server chooses for a worker without one, such as
