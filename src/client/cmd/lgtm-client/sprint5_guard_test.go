@@ -577,6 +577,11 @@ func sprint5Checkout(t *testing.T, home, name string) string {
 	return dir
 }
 
+// TestSprint5NativeRecoveryBeforeDial kills the client at four points of a start, and requires the
+// next client to prove the agent's group gone and to release the start before it dials. Since stage
+// 1, part 1, the agent lives in a keeper that outlives the client ("A keeper per agent holds the
+// harness session, and it outlives the client" in docs/specs/2026-12-01-full-survival-design.md),
+// so each case kills the start's keeper with the client, as a crash of both does (issue 1860).
 func TestSprint5NativeRecoveryBeforeDial(t *testing.T) {
 	tools := buildSprint5Tools(t)
 	for _, point := range []string{"spawn marker", "before-agent-started-buffered", "after-agent-started-buffered", "guard exits first"} {
@@ -621,7 +626,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 		e.gate(t, "before-agent-started-buffered", start.GetId())
 	}
 	if point == "guard exits first" {
-		record := e.journal(t, start.GetId())
+		record := e.innerJournal(t, start.GetId())
 		if record.GuardPID <= 1 || !sprint5Running(record.GuardPID, record.GroupID) {
 			t.Fatal("the journal did not name the living guard of the managed group")
 		}
@@ -639,6 +644,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 		t.Fatal("the child did not live at the kill point")
 	}
 	first.crash(t)
+	e.killKeeper(t, start.GetId())
 	leg.end <- connect.NewError(connect.CodeUnavailable, errors.New("the client process ended"))
 
 	second := e.client(t, "before-release-buffered", "after-release-buffered")

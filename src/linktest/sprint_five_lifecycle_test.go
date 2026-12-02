@@ -1530,11 +1530,29 @@ type lifecycleGuardRecord struct {
 	Phase    string `json:"phase"`
 	GuardPID int    `json:"guard_pid"`
 	GroupID  int    `json:"group_id"`
+	// KeeperDir names the folder of the start's keeper, which holds the guard's own record.
+	KeeperDir string `json:"keeper_dir"`
 }
 
+// readLifecycleGuardRecord reads the guard record of a start. Since stage 1, part 1, the client's
+// record names the start's keeper with the phase "kept", and the record of the guard lies in the
+// keeper's folder ("A keeper per agent holds the harness session, and it outlives the client" in
+// docs/specs/2026-12-01-full-survival-design.md). The check then reads the guard's record there.
 func readLifecycleGuardRecord(stateDir, startID string) (lifecycleGuardRecord, bool) {
 	sum := sha256.Sum256([]byte(startID))
-	data, err := os.ReadFile(filepath.Join(stateDir, "runner", hex.EncodeToString(sum[:])+".json"))
+	name := hex.EncodeToString(sum[:]) + ".json"
+	record, ok := readLifecycleGuardFile(filepath.Join(stateDir, "runner", name))
+	if !ok || record.KeeperDir == "" {
+		return record, ok
+	}
+	if filepath.Dir(record.KeeperDir) != filepath.Join(stateDir, "runner") {
+		return lifecycleGuardRecord{}, false
+	}
+	return readLifecycleGuardFile(filepath.Join(record.KeeperDir, "runner", name))
+}
+
+func readLifecycleGuardFile(path string) (lifecycleGuardRecord, bool) {
+	data, err := os.ReadFile(path)
 	var record lifecycleGuardRecord
 	return record, err == nil && json.Unmarshal(data, &record) == nil
 }
@@ -2202,11 +2220,17 @@ func testLifecycleCancelIgnoredWhileFull(t *testing.T) {
 	credit.open()
 	f.log.wait(t, 45*time.Second, "the lead to fail with cancel ignored and release its folder", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_CANCEL_IGNORED, false, false))
-	items := f.waitThread(t, lead, "the accepted prefix in the thread", func(items []*webv1.ThreadItem) bool {
-		return len(sprintFiveJoinedText(sprintFiveAgentItems(items, 0))) >= int(final)
+	// Since stage 1, part 1, the agent's keeper reads the agent's output and keeps what the client
+	// has not taken, up to 16 mebibytes ("A keeper per agent holds the harness session, and it
+	// outlives the client" in docs/specs/2026-12-01-full-survival-design.md). The client's full
+	// buffer pauses only the client's own take, which the accepted count above shows. The keeper
+	// then hands over the rest before the group's end, so the thread holds the whole written
+	// output exactly once.
+	items := f.waitThread(t, lead, "the written output in the thread", func(items []*webv1.ThreadItem) bool {
+		return len(sprintFiveJoinedText(sprintFiveAgentItems(items, 0))) >= len(whole)
 	})
-	if sprintFiveJoinedText(sprintFiveAgentItems(items, 0)) != whole[:final] {
-		t.Fatal("The thread did not hold the accepted prefix exactly once.")
+	if sprintFiveJoinedText(sprintFiveAgentItems(items, 0)) != whole {
+		t.Fatal("The thread did not hold the written output exactly once.")
 	}
 	reports := f.forwarded(lead, "thread_output", "agent_ended")
 	ended := slices.IndexFunc(reports, func(report sprintFiveRelayReport) bool { return report.kind == "agent_ended" })
@@ -2447,6 +2471,12 @@ func legEnded(leg *relayLeg) bool {
 
 // testLifecycleRestart kills the client while the lead runs or at one of the two
 // AgentStarted checkpoints, then proves cleanup before the replacement dials.
+//
+// Since stage 1, part 1, the agent lives in a keeper that outlives the client ("A keeper per agent
+// holds the harness session, and it outlives the client" in
+// docs/specs/2026-12-01-full-survival-design.md). The check therefore kills the start's keeper with
+// the client, as a crash of both does. The survival of an agent whose keeper lives is check V1, in
+// survival_restart_test.go.
 func testLifecycleRestart(t *testing.T, position string) {
 	requirePostgres(t)
 	var holds []string
@@ -2479,6 +2509,7 @@ func testLifecycleRestart(t *testing.T, position string) {
 	release := f.holds.hold(t, lead, lifecycleReleaseKinds...)
 
 	old.kill(t)
+	killSurvivalKeeper(t, f.opts.StateDir, start)
 	receive(t, f.leg.done, "the killed client's stream to close")
 	next := f.startProcess(t, []string{lifecycleBeforeFirstDial})
 	if call := next.waitHeld(t, lifecycleBeforeFirstDial, 1); call.Agent != "" || call.ID != "" || call.Number != 0 {
@@ -2648,8 +2679,10 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	if agent := f.log.latest(lead); agent == nil || !agent.GetHoldsFolder() {
 		t.Fatal("The timed-out lead released its folder before its release report applied.")
 	}
-	_, err := f.createProject(t.Context(), newPairedID(), "paired second project goal")
-	requireItemSevenRefusal(t, err, connect.CodeAlreadyExists, itemSevenFolderHeld, "A CreateProject during the held release")
+	// Since stage 1, part 5, a held lead of a work project no longer refuses a second project on the
+	// same repository, because each work project starts in a worktree of its own ("Several projects
+	// on one repository at once" in docs/specs/2026-12-01-repositories-in-full-design.md). The lead's
+	// own hold until its release applies is the check above.
 	if !retained {
 		for _, command := range f.delivered(lifecycleStartCommandKind, lead) {
 			if result, ok := f.resultOf(f.leg, command.commandID, command.attempt); !ok || result.outcome != commandExpired {

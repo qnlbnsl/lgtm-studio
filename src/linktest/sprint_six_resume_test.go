@@ -124,6 +124,11 @@ func testSprintSixResumeStopped(t *testing.T) {
 // M4. The client is killed in the middle of a turn. After its restart the lead is failed with
 // "client restarted". "Resume" with an empty box writes the carry-on message into the same
 // session. The stand-in offers only load, so the runner loads and discards the replay.
+//
+// Since stage 1, part 1, the lead lives in a keeper that outlives the client ("A keeper per agent
+// holds the harness session, and it outlives the client" in
+// docs/specs/2026-12-01-full-survival-design.md). The check therefore kills the lead's keeper with
+// the client, as a crash of both does, so that the lead is lost and "Resume" is offered.
 func testSprintSixResumeAfterRestart(t *testing.T) {
 	const goal, replayed = "sprint six restart goal", "sprint six replayed answer"
 	f := newSprintSixFixture(t, lifecycleOptions{process: true})
@@ -142,6 +147,7 @@ func testSprintSixResumeAfterRestart(t *testing.T) {
 	f.workingOn(t, lead, 1)
 
 	f.proc.kill(t)
+	killSurvivalKeeper(t, f.opts.StateDir, first)
 	receive(t, f.leg.done, "the killed client's stream to close")
 	f.proc = f.startProcess(t, nil)
 	f.leg = f.nextWelcomed(t, "the restarted client's stream")

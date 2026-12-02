@@ -9266,3 +9266,24 @@ Found on 2026-12-02 by the orchestrator. State: open.
 What happens: in a run of the whole runner package under the race detector, with eight packages at a time and a load average of 30 to 40, `TestCodexToolsPermission` failed on commits 770126c2 and 653e23e3 with "the command did not complete with COMMAND_OUTCOME_DONE at the required boundary". Alone on the same commits, it passed both times.
 What must hold: the test passes under the load of a full run, or it states the bound that it needs.
 Where: `src/client/internal/runner/codex_tools_test.go` and the waits of its permission flow.
+
+## 1870. A tool call relayed right after a client restart can be refused for good
+
+Found on 2026-12-02 by item s1-surv-X2. State: open.
+What happens: in one run of `TestSurvivalCommandsAcrossRestart/ToolCallWhileClientDown`, the lead's `start_worker` returned "LGTM Studio's server did not answer the call within 30 seconds." The other runs passed. When the call reaches the server while the new client's start is not yet known to it, `CallTool` in `src/server/internal/link/unary.go` answers with `wrongUnaryStart()`, and the client retries only `Unavailable`.
+What must hold: a tool call that a keeper relays across a client restart is answered once, by the server, within the relay budget.
+Where: `src/server/internal/link/unary.go` and the retry in `src/client/internal/runner/tools_socket.go`.
+
+## 1871. A client can exit with status 1 on SIGTERM while a keeper reports
+
+Found on 2026-12-02 by item s1-surv-X2. State: open.
+What happens: in one of three runs of `TestSurvivalUpdate/NextIdleMoment` under load, the client of the older build logged `client_stop_failed` with `runner_failed` after SIGTERM, shortly after its lead began a turn. The check now logs a nonzero exit of that client instead of failing on it.
+What must hold: a client stops with status 0 on SIGTERM while its keepers keep their agents.
+Where: the stop of the client's runner in `src/client/internal/app/` and `src/client/internal/runner/keeper_client.go`.
+
+## 1872. A Steer handed to a keeper across a restart once did not settle
+
+Found on 2026-12-02 by item s1-surv-X2. State: open.
+What happens: in one of three runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` under load, the Steer stayed open for the whole wait, and the restarted client then did not stop on SIGTERM. Alone, the case passed.
+What must hold: a command that a keeper took before a restart settles once after the restart, and the client stops on SIGTERM.
+Where: the keeper's settlement of taken commands (`settledAt` in `src/client/internal/runner/keeper.go`) and the client's attach.

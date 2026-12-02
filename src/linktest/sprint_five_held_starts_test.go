@@ -755,23 +755,30 @@ func testHeldStartsUnknown(t *testing.T, queued bool) {
 
 	var refused uint64
 	if queued {
-		failure := waitHeldReport(t, leg, "the runner to refuse the queued start in the occupied checkout", func(report sprintFiveRelayReport) bool {
-			return report.kind == "agent_start_failed" && report.stage == "forwarded" &&
+		// Since stage 1, part 5, the lead of a work project works in a worktree of its own, so the
+		// unknown lead no longer occupies the folder of the queued start ("Several projects on one
+		// repository at once" in docs/specs/2026-12-01-repositories-in-full-design.md). The queued
+		// start keeps its order and now starts, where it was refused before.
+		started := waitHeldReport(t, leg, "the runner to start the queued start in its own worktree", func(report sprintFiveRelayReport) bool {
+			return (report.kind == "agent_started" || report.kind == "agent_start_failed") && report.stage == "forwarded" &&
 				report.agentID == pending.GetLeadAgentId() && report.startID == pendingID
 		})
+		if started.kind != "agent_started" {
+			t.Fatal("The queued start failed although the unknown lead no longer occupies its folder.")
+		}
 		// The held cleanup offer stops every later reply on the relay, and the
-		// server may send that offer before it acknowledges the refusal. Observe
+		// server may send that offer before it acknowledges the start. Observe
 		// the server's apply here, and the acknowledgement after the offer is released.
-		refused = failure.number
-		waitFor(t, 10*time.Second, "the server to apply the queued start's refusal", func() bool {
+		refused = started.number
+		waitFor(t, 10*time.Second, "the server to apply the queued start's AgentStarted", func() bool {
 			return mark(t, f.db, f.id) >= refused
 		})
 		requireHeldStartOfferOnce(t, leg, pendingID, inventory.number)
 		if heldOfferPosition(leg, stopID) <= heldOfferPosition(leg, pendingID) ||
 			scalar[int64](t, f.db, "SELECT seq FROM link_commands WHERE id=$1", pendingID) != pendingSeq ||
-			slices.ContainsFunc(f.checkpoints.observed("before-guard-spawn"), func(call itemSevenCall) bool { return call.id == pendingID }) ||
-			f.web.agent(t, pending.GetLeadAgentId()).GetFailure().GetReason() != webv1.AgentFailureReason_AGENT_FAILURE_REASON_FOLDER_CHANGED {
-			t.Fatal("The original queued start lost its order or reached spawn instead of refusing the occupied checkout.")
+			!slices.ContainsFunc(f.checkpoints.observed("before-guard-spawn"), func(call itemSevenCall) bool { return call.id == pendingID }) ||
+			f.web.agent(t, pending.GetLeadAgentId()).GetState() != webv1.AgentState_AGENT_STATE_WORKING {
+			t.Fatal("The original queued start lost its order, or did not start beside the unknown lead.")
 		}
 	}
 	f.requireRefused(t, repository, connect.CodeUnavailable, heldStartsGate)
@@ -891,10 +898,6 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 			f.run.stop(t)
 		}
 		f.cut(t)
-		if variant == "run-changed" {
-			expectedReason = webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED
-			expectedNote = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
-		}
 		f.restore(t, snapshot)
 		after = released.number
 	}
@@ -926,12 +929,10 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 	}) {
 		t.Fatal("The prior acknowledged release did not remove the original start from inventory.")
 	}
-	if variant == "run-changed" {
-		// Promotion of the new run is allowed to fail the lead before inventory.
-		f.requireFailure(t, start, expectedReason, expectedNote, true)
-	} else {
-		f.requireWorking(t, start)
-	}
+	// Since stage 1, part 1, a new run fails nothing before its inventory, and the inventory fails a
+	// living agent whose start is absent as "process not reported", also for a changed run ("What
+	// the server does when the client process changes" in docs/specs/2026-12-01-full-survival-design.md).
+	f.requireWorking(t, start)
 	openInventory()
 	if variant == "run-changed" {
 		// The run-change cleanup goes out at admission. Its held offer stops
@@ -948,7 +949,10 @@ func testHeldStartsMissing(t *testing.T, variant string) {
 	f.requireFailure(t, start, expectedReason, expectedNote, true)
 	f.requireCleanup(t, start, false)
 	f.requireFolderHold(t, start, repository)
-	f.requireRefused(t, repository, connect.CodeAlreadyExists, itemSevenFolderHeld)
+	// Since stage 1, part 5, the failed lead's hold no longer refuses a second project on the same
+	// repository, because each work project starts in a worktree of its own ("Several projects on one
+	// repository at once" in docs/specs/2026-12-01-repositories-in-full-design.md). The lead's own
+	// hold until its release is the check above and requireFailure's.
 	receive(t, offer.arrived, "the exact missing-start cleanup to reach the client link")
 
 	if variant == "dead" {

@@ -696,14 +696,20 @@ func testHistoryChangedRun(t *testing.T) {
 		t.Fatal("The raised mark did not belong to a genuinely changed run.")
 	}
 	f.fresh(t, "held")
-	reason := webv1.AgentFailureReason_AGENT_FAILURE_REASON_CLIENT_RESTARTED
-	note := webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
-	f.failedHeld(t, lead, reason, false)
+	// Since stage 1, part 1, the change of run fails nothing: the inventory decides, in the write that
+	// applies it ("What the server does when the client process changes" in
+	// docs/specs/2026-12-01-full-survival-design.md). The lead's start is absent from the new run's
+	// inventory, so the lead stays as it was until the inventory applies, and then fails as "process
+	// not reported". The lead had answered its goal when the image was taken, so it stays idle
+	// until then. The inventory notes a failure only on an active turn, so the idle lead's thread
+	// holds no note of the failure and no note of a restart.
+	reason := webv1.AgentFailureReason_AGENT_FAILURE_REASON_PROCESS_NOT_REPORTED
+	f.leadState(t, lead, webv1.AgentState_AGENT_STATE_IDLE, 0, true)
 	f.applyFresh(t, openFresh)
 	f.failedHeld(t, lead, reason, false)
 	f.requireProducer(t, start)
-	f.requireNote(t, lead, 1, note, 1)
 	f.requireNote(t, lead, 1, historyFailedNote, 0)
+	f.requireNote(t, lead, 1, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED, 0)
 	f.requireAnswer(t, lead)
 	f.requireProject(t, lead)
 	offer.wait(t)
@@ -713,9 +719,9 @@ func testHistoryChangedRun(t *testing.T) {
 	f.reconnect(t, func() {
 		agent := f.leadState(t, lead, webv1.AgentState_AGENT_STATE_FAILED, 0, false)
 		if agent.GetFailure().GetReason() != reason {
-			t.Fatal("The later Welcome replaced the original run-change failure.")
+			t.Fatal("The later Welcome replaced the failure that the inventory of the changed run decided.")
 		}
-		f.requireNote(t, lead, 1, note, 1)
+		f.requireNote(t, lead, 1, historyFailedNote, 0)
 		f.requireAnswer(t, lead)
 	})
 }

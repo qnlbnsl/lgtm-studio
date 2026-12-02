@@ -332,6 +332,9 @@ func (s *standIn) handle(line []byte) error {
 		if !s.cfg.Steering {
 			return s.fail(message.ID, -32601, "Method not found")
 		}
+		if s.holdSteer(message) {
+			return nil
+		}
 		return s.steer(message)
 	case "session/cancel":
 		s.mu.Lock()
