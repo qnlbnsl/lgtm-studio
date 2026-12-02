@@ -258,6 +258,8 @@ func TestToolsRelay(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead(agent, start, "run-1")
+	// Since stage 1 a start lists the tools of its set; this start is a lead's.
+	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
@@ -312,8 +314,8 @@ func TestToolsRelay(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	if !slices.Equal(names, []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers"}) {
-		t.Fatalf("the tool server lists %q", names)
+	if !slices.Equal(names, leadToolNames) {
+		t.Fatalf("the tool server lists %q, want the fifteen tools of a lead", names)
 	}
 
 	text, isError := h.call("start_worker", map[string]any{"role": "test_writer", "task": "write the tests",

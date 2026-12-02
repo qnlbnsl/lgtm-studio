@@ -578,7 +578,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 		env = append(env, value)
 	}
 	if launch.Harness == codexHarness {
-		return append(env, codexEnvironment(launch.CodexOverride)...), true
+		return append(env, codexEnvironment(launch.CodexOverride, launch.CodexTools)...), true
 	}
 	if launch.ClaudeOverride != "" {
 		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)

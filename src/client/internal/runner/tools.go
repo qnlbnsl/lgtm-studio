@@ -7,11 +7,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // LGTM Studio's tools reach an agent through a small tool server of the Model Context Protocol
@@ -56,6 +60,9 @@ func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Wr
 		relay: func(ctx context.Context, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 			return dialToolRelay(ctx, socket, secret, call)
 		},
+		toolSet: func(ctx context.Context) (linkv1.AgentToolSet, error) {
+			return dialToolSet(ctx, socket, secret)
+		},
 	}
 	done := make(chan int, 1)
 	go func() { done <- server.serve(ctx, input) }()
@@ -73,9 +80,16 @@ func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Wr
 type mcpToolServer struct {
 	output io.Writer
 	relay  func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+	// toolSet asks the client which set of tools the start offers. The tool server lists only the
+	// tools of that set.
+	toolSet func(context.Context) (linkv1.AgentToolSet, error)
 
 	writeMu sync.Mutex
 	calls   sync.WaitGroup
+
+	// setMu guards set, the start's set once the client named it.
+	setMu sync.Mutex
+	set   *linkv1.AgentToolSet
 }
 
 type mcpMessage struct {
@@ -134,13 +148,40 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 	case "ping":
 		m.reply(message.ID, map[string]any{})
 	case "tools/list":
-		m.reply(message.ID, map[string]any{"tools": toolDefinitions()})
+		m.calls.Go(func() {
+			set, err := m.startToolSet(ctx)
+			if err != nil {
+				m.write(map[string]any{"jsonrpc": "2.0", "id": message.ID,
+					"error": map[string]any{"code": -32603, "message": err.Error()}})
+				return
+			}
+			m.reply(message.ID, map[string]any{"tools": toolsOfSet(set)})
+		})
 	case "tools/call":
 		m.calls.Go(func() { m.reply(message.ID, m.call(ctx, message.Params)) })
 	default:
 		m.write(map[string]any{"jsonrpc": "2.0", "id": message.ID,
 			"error": map[string]any{"code": -32601, "message": "Method not found"}})
 	}
+}
+
+// startToolSet returns the start's set of tools. It asks the client once, and again after a
+// failure.
+func (m *mcpToolServer) startToolSet(ctx context.Context) (linkv1.AgentToolSet, error) {
+	m.setMu.Lock()
+	defer m.setMu.Unlock()
+	if m.set != nil {
+		return *m.set, nil
+	}
+	if m.toolSet == nil {
+		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsNoLink
+	}
+	set, err := m.toolSet(ctx)
+	if err != nil {
+		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, err
+	}
+	m.set = &set
+	return set, nil
 }
 
 // call runs one tools/call and returns its MCP result. Every failure is a result with isError,
@@ -209,6 +250,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if result.StartWorker.Branch != nil {
 			fields["branch"] = result.StartWorker.GetBranch()
 		}
+		// The label is present for a worker started on a task of the board.
+		if result.StartWorker.TaskLabel != nil {
+			fields["task_label"] = result.StartWorker.GetTaskLabel()
+		}
 		value = fields
 	case *linkv1.CallToolResponse_MessageWorker:
 		value = map[string]any{
@@ -247,7 +292,13 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		}
 		value = map[string]any{"workers": workers}
 	default:
-		return toolError("LGTM Studio's server returned no result.")
+		// A result of the board is written field by field, under the contract's names.
+		message := response.ProtoReflect()
+		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
+		if field == nil || !boardTools[string(field.Name())] || field.Message() == nil {
+			return toolError("LGTM Studio's server returned no result.")
+		}
+		value = toolValue(message.Get(field).Message())
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -288,6 +339,9 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		raw = json.RawMessage("{}")
 	}
+	if boardTools[name] {
+		return boardToolRequest(name, raw)
+	}
 	request := &linkv1.CallToolRequest{}
 	var arguments struct {
 		Role            *string `json:"role"`
@@ -301,6 +355,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		InLeadCheckout  *bool   `json:"in_lead_checkout"`
 		WorkerID        *string `json:"worker_id"`
 		Text            *string `json:"text"`
+		TaskID          *string `json:"task_id"`
 
 		// FallbackHarnesses is the only argument that is a list.
 		FallbackHarnesses []string `json:"fallback_harnesses"`
@@ -331,7 +386,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
 			ModelId: optional(arguments.ModelID), EffortId: optional(arguments.EffortID),
 			Branch: optional(arguments.Branch), InLeadCheckout: arguments.InLeadCheckout != nil && *arguments.InLeadCheckout,
-			FallbackHarnesses: arguments.FallbackHarnesses,
+			FallbackHarnesses: arguments.FallbackHarnesses, TaskId: optional(arguments.TaskID),
 		}
 		if level := optional(arguments.PermissionLevel); level != nil {
 			value, known := permissionLevels[*level]
@@ -363,7 +418,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		return nil, fmt.Sprintf("The tool %q does not exist.", strings.ToValidUTF8(truncateUTF8(name, 128), ""))
 	}
 	for _, value := range []*string{arguments.Task, arguments.Harness, arguments.ModelID, arguments.EffortID,
-		arguments.Branch, arguments.WorkerID, arguments.Text} {
+		arguments.Branch, arguments.WorkerID, arguments.Text, arguments.TaskID} {
 		if value != nil && strings.ContainsRune(*value, 0) {
 			return nil, "An argument holds a zero byte."
 		}
@@ -387,7 +442,10 @@ func truncateUTF8(text string, limit int) string {
 	return text[:cut]
 }
 
-// toolDefinitions lists the five tools with the schemas of their arguments.
+// toolDefinitions lists every tool of the server lgtm with the schema of its arguments, in the
+// order of a list. A start's tool server lists only the tools of its set, through toolsOfSet. The
+// names of the arguments of the board's tools are the names of the contract's fields, because
+// boardToolRequest fills the request by them.
 func toolDefinitions() []map[string]any {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
@@ -407,8 +465,11 @@ func toolDefinitions() []map[string]any {
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model and effort it starts with; an empty model_id or effort_id is the harness's default.", map[string]any{
-			"role":    map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
-			"task":    map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message."},
+			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
+			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
+				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
+			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
+				"Absent for a worker without a task."),
 			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own."},
 			"fallback_harnesses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 8,
 				"description": "The harnesses to try in order when every choice of harness is close to a usage limit. " +
@@ -423,7 +484,7 @@ func toolDefinitions() []map[string]any {
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
-		}, "role", "task", "harness")},
+		}, "role", "harness")},
 		{"message_worker", object("Send a message to one of your workers. It steers a running turn or begins a turn.", map[string]any{
 			"worker_id": worker["worker_id"],
 			"text":      map[string]any{"type": "string", "maxLength": 32768, "description": "The message."},
@@ -431,6 +492,12 @@ func toolDefinitions() []map[string]any {
 		{"read_worker", object("Read a worker's state, its active turn, its failure, its branch and folder, and its last answer.", worker, "worker_id")},
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state.", map[string]any{})},
+	}
+	for _, tool := range boardToolDefinitions(str, object) {
+		tools = append(tools, struct {
+			name   string
+			schema map[string]any
+		}{tool.name, tool.schema})
 	}
 	list := make([]map[string]any, 0, len(tools))
 	for _, tool := range tools {
@@ -511,4 +578,395 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 		return request.server == toolsServerName
 	}
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
+}
+
+// The tools of each set (item s1-loop-A-C1). A lead has its workers' tools and every tool of the
+// board except claim_task and finish_task. A worker has the tools of its tasks and the posts. The
+// agent of a repository has the set of a lead here; the tools of projects and of the plan belong to
+// part 5.
+var (
+	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+		"list_tasks", "read_task", "post", "read_posts"}
+	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+)
+
+// boardTools are the twelve tools of the board. Their requests and results are written field by
+// field under the contract's names.
+var boardTools = map[string]bool{
+	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
+	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
+	"post": true, "read_posts": true,
+}
+
+// toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A
+// start without tools lists none.
+func toolsOfSet(set linkv1.AgentToolSet) []map[string]any {
+	var names []string
+	switch set {
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
+		names = leadToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
+		names = workerToolNames
+	}
+	list := []map[string]any{}
+	for _, definition := range toolDefinitions() {
+		if name, _ := definition["name"].(string); slices.Contains(names, name) {
+			list = append(list, definition)
+		}
+	}
+	return list
+}
+
+type toolSchema struct {
+	name   string
+	schema map[string]any
+}
+
+// boardToolDefinitions returns the schemas of the twelve tools of the board. str and object are
+// the helpers of toolDefinitions.
+func boardToolDefinitions(str func(string) map[string]any,
+	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
+	text := func(limit int, description string) map[string]any {
+		return map[string]any{"type": "string", "maxLength": limit, "description": description}
+	}
+	words := func(description string, values ...string) map[string]any {
+		return map[string]any{"type": "string", "enum": values, "description": description}
+	}
+	list := func(limit int, items map[string]any, description string) map[string]any {
+		return map[string]any{"type": "array", "items": items, "maxItems": limit, "description": description}
+	}
+	whole := func(minimum, maximum int, description string) map[string]any {
+		return map[string]any{"type": "integer", "minimum": minimum, "maximum": maximum, "description": description}
+	}
+	flag := func(description string) map[string]any {
+		return map[string]any{"type": "boolean", "description": description}
+	}
+	path := map[string]any{"type": "string"}
+	sprint := str("The identifier of a sprint of your project.")
+	task := str("The identifier of a task of your project.")
+	priority := words("The sprint's priority. Absent for normal.", "low", "normal", "high")
+	complexity := words("How demanding the task is, which chooses the model and effort of its worker: low, medium or high.",
+		"low", "medium", "high")
+	taskStates := []string{"queued", "claimed", "review", "blocked", "done", "dropped"}
+	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind"},
+		"properties": map[string]any{
+			"title": text(256, "The task's title."),
+			"brief": text(16384, "The task's brief. The worker receives it as its first message."),
+			"kind": words("Which worker takes the task: build for a builder, tests for a test writer, review for a reviewer, "+
+				"and other for any worker.", "build", "tests", "review", "other"),
+			"files": list(64, path, "The files that the task may edit, at most 8,192 bytes together. A task that names a file "+
+				"of a claimed task of the same sprint waits."),
+			"depends_on":   list(32, path, "The tasks that must be done first: task identifiers, or #n for the n-th task of this call."),
+			"done_when":    text(4096, "The checks that show the task is done."),
+			"points":       whole(0, 100, "The task's points."),
+			"complexity":   complexity,
+			"plan_section": text(256, "The section of the sprint's plan that the task builds."),
+		}}
+	return []toolSchema{
+		{"plan_sprint", object("Plan a sprint of your project on the board. It enters the first sprint phase of the "+
+			"project's workflow. Returns its identifier, label and phase.", map[string]any{
+			"name":                  text(256, "The sprint's name."),
+			"goal":                  text(4096, "The sprint's goal."),
+			"epic":                  text(128, "The epic that the sprint belongs to. Absent for none."),
+			"priority":              priority,
+			"depends_on_sprint_ids": list(32, path, "The sprints of the same project that this sprint depends on."),
+			"plan":                  text(32768, "The sprint's plan. May be empty."),
+			"plan_path":             text(1024, "The path of a longer plan in the repository."),
+		}, "name", "goal")},
+		{"update_sprint", object("Change a sprint. Only the arguments that are present change. Returns the sprint as it is now.", map[string]any{
+			"sprint_id":  sprint,
+			"name":       text(256, "The sprint's new name."),
+			"goal":       text(4096, "The sprint's new goal."),
+			"epic":       text(128, "The sprint's new epic."),
+			"priority":   priority,
+			"plan":       text(32768, "The sprint's new plan."),
+			"plan_path":  text(1024, "The path of the sprint's plan in the repository."),
+			"depends_on": list(32, path, "The sprints that this sprint depends on. It replaces the whole list."),
+		}, "sprint_id")},
+		{"move_sprint", object("Move a sprint to another phase of its workflow. Returns the phase and the lane of the board.", map[string]any{
+			"sprint_id":   sprint,
+			"to_phase_id": text(64, "The identifier of the phase to enter."),
+			"output":      text(4096, "What the sprint's work in the phase it leaves produced. May be empty."),
+			"output_url":  text(2048, "An https link to that output."),
+		}, "sprint_id", "to_phase_id")},
+		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. Returns each task's identifier and label.", map[string]any{
+			"sprint_id": sprint,
+			"tasks":     list(16, spec, "The tasks."),
+		}, "sprint_id", "tasks")},
+		{"update_task", object("Change or drop a task. Only the arguments that are present change. Returns the task as it is now.", map[string]any{
+			"task_id":      task,
+			"title":        text(256, "The task's new title."),
+			"brief":        text(16384, "The task's new brief."),
+			"done_when":    text(4096, "The task's new checks."),
+			"points":       whole(0, 100, "The task's new points."),
+			"complexity":   complexity,
+			"plan_section": text(256, "The section of the plan that the task builds."),
+			"files":        list(64, path, "The files that the task may edit. It replaces the whole list."),
+			"depends_on":   list(32, path, "The tasks that must be done first. It replaces the whole list."),
+			"drop":         flag("True drops a queued or blocked task. A dropped task stays visible."),
+		}, "task_id")},
+		{"assign_task", object("Give a task to one of your living workers that holds no task. The worker receives the task's "+
+			"brief as a message. Returns whether it steered a turn or began one, and the turn.", map[string]any{
+			"task_id":   task,
+			"worker_id": str("The identifier of one of your workers."),
+		}, "task_id", "worker_id")},
+		{"list_tasks", object("List up to 128 tasks of your project with their label, title, kind, state, holder and points. "+
+			"more says that more tasks exist.", map[string]any{
+			"sprint_id": str("A sprint whose tasks to list. Absent for every sprint."),
+			"states": list(6, map[string]any{"type": "string", "enum": taskStates},
+				"The states of the tasks to list. Absent for every state."),
+		})},
+		{"read_task", object("Read a whole task with its brief, files, dependencies, checks, its last outcome and summary, "+
+			"its commit, the note of its last handoff, and its holder.", map[string]any{
+			"task_id": task,
+		}, "task_id")},
+		{"claim_task", object("Take a task. Without task_id, you take the oldest ready task of your lead's sprints whose kind "+
+			"matches your role. You hold at most one task. Returns the whole task.", map[string]any{
+			"task_id": str("The task to take. Absent for the oldest ready task."),
+		})},
+		{"finish_task", object("Finish the task that you hold. complete makes it done, blocked keeps it with you for your "+
+			"lead to decide, and handoff returns it to the queue with your summary as the note for its next holder. "+
+			"Returns the task's new state.", map[string]any{
+			"task_id": task,
+			"outcome": words("The outcome.", "complete", "blocked", "handoff"),
+			"summary": text(20480, "What you did, what is left, and how it was checked."),
+			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+				"description": "The commit that holds your work: 40 or 64 lowercase hexadecimal characters."},
+			"files_changed": list(256, path, "The files that you changed, at most 8,192 bytes together."),
+		}, "task_id", "outcome", "summary")},
+		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Only a "+
+			"post that needs a reply wakes the agents it is for. After a question to the owner, end your turn: the owner's "+
+			"reply begins your next turn. Returns the post's identifier and the agents that it woke.", map[string]any{
+			"to_agent_ids": list(16, path, "The agents that the post is for."),
+			"to_lead":      flag("True for your lead."),
+			"to_team":      flag("True for your team's channel."),
+			"to_owner":     flag("True for the owner."),
+			"kind": words("The kind of the post.", "note", "question", "request", "handoff", "blocked", "done",
+				"decision", "answer"),
+			"text":             text(8192, "The post's text."),
+			"needs_reply":      flag("True when the post needs a reply. You may hold at most 16 such open posts."),
+			"reply_to_post_id": str("The post that this post answers."),
+			"task_id":          str("A task that the post is about."),
+		}, "kind", "text")},
+		{"read_posts", object("Read the posts for you, oldest first, and mark them read. more says that more posts exist.", map[string]any{
+			"include_read": flag("True to include posts that you already read."),
+			"limit":        whole(1, 32, "How many posts to read. Absent for 32."),
+		})},
+	}
+}
+
+// boardToolRequest turns the arguments of a tool of the board into its typed request. The tool's
+// schema names the arguments that it takes, and each argument fills the field of the same name.
+// A word of an enumeration names its value. A list fills a field that wraps one list.
+func boardToolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, string) {
+	var schema map[string]any
+	for _, definition := range toolDefinitions() {
+		if definition["name"] == name {
+			schema, _ = definition["inputSchema"].(map[string]any)
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return nil, "The arguments could not be read."
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, "The arguments could not be read."
+	}
+	arguments, isObject := value.(map[string]any)
+	if !isObject || schema == nil {
+		return nil, "The arguments must be an object."
+	}
+	request := &linkv1.CallToolRequest{}
+	field := request.ProtoReflect().Descriptor().Fields().ByName(protoreflect.Name(name))
+	if field == nil || field.Message() == nil {
+		return nil, fmt.Sprintf("The tool %q does not exist.", name)
+	}
+	tool := request.ProtoReflect().NewField(field)
+	if refusal := fillToolMessage(name, tool.Message(), schema, arguments, ""); refusal != "" {
+		return nil, refusal
+	}
+	request.ProtoReflect().Set(field, tool)
+	return request, ""
+}
+
+// fillToolMessage fills message from the object of arguments that schema describes. prefix names
+// the place of a nested object, such as "tasks[2].".
+func fillToolMessage(tool string, message protoreflect.Message, schema map[string]any, arguments map[string]any, prefix string) string {
+	properties, _ := schema["properties"].(map[string]any)
+	keys := make([]string, 0, len(arguments))
+	for key := range arguments {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		node, offered := properties[key].(map[string]any)
+		field := message.Descriptor().Fields().ByName(protoreflect.Name(key))
+		if !offered || field == nil {
+			return fmt.Sprintf("The tool %s has no argument %s.", tool, strings.ToValidUTF8(truncateUTF8(prefix+key, 128), ""))
+		}
+		if arguments[key] == nil {
+			// null is an absent argument.
+			continue
+		}
+		if refusal := fillToolField(tool, message, field, node, arguments[key], prefix+key); refusal != "" {
+			return refusal
+		}
+	}
+	return ""
+}
+
+// fillToolField fills one field of message from one argument at place.
+func fillToolField(tool string, message protoreflect.Message, field protoreflect.FieldDescriptor, node map[string]any, value any, place string) string {
+	switch {
+	case field.IsList():
+		items, isList := value.([]any)
+		if !isList {
+			return fmt.Sprintf("The argument %s must be a list.", place)
+		}
+		itemNode, _ := node["items"].(map[string]any)
+		list := message.Mutable(field).List()
+		for i, item := range items {
+			itemPlace := fmt.Sprintf("%s[%d]", place, i+1)
+			if field.Message() != nil {
+				object, isObject := item.(map[string]any)
+				if !isObject {
+					return fmt.Sprintf("The argument %s must be an object.", itemPlace)
+				}
+				element := list.NewElement()
+				if refusal := fillToolMessage(tool, element.Message(), itemNode, object, itemPlace+"."); refusal != "" {
+					return refusal
+				}
+				list.Append(element)
+				continue
+			}
+			element, refusal := toolScalar(field, itemNode, item, itemPlace)
+			if refusal != "" {
+				return refusal
+			}
+			list.Append(element)
+		}
+	case field.Message() != nil:
+		// The only message arguments of the board wrap one list, which the agent writes as a list.
+		inner := field.Message().Fields()
+		if node["type"] != "array" || inner.Len() != 1 || !inner.Get(0).IsList() {
+			return fmt.Sprintf("The argument %s cannot be read.", place)
+		}
+		wrapper := message.Mutable(field).Message()
+		return fillToolField(tool, wrapper, inner.Get(0), node, value, place)
+	default:
+		scalar, refusal := toolScalar(field, node, value, place)
+		if refusal != "" {
+			return refusal
+		}
+		message.Set(field, scalar)
+	}
+	return ""
+}
+
+// toolScalar reads one text, true or false, whole number or word of an enumeration.
+func toolScalar(field protoreflect.FieldDescriptor, node map[string]any, value any, place string) (protoreflect.Value, string) {
+	switch field.Kind() {
+	case protoreflect.StringKind:
+		text, isText := value.(string)
+		if !isText {
+			return protoreflect.Value{}, fmt.Sprintf("The argument %s must be text.", place)
+		}
+		if strings.ContainsRune(text, 0) {
+			return protoreflect.Value{}, "An argument holds a zero byte."
+		}
+		return protoreflect.ValueOfString(text), ""
+	case protoreflect.BoolKind:
+		flag, isFlag := value.(bool)
+		if !isFlag {
+			return protoreflect.Value{}, fmt.Sprintf("The argument %s must be true or false.", place)
+		}
+		return protoreflect.ValueOfBool(flag), ""
+	case protoreflect.Uint32Kind, protoreflect.Uint64Kind:
+		bits := 32
+		if field.Kind() == protoreflect.Uint64Kind {
+			bits = 64
+		}
+		number, isNumber := value.(json.Number)
+		parsed, err := strconv.ParseUint(string(number), 10, bits)
+		if !isNumber || err != nil {
+			return protoreflect.Value{}, fmt.Sprintf("The argument %s must be a whole number that is not negative.", place)
+		}
+		if bits == 32 {
+			return protoreflect.ValueOfUint32(uint32(parsed)), ""
+		}
+		return protoreflect.ValueOfUint64(parsed), ""
+	case protoreflect.EnumKind:
+		word, _ := value.(string)
+		offered, _ := node["enum"].([]string)
+		enumValue := field.Enum().Values().ByName(protoreflect.Name(enumPrefix(field.Enum()) + strings.ToUpper(word)))
+		if !slices.Contains(offered, word) || enumValue == nil {
+			return protoreflect.Value{}, fmt.Sprintf("The argument %s must be %s.", place, oneOfWords(offered))
+		}
+		return protoreflect.ValueOfEnum(enumValue.Number()), ""
+	}
+	return protoreflect.Value{}, fmt.Sprintf("The argument %s cannot be read.", place)
+}
+
+// oneOfWords writes "a, b or c".
+func oneOfWords(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
+}
+
+// enumPrefix is the prefix of an enumeration's value names, such as "TASK_STATE_".
+func enumPrefix(enum protoreflect.EnumDescriptor) string {
+	zero := enum.Values().ByNumber(0)
+	if zero == nil {
+		return ""
+	}
+	return strings.TrimSuffix(string(zero.Name()), "UNSPECIFIED")
+}
+
+// toolValue writes a result of the board for the agent: every field under the contract's name,
+// a word for an enumeration, and the time of a timestamp. An absent optional field is left out.
+func toolValue(message protoreflect.Message) map[string]any {
+	fields := message.Descriptor().Fields()
+	value := make(map[string]any, fields.Len())
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if field.HasPresence() && !message.Has(field) {
+			continue
+		}
+		item := message.Get(field)
+		if field.IsList() {
+			list := item.List()
+			items := make([]any, 0, list.Len())
+			for j := range list.Len() {
+				items = append(items, toolFieldValue(field, list.Get(j)))
+			}
+			value[string(field.Name())] = items
+			continue
+		}
+		value[string(field.Name())] = toolFieldValue(field, item)
+	}
+	return value
+}
+
+func toolFieldValue(field protoreflect.FieldDescriptor, value protoreflect.Value) any {
+	switch {
+	case field.Enum() != nil:
+		enumValue := field.Enum().Values().ByNumber(value.Enum())
+		if enumValue == nil {
+			return strconv.Itoa(int(value.Enum()))
+		}
+		return enumWord(string(enumValue.Name()), enumPrefix(field.Enum()))
+	case field.Message() != nil && field.Message().FullName() == "google.protobuf.Timestamp":
+		inner := value.Message()
+		seconds := inner.Get(field.Message().Fields().ByName("seconds")).Int()
+		nanos := inner.Get(field.Message().Fields().ByName("nanos")).Int()
+		return time.Unix(seconds, nanos).UTC().Format(time.RFC3339Nano)
+	case field.Message() != nil:
+		return toolValue(value.Message())
+	}
+	return value.Interface()
 }

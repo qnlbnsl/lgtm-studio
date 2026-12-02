@@ -35,6 +35,9 @@ type adapterLaunch struct {
 	Harness string `json:",omitempty"`
 	// CodexOverride is the verified Codex program that a Codex adapter runs.
 	CodexOverride string `json:",omitempty"`
+	// CodexTools is the tool server lgtm of a Codex start with tools. The guard writes it into the
+	// adapter's CODEX_CONFIG. Only the runner of the start sets it, after it granted the tools.
+	CodexTools *acpToolServer `json:",omitempty"`
 }
 
 // adapterFileIdentity names one file by its device and file number.

@@ -9293,21 +9293,6 @@ What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-clie
 What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
 Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
 
-## 1861. A call of LGTM Studio's tools by a Codex agent ends after 300 seconds of an outage of the server
-
-Found on 2026-12-01 by item s1-surv-C2. State: open.
-What happens: the client now holds a tool call for up to 10 minutes while the server is away. Codex 0.172.0 ends a call of an MCP server after the server's `tool_timeout_sec`, which is 300 seconds when it is not set (`codex-rs/codex-mcp/src/rmcp_client.rs`, `DEFAULT_TOOL_TIMEOUT`). The pinned Codex adapter 2.12.1 copies only `command`, `args` and `env` of a session's stdio server into Codex's configuration (`prepareMcpServer`). An entry of the same name in `CODEX_CONFIG` is skipped, or replaced as a whole when the filtering is turned off. So the runner cannot set the limit of the server `lgtm`, and a Codex lead's call fails after 300 seconds of an outage, while the client's relay may still deliver it. The server's receipt of the call keeps a repeated try with the same call identifier from starting a second worker, but a new call by the lead has a new identifier.
-What must hold: a call of the server `lgtm` by a Codex agent waits as long as the client holds it, as the design of full survival says.
-Where: the session's MCP servers in `sessionParams` in `src/client/internal/runner/acp.go`, and `codexSessionConfig` in `src/client/internal/runner/harness_profile.go`. One way: leave `lgtm` out of the session's `mcpServers` and give Codex the whole table `mcp_servers.lgtm` with `tool_timeout_sec` through `CODEX_CONFIG`, which the adapter passes on as it is when a session names no MCP server. The secret then travels in the adapter's environment, as `LGTM_TOOLS_SECRET` does today. A newer adapter that copies a server's time limit would also do. Claude Code needs nothing: in Claude Code 2.1.322 a call of a stdio MCP server ends after 100,000,000 milliseconds, and after 30 minutes without progress.
-
-## 1862. `TestCodexToolsPermission` fails on the committed code
-
-Found on 2026-12-01 by item s1-surv-C2. State: open.
-What happens: every case of `TestCodexToolsPermission` in `src/client/internal/runner/codex_tools_test.go` fails after about 19 seconds with "the command did not complete with COMMAND_OUTCOME_DONE at the required boundary". It fails in the same way on a clean copy of commit `499edc58`, with the host's load average near 100.
-What must hold: the test passes, or it records why it cannot.
-Where: the test, and the start of a scripted Codex agent in a keeper since commit `499edc58`.
-
-
 ## 1863. A keeper left behind by a test spins at a fifth of a core and ignores SIGTERM
 
 Found on 2026-12-02 by the orchestrator of stage 1. State: open.

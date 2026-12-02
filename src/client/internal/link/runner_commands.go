@@ -93,7 +93,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 			!optionalCommandString(start.EffortId, choiceIDLimit) ||
 			start.GetPermissionLevel() < linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
 			start.GetPermissionLevel() > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
-			!commandMessage(start.GetGoal()) || !validRevisionFourStart(start) {
+			!(commandMessage(start.GetGoal()) || resumeWithoutTurn(start)) || !validRevisionFourStart(start) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerStart, nil
@@ -209,6 +209,12 @@ func commandString(value string, limit int) bool {
 
 func optionalCommandString(value *string, limit int) bool {
 	return value == nil || commandString(*value, limit)
+}
+
+// resumeWithoutTurn accepts the empty goal of a resume that writes no message: the start names a
+// saved session, and its opening turn is 0. Stage 1 resumes an idle agent in this way.
+func resumeWithoutTurn(start *linkv1.StartAgent) bool {
+	return start.GetGoal() == "" && start.ResumeSessionId != nil && start.GetOpeningTurn() == 0
 }
 
 // commandMessage accepts a nonblank goal or prompt. The text reaches the harness unchanged.

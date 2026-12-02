@@ -79,6 +79,14 @@ func (q *acpRequests) setLevel(level linkv1.PermissionLevel) {
 	q.level = level
 }
 
+// continueAfter makes the session number its requests after the highest number that an earlier
+// session of the same start reported. A handover resumes a start in a new session.
+func (q *acpRequests) continueAfter(number uint64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.next = max(q.next, number)
+}
+
 // beginTurn names the turn whose requests the runner reports from now on.
 func (q *acpRequests) beginTurn(turn requestTurn) {
 	q.mu.Lock()
@@ -136,6 +144,12 @@ func (s *acpSession) holdPermission(ctx context.Context, pending *acpPending, id
 		return false
 	}
 	held.id, held.turn = bytes.Clone(id), turn.number
+	// The request names the thread item of its tool call, which the turn's sender numbered
+	// before.
+	var item *string
+	if pending != nil && pending.output != nil {
+		item = pending.output.sink.toolItem(request.callID)
+	}
 
 	s.mu.Lock()
 	active := pending != nil && pending.turn != nil && s.pending == pending && pending.proved &&
@@ -161,7 +175,7 @@ func (s *acpSession) holdPermission(ctx context.Context, pending *acpPending, id
 
 	report := &linkv1.RequestAsked{
 		AgentId: turn.agent, StartId: turn.start, RunId: turn.run, Turn: turn.number, Request: held.number,
-		Body: &linkv1.RequestAsked_Permission{Permission: asked},
+		ItemId: item, Body: &linkv1.RequestAsked_Permission{Permission: asked},
 	}
 	fitRequestAsked(report)
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_RequestAsked{RequestAsked: report}}

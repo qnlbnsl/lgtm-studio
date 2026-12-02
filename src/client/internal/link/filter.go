@@ -384,7 +384,11 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if described := report.HarnessDescribed; described != nil {
 			f.screenDescription(described)
 		}
-	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered:
+	case *linkv1.Event_RequestAsked:
+		if report.RequestAsked == nil || !f.screenRequestAsked(report.RequestAsked) {
+			return nil, errInvalidReport
+		}
+	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
 		// Their strings are exact correlations. The final check refuses a match.
 	default:
 		return nil, errInvalidReport
@@ -393,6 +397,110 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		return nil, errInvalidReport
 	}
 	return event, nil
+}
+
+// screenRequestAsked masks the display texts of a request within the contract's limits, and
+// leaves out a key that holds a secret: the folder, the host, the tool and each path. A request
+// whose required text is empty after masking is refused, and the runner then refuses the request
+// itself.
+func (f *OutgoingFilter) screenRequestAsked(asked *linkv1.RequestAsked) bool {
+	switch body := asked.GetBody().(type) {
+	case *linkv1.RequestAsked_Permission:
+		return body.Permission != nil && f.screenPermissionAsked(body.Permission)
+	case *linkv1.RequestAsked_Question:
+		return body.Question != nil && f.screenQuestionAsked(body.Question)
+	}
+	return false
+}
+
+func (f *OutgoingFilter) screenPermissionAsked(asked *linkv1.PermissionAsked) bool {
+	var cut bool
+	asked.Title, cut = f.requestDisplay(asked.GetTitle(), requestTitleLimit)
+	asked.Cut = asked.Cut || cut
+	asked.Preview, cut = f.requestDisplay(asked.GetPreview(), requestPreviewLimit)
+	asked.Cut = asked.Cut || cut
+	switch subject := asked.GetSubject().(type) {
+	case nil:
+	case *linkv1.PermissionAsked_Command:
+		subject.Command, cut = f.requestDisplay(subject.Command, requestCommandLimit)
+		asked.Cut = asked.Cut || cut
+		if subject.Command == "" {
+			asked.Subject = nil
+		}
+	case *linkv1.PermissionAsked_Files:
+		files := subject.Files
+		if files == nil {
+			return false
+		}
+		if len(files.Paths) > requestPathCount {
+			files.Paths, files.Unresolved = files.Paths[:requestPathCount], true
+		}
+		kept := files.Paths[:0]
+		for _, resolved := range files.Paths {
+			if validRequestPath(resolved) && !f.containsSecret(resolved) {
+				kept = append(kept, resolved)
+			} else {
+				files.Unresolved = true
+			}
+		}
+		files.Paths = kept
+	case *linkv1.PermissionAsked_Host:
+		if !f.safeKey(subject.Host, requestHostLimit) {
+			asked.Subject = nil
+		}
+	case *linkv1.PermissionAsked_Tool:
+		tool := subject.Tool
+		if tool == nil || !f.safeKey(tool.GetName(), requestToolLimit) ||
+			tool.GetServer() != "" && !f.safeKey(tool.GetServer(), requestToolLimit) {
+			asked.Subject = nil
+		}
+	default:
+		return false
+	}
+	f.omitKey(&asked.Folder, requestFolderLimit)
+	for _, choice := range asked.GetChoices() {
+		if choice == nil {
+			return false
+		}
+		choice.Label, cut = f.requestDisplay(choice.GetLabel(), requestChoiceLabelLimit)
+		if choice.Label == "" {
+			return false
+		}
+		asked.Cut = asked.Cut || cut
+	}
+	return true
+}
+
+func (f *OutgoingFilter) screenQuestionAsked(asked *linkv1.QuestionAsked) bool {
+	asked.Message, _ = f.requestDisplay(asked.GetMessage(), requestMessageLimit)
+	for _, question := range asked.GetQuestions() {
+		if question == nil {
+			return false
+		}
+		question.Header, _ = f.requestDisplay(question.GetHeader(), requestQuestionHeaderLimit)
+		question.Text, _ = f.requestDisplay(question.GetText(), requestQuestionTextLimit)
+		if question.Text == "" {
+			return false
+		}
+		for _, option := range question.GetOptions() {
+			if option == nil {
+				return false
+			}
+			option.Label, _ = f.requestDisplay(option.GetLabel(), requestOptionLabelLimit)
+			option.Description, _ = f.requestDisplay(option.GetDescription(), requestOptionDescriptionLimit)
+			if option.Label == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// requestDisplay masks a display text of a request and cuts it to the limit. It reports whether
+// the text was cut. A text that still holds a registered value after masking is empty.
+func (f *OutgoingFilter) requestDisplay(text string, limit int) (string, bool) {
+	masked, consumed, spill := f.screenPrefix([]byte(text), true, "", limit)
+	return f.safeDisplay(masked), consumed < len(text) || spill != ""
 }
 
 func (f *OutgoingFilter) screenFolderFacts(facts *linkv1.FolderFacts) bool {
@@ -551,13 +659,19 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 		case field.IsMap():
 			safe = false
 		case field.IsList():
-			if field.Kind() != protoreflect.MessageKind {
-				safe = false
-				break
-			}
 			list := value.List()
-			for i := 0; safe && i < list.Len(); i++ {
-				safe = f.reportTextSafe(list.Get(i).Message())
+			switch field.Kind() {
+			case protoreflect.MessageKind:
+				for i := 0; safe && i < list.Len(); i++ {
+					safe = f.reportTextSafe(list.Get(i).Message())
+				}
+			case protoreflect.StringKind:
+				// The paths of a request are the only list of strings in a report.
+				for i := 0; safe && i < list.Len(); i++ {
+					safe = !f.containsSecret(list.Get(i).String())
+				}
+			default:
+				safe = false
 			}
 		case field.Kind() == protoreflect.MessageKind:
 			safe = f.reportTextSafe(value.Message())

@@ -879,6 +879,8 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	case *linkv1.Command_StopAgent:
 		start, command.Command = action.StopAgent.GetStartId(), &keeperv1.AgentCommand_StopAgent{StopAgent: action.StopAgent}
 		stop = true
+	case *linkv1.Command_AnswerRequest:
+		start, command.Command = action.AnswerRequest.GetStartId(), &keeperv1.AgentCommand_AnswerRequest{AnswerRequest: action.AnswerRequest}
 	default:
 		return nil, false
 	}
@@ -957,6 +959,8 @@ func agentOf(cmd *linkv1.Command) string {
 		return action.CancelTurn.GetAgentId()
 	case *linkv1.Command_StopAgent:
 		return action.StopAgent.GetAgentId()
+	case *linkv1.Command_AnswerRequest:
+		return action.AnswerRequest.GetAgentId()
 	}
 	return ""
 }
@@ -1245,10 +1249,16 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		return nil, errGuardJournal
 	}
 	request.ResumeSessionId, request.Goal, request.OpeningTurn = &session, "", 0
+	// The keeper that handed over wrote the start's highest request number into the journal.
+	written, err := readGuardJournal(path)
+	if err != nil || written.StartID != record.StartID {
+		return nil, errGuardJournal
+	}
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
+		Requests: written.Requests,
 	}
 	r.mu.Lock()
 	err = r.saveJournal(pending)

@@ -96,6 +96,10 @@ type guardJournal struct {
 	// to the start after a restart reads both.
 	Worktree         bool   `json:"worktree,omitempty"`
 	SharedClaimAgent string `json:"shared_claim_agent,omitempty"`
+	// Requests is the highest number of a request that an earlier keeper of the start reported.
+	// A keeper writes it when it hands its agent over, and the session of the next keeper numbers
+	// its requests after it, so that a number stays unique within the start.
+	Requests uint64 `json:"requests,omitempty"`
 }
 
 // kept reports whether a keeper wrote the record.

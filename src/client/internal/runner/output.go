@@ -141,6 +141,9 @@ const (
 	outputToolText
 	outputToolEnd
 	outputTryReserve
+	// outputToolItem asks for the thread item of a tool call. A request reports it as its
+	// item_id.
+	outputToolItem
 )
 
 type outputRequest struct {
@@ -150,7 +153,9 @@ type outputRequest struct {
 	titles  acpVisibleTitles
 	begin   *toolBegin
 	details *toolDetails
-	done    chan error
+	// item receives the thread item that an outputToolItem request asks for.
+	item *string
+	done chan error
 }
 
 type outputSink struct {
@@ -192,6 +197,20 @@ func (s *outputSink) recordWithTitles(record json.RawMessage, titles acpVisibleT
 	s.calls.observe(&s.frame)
 	s.frame = toolFrame{}
 	return s.request(outputRequest{kind: outputRecord, bytes: record, titles: titles, details: details})
+}
+
+// toolItem returns the thread item of the tool call with the adapter's identifier, or nil when
+// the turn sent no revision of that call. The sender answers once it has sent the records that the
+// reader handed it before, so a request names the item of a call that its turn already reported.
+func (s *outputSink) toolItem(call string) *string {
+	if call == "" {
+		return nil
+	}
+	var item string
+	if s.request(outputRequest{kind: outputToolItem, bytes: []byte(call), item: &item}) != nil || item == "" {
+		return nil
+	}
+	return &item
 }
 
 func (s *outputSink) request(request outputRequest) error {
@@ -418,6 +437,11 @@ func (s *outputSender) receive(request outputRequest) error {
 		request.done <- nil
 	case outputTryReserve:
 		request.done <- s.tryReserve(request.size)
+	case outputToolItem:
+		if entry, known := s.tools[sha256.Sum256(request.bytes)]; known {
+			*request.item = entry.item
+		}
+		request.done <- nil
 	case outputToolBegin, outputPrepareToolText, outputToolText:
 		if request.kind != outputToolBegin && !s.tool.discard && request.size > maxPendingOutput-s.credit+cap(s.tool.raw) {
 			request.done <- errACPFrame

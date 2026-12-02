@@ -1,0 +1,400 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
+var (
+	wantLeadTools = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+		"list_tasks", "read_task", "post", "read_posts"}
+	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+)
+
+// listToolNames asks the tool server of one start for its list and returns the names.
+func listToolNames(t *testing.T, server *acpToolServer) ([]string, string) {
+	t.Helper()
+	names, failure, _ := listAndCall(t, server, "", nil)
+	return names, failure
+}
+
+// listAndCall asks the tool server of one start for its list, and then calls tool when it is not
+// empty. It returns the names, the error of the list, and the text of the call.
+func listAndCall(t *testing.T, server *acpToolServer, tool string, arguments map[string]any) ([]string, string, string) {
+	t.Helper()
+	getenv := func(name string) string {
+		if name == toolsSecretVariable {
+			return server.Secret
+		}
+		return ""
+	}
+	inputReader, inputWriter := io.Pipe()
+	outputReader, outputWriter := io.Pipe()
+	exited := make(chan int, 1)
+	go func() { exited <- ToolsMain(t.Context(), server.Args[1], inputReader, outputWriter, getenv) }()
+	defer func() {
+		_ = inputWriter.Close()
+		go func() { _, _ = io.Copy(io.Discard, outputReader) }()
+		<-exited
+	}()
+	h := &mcpHarness{t: t, input: inputWriter, output: bufio.NewReader(outputReader)}
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": map[string]any{}})
+	if _, err := h.input.Write(append(data, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	line, err := h.output.ReadBytes('\n')
+	if err != nil {
+		t.Fatalf("the tool server did not answer tools/list: %v", err)
+	}
+	var answer struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(line, &answer) != nil {
+		t.Fatalf("the answer to tools/list could not be read: %s", line)
+	}
+	if answer.Error != nil {
+		return nil, answer.Error.Message, ""
+	}
+	names := []string{}
+	for _, listed := range answer.Result.Tools {
+		names = append(names, listed.Name)
+	}
+	text := ""
+	if tool != "" {
+		h.next = 1
+		var isError bool
+		if text, isError = h.call(tool, arguments); isError {
+			t.Fatalf("the call of %s returned the error %q", tool, text)
+		}
+	}
+	return names, "", text
+}
+
+// TestToolSetOfStart checks that the runner reads StartAgent.tool_set and that the tool server of
+// the start lists only the tools of that set. A worker's call of a board tool reaches the link as
+// its typed arm.
+func TestToolSetOfStart(t *testing.T) {
+	build := buildACPFixture(t)
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
+		{Result: &linkv1.CallToolResponse_ClaimTask{ClaimTask: &linkv1.ClaimTaskResult{Task: &linkv1.ReadTaskResult{
+			Task: &linkv1.TaskSummary{TaskId: "task-1", Label: "1.1", State: linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
+	}}
+	f := newRunnerFixture(t, build, 1, func(opts *Options) { opts.Tools = caller })
+	dir := f.repo(t, "worker")
+	f.script(t, runnerStart, codexOpen(true).turn(runnerGoal).text("Working.").
+		reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
+	f.mu.Lock()
+	launch := f.launch[runnerStart]
+	launch.Harness = codexHarness
+	f.launch[runnerStart] = launch
+	f.mu.Unlock()
+	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
+	command.GetStartAgent().Harness = codexHarness
+	command.GetStartAgent().ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	f.admit(t, command, nil).require(t, runnerDone)
+
+	f.runner.mu.Lock()
+	var server *acpToolServer
+	if l := f.runner.leads[runnerStart]; l != nil && l.session != nil {
+		server = l.session.setup.Tools
+	}
+	f.runner.mu.Unlock()
+	if server == nil {
+		t.Fatal("a start with the tool set of a worker got no tool server")
+	}
+	names, failure, text := listAndCall(t, server, "claim_task", map[string]any{"task_id": "task-1"})
+	if failure != "" || !slices.Equal(names, wantWorkerTools) {
+		t.Fatalf("the worker's tool server lists %q (error %q), want %q", names, failure, wantWorkerTools)
+	}
+	calls := caller.recorded()
+	if len(calls) != 1 || calls[0].GetClaimTask().GetTaskId() != "task-1" || calls[0].GetAgentId() != runnerAgent ||
+		calls[0].GetStartId() != runnerStart {
+		t.Fatalf("the link received %v, want the worker's claim of task-1", calls)
+	}
+	if !strings.Contains(text, `"label":"1.1"`) || !strings.Contains(text, `"state":"claimed"`) {
+		t.Fatalf("claim_task returned %q", text)
+	}
+	f.turnEnded(t, runnerStart, 1, runnerFinished)
+}
+
+// TestToolSetLists checks the list of each set through the runner's socket, and that a start
+// that ended lists nothing.
+func TestToolSetLists(t *testing.T) {
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 4, Tools: &fakeToolCaller{},
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	cases := []struct {
+		set  linkv1.AgentToolSet
+		want []string
+	}{
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantLeadTools},
+	}
+	for i, tc := range cases {
+		start := "start-" + string(rune('a'+i))
+		l := newLead("agent-"+start, start, "run-1")
+		l.toolSet = tc.set
+		r.mu.Lock()
+		r.leads[start] = l
+		r.mu.Unlock()
+		server, _, err := r.grantTools(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, failure := listToolNames(t, server)
+		if failure != "" || !slices.Equal(names, tc.want) {
+			t.Fatalf("the set %s lists %q (error %q), want %q", tc.set, names, failure, tc.want)
+		}
+		if i == 0 {
+			r.mu.Lock()
+			r.signalEndLocked(l, reasonStopped, false)
+			r.mu.Unlock()
+			if names, failure := listToolNames(t, server); failure == "" {
+				t.Fatalf("a start that ended still lists %q", names)
+			}
+		}
+	}
+}
+
+// TestBoardToolRequests checks that the twelve tools of the board turn their arguments into the
+// typed requests of the contract, with words for enumerations and lists for the wrapped lists.
+func TestBoardToolRequests(t *testing.T) {
+	optional := func(value string) *string { return &value }
+	points := uint32(5)
+	cases := []struct {
+		name      string
+		arguments string
+		want      *linkv1.CallToolRequest
+	}{
+		{"plan_sprint", `{"name":"Parser","goal":"Parse the input.","epic":"Front","priority":"high","depends_on_sprint_ids":["s-0"],"plan":"Steps.","plan_path":"docs/plan.md"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_PlanSprint{PlanSprint: &linkv1.PlanSprintRequest{
+				Name: "Parser", Goal: "Parse the input.", Epic: optional("Front"), Priority: linkv1.SprintPriority_SPRINT_PRIORITY_HIGH,
+				DependsOnSprintIds: []string{"s-0"}, Plan: "Steps.", PlanPath: optional("docs/plan.md")}}}},
+		{"update_sprint", `{"sprint_id":"s-1","goal":"New goal.","priority":"low","depends_on":["s-0","s-2"]}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_UpdateSprint{UpdateSprint: &linkv1.UpdateSprintRequest{
+				SprintId: "s-1", Goal: optional("New goal."), Priority: linkv1.SprintPriority_SPRINT_PRIORITY_LOW.Enum(),
+				DependsOn: &linkv1.SprintIds{Ids: []string{"s-0", "s-2"}}}}}},
+		{"move_sprint", `{"sprint_id":"s-1","to_phase_id":"build","output":"The plan.","output_url":"https://example.com/plan"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveSprint{MoveSprint: &linkv1.MoveSprintRequest{
+				SprintId: "s-1", ToPhaseId: "build", Output: "The plan.", OutputUrl: optional("https://example.com/plan")}}}},
+		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"Lexer","brief":"Write it.","kind":"build","files":["lex.go"],"done_when":"Tests pass.","points":3,"complexity":"high"},` +
+			`{"title":"Parser","brief":"Parse.","kind":"tests","depends_on":["#1"],"plan_section":"2"}]}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AddTasks{AddTasks: &linkv1.AddTasksRequest{SprintId: "s-1", Tasks: []*linkv1.TaskSpec{
+				{Title: "Lexer", Brief: "Write it.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"lex.go"}, DoneWhen: "Tests pass.",
+					Points: 3, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH},
+				{Title: "Parser", Brief: "Parse.", Kind: linkv1.TaskKind_TASK_KIND_TESTS, DependsOn: []string{"#1"}, PlanSection: optional("2")},
+			}}}}},
+		{"update_task", `{"task_id":"t-1","title":"Lexer 2","points":5,"complexity":"low","files":["a.go","b.go"],"depends_on":[],"drop":true}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_UpdateTask{UpdateTask: &linkv1.UpdateTaskRequest{
+				TaskId: "t-1", Title: optional("Lexer 2"), Points: &points, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW.Enum(),
+				Files: &linkv1.TaskPaths{Paths: []string{"a.go", "b.go"}}, DependsOn: &linkv1.TaskIds{}, Drop: true}}}},
+		{"assign_task", `{"task_id":"t-1","worker_id":"w-1"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AssignTask{AssignTask: &linkv1.AssignTaskRequest{TaskId: "t-1", WorkerId: "w-1"}}}},
+		{"list_tasks", `{"sprint_id":"s-1","states":["queued","claimed"]}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{SprintId: optional("s-1"),
+				States: []linkv1.TaskState{linkv1.TaskState_TASK_STATE_QUEUED, linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
+		{"list_tasks", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}},
+		{"read_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1"}}}},
+		{"claim_task", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{}}}},
+		{"claim_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{TaskId: optional("t-1")}}}},
+		{"finish_task", `{"task_id":"t-1","outcome":"handoff","summary":"Half done.","commit":"0123456789abcdef0123456789abcdef01234567","files_changed":["lex.go"]}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_FinishTask{FinishTask: &linkv1.FinishTaskRequest{
+				TaskId: "t-1", Outcome: linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF, Summary: "Half done.",
+				Commit: optional("0123456789abcdef0123456789abcdef01234567"), FilesChanged: []string{"lex.go"}}}}},
+		{"post", `{"to_agent_ids":["a-2"],"to_lead":true,"to_owner":true,"kind":"question","text":"Which file?","needs_reply":true,"reply_to_post_id":"p-1","task_id":"t-1"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_Post{Post: &linkv1.PostRequest{
+				ToAgentIds: []string{"a-2"}, ToLead: true, ToOwner: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Which file?",
+				NeedsReply: true, ReplyToPostId: optional("p-1"), TaskId: optional("t-1")}}}},
+		{"read_posts", `{"include_read":true,"limit":8}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadPosts{ReadPosts: &linkv1.ReadPostsRequest{IncludeRead: true, Limit: 8}}}},
+		{"start_worker", `{"role":"builder","task":"","harness":"claude","task_id":"t-1"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: &linkv1.StartWorkerRequest{
+				Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Harness: "claude", TaskId: optional("t-1")}}}},
+	}
+	for _, tc := range cases {
+		request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments))
+		if refusal != "" {
+			t.Fatalf("%s %s was refused: %s", tc.name, tc.arguments, refusal)
+		}
+		if !proto.Equal(request, tc.want) {
+			t.Fatalf("%s %s became %v, want %v", tc.name, tc.arguments, request, tc.want)
+		}
+	}
+
+	refused := []struct{ name, arguments string }{
+		{"plan_sprint", `{"name":"Parser","goal":"x","statements":[1]}`},    // A field of sprint B is not an argument yet.
+		{"plan_sprint", `{"name":"Parser","goal":"x","priority":"urgent"}`}, // Not a word of the enumeration.
+		{"plan_sprint", `{"name":"Parser","goal":"x","priority":"unspecified"}`},
+		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","verdict":"pass"}`},
+		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"x","brief":"y","owner":"me"}]}`},
+		{"add_tasks", `{"sprint_id":"s-1","tasks":{"title":"x"}}`},
+		{"read_posts", `{"limit":-1}`},
+		{"read_posts", `{"limit":1.5}`},
+		{"read_posts", `{"limit":"8"}`},
+		{"post", `{"text":"a\u0000b","kind":"note"}`},
+		{"post", `{"to_lead":"yes","kind":"note","text":"x"}`},
+		{"list_tasks", `[]`},
+		{"update_task", `{"task_id":"t-1","points":4294967296}`},
+	}
+	for _, tc := range refused {
+		if request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments)); refusal == "" {
+			t.Fatalf("%s %s was not refused, it became %v", tc.name, tc.arguments, request)
+		}
+	}
+}
+
+// TestBoardToolSchemas checks that every argument that a schema of the board offers names a field
+// of its request in the contract, and every word of an enumeration names a value.
+func TestBoardToolSchemas(t *testing.T) {
+	request := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor()
+	var check func(tool string, message protoreflect.MessageDescriptor, schema map[string]any)
+	check = func(tool string, message protoreflect.MessageDescriptor, schema map[string]any) {
+		properties, _ := schema["properties"].(map[string]any)
+		if len(properties) == 0 && tool != "claim_task" {
+			if message.Fields().Len() > 0 && tool != "list_tasks" && tool != "read_posts" {
+				t.Fatalf("the schema of %s offers no arguments", tool)
+			}
+		}
+		for key, value := range properties {
+			node, _ := value.(map[string]any)
+			field := message.Fields().ByName(protoreflect.Name(key))
+			if field == nil {
+				t.Fatalf("the argument %s of %s is no field of %s", key, tool, message.FullName())
+			}
+			if node["description"] == "" || node["description"] == nil {
+				t.Fatalf("the argument %s of %s has no description", key, tool)
+			}
+			if field.Enum() != nil {
+				words, _ := node["enum"].([]string)
+				if field.IsList() {
+					items, _ := node["items"].(map[string]any)
+					words, _ = items["enum"].([]string)
+				}
+				if len(words) == 0 {
+					t.Fatalf("the argument %s of %s lists no words", key, tool)
+				}
+				for _, word := range words {
+					if field.Enum().Values().ByName(protoreflect.Name(enumPrefix(field.Enum())+strings.ToUpper(word))) == nil {
+						t.Fatalf("the word %s of %s.%s names no value of %s", word, tool, key, field.Enum().FullName())
+					}
+				}
+			}
+			if field.Message() != nil && field.IsList() {
+				items, _ := node["items"].(map[string]any)
+				check(tool, field.Message(), items)
+			}
+		}
+	}
+	listed := 0
+	for _, definition := range toolDefinitions() {
+		name, _ := definition["name"].(string)
+		if !slices.Contains(wantLeadTools, name) && !slices.Contains(wantWorkerTools, name) {
+			t.Fatalf("the tool server defines %s, which no set of sprint A holds", name)
+		}
+		field := request.Fields().ByName(protoreflect.Name(name))
+		if field == nil || field.ContainingOneof() == nil || field.ContainingOneof().Name() != "tool" {
+			t.Fatalf("the tool %s is no arm of CallToolRequest.tool", name)
+		}
+		if description, _ := definition["description"].(string); description == "" {
+			t.Fatalf("the tool %s has no description", name)
+		}
+		schema, _ := definition["inputSchema"].(map[string]any)
+		if schema["type"] != "object" || schema["additionalProperties"] != false {
+			t.Fatalf("the schema of %s is not a closed object", name)
+		}
+		check(name, field.Message(), schema)
+		listed++
+	}
+	if listed != 17 {
+		t.Fatalf("the tool server defines %d tools, want 17", listed)
+	}
+}
+
+// TestBoardToolResults checks that the results of the board reach the agent as JSON with words for
+// enumerations, the time of a post, and without absent optional fields.
+func TestBoardToolResults(t *testing.T) {
+	sent := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
+	cases := []struct {
+		response *linkv1.CallToolResponse
+		want     string
+	}{
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
+			Task: &linkv1.TaskSummary{TaskId: "t-1", Label: "1.1", Title: "Lexer", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
+				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1", Points: 3},
+			SprintLabel: "1", Brief: "Write it.", Files: []string{"lex.go"},
+			DependsOn: []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
+			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
+			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
+				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
+				`"label":"1.1","points":3,"state":"claimed","task_id":"t-1","title":"Lexer"}}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
+			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
+			`{"lane":"in_progress","phase_id":"build"}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_AssignTask{AssignTask: &linkv1.AssignTaskResult{
+			Delivery: linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN, Turn: 7}}},
+			`{"delivery":"began_turn","turn":7}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadPosts{ReadPosts: &linkv1.ReadPostsResult{Posts: []*linkv1.PostView{{
+			PostId: "p-1", ChannelName: "Team of Project lead", AuthorName: "Owner", FromOwner: true, Kind: linkv1.PostKind_POST_KIND_ANSWER,
+			Text: "Use lex.go.", SentAt: timestamppb.New(sent)}}, More: true}}},
+			`{"more":true,"posts":[{"author_name":"Owner","channel_name":"Team of Project lead","from_owner":true,"kind":"answer",` +
+				`"needs_reply":false,"post_id":"p-1","sent_at":"2026-12-01T10:30:00Z","text":"Use lex.go."}]}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
+			`{"more":false,"tasks":[]}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
+			WorkerId: "w-1", Name: "Builder 1", Harness: "claude", TaskLabel: proto.String("1.1")}}},
+			`{"effort_id":"","harness":"claude","model_id":"","name":"Builder 1","task_label":"1.1","worker_id":"w-1"}`},
+	}
+	for _, tc := range cases {
+		result := toolResult(tc.response)
+		content, _ := result["content"].([]map[string]string)
+		if result["isError"] != false || len(content) != 1 || content[0]["text"] != tc.want {
+			t.Fatalf("the result %v reached the agent as %v, want %s", tc.response, result, tc.want)
+		}
+	}
+}
+
+// TestCodexApprovesBoardTools checks that a Codex agent's call of a board tool of the server lgtm
+// is approved like the tools of sprint 7, and that a name outside the server's tools is not.
+func TestCodexApprovesBoardTools(t *testing.T) {
+	for _, tool := range append(slices.Clone(wantLeadTools), "claim_task", "finish_task") {
+		calls := &codexCalls{}
+		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
+		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+			t.Fatalf("a Codex call of %s was not approved", tool)
+		}
+	}
+	calls := &codexCalls{}
+	calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: "write_end_result", status: "in_progress"})
+	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+		t.Fatal("a Codex call of a tool that the server lgtm does not offer yet was approved")
+	}
+}

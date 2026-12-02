@@ -317,15 +317,9 @@ func acpNewSessionParams(directory string) any {
 // instructions are an addition, as they are for Claude Code.
 func (s *acpSession) sessionParams(directory string) any {
 	if s.harness == codexHarness {
+		// A Codex session names no MCP server. The server lgtm of a start with tools is in the
+		// adapter's CODEX_CONFIG, with the time limit of a call (codexSessionConfig).
 		params := harnessNewSessionParams(s.harness, directory).(map[string]any)
-		if tools := s.setup.Tools; tools != nil {
-			params["mcpServers"] = []any{map[string]any{
-				"name":    toolsServerName,
-				"command": tools.Command,
-				"args":    append([]string{}, tools.Args...),
-				"env":     []map[string]string{{"name": toolsSecretVariable, "value": tools.Secret}},
-			}}
-		}
 		if s.setup.Instructions != "" {
 			params["systemPrompt"] = map[string]any{
 				"mode":    "append",

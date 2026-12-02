@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -123,18 +124,40 @@ func harnessHasStartReport(harness string) bool {
 //
 //   - notify: no command of the owner runs after a turn.
 //   - project_doc_max_bytes: no AGENTS.md of the repository is read, as Claude Code reads no CLAUDE.md.
-func codexSessionConfig() string {
-	data, _ := json.Marshal(map[string]any{
+//   - mcp_servers: for a start with tools, only the server lgtm, with the time limit of one call.
+//
+// The pinned Codex adapter 2.12.1 copies only command, args and env of a session's MCP server into
+// Codex's configuration (prepareMcpServer). When the session names no MCP server, it passes the
+// configuration of CODEX_CONFIG on as it is (createSessionConfig). The runner therefore names no
+// MCP server in a Codex session and gives Codex the whole table here, so that a call of lgtm waits
+// as long as the client holds it (issue 1861). Codex starts a tool server with an empty
+// environment and does not expand a reference, so the table holds the secret's value.
+func codexSessionConfig(tools *acpToolServer) string {
+	config := map[string]any{
 		"notify":                []string{},
 		"project_doc_max_bytes": 0,
-	})
+	}
+	if tools != nil {
+		config["mcp_servers"] = map[string]any{toolsServerName: map[string]any{
+			"command":          tools.Command,
+			"args":             append([]string{}, tools.Args...),
+			"env":              map[string]string{toolsSecretVariable: tools.Secret},
+			"tool_timeout_sec": codexToolTimeout.Seconds(),
+		}}
+	}
+	data, _ := json.Marshal(config)
 	return string(data)
 }
 
+// codexToolTimeout is the time limit of one call of the server lgtm on Codex. Codex ends a call
+// after 300 seconds when its server sets none. The client holds a call for up to 10 minutes while
+// the server is away, and the limit leaves the client's own answer time to arrive.
+const codexToolTimeout = 12 * time.Minute
+
 // codexEnvironment is the fixed environment that a Codex adapter receives beside the
 // short list that every adapter receives.
-func codexEnvironment(codex string) []string {
-	env := []string{"NO_BROWSER=1", "CODEX_CONFIG=" + codexSessionConfig()}
+func codexEnvironment(codex string, tools *acpToolServer) []string {
+	env := []string{"NO_BROWSER=1", "CODEX_CONFIG=" + codexSessionConfig(tools)}
 	if codex != "" {
 		env = append(env, "CODEX_PATH="+codex)
 	}

@@ -85,6 +85,9 @@ type Options struct {
 	keeperCheckout *folders.Reserved
 	// toolsSocket replaces the path of the tools socket inside a keeper, which keeps it short.
 	toolsSocket string
+	// requestsBefore is the highest request number that an earlier keeper of the keeper's one start
+	// reported. The session numbers its requests after it.
+	requestsBefore uint64
 }
 
 const (
@@ -161,9 +164,12 @@ type lead struct {
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
 	// which the release removes when it is clean.
 	worktree bool
-	// tools says that the start's secret is granted, and toolKey is its key. Runner.mu guards both.
+	// tools says that the start's secret is granted, and toolKey is its key. toolSet is the set
+	// of LGTM Studio's tools that the start offers, which its tool server lists. Runner.mu guards
+	// all three.
 	tools        bool
 	toolKey      toolKey
+	toolSet      linkv1.AgentToolSet
 	turnReports  sync.WaitGroup
 	promptWrites sync.WaitGroup
 
@@ -590,9 +596,11 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 
 	// A start that the server offers tools to gets the MCP server lgtm. A Claude Code adapter
 	// gets the start's secret in its environment, and its session names it by reference. A Codex
-	// session names the secret's value, so the Codex adapter's environment does not hold it.
+	// adapter gets the whole server, with the secret's value and the time limit of a call, in
+	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	l.toolSet = request.GetToolSet()
 	r.mu.Unlock()
 	env := r.opts.Env
 	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
@@ -604,6 +612,9 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		if request.GetHarness() != codexHarness {
 			env = granted
 		}
+	}
+	if request.GetHarness() == codexHarness {
+		launch.CodexTools = setup.Tools
 	}
 
 	r.mu.Lock()
@@ -648,6 +659,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	r.mu.Unlock()
 	session.filter = r.opts.Filter
 	session.builtins = adapterBuiltinsForVersion(launch.Version)
+	session.requests.continueAfter(r.opts.requestsBefore)
 	choices, err := session.configure(ctx, request)
 	return session, choices, err
 }
@@ -1062,6 +1074,14 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 	starts := &linkv1.AgentStarts{}
 	for _, l := range r.leads {
 		if !l.held {
+			continue
+		}
+		if l.keeper != nil && l.keeper.waitHandover() != nil {
+			// The agent moves to a keeper of the current build. Between the old keeper's end and the
+			// new keeper's start, no journal names a living group, but the start lives on.
+			starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
+				AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: true, Kept: l.kept,
+			})
 			continue
 		}
 		path := r.journalPath(l.id)

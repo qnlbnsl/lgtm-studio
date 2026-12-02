@@ -19,10 +19,10 @@ package runner
 // while the server is away. Codex 0.172.0 ends an MCP tool call after its server's
 // tool_timeout_sec, which is 300 seconds when it is not set (codex-rs/codex-mcp/src/rmcp_client.rs,
 // DEFAULT_TOOL_TIMEOUT). The pinned Codex adapter 2.12.1 copies only command, args and env of a
-// session's stdio server into Codex's configuration (prepareMcpServer), and an entry of the same
-// name in CODEX_CONFIG is either skipped or replaced as a whole. So the runner cannot set the
-// limit for the server lgtm, and a Codex agent's call ends after 300 seconds of an outage. Claude
-// Code needs no setting. In Claude Code 2.1.322, a call of a stdio MCP server ends after
+// session's stdio server into Codex's configuration (prepareMcpServer). So a Codex session names
+// no MCP server, and the adapter's CODEX_CONFIG holds the whole server lgtm with its
+// tool_timeout_sec, which the adapter passes on as it is (codexSessionConfig). Claude Code needs
+// no setting. In Claude Code 2.1.322, a call of a stdio MCP server ends after
 // 100,000,000 milliseconds, and after 30 minutes without progress, when neither MCP_TOOL_TIMEOUT
 // nor the server's own timeout is set. The pinned adapter 0.113.0 uses Claude Code 2.1.331.
 
@@ -30,9 +30,14 @@ package runner
 // not remembered, so its approval is refused.
 const codexCallLimit = 64
 
-// lgtmTools are the five tools of the server lgtm.
+// lgtmTools are the tools of the server lgtm, of every set: the five tools of a lead's workers
+// and the twelve tools of the board. A start's tool server lists only the tools of its set, and the
+// server refuses a tool of another set, so the approval does not depend on the set.
 var lgtmTools = map[string]bool{
 	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
+	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
+	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
+	"post": true, "read_posts": true,
 }
 
 // codexCalls are the calls of the server lgtm that run in a turn, by call identifier, with their
@@ -66,7 +71,7 @@ func (c *codexCalls) observe(f *toolFrame) {
 
 // approves says whether a Codex approval request is for a tool of the server lgtm. A request that
 // names a call approves that call's tool. A request of the server lgtm that names no known call
-// approves only when every open call of lgtm is one of its five tools.
+// approves only when every open call of lgtm is one of its tools.
 func (c *codexCalls) approves(request acpPermission) bool {
 	if !request.mcpApproval {
 		return false

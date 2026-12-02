@@ -3,6 +3,7 @@ package link
 import (
 	"bytes"
 	"errors"
+	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -364,6 +365,17 @@ func validAgentReport(event *linkv1.Event) bool {
 		return report != nil && report.RepositoryMade != nil && validRepositoryMade(report.RepositoryMade)
 	case *linkv1.Event_AgentStarts:
 		return report != nil && report.AgentStarts != nil && validHeldStarts(report.AgentStarts.GetStarts())
+	case *linkv1.Event_RequestAsked:
+		// A request is the largest report of an agent. Its numbered event must stay within the
+		// limit of every event, so the number's tag and value are left room.
+		return report != nil && validRequestAsked(report.RequestAsked) && proto.Size(event)+11 <= eventWireLimit
+	case *linkv1.Event_RequestClosed:
+		if report == nil {
+			return false
+		}
+		closed := report.RequestClosed
+		return closed != nil && validAgentIdentity(closed.GetAgentId(), closed.GetStartId(), closed.GetRunId()) &&
+			validReportNumber(closed.GetRequest())
 	case *linkv1.Event_MessageDelivered:
 		if report == nil {
 			return false
@@ -416,6 +428,161 @@ func validEndReason(reason linkv1.AgentReportReason) bool {
 		return true
 	}
 	return false
+}
+
+// The bounds of a reported request, from the contract of stage 1, part 2.
+const (
+	requestTitleLimit             = 512
+	requestCommandLimit           = 8192
+	requestFolderLimit            = 8192
+	requestPreviewLimit           = 4096
+	requestPathLimit              = 1024
+	requestPathCount              = 32
+	requestHostLimit              = 255
+	requestToolLimit              = 128
+	requestChoiceCount            = 8
+	requestChoiceLabelLimit       = 128
+	requestMessageLimit           = 4096
+	requestQuestionCount          = 4
+	requestQuestionHeaderLimit    = 128
+	requestQuestionTextLimit      = 2048
+	requestOptionCount            = 8
+	requestOptionLabelLimit       = 256
+	requestOptionDescriptionLimit = 1024
+)
+
+// validReportNumber accepts a turn or a request number from 1 that the server stores.
+func validReportNumber(number uint64) bool {
+	return number != 0 && number <= 1<<63-1
+}
+
+// validRequestAsked checks a reported request as the server checks it: the agent, start, run and
+// turn, a request number from 1, an optional item, and exactly one body within the contract.
+func validRequestAsked(asked *linkv1.RequestAsked) bool {
+	if asked == nil || !validAgentIdentity(asked.GetAgentId(), asked.GetStartId(), asked.GetRunId()) ||
+		!validReportNumber(asked.GetTurn()) || !validReportNumber(asked.GetRequest()) ||
+		asked.ItemId != nil && !validLinkCommandID(asked.GetItemId()) {
+		return false
+	}
+	switch body := asked.GetBody().(type) {
+	case *linkv1.RequestAsked_Permission:
+		return body != nil && validPermissionAsked(body.Permission)
+	case *linkv1.RequestAsked_Question:
+		return body != nil && validQuestionAsked(body.Question)
+	}
+	return false
+}
+
+// validPermissionAsked accepts a subject that fits the action, or none, because the filter leaves
+// out a key that holds a secret. Only Execute names a folder, and only Mode has choices.
+func validPermissionAsked(asked *linkv1.PermissionAsked) bool {
+	action := asked.GetAction()
+	if asked == nil || action < linkv1.RequestAction_REQUEST_ACTION_READ || action > linkv1.RequestAction_REQUEST_ACTION_SANDBOX ||
+		!validReportString(asked.GetTitle(), requestTitleLimit) || !validReportString(asked.GetPreview(), requestPreviewLimit) {
+		return false
+	}
+	switch subject := asked.GetSubject().(type) {
+	case nil:
+	case *linkv1.PermissionAsked_Command:
+		if action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE || subject.Command == "" ||
+			!validReportString(subject.Command, requestCommandLimit) {
+			return false
+		}
+	case *linkv1.PermissionAsked_Files:
+		if action != linkv1.RequestAction_REQUEST_ACTION_READ && action != linkv1.RequestAction_REQUEST_ACTION_EDIT ||
+			subject.Files == nil || len(subject.Files.GetPaths()) > requestPathCount {
+			return false
+		}
+		for _, resolved := range subject.Files.GetPaths() {
+			if !validRequestPath(resolved) {
+				return false
+			}
+		}
+	case *linkv1.PermissionAsked_Host:
+		if action != linkv1.RequestAction_REQUEST_ACTION_FETCH || !validRequestHost(subject.Host) {
+			return false
+		}
+	case *linkv1.PermissionAsked_Tool:
+		tool := subject.Tool
+		if action != linkv1.RequestAction_REQUEST_ACTION_TOOL || tool == nil ||
+			!validReportString(tool.GetServer(), requestToolLimit) ||
+			tool.GetName() == "" || !validReportString(tool.GetName(), requestToolLimit) {
+			return false
+		}
+	default:
+		return false
+	}
+	if asked.Folder != nil && (action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE ||
+		!validOptionalReportString(asked.Folder, requestFolderLimit)) {
+		return false
+	}
+	if action != linkv1.RequestAction_REQUEST_ACTION_MODE {
+		return len(asked.GetChoices()) == 0
+	}
+	return validRequestChoices(asked.GetChoices())
+}
+
+// validRequestPath accepts a clean absolute path of at most 1,024 bytes.
+func validRequestPath(resolved string) bool {
+	return resolved != "" && validReportString(resolved, requestPathLimit) && path.IsAbs(resolved) &&
+		path.Clean(resolved) == resolved
+}
+
+// validRequestHost accepts a host of at most 255 bytes without spaces, slashes or control
+// characters.
+func validRequestHost(host string) bool {
+	if host == "" || !validReportString(host, requestHostLimit) {
+		return false
+	}
+	return !strings.ContainsFunc(host, func(char rune) bool {
+		return char <= ' ' || char == 0x7f || char == '/' || char == '\\'
+	})
+}
+
+// validRequestChoices accepts one to eight choices with distinct numbers. An allowing choice names
+// one of the five levels, and a refusing choice names none.
+func validRequestChoices(choices []*linkv1.RequestChoice) bool {
+	if len(choices) == 0 || len(choices) > requestChoiceCount {
+		return false
+	}
+	seen := make(map[uint32]bool, len(choices))
+	for _, choice := range choices {
+		if choice == nil || seen[choice.GetId()] || choice.GetLabel() == "" ||
+			!validReportString(choice.GetLabel(), requestChoiceLabelLimit) {
+			return false
+		}
+		seen[choice.GetId()] = true
+		level := choice.GetLevel()
+		levelNamed := level >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
+			level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+		if choice.GetAllows() != levelNamed || !choice.GetAllows() && level != linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED {
+			return false
+		}
+	}
+	return true
+}
+
+// validQuestionAsked accepts a form of one to four questions. Each question has a text and at most
+// eight options, and each option has a label.
+func validQuestionAsked(asked *linkv1.QuestionAsked) bool {
+	if asked == nil || !validReportString(asked.GetMessage(), requestMessageLimit) ||
+		len(asked.GetQuestions()) == 0 || len(asked.GetQuestions()) > requestQuestionCount {
+		return false
+	}
+	for _, question := range asked.GetQuestions() {
+		if question == nil || !validReportString(question.GetHeader(), requestQuestionHeaderLimit) ||
+			question.GetText() == "" || !validReportString(question.GetText(), requestQuestionTextLimit) ||
+			len(question.GetOptions()) > requestOptionCount {
+			return false
+		}
+		for _, option := range question.GetOptions() {
+			if option == nil || option.GetLabel() == "" || !validReportString(option.GetLabel(), requestOptionLabelLimit) ||
+				!validReportString(option.GetDescription(), requestOptionDescriptionLimit) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validThreadOutput(output *linkv1.ThreadOutput) bool {

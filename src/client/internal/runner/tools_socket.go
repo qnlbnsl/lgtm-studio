@@ -46,6 +46,9 @@ const (
 	toolsConnections = 64
 	// toolsSecretBytes is the size of a start's secret before its hexadecimal encoding.
 	toolsSecretBytes = 32
+	// toolsSetBudget is how long a tool server tries to learn its start's set of tools. The
+	// harness waits for the list of tools while the session opens.
+	toolsSetBudget = 20 * time.Second
 )
 
 // Sentences that the agent reads when a call does not reach a result.
@@ -73,13 +76,19 @@ type toolRelay struct {
 	grants map[toolKey]string
 }
 
+// toolSocketRequest is one request of a tool server: a call, or with ToolSet the question which
+// set of tools its start offers.
 type toolSocketRequest struct {
-	Secret string          `json:"secret"`
-	Call   json.RawMessage `json:"call"`
+	Secret  string          `json:"secret"`
+	Call    json.RawMessage `json:"call,omitempty"`
+	ToolSet bool            `json:"tool_set,omitempty"`
 }
 
+// toolSocketReply answers a call with Response, the question of the set with ToolSet, the name of
+// an AgentToolSet, or either with Error.
 type toolSocketReply struct {
 	Response json.RawMessage `json:"response,omitempty"`
+	ToolSet  string          `json:"tool_set,omitempty"`
 	Error    string          `json:"error,omitempty"`
 }
 
@@ -233,7 +242,14 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 	reply := toolSocketReply{}
 	var request toolSocketRequest
 	call := &linkv1.CallToolRequest{}
-	if json.Unmarshal(line, &request) != nil || protojson.Unmarshal(request.Call, call) != nil {
+	read := json.Unmarshal(line, &request) == nil
+	if read && request.ToolSet {
+		if set, err := r.toolSetOf(request.Secret); err != nil {
+			reply.Error = err.Error()
+		} else {
+			reply.ToolSet = set.String()
+		}
+	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
 	} else if response, err := r.relayTool(ctx, request.Secret, call); err != nil {
 		reply.Error = err.Error()
@@ -249,23 +265,42 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 	_, _ = conn.Write(append(data, '\n'))
 }
 
+// liveToolLeadLocked returns the start of a secret while its tools work. Runner.mu must be held.
+func (r *Runner) liveToolLeadLocked(secret string) *lead {
+	if !validToolsSecret(secret) {
+		return nil
+	}
+	key := keyOfSecret(secret)
+	start, granted := r.tools.grants[key]
+	l := r.leads[start]
+	if !granted || l == nil || !l.tools || l.toolKey != key || l.endReason != 0 || l.interrupted || r.closing {
+		return nil
+	}
+	return l
+}
+
+// toolSetOf returns the set of tools that the start of a secret offers.
+func (r *Runner) toolSetOf(secret string) (linkv1.AgentToolSet, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.liveToolLeadLocked(secret)
+	if l == nil {
+		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsEnded
+	}
+	return l.toolSet, nil
+}
+
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
 // run come from the secret, never from the call.
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	if !validToolsSecret(secret) {
-		return nil, errToolsEnded
-	}
-	key := keyOfSecret(secret)
 	r.mu.Lock()
-	start, granted := r.tools.grants[key]
-	l := r.leads[start]
-	live := granted && l != nil && l.tools && l.toolKey == key && l.endReason == 0 && !l.interrupted && !r.closing
-	var agent, run string
-	if live {
-		agent, run = l.agent, l.run
+	l := r.liveToolLeadLocked(secret)
+	var agent, start, run string
+	if l != nil {
+		agent, start, run = l.agent, l.id, l.run
 	}
 	r.mu.Unlock()
-	if !live {
+	if l == nil {
 		return nil, errToolsEnded
 	}
 	if r.opts.Tools == nil {
@@ -283,6 +318,12 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_ListWorkers:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
+		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
+		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
+		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
+		// The tools of the board. The server refuses a tool of another set than the start's.
+		request.Tool = call.GetTool()
 	default:
 		return nil, errToolsRefused
 	}
@@ -348,6 +389,40 @@ func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.Call
 		case <-ctx.Done():
 			timer.Stop()
 			return nil, errToolsUnreachable
+		case <-timer.C:
+		}
+		delay = min(2*delay, 2*time.Second)
+	}
+}
+
+// dialToolSet asks the client which set of tools the start of secret offers. A connection that
+// fails is tried again until toolsSetBudget ends.
+func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSet, error) {
+	frame, err := json.Marshal(toolSocketRequest{Secret: secret, ToolSet: true})
+	if err != nil {
+		return 0, errToolsRefused
+	}
+	frame = append(frame, '\n')
+	ctx, cancel := context.WithTimeout(ctx, toolsSetBudget)
+	defer cancel()
+	delay := 100 * time.Millisecond
+	for {
+		reply, _, err := toolRelayOnce(ctx, socket, frame)
+		if err == nil {
+			if reply.Error != "" {
+				return 0, errors.New(reply.Error)
+			}
+			set, known := linkv1.AgentToolSet_value[reply.ToolSet]
+			if !known {
+				return 0, errToolsRefused
+			}
+			return linkv1.AgentToolSet(set), nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return 0, errToolsUnreachable
 		case <-timer.C:
 		}
 		delay = min(2*delay, 2*time.Second)

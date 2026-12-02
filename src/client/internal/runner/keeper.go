@@ -150,6 +150,9 @@ type keeper struct {
 	forced      bool
 	handSession string
 	handed      *keeperv1.HandedOver
+	// requests is the highest request number of the start: from the journal, or from a reported
+	// RequestAsked of this keeper's session.
+	requests uint64
 }
 
 // keeperWait is one question of the keeper that waits for the client's answer.
@@ -225,6 +228,7 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 		listener: listener, socket: socket, lease: lease, checkout: dir, ctx: ctx, stop: stop,
 		space: make(chan struct{}), byCommand: make(map[string]*keeperv1.TakenCommand),
 		tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1),
+		requests: record.Requests,
 	}
 	return k, nil
 }
@@ -287,7 +291,7 @@ func (k *keeper) run() int {
 		},
 		Filter: k.filter.outputFilter(), RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
 		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
-		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName),
+		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		keeperCheckout: &folders.Reserved{
 			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
 		},
@@ -585,6 +589,7 @@ func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
 	}
 	k.sequence++
 	report.Sequence = k.sequence
+	k.requests = max(k.requests, event.GetRequestAsked().GetRequest())
 	k.reports = append(k.reports, report)
 	k.reportBytes += proto.Size(report)
 	if k.conn != nil {
@@ -602,13 +607,31 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	closed, forced, session := k.inputClosed, k.forced, k.handSession
 	k.mu.Unlock()
 	switch {
-	case closed && !forced && reason == reasonExited && session != "":
+	case closed && !forced && reason == reasonExited && session != "" && k.saveRequests() == nil:
 		k.handedOver(session)
 	case closed:
 		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false)
 	default:
 		k.groupGone(reason, before)
 	}
+}
+
+// saveRequests writes the start's highest request number into its journal while the keeper still
+// holds the lease. The keeper that resumes the session after a handover numbers its requests after
+// it.
+func (k *keeper) saveRequests() error {
+	k.mu.Lock()
+	requests := k.requests
+	k.mu.Unlock()
+	record, err := readGuardJournal(k.handoff.JournalPath)
+	if err != nil || record.StartID != k.handoff.StartID {
+		return errGuardJournal
+	}
+	if record.Requests >= requests {
+		return nil
+	}
+	record.Requests = requests
+	return writeGuardJournal(k.handoff.JournalPath, record)
 }
 
 // handedOver names the saved session to the client. Like groupGone, it lets go of the lease first.
@@ -746,6 +769,8 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 		k.mu.Lock()
 		k.ending = true
 		k.mu.Unlock()
+	case *keeperv1.AgentCommand_AnswerRequest:
+		cmd.Action = &linkv1.Command_AnswerRequest{AnswerRequest: c.AnswerRequest}
 	}
 	run, err := k.inner.Admit(cmd, nil)
 	if err != nil || run == nil {
