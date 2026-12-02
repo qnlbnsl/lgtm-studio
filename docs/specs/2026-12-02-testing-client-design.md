@@ -39,6 +39,8 @@ This reading is choice 1 for the owner.
 | 2026-11-30 | Agents run in bubblewrap on Linux and Seatbelt on macOS. That is part 12, after this part. |
 | 2026-12-01 | The owner ordered the parts of stage 2, and this is part 11. The owner kept the checklist lines of the Actions view for part 9, the rest of the website. |
 | 2026-12-01 | A designer's additions are not approved by being in a design. The additions of this design are listed apart, and no work item builds them. |
+| 2026-11-30 | Builders change visible texts as their item needs, and list every change afterwards for the owner to read. |
+| 2026-12-02 | What the website mock in `src/frontend/` shows is decided. The earlier choices of this design are taken below. |
 
 ## What happens today
 
@@ -275,7 +277,7 @@ Shared files are limited to the named additions. All other files belong only to 
 
 ### Words on the screen
 
-The builder of each website item shows its sentences to the owner before the website is built, as sprint 10 did. The proposed words are labels and outcomes only, with no instructions: "Agents", "Tests", "Test slots", "Processor", "Tools", "Tests", "Run all tests", "Stop", "With changes", "Changed", "All", "Waiting for a machine", "Listing", "Running", "Passed", "Failed", "Over budget", "No machine fits", "Not affected", "Stopped", "Errored", "Moved", "Fails beside other tests", "Stopped at the limit", "Missing", "Slowest tests", "Test time", "Wall time", "Budget of a test", "Budget of the suite", "Exceptions", "Proposal", "Approve", "Reject", "From the file", "Shipped settings for Go", "Waiting for tests".
+The builder of each website item keeps the mock's words, writes new sentences as labels and outcomes only, and lists them in its result for the owner to read afterwards, by the rule of 2026-11-30. The expected words are labels and outcomes only, with no instructions: "Agents", "Tests", "Test slots", "Processor", "Tools", "Tests", "Run all tests", "Stop", "With changes", "Changed", "All", "Waiting for a machine", "Listing", "Running", "Passed", "Failed", "Over budget", "No machine fits", "Not affected", "Stopped", "Errored", "Moved", "Fails beside other tests", "Stopped at the limit", "Missing", "Slowest tests", "Test time", "Wall time", "Budget of a test", "Budget of the suite", "Exceptions", "Proposal", "Approve", "Reject", "From the file", "Shipped settings for Go", "Waiting for tests".
 
 ## How part 11 is proven done
 
@@ -327,19 +329,21 @@ None of these is in a work item.
 - A cap of memory for each run, as `scripts/remote.sh` sets one through systemd.
 - Tests that fail at random, found from the history of their outcomes.
 
-## Choices for the owner
+## Choices taken
 
-1. **The testing client is the test runner of the features list.** The part is read as the entry "A test runner that the product owns". The other reading, a scripted harness for the paired checks, is not designed.
-2. **A role, not a program of its own.** The default is the role "Tests" of `lgtm-client`, with one install and one update path. A machine with only that role holds no sign-in and no repository, which is what a program of its own would give. The other way is a separate program `lgtm-tester`.
-3. **Both roles are on in the approval dialog.** The default lets the owner's own machine test as well. The other way is "Agents" alone by default.
-4. **The source is an archive of a Git tree, kept in PostgreSQL for 48 hours.** The default needs no Git on the server and no credentials on a runner. The other ways are the addition of differences, or a runner that fetches from the repository's remote with credentials of its own.
-5. **A run uses the approved definition.** An agent's change to `.lgtm/tests.json` becomes a proposal, so that no agent replaces a test command with its own. The other way is to run the file of the source as it is.
-6. **A suite's budget is a test time, and it has no default.** The default measures the sum of the items' durations, which does not change with the number of machines. A test's budget is 20 seconds, and a test stops at three times its budget, at least 60 seconds. The other way measures the suite's wall time.
-7. **The plan splits by item.** The default makes one Go test function, or one file of the other kinds, the unit, with the medians of the last five runs. A runner runs one job at a time, in the order of the runs.
-8. **The gate holds a build task.** While the workflow's switch `tests` is on, a build task completes only with a commit and a passed run of its tree. The other way records the run without refusing.
-9. **A failed test runs once more alone.** The default names a test that fails only beside others, at most 10 in a part. The other way reports the failure without the second run.
-10. **"Changed" starts at the worktree's start commit.** Go uses the packages' dependencies, and the other kinds use `paths`. An agent without a worktree of its own runs every suite in full.
-11. **Test runs appear in the project's Actions tab and the repository's Tests view now.** Part 9 builds the rest of Actions. The other way waits for part 9.
-12. **No sandbox for test processes in this part.** Part 12 decides whether the isolation of agents covers test processes. A runner's network is open, except for a suite with `loopback`.
-13. **A runner offline for 60 seconds loses its part, and a leg waits 15 minutes for a fitting runner.**
-14. **The shipped settings apply without the owner's approval.** They come with LGTM Studio and no agent wrote them. The other way makes them a proposal.
+Each earlier choice is now decided. "Mock" means the website mock decides it, by the owner's decision of 2026-12-02. "Detail" means it is a choice of how to build, taken with its default.
+
+1. **The testing client is the test runner of the features list.** Detail.
+2. **A role, not a program of its own,** the role "Tests" of `lgtm-client`. Detail.
+3. **Both roles are on in the approval dialog.** Detail.
+4. **The source is an archive of a Git tree, kept in PostgreSQL for 48 hours.** Detail.
+5. **A run uses the approved definition,** and an agent's change to `.lgtm/tests.json` is a proposal. Detail.
+6. **A suite's budget is a test time, with no default,** and a test's budget is 20 seconds. Detail.
+7. **The plan splits by item,** with the medians of the last five runs. Detail.
+8. **The gate holds a build task** while the switch `tests` is on. Mock: "Runs the tests of one task after its builder commits." and "A merge needs a passing report." of the workflow settings.
+9. **A failed test runs once more alone,** at most 10 in a part. Detail.
+10. **"Changed" starts at the worktree's start commit.** Detail.
+11. **Test runs appear in the project's Actions tab and the repository's Tests view now.** Detail.
+12. **No sandbox for test processes in this part.** Detail.
+13. **A runner offline for 60 seconds loses its part, and a leg waits 15 minutes for a fitting runner.** Detail.
+14. **The shipped settings apply without the owner's approval.** Detail.

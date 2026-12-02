@@ -18,10 +18,13 @@ Every field number below is written as "next free", with today's next free numbe
 |---|---|
 | 2026-11-25 | The vault is OpenBao in the compose stack, on the same machine as PostgreSQL. No design adds a backup of the vault to another machine. |
 | 2026-11-25 | The owner ruled on issue 946 that all agents should share one source of memories, which may be a database. That source is the separate feature of memories, and this part builds none of it. |
+| 2026-11-25 | The owner ruled on issue 261 that an account may be removed while agents use it, after a dialog that says the active agents on it will stop and links to a list of them. Rule 12 follows this. |
 | 2026-11-28 | Nothing has shipped. A contract changes in place, and no design keeps compatibility with an earlier server or client. |
 | 2026-11-29 | Only the server asks for a sign-in of a harness, and clients receive it. A sign-in made on one machine is a stopgap. Claude Code comes first, then Codex and the other harnesses. |
+| 2026-11-30 | Builders change visible texts as their item needs, and list every change afterwards for the owner to read. |
 | 2026-12-01 | The owner placed this part first in stage 2. Each agent gets a harness folder of its own, so that the owner's personal settings no longer reach it (issue 1855). This newer decision replaces the part of the ruling on issue 946 that refused a separate settings home for each agent. |
 | 2026-12-01 | A designer's additions are not approved by being in a design. The additions of this design are listed apart, and no work item builds them. |
+| 2026-12-02 | What the website mock in `src/frontend/` shows is decided. This design follows the mock's account dialogs in `src/frontend/src/screens/service.tsx` (`AddSubscription`, `HarnessSignIn`, `SubRow`) and `src/frontend/src/live/signin.tsx`: the sign-in terminal, the login folder with "Use my existing sign-in", the account for new agents on each machine, the account's identity, "Sign out", and the limits on the account's row. Rules 62 to 74 hold them. |
 
 ## What happens today
 
@@ -47,10 +50,12 @@ These facts were read in the code at `bfee9370`.
 
 ## What the owner observes when this part is done
 
-- **Claude Code, sprint A.** The Harnesses page has a list of sign-ins for each harness. The owner adds a Claude Code sign-in with a name and a token. Within a minute, the sign-in shows "Works" for every online machine that has Claude Code.
+- **Claude Code, sprint A.** The Harnesses page has a list of sign-ins for each harness. The owner adds a Claude Code sign-in with a name in the mock's "Add account" dialog. "Sign in here" opens the sign-in terminal on the chosen machine, where `claude setup-token` runs; the owner approves in the browser, and the server keeps the token. The owner may instead run the command in a terminal of the owner's own and paste the token. Within a minute, the sign-in shows "Works" for every online machine that has Claude Code.
+- **The login folder of the mock.** "Use my existing sign-in" takes the sign-in that the chosen machine already has in the owner's harness folder, and an absolute login folder takes the sign-in of that folder. The server then holds that sign-in as the machine's session, and agents still get folders of their own.
+- **The account's row follows the mock.** It shows the account that the harness reports, the machine, the state, the 5-hour and weekly limits, and the agents that use it. "Use for new agents on Studio" marks the account for new agents on that machine. "Sign out" removes the secret and keeps the account, which shows "Signed out" until the owner signs in again.
 - **No machine needs a sign-in of its own.** A machine that just joined runs a Claude Code lead, although nobody signed Claude Code in on it. This holds on a Mac whose client runs as a LaunchAgent and whose own Claude Code is signed out (issue 1811).
 - **The owner's own Claude Code and the agents no longer see each other's conversations.** An agent's conversation does not appear in the owner's own Claude Code history. A resumed agent continues its own conversation.
-- **The owner manages each sign-in.** The owner renames a sign-in, turns it off and on, moves it up or down, gives it a model for new agents, checks it again, replaces its token, and removes it. Before a removal, the dialog lists the agents that use it.
+- **The owner manages each sign-in.** The owner renames a sign-in, turns it off and on, moves it up or down, gives it a model for new agents, checks it again, replaces its token, and removes it. Before a removal, the dialog says that the active agents on it will stop and lists them, each linked to its agent. The removal stops those agents, by the owner's ruling of 2026-11-25 (issue 261).
 - **New project offers the sign-in of the lead.** The preferred sign-in of the harness is selected.
 - **A refused sign-in is named.** A start that the harness refuses fails with the existing reason "signed out". The thread names the sign-in, and the sign-in shows "Refused" for that machine. After the owner replaces the token, "Resume" works.
 - **Usage lists a sign-in once.** Readings from every machine that uses the sign-in appear in one row, under the sign-in's name.
@@ -65,15 +70,15 @@ These facts were read in the code at `bfee9370`.
 1. A sign-in belongs to one harness. In this part the harness is `claude` or `codex`. Cursor and Gemini use the same records in part 7.
 2. The secret of a sign-in lives only in OpenBao. PostgreSQL keeps its identifier, harness, name, place in the order, enabled state, model for new agents, revision and times.
 3. No reply of the public interface, no log line, no stored command, no event and no file of the server holds a secret.
-4. The secret of a Claude Code sign-in is one token from `claude setup-token`. It is one to 4,096 bytes of printable ASCII without spaces. The owner enters it once, and the website never shows it again.
+4. The secret of a Claude Code sign-in is one token from `claude setup-token`. It is one to 4,096 bytes of printable ASCII without spaces. It comes from the sign-in terminal (rule 64) or from the owner's paste, and the website never shows it again. A sign-in taken from a login folder (rule 66) holds a session for each machine instead.
 5. A Codex sign-in is one ChatGPT account with one Codex session for each machine. Each session comes from the vendor's device-code sign-in on that machine. The server never hands one machine's session to another machine.
 6. OpenBao keeps a Claude Code token under `sign-ins/<sign-in id>`, and a Codex session under `sign-ins/<sign-in id>/machines/<machine id>`.
 7. Each change of a secret raises the sign-in's revision by one. For Codex, each session has a revision of its own.
-8. The sign-ins of one harness have an order. The first enabled sign-in that can be used on a machine is the preferred sign-in of that harness there. A Claude Code sign-in can be used on every machine. A Codex sign-in can be used on a machine that has its session.
+8. The sign-ins of one harness have an order. The owner may mark one sign-in of a harness as the one for new agents on a machine, as the mock's "Use for new agents on {machine}" does. The preferred sign-in of that harness on that machine is the marked one while it is enabled and usable there, and otherwise the first enabled sign-in in the order that can be used there. A Claude Code sign-in with a token can be used on every machine. A sign-in with sessions, such as a Codex sign-in, can be used on a machine that has its session.
 9. A name is one to 64 bytes and is unique within its harness.
 10. A sign-in that is turned off is handed to no new start. Agents that already run with it keep running.
 11. The model for new agents is optional. A start whose request and whose registry name no model gets it, when the harness's description on that machine lists it.
-12. A removal deletes the secrets of the sign-in from OpenBao and its records from PostgreSQL. Agents that run with it keep running until they end.
+12. A removal first stops every agent that runs with the sign-in, as the owner's Stop does, and each stopped agent's thread records that its sign-in was removed. It then deletes the secrets of the sign-in from OpenBao and its records from PostgreSQL. A stopped agent keeps its conversation, and a resume uses the preferred sign-in of rule 8. The owner ruled on 2026-11-25 that a removed account's agents stop (issue 261).
 13. The removal of a machine deletes that machine's Codex sessions and their state rows.
 
 ### A machine receives a sign-in
@@ -148,6 +153,24 @@ These facts were read in the code at `bfee9370`.
 60. For Claude Code the file is `<session id>.jsonl` under `.claude/projects` in the home folder. For Codex it is the rollout file whose name ends with the session identifier under `.codex/sessions`.
 61. When no such file exists, the resume fails with `AGENT_REPORT_REASON_SESSION_MISSING`, as today.
 
+### The account dialogs of the mock
+
+These rules follow the mock's "Add account" and "Sign in" dialogs and the account's row, by the owner's decision of 2026-12-02.
+
+62. "Add account" names the harness, the sign-in's name, the machine, and the login folder: "Use my existing sign-in", "A separate sign-in", or an absolute folder under "Advanced login folder". A harness that is not installed on the machine shows the mock's install step first (part 10, rule 52).
+63. "Sign in here" starts a sign-in attempt on the chosen machine, by rules 51 to 58 with the method "terminal". The client runs the harness's own sign-in program under the guard, in a new harness folder, in a pseudo-terminal. The page shows the program's output in the sign-in terminal panel and sends the owner's keys to it, as `src/frontend/src/live/signin.tsx` does.
+64. For Claude Code the program is `claude setup-token`. The client reads the token from the program's output, masks it in the output that it relays, and stores it with `PutSignIn` as the sign-in's token.
+65. For Codex the program is the pinned Codex app-server's device sign-in of rules 52 to 55. The panel shows its address as a link and its code, as the mock's sign-in dialog does (`SignIn` in `src/frontend/src/dialogs.tsx`). Part 7 names the programs of Gemini and Cursor.
+66. "Use my existing sign-in" and an absolute login folder take the sign-in that the folder already holds on the chosen machine. The client reads it once: `.credentials.json` of a Claude Code folder, or `auth.json` of a Codex folder. It sends the document with `PutSignIn`, and the server keeps it as that machine's session of the sign-in, by rules 6, 18 to 20 and 33. Item s2-signin-client-claude records in a fixture how Claude Code renews such a document, and on macOS how the client reads it from the keychain entry of that folder.
+67. The client never gives the owner's folder itself to an agent. An agent of a sign-in with sessions gets links to the machine's session files in its own harness folder, as rule 25 says for Codex. Issue 1855 stays closed.
+68. "Run the command in your own terminal" stays as the second way. For Claude Code the owner pastes the token from `claude setup-token` into the dialog's token field. For a harness with sessions the owner runs the program in the chosen login folder, and "Check again" takes the folder's sign-in by rule 66.
+69. A description reports the account that the harness signed in with, as the harness names it, at most 256 bytes. The server keeps it for each sign-in and machine, and the account's row shows it beside the machine. This replaces choice 8 and the usage design's rule that kept the account address on the machine.
+70. "Sign out" removes the secret of the sign-in, or the session of the chosen machine for a sign-in with sessions. The record stays and shows "Signed out" there. "Sign in" opens the sign-in dialog again. Agents that run with the sign-in keep running until they end.
+71. "Use for new agents on {machine}" marks the sign-in by rule 8. A sign-in that is turned off or signed out loses its mark.
+72. The account's row shows the 5-hour and weekly windows of its usage account, as the Usage page does, and the agents that use it.
+73. A failed start offers "Sign in on {machine}" in its thread and composer, as the mock does. It opens the sign-in dialog of the start's sign-in on that machine.
+74. The output filter masks the token of an attempt from the moment the client reads it, and an attempt's output is kept in memory only, at most 64 kibibytes, and never logged.
+
 ## Contract changes
 
 Link revision 4 and the public interface are amended in place.
@@ -189,11 +212,20 @@ Add `SignInService` in `lgtm/v1/signins.proto`. Every call requires a website se
 | `lgtm/v1/projects.proto`, `CreateProjectRequest` | Add `optional string sign_in_id` [11]. A sign-in of another harness, a sign-in that is turned off, or one not usable on the machine gets `failed_precondition`. |
 | `lgtm/v1/usage.proto`, `AccountUsage` | Add `optional string sign_in_id` [9]. The website labels such a row with the sign-in's name. |
 
+### Fields for the account dialogs of the mock
+
+| Place | Exact fields |
+|---|---|
+| `lgtm/link/v1/signins.proto` | `BeginSignIn` adds `SignInMethod method` and `optional string login_folder`. `SignInMethod` has `SIGN_IN_METHOD_UNSPECIFIED = 0`, then `SIGN_IN_METHOD_TERMINAL`, `SIGN_IN_METHOD_DEVICE_CODE` and `SIGN_IN_METHOD_EXISTING_FOLDER`. New event `SignInOutput` with `string attempt_id = 1`, `uint64 offset = 2` and `bytes data = 3`, at most 16,384 bytes, masked. New command `SignInInput` with `string attempt_id = 1`, `uint64 sequence = 2` and `bytes data = 3`, at most 4,096 bytes. `PutSignInRequest` adds `optional string claude_token` and `optional bytes session_document`, which replaces `codex_session` for every harness. |
+| `lgtm/link/v1/agents.proto`, the description report | Add `optional string account` [next free], at most 256 bytes. |
+| `lgtm/v1/signins.proto` | `SignInMachine` adds `optional string account`, `bool preferred` and `SignInMachineState` value `SIGN_IN_MACHINE_STATE_SIGNED_OUT`. `StartMachineSignIn` adds `SignInMethod method` and `optional string login_folder`, and is offered for every harness. New calls `WatchSignInOutput(attempt_id)` as a stream of output with offsets, `SendSignInInput(attempt_id, sequence, data)`, `SignOut(sign_in_id, optional client_id)` and `SetMachinePreferred(sign_in_id, client_id, bool preferred)`. `SignIn` adds the usage windows of its account as in `AccountUsage`. |
+
 Errors: an unknown harness, a name or token outside its bounds, and a token for a Codex sign-in get `invalid_argument`. A name that its harness already has gets `already_exists`. An unknown sign-in or attempt gets `not_found`. OpenBao out of reach gets `unavailable`, and the database keeps no half of the change.
 
 ## Work items
 
 The items are built in two sprints. Sprint A gives Claude Code its sign-ins and every agent of Claude Code its folder. Sprint B does the same for Codex.
+The account dialogs of the mock (rules 62 to 74) are built in sprint A for Claude Code. The attempts of rules 50 to 58 therefore move into sprint A: s2-signin-server-records builds the attempts, the terminal relay and `SignOut`; s2-signin-client-claude builds the terminal method, `claude setup-token`, and the existing folder; s2-signin-web builds the mock's "Add account" and "Sign in" dialogs on the server. Sprint B adds the Codex method to them.
 Shared files are limited to the named additions. All other files belong only to the row that names them.
 
 ### Sprint A: Claude Code
@@ -218,7 +250,7 @@ Shared files are limited to the named additions. All other files belong only to 
 
 ### Words on the screen
 
-The builder of each website item shows its sentences to the owner before the website is built, as sprint 10 did. The proposed words are labels and outcomes only, with no instructions: "Sign-ins", "Add sign-in", "Name", "Token", "Replace token", "Check", "Works", "Refused", "Not checked", "No session", "Turned off", "Model for new agents", "Used by 2 agents", "Remove sign-in", "Sign in on Studio", "Code", "Waiting for approval", "Signed in", "Expired".
+The builder of each website item keeps the mock's words, writes any new sentence as a label or an outcome only, and lists every new or changed sentence in its result for the owner to read afterwards, by the owner's rule of 2026-11-30. The expected new words are: "Sign-ins", "Add sign-in", "Name", "Token", "Replace token", "Check", "Works", "Refused", "Not checked", "No session", "Turned off", "Model for new agents", "Used by 2 agents", "Remove sign-in", "Sign in on Studio", "Code", "Waiting for approval", "Signed in", "Expired".
 
 ## How part 6 is proven done
 
@@ -230,12 +262,13 @@ Each check plants the owner's own files in the test home folder: `.claude/.crede
 | G1 | A Claude Code sign-in reaches every machine | Two machines run the scripted Claude Code, and neither has a sign-in of its own. The owner adds a sign-in in the browser. Both machines show "Works". A lead starts on each. The scripted harness reports the token in `CLAUDE_CODE_OAUTH_TOKEN` and a `CLAUDE_CONFIG_DIR` inside the client's state folder. A dump of the database, the client's event buffer and journals, the logs of both programs, and the thread hold no form of the token. |
 | G2 | The owner's Claude Code folder stays apart | After a turn of a lead, the owner's `.claude/projects` is unchanged. The agent's folder holds its conversation. A resume continues it. A description leaves no folder behind. |
 | G3 | A refused sign-in is named and repaired | The scripted harness refuses the token. The start fails as signed out, the thread names the sign-in, and the sign-in shows "Refused" for that machine. After "Replace token", "Resume" starts the lead with the new token. A lead that kept running still has the old token. |
-| G4 | The owner manages the sign-ins | With two sign-ins, the first turned off, a new worker gets the second. With the first turned on and above the usage threshold, a worker gets the second. A model for new agents reaches a start that names none. The removal dialog lists the agents that use the sign-in. After the removal, those agents keep running, and their next resume uses the preferred sign-in. New project starts a lead with the chosen sign-in. |
+| G4 | The owner manages the sign-ins | With two sign-ins, the first turned off, a new worker gets the second. With the first turned on and above the usage threshold, a worker gets the second. A model for new agents reaches a start that names none. The removal dialog says that the active agents on the sign-in will stop and lists them. After the removal, those agents are stopped, their threads record why, and a resume uses the preferred sign-in. New project starts a lead with the chosen sign-in. |
 | G5 | Usage counts a sign-in once | Two machines report readings for one sign-in. Usage shows one row under its name, with the newer reading of each window. |
 | G6 | The first run and the machine's details | A fresh server's first run offers the sign-in dialog and lets the owner skip it. A machine's details show how many sign-ins of each harness work there. |
 | G7 | A Codex sign-in through the device code | The owner adds a Codex sign-in and picks a machine. The browser shows the stand-in's address as a link and its code. When the stand-in completes, the machine shows "Works", and a Codex lead starts there. A second machine shows "No session" until its own device sign-in. A cancelled attempt and an expired attempt leave no session. |
 | G8 | The owner's Codex folder stays apart | The stand-in reports a `CODEX_HOME` inside the client's state folder, a `config.toml` with exactly one key, and no `AGENTS.md` or skills. The session holds one tool server, `lgtm`, with the runner's keys. The owner's `.codex` folder is unchanged after a turn. |
 | G9 | A Codex renewal reaches the server | The stand-in rewrites `auth.json` through the link, as a renewal does. The server's revision of that session rises by one. A second Codex agent on the same machine reads the renewed document. The logs and the thread hold no form of the new tokens. After a reinstall of the client's state folder, the machine fetches the renewed session from the server. |
+| G10 | The account dialogs of the mock | "Sign in here" runs a scripted `claude setup-token` in the sign-in terminal; the page shows its output and its keys reach it; the token is stored and never appears in the relayed output, a log or the database. "Use my existing sign-in" on a machine whose test home holds `.claude/.credentials.json` stores it as that machine's session, and a lead there starts with a link to it in its own folder. The row shows the reported account and both windows. "Sign out" shows "Signed out", and "Use for new agents on" changes the sign-in of the next worker on that machine only. |
 
 ### Checks with real harnesses
 
@@ -255,6 +288,7 @@ These run once on real accounts, by the orchestrator, with the owner's approvals
 | Issue 719 | Closed by rule 27 for Claude Code in sprint A and for Codex in sprint B. |
 | Issue 946 | The owner's Claude Code memory and hooks no longer reach an agent. The shared source of memories that the owner asked for on 2026-11-25 stays with the feature of memories. |
 | Issue 1670 | The filter knows every token that the server hands out. The owner's own keychain value on macOS is still unknown to it. |
+| Issue 261 | Closed as a design requirement: rule 12 stops the agents of a removed sign-in, after a dialog that names them. |
 | Issue 1811 | Closed by sprint A. |
 | Issue 1857 | Stays open for part 12. |
 
@@ -263,14 +297,14 @@ The website checklist places 12 lines in this part.
 | Line | After this part |
 |---|---|
 | See how many sample accounts are signed in on a machine. | Built: a machine's details count the sign-ins that work there. |
-| Add an account with a name and login folder and see installation and sign-in instructions. | Built as "Add sign-in" with a name. The login folder is replaced by the harness folder of each agent, which the client makes. The screen shows no instructions, by the owner's rule of 2026-11-20. |
-| Open the account sign-in terminal, see its output, and send input. | Not built. The token field and the device code replace the terminal (choice 1 and choice 9). |
-| Sign an account in or out, or check whether it is still signed in. | Built as add, remove and "Check". |
+| Add an account with a name and login folder and see installation and sign-in instructions. | Built as the mock's "Add account", with the login folder of rules 62 and 66, the install step, and the sign-in command. |
+| Open the account sign-in terminal, see its output, and send input. | Built by rules 63 to 65. |
+| Sign an account in or out, or check whether it is still signed in. | Built as "Sign in", "Sign out" (rule 70) and "Check sign-in again". |
 | Enable or disable an account for starting agents. | Built. |
-| Choose the account preferred for new agents on its machine. | Built as one order for every machine (choice 3). |
+| Choose the account preferred for new agents on its machine. | Built by rules 8 and 71. |
 | Choose an account's model for new agents. | Built. |
 | Rename or remove an account after seeing its affected agents. | Built. |
-| See account identity, machine, sign-in state, limits, and agents using the account. | Built, with the name as the identity (choice 8). The limits stay on the Usage page, now one row per sign-in. |
+| See account identity, machine, sign-in state, limits, and agents using the account. | Built by rules 69 and 72. |
 | Choose the lead's account, model, and effort before starting the project. | Built in New project. |
 | See a failed start, run the sign-in flow, or resume once the account is ready. | Built through the note of a refused start. |
 | See detected harnesses and sign in to an account or skip this setup step. | Built in the first run. |
@@ -280,22 +314,21 @@ The website checklist places 12 lines in this part.
 None of these is in a work item.
 
 - A sign-in with an application programming interface (API) key, for Claude Code through `ANTHROPIC_API_KEY` and for Codex through the app-server's login type `apiKey`. It would bill at API prices.
-- The client could run `claude setup-token` on a machine and relay its address and code to the website, so that the owner never opens a terminal. That program is an interactive terminal program whose output is not a protocol, so a vendor update could break it.
 - A bell entry 14 days before a Claude Code token is one year old.
-- An offer to take over a sign-in that a machine already has.
 - One Codex session shared by several machines, with the server coordinating each renewal.
-- A preferred sign-in for each machine apart from the order.
 - The removal of the harness folders of agents that have not started for a long time.
 
-## Choices for the owner
+## Choices taken
 
-1. **A Claude Code sign-in is a pasted token.** The owner runs `claude setup-token` once a year on any computer with a browser and pastes the token on the website. The default is the paste. The other way is the addition that relays `claude setup-token` from a machine.
-2. **A Codex sign-in has one session per machine.** The vendor's rule forbids one `auth.json` on several machines. The default is a device sign-in for each machine, started on the website. The other ways are an API key, or the addition that coordinates one shared session.
-3. **The preferred sign-in is one order for every machine.** The checklist line names a preferred account for each machine. The default is one order per harness, because a Claude Code token works the same on every machine.
-4. **No fallback to a machine's own sign-in.** A harness that this part covers runs only with a server-held sign-in. Before the update, the owner adds a Claude Code sign-in, or new starts of Claude Code fail as signed out. Codex keeps the owner's folder until sprint B.
-5. **Agents that exist today keep their conversations.** The default copies one conversation file into an agent's new folder at its first resume (rules 59 to 61). The other way is no copy, and those agents start over after "Resume".
-6. **A harness folder lives as long as the client's state folder.** Agents are never deleted on the server, and "Resume" needs the conversation. The default keeps every folder.
-7. **A new token reaches new starts only.** A running agent keeps its token until it ends or is resumed. The default leaves running agents alone.
-8. **The identity on the screen is the sign-in's name.** The account address that a harness reports stays on the machine, as the usage design decided. The default shows the name the owner gave.
-9. **No sign-in terminal.** The default shows only the token field and the device code.
-10. **The model for new agents applies last.** A model in the request or from the selection registry wins over it. The default applies it only when neither names a model.
+Each earlier choice is now decided. "Mock" means the website mock decides it, by the owner's decision of 2026-12-02. "Detail" means it is a choice of how to build, taken with its default.
+
+1. **A Claude Code sign-in comes from the sign-in terminal or a paste.** Mock: "Sign in here" and "run the command in your own terminal" of `AddSubscription`. Rules 4, 63, 64 and 68.
+2. **A Codex sign-in has one session per machine.** Mock: the device code of `SignIn` in `dialogs.tsx`, on an account of one machine. The vendor's rule forbids sharing `auth.json`.
+3. **The preferred sign-in is marked per machine.** Mock: "Use for new agents on {machine}" of `SubRow`. Rule 8, with the order as the fallback.
+4. **A machine's own sign-in is taken, never used in place.** Mock: "Use my existing sign-in" of `AddSubscription`. Rules 66 and 67. Without such a sign-in, a covered harness runs only with a server-held sign-in.
+5. **Agents that exist today keep their conversations.** Detail: one conversation file is copied at the first resume (rules 59 to 61).
+6. **A harness folder lives as long as the client's state folder.** Detail.
+7. **A new token reaches new starts only.** Detail.
+8. **The identity on the screen is the account that the harness reports.** Mock: the account and machine line of `SubRow`. Rule 69.
+9. **The sign-in terminal is built.** Mock: `TerminalPanel` in `live/signin.tsx`. Rules 63 to 65.
+10. **The model for new agents applies last.** Detail: a model in the request or from the selection registry wins over it.

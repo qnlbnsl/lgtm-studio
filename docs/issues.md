@@ -48,16 +48,6 @@ What must hold: once an account is known to be out of usage, its idle agents and
 Where: `src/server/internal/usage/accounts.go`, `src/server/internal/usage/ledger.go`, and the delivery of messages in `src/server/internal/agents/`.
 It does not block the move.
 
-## 261. Removing a sign-in does not stop the agents that use it
-
-Found on 2026-11-03 by the review of the old engine's accounts. State: open, for part 6 of stage 2.
-The owner ruled on 2026-11-25 that an account may be removed while agents use it, after a dialog that says the active agents on it will stop and links to a list of those agents.
-In stage 1 the Go server has no sign-in that the owner removes.
-The design of part 6 lists the agents in the dialog, but its rule 12 lets those agents keep running until they end.
-What must hold: removing a sign-in stops the agents that use it, after a dialog that names them, as the ruling says.
-Where: rule 12 and the paragraph "The owner manages each sign-in" of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
 ## 320. Another local user can hold the website's loopback port while the stack is down
 
 Found on 2026-11-03 while the old client interface was planned. State: open, for the penetration testing sprint.
@@ -170,16 +160,6 @@ Part 6 gives each agent a harness folder of its own.
 The owner's ruling of 2026-11-25, one shared source of memories for all agents, is a feature of its own.
 What must hold: an agent gets only the memory, settings and hooks that LGTM Studio gives it.
 Where: `guardEnvironment` in `src/client/internal/runner/guard.go`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
-It does not block the move.
-
-## 1171. A repository's own instruction files reach agents without the owner's approval
-
-Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
-The owner ruled on 2026-11-25 that instruction files inside a repository may instruct agents only after the owner approves them once, and again when they change.
-The Go server takes replacing role texts only from its own settings folder, so no repository file reaches an agent today.
-The design of part 10 gives a repository's own `AGENTS.md` or `CLAUDE.md` to every agent that works in it, and it has no approval step.
-What must hold: an instruction file inside a repository reaches an agent only after the owner approved its current content.
-Where: `docs/specs/2026-12-02-guardrail-files-design.md`; `src/server/internal/teams/roles/roles.go`.
 It does not block the move.
 
 ## 1172. Role texts can be changed only on disk
@@ -860,4 +840,3 @@ Whether skills are compared by name at all is open, because an empty `settingSou
 What must hold: a refused start names its real cause, and the owner decides how built-in skills are checked.
 Where: `handleStartReport` in `src/client/internal/runner/acp_wire.go`; `adapterBuiltinsForVersion` in `src/client/internal/runner/adapter_pins.go`.
 It does not block the move.
-

@@ -28,9 +28,9 @@ Every section of Settings except Appearance, Machines, Harnesses, Connections an
 
 ### The lines of this part, and the sprint that makes each real
 
-The checklist counts 87 lines for this part.
+The checklist counts 87 lines for this part, and sprint I adds 9 lines that no design owned, by the owner's decision of 2026-12-02 that the mock's screens are decided.
 The line "See current checks, workflow gates, and fix sprints with their reasons and progress" belongs to part 3, but its checks wait for the Actions of this part, so it is listed here too.
-The eight sprints are described under "The sprints" below.
+The nine sprints are described under "The sprints" below.
 
 | Group | Line | Sprint |
 |---|---|---|
@@ -122,6 +122,15 @@ The eight sprints are described under "The sprints" below.
 | Design | Create a repository design file and see its path and last change. | H |
 | Design | Browse screen flows and inspect frames for different product states. | H |
 | Design | Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons. | H |
+| Requests | Accept a recommendation from a request card. | I |
+| Requests | See a request's recommendation, evidence, source and blocked work. | I |
+| Requests | Requests attached to a sprint. | I |
+| End result | A statement's related questions. | I |
+| Settings | Default workspace folder, permissions and message visibility in Settings. | I |
+| Project settings | A project's machine for new runs. | I |
+| Project settings | When the lead may plan or start, and a grant. | I |
+| Messages | Team-specific need-to-know visibility. | I |
+| Messages | Read a worker's conversation when direct replies are disabled. | I |
 
 ## What exists today
 
@@ -175,6 +184,8 @@ These facts were read in the code at `1d6ac963`.
 | 2026-11-28 | Nothing has shipped, so a contract may change in place. |
 | 2026-11-29 | Security issues do not block the build. A penetration testing sprint is the very last work. |
 | 2026-12-01 | The owner ordered stage 2 with this part ninth, and kept 80 of the 82 unassigned lines. A designer's additions are not approved by being in a design. |
+| 2026-11-30 | Builders change visible texts as their item needs, and list every change afterwards for the owner to read. |
+| 2026-12-02 | What the website mock in `src/frontend/` shows is decided. This design follows it where it had chosen otherwise: pushes as the bot or the owner, the data folder in About, terminals that show an agent's commands and outlive a restart, the stall watch's values, workflow overrides as files with blocks and roles, fix sprints that merge on their own, actions run as their files say, agents' replies on mockup comments, an approved design that moves the project to Plan, and OpenPencil that edits. The lines of the mock that no design owned are sprint I. |
 
 ## What the owner observes when this part is done
 
@@ -194,14 +205,14 @@ These facts were read in the code at `1d6ac963`.
 ### Sprint B: settings of the service and of a project
 
 - Settings → Remote access stores a public address. New machine tokens and the links of notifications use it.
-- Settings → Connections chooses the identity of commits by agents and by the owner, and a project can override it.
+- Settings → Connections chooses whether pushes and pull requests appear as the bot or as the owner, as the mock's "Pushes and pull requests appear as" does, and a project can override it.
 - Settings → Defaults and a project's settings choose whether merges remove agent credits.
 - Settings → Git messages chooses the model, and the Git view's "Generate" writes a commit message from the staged changes.
-- Settings → About shows the version, the state of the database and the vault, the machines, and the licence. It checks for an update and restarts the server.
+- Settings → About shows the version, the data folder, the state of the database and the vault, the machines, and the licence. It checks for an update and restarts the server.
 - A machine's agent limit changes on its Machines page.
 - A project is renamed and its goal changed. The lead hears of a new goal.
 - An archived project is restored or deleted. A deleted project leaves every list.
-- A project's Workflow settings set agent review, review rounds, the points of the stuck rule and a lead's cap of points, and whether eligible fix sprints merge by themselves.
+- A project's Workflow settings set agent review, review rounds, the points of the stuck rule and a lead's cap of points, the nightly full run, and whether fix sprints that users cannot see merge on their own, which is on for a new project.
 
 ### Sprint C: terminals
 
@@ -209,16 +220,17 @@ These facts were read in the code at `1d6ac963`.
 - The sidebar's Terminal entry and Control with the backtick key open the panel under the view, in the open project or repository, or on a chosen machine.
 - The owner opens several terminals in the checkouts of a project, switches, renames and closes them.
 - The shell is the machine's real shell, with its prompt, history, completion, full-screen programs and Control and C.
-- A reload, a second browser, a restart of the server and a short network break all return to the same shell. A second page watches read-only until it takes over.
+- A reload, a second browser, a restart of the server, a restart of the client and a short network break all return to the same shell. A second page watches read-only until it takes over.
+- An agent's shell commands run in sessions of the terminal panel. The owner watches an agent's session read-only, as the mock's "Watch agent session" does, and "Take over agent session" interrupts the command and gives the keyboard to the owner.
 - "Paste in terminal" under a shell command in an agent's message puts the command in the project's terminal without running it.
 
 ### Sprint D: the stall watch and the workflow editor
 
-- Settings → Stall watch sets when a worker, a lead and a claimed task count as stalled, nudges, replacement, waits for a full machine, retries after a crash, and the shutdown of an idle team. The server follows the settings.
-- Settings → Workflows lists the shipped build loop and every override, with its scope and the projects that use it, and draws its phases and moves.
-- The owner clones a workflow as the service's override or a repository's, and edits its phases, moves, gates and settings. Problems show before a save.
+- Settings → Stall watch sets when assigned work, a worker and a lead count as stalled, the one wake, replacement, the wait and the tries after a usage limit, restarts after a crash, and the closing of an idle team, with the mock's values as defaults. The server follows the settings.
+- Settings → Workflows lists the shipped build loop and every override file, with its scope and the projects that use it, and draws its phases, blocks and moves.
+- The owner clones a workflow as the service's override or a repository's, and edits its phases, blocks with their roles and steps, moves with their conditions, and settings. Problems show before a save.
 - Each save is a version. The owner discards edits or restores an older version, and deletes an override.
-- Settings → Workflow shows where overrides are kept and their order, and sets the defaults of test-first work, agent review and review rounds.
+- Settings → Workflow chooses the folder of the owner's overrides and shows that a repository's `.lgtm` folder wins over them, and sets the defaults of test-first work, agent review and review rounds.
 
 ### Sprint E: notifications and the first run
 
@@ -231,7 +243,7 @@ These facts were read in the code at `1d6ac963`.
 ### Sprint F: Actions
 
 - The Actions view lists the repository's GitHub Actions workflow files, with their triggers, jobs and steps, and opens each one in Files.
-- The owner runs an action. Its jobs and steps show their progress, and each step's log grows while it runs.
+- The owner runs an action. An agent runs one with a tool, and LGTM Studio runs one when its trigger happens, such as after a merge or every night. Its jobs and steps show their progress, and each step's log grows while it runs. The run names who started it.
 - A finished run shows its outcome, commit, branch, timing, test counts and the failed tests.
 - Past runs filter by action. A failed full run marks the view.
 - The project's Workflow settings name the check and the full run among the actions. Status shows the latest of each.
@@ -248,10 +260,10 @@ These facts were read in the code at `1d6ac963`.
 
 - A designer or a lead records mockups with a new tool. The Design view shows the screens with their revision, status and unseen changes.
 - A screen opens in a frame at phone or desktop size, with its states. A changed screen opens beside its previous revision.
-- The owner approves a screen or the whole design, and sends feedback on a screen or on the whole design to the lead.
+- The owner approves a screen or the whole design, and the approved design moves the project to Plan. The owner comments on a screen or on the whole design, and the designer's reply shows under the comment.
 - Components and data fields list with their examples, matches and uses.
 - A repository's design shows which projects change each screen. Its design file shows its path, last change, flows, components and values beside the website's.
-- "Open in OpenPencil" opens a mockup's design or the repository's design file in OpenPencil, read-only.
+- "Edit design" and "Open in OpenPencil" open a mockup's design or the repository's design file in OpenPencil, and a save there reaches the checkout.
 
 ## The rules
 
@@ -321,15 +333,15 @@ These facts were read in the code at `1d6ac963`.
 - **The server keeps one record of settings** in PostgreSQL, with a revision. A change names the revision it was made on. Another revision gets `aborted` and "The settings changed since you opened them."
 - **The public address** is empty or an `https` address of at most 512 bytes with a host and no path. It replaces `LGTM_PUBLIC_URL` in new machine tokens and in the links of notifications. When it is empty, `LGTM_PUBLIC_URL` is used.
 - **Port forwarding** is shown when the public address is empty. The page shows the command `ssh -L <port>:127.0.0.1:<port> <host>`, with the port of the address that the page uses and the name of the machine that hosts the server.
-- **The identity of commits** is "Me" or "LGTM Studio". "Me" takes the name and the no-reply address of the first connected GitHub account. "LGTM Studio" takes the name "LGTM Studio" and the address that the owner gives beside it. Without a connected account or an address, the checkout's own Git identity stays.
-- **The identity reaches commits through the client.** A start carries it, and the client sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` for the agent. The owner's commits, updates and integrations carry it too. A change applies to the next start.
-- **A push still uses the machine's Git credentials.** The setting changes who wrote a commit, not who pushed it.
+- **Pushes and pull requests appear as the bot or as the owner.** The setting is "The bot", the default, or "Me", as the mock's "Pushes and pull requests appear as" in Connections shows. "The bot" is a GitHub App of the owner's LGTM Studio, whose name ends in `[bot]`. The owner creates it once from Connections with GitHub's app manifest flow, and its private key lives in OpenBao. "Me" is the first connected GitHub account of the owner.
+- **The chosen account pushes and opens pull requests.** The server hands the chosen account's token to the client for each push and each pull request, by the rules of part 6 for a secret: through a call beside the stream, kept in memory, never in a file or a log. The commits of agents and the owner's commits, updates and integrations carry the account's name and no-reply address as author and committer, through `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`. A change applies to the next start. Without a connected account, the checkout's own Git identity and credentials stay.
 - **Agent credits are lines of a commit message**: each line that starts with `Co-Authored-By:` and names no person of the repository, and each line that starts with `Generated with`. When removal is on, the client leaves these lines out of every merge message that it writes: `MergeBranch` of part 5, an update and an integration.
 - **Removal of credits also reaches the harness.** A start with removal on writes the credit setting of Claude Code into the agent's own harness folder of part 6. Item s2-rest-B-C confirms the setting's name on the pinned release. A harness without such a setting is left as it is.
 - **The model for Git messages** is a harness, a model and an optional effort, chosen from the latest descriptions of the machines.
 - **"Generate" writes a commit message.** The server sends `GenerateText` to the checkout's machine, with a fixed instruction and the staged patch cut to 48 KiB. The client opens a session of the chosen harness and model in an empty temporary folder, with the most restrictive permission level, sends the text as one prompt, and returns the agent's text. It closes the session after the reply or after 60 seconds.
 - **The generated message is one line.** The server keeps the first line, without a trailing full stop, cut to 100 bytes at a whole character. A model or a harness that the machine does not offer gets `failed_precondition` and "The model for Git messages is not available on this machine."
-- **The status of the server** holds its version, the contract revision, its start time, whether the database answers, the state of the vault, the machines online and in all, the name of its database, and its licence, the GNU Affero General Public License version 3.
+- **The status of the server** holds its version, the contract revision, its start time, whether the database answers, the state of the vault, the machines online and in all, the data folder of the stack, and its licence, the Apache License 2.0, as the mock's About page shows.
+- **The data folder** is the folder of the stack's volumes of PostgreSQL and OpenBao on the machine that hosts them, as the stack's setting `LGTM_DATA_FOLDER` names it, shortened under the home folder as the mock shows it.
 - **An update check reads `LGTM_RELEASE_URL`.** It is an `https` address of a JavaScript Object Notation (JSON) document with a field `version`. The answer is "up to date", "a newer version", "no release source is set" or "the release source could not be read". The check waits at most 10 seconds.
 - **A restart ends the server process.** `RestartServer` answers, ends every watch, and ends the process one second later with exit status 75. The stack's restart policy starts it again. Agents keep running on their machines, by the survival design.
 
@@ -340,8 +352,9 @@ These facts were read in the code at `1d6ac963`.
 - **A restored project** is active again. Its agents stay as they are.
 - **Only an archived work project can be deleted.** A deleted project leaves every watch through its removed arm, with its agents, threads, sprints, tasks, posts, requests and reviews. Nothing on a machine is removed. A deleted project cannot be restored.
 - **A project's workflow settings** are optional values over the effective workflow: agent review, the rounds of a full review, the points of the stuck rule, and a lead's cap of points. When a sprint keeps its copy of the workflow, the project's values replace the workflow's. A change reaches the sprints that are planned after it, by the rule of the loop design.
-- **Automatic merge of fix sprints** is off by default. When it is on, a fix sprint that the lead moves to Done under `fix_users_cannot_see` makes the server send the project's merge into its merge target, as `merge_project` does. The setting is the owner's approval of that merge.
-- **A project can override** the identity of commits and the removal of credits.
+- **Fix sprints that users cannot see merge on their own,** on by default for a new project, as the mock's project settings show. A fix sprint that the lead moves to Done under `fix_users_cannot_see`, after a passing full run, is merged into the project's branch by the server without the owner. A merge into the repository's base branch always waits for the owner, as the mock's "Fix sprints merge on their own" says.
+- **The nightly full run** is on by default for a new project. It runs the project's full run every night when the code of the project's branch changed that day, and the owner gets a one-line summary.
+- **A project can override** the account that pushes and the removal of credits, as the mock's "On GitHub, appear as" does.
 
 ### The agent limit of a machine
 
@@ -357,7 +370,8 @@ These facts were read in the code at `1d6ac963`.
 - **The shell's environment** is the client's own, without the variables whose names start with `LGTM_`, with `TERM=xterm-256color` and `COLORTERM=truecolor`.
 - **A machine runs at most 8 terminals.** A name is 1 to 64 bytes, and a new one is "Terminal {n}".
 - **No byte of a terminal is stored.** The client keeps the last 64 KiB of output in memory. Neither the client nor the server writes input or output to a disk or a log. The server stores only a terminal's name, place, machine and state.
-- **A terminal lives while its shell lives.** It ends when the shell exits, when the owner closes it, after 30 minutes without an attached page, when its client restarts, or when terminals are turned off.
+- **A terminal lives while its shell lives.** It ends when the shell exits, when the owner closes it, 5 minutes after the last page left it, as the mock's "Disconnected shells stay available for five minutes" says, or when terminals are turned off.
+- **A restart of the client keeps its terminals.** Each shell is held by a keeper process, as an agent is. After its start, the client attaches every keeper again and reports its terminals, as the mock's "This session opens again when the machine connects" says.
 - **A break does not end a terminal.** After a new Welcome, the server attaches each open terminal of the machine again. A terminal that the client no longer holds ends.
 - **Output has offsets.** Each terminal counts its output bytes from 0. A page attaches with the offset it has. Output from there is sent when it is still kept, and otherwise the oldest kept output, with a mark that some was lost.
 - **One page holds the input.** A page that attaches holds the input when no page does. "Take over" moves the input to the asking page. Input from a page that does not hold it gets `failed_precondition` and "Another page holds this terminal."
@@ -365,30 +379,32 @@ These facts were read in the code at `1d6ac963`.
 - **The size of the page that holds the input wins.** A size has 10 to 500 columns and 5 to 300 rows.
 - **The page renders with xterm.js.** Text size, copying, clearing the scrollback and the extra keys of a phone belong to the page.
 - **"Paste in terminal"** opens the terminal of the message's project, or a new one, and writes the command without a line break.
+- **An agent's shell commands run in terminals.** The runner declares the client capability `terminal` of the Agent Client Protocol, so that the pinned adapters run an agent's commands with `terminal/create` in terminals that the client holds. Each is a session of the agent's project, named after the agent, in its worktree. The owner watches it read-only, and the owner's keys are not sent, as the mock's "You are watching, and your keys are not sent" says.
+- **"Take over agent session"** interrupts the agent's running command, ends its tool call as interrupted, and moves the input to the owner. The session then belongs to the owner. Item s2-rest-C-C first confirms `terminal/create` on both pinned adapters and records it in a fixture. A harness that does not use it runs its commands as today, and they show in its thread only.
 
 ### The stall watch
 
 - **Stall watch is on by default.** Off, the server sends no stall notice, no nudge and no replacement.
 - **A worker stalls** when it is working and has stored no output for the worker time, 10 minutes by default. Its lead hears it once in each turn, as today.
-- **A lead stalls** when a project lead or team lead is working and has stored no output for the lead time, 30 minutes by default. A team lead's project lead hears it. A project lead's stall becomes an entry of the bell.
-- **Claimed work stalls** when a task has been claimed for the claimed-work time, 60 minutes by default, while its holder is idle. The holder's lead hears it once for each claim.
-- **A nudge** is off by default. When it is on, a stalled worker also receives a message from LGTM Studio: "You have written nothing for {time}. Say what you are doing."
-- **A replacement** is off by default. With a number N from 1 to 10, the N-th stall of one worker in one task stops the worker, returns its task to the queue, and tells the lead.
-- **A wait for a full machine** is 0 minutes by default. With a wait, a worker's start that finds its machine full waits that long for a free place, and tries again up to the number of retries. Each try that finds the machine full counts. The lead's tool call returns at once with "The start waits for a free place on the machine." The lead hears the start or its last refusal.
-- **Crash retries** are 0 by default. With a number N from 1 to 5, an agent that failed because its harness process died is resumed by the server, at most N times in one hour. A resume that fails ends the retries.
-- **Idle-team shutdown** is off by default. With a time, a team whose lead and workers have all been idle for that time, and whose sprints have no queued or claimed task, has its agents stopped. The project lead hears it.
+- **A lead stalls** when a project lead or team lead is working and has stored no output for the lead time, 20 minutes by default. A team lead's project lead hears it. A project lead's stall becomes an entry of the bell.
+- **Assigned work stalls** when a task has been assigned or claimed for the assigned time, 5 minutes by default, and its holder has not started on it. The holder's lead hears it once for each assignment.
+- **One wake comes first,** on by default, as the mock's "Wake it once first" says. A stalled agent receives one message from LGTM Studio: "You have written nothing for {time}. Say what you are doing." Ten minutes later, when it is still stalled, its lead is told. A stalled team lead goes to the project lead, and a stalled project lead comes to the owner.
+- **A replacement** comes after 3 stalls in a row by default, from 1 to 9. The N-th stall in a row of one worker on the same work stops the worker, returns its task to the queue, and tells the lead.
+- **A wait after a usage limit** is 5 minutes by default, and the tries are 12 by default, as the mock's "Wait after a usage limit" and "Try again" show. An agent that a usage limit stopped is tried again after each wait, up to the number of tries. Then the agent stops, and the failure comes to the owner.
+- **Restarts after a crash** are 1 by default, from 0 to 9. An agent that failed because its harness process died is resumed by the server, at most that many times in one hour. A resume that fails ends the retries.
+- **An idle team is closed** after 60 minutes by default, from 5 to 1,440. A team whose lead and workers have all been idle for that time, and whose sprints have no queued or claimed task, has its agents stopped, and its branch stays. The project lead hears it.
 
 ### The workflow editor
 
-- **The editor edits the workflow that the server runs:** its phases, its moves with their gates, and its settings, in the `Workflow` message of the loop design. The old engine's blocks and roles are not kept. A phase is a block of the diagram.
-- **Overrides live in PostgreSQL.** The service's override and each repository's override replace the shipped build loop in the order repository, service, shipped, as in the loop design. The folder of workflow files of the loop design is removed.
-- **Settings → Workflow shows the order** and which override applies to each repository. It sets the defaults of test-first work, agent review and review rounds, which are the settings of the service's override. A change there clones the shipped workflow as the service's override when none exists.
+- **The editor edits phases, blocks and moves, as the mock's editor does.** A phase holds blocks. A block has a name, a role and its steps. A move goes from a block to a block, with its condition and its gate. The workflow's settings are edited beside them. The `Workflow` message of the loop design gains the blocks of each phase, each with a role and steps, and the Workflow part runs a phase by its blocks: a block's role is the role of the agent that does it, and its steps are the instructions that agent receives.
+- **Overrides are files, as the mock shows.** The owner's overrides are the workflow files of a folder that the owner chooses in Settings → Workflow, `~/.lgtm` by default, on the machine that hosts the server. A repository's overrides are the files of its `.lgtm` folder in the main checkout, and they win over the owner's. The order is repository, owner, shipped, as in the loop design. The server reads and writes these files through that machine's client with the service stream, and "Check again" reads the folder again.
+- **Settings → Workflow chooses the folder and shows the order** and which override applies to each repository. It sets the defaults of test-first work, agent review and review rounds, which are the settings of the service's override. A change there clones the shipped workflow as the service's override when none exists.
 - **A clone** copies a workflow into the service's scope or into a repository's scope that has no override.
 - **The server checks a workflow before it saves it**, with the checks of the Workflow part. `ValidateWorkflow` returns every problem with its place. A save with a problem gets `invalid_argument` and "The workflow is not valid."
-- **Each save is a version.** A save names the version it edited. A newer version gets `aborted` and "The workflow changed since you opened it." The server keeps the last 20 versions of each override as whole copies.
+- **Each save is a version.** A save names the version it edited. A newer version gets `aborted` and "The workflow changed since you opened it." The last 20 versions of each override are kept as whole copies in a folder `versions` beside its file, by the decision of 2026-11-23.
 - **Restoring a version is an ordinary save** of that version's copy.
 - **Discarding edits belongs to the page.**
-- **Deleting an override** removes it and its versions. Its projects use the next workflow in the order.
+- **Deleting an override** removes its file and its versions. Its projects use the next workflow in the order.
 - **A sprint keeps its copy.** A save or a deletion reaches only the sprints planned after it.
 
 ### Notifications
@@ -400,7 +416,7 @@ These facts were read in the code at `1d6ac963`.
 - **The notifier follows the change feed.** Each source record makes at most one notification, by its event and its identifier. A notification has a title and the website route of its work.
 - **A notification goes to each enabled carrier** within 10 seconds. ntfy receives a `POST` with the title, the text and the full link. Email receives the subject "LGTM Studio: {title}" and a text body with the link. Each attempt waits at most 15 seconds.
 - **A failed delivery is tried once more after 1 minute.** It then stays failed with its reason, until the owner sends it again.
-- **Quiet hours** have a start, an end and a time zone of the Internet Assigned Numbers Authority (IANA) database. A notification made in quiet hours is held, and is sent when they end, oldest first. With the bypass on, an agent that failed and an account near its limit are sent at once.
+- **Quiet hours** have a start, an end and a time zone of the Internet Assigned Numbers Authority (IANA) database. A notification made in quiet hours is held. When they end, each held notification whose work is still open is sent, oldest first, as the mock's "Open alerts are sent when quiet hours end" says. With the bypass on, an agent that failed and an account near its limit are sent at once.
 - **A test** sends a fixed message through one carrier and returns whether it was accepted, with the carrier's reason.
 - **The history** holds the newest 200 notifications of the last 30 days. Each one opens its work, and the owner marks one or all read.
 - **The invitation to phone alerts** shows on Home until ntfy is on or the owner dismisses it.
@@ -417,11 +433,11 @@ These facts were read in the code at `1d6ac963`.
 
 - **An action is a GitHub Actions workflow file** in `.github/workflows/`, ending in `.yml` or `.yaml`, read from the checkout's working tree.
 - **The client reads each file** with `gopkg.in/yaml.v3` 3.0.1 and returns its name, its trigger lines, its jobs with their steps, and every key that this part does not run.
-- **What runs:** jobs in the order of `needs`, one at a time; per job `name`, `env`, `timeout-minutes`, `defaults.run.shell` and `defaults.run.working-directory`; per step `name`, `run`, `env`, `working-directory`, `shell` (`bash` or `sh`), `timeout-minutes` and `continue-on-error`.
-- **`actions/checkout`** in any version is a step that does nothing, because the run already has its checkout.
-- **Every other `uses` step is skipped** with "Not supported." The job goes on.
-- **Any other key of a job or a step makes the run refuse** at its start, with a reason that names the first such key. `${{` inside a value is such a key.
-- **Triggers are shown and not followed.** A run starts only when the owner presses Run.
+- **An action runs as its file says,** as the decision of 2026-11-23 and the mock's actions say. The client runs it with a pinned runner of GitHub Actions files on the host, without containers: `nektos/act` at a pinned release, with the label `self-hosted` mapped to the host, in the run's temporary worktree. Expressions, a matrix, `needs`, `uses` steps of published actions, `env`, time limits and `continue-on-error` follow GitHub's rules as that runner implements them. Item s2-rest-F-C first confirms these on the pinned release in a fixture. A job that needs a container or services is refused at its start, with a reason that names the key.
+- **Secrets hold only `GITHUB_TOKEN`,** which is the token of the account that pushes (sprint B). Any other secret of a run is empty.
+- **Triggers are followed.** LGTM Studio starts a run when an action's trigger happens: `push` when a branch that the trigger names gets a commit through LGTM Studio, such as a merge; `pull_request` before a merge into a branch that the trigger names; and `schedule` at its times, by the server's clock. `workflow_dispatch` and the owner's "Run action" start one by hand.
+- **An agent runs an action with the tool `run_action`,** as the mock's runs started by agents show. The tool names an action file and a commit of the agent's worktree, and returns when the run started. The agent hears the outcome as a notice when the run ends.
+- **A run names who started it:** the owner, an agent, or LGTM Studio for a trigger.
 - **A run works on a commit.** It is the head of the project lead's worktree for a project, and the head of the main checkout for a repository. The client makes a temporary worktree of that commit under `actions/<run>` in its workspace, and removes it after the run. Uncommitted changes are not in the run.
 - **The run's environment** is the agents' environment of the client, with `CI=true`, `GITHUB_WORKSPACE`, `GITHUB_SHA`, `GITHUB_REF_NAME`, `LGTM_RUN_ID` and `LGTM_TEST_REPORTS`.
 - **Test counts come from JUnit reports.** After each job, the client reads the Extensible Markup Language (XML) files under `LGTM_TEST_REPORTS`, at most 20 MiB of them, and counts passed, failed and skipped test cases. It keeps at most 50 failures, each with a name and a file of at most 512 bytes and a message of at most 1 KiB.
@@ -474,8 +490,9 @@ These facts were read in the code at `1d6ac963`.
 - **A mockup frame** serves the files of the revision's commit, from the folder of the screen's file and below.
 - **Thumbnails are frames drawn small.** A frame is live only when it is clicked, as today.
 - **Compare** opens the screen's previous revision beside the new one.
-- **The owner approves a screen,** which makes it approved until it changes again. **The owner approves the whole design,** which approves every screen and sends the project lead a notice: "The owner approved the design."
-- **Feedback** is a text of at most 4 KiB on a screen or on the whole design. It is kept as a comment and sent to the project lead as the owner's message: "Feedback on {screen}: {text}"
+- **The owner approves a screen,** which makes it approved until it changes again. **The owner approves the whole design,** which approves every screen, moves the project to Plan by the owner's move of the build loop, and sends the project lead a notice: "The owner approved the design." This follows the mock's "Design approved. The project moved to Plan."
+- **Feedback** is a text of at most 4 KiB on a screen or on the whole design. It is kept as a comment and sent as the owner's message to the designer of the screen, or to the project lead for the whole design: "Feedback on {screen}: {text}"
+- **An agent's reply is a comment.** The tool `reply_on_mockup` lets the designer or the lead answer under a comment, and the reply shows under it, as the mock's comments do. A reply may name the revision that made the change, and Compare opens it.
 - **The repository's main design** is the newest revision recorded in the main checkout. Each of its screens lists the projects whose newest revision has a screen of the same identifier that is not approved.
 
 ### The design file
@@ -483,7 +500,19 @@ These facts were read in the code at `1d6ac963`.
 - **A repository's design file** is described by the tool `record_design` of the repository agent: the path of the OpenPencil file, the commit, the flows with their screens, states and pages, the components with their groups, variants and example pages, and the design values beside the website's values in six groups: palette, type, space, shape, motion and icons.
 - **"Create the design file"** sends the repository agent a message from LGTM Studio: "Create the repository's design file with OpenPencil, commit it, and record it with record_design."
 - **The path and the last change** come from `StatFile` on the main checkout.
-- **OpenPencil opens read-only.** The stack runs OpenPencil's pinned web editor as a service of its own. A design frame passes the editor's files to that service and `/files/<name>` to a read of the design file at its commit.
+- **OpenPencil edits, as the mock's "Edit design" says.** The stack runs OpenPencil's pinned web editor as a service of its own. A design frame passes the editor's files to that service and `/files/<name>` to a read of the design file at its commit. A save writes the file into the worktree of the agent that recorded the revision, or into the repository agent's checkout for the design file, through the service stream. That agent hears of it, commits it, and records a new revision.
+
+### Lines of the mock that no design owned (sprint I)
+
+These rules come from screens of the mock that no stage 2 design named. The owner decided on 2026-12-02 that the mock's screens are decided.
+
+- **Settings → Defaults** sets the workspace folder of new repositories ("Where is your workspace?"), the permission level of new agents, and "Need-to-know messages" for new teams, as `ServiceSettings` of the mock does. The server keeps them in the settings record of sprint B.
+- **A team's need-to-know** is a switch of each team in Project Settings ("Need-to-know for {team_name}"), set from the default when the team is made. With it on, the team's direct messages are readable only by the agents in them, and a worker posts only to its lead or a paired worker, as the mock's Messages page says. The owner always reads every channel and every agent's conversation. This settles issue 884 and the lines "Team-specific need-to-know visibility" and "Read a worker's conversation when direct replies are disabled".
+- **"Runs on" names a project's machine for new agents.** New agents of the project start there, and running agents stay where they are, as the mock's Project Settings say.
+- **"Lead may plan" and "Lead may start work" are grants of a project.** A lead without the grant asks the owner before it creates sprints and teams, or before it starts workers. The owner's grant is recorded and shows as "Granted". The agreement of the end result still gates planning.
+- **A request carries a recommendation, its evidence, its source and the work it blocks.** The tools by which an agent asks a question or a decision take an optional recommendation, a rationale, references, and the task or statement that the request is about. The request card shows them, and "Accept" answers with the recommendation, as `BriefCard` in `src/frontend/src/ui.tsx` does.
+- **A request is attached to its task, and so to the task's sprint.** The card and the sprint's page show it.
+- **A question may name a statement of the end result.** The repository's command center and the end result show the questions about each statement, as the mock's "{count} questions about the end result" does.
 
 ## The sprints
 
@@ -500,6 +529,7 @@ The order follows what the owner needs every day while building LGTM Studio insi
 | F. Actions | The owner runs the repository's GitHub Actions files on a machine and reads their results. | 7 |
 | G. Previews and the architecture map | The running product and the map of the code show in the Design view. | 8 |
 | H. Mockups and the design file | The drawn screens and the repository's design file show in the Design view. | 12 |
+| I. Lines of the mock that no design owned | Defaults, need-to-know, a project's machine, the lead's grants, and requests with recommendations work on a server. | 9 |
 
 Sprint A must come first, because every later sprint uses its service stream.
 Sprint B must come before C, because the terminals' switch is a setting.
@@ -584,17 +614,17 @@ Refusals: an unknown checkout, folder, agent or team gets `not_found`. A path th
 | File and message | Exact fields |
 |---|---|
 | `lgtm/v1/settings.proto`, new, `SettingsService` | `rpc WatchServiceSettings(WatchServiceSettingsRequest) returns (stream WatchServiceSettingsResponse)`; `rpc SetServiceSettings(SetServiceSettingsRequest) returns (SetServiceSettingsResponse)`; `rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse)`; `rpc CheckForUpdate(CheckForUpdateRequest) returns (CheckForUpdateResponse)`; `rpc RestartServer(RestartServerRequest) returns (RestartServerResponse)`. The watch, the status and the update check only read. |
-| `ServiceSettings` | `uint64 revision = 1`; `bool remove_agent_credits = 2`; `string public_address = 3`; `CommitIdentity commit_identity = 4`; `string service_email = 5`, at most 254 bytes; `optional GitMessagesModel git_messages = 6`; `bool terminals_enabled = 7`; `StallWatch stall = 8`; `bool phone_offer_dismissed = 9`; `bool first_run_done = 10`. Fields 7 to 10 are used from sprints C, D and E. `CommitIdentity`: `UNSPECIFIED = 0`, `OWNER = 1`, `SERVICE = 2`, prefixed `COMMIT_IDENTITY_`; unspecified keeps the checkout's own identity. |
+| `ServiceSettings` | `uint64 revision = 1`; `bool remove_agent_credits = 2`; `string public_address = 3`; `GitHubAs github_as = 4`; field 5 is reserved; `optional GitMessagesModel git_messages = 6`; `bool terminals_enabled = 7`; `StallWatch stall = 8`; `bool phone_offer_dismissed = 9`; `bool first_run_done = 10`. Fields 7 to 10 are used from sprints C, D and E. `GitHubAs`: `UNSPECIFIED = 0`, `BOT = 1`, `OWNER = 2`, prefixed `GITHUB_AS_`; unspecified means the bot. |
 | `GitMessagesModel` | `string harness = 1`; `string model_id = 2`; `optional string effort_id = 3`. |
 | `WatchServiceSettingsRequest`, `WatchServiceSettingsResponse` | The request is empty. The response has `ServiceSettings settings = 1` and `string effective_public_address = 2`. The server sends the record on open and after each change. |
 | `SetServiceSettingsRequest`, `SetServiceSettingsResponse` | The request has `uint64 base_revision = 1` and `ServiceSettings settings = 2`, whose revision is ignored. The response has `ServiceSettings settings = 1`. |
-| `GetServerStatusResponse` | `string version = 1`; `uint32 contract = 2`; `google.protobuf.Timestamp started_at = 3`; `bool database_ok = 4`; `VaultState vault = 5`; `uint32 machines_online = 6`; `uint32 machines = 7`; `string database_name = 8`; `string licence = 9`. `VaultState`: `UNSPECIFIED = 0`, `READY = 1`, `SEALED = 2`, `UNREACHABLE = 3`, prefixed `VAULT_STATE_`. The request is empty. |
+| `GetServerStatusResponse` | `string version = 1`; `uint32 contract = 2`; `google.protobuf.Timestamp started_at = 3`; `bool database_ok = 4`; `VaultState vault = 5`; `uint32 machines_online = 6`; `uint32 machines = 7`; `string data_folder = 8`; `string licence = 9`. `VaultState`: `UNSPECIFIED = 0`, `READY = 1`, `SEALED = 2`, `UNREACHABLE = 3`, prefixed `VAULT_STATE_`. The request is empty. |
 | `CheckForUpdateResponse` | `UpdateCheck result = 1`; `string newest_version = 2`. `UpdateCheck`: `UNSPECIFIED = 0`, `UP_TO_DATE = 1`, `NEWER = 2`, `NO_SOURCE = 3`, `UNREADABLE = 4`, prefixed `UPDATE_CHECK_`. The request is empty. |
 | `RestartServerRequest`, `RestartServerResponse` | Both are empty. |
 | `lgtm/v1/projects.proto`, `ProjectService` | Add `rpc RestoreProject(RestoreProjectRequest) returns (RestoreProjectResponse)`, `rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse)` and `rpc SetProjectSettings(SetProjectSettingsRequest) returns (SetProjectSettingsResponse)`. Each request has `string project_id = 1`. `RestoreProjectResponse` has `Project project = 1`. `DeleteProjectResponse` is empty. `SetProjectSettingsRequest` adds `ProjectSettings settings = 2`, and its response has `Project project = 1`. |
 | `UpdateProjectRequest` | Add `optional string name` [3] and `optional string goal` [4]. An empty `merge_target` keeps the merge target. |
 | `Project` | Add `ProjectSettings settings` [15]. |
-| `ProjectSettings`, new | `optional bool agent_review = 1`; `optional uint32 full_rounds = 2`, 1 to 20; `optional uint32 stuck_points = 3`, 1 to 100; `optional uint32 lead_cap_points = 4`, 0 to 1,000; `bool auto_merge_fix = 5`; `optional bool remove_credits = 6`; `optional CommitIdentity commit_identity = 7`; `optional string check_action = 8`; `optional string full_run_action = 9`. Fields 8 and 9 are used from sprint F. |
+| `ProjectSettings`, new | `optional bool agent_review = 1`; `optional uint32 full_rounds = 2`, 1 to 20; `optional uint32 stuck_points = 3`, 1 to 100; `optional uint32 lead_cap_points = 4`, 0 to 1,000; `bool auto_merge_fix = 5`, true for a new project; `optional bool remove_credits = 6`; `optional GitHubAs github_as = 7`; `optional string check_action = 8`; `optional string full_run_action = 9`; `bool nightly_full_run = 10`, true for a new project. Fields 8 to 10 are used from sprint F. |
 | `lgtm/v1/clients.proto`, `ClientService` | Add `rpc SetClientAgentLimit(SetClientAgentLimitRequest) returns (SetClientAgentLimitResponse)`. The request has `string id = 1` and `uint32 limit = 2`, 1 to 64, or 0 to clear. The response is empty. |
 | `Client` | Add `bool agent_limit_by_owner` [21]. |
 | `lgtm/v1/checkouts.proto`, `GitService` | Add `rpc GenerateCommitMessage(GenerateCommitMessageRequest) returns (GenerateCommitMessageResponse)`. The request has `CheckoutRef checkout = 1`. The response has `string message = 1`. It takes no request key. |
@@ -603,6 +633,7 @@ Refusals: an unknown checkout, folder, agent or team gets `not_found`. A path th
 | `GitCommit`, `GitMergeRef` | Add `optional GitIdentity identity` [3 and 4] to both, and `bool remove_credits` [5] to `GitMergeRef`. |
 | `MachineCall`, `CallReply` | Add `GenerateText generate_text = 25` to the call and `GenerateTextReply generate_text = 25` to the reply. `GenerateText` has `string harness = 1`, `string model_id = 2`, `optional string effort_id = 3`, `string prompt = 4`, at most 57,344 bytes, and `optional string sign_in_id = 5`, from part 6. `GenerateTextReply` has `string text = 1`, at most 4 KiB. |
 | `lgtm/link/v1/agents.proto`, `StartAgent` | Add `optional GitIdentity git_identity` [18] and `bool remove_credits` [19]. |
+| `lgtm/link/v1/link.proto`, `LinkService` | Add `rpc GetPushToken(GetPushTokenRequest) returns (GetPushTokenResponse)`, a call beside the stream under the rules of `GetSignIn` of part 6. The request names a repository. The response holds the token of the account that pushes for it, valid for at most one hour, and its `GitIdentity`. Neither is stored or logged. |
 | `lgtm/link/v1/folders.proto`, `MergeBranch` | Add `bool remove_credits` [7] and `optional GitIdentity identity` [8]. |
 
 ### Sprint C
@@ -631,7 +662,7 @@ Refusals: an unknown checkout, folder, agent or team gets `not_found`. A path th
 
 | File and message | Exact fields |
 |---|---|
-| `lgtm/v1/settings.proto`, new `StallWatch` | `bool on = 1`; `uint32 worker_minutes = 2`, 1 to 240; `uint32 lead_minutes = 3`, 1 to 480; `uint32 claimed_minutes = 4`, 1 to 1,440; `bool nudge = 5`; `uint32 replace_after = 6`, 0 to 10; `uint32 capacity_wait_minutes = 7`, 0 to 120; `uint32 capacity_retries = 8`, 0 to 10; `uint32 crash_retries = 9`, 0 to 5; `uint32 team_idle_minutes = 10`, 0 to 1,440. Zero turns off the last five. |
+| `lgtm/v1/settings.proto`, new `StallWatch` | `bool on = 1`, true by default; `uint32 worker_minutes = 2`, 1 to 240, 10 by default; `uint32 lead_minutes = 3`, 1 to 240, 20 by default; `uint32 assigned_minutes = 4`, 1 to 120, 5 by default; `bool wake_once = 5`, true by default; `uint32 replace_after = 6`, 1 to 9, 3 by default; `uint32 usage_wait_minutes = 7`, 1 to 120, 5 by default; `uint32 usage_tries = 8`, 0 to 99, 12 by default; `uint32 crash_restarts = 9`, 0 to 9, 1 by default; `uint32 team_idle_minutes = 10`, 5 to 1,440, 60 by default. The defaults are the mock's. |
 | `lgtm/v1/workflows.proto`, new, `WorkflowService` | `ListWorkflows`, `GetWorkflowDefinition`, `ValidateWorkflow`, `SaveWorkflow` and `DeleteWorkflow`. The first three only read. |
 | `WorkflowScope` | `UNSPECIFIED = 0`, `SHIPPED = 1`, `SERVICE = 2`, `REPOSITORY = 3`, prefixed `WORKFLOW_SCOPE_`. |
 | `WorkflowEntry` | `WorkflowScope scope = 1`; `optional string repository_id = 2`; `string name = 3`; `uint32 version = 4`; `google.protobuf.Timestamp saved_at = 5`; `uint32 projects = 6`, the projects that use it now. |
@@ -763,19 +794,19 @@ New files of the server and the client include their tests.
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-C-K | Contract | The contract of sprint C. | `src/contracts/proto/lgtm/link/v1/serve.proto`; new `src/contracts/proto/lgtm/v1/terminals.proto`; the generated code; the generation list | s2-rest-B-K |
-| s2-rest-C-S | Server | `TerminalService`, the records of terminals, the passing of bytes, the holder of the input, the attachments after a new service stream, the switch, and the 30-minute end. | New `src/server/internal/terminals/{service,store,attach,migrate}.go` and `src/server/internal/terminals/migrations/0001_terminals.sql`; `src/server/internal/machinecalls/hub.go` (a long call that a new stream takes over); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-C-K, s2-rest-B-S |
-| s2-rest-C-C | Client | Shells under pseudo-terminals with `github.com/creack/pty` 1.1.24, the ring of output, input, sizes, the limit of 8, and the end of every shell when the client stops. | New `src/client/internal/terminal/{shell,ring}.go`; `src/client/internal/serve/dispatch.go`; `src/client/internal/link/filter.go`; `go.mod` and `go.sum` (the one module) | s2-rest-C-K, s2-rest-A-C |
+| s2-rest-C-S | Server | `TerminalService`, the records of terminals, the passing of bytes, the holder of the input, the attachments after a new service stream, the switch, and the 5-minute end. | New `src/server/internal/terminals/{service,store,attach,migrate}.go` and `src/server/internal/terminals/migrations/0001_terminals.sql`; `src/server/internal/machinecalls/hub.go` (a long call that a new stream takes over); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-C-K, s2-rest-B-S |
+| s2-rest-C-C | Client | Shells under pseudo-terminals with `github.com/creack/pty` 1.1.24, the ring of output, input, sizes, the limit of 8, the keepers that hold shells across a restart of the client, and the agents' terminals through `terminal/create`. | New `src/client/internal/terminal/{shell,ring}.go`; `src/client/internal/serve/dispatch.go`; `src/client/internal/link/filter.go`; `go.mod` and `go.sum` (the one module) | s2-rest-C-K, s2-rest-A-C |
 | s2-rest-C-W | Website | The terminal panel and the Terminal entry on the Go server, the sessions of a place, xterm.js 5.5.0, the extra keys, the read-only state and "Take over", reattachment, the switch in Remote access, and "Paste in terminal". | `src/frontend/src/screens/terminal.tsx`, `src/frontend/src/terminal-launch.tsx`, `src/frontend/src/app.tsx` (the panel and the sidebar entry only), `src/frontend/src/screens/repo.tsx` (the panel only), `src/frontend/src/thread.tsx` ("Paste in terminal" only), `src/frontend/src/screens/service.tsx` (the switch only), new `src/frontend/src/server/terminals.ts`, `src/frontend/src/server/api.ts`, `src/frontend/package.json` and `pnpm-lock.yaml` (`@xterm/xterm` only), `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/terminals.spec.ts` | s2-rest-C-K, s2-rest-B-W. Browser checks wait for s2-rest-C-S. |
-| s2-rest-C-X | Stack | The paired checks C1 to C5, and the proxy rule for the attachment stream. | New `src/linktest/stage_two_rest_c_terminals_test.go`; `deploy/Caddyfile` (the time limit of `AttachTerminal` only) | s2-rest-C-S, s2-rest-C-C, s2-rest-C-W |
+| s2-rest-C-X | Stack | The paired checks C1 to C6, and the proxy rule for the attachment stream. | New `src/linktest/stage_two_rest_c_terminals_test.go`; `deploy/Caddyfile` (the time limit of `AttachTerminal` only) | s2-rest-C-S, s2-rest-C-C, s2-rest-C-W |
 
 ### Sprint D: the stall watch and the workflow editor
 
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-D-K | Contract | The contract of sprint D. | `src/contracts/proto/lgtm/v1/settings.proto`; new `src/contracts/proto/lgtm/v1/workflows.proto`; `src/contracts/proto/lgtm/v1/work.proto` (comments only); the generated code; the generation list | s2-rest-B-K |
-| s2-rest-D-S1 | Server | The stall watch: the settings in the sweep, the stall of a lead and of claimed work, the nudge, the replacement, the wait for a full machine, the crash retries and the idle-team shutdown. | `src/server/internal/agents/sweep.go`, `src/server/internal/agents/workers.go` (the wait only), `src/server/internal/agents/resume.go` (the crash retries only), new `src/server/internal/agents/stall_watch.go` and `src/server/internal/agents/migrations/0015_stall_watch.sql`, `src/server/internal/teams/stall.go`, `src/server/internal/app/start.go` | s2-rest-D-K, s2-rest-B-S |
-| s2-rest-D-S2 | Server | `WorkflowService`: overrides and versions in PostgreSQL, validation, clones, saves, restores and deletion; the Library reads the database in place of a folder. | `src/server/internal/workflow/{library,service,workflow}.go`, new `src/server/internal/workflow/{overrides,versions}.go` and `src/server/internal/workflow/migrations/0002_workflow_overrides.sql`; `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-D-K |
-| s2-rest-D-W | Website | Settings → Stall watch and Settings → Workflow on the Go server; the Workflows page on the Go server, editing the server's model, with validation, versions, restore and deletion. | `src/frontend/src/screens/service.tsx` (those two sections only), `src/frontend/src/screens/workflows.tsx`, `src/frontend/src/app.tsx` (the Workflows route only), new `src/frontend/src/server/workflows.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/workflow-editor.spec.ts` | s2-rest-D-K, s2-rest-B-W. Browser checks wait for s2-rest-D-S1 and s2-rest-D-S2. |
+| s2-rest-D-S1 | Server | The stall watch: the settings in the sweep, the stall of a lead and of assigned work, the one wake, the replacement, the wait and the tries after a usage limit, the restarts after a crash, and the closing of an idle team, with the mock's defaults. | `src/server/internal/agents/sweep.go`, `src/server/internal/agents/workers.go` (the wait only), `src/server/internal/agents/resume.go` (the crash retries only), new `src/server/internal/agents/stall_watch.go` and `src/server/internal/agents/migrations/0015_stall_watch.sql`, `src/server/internal/teams/stall.go`, `src/server/internal/app/start.go` | s2-rest-D-K, s2-rest-B-S |
+| s2-rest-D-S2 | Server | `WorkflowService`: override files in the owner's folder and in a repository's `.lgtm` folder, read and written through the service stream, with versions beside each file; blocks with roles and steps in the `Workflow` message and the Workflow part; validation, clones, saves, restores and deletion. | `src/server/internal/workflow/{library,service,workflow}.go`, new `src/server/internal/workflow/{overrides,versions}.go` and `src/server/internal/workflow/migrations/0002_workflow_overrides.sql`; `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-D-K |
+| s2-rest-D-W | Website | Settings → Stall watch and Settings → Workflow on the Go server; the Workflows page on the Go server, editing phases, blocks with roles and steps, and moves, with validation, versions, restore and deletion. | `src/frontend/src/screens/service.tsx` (those two sections only), `src/frontend/src/screens/workflows.tsx`, `src/frontend/src/app.tsx` (the Workflows route only), new `src/frontend/src/server/workflows.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/workflow-editor.spec.ts` | s2-rest-D-K, s2-rest-B-W. Browser checks wait for s2-rest-D-S1 and s2-rest-D-S2. |
 | s2-rest-D-X | Stack | The paired checks D1 to D5. | New `src/linktest/stage_two_rest_d_{stall,workflows}_test.go` | s2-rest-D-S1, s2-rest-D-S2, s2-rest-D-W |
 
 ### Sprint E: notifications and the first run
@@ -792,8 +823,8 @@ New files of the server and the client include their tests.
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-F-K | Contract | The contract of sprint F. | New `src/contracts/proto/lgtm/link/v1/actions.proto` and `src/contracts/proto/lgtm/v1/actions.proto`; `src/contracts/proto/lgtm/link/v1/{commands,events,serve}.proto`; the generated code; the generation list | s2-rest-A-K |
-| s2-rest-F-S | Server | `ActionService`, the queue of runs per machine, the commands and reports, the roles from a project's settings, the mark of a failed full run, the current checks for Status, and the evidence of a merge. | New `src/server/internal/actions/{service,store,queue,reports,evidence,migrate}.go` and `src/server/internal/actions/migrations/0001_actions.sql`; `src/server/internal/link/parts.go` and `src/server/internal/link/inbox.go` (the new command and report kinds only); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-F-K, s2-rest-B-S |
-| s2-rest-F-C | Client | The reading of action files with `gopkg.in/yaml.v3` 3.0.1, the runner with its temporary worktree, jobs, steps, time limits and cancellation, the JUnit counts, the logs with their 7 days, and `GitDiffStat`. | New `src/client/internal/actions/{parse,run,junit,logs}.go`; `src/client/internal/link/runner_commands.go` (the two commands only); `src/client/internal/serve/dispatch.go`; `src/client/internal/checkout/git.go` (`GitDiffStat` only); `src/client/internal/link/filter.go`; `src/client/internal/app/client.go` (the sweep of old logs); `go.mod` and `go.sum` (the one module) | s2-rest-F-K, s2-rest-A-C |
+| s2-rest-F-S | Server | `ActionService`, the triggers, the tool `run_action` with its notice, the starter of each run, the nightly full run, the queue of runs per machine, the commands and reports, the roles from a project's settings, the mark of a failed full run, the current checks for Status, and the evidence of a merge. | New `src/server/internal/actions/{service,store,queue,reports,evidence,migrate}.go` and `src/server/internal/actions/migrations/0001_actions.sql`; `src/server/internal/link/parts.go` and `src/server/internal/link/inbox.go` (the new command and report kinds only); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-F-K, s2-rest-B-S |
+| s2-rest-F-C | Client | The pinned `nektos/act` runner on the host, with its fixture of what it runs; the reading of action files with `gopkg.in/yaml.v3` 3.0.1, the runner with its temporary worktree, jobs, steps, time limits and cancellation, the JUnit counts, the logs with their 7 days, and `GitDiffStat`. | New `src/client/internal/actions/{parse,run,junit,logs}.go`; `src/client/internal/link/runner_commands.go` (the two commands only); `src/client/internal/serve/dispatch.go`; `src/client/internal/checkout/git.go` (`GitDiffStat` only); `src/client/internal/link/filter.go`; `src/client/internal/app/client.go` (the sweep of old logs); `go.mod` and `go.sum` (the one module) | s2-rest-F-K, s2-rest-A-C |
 | s2-rest-F-W | Website | The Actions view on the Go server with files, runs, filters, progress, logs and the mark; "Open in Files"; Settings → Workflow → Tests of a project; the checks on Status; the evidence in Git → Review merge. | `src/frontend/src/screens/workflow.tsx` (`ActionsTab`, the checks of the Overview and the tests of `WorkflowSettings` only), `src/frontend/src/screens/git.tsx` (Review merge only), `src/frontend/src/app.tsx` (the Actions tab only), new `src/frontend/src/server/actions.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/actions.spec.ts` | s2-rest-F-K, s2-rest-A-W. Browser checks wait for s2-rest-F-S. |
 | s2-rest-F-X | Stack | The paired checks F1 to F5. | New `src/linktest/stage_two_rest_f_{fixture,actions}_test.go`; new `src/linktest/testdata/actions/` | s2-rest-F-S, s2-rest-F-C, s2-rest-F-W |
 
@@ -812,7 +843,7 @@ New files of the server and the client include their tests.
 | Item | Side | What it builds | Files it may edit | Waits for |
 |---|---|---|---|---|
 | s2-rest-H-K | Contract | The contract of sprint H. | `src/contracts/proto/lgtm/link/v1/{tools,serve}.proto`; new `src/contracts/proto/lgtm/v1/mockups.proto`; the generated code; the generation list | s2-rest-G-K |
-| s2-rest-H-S | Server | The tools `record_mocks` and `record_design` with the check of every path, revisions and changes, `MockupService`, mockup frames at a commit, approvals with the lead's notice, feedback, the uses of the main design, the design file, and the OpenPencil frame. | New `src/server/internal/mockups/{service,store,tools,frames,design,migrate}.go` and `src/server/internal/mockups/migrations/0001_mockups.sql`; `src/server/internal/teams/tools.go` (the dispatch of the two tools only); `src/server/internal/display/frames.go` (a frame that reads at a commit, and one that passes to the editor); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-H-K, s2-rest-G-S |
+| s2-rest-H-S | Server | The tools `record_mocks`, `record_design` and `reply_on_mockup` with the check of every path, the move to Plan of an approved design, the saves of OpenPencil, revisions and changes, `MockupService`, mockup frames at a commit, approvals with the lead's notice, feedback, the uses of the main design, the design file, and the OpenPencil frame. | New `src/server/internal/mockups/{service,store,tools,frames,design,migrate}.go` and `src/server/internal/mockups/migrations/0001_mockups.sql`; `src/server/internal/teams/tools.go` (the dispatch of the two tools only); `src/server/internal/display/frames.go` (a frame that reads at a commit, and one that passes to the editor); `src/server/internal/api/server.go`; `src/server/internal/app/start.go` | s2-rest-H-K, s2-rest-G-S |
 | s2-rest-H-C | Client | The two tools in the tools program, `ResolveObjects` and `StatFile`. | `src/client/internal/runner/tools.go`, `src/client/internal/runner/codex_tools.go` (the two tools only); `src/client/internal/checkout/files.go`; `src/client/internal/serve/dispatch.go`; `src/client/internal/link/filter.go` | s2-rest-H-K, s2-rest-A-C |
 | s2-rest-H-W | Website | Screens, revisions, changes, compare, components, data, approvals, feedback, the main design's uses, the design file with flows, components and values, and "Open in OpenPencil", on the Go server. | `src/frontend/src/screens/mocks.tsx`, `src/frontend/src/screens/design.tsx`, `src/frontend/src/screens/repo.tsx` (the Design tab only), new `src/frontend/src/server/mockups.ts`, `src/frontend/src/server/api.ts`, `src/frontend/src/texts/en.json`, a new `src/frontend/e2e/mockups.spec.ts` | s2-rest-H-K, s2-rest-G-W. Browser checks wait for s2-rest-H-S. |
 | s2-rest-H-X | Stack | The paired checks H1 to H5, and OpenPencil's web editor as a service of the stack. | New `src/linktest/stage_two_rest_h_{fixture,mockups,design}_test.go`; new `src/linktest/testdata/mockups/`; `deploy/compose.yaml` (the editor service only); a new `deploy/editor.Dockerfile` from `third_party/open-pencil/Dockerfile.editor` | s2-rest-H-S, s2-rest-H-C, s2-rest-H-W |
@@ -822,6 +853,15 @@ The client's `serve/dispatch.go`, `link/filter.go` and `checkout/*.go` are edite
 The server's `api/server.go` and `app/start.go` are edited by the server items in the order of the sprints, and D-S1 before D-S2.
 The website's `server/api.ts`, `texts/en.json` and `app.tsx` are edited by the website items in the order of the sprints.
 No item edits `src/mock-server/`. The sample mode keeps its own data.
+
+### Sprint I: lines of the mock that no design owned
+
+| Item | Side | What it builds | Files it may edit | Waits for |
+|---|---|---|---|---|
+| s2-rest-I-K | Contract | The fields of sprint I: the defaults in `ServiceSettings`, `Team.need_to_know` with its call, `ProjectSettings` with the machine for new agents and the two grants, and the recommendation, rationale, references, task and statement of a request and of the asking tools. | `src/contracts/proto/lgtm/v1/{settings,teams,projects,requests}.proto`; `src/contracts/proto/lgtm/link/v1/tools.proto`; the generated code | s2-rest-B-K |
+| s2-rest-I-S | Server | The defaults, the need-to-know rule of channels, the machine for new agents, the grants and their checks in the lead's tools, and requests with recommendations, tasks and statements. | The teams, projects, requests and messages parts of `src/server/internal/`, only for these rules, and their tests | s2-rest-I-K |
+| s2-rest-I-C | Client | The new arguments of the asking tools. | `src/client/internal/runner/tools.go` and `codex_tools.go` (those tools only) | s2-rest-I-K |
+| s2-rest-I-W | Website | Settings → Defaults, the need-to-know switches, "Runs on", the grants, and the request card's recommendation and "Accept" on the Go server. | `src/frontend/src/screens/service.tsx`, `src/frontend/src/ui.tsx` (`BriefCard` only), `src/frontend/src/screens/messages.tsx`, `src/frontend/src/texts/en.json` | s2-rest-I-K. Browser checks wait for s2-rest-I-S. |
 
 ## Paired checks
 
@@ -838,30 +878,31 @@ The browser parts run in the loopback namespace of the browser suite.
 | A6 | Paths never leave a checkout | A path with `..`, a symbolic link to a folder outside, and a path under `.git` are each refused. A folder or an agent that the client does not know is refused. The main checkout refuses a save and a commit with "The main checkout is read-only here." |
 | A7 | An offline machine | The client stops. Files and Git keep the last listing and say that the machine is not connected. The client starts, and the view works again. |
 | A8 | The service stream survives what it should | A server restart and a dropped stream each end the calls in flight with `unavailable`, and the client opens a new service stream after the next Welcome. A 65th open call is refused with "The machine is busy." |
-| B1 | Service settings take effect | The public address appears in a new machine token. The identity "Me" with a connected stand-in GitHub account is the author of the next commit of a new worker. With removal of credits on, a project's merge message has no `Co-Authored-By:` line. Two pages that save on the same revision: the second is refused. |
-| B2 | About and restart | About shows the version, the database, the vault, the machines and the licence. The update check says that no release source is set, and with a stand-in source, that a newer version exists. Restart ends the server with status 75. The stack starts it again, and a working lead goes on. |
+| B1 | Service settings take effect | The public address appears in a new machine token. With "Me" and a connected stand-in GitHub account, the next commit of a new worker carries that account, and a push reaches a stand-in remote with that account's token from `GetPushToken`; with "The bot", the bot's name and token are used. With removal of credits on, a project's merge message has no `Co-Authored-By:` line. Two pages that save on the same revision: the second is refused. |
+| B2 | About and restart | About shows the version, the data folder, the database, the vault, the machines and the licence. The update check says that no release source is set, and with a stand-in source, that a newer version exists. Restart ends the server with status 75. The stack starts it again, and a working lead goes on. |
 | B3 | A project changes | A new name shows everywhere, and the branch is the same. A new goal reaches the lead as a notice. An archived project is restored. A deleted archived project leaves every list, and a deletion of an active project is refused. |
-| B4 | A project's workflow settings | A project with agent review off and 2 full rounds: the next sprint's copy has both. An earlier sprint keeps its copy. With automatic merge of fix sprints on, a fix sprint moved to Done under `fix_users_cannot_see` sends the project's merge without the owner. |
+| B4 | A project's workflow settings | A project with agent review off and 2 full rounds: the next sprint's copy has both. An earlier sprint keeps its copy. A new project has automatic merge of fix sprints and the nightly full run on. A fix sprint moved to Done under `fix_users_cannot_see` after a passing full run merges into the project's branch without the owner, and a merge into the base branch still waits for the owner. |
 | B5 | A machine’s agent limit | The owner sets the limit to 1. The machine shows 1, the client receives it in its state, and a second worker's start is refused as a full machine. The first agent keeps running. Clearing the limit returns the machine's own. |
 | B6 | A generated commit message | With the stand-in as the model for Git messages, "Generate" fills one line from the staged patch. A model that the machine does not offer is refused with its sentence. |
 | C1 | A real shell | With terminals on, the owner opens a terminal in a project. The prompt shows. `printf`, `cd`, `git status` and a full-screen program work. Control and C stops `sleep 100`. With terminals off, an open is refused, and turning them off closes the open one. |
 | C2 | Sessions | The owner opens three terminals in different checkouts, renames one, switches between them and closes one. A ninth on the machine is refused. |
-| C3 | Reattach and take over | A reload shows the same shell and its recent output. A second browser attaches read-only, and its keys are refused until "Take over". A server restart and a dropped stream keep the shell, and both pages reattach. A client restart ends it, and the page says so. |
+| C3 | Reattach and take over | A reload shows the same shell and its recent output. A second browser attaches read-only, and its keys are refused until "Take over". A server restart, a dropped stream and a client restart keep the shell, and both pages reattach. A shell without a page ends after 5 minutes under a controlled clock. |
 | C4 | Nothing of a terminal is stored | After C1 to C3, no table of the database and no log line of the server or the client holds a byte that was typed or shown. |
 | C5 | Paste from a message | An agent's message holds a shell block. "Paste in terminal" opens the project's terminal and puts the command at the prompt without running it. |
-| D1 | Stall settings take effect | With a worker time of 1 minute under a controlled clock, the lead hears of a silent worker after 1 minute. A silent lead puts an entry on the bell. A claimed task of an idle holder reaches the lead. With stall watch off, none of them happens. |
-| D2 | Nudge, replacement, waiting and retries | A nudge reaches the stalled worker. The second stall with replacement at 2 stops the worker and queues its task. A start on a full machine waits and starts when a place frees. A harness process that dies is resumed once with one crash retry, and not a second time. An idle team is stopped after its time. |
-| D3 | Clone and edit a workflow | The owner clones the shipped build loop as a repository's override, adds a phase, a move with a gate, and changes a setting. A move to a missing phase shows its problem before a save. The repository's next sprint keeps the new copy, and an older sprint keeps its own. |
-| D4 | Versions | Two pages edit version 1. The first save makes version 2, and the second is refused. Restoring version 1 makes version 3 with version 1's content. After 21 saves, 20 versions are kept. |
-| D5 | Delete and order | Deleting the repository's override makes its projects use the service's override, and deleting that one the shipped workflow. Settings → Workflow shows the order and sets the defaults of the service's override. |
+| C6 | An agent's session | The stand-in runs a command through `terminal/create`. The panel lists the agent's session, the owner's page watches its output, and its keys are not sent. "Take over agent session" interrupts the command, the stand-in's tool call ends as interrupted, and the owner's keys reach the shell. |
+| D1 | Stall settings take effect | A new server shows the mock's values. With a worker time of 1 minute under a controlled clock, the silent worker gets one wake, and its lead hears of it 10 minutes later. A silent project lead puts an entry on the bell. An assigned task that its holder has not started reaches the lead after 5 minutes. With stall watch off, none of them happens. |
+| D2 | Nudge, replacement, waiting and retries | The second stall in a row with replacement at 2 stops the worker and queues its task. An agent stopped by a usage limit is tried again after the wait, and stops after the last try with the failure on the bell. A harness process that dies is resumed once with one restart, and not a second time. An idle team is stopped after its time, and its branch stays. |
+| D3 | Clone and edit a workflow | The owner clones the shipped build loop as a repository's override, which becomes a file of its `.lgtm` folder, adds a phase with a block, a role and steps, a move with a gate, and changes a setting. A move to a missing phase shows its problem before a save. The repository's next sprint keeps the new copy, and an older sprint keeps its own. |
+| D4 | Versions | Two pages edit version 1. The first save makes version 2, and the second is refused. Restoring version 1 makes version 3 with version 1's content. After 21 saves, 20 versions are kept beside the file. |
+| D5 | Delete and order | Deleting the repository's override file makes its projects use the owner's override, and deleting that one the shipped workflow. Settings → Workflow chooses the owner's folder, shows the order, and sets the defaults of the owner's override. |
 | E1 | ntfy | The owner sets a stand-in ntfy server with a token. The test arrives with the token. The page shows only that a token is set. A question of an agent arrives with its title and link. |
 | E2 | Email | The owner sets a stand-in mail server with STARTTLS. The test arrives. An approval arrives as mail with its link. A wrong password shows the server's refusal as the reason. |
 | E3 | Events and quiet hours | A sprint that is done sends nothing while its event is off. A question in quiet hours is held and sent at their end. An agent failure in quiet hours with the bypass is sent at once. |
 | E4 | History and retries | A stand-in that refuses once makes a delivery that the automatic retry sends. A stand-in that refuses twice leaves it failed with its reason, and the owner's retry sends it. The history opens the question's page and marks all read. The invitation on Home disappears after ntfy is on. |
 | E5 | The first run | A fresh server opens the first run after the sign-in. The owner enters a folder, sees its branch and remote, writes a goal and chooses the model. The project starts, and the first run does not open again. |
-| F1 | Actions list and open | The repository's four action files list with their triggers, jobs and steps, and the unsupported `uses` step is marked. "Open in Files" opens the file. |
+| F1 | Actions list and open | The repository's four action files list with their triggers, jobs and steps. "Open in Files" opens the file. |
 | F2 | A run progresses and ends | The owner runs the check. It runs on the lead's head commit in a temporary worktree, which is gone afterwards. Each step's state and log grow while it runs. The run ends passed with the counts of its JUnit report, its commit, branch and times. |
-| F3 | Failures, refusals and cancellation | A failing test gives a failed run with its failures. A file with `strategy` is refused at its start, naming the key. A second run on the machine waits as queued. Cancel stops a running step's process group. A client that never takes the run gives an errored run. |
+| F3 | Failures, refusals and cancellation | A failing test gives a failed run with its failures. A file with a matrix runs each of its jobs. A job with `services` is refused at its start, naming the key. A push through LGTM Studio starts the action whose trigger names the branch, and an agent's `run_action` starts a run that names the agent, and the agent hears its outcome. A second run on the machine waits as queued. Cancel stops a running step's process group. A client that never takes the run gives an errored run. |
 | F4 | Past runs, the mark and Status | Runs filter by action. A failed full run on the project's branch marks the view, and a passed one clears it. Status shows the newest check and full run. |
 | F5 | The evidence of a merge | A merge that waits for the owner shows the full run on its head, the newest review's verdict and grade, and the size of the change. |
 | G1 | Previews are kept | The owner adds a preview with a name, a command, a port and a machine, changes its command, and removes another. A duplicate name is refused. |
@@ -870,9 +911,9 @@ The browser parts run in the loopback namespace of the browser suite.
 | G4 | The map | "Draw" sends the lead the message, and the map shows "being built". The stand-in writes `floorplan/index.html` and `graph.json` and ends its turn. The map shows with its build time and counts, in a frame. A symbolic link in place of the page is refused. |
 | H1 | Mockups are recorded | The stand-in designer commits two screens and records them. The Design view shows both with revision 1 and their thumbnails. A second record changes one file, and that screen shows changed, revision 2, and an unseen change. A record with a missing path is refused. |
 | H2 | Mockups are read and compared | A screen opens at phone and desktop size with its states. Compare shows revision 1 beside revision 2. Marking the change seen clears it. Components and data fields list with their uses and matches. |
-| H3 | Approval and feedback | Feedback on a screen reaches the lead as the owner's message. The owner approves a screen, then the whole design, and the lead receives the notice. |
+| H3 | Approval and feedback | Feedback on a screen reaches its designer as the owner's message, and the designer's `reply_on_mockup` shows under the comment. The owner approves a screen, then the whole design; the project moves to Plan, and the lead receives the notice. |
 | H4 | The repository's design | The repository agent's record lists flows, components and values. Its screens list the projects that change them. "Create the design file" sends the agent the message. The file's path and last change show. |
-| H5 | OpenPencil | "Open in OpenPencil" opens the stack's editor in a frame with the repository's design file, read-only. |
+| H5 | OpenPencil | "Open in OpenPencil" opens the stack's editor in a frame with the repository's design file. A save there writes the file into the repository agent's checkout, and the agent hears of it. |
 | R | All of it, for real | On the everyday stack with the real harnesses, the owner edits and commits in Files, merges in Git, works in a terminal from a phone, runs this repository's check action, previews the website, and builds the map. This is the owner's own check. |
 
 ## What the owner asked for, and what this design adds
@@ -893,57 +934,54 @@ The browser parts run in the loopback namespace of the browser suite.
 
 These are not in the work items.
 
-- An agent's own tool to run an action, and a notice when the run ends, as the owner's idea of 2026-11-23 describes.
-- Runs that follow the triggers of an action file, such as a push or a schedule.
-- More of GitHub Actions: expressions, a matrix, secrets, services, and actions from the marketplace.
-- Saving a design from OpenPencil back into the checkout.
 - WebSocket upgrades through a preview, for hot reload.
+- More of GitHub's Actions tab than the mock shows: pages of runs, stop and rerun, turning an action off, and a run summary (issue 1615).
+- Secrets of a run other than `GITHUB_TOKEN`, and jobs that need containers or services.
 - A frame on a host name of its own instead of a port of its own.
-- Watching an agent's running shell command in a terminal, and taking it over.
-- Terminals that survive a restart of the client, as agents do with their keepers.
 - Creating, renaming and deleting files in Files.
 - Pictures of mockups taken on the server, instead of frames drawn small.
-- Agents' replies on a mockup's comments.
 - Labels on files, from the idea of 2026-11-29, set in Files.
 - Notification carriers other than ntfy and email.
 
-## Choices for the owner, each with the default taken
+## Choices taken
 
-1. **A service stream beside the link** carries reads, writes, terminals and pages, instead of folder operations through stored commands. Default: the stream, with no history for its calls.
-2. **The main checkout is read-only** in Files and Git. Default: read-only, as decided for the base branch on 2026-11-12.
-3. **Files edits only existing text files.** Default: no file is created, renamed or deleted from the website.
-4. **Discard never deletes an untracked file.** Default: untracked files stay.
-5. **Git runs no hook** for the owner's commits, updates and integrations. Default: no hooks, as for the merges of part 5.
-6. **A generated commit message** costs a short session of the chosen model, and its tokens are not counted on Usage. Default: not counted.
-7. **Terminals** are off by default, end 30 minutes after the last page leaves, end when their client restarts, and number at most 8 per machine. The old engine kept a detached shell for 5 minutes. Default: those values.
-8. **"Read-only" means that another page holds the input.** Watching an agent's own command is an addition. Default: as stated.
-9. **Terminal input travels in short calls** gathered for 10 milliseconds, not over a WebSocket. Default: short calls, so that everything stays in the contract.
-10. **The identity setting changes the author and committer of commits.** A push still shows the machine's credentials. "LGTM Studio" needs an address from the owner. Default: as stated.
-11. **Removing agent credits** removes credit lines from the merge messages that the client writes, and turns off Claude Code's own credit lines in the agent's harness folder. Commits already made are not rewritten. Default: as stated, and off.
-12. **The "data folder" of About** becomes the name of the database and the state of the vault, because the Go server keeps no folder of data. Default: as stated.
-13. **The update check reads `LGTM_RELEASE_URL`.** No release source exists today, so the check says so. Default: as stated.
-14. **A restart is an exit with status 75** that the stack's restart policy follows. Default: as stated.
-15. **Deleting a project hides it for good** and removes nothing on a machine. Default: as stated.
-16. **Automatic merge of a fix sprint counts as the owner's approval** of that merge. Default: off.
-17. **Workflow overrides live in PostgreSQL,** and the folder of workflow files of the loop design is removed. The line "Choose the workflow override folder" becomes "see where overrides are kept and their order". The decision of 2026-11-23 put versions beside the file; here they are kept beside the override in the database. Default: the database, because the server runs in a container and its backup covers the database.
-18. **The editor edits the model that the server runs.** The old editor's blocks and roles do not exist in it, and a phase is a block of the diagram. Default: as stated.
-19. **The last 20 versions** of an override are kept. Default: 20, the proposal of 2026-11-23.
-20. **Stall defaults:** worker 10 minutes, lead 30 minutes, claimed work 60 minutes, no nudge, no replacement, no wait for a full machine, no crash retries, no idle-team shutdown. Default: these, so that nothing changes unless the owner turns it on.
-21. **Notifications held in quiet hours are sent one by one at their end.** Default: one by one, oldest first.
-22. **A failed delivery is retried once by itself,** after 1 minute. Default: once.
-23. **Email needs STARTTLS or TLS,** except to a loopback host. Default: as stated.
-24. **Actions run a subset of GitHub Actions,** only when the owner presses Run, one run at a time on a machine, on the head commit in a temporary worktree. Other `uses` steps are skipped, and other keys refuse the run. Default: as stated.
-25. **Test counts come from JUnit reports** under `LGTM_TEST_REPORTS`. A repository whose tests write no report shows no counts. Default: as stated.
-26. **Logs stay on the machine for 7 days.** The server keeps none, so a removed machine's logs are gone. Default: as stated.
-27. **A frame gets a port of its own,** by the foundation design of 2026-11-25, from 20 ports starting at 8790. A port forward or a proxy must cover the range. Default: ports, with host names as an addition.
-28. **Previews run a command,** as the kept lines say. The idea of 2026-11-23 to load a given address instead stays an idea. Default: commands.
-29. **WebSocket upgrades are not passed** to a preview, so hot reload does not reach the frame. Default: refused, and the owner reloads.
-30. **The map is built by the agent** with Floorplan, after a message from LGTM Studio. Whether Floorplan is available to the agent belongs to part 10. Default: the message only.
-31. **Mockups and the design file are described by agents** through two new tools. Default: as stated.
-32. **Thumbnails are frames drawn small,** live only when clicked. Default: as stated.
-33. **Comments are the owner's feedback only.** An agent answers in its thread. Default: as stated.
-34. **Approving the whole design tells the lead,** and the project's phase is not moved by the server. Default: as stated.
-35. **A new design file is made by the repository agent.** Default: a message to the agent.
-36. **OpenPencil opens read-only,** from a service of the stack built from the pinned commit. Default: read-only.
-37. **The sample mode and the mock server do not change.** Default: as stated.
-38. **The new sentences are proposed copy,** shown to the owner before the website is built: "The machine is not connected.", "The machine did not answer in time.", "The machine is busy.", "The path is not valid.", "The main checkout is read-only here.", "The file changed since you opened it.", "The file is larger than 64 MiB.", "The owner changed {path}.", "The checkout has uncommitted changes.", "The agent of this checkout is working.", "The team cannot be integrated yet.", "The conflict changed.", "The settings changed since you opened them.", "The model for Git messages is not available on this machine.", "The owner changed the goal: {goal}", "Terminals are turned off in Settings.", "Another page holds this terminal.", "You have written nothing for {time}. Say what you are doing.", "The start waits for a free place on the machine.", "The workflow is not valid.", "The workflow changed since you opened it.", "Not supported.", "Build the codebase map with Floorplan in your checkout, or bring it up to date.", "A path of the mockups is not in the commit.", "The owner approved the design.", "Feedback on {screen}: {text}" and "Create the repository's design file with OpenPencil, commit it, and record it with record_design."
+Each earlier choice is now decided. "Mock" means the website mock decides it, by the owner's decision of 2026-12-02. "Detail" means it is a choice of how to build, taken with its default.
+
+1. **A service stream beside the link** carries reads, writes, terminals and pages. Detail.
+2. **The main checkout is read-only** in Files and Git. Mock: "Read-only" and "Agents never edit the base branch directly" of `screens/files.tsx`.
+3. **Files edits only existing text files.** Mock: Files offers Save, Commit, Download and Copy path, and no create, rename or delete.
+4. **Discard never deletes an untracked file.** Detail.
+5. **Git runs no hook** for the owner's commits, updates and integrations. Detail.
+6. **A generated commit message is not counted on Usage.** Detail.
+7. **Terminals** are off until the owner turns on "Project terminal", live 5 minutes after the last page leaves, and outlive a restart of the client. Mock: `service.remote.project_terminal` and the terminal texts of `live/terminal.tsx` and `screens/terminal.tsx`. Detail: at most 8 per machine.
+8. **"Read-only" includes an agent's own session.** Mock: "Watch agent session" and "Take over agent session".
+9. **Terminal input travels in short calls** gathered for 10 milliseconds. Detail.
+10. **Pushes and pull requests appear as the bot or the owner.** Mock: "Pushes and pull requests appear as" in Connections, and "On GitHub, appear as" in Project Settings.
+11. **Removing agent credits** is off by default and changes no commit already made. Mock: `removeCredits: false` of the mock's settings. Detail: the merge messages and Claude Code's own credit setting.
+12. **About shows the data folder.** Mock: "Data folder" of About.
+13. **The update check reads `LGTM_RELEASE_URL`.** Detail.
+14. **A restart is an exit with status 75.** Detail.
+15. **Deleting a project hides it for good** and removes nothing on a machine. Mock: the deletion text of Project Settings.
+16. **Fix sprints that users cannot see merge on their own,** on for a new project, never into the base branch. Mock: "Fix sprints merge on their own" with `autoMergeFix: true`.
+17. **Workflow overrides are files** in the owner's folder and in a repository's `.lgtm` folder. Mock: "Your overrides", "A .lgtm folder in a repository wins over your overrides", and `workflowPath`.
+18. **The editor edits phases, blocks with roles and steps, and moves.** Mock: the editor of `screens/workflows.tsx`.
+19. **The last 20 versions** of an override are kept. Detail.
+20. **Stall watch values** are the mock's: assigned work 5 minutes, worker 10, lead 20, one wake first, replacement after 3 stalls, a wait of 5 minutes after a usage limit with 12 tries, 1 restart after a crash, and an idle team closed after 60 minutes. Mock: the Stall watch section of Settings.
+21. **Notifications held in quiet hours** are sent at their end when their work is still open. Mock: "Open alerts are sent when quiet hours end." Detail: oldest first.
+22. **A failed delivery is retried once by itself,** after 1 minute, and "Retry" sends it again. Detail.
+23. **Email needs STARTTLS or TLS,** except to a loopback host. Mock: "Plain connection on 127.0.0.1 only".
+24. **Actions run as their files say,** by the owner's Run, an agent's tool, or a trigger. Mock: the runs started by agents and by LGTM Studio, the nightly full run, and the action files of `actions-data.ts`. Detail: the pinned `nektos/act` on the host, one run at a time on a machine.
+25. **Test counts come from JUnit reports.** Detail.
+26. **Logs stay on the machine for 7 days.** Detail.
+27. **A frame gets a port of its own.** Detail.
+28. **Previews run a command.** Mock: the preview's command, port and machine in `screens/browser.tsx`.
+29. **WebSocket upgrades are not passed** to a preview. Detail.
+30. **The map is built by an agent** with Floorplan. Mock: "An agent is reading the code" of `screens/map.tsx`.
+31. **Mockups and the design file are described by agents** through tools. Detail.
+32. **Thumbnails are frames drawn small.** Mock: the small `Frame` of `screens/mocks.tsx`.
+33. **Comments carry the agents' replies.** Mock: the designer's replies under a comment in `screens/mocks.tsx`.
+34. **Approving the whole design moves the project to Plan.** Mock: "Design approved. The project moved to Plan."
+35. **A new design file is made by the repository agent.** Detail.
+36. **OpenPencil edits, and a save reaches the checkout.** Mock: "Edit design".
+37. **The sample mode and the mock server do not change.** Detail.
+38. **New sentences follow the owner's rule of 2026-11-30.** Detail: the builder keeps the mock's words, writes new sentences as labels and outcomes only, and lists them in its result for the owner to read afterwards. The expected new sentences are "The machine is not connected.", "The machine did not answer in time.", "The machine is busy.", "The path is not valid.", "The main checkout is read-only here.", "The file changed since you opened it.", "The file is larger than 64 MiB.", "The owner changed {path}.", "The checkout has uncommitted changes.", "The agent of this checkout is working.", "The team cannot be integrated yet.", "The conflict changed.", "The settings changed since you opened them.", "The model for Git messages is not available on this machine.", "The owner changed the goal: {goal}", "Terminals are turned off in Settings.", "Another page holds this terminal.", "You have written nothing for {time}. Say what you are doing.", "The workflow is not valid.", "The workflow changed since you opened it.", "Build the codebase map with Floorplan in your checkout, or bring it up to date.", "A path of the mockups is not in the commit.", "The owner approved the design.", "Feedback on {screen}: {text}" and "Create the repository's design file with OpenPencil, commit it, and record it with record_design."

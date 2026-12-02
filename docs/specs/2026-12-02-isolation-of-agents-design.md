@@ -27,6 +27,8 @@ Every field number below is written as "next free", with today's next free numbe
 | 2026-11-30 | Testing is in proportion: a few end-to-end checks for each visible outcome, and unit tests for new code. |
 | 2026-12-01 | The owner placed this part last in stage 2, as part 12. |
 | 2026-12-01 | A designer's additions are not approved by being in a design. The additions of this design are listed apart, and no work item builds them. |
+| 2026-11-30 | Builders change visible texts as their item needs, and list every change afterwards for the owner to read. |
+| 2026-12-02 | What the website mock in `src/frontend/` shows is decided. The earlier choices of this design are taken below. |
 
 ## What happens today
 
@@ -218,8 +220,8 @@ Shared files are limited to the named additions. All other files belong only to 
 
 ### Words on the screen
 
-The builder of the website item shows its sentences to the owner before the website is built, as sprint 10 did.
-The proposed words are labels and outcomes only: "Isolation", "Bubblewrap", "Seatbelt", "Works", "Missing", "Refused", "Isolation unavailable on this machine.", "Isolation unavailable on Studio".
+The builder of the website item keeps the mock's words, writes new sentences as labels and outcomes only, and lists them in its result for the owner to read afterwards, by the rule of 2026-11-30.
+The expected words are labels and outcomes only: "Isolation", "Bubblewrap", "Seatbelt", "Works", "Missing", "Refused", "Isolation unavailable on this machine.", "Isolation unavailable on Studio".
 
 ## How part 12 is proven done
 
@@ -273,15 +275,17 @@ None of these is in a work item.
 - A filter of system calls inside the sandbox.
 - A deny of the keychain's services in the macOS profile.
 
-## Choices for the owner
+## Choices taken
 
-1. **A machine without working isolation runs no agent.** The default refuses every start there and shows the reason. The other way runs agents without a sandbox on such a machine and marks the machine "Not isolated".
-2. **The network is shared with the machine.** The harness and the agent reach the internet, the local network and the machine's loopback services, such as LGTM Studio's own server port and the stack's database when they run on the same machine. The default shares it. The other way is the addition of a private network.
-3. **Codex keeps its own sandbox, and a machine where it cannot nest runs Codex only at "Full access".** The default keeps the levels exactly as built. Ubuntu 24.04 and macOS may refuse the nesting. The other ways are a changed Codex adapter that sends `externalSandbox`, so that LGTM Studio's sandbox is Codex's only one, or Codex outside LGTM Studio's sandbox on such a machine.
-4. **One agent home for every agent of a machine.** Caches of Go, npm and other tools are then shared, and builds stay fast. Agents of one repository share its Git folder anyway. The other way is one home for each agent.
-5. **The Git folder's `config` and `hooks` are read-only.** An agent then cannot add a remote, set an upstream branch, or install a hook, and `git push -u` reports an error after it pushed. The default protects the client and the owner, who run Git in the same repository. The other way leaves them writable.
-6. **The owner's private keys stay hidden.** A push over Secure Shell (SSH) works only when the owner passes the SSH agent's socket through `agent_environment`. A push over Hypertext Transfer Protocol Secure (HTTPS) with a credential helper fails. The default hides `~/.ssh` apart from `known_hosts`. The other ways are a readable `~/.ssh`, or the addition of a push tool.
-7. **The Git identity is two copied keys.** The default copies `user.name` and `user.email` and nothing else from the owner's Git settings. The other way shows the owner's whole `~/.gitconfig`, with its credential helpers and includes.
-8. **Tools in the owner's home come only from the search path.** The default shows the folders of the agent's search path inside the owner's home. A tool that needs a further folder, such as Rust's toolchains in `~/.rustup`, fails. The other way is the addition of a setting with further folders.
-9. **The level "Read only" does not make the agent's folder read-only.** A level can rise while the agent lives, and a mount cannot change then. The default leaves the level to the harness and to part 2.
-10. **macOS gives less than Linux.** Other processes stay visible, `/private/tmp` stays shared, and the keychain stays reachable. The default accepts these limits of Seatbelt.
+Each earlier choice is now decided. "Mock" means the website mock decides it, by the owner's decision of 2026-12-02. "Detail" means it is a choice of how to build, taken with its default.
+
+1. **A machine without working isolation runs no agent,** and shows the reason. Detail, by the owner's decision of 2026-11-30 that agents run isolated.
+2. **The network is shared with the machine.** Detail.
+3. **Codex keeps its own sandbox, and a machine where it cannot nest runs Codex only at "Full access".** Detail.
+4. **One agent home for every agent of a machine.** Detail.
+5. **The Git folder's `config` and `hooks` are read-only.** Detail.
+6. **The owner's private keys stay hidden.** Detail. The pushes and pull requests that LGTM Studio makes use the token of the account chosen in Settings → Connections, by part 9.
+7. **The Git identity is two copied keys,** and the account chosen in part 9 replaces them through the environment. Detail.
+8. **Tools in the owner's home come only from the search path.** Detail.
+9. **The level "Read only" does not make the agent's folder read-only.** Detail.
+10. **macOS gives less than Linux,** and the limits of Seatbelt are accepted. Detail.

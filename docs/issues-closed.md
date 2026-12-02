@@ -3309,6 +3309,18 @@ Score: MINOR, severity 4 × fallout 3 × probability 6 = 72, band schedule.
 Why it matters: the owner must find another way to diagnose a failed start
 or a detached service crash.
 
+## 261. Removing a sign-in does not stop the agents that use it
+
+Found on 2026-11-03 by the review of the old engine's accounts. State: open, for part 6 of stage 2.
+The owner ruled on 2026-11-25 that an account may be removed while agents use it, after a dialog that says the active agents on it will stop and links to a list of those agents.
+In stage 1 the Go server has no sign-in that the owner removes.
+The design of part 6 lists the agents in the dialog, but its rule 12 lets those agents keep running until they end.
+What must hold: removing a sign-in stops the agents that use it, after a dialog that names them, as the ruling says.
+Where: rule 12 and the paragraph "The owner manages each sign-in" of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-02 as a design requirement (s2-decisions-vs-mock). Rule 12 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md` now follows the ruling: a removal stops every agent that runs with the sign-in, after a dialog that says they will stop and lists them, and each stopped agent's thread records why. Check G4 of that design proves it when part 6 is built.
+
 ## 262. A transient process-row write failure refuses one start without latching the engine
 
 Triage (2026-11-23): a record, not a fault to fix. A one-off database write failure fails a single agent start with a vague reason; the owner chose to keep this. Basis: Entry state: record only, no latch, owner decision 2026-11-03.
@@ -13585,6 +13597,18 @@ The orientation read supplied named owner advice or one generic line.
 The engine now composes shipped role files and their bases before the adapter's first ordinary prompt in a fresh session.
 The same composition is available through `roles.orient`.
 Stored prompt events retain their existing text and shape.
+
+## 1171. A repository's own instruction files reach agents without the owner's approval
+
+Found before 2026-11-23, while the old engine's role overrides were built. State: open, for part 10 of stage 2.
+The owner ruled on 2026-11-25 that instruction files inside a repository may instruct agents only after the owner approves them once, and again when they change.
+The Go server takes replacing role texts only from its own settings folder, so no repository file reaches an agent today.
+The design of part 10 gives a repository's own `AGENTS.md` or `CLAUDE.md` to every agent that works in it, and it has no approval step.
+What must hold: an instruction file inside a repository reaches an agent only after the owner approved its current content.
+Where: `docs/specs/2026-12-02-guardrail-files-design.md`; `src/server/internal/teams/roles/roles.go`.
+It does not block the move.
+
+State: closed on 2026-12-02 as a design requirement (s2-decisions-vs-mock). Rules 34a to 34e of `docs/specs/2026-12-02-guardrail-files-design.md` now follow the ruling: a repository's `CLAUDE.md` or `AGENTS.md` reaches an agent only when the owner approved its content by its SHA-256, a new or changed file becomes a request with "Approve" and "Refuse", and check H5 proves it when part 10 is built.
 
 ## 1175. Several drafted role rules assumed capabilities the engine does not provide.
 
