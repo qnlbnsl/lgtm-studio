@@ -7,13 +7,13 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 const (
-	messageFolderNoAnswer      = "The machine did not answer the folder request."
-	messageProjectInternal     = "The server could not complete the request."
-	messageDatabaseUnreachable = "The server cannot reach its database, try again."
+	messageFolderNoAnswer  = "The machine did not answer the folder request."
+	messageProjectInternal = "The server could not complete the request."
 )
 
 var (
@@ -21,7 +21,7 @@ var (
 	errFolderWaitExpired        = errors.New(messageFolderNoAnswer)
 	// errFolderWaitRead is a failed read of an accepted operation. The read writes nothing, so its
 	// outcome is never the uncertain outcome of a write.
-	errFolderWaitRead = errors.New(messageDatabaseUnreachable)
+	errFolderWaitRead = errors.New(publicerr.Unreachable)
 )
 
 func projectError(code connect.Code, message string) error {
@@ -55,21 +55,8 @@ func folderOperationError(err error) error {
 		return connect.NewError(connect.CodeDeadlineExceeded, errFolderWaitExpired)
 	case errors.Is(err, errFolderWaitRead):
 		return connect.NewError(connect.CodeUnavailable, errFolderWaitRead)
-	case errors.Is(err, context.Canceled):
-		return projectError(connect.CodeCanceled, "The request was canceled.")
-	case errors.Is(err, context.DeadlineExceeded):
-		return projectError(connect.CodeDeadlineExceeded, "The request timed out.")
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) {
-		if dbErr.Outcome() == store.OutcomeUnknown {
-			return projectError(connect.CodeUnavailable, "The database did not confirm whether the write committed.")
-		}
-		if dbErr.Retryable() {
-			return projectError(connect.CodeAborted, "The database was busy, retry the request.")
-		}
-	}
-	return projectError(connect.CodeUnavailable, messageDatabaseUnreachable)
+	return publicerr.OrUnreachable(err)
 }
 
 func storedFolderFailure(failure string) error {

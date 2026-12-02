@@ -176,7 +176,7 @@ SELECT EXISTS (
 	var wireErr *connect.Error
 	if err := watchEnd.Wait(t); !connect.IsWireError(err) || !errors.As(err, &wireErr) || wireErr.Code() != connect.CodeUnavailable {
 		t.Errorf("The Machines watch ended with %v, want a server-sent unavailable error.", err)
-	} else if wireErr.Message() == "The server cannot reach its database, try again." {
+	} else if wireErr.Message() == "The server cannot reach its database." {
 		t.Error("The Machines watch reported a database outage during an ordinary stop.")
 	}
 	if err := stop.Wait(t); err != nil {

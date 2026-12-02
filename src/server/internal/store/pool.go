@@ -81,8 +81,10 @@ func NewDomainError(message string) error { return &domainError{message: message
 
 var (
 	errConnection = NewDomainError("The database connection could not be opened.")
-	sqlState      = regexp.MustCompile(`^[0-9A-Z]{5}$`)
-	constraintID  = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+	// ErrPoolSize reports a pool setting below the eight connections that the Store needs.
+	ErrPoolSize  = NewDomainError("The database pool setting allows fewer than eight connections.")
+	sqlState     = regexp.MustCompile(`^[0-9A-Z]{5}$`)
+	constraintID = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 )
 
 func databaseError(code, constraint string, outcome Outcome) *Error {
@@ -106,6 +108,18 @@ func sanitizeError(ctx context.Context, err error) error {
 	if safe, ok := err.(*domainError); ok && safe != nil {
 		return safe
 	}
+	var migration *MigrationError
+	if errors.As(err, &migration) && migration != nil {
+		return migration
+	}
+	var failed *migrationFailure
+	if errors.As(err, &failed) && failed != nil {
+		cause, ok := sanitizeError(ctx, failed.err).(*Error)
+		if !ok {
+			return sanitizeError(ctx, failed.err)
+		}
+		return &MigrationError{Part: failed.part, File: failed.file, cause: cause}
+	}
 	switch err {
 	case pgx.ErrNoRows, pgx.ErrTooManyRows:
 		return err
@@ -116,7 +130,12 @@ func sanitizeError(ctx context.Context, err error) error {
 	}
 	var safe *Error
 	if errors.As(err, &safe) && safe != nil {
-		return databaseError(safe.SQLState, safe.Constraint, OutcomeRolledBack)
+		// An inner write that may have committed stays unknown, whatever the outer transaction did.
+		outcome := OutcomeRolledBack
+		if safe.outcome == OutcomeUnknown {
+			outcome = OutcomeUnknown
+		}
+		return databaseError(safe.SQLState, safe.Constraint, outcome)
 	}
 	return databaseError("", "", OutcomeRolledBack)
 }
@@ -141,7 +160,10 @@ func sanitizeCommitError(err error) error {
 
 // Open validates a parsed pool configuration, then pings the main pool.
 func Open(ctx context.Context, config *pgxpool.Config, policy ConnectionPolicy) (*Store, error) {
-	if config == nil || config.MaxConns < minPoolConnections || !validEndpoints(config.ConnConfig, policy) {
+	if config != nil && config.MaxConns < minPoolConnections {
+		return nil, ErrPoolSize
+	}
+	if config == nil || !validEndpoints(config.ConnConfig, policy) {
 		return nil, errConnection
 	}
 	cfg := config.Copy()
@@ -287,6 +309,9 @@ func configureConnection(config *pgx.ConnConfig, policy ConnectionPolicy) {
 	}
 }
 
+// Close closes both pools. It waits until every callback has returned its connection, so the
+// caller cancels the contexts of running callbacks first; a callback that ignores its context
+// holds Close until it returns.
 func (s *Store) Close() {
 	s.pagePool.Close()
 	s.pool.Close()

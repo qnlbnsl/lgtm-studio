@@ -593,7 +593,7 @@ func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
 			ids[i], commandIDs[i] = fixtureStreamID(t), fixtureStreamID(t)
 		}
 		outboxFixtureExec(t, f.obs, `INSERT INTO machines(id,public_key,host_name,approval,state_revision,token_id)
-			SELECT id,decode(repeat('01',32),'hex'),'Idle expiry paging fixture','waiting',1,'idle-fixture'
+			SELECT id,decode(repeat('01',32),'hex'),'Idle expiry paging fixture','waiting',1,'idle-fixture-'||id
 			FROM unnest($1::text[]) AS fixture(id)`, ids)
 		outboxFixtureExec(t, f.obs, `INSERT INTO link_commands
 			(id,machine_id,action,created_at,expires_at,attempt,sent_stream_id,dispatched,handoff_started,finished_at,outcome,failed_request_until)

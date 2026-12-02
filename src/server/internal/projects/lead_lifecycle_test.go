@@ -201,6 +201,8 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 			evidence: other, want: leadCheckoutState{folderCommit: first}},
 		{name: "DifferentRepositoryCommit", before: leadCheckoutState{repositoryCommit: other},
 			evidence: first, want: leadCheckoutState{folderCommit: first, repositoryCommit: other}},
+		{name: "RepositoryCommitAgainstSavedFolderCommit", before: leadCheckoutState{folderCommit: first, repositoryCommit: other},
+			evidence: other, want: leadCheckoutState{folderCommit: first, repositoryCommit: other}},
 		{name: "EmptyEvidence", evidence: proto.String("")},
 		{name: "ZeroByte", evidence: proto.String("commit\x00suffix")},
 		{name: "InvalidUTF8", evidence: proto.String("\xff")},

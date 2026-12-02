@@ -62,7 +62,7 @@ func (f *presenceFixture) machine(t *testing.T, key []byte, name string) machine
 	var m machines.Machine
 	err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		m, err = f.r.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: key, HostName: name, TokenID: "fixture-" + name})
+		m, err = f.r.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: key, HostName: name, TokenID: "fixture-" + fixtureStreamID(t)})
 		return err
 	})
 	if err != nil {

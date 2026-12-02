@@ -11,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -89,20 +90,9 @@ func writeError(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	case errors.Is(err, errInvalidLevels):
 		return connect.NewError(connect.CodeInvalidArgument, errInvalidLevels)
-	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
-	case errors.Is(err, context.DeadlineExceeded):
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) {
-		if dbErr.Outcome() == store.OutcomeUnknown {
-			return connect.NewError(connect.CodeUnavailable, errors.New("The database did not confirm whether the write committed."))
-		}
-		if dbErr.Retryable() {
-			return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
-		}
-		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+	if public := publicerr.Of(err); public != nil {
+		return public
 	}
 	return connect.NewError(connect.CodeInternal, errInternal)
 }

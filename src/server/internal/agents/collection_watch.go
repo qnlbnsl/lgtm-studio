@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -300,7 +301,6 @@ func serveAgentCollection[T any](ctx context.Context, s *Service, source watch.S
 }
 
 func agentCollectionWatchError(err error, sentSnapshot bool) error {
-	var dbErr *store.Error
 	switch {
 	case err == nil:
 		return nil
@@ -317,13 +317,7 @@ func agentCollectionWatchError(err error, sentSnapshot bool) error {
 		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
 	case errors.Is(err, errAgentWatchStopping):
 		return connect.NewError(connect.CodeUnavailable, errAgentWatchStopping)
-	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
-	case errors.Is(err, context.DeadlineExceeded):
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
-	case errors.As(err, &dbErr) && dbErr.Retryable():
-		return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+		return publicerr.OrUnreachable(err)
 	}
 }

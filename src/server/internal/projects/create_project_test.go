@@ -70,7 +70,7 @@ CREATE TABLE project_test_items (
 );`)
 	return &createProjectFixture{
 		operationFixture: f,
-		commands:         &createProjectLinkDouble{state: f.state, currentInventory: true},
+		commands:         &createProjectLinkDouble{state: f.state, currentInventory: true, readyMachine: f.machine},
 		agents:           &createProjectAgentsDouble{},
 	}
 }
@@ -141,8 +141,10 @@ func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.T
 }
 
 // createProjectLinkDouble uses signed-stream presence and writes the staged start to the real outbox table.
+// Its start gate opens only for readyMachine, the machine chosen for the start.
 type createProjectLinkDouble struct {
 	state            *link.State
+	readyMachine     string
 	currentInventory bool
 	cleanupPending   bool
 	beforeReadiness  func(context.Context, *store.Tx) error
@@ -154,13 +156,13 @@ func (d *createProjectLinkDouble) Presence(ctx context.Context, tx machines.Quer
 	return d.state.Presence(ctx, tx, ids)
 }
 
-func (d *createProjectLinkDouble) AllowAgentStart(ctx context.Context, tx *store.Tx, _ string) (bool, error) {
+func (d *createProjectLinkDouble) AllowAgentStart(ctx context.Context, tx *store.Tx, machine string) (bool, error) {
 	if d.beforeReadiness != nil {
 		if err := d.beforeReadiness(ctx, tx); err != nil {
 			return false, err
 		}
 	}
-	return d.currentInventory && !d.cleanupPending, nil
+	return machine == d.readyMachine && d.currentInventory && !d.cleanupPending, nil
 }
 
 func (d *createProjectLinkDouble) EnqueueCommand(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command, ttl time.Duration) (string, error) {
@@ -417,6 +419,8 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 		t.Fatal("The reopened store did not replay the original identifiers.")
 	}
 
+	// A fingerprint without one of the changed fields would replay the original reply instead.
+	otherMachine, otherRepository := projectMigrationID(t), projectMigrationID(t)
 	for _, change := range []func(*webv1.CreateProjectRequest){
 		func(copy *webv1.CreateProjectRequest) {
 			copy.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
@@ -424,6 +428,11 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 		func(copy *webv1.CreateProjectRequest) { copy.Goal += " " },
 		func(copy *webv1.CreateProjectRequest) { copy.ModelId, copy.EffortId = new("mode"), new("leffort") },
 		func(copy *webv1.CreateProjectRequest) { copy.EffortId = nil },
+		// Each of these fields alone changes the request, so the reused key must conflict.
+		func(copy *webv1.CreateProjectRequest) { copy.ClientId = otherMachine },
+		func(copy *webv1.CreateProjectRequest) { copy.RepositoryId = otherRepository },
+		func(copy *webv1.CreateProjectRequest) { copy.Harness = "codex" },
+		func(copy *webv1.CreateProjectRequest) { copy.ModelId = new("mode") },
 	} {
 		changed := proto.CloneOf(msg)
 		change(changed)
@@ -469,7 +478,7 @@ $$;`)
 		code                                 connect.Code
 	}{
 		{"OutboxConstraint", "23514", "project_test_outbox_fault", operationDatabase, connect.CodeUnavailable},
-		{"RetryableRollback", "40001", "", "The database was busy, retry the request.", connect.CodeAborted},
+		{"RetryableRollback", "40001", "", "The database was busy, and the request was rolled back.", connect.CodeAborted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			execProjectMigrationSQL(t, f.observer, `
@@ -598,6 +607,11 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		refuse(t, valid, connect.CodeUnavailable, createStartGate)
 	})
 	f.commands.currentInventory = true
+	t.Run("StartGateOfAnotherMachine", func(t *testing.T) {
+		f.commands.readyMachine = missing
+		defer func() { f.commands.readyMachine = f.machine }()
+		refuse(t, valid, connect.CodeUnavailable, createStartGate)
+	})
 	t.Run("UnknownStartCleanupBeforeFolder", func(t *testing.T) {
 		f.commands.cleanupPending = true
 		defer func() { f.commands.cleanupPending = false }()
@@ -869,6 +883,7 @@ func TestCreateProjectCheckoutEvidence(t *testing.T) {
 				peer := report.registerPeer(t, "Checkout evidence machine "+tc.name)
 				report.open(t, peer, 0)
 				machine = peer.ID
+				f.commands.readyMachine = machine
 			}
 			f.applyLimit(t, machine, 1)
 			var mark uint64

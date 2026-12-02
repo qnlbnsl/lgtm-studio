@@ -10,6 +10,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -117,7 +118,6 @@ func watchResponse(message watch.Message[*webv1.Repository]) *webv1.WatchReposit
 }
 
 func watchError(err error, sentSnapshot bool) error {
-	var dbErr *store.Error
 	switch {
 	case err == nil:
 		return nil
@@ -134,13 +134,7 @@ func watchError(err error, sentSnapshot bool) error {
 		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
 	case errors.Is(err, errServerStopping):
 		return connect.NewError(connect.CodeUnavailable, errServerStopping)
-	case errors.Is(err, context.Canceled):
-		return projectError(connect.CodeCanceled, "The request was canceled.")
-	case errors.Is(err, context.DeadlineExceeded):
-		return projectError(connect.CodeDeadlineExceeded, "The request timed out.")
-	case errors.As(err, &dbErr) && dbErr.Retryable():
-		return projectError(connect.CodeAborted, "The database was busy, retry the request.")
 	default:
-		return projectError(connect.CodeUnavailable, "The server cannot reach its database, try again.")
+		return publicerr.OrUnreachable(err)
 	}
 }

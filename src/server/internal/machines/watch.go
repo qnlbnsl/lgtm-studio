@@ -3,12 +3,14 @@ package machines
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"connectrpc.com/connect"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -49,9 +51,10 @@ func (s *Service) WatchClients(
 
 	follower := s.follower
 	if follower == nil {
-		// A standalone service owns its follower for the lifetime of the watch.
+		// A service without the shared follower is a path for tests. It starts a follower for each watch,
+		// and that follower reports its outages to the process log.
 		var err error
-		follower, err = store.StartFollower(ctx, s.store, nil)
+		follower, err = store.StartFollower(ctx, s.store, reportOwnFollower)
 		if err != nil {
 			return watchError(err)
 		}
@@ -108,6 +111,14 @@ func (s *Service) WatchClients(
 	return watchError(err)
 }
 
+// ownFollowerReport is the message of an outage of a watch's own follower in the process log.
+const ownFollowerReport = "store_report"
+
+// reportOwnFollower writes an outage of a watch's own follower to the process log.
+func reportOwnFollower(err error) {
+	slog.Warn(ownFollowerReport, "error", err.Error())
+}
+
 func watchResponse(message watch.Message[*lgtmv1.Client]) *lgtmv1.WatchClientsResponse {
 	response := &lgtmv1.WatchClientsResponse{
 		Position: &lgtmv1.FeedPosition{Value: uint64(message.Position)},
@@ -124,7 +135,6 @@ func watchResponse(message watch.Message[*lgtmv1.Client]) *lgtmv1.WatchClientsRe
 }
 
 func watchError(err error) error {
-	var storeErr *store.Error
 	switch {
 	case err == nil:
 		return nil
@@ -138,13 +148,7 @@ func watchError(err error) error {
 		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
 	case errors.Is(err, errServerStopping):
 		return connect.NewError(connect.CodeUnavailable, errServerStopping)
-	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
-	case errors.Is(err, context.DeadlineExceeded):
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
-	case errors.As(err, &storeErr) && storeErr.Retryable():
-		return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+		return publicerr.OrUnreachable(err)
 	}
 }

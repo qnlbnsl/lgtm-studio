@@ -15,6 +15,7 @@ message lgtm.link.v1.FolderFacts
   6 first_commit string optional
   7 clean bool
   8 remote_omitted bool
+  9 current_commit string optional
 enum lgtm.link.v1.FolderRefusal
   0 FOLDER_REFUSAL_UNSPECIFIED
   1 FOLDER_REFUSAL_NOT_A_FOLDER

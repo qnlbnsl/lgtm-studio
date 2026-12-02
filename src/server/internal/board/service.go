@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -114,21 +115,8 @@ func writeError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, store.ErrRequestFingerprintUnavailable)
 	case errors.Is(err, machines.ErrNoMachine):
 		return publicError(connect.CodeNotFound, "The machine was not found.")
-	case errors.Is(err, context.Canceled):
-		return publicError(connect.CodeCanceled, "The request was canceled.")
-	case errors.Is(err, context.DeadlineExceeded):
-		return publicError(connect.CodeDeadlineExceeded, "The request timed out.")
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) {
-		if dbErr.Outcome() == store.OutcomeUnknown {
-			return publicError(connect.CodeUnavailable, "The database did not confirm whether the write committed.")
-		}
-		if dbErr.Retryable() {
-			return publicError(connect.CodeAborted, "The database was busy, retry the request.")
-		}
-	}
-	return publicError(connect.CodeUnavailable, "The server cannot reach its database, try again.")
+	return publicerr.OrUnreachable(err)
 }
 
 // readRecord reads one record after a write.
@@ -327,7 +315,6 @@ func serveWatch[T any](ctx context.Context, s *Service, source watch.Source[T], 
 }
 
 func watchError(err error, sentSnapshot bool) error {
-	var dbErr *store.Error
 	switch {
 	case err == nil:
 		return nil
@@ -344,13 +331,7 @@ func watchError(err error, sentSnapshot bool) error {
 		return connect.NewError(connect.CodeUnavailable, store.ErrFeedUnavailable)
 	case errors.Is(err, errServerStops):
 		return connect.NewError(connect.CodeUnavailable, errServerStops)
-	case errors.Is(err, context.Canceled):
-		return publicError(connect.CodeCanceled, "The request was canceled.")
-	case errors.Is(err, context.DeadlineExceeded):
-		return publicError(connect.CodeDeadlineExceeded, "The request timed out.")
-	case errors.As(err, &dbErr) && dbErr.Retryable():
-		return publicError(connect.CodeAborted, "The database was busy, retry the request.")
 	default:
-		return publicError(connect.CodeUnavailable, "The server cannot reach its database, try again.")
+		return publicerr.OrUnreachable(err)
 	}
 }

@@ -37,6 +37,32 @@ var (
 	ErrAuthorizationUnavailable = store.NewDomainError("The watch authorization check is unavailable, try again.")
 )
 
+// Permit admits the start of one frame of a watch.
+// Admit refuses once the authority that granted the permit has ended, such as a session that signed out or expired.
+// Admit is ordered with that ending: an Admit that succeeds comes before it.
+type Permit interface {
+	Admit() error
+}
+
+type permitSlot struct{}
+
+// Grant hands the permit of a successful authorization to the watch frame that asked for it.
+// Outside the authorization of a frame it does nothing.
+func Grant(ctx context.Context, permit Permit) {
+	if slot, ok := ctx.Value(permitSlot{}).(*Permit); ok {
+		*slot = permit
+	}
+}
+
+// admit asks the permit of a frame right before its first write.
+// A frame whose authorization granted no permit starts on the authorization alone.
+func admit(permit Permit) error {
+	if permit != nil && permit.Admit() != nil {
+		return ErrWatchUnauthorized
+	}
+	return nil
+}
+
 // Message carries one snapshot, saved record or removed key at a feed position.
 type Message[T any] struct {
 	Position   int64
@@ -89,10 +115,11 @@ func serve[T any](
 	}()
 
 	var records []T
+	var permit Permit
 	head, err := s.Snapshot(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		checkCtx, finish := context.WithTimeout(ctx, authorizationTimeout)
 		defer finish()
-		if err := authorize(checkCtx, tx, source.Authorize); err != nil {
+		if err := authorize(context.WithValue(checkCtx, permitSlot{}, &permit), tx, source.Authorize); err != nil {
 			return err
 		}
 		var err error
@@ -114,6 +141,9 @@ func serve[T any](
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
+	if err := admit(permit); err != nil {
+		return err
+	}
 	if err := send(ctx, Message[T]{Position: head, Snapshot: &Snapshot[T]{Records: records}}); err != nil {
 		return err
 	}
@@ -125,11 +155,14 @@ func serve[T any](
 		}
 		refresh := source.RefreshKey != "" && row.Scope == "" && row.Change == store.Saved && row.Key == source.RefreshKey
 		if row.Topic == source.Topic && (refresh || row.Scope == source.Scope) {
-			message, err := readChange(ctx, s, source, row, refresh)
+			message, permit, err := readChange(ctx, s, source, row, refresh)
 			if err != nil {
 				return err
 			}
 			if err := context.Cause(ctx); err != nil {
+				return err
+			}
+			if err := admit(permit); err != nil {
 				return err
 			}
 			if err := send(ctx, message); err != nil {
@@ -142,7 +175,10 @@ func serve[T any](
 	}
 }
 
-func readChange[T any](ctx context.Context, s *store.Store, source Source[T], row store.FeedRow, refresh bool) (Message[T], error) {
+// readChange authorizes and loads one change in one read, and returns the permit that its authorization granted.
+func readChange[T any](
+	ctx context.Context, s *store.Store, source Source[T], row store.FeedRow, refresh bool,
+) (Message[T], Permit, error) {
 	// Bound acquisition and authorization. The record load uses the stream context.
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
@@ -153,8 +189,9 @@ func readChange[T any](ctx context.Context, s *store.Store, source Source[T], ro
 
 	message := Message[T]{Position: row.Position, RemovedKey: row.Key}
 	authorized := false
+	var permit Permit
 	err := s.Read(readCtx, func(_ context.Context, tx *store.ReadTx) error {
-		if err := authorize(checkCtx, tx, source.Authorize); err != nil {
+		if err := authorize(context.WithValue(checkCtx, permitSlot{}, &permit), tx, source.Authorize); err != nil {
 			return err
 		}
 		if !stopDeadline() || checkCtx.Err() != nil {
@@ -181,7 +218,7 @@ func readChange[T any](ctx context.Context, s *store.Store, source Source[T], ro
 	if err != nil && !authorized {
 		err = authorizationError(err)
 	}
-	return message, err
+	return message, permit, err
 }
 
 func reauthorize(

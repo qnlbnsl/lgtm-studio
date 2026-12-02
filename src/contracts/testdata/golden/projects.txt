@@ -50,6 +50,7 @@ message lgtm.v1.FolderFacts
   6 first_commit string optional
   7 clean bool
   8 remote_omitted bool
+  9 current_commit string optional
 message lgtm.v1.AddRepositoryRequest
   1 client_id string
   2 path string

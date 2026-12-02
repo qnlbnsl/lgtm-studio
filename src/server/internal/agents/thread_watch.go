@@ -16,6 +16,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -175,7 +176,6 @@ func scanThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 }
 
 func threadWatchError(err error, sentSnapshot bool) error {
-	var dbErr *store.Error
 	switch {
 	case err == nil:
 		return nil
@@ -196,13 +196,7 @@ func threadWatchError(err error, sentSnapshot bool) error {
 		return connect.NewError(connect.CodeUnavailable, errThreadWatchStopping)
 	case errors.Is(err, store.ErrWatchLagged):
 		return connect.NewError(connect.CodeAborted, store.ErrWatchLagged)
-	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
-	case errors.Is(err, context.DeadlineExceeded):
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
-	case errors.As(err, &dbErr) && dbErr.Retryable():
-		return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
 	default:
-		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+		return publicerr.OrUnreachable(err)
 	}
 }

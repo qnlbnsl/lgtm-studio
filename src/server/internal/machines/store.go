@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/text/unicode/norm"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -208,12 +209,14 @@ func (r *Registry) DeleteWaiting(ctx context.Context, tx *store.Tx, id string) (
 	return true, nil
 }
 
-// NormalizeName trims spaces and checks the rules of a machine's name.
+// NormalizeName trims spaces, composes the name in Unicode normalization form C and checks the
+// rules of a machine's name. The composition makes a name written with a combining accent and the
+// same name written with a precomposed letter one name.
 func NormalizeName(name string) (string, error) {
 	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
 		return "", ErrInvalidName
 	}
-	name = strings.TrimSpace(name)
+	name = norm.NFC.String(strings.TrimSpace(name))
 	if name == "" || len(name) > 64 {
 		return "", ErrInvalidName
 	}

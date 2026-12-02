@@ -496,6 +496,9 @@ type FolderFacts struct {
 	// remote_omitted set to false.
 	// A present remote with this flag set is invalid.
 	RemoteOmitted bool `protobuf:"varint,8,opt,name=remote_omitted,json=remoteOmitted,proto3" json:"remote_omitted,omitempty"`
+	// The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
+	// commit.
+	CurrentCommit *string `protobuf:"bytes,9,opt,name=current_commit,json=currentCommit,proto3,oneof" json:"current_commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -584,6 +587,13 @@ func (x *FolderFacts) GetRemoteOmitted() bool {
 		return x.RemoteOmitted
 	}
 	return false
+}
+
+func (x *FolderFacts) GetCurrentCommit() string {
+	if x != nil && x.CurrentCommit != nil {
+		return *x.CurrentCommit
+	}
+	return ""
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -1597,7 +1607,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x127\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xcf\x02\n" +
+	"\x06result\"\x8e\x03\n" +
 	"\vFolderFacts\x12#\n" +
 	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -1607,10 +1617,12 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01\x12&\n" +
 	"\ffirst_commit\x18\x06 \x01(\tH\x02R\vfirstCommit\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\a \x01(\bR\x05clean\x12%\n" +
-	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmittedB\x15\n" +
+	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmitted\x12*\n" +
+	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01B\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
-	"\r_first_commit\"l\n" +
+	"\r_first_commitB\x11\n" +
+	"\x0f_current_commit\"l\n" +
 	"\x0eMakeRepository\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +

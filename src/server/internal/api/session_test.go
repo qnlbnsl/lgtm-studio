@@ -500,7 +500,7 @@ func testSessionRollback(t *testing.T) {
 		message               string
 	}{
 		{"SignIn rollback", "INSERT", "23514", http.StatusServiceUnavailable, connect.CodeUnavailable, sessionUnavailable},
-		{"SignIn retryable rollback", "INSERT", "40001", http.StatusConflict, connect.CodeAborted, "The database was busy, retry the request."},
+		{"SignIn retryable rollback", "INSERT", "40001", http.StatusConflict, connect.CodeAborted, "The database was busy, and the request was rolled back."},
 		{"SignOut rollback", "DELETE", "23514", http.StatusServiceUnavailable, connect.CodeUnavailable, sessionUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

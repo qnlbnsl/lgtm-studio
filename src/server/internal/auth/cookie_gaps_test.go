@@ -5,13 +5,12 @@ import (
 	"testing"
 )
 
-// This test records a present choice of the code. Issue 1651 keeps open whether
-// a quoted cookie value should be refused instead.
-func TestPresentChoiceQuotedCookieValueIsReadWithoutItsQuotes(t *testing.T) {
+// Issue 1651, point 3: the server never sets a quoted value, so a quoted value is a second
+// spelling of the token and is refused.
+func TestQuotedCookieValueIsRefused(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("Cookie", CookieName+`="`+cookieToken+`"`)
-	got, ok := ReadCookie(r, plainMode)
-	if !ok || got != cookieToken {
-		t.Fatalf("ReadCookie = %q, %v, want the token without its quotes", got, ok)
+	if got, ok := ReadCookie(r, plainMode); ok || got != "" {
+		t.Fatalf("ReadCookie = %q, %v, want the quoted value refused", got, ok)
 	}
 }

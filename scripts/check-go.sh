@@ -49,6 +49,24 @@ else
       END { if (!matched || remaining) exit 1 }
     ' - "$link_record"; then
     printf 'The frozen link record must keep every revision line from LGTM_LINK_BASE in place.\n' >&2
+    printf 'A new revision goes on its own line, and that line starts with the comma.\n' >&2
+    exit 1
+  fi
+  # A branch can pass its own tip as the base. The line of revision 1 is also held to the commit
+  # that first recorded the freeze, which no base chooses.
+  first_record=$(git log --diff-filter=A --format=%H HEAD -- "$link_record" | tail -n 1)
+  if [[ -n "$first_record" ]] && ! git show "$first_record:$link_record" | awk '
+      FILENAME == "-" {
+        if (!at && index($0, "\"revision\"")) {
+          at = FNR
+          line = $0
+        }
+        next
+      }
+      at && FNR == at && $0 == line { kept = 1 }
+      END { if (!kept) exit 1 }
+    ' - "$link_record"; then
+    printf 'The frozen link record must keep the line of revision 1 from the commit that first recorded it.\n' >&2
     exit 1
   fi
 fi

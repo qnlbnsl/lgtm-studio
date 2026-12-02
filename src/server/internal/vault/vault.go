@@ -45,12 +45,18 @@ var (
 	ErrAddress = errors.New("The LGTM_OPENBAO_ADDR setting is invalid.")
 	// ErrUnavailable reports an unreachable or sealed vault, a refused login or a refused read.
 	ErrUnavailable = errors.New("The server could not authenticate to OpenBao.")
-	// ErrEstablish reports that the first signing key or its public pin could not be established.
+	// ErrEstablish reports that the server could not draw the seed of its first signing key.
 	ErrEstablish = errors.New("The server could not establish its OpenBao signing key.")
 	// ErrReplaced reports an established signing key that is absent from OpenBao or differs from its pin.
 	ErrReplaced = errors.New("Restore the established OpenBao signing key before restarting the server.")
 	// ErrNoPin reports a load without permission to initialize on an installation that has no pin.
 	ErrNoPin = errors.New("The server has not established its signing key yet.")
+	// ErrPin reports a failed read or write of the public pin in PostgreSQL.
+	ErrPin = errors.New("The server could not read or write the pin of its signing key in PostgreSQL.")
+	// ErrCreate reports a create of the first signing key that left the entry absent.
+	ErrCreate = errors.New("OpenBao did not store the new signing key.")
+	// ErrMalformed reports a reply for the signing-key entry that the server cannot read.
+	ErrMalformed = errors.New("OpenBao returned a signing key entry that the server could not read.")
 )
 
 // Client holds the AppRole credential, one bounded HTTP client and the cached batch token.
@@ -214,6 +220,23 @@ func (c *Client) currentToken(ctx context.Context) (string, error) {
 	return token, nil
 }
 
+// forgetToken drops the cached token when OpenBao refused it, so the next call logs in again.
+func (c *Client) forgetToken(token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token == token {
+		c.token, c.expires = "", time.Time{}
+	}
+}
+
+// Close drops the cached token and closes the idle connections. A later call logs in again.
+func (c *Client) Close() {
+	c.mu.Lock()
+	c.token, c.expires = "", time.Time{}
+	c.mu.Unlock()
+	c.http.CloseIdleConnections()
+}
+
 // login exchanges the AppRole credential for a token.
 // The lease counts from just before the request, so slow replies shorten it conservatively.
 func (c *Client) login(ctx context.Context) (string, time.Time, error) {
@@ -266,8 +289,12 @@ const (
 	keyFound keyState = iota
 	// keyAbsent is a 404 that carries no version metadata, so the entry never existed.
 	keyAbsent
-	// keyInvalid is a malformed success or a deleted or destroyed entry.
-	keyInvalid
+	// keyDeleted is a 404 that keeps version metadata: the entry was deleted or destroyed.
+	keyDeleted
+	// keyMalformed is a success or a 404 whose body the server cannot read.
+	keyMalformed
+	// keyNotCreated is a create that could not draw its candidate seed.
+	keyNotCreated
 	// keyUnavailable is a transport failure, a refusal, a sealed vault or any other status.
 	keyUnavailable
 )
@@ -289,7 +316,7 @@ func (c *Client) readKey(ctx context.Context, token string) (storedKey, keyState
 	case http.StatusOK:
 		key, ok := parseKey(payload)
 		if !ok {
-			return storedKey{}, keyInvalid
+			return storedKey{}, keyMalformed
 		}
 		return key, keyFound
 	case http.StatusNotFound:
@@ -297,11 +324,11 @@ func (c *Client) readKey(ctx context.Context, token string) (storedKey, keyState
 			Data json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal(payload, &reply) != nil {
-			return storedKey{}, keyInvalid
+			return storedKey{}, keyMalformed
 		}
 		if len(reply.Data) != 0 && !bytes.Equal(reply.Data, []byte("null")) {
 			// A deleted or destroyed entry keeps its version metadata and must never be recreated.
-			return storedKey{}, keyInvalid
+			return storedKey{}, keyDeleted
 		}
 		return storedKey{}, keyAbsent
 	default:
@@ -378,6 +405,9 @@ func (c *Client) do(ctx context.Context, method, path, token string, body []byte
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden && token != "" {
+		c.forgetToken(token)
+	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil || len(payload) > maxResponseBytes {
 		clear(payload)

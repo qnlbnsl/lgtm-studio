@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -189,14 +190,10 @@ func recordError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case context.Canceled:
-		return connect.NewError(connect.CodeCanceled, err)
-	case context.DeadlineExceeded:
-		return connect.NewError(connect.CodeDeadlineExceeded, err)
+	case ErrInvalidAddress, ErrNoCertificatePin:
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errInvalidServerKey:
+		return connect.NewError(connect.CodeInternal, err)
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) && dbErr.Retryable() {
-		return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
-	}
-	return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+	return publicerr.OrUnreachable(err)
 }

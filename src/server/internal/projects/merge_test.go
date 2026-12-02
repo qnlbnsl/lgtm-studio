@@ -142,8 +142,11 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	registry := machines.NewRegistry()
 	var machine machines.Machine
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		var err error
-		if machine, err = registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: "Merge fixture"}); err != nil {
+		token, err := store.NewID()
+		if err != nil {
+			return err
+		}
+		if machine, err = registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: "Merge fixture", TokenID: token}); err != nil {
 			return err
 		}
 		return registry.SetApproved(ctx, tx, machine.ID, "Merge fixture")

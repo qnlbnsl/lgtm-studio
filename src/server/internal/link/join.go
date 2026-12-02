@@ -9,13 +9,14 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 )
 
 const joinRefusalHeader = "Lgtm-Join-Refusal"
 
 var (
 	errInvalidLinkMessage  = errors.New("The link message broke a rule of the contract.")
-	errDatabaseUnavailable = errors.New("The server cannot reach its database, try again.")
+	errDatabaseUnavailable = errors.New(publicerr.Unreachable)
 )
 
 // Join exchanges a join token for the server's public key and a machine identifier.
@@ -38,7 +39,8 @@ func (s *Service) Join(ctx context.Context, req *connect.Request[linkv1.JoinRequ
 		return nil, refused
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, errDatabaseUnavailable)
+		// A stopped request is reported as such; every other failure is the database's.
+		return nil, publicerr.OrUnreachable(err)
 	}
 	res := connect.NewResponse(&linkv1.JoinResponse{
 		MachineId:       joined.MachineID,

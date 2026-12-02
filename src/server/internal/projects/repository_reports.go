@@ -92,7 +92,8 @@ func creationFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.Fo
 	resolved := path.Join(root, name)
 	if path.Dir(resolved) != root || facts.GetResolvedPath() != resolved || facts.GetName() != name ||
 		facts.GetMainBranch() != "main" || facts.GetCheckedOutBranch() != "main" ||
-		!facts.GetClean() || facts.Remote != nil || facts.FirstCommit != nil || facts.GetRemoteOmitted() {
+		!facts.GetClean() || facts.Remote != nil || facts.FirstCommit != nil || facts.CurrentCommit != nil ||
+		facts.GetRemoteOmitted() {
 		return nil
 	}
 	return translateFolderFacts(facts)

@@ -22,11 +22,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Errors of the address of a token.
+// Errors of the issuer of a token. The address comes from the setting LGTM_PUBLIC_URL, and the
+// sentences name it, because a person meets them only after a wrong setting.
 var (
-	ErrInvalidAddress   = store.NewDomainError("The server address is not a loopback address.")
-	ErrNoCertificatePin = store.NewDomainError("This server has no certificate to pin for an https address.")
-	errInvalidServerKey = errors.New("The server does not have a valid signing public key.")
+	ErrInvalidAddress   = store.NewDomainError("The setting LGTM_PUBLIC_URL does not hold a loopback http address.")
+	ErrNoCertificatePin = store.NewDomainError("The setting LGTM_PUBLIC_URL holds an https address, and this server has no certificate to pin.")
+	errInvalidServerKey = store.NewDomainError("The server's signing public key is not a valid Ed25519 key.")
 	errInvalidTokenText = errors.New("The join token text is invalid.")
 )
 

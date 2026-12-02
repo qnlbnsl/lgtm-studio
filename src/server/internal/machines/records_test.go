@@ -537,7 +537,7 @@ FOR EACH ROW EXECUTE FUNCTION records_wait_for_lock();`)
 
 		req := &webv1.ApproveClientRequest{Id: m.ID, Name: "Box"}
 		_, err := f.clients.ApproveClient(t.Context(), recordRequest(f, req, "lock-timeout"))
-		requireRecordError(t, err, connect.CodeAborted, "The database was busy, retry the request.")
+		requireRecordError(t, err, connect.CodeAborted, "The database was busy, and the request was rolled back.")
 		if got := f.mustGet(t, m.ID); got.Approval != machines.ApprovalWaiting || got.StateRevision != 1 {
 			t.Error("The aborted request changed the waiting machine.")
 		}

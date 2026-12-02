@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"math"
-	"time"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -151,7 +150,11 @@ func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, age
 		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED); err != nil || !held {
 		return err
 	}
-	return s.putStopIntent(ctx, tx, machineID, agentID, startID, false, nil, time.Now())
+	requestedAt, err := stopRequestTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return s.putStopIntent(ctx, tx, machineID, agentID, startID, false, nil, requestedAt)
 }
 
 func appendSettlementNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind) error {

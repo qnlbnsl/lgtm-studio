@@ -21,7 +21,10 @@ func ReadCookie(r *http.Request, mode CookieMode) (string, bool) {
 			if strings.TrimRight(name, " \t") != mode.Name {
 				continue
 			}
-			if token != "" || !found || name != mode.Name || strings.TrimRight(raw, " \t") != raw {
+			// The parser below removes surrounding double quotes, so a quoted value is refused here
+			// and each token has one spelling.
+			if token != "" || !found || name != mode.Name || strings.TrimRight(raw, " \t") != raw ||
+				strings.ContainsRune(raw, '"') {
 				return "", false
 			}
 			cookies, err := http.ParseCookie(pair)

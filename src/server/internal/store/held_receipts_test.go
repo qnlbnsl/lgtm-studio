@@ -113,7 +113,7 @@ RETURNING held`).Scan(&defaultHold); err != nil || defaultHold {
 	}
 
 	err = s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return applyMigrations(ctx, tx, map[string][]string{"store": {string(v1)}})
+		return applyMigrations(ctx, tx, map[string][]migrationFile{"store": {{name: "0001_store.sql", sql: string(v1)}}})
 	})
 	if !errors.Is(err, errLedger) {
 		t.Fatalf("the version 1 manifest returned %v against Store version 2, want the ledger refusal", err)

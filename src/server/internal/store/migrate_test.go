@@ -252,6 +252,8 @@ INSERT INTO beta_log (step) VALUES (1);`,
 }
 
 func TestMigrateUsesStartupBudget(t *testing.T) {
+	// Every subtest needs the database, so a run without it reports this test as skipped.
+	storetest.SkipWithoutDatabase(t)
 	if testing.Short() {
 		t.Skip("this test runs for about 35 seconds")
 	}

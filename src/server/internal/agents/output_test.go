@@ -3,7 +3,9 @@ package agents
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -206,6 +208,59 @@ func TestLeadOutputToolAndNote(t *testing.T) {
 	f.requireUnchanged(t, first)
 	f.requireNote(t, 3, 4, webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED, &subject)
 	f.requireThreadKeys(t, 0, "1/1", "2/2", "2/3", "3/4")
+}
+
+// TestLeadOutputItemNumberCapacity checks the item counter before each reservation: a new
+// identity and a gap note each need one number, and a full counter refuses the report with the
+// fixed error before it submits a wrapped value. The write rolls back at both boundaries.
+func TestLeadOutputItemNumberCapacity(t *testing.T) {
+	f := newThreadOutputFixture(t)
+	known := recordsID(t)
+	f.apply(t, f.machine, textOutput(known, 0, "A"))
+	for _, boundary := range []struct {
+		name   string
+		last   int64
+		report *linkv1.ThreadOutput
+	}{
+		{"a new identity at the largest number", math.MaxInt64, textOutput(recordsID(t), 0, "B")},
+		{"a gap note of a known item at the largest number", math.MaxInt64, textOutput(known, 9, "C")},
+		{"a new identity and its gap note one below the largest number", math.MaxInt64 - 1, textOutput(recordsID(t), 9, "D")},
+	} {
+		f.setLastItemNumber(t, boundary.last)
+		before := f.state(t)
+		err := f.applyOutcome(t, boundary.report)
+		if !errors.Is(err, errThreadItemsFull) {
+			t.Fatalf("Reserving %s must return the fixed error of a full thread.", boundary.name)
+		}
+		f.requireUnchanged(t, before)
+	}
+
+	f.setLastItemNumber(t, math.MaxInt64-1)
+	last := recordsID(t)
+	f.apply(t, f.machine, textOutput(last, 0, "E"))
+	if number := storetest.Scalar[int64](t, f.observer, `
+SELECT item_number FROM thread_output_items WHERE agent_id = $1 AND item_id = $2`, f.agentID, last); number != math.MaxInt64 {
+		t.Fatal("The last free item number must stay usable.")
+	}
+}
+
+// setLastItemNumber moves the lead's item counter without adding items.
+func (f *threadOutputFixture) setLastItemNumber(t *testing.T, number int64) {
+	t.Helper()
+	err := f.write(t, f.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET last_item_number = $2 WHERE id = $1", f.agentID, number)
+		return err
+	})
+	requireRecordsWrite(t, err, "The fixture could not move the item counter.")
+}
+
+// applyOutcome consumes one report of the fixture's producer and returns the write's error.
+func (f *threadOutputFixture) applyOutcome(t *testing.T, report *linkv1.ThreadOutput) error {
+	t.Helper()
+	report.AgentId, report.StartId, report.RunId, report.Turn = f.agentID, f.startID, f.runID, 1
+	return f.write(t, f.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		return f.service.ApplyThreadOutput(ctx, tx, f.machine, report)
+	})
 }
 
 type threadOutputFixture struct {

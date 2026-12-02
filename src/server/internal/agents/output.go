@@ -29,6 +29,9 @@ const (
 	maxNoteSubject   = 1024
 )
 
+// errThreadItemsFull refuses output that needs an item number after the largest one.
+var errThreadItemsFull = store.NewDomainError("The agent's thread has no free item number.")
+
 type savedOutput struct {
 	number       int64
 	beganAt      *time.Time
@@ -86,7 +89,9 @@ WHERE b.agent_id = $1 AND b.item_id = $2`, agentID, report.GetItemId()).Scan(
 	case errors.Is(err, pgx.ErrNoRows) && toolPiece != nil:
 		return nil
 	case errors.Is(err, pgx.ErrNoRows):
-		lastNumber++
+		if lastNumber, err = nextItemNumber(lastNumber); err != nil {
+			return err
+		}
 		item.number = lastNumber
 		err = tx.QueryRow(ctx, `
 INSERT INTO thread_output_items (agent_id, item_id, start_id, run_id, turn, kind, item_number, began_at)
@@ -140,12 +145,22 @@ UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id
 		}
 	}
 	if gap {
-		lastNumber++
+		if lastNumber, err = nextItemNumber(lastNumber); err != nil {
+			return err
+		}
 		noteKind := int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_OUTPUT_MISSING)
 		item = savedOutput{number: lastNumber, noteKind: &noteKind}
 		kind = "note"
 	}
 	return saveThreadOutput(ctx, tx, agentID, turn, lastNumber, lastOutputAt, kind, item)
+}
+
+// nextItemNumber reserves the number after last, and refuses before the counter would wrap.
+func nextItemNumber(last int64) (int64, error) {
+	if last == math.MaxInt64 {
+		return 0, errThreadItemsFull
+	}
+	return last + 1, nil
 }
 
 func validOutputKind(report *linkv1.ThreadOutput) string {

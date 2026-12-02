@@ -1,12 +1,12 @@
 package agents
 
 import (
-	"context"
 	"errors"
 
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -53,20 +53,9 @@ func agentActionWriteError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errActionStarting)
 	case errors.Is(err, errActionAnswering):
 		return connect.NewError(connect.CodeFailedPrecondition, errActionAnswering)
-	case errors.Is(err, context.Canceled):
-		return agentActionError(connect.CodeCanceled, "The request was canceled.")
-	case errors.Is(err, context.DeadlineExceeded):
-		return agentActionError(connect.CodeDeadlineExceeded, "The request timed out.")
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) {
-		if dbErr.Outcome() == store.OutcomeUnknown {
-			return agentActionError(connect.CodeUnavailable, "The database did not confirm whether the write committed.")
-		}
-		if dbErr.Retryable() {
-			return agentActionError(connect.CodeAborted, "The database was busy, retry the request.")
-		}
-		return agentActionError(connect.CodeUnavailable, "The server cannot reach its database, try again.")
+	if public := publicerr.Of(err); public != nil {
+		return public
 	}
 	return connect.NewError(connect.CodeInternal, errActionInternal)
 }

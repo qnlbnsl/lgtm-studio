@@ -489,7 +489,6 @@ ON CONFLICT (repository_id, workflow_step_key) DO UPDATE
 
 // findingWriteError maps the error of an owner's action to its public error.
 func findingWriteError(err error) error {
-	var dbErr *store.Error
 	switch {
 	case errors.Is(err, errFindingDismissd), errors.Is(err, errFindingApplied):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
@@ -499,8 +498,6 @@ func findingWriteError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, store.ErrRequestKeyConflict)
 	case errors.Is(err, store.ErrRequestFingerprintUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, store.ErrRequestFingerprintUnavailable)
-	case errors.As(err, &dbErr) && dbErr.Outcome() == store.OutcomeUnknown:
-		return connect.NewError(connect.CodeUnavailable, errors.New("The database did not confirm whether the write committed."))
 	}
 	return usageReadError(err)
 }

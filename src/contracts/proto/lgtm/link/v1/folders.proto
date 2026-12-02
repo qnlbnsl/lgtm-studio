@@ -72,6 +72,9 @@ message FolderFacts {
   // remote_omitted set to false.
   // A present remote with this flag set is invalid.
   bool remote_omitted = 8;
+  // The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
+  // commit.
+  optional string current_commit = 9;
 }
 
 // FolderRefusal gives the server a reason to choose a fixed display sentence.

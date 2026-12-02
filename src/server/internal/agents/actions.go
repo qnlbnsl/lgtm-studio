@@ -287,8 +287,8 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 	if intent != nil && intent.ownerRequestedBy != nil {
 		return nil
 	}
-	var requestedAt time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&requestedAt); err != nil {
+	requestedAt, err := stopRequestTime(ctx, tx)
+	if err != nil {
 		return err
 	}
 	owner := actionOwner

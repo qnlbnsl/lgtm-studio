@@ -35,6 +35,15 @@ WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, 
 	return &intent, nil
 }
 
+// stopRequestTime reads the request time of a stop intent. The database clock owns
+// requested_at: every writer takes the database's time of its own write, which is the clock that
+// the sweep reads too, and never the clock of the server process.
+func stopRequestTime(ctx context.Context, tx *store.Tx) (time.Time, error) {
+	var at time.Time
+	err := tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&at)
+	return at, err
+}
+
 // putStopIntent preserves the original intent and lets the first owner request attribute it.
 func (s *Service) putStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, unknownStart bool, owner *string, requestedAt time.Time) error {
 	_, err := tx.Exec(ctx, `

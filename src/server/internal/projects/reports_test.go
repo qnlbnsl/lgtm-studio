@@ -74,8 +74,11 @@ func (f *reportFixture) registerPeer(t *testing.T, name string) *machinetest.Mac
 	}
 	var machine machines.Machine
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		var err error
-		machine, err = f.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: name})
+		token, err := store.NewID()
+		if err != nil {
+			return err
+		}
+		machine, err = f.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: name, TokenID: token})
 		if err != nil {
 			return err
 		}
@@ -335,6 +338,7 @@ func (op reportOperation) facts() *linkv1.FolderSeen {
 	return &linkv1.FolderSeen{OperationId: op.id, CommandId: op.command, Result: &linkv1.FolderSeen_Facts{Facts: &linkv1.FolderFacts{
 		ResolvedPath: "/workspace/checkout", Name: "checkout", MainBranch: "main",
 		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
+		CurrentCommit: new("current-commit"),
 	}}}
 }
 
@@ -342,6 +346,7 @@ func expectedReportFacts() *webv1.FolderFacts {
 	return &webv1.FolderFacts{
 		ResolvedPath: "/workspace/checkout", Name: "checkout", MainBranch: "main",
 		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
+		CurrentCommit: new("current-commit"),
 	}
 }
 
@@ -385,6 +390,8 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 		{"ZeroByte", func(seen *linkv1.FolderSeen) { seen.GetFacts().MainBranch = "ma\x00in" }},
 		{"EmptyCheckedOutBranch", func(seen *linkv1.FolderSeen) { seen.GetFacts().CheckedOutBranch = new("") }},
 		{"EmptyFirstCommit", func(seen *linkv1.FolderSeen) { seen.GetFacts().FirstCommit = new("") }},
+		{"EmptyCurrentCommit", func(seen *linkv1.FolderSeen) { seen.GetFacts().CurrentCommit = new("") }},
+		{"ZeroByteCurrentCommit", func(seen *linkv1.FolderSeen) { seen.GetFacts().CurrentCommit = new("cur\x00rent") }},
 		{"EmptyRemote", func(seen *linkv1.FolderSeen) { seen.GetFacts().Remote = new("") }},
 		{"RemoteOverLimit", func(seen *linkv1.FolderSeen) { seen.GetFacts().Remote = new(remoteEdge + "a") }},
 		{"ContradictoryOmission", func(seen *linkv1.FolderSeen) { seen.GetFacts().RemoteOmitted = true }},

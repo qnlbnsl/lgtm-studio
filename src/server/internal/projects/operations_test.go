@@ -44,7 +44,7 @@ const (
 	operationUnknown      = "The machine was not found."
 	operationUnavailable  = "The machine is not connected."
 	operationDeadline     = "The machine did not answer the folder request."
-	operationDatabase     = "The server cannot reach its database, try again."
+	operationDatabase     = "The server cannot reach its database."
 	operationUncertain    = "The database did not confirm whether the write committed."
 )
 
@@ -98,8 +98,11 @@ func newOperationFixture(t *testing.T) *operationFixture {
 	registry := machines.NewRegistry()
 	var machine machines.Machine
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		var err error
-		machine, err = registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: "Operation fixture"})
+		token, err := store.NewID()
+		if err != nil {
+			return err
+		}
+		machine, err = registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: "Operation fixture", TokenID: token})
 		return err
 	}); err != nil {
 		t.Fatal("The operation fixture could not register its machine.")

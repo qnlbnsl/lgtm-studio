@@ -155,6 +155,53 @@ func TestLinkCodesAreWritten(t *testing.T) {
 	}
 }
 
+var stopWord = regexp.MustCompile(`\bstop(s|ped|ping)?\b`)
+
+// TestLinkCodeRowsSayOnlyTheirAction holds the prose of each row of the table of codes to the row's
+// action (issue 1657). TestLinkCodesAreWritten holds the columns; this test refuses a row whose
+// text says the opposite: a row that names a reason of another row, a row that dials again and
+// says the machine stops or calls the code final, and a row that stops and says dial again.
+func TestLinkCodeRowsSayOnlyTheirAction(t *testing.T) {
+	raw, err := os.ReadFile("testdata/link-codes.json")
+	if err != nil {
+		t.Fatalf("the table of codes as data is missing: %v", err)
+	}
+	var want []codeRow
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatalf("the table of codes does not parse: %v", err)
+	}
+	got := readTable(t)
+	if len(got) != len(want) {
+		t.Fatalf("the table in the comment of LinkService has %d rows, want %d", len(got), len(want))
+	}
+	for i, g := range got {
+		own := map[string]bool{}
+		for _, r := range want[i].Reasons {
+			own[r] = true
+		}
+		for j, other := range want {
+			for _, r := range other.Reasons {
+				if j != i && !own[r] && strings.Contains(g.text, r) {
+					t.Errorf("row %d (%s %s %s) names the reason %s of row %d", i, g.call, g.code, g.action, r, j)
+				}
+			}
+		}
+		switch g.action {
+		case "dial again":
+			if stopWord.MatchString(g.text) {
+				t.Errorf("row %d (%s %s) dials again, and its text says the machine stops: %q", i, g.call, g.code, g.text)
+			}
+			if strings.Contains(strings.ReplaceAll(g.text, "It never answers a final code", ""), "final") {
+				t.Errorf("row %d (%s %s) dials again, and its text calls a code final: %q", i, g.call, g.code, g.text)
+			}
+		case "stop":
+			if strings.Contains(g.text, "dial again") {
+				t.Errorf("row %d (%s %s) stops, and its text says dial again: %q", i, g.call, g.code, g.text)
+			}
+		}
+	}
+}
+
 // TestCodeFallbackIsWritten holds the rule for a reason that a machine does not know to Open
 // failed_precondition alone, and says that both stops of Join hold whatever the reason.
 func TestCodeFallbackIsWritten(t *testing.T) {

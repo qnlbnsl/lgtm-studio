@@ -409,6 +409,8 @@ message FolderFacts {
   bool clean = 7;
   // True when the absent origin was withheld. A present origin requires false.
   bool remote_omitted = 8;
+  // The opaque Git object identifier of the commit the checkout is on, when it has one.
+  optional string current_commit = 9;
 }
 
 // AddRepositoryRequest asks to save a folder under a new or existing repository.

@@ -19,6 +19,9 @@
 //
 // A server ends a Watch call whose caller fell too far behind with the code `aborted`.
 // The caller then opens the call again and receives everything again.
+// A caller that falls behind while a large message is half written gets a closed connection instead,
+// because no code can follow a message that was cut off.
+// A closed connection is also a signal to open the call again.
 syntax = "proto3";
 
 package lgtm.v1;

@@ -47,7 +47,7 @@ func Migrations() store.Migrations {
 func LoadLinkIdentity(ctx context.Context, s *store.Store, c *Client, allowInitialize bool) (LinkIdentity, error) {
 	pin, pinned, err := readPin(ctx, s)
 	if err != nil {
-		return LinkIdentity{}, ErrEstablish
+		return LinkIdentity{}, pinError{err}
 	}
 	if !pinned && !allowInitialize {
 		return LinkIdentity{}, ErrNoPin
@@ -59,38 +59,29 @@ func LoadLinkIdentity(ctx context.Context, s *store.Store, c *Client, allowIniti
 
 	key, state := c.readKey(ctx, token)
 	if pinned {
-		switch state {
-		case keyFound:
-			identity := newIdentity(key)
-			if identity.Fingerprint != pin {
-				return LinkIdentity{}, ErrReplaced
-			}
-			return identity, nil
-		case keyUnavailable:
-			return LinkIdentity{}, ErrUnavailable
-		default:
+		// Only a key that is gone or differs asks for a restore. A reply the server cannot read does not.
+		if state != keyFound {
+			return LinkIdentity{}, keyFailure(state)
+		}
+		identity := newIdentity(&key)
+		if identity.Fingerprint != pin {
 			return LinkIdentity{}, ErrReplaced
 		}
+		return identity, nil
 	}
 
 	adopted := true
-	switch state {
-	case keyFound:
-	case keyAbsent:
+	if state == keyAbsent {
 		key, state, adopted = c.createAndReread(ctx, token)
-		if state != keyFound {
-			if state == keyUnavailable {
-				return LinkIdentity{}, ErrUnavailable
-			}
-			return LinkIdentity{}, ErrEstablish
+		if state == keyAbsent {
+			return LinkIdentity{}, ErrCreate
 		}
-	case keyUnavailable:
-		return LinkIdentity{}, ErrUnavailable
-	default:
-		return LinkIdentity{}, ErrEstablish
+	}
+	if state != keyFound {
+		return LinkIdentity{}, keyFailure(state)
 	}
 
-	identity := newIdentity(key)
+	identity := newIdentity(&key)
 	identity.adopted = adopted
 	if err := writePin(ctx, s, identity.Fingerprint); err != nil {
 		return LinkIdentity{}, err
@@ -105,7 +96,7 @@ func (c *Client) createAndReread(ctx context.Context, token string) (storedKey, 
 	var candidate [32]byte
 	defer clear(candidate[:])
 	if _, err := rand.Read(candidate[:]); err != nil {
-		return storedKey{}, keyInvalid, false
+		return storedKey{}, keyNotCreated, false
 	}
 	c.createKey(ctx, token, &candidate)
 	if ctx.Err() != nil {
@@ -115,7 +106,31 @@ func (c *Client) createAndReread(ctx context.Context, token string) (storedKey, 
 	return key, state, key.seed != candidate
 }
 
-func newIdentity(key storedKey) LinkIdentity {
+// keyFailure gives the sentence of a read that found no usable key.
+func keyFailure(state keyState) error {
+	switch state {
+	case keyAbsent, keyDeleted:
+		return ErrReplaced
+	case keyMalformed:
+		return ErrMalformed
+	case keyUnavailable:
+		return ErrUnavailable
+	default:
+		return ErrEstablish
+	}
+}
+
+// pinError reports a failed read or write of the public pin. Its sentence is ErrPin's, and it
+// unwraps to ErrPin and to the database error, whose sentence is fixed as well.
+type pinError struct{ cause error }
+
+func (e pinError) Error() string { return ErrPin.Error() }
+
+func (e pinError) Unwrap() []error { return []error{ErrPin, e.cause} }
+
+// newIdentity derives the signing key and clears the caller's copy of the seed. The signing key
+// keeps the seed in its first half for the life of the server, as every Ed25519 private key does.
+func newIdentity(key *storedKey) LinkIdentity {
 	signing := ed25519.NewKeyFromSeed(key.seed[:])
 	clear(key.seed[:])
 	return LinkIdentity{
@@ -170,7 +185,7 @@ RETURNING true`, fingerprint).Scan(&inserted)
 	case mismatch:
 		return ErrReplaced
 	case err != nil:
-		return ErrEstablish
+		return pinError{err}
 	}
 	return nil
 }

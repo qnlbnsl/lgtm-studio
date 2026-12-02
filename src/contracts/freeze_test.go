@@ -110,6 +110,8 @@ func TestLinkIsFrozenAtItsRevision(t *testing.T) {
 
 const frozenMessage = "The link is frozen, so set LGTM_LINK_BASE to the commit of the freeze."
 const frozenLineMessage = "The frozen link record must keep every revision line from LGTM_LINK_BASE in place."
+const frozenCommaMessage = "A new revision goes on its own line, and that line starts with the comma."
+const frozenFirstMessage = "The frozen link record must keep the line of revision 1 from the commit that first recorded it."
 
 // newFreezeCheck runs the real history gate in a scratch repository with a minimal Go module.
 func newFreezeCheck(t *testing.T) (
@@ -240,6 +242,9 @@ func TestFreezeCheckFailsClosed(t *testing.T) {
 	git("commit", "-q", "-m", "change the hash of revision 1")
 	expect("a changed line of revision 1", freeze, 1, "")
 	expect("a changed line of revision 1 with no baseline", "", 1, frozenMessage)
+	// A branch that passes its own tip as the base still keeps the revision 1 of the first record
+	// (issue 1657).
+	expect("a changed line of revision 1 against its own tip", git("rev-parse", "HEAD"), 1, frozenFirstMessage)
 
 	// A shallow boundary hides the earlier freeze from the search of HEAD's parents.
 	tip := git("rev-parse", "HEAD")
@@ -322,6 +327,9 @@ func TestLinkFreezeAppendAgainstPriorBaseline(t *testing.T) {
 		writeRecord(tc.body)
 		expect(tc.name, tc.base, 1, frozenLineMessage)
 	}
+	// The refusal of a comma at the end of an old line says where the comma goes (issue 1657).
+	writeRecord(record(one+",", "  "+strings.TrimPrefix(two, "  ,")))
+	expect("the place of the comma", revisionOne, 1, frozenCommaMessage)
 
 	writeRecord(record(one, changedTwo))
 	git("add", path)

@@ -52,7 +52,16 @@ type wFix struct {
 
 func newFix(t *testing.T) *wFix {
 	t.Helper()
+	return newFixSized(t, 0)
+}
+
+// newFixSized sets the exact size of the main pool when size is above zero.
+func newFixSized(t *testing.T, size int32) *wFix {
+	t.Helper()
 	cfg := storetest.NewDatabase(t, "watch_fixture")
+	if size > 0 {
+		cfg.MaxConns = size
+	}
 	s, err := store.Open(t.Context(), cfg, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("opening the store failed: %v", err)

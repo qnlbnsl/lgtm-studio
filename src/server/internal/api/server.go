@@ -4,8 +4,10 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,6 +87,10 @@ const protectedReadMaxBytes = 32 << 10
 
 // textReadMaxBytes allows for escaped text and the other fields in a large text request.
 const textReadMaxBytes = 256 << 10
+
+// bodyFraming is what a request body may carry beyond its message bound: the five bytes of an
+// envelope and the framing of a compressed message whose content fits the bound.
+const bodyFraming = 1 << 10
 
 // linkReadLimit bounds each incoming Link message after decompression.
 const linkReadLimit = 64 << 10
@@ -281,15 +287,19 @@ func NewHandler(options Options) http.Handler {
 
 	// The session gate runs after Connect starts the protocol deadline and before it reads a message.
 	guard := connect.WithRequestGate(r.sessionGate)
+	// Each web procedure reads at most its bound, which the router's body cap reads too.
+	readLimit := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
+		return []connect.HandlerOption{connect.WithReadMaxBytes(webReadMaxBytes(spec.Procedure))}
+	})
 	if options.Session != nil {
 		_, handler := lgtmv1connect.NewSessionServiceHandler(options.Session,
-			protocol, guard, connect.WithReadMaxBytes(sessionReadMaxBytes), redactMalformedJSON(messageMalformed))
+			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
 		r.register(handler, lgtmv1connect.SessionServiceGetServerProcedure,
 			lgtmv1connect.SessionServiceSignInProcedure, lgtmv1connect.SessionServiceSignOutProcedure)
 	}
 	if options.Clients != nil {
 		_, handler := lgtmv1connect.NewClientServiceHandler(redactingClientService{options.Clients},
-			protocol, guard, redactMalformedJSON(messageMalformed))
+			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ClientServiceWatchClientsProcedure,
 			lgtmv1connect.ClientServiceCreateClientTokenProcedure,
@@ -306,16 +316,13 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceInspectFolderProcedure,
 			lgtmv1connect.ProjectServiceAddRepositoryProcedure:
 			return []connect.HandlerOption{redactMalformedJSON(messageMalformed)}
-		case lgtmv1connect.ProjectServiceCreateProjectProcedure, lgtmv1connect.AgentServiceSendMessageProcedure,
-			lgtmv1connect.AgentServiceResumeAgentProcedure:
-			return []connect.HandlerOption{redactMalformedWebBody(), connect.WithReadMaxBytes(textReadMaxBytes)}
 		default:
 			return []connect.HandlerOption{redactMalformedWebBody()}
 		}
 	})
 	if options.Projects != nil {
 		_, handler := lgtmv1connect.NewProjectServiceHandler(redactingProjectService{options.Projects},
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), webDecoding)
+			protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ProjectServiceWatchRepositoriesProcedure,
 			lgtmv1connect.ProjectServiceInspectFolderProcedure,
@@ -335,7 +342,7 @@ func NewHandler(options Options) http.Handler {
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), webDecoding)
+			protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.AgentServiceWatchAgentsProcedure,
 			lgtmv1connect.AgentServiceWatchThreadProcedure,
@@ -351,7 +358,7 @@ func NewHandler(options Options) http.Handler {
 	if options.Connections != nil {
 		// The redacting decoder keeps a token in a malformed body out of the error's sentence.
 		_, handler := lgtmv1connect.NewConnectionServiceHandler(options.Connections,
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure,
 			lgtmv1connect.ConnectionServiceConnectGitHubProcedure,
@@ -360,7 +367,7 @@ func NewHandler(options Options) http.Handler {
 	}
 	if options.Usage != nil {
 		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.UsageServiceWatchAccountUsageProcedure,
 			lgtmv1connect.UsageServiceGetUsageProcedure,
@@ -369,7 +376,7 @@ func NewHandler(options Options) http.Handler {
 	}
 	if options.Requests != nil {
 		_, handler := lgtmv1connect.NewRequestServiceHandler(redactingRequestService{options.Requests},
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.RequestServiceWatchRequestsProcedure,
 			lgtmv1connect.RequestServiceAnswerRequestProcedure,
@@ -377,27 +384,18 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure)
 	}
 	if options.Work != nil {
-		// A task and a post carry long text, so the calls that write them read more.
-		workDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
-			switch spec.Procedure {
-			case lgtmv1connect.WorkServiceAddTaskProcedure, lgtmv1connect.WorkServiceCreatePostProcedure:
-				return []connect.HandlerOption{connect.WithReadMaxBytes(textReadMaxBytes)}
-			default:
-				return []connect.HandlerOption{connect.WithReadMaxBytes(protectedReadMaxBytes)}
-			}
-		})
 		var work lgtmv1connect.WorkServiceHandler = options.Work
 		if options.Reviews != nil {
 			work = reviewingWork{WorkServiceHandler: options.Work, reviews: options.Reviews}
 		}
 		_, handler := lgtmv1connect.NewWorkServiceHandler(work,
-			protocol, guard, workDecoding, redactMalformedWebBody())
+			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler), workProcedures...)
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
 		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions, options.StreamShutdown, options.StreamSessionCheck),
-			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.StreamServiceOpenStreamsProcedure,
 			lgtmv1connect.StreamServiceStartStreamProcedure,
@@ -593,11 +591,20 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
 	if handler, ok := r.web[procedure]; ok {
+		// Connect reads the rest of an oversized message before it refuses it. The cap ends that
+		// read just past the bound, so a sender that pauses after the bound gets the refusal at once.
+		req.Body = http.MaxBytesReader(w, req.Body, int64(webReadMaxBytes(procedure))+bodyFraming)
 		handler.ServeHTTP(w, req.WithContext(ctx))
 		return
 	}
 	if !publicProcedures[procedure] {
-		verifier, err := r.checkSession(ctx, req.Header, mode)
+		// The call's time limit bounds the session lookup, as Connect's deadline does on a registered route.
+		lookup, cancel := ctx, context.CancelFunc(func() {})
+		if limit, ok := protocolTimeout(req.Header); ok {
+			lookup, cancel = context.WithTimeout(ctx, limit)
+		}
+		verifier, err := r.checkSession(lookup, req.Header, mode)
+		cancel()
 		if err != nil {
 			r.writeError(w, req, err)
 			return
@@ -605,6 +612,49 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		ctx = withVerifier(ctx, verifier)
 	}
 	r.unsupported.ServeHTTP(w, req.WithContext(ctx))
+}
+
+// webReadMaxBytes is the largest decompressed request message of each web procedure.
+// A task, a post, a project and a message carry long text, so the calls that write them read more.
+func webReadMaxBytes(procedure string) int {
+	switch procedure {
+	case lgtmv1connect.ProjectServiceCreateProjectProcedure,
+		lgtmv1connect.AgentServiceSendMessageProcedure,
+		lgtmv1connect.AgentServiceResumeAgentProcedure,
+		lgtmv1connect.WorkServiceAddTaskProcedure,
+		lgtmv1connect.WorkServiceCreatePostProcedure:
+		return textReadMaxBytes
+	}
+	if sessionProcedures[procedure] {
+		return sessionReadMaxBytes
+	}
+	return protectedReadMaxBytes
+}
+
+// grpcTimeoutUnits are the units of the gRPC timeout header.
+var grpcTimeoutUnits = map[byte]time.Duration{
+	'H': time.Hour, 'M': time.Minute, 'S': time.Second,
+	'm': time.Millisecond, 'u': time.Microsecond, 'n': time.Nanosecond,
+}
+
+// protocolTimeout reads the call's time limit from the Connect header or the gRPC header, and takes
+// the shorter one when both are present. A missing, malformed or overflowing value sets no limit,
+// and the call then answers without a deadline as before.
+func protocolTimeout(header http.Header) (time.Duration, bool) {
+	limit, found := time.Duration(math.MaxInt64), false
+	if raw := header.Get("Connect-Timeout-Ms"); raw != "" && len(raw) <= 10 {
+		if millis, err := strconv.ParseInt(raw, 10, 64); err == nil && millis >= 0 {
+			limit, found = min(limit, time.Duration(millis)*time.Millisecond), true
+		}
+	}
+	if raw := header.Get("Grpc-Timeout"); len(raw) >= 2 && len(raw) <= 9 {
+		unit, known := grpcTimeoutUnits[raw[len(raw)-1]]
+		value, err := strconv.ParseInt(raw[:len(raw)-1], 10, 64)
+		if known && err == nil && value >= 0 && value <= math.MaxInt64/int64(unit) {
+			limit, found = min(limit, time.Duration(value)*unit), true
+		}
+	}
+	return limit, found
 }
 
 // writeError writes a protocol error, or only its status when the request uses no known protocol.

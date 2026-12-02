@@ -76,6 +76,7 @@ and the frame `EndNow` keep their numbers in every version.
 - For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.
 - For revision 4, set `LGTM_LINK_BASE` to the full Git commit identifier of the landed revision 3 freeze in every checkout that checks the candidate. Check that the record adds exactly one line and keeps the lines of revisions 1 to 3 byte for byte. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 4 commit only after the reviewed freeze lands and that check passes.
 - On 2026-12-01, stage 1 amended revision 4 in place, because nothing has shipped. It added `requests.proto` and `usage.proto` and changed the revision 4 line of the record. Run the gate with `LGTM_LINK_BASE` set to the full commit of the landed revision 3 freeze, which keeps the lines of revisions 1 to 3 byte for byte.
+- On 2026-12-02, issue 1821 amended revision 4 in place again with the same base. `FolderFacts` gained `current_commit`, the commit that a checkout's HEAD names.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

@@ -28,6 +28,9 @@ type Config struct {
 	// RolesFolder names the folder whose role files replace the shipped role instructions.
 	// Empty means that every role uses its shipped file.
 	RolesFolder string
+	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
+	// application names that setting and not the PostgreSQL settings.
+	PrivateStackInvalid bool
 }
 
 // Load reads the settings and builds the database configuration. It leaves the
@@ -73,6 +76,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		cfg.AllowPrivateStack = true
 	case "false":
 	default:
+		cfg.PrivateStackInvalid = true
 		return cfg, errors.New("LGTM_ALLOW_PRIVATE_STACK must be true or false")
 	}
 
@@ -125,6 +129,9 @@ func validTCPHost(host string) bool {
 	return !strings.ContainsAny(host, " \t\r\n\v\f/\\:@[]")
 }
 
+// maxPasswordFileBytes bounds the standalone password file: one line of a password.
+const maxPasswordFileBytes = 4096
+
 func readPostgresPassword(path string, privateStack bool) (string, error) {
 	invalidFile := errors.New("LGTM_POSTGRES_PASSWORD_FILE must point to a protected regular password file")
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -141,14 +148,18 @@ func readPostgresPassword(path string, privateStack bool) (string, error) {
 	if !ok || (stat.Uid != uint32(os.Geteuid()) && stat.Gid != uint32(os.Getegid())) {
 		return "", invalidFile
 	}
-	var reader io.Reader = f
+	// A password line is short, so a longer file is refused without reading it whole.
+	limit := int64(maxPasswordFileBytes)
 	if privateStack {
-		reader = io.LimitReader(f, 66)
+		limit = 65
 	}
-	data, err := io.ReadAll(reader)
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	defer clear(data)
 	if err != nil {
 		return "", invalidFile
+	}
+	if int64(len(data)) > limit && !privateStack {
+		return "", errors.New("LGTM_POSTGRES_PASSWORD_FILE must contain one nonempty password line")
 	}
 	line := string(data)
 	password := strings.TrimSuffix(line, "\n")
@@ -171,9 +182,12 @@ func readPostgresPassword(path string, privateStack bool) (string, error) {
 
 func postgresPool(host string, port uint16, database, user, password, sslMode string) (*pgxpool.Config, error) {
 	// The driver reads its process environment as well as the explicit settings.
-	// A service file can supply additional driver settings.
-	if os.Getenv("PGSERVICE") != "" {
-		return nil, errors.New("PGSERVICE cannot be used with the LGTM_POSTGRES settings")
+	// A service file can supply additional driver settings, and two variables change the session's
+	// defaults. Other driver variables either lose to the explicit settings or only label the session.
+	for _, name := range []string{"PGSERVICE", "PGOPTIONS", "PGTZ"} {
+		if os.Getenv(name) != "" {
+			return nil, errors.New(name + " cannot be used with the LGTM_POSTGRES settings")
+		}
 	}
 	escape := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
 	dsn := "host='" + escape.Replace(host) + "' port=" + strconv.Itoa(int(port)) +

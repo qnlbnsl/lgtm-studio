@@ -111,7 +111,7 @@ func (f *clientsWatchFixture) create(t *testing.T, names ...string) []Machine {
 	err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		for _, name := range names {
 			machine, err := f.registry.CreateWaiting(ctx, tx, NewMachine{
-				PublicKey: bytes.Repeat([]byte{0x4d}, 32), HostName: name, TokenID: "fixture-token",
+				PublicKey: bytes.Repeat([]byte{0x4d}, 32), HostName: name, TokenID: "fixture-token-" + name,
 			})
 			if err != nil {
 				return err

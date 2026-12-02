@@ -57,6 +57,7 @@ type Subscription struct {
 }
 
 // StartFollower reads the initial head and starts following later feed entries.
+// The report function, when present, hears of each outage of the feed and of its notification listener.
 func StartFollower(ctx context.Context, s *Store, report func(error)) (*Follower, error) {
 	return startFollower(ctx, s, report, feedReaderOptions{})
 }
@@ -97,6 +98,9 @@ func startFollowerWithLifetime(ctx, lifetime context.Context, s *Store, report f
 		appliedThrough: head,
 		lastAccepted:   now(),
 		recovered:      make(chan struct{}, 1),
+	}
+	if options.onListenLost == nil && report != nil {
+		options.onListenLost = report
 	}
 	onReadError := options.onReadError
 	options.onReadError = func(err error) {

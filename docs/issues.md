@@ -2051,25 +2051,6 @@ The server's acknowledgement of one copy's report can then make the other copy f
 Wave 1 does not detect this, like the restore in issue 1641.
 A later wave needs either an acknowledgement that names the report itself, or a way to detect a second copy.
 
-## 1643. Findings of the review of the built contract that wait for the freeze of the link
-
-Found on 2026-11-26, by the review after the build of sprint 0. The report is `.plans/plans/go-s0-contract/attack/post-build-review.md`. Nothing here is fixed.
-
-The link is frozen when the plans `go-s3-server-machines` and `go-s3-client-link` have cleared review. The Contract team settles these findings before that.
-
-1. **The tests hold the shape of the link and none of its rules** (major). A rule that lives in a comment can be wrong, and every contract test passes. The rules are proven by the tests of the server, of the client and of `src/linktest/` in sprint 3.
-2. **The word "final" for a code does not say what a client does, and `event_gap` is called final although a later stream continues past it** (major).
-3. `COMMAND_OUTCOME_EXPIRED` has two meanings, and the edge of the retention time can produce a false one.
-4. A pending `SetState` has no end, and a removal names no end for pending commands.
-5. The removal rule does not say whether a pending event of a removed machine is acknowledged.
-6. The value rules do not list the numeric limits that the comments of the fields give.
-7. The handshake answers about a machine before it checks the machine's signature.
-8. A machine that is approved on a live stream never gets a connection token.
-9. A lost reply to `Join` cannot be recovered after the token expired.
-10. Nothing tells the client to give up a stream that went silent.
-
-Item 8 was repaired on 2026-12-01 in the client, without a change of the contract. When a call beside the stream waits for a token on a stream that was approved after its Welcome, the client sends its queued results, closes that stream, and dials again at once. The next Welcome carries the token, as `link.proto` says. A machine that is approved while no call waits keeps its stream. The paired case `TestSprintFiveHeldStarts/OldInventoryLostWelcome/WaitingApproval` still expects the lead's AgentStarted on the replaced stream, so it stays red until the case follows the new stream.
-
 ## 1644. Small findings of the reviews of the built client
 
 Found on 2026-11-26, by the reviews after the build of the plan `go-s1-client-local`. The reports are `post-build-a.md` and `post-build-b.md` in `.plans/plans/go-s1-client-local/attack/`. The two major findings, both gaps in tests, went back to the test writer on the same day. These minor ones are open.
@@ -2083,18 +2064,6 @@ Found on 2026-11-26, by the reviews after the build of the plan `go-s1-client-lo
 7. A store file that cannot be opened for permission reasons is reported as damaged.
 8. The test that `Read` copies the payload passes even when the copy is removed, so it proves nothing yet.
 9. No test checks that the store file is opened with sync at creation. The test needs a hook in the implementation.
-
-## 1645. Small findings of the review of the built database layer
-
-Found on 2026-11-26, by the review after the build of work items 1 to 3 of the plan `go-s1-server-store`. The report is `.plans/plans/go-s1-server-store/attack/post-build-a.md`. Its verdict was to ship. These minor findings are open.
-
-1. The connection defaults, the isolation level of `Read`, the order of the migration parts and the copy of the configuration in `Open` have no test.
-2. Two failures give the operator no useful sentence.
-3. A test run without the database setting skips the database tests and looks green.
-4. The module asks for Go 1.26.0, and the vulnerability scan reports faults of the standard library that later 1.26 releases fix. A `toolchain` line for the newest 1.26 release removes them.
-5. `Close` can block forever, and no test covers it.
-6. A nested error loses its outcome when it is sanitized a second time.
-7. The test fixture does not check the connection limit of the server.
 
 ## 1646. Limits of the installer of the client that are outside wave 1
 
@@ -2111,16 +2080,6 @@ Found on 2026-11-26, by the review after the build of the plan `go-s1-stack-vaul
 1. A failure after OpenBao is initialized and before the first start finishes loses the only copy of the root token. The install is then stuck, and the way out is to remove the state and start again.
 2. A change of a pinned image gives a diagnostic that does not name the image as the cause.
 3. The test of the proof trusts the text that the proof prints.
-
-## 1648. Small findings of the review of the built reader of the vault
-
-Found on 2026-11-26, by the review after the build of work item 8 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-b.md`. A reviewer of the builder's own vendor wrote it, because the reviewer of the other vendor was stopped by that vendor's content filter. Its major finding and two minor ones are gaps in tests, and went to a test writer on the same day. These are open.
-
-1. A load with a pin reports "restore the key" for failures that are not a replaced key.
-2. One sentence stands for five different failures at startup, and a database error is swallowed.
-3. The code that clears the seed from memory has no effect.
-4. The client of the vault has no close, and a token that the vault rejected stays cached.
-5. The reader gives the application no way to log whether the key was created or adopted, which the plan asks of work item 9.
 
 ## 1649. Small findings of the review of the built transport of the client
 
@@ -2142,23 +2101,6 @@ Found on 2026-11-26, by the review after the build of work item 2 of the plan `g
 5. The messages about the state folder and its comparison are too coarse.
 6. A relative `COMPOSE_FILE` is read from another folder than the launcher uses.
 
-## 1651. Small findings of the review of the built sign-in parts of the server
-
-Found on 2026-11-26, by the review after the build of work items 1 to 5 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-a.md`. It found no fault in the code that a user can reach. Its one major finding is a gap in the tests: no test forbids a loopback alias as a browser origin when the public origin uses HTTPS. That gap and the other test gaps went to a test writer on the same day. These minor findings in the code are open.
-
-1. The settings loader refuses `PGSERVICE` and lets other driver settings of the process environment reach the pool, such as `PGOPTIONS` and `PGAPPNAME`.
-2. The password file of the standalone mode is read without a size limit.
-3. The cookie reader accepts a value in double quotes, because the standard parser removes them.
-4. The plan has no register with the heading "Not reviewed before the build". Its unreviewed places are marked in the plan itself.
-
-## 1652. Small findings of the review of the built machine records and join tokens
-
-Found on 2026-11-26, by the review after the build of work items 1 and 3 of the plan `go-s3-server-machines`. The report is `.plans/plans/go-s3-server-machines/attack/post-build-a.md`. Its verdict was to ship. Its one major finding is a gap in the tests: no test fails when the row lock of an approval or a rename is removed. That gap and the other test gaps went to a test writer on the same day. These minor findings are open.
-
-1. A missing signing key of the server is a plain error, which a caller will report as a database outage. The key is better checked once, when the token service is made.
-2. The registry accepts two names that look the same, one written with a precomposed letter and one with a combining accent.
-3. The schema leaves three rules to the code: one machine per token, a name on every approved machine, and the three columns of a used token set together.
-
 ## 1653. Small findings of the review of the built installer of the client on macOS
 
 Found on 2026-11-26, by the review after the build of work item 3 of the plan `go-s3-stack-client`. The report is `.plans/plans/go-s3-stack-client/attack/post-build-b.md`. Its verdict was to ship. The macOS branch ran only on Linux with stand-ins, so the check on a Mac is still owed. These minor findings are open.
@@ -2169,44 +2111,11 @@ Found on 2026-11-26, by the review after the build of work item 3 of the plan `g
 4. The process type `Background` may slow the harnesses that the client starts.
 5. The installer does not wait for the old agent to stop before it loads the new one.
 
-## 1654. Small findings of the review of the built feed reader, follower and watch
-
-Found on 2026-11-26, by the review after the build of work items 7 to 9 of the plan `go-s1-server-store`. The report is `.plans/plans/go-s1-server-store/attack/post-build-c.md`. Its two major findings are gaps in the tests: the production timer for a stale stream has no test, and no test proves that a notification wakes the reader. Those went to a test writer on the same day. These minor findings are open.
-
-1. The feed reader swallows the errors of its listener. It sleeps and retries, and reports nothing.
-2. One snapshot is admitted at a time for the whole server, and that limit has no load budget.
-3. Every matching change takes one connection of the main pool for each watcher, so a saturated pool ends streams after two seconds.
-4. A callback that ignores its context blocks the serving of a watch for good.
-
 ## 1655. Small findings of the review of the built web stack
 
 Found on 2026-11-26, by the review after the build of work items 1, 4 and 5 of the plan `go-s2-stack-web`. The report is `.plans/plans/go-s2-stack-web/attack/post-build-b.md`. Its one major finding went to a test writer and a builder on the same day: the launcher checks the settings file quietly at the start, and a later step reads the file again and passes the error text of Compose through, so a settings file that is damaged while the launcher waits for its lock can print the password. This minor finding is open.
 
 1. The suite of the server image does not check that the server program is the only file added to the base image.
-
-## 1656. Small findings of the review of the repaired router
-
-Found on 2026-11-26, by the review after the repair of two findings in work items 6 and 7 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-e.md`. Both repairs hold. These minor findings are open.
-
-1. A call to a procedure without a registered handler still looks up the session without the time limit of the call. The call then answers `unimplemented` late instead of timing out.
-2. No test fails when the router reads the body of a request before it checks the origin. The built router does not read it.
-
-## 1657. Small findings of the review of the frozen link
-
-Found on 2026-11-26, by the review after the build of the amendment that freezes the link at revision 1 (plan `go-s0-contract`, items F1 to F5). The report is `.plans/plans/go-s0-contract/attack/post-build-f.md`. Its verdict was to ship, and it confirmed that the wire did not change. These minor findings are open.
-
-1. The test of the table of codes holds the columns of the table. It accepts a row whose prose says the opposite, such as "stop" in a row that means "dial again".
-2. The check of the history trusts the commit it is given as the baseline. A branch that passes its own tip as the baseline can rewrite revision 1 unseen.
-3. A new revision must be written on its own line with a leading comma. Neither the guide nor the error text says so.
-4. Check 3 of the contract plan still says that a gap in the events stops the client, and the amendment says the client dials again.
-5. The cases of an encrypted join with a self-signed certificate were moved out of wave 1, and no issue records them. They are: a join over `https` with a self-signed certificate, and the refusal of a wrong pin.
-
-## 1658. Findings of the review of the built Join
-
-Found on 2026-11-26, by the review after the build of work item 4 of the plan `go-s3-server-machines`. The report is `.plans/plans/go-s3-server-machines/attack/post-build-b.md`. The reviewer was of the same vendor as the builder, so the rule that another vendor reviews was not met. Its one major finding went to a test writer and a builder on the same day: a malformed `Join` body can carry the submitted secret or key into the error text, because the decoder puts the raw value into its error. These minor findings are open.
-
-1. A `Join` that stops on its own time limit or is cancelled is reported with the sentence of a database outage.
-2. The host name is decoded before the refusals and the replay are decided, although it is checked only after them.
 
 ## 1660. A machine reports the full path of a workspace that lies outside the home folder
 
@@ -2235,20 +2144,6 @@ Found on 2026-11-26 by the fourth review of the launcher `deploy/up.sh` (finding
 
 The review loop on the launcher was stopped here by the orchestrator after four reviews. A simpler rule may serve better than five more repairs: the launcher could refuse a caller's Compose overrides that it does not support, and the test scripts could use one supported way to make a private stack.
 
-## 1664. A refused address of the token issuer is reported as a database outage
-
-Found on 2026-11-26 by the review of the built record calls (finding post-d 3 of the plan `go-s3-server-machines`). The plan names two errors of the issuer of join tokens, an invalid address and a missing certificate pin, and gives neither a public code or sentence. The built handler answers both with the sentence for an unreachable database. The address comes from the server's own settings, so a person meets this only after a wrong setting. The sentence should name the setting.
-
-## 1665. A Machines service without a shared follower starts one follower for each watch
-
-Found on 2026-11-26 by the cross-vendor review of the Machines watch (finding post-c 4 of the plan `go-s3-server-machines`). The server program builds the Machines service with one shared follower of the feed. A service that is built without that option starts its own follower for every call of `WatchClients`, in `src/server/internal/machines/watch.go`. Each of those followers has no function to report an outage, so an outage of the feed is not logged. Each one also holds its own reader, its own listening connection and its own buffer, and all of them share the store's single page connection.
-
-The running server is not affected, because it always passes the shared follower. A test harness or a later program that forgets the option gets a cost that grows with the number of open watches.
-
-The next step is one of two changes. Either the constructor requires a follower, or the path without one is documented as a path for tests and gets a report function that reaches the log.
-
-The same review's finding post-c 8 needs no issue. It said that the plan's test filter also ran a test of the stream plan, which failed then. That test passes since the stream plan's item 9 was built.
-
 ## 1666. Ten minor findings of the review of the server program
 
 Found on 2026-11-26 by the review of the server program (findings post-f 1 to post-f 10 of the plan `go-s2-server-signin`, item 9). The review found no major fault and graded the build 8 out of 10. The report is `.plans/plans/go-s2-server-signin/attack/post-build-f.md`. None of the ten blocks the build.
@@ -2256,21 +2151,23 @@ Found on 2026-11-26 by the review of the server program (findings post-f 1 to po
 Findings about the program:
 
 1. After a silent loss of the instance lock, the old instance answers until the next probe fails. That is at most six seconds. During a graceful stop nothing probes the lock while the drain runs, for up to five seconds (post-f 4).
-2. A failed unlock and a failed close of the store leave no line in the log (post-f 5).
-3. An invalid value of `LGTM_ALLOW_PRIVATE_STACK` is reported with the sentence for invalid PostgreSQL settings (post-f 6).
+2. A failed unlock and a failed close of the store leave no line in the log (post-f 5). Closed on 2026-12-02 (s1-fix-b16): the release logs the unlock's sentence as a store report, and `Close` returns it; `TestReleaseReportsFailedUnlock`.
+3. An invalid value of `LGTM_ALLOW_PRIVATE_STACK` is reported with the sentence for invalid PostgreSQL settings (post-f 6). Closed on 2026-12-02 (s1-fix-b16): `config.Config.PrivateStackInvalid` makes startup print "The LGTM_ALLOW_PRIVATE_STACK setting is invalid."; `TestStartNamesTheFaultySetting` and `TestInvalidPrivateStackValueIsRecorded`.
 
 Findings about the tests and the test server:
 
-4. The test server ties a restarted application to the test that calls `Restart`, so a restart from a subtest ends with the subtest (post-f 1).
-5. No test separates a busy database from another failure of the lock query (post-f 2).
-6. No test fixes the error that `Wait` returns after a lost lock, although the exit code depends on it (post-f 3).
-7. The test server reports a refused start with one generic sentence and drops the lines that name the cause (post-f 7).
-8. The test server reserves its port, releases it, and binds it again later, so another process can take it in between (post-f 8).
-9. Two fields of the test server are written and read by different goroutines without synchronisation (post-f 9).
+4. The test server ties a restarted application to the test that calls `Restart`, so a restart from a subtest ends with the subtest (post-f 1). Closed on 2026-12-02 (s1-fix-b16): the fixture starts the application under a context that it owns; `TestRestartFromSubtestOutlivesIt`.
+5. No test separates a busy database from another failure of the lock query (post-f 2). Closed on 2026-12-02 (s1-fix-b16): `TestAcquireSeparatesFailureFromBusy`.
+6. No test fixes the error that `Wait` returns after a lost lock, although the exit code depends on it (post-f 3). Closed on 2026-12-02 (s1-fix-b16): `TestWaitReportsLostLock`.
+7. The test server reports a refused start with one generic sentence and drops the lines that name the cause (post-f 7). Closed before 2026-12-02: the fixture fails with the text of the startup error.
+8. The test server reserves its port, releases it, and binds it again later, so another process can take it in between (post-f 8). Closed before 2026-12-02: the fixture holds its port with `porttest.Hold` and binds through it.
+9. Two fields of the test server are written and read by different goroutines without synchronisation (post-f 9). Closed on 2026-12-02 (s1-fix-b16): a mutex guards the fixture's application, and the type's comment says on which goroutine `SigningPublicKey` is read; `TestConcurrentStopsShareTheFixture`.
 
 The tenth finding is about the review's own task file, which named a heading that no file has (post-f 10). It needs no change of the code.
 
 The next step is a small repair pass for points 2, 3, 6 and 9, which are cheap. Points 1 and 8 need a decision on whether the short windows matter.
+
+State on 2026-12-02 (s1-fix-b16): open for point 1 only, which waits for the owner's decision on whether the two windows matter.
 
 ## 1667. The server's statement about how a replaced stream ends keeps drawing findings
 
@@ -2471,33 +2368,6 @@ What must hold:
 
 Where: `MaskText`, `TextStream.Push` and the matcher in `src/client/internal/link/filter.go`, and the scan settlement in `src/client/internal/link/commands.go`. Each point needs a test in `src/client/internal/link/filter_test.go` or beside it.
 
-## 1705. A watch can start one more frame after its session has ended
-
-Found on 2026-11-27 in the review of item 7 of the plan `go-s4-server-projects` (`attack/post-build-7.md`, post-7 1).
-The contract says that a watch needs a session for as long as it is open.
-The shared watch checks the session when it reads a change, and then loads the record that it sends.
-A sign-out or an expiry that commits between that check and the first write of the frame does not stop the frame.
-The watch ends with the fixed answer at the next change.
-The point belongs to the shared watch in `src/server/internal/watch/`, so it holds for the machines watch too.
-This is security hardening, and it does not block the build.
-What must hold: the permission to start a frame is ordered with sign-out and expiry, and a record that finishes loading after the session ended is refused before its first write.
-
-## 1706. Two smaller points of the repository watch
-
-Found on 2026-11-27 in the review of item 7 of the plan `go-s4-server-projects` (`attack/post-build-7.md`, post-7 2 and post-7 3).
-
-1. A watch that falls behind while a large frame is half written ends with a closed connection, not with the fixed answer that the watch fell behind. The website opens the watch again after either ending, and the new watch gets a complete list, so a person sees no difference. A fixed answer cannot follow a frame that was cut off. The contract should say that a closed connection is also a signal to open the watch again, and a test with the real writer should cover both endings. The test goes into item 8 of the plan; the sentence in the contract waits for the next change to the contract.
-2. The tests of a watch that is opened without a session, or with an old one, check the status and not the sentence. The code sends the right sentence today. The assertion goes into the tests of item 8. Closed on 2026-11-28: `TestProjectWatchEntryRefusalSentence` checks the sentence.
-
-## 1708. Three smaller points of the Projects routes
-
-Found on 2026-11-27 in the review of the router part of item 8 of the plan `go-s4-server-projects` (`attack/post-build-8a.md`).
-The routes behave as the plan says today.
-
-1. The tests pass when the two unary routes stop requiring the protocol version header. Each unary route needs a case without the header that expects the fixed refusal and no call of the handler. Closed on 2026-11-28: `TestProjectRouterUnaryRequiresProtocolVersion`.
-2. The tests count that a write deadline is set and cleared, and do not check its length. A case should require the deadline to lie within the shared send budget. Closed on 2026-11-28: `TestProjectRouterWatchWriteDeadlineWithinSendBudget`.
-3. A message above the 32-kibibyte limit is refused only after the transport has read the rest of it. A signed-in sender that pauses after the limit delays the refusal. What must hold: the refusal can be returned before the sender has finished the body. This is hardening, and it does not block the build.
-
 ## 1713. A long machine name pushes the machine detail off a phone screen
 
 Found on 2026-11-28 in a dry run of the deployed repository check, with a machine whose name was 53 characters long.
@@ -2547,14 +2417,6 @@ Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/link
 It does not block the build.
 Note (2026-12-02, s1-fix-b27): left open, because the fixtures that still inherit Git variables are all in `src/linktest/`, which that task could not change for this issue. The client's own Git calls in `src/client/internal/folders/` and `src/client/internal/runner/worktree.go` already drop every inherited `GIT_` variable, and the client's test fixtures give Git a fixed environment. `deploy/test/sprint4-fixture.sh` clears the variables that `git rev-parse --local-env-vars` names. Five fixtures in `src/linktest/` still pass the whole environment to Git: `sprint_four_projects_test.go` line 69, `sprint_five_repository_test.go` line 779, `sprint_five_output_test.go` line 2395, `sprint_seven_fixture_test.go` line 449 and `sprint_nine_fixture_test.go` line 235. `deployedCheckoutHead` in `sprint_five_deployed_test.go` already drops them, and its loop is the pattern to copy. The `git -C` calls of `deploy/test/sprint4-fixture-test.sh` also run with the caller's variables.
 
-## 1724. The adapter reports a sign-in as valid when it has expired
-
-Found on 2026-11-28 by the adapter preflight of the client runner on a host whose Claude Code sign-in had expired. The adapter reported the state authenticated, opened a session and changed its mode. The first prompt then failed with the protocol's authentication error.
-
-What must hold: the server and the website treat a harness description that says signed in as a claim, not as proof. A first goal that fails with the authentication error ends the start with the reason signed out, and the next description of that machine is requested again.
-Where: items 5 and 7 of the plan `go-s5-client-runner`; item of the harness choices in the plan `go-s5-server-agents`.
-It does not block the build.
-
 ## 1726. The test of the link schema of sprint 5 never stages a result for a new action
 
 Found on 2026-11-28 by the review of the schema part of item 1 of the plan `go-s5-server-link`. The migration as built stores a staged result for each of the six new actions. The frozen test probes the staging rule only with the actions of revision 2.
@@ -2571,36 +2433,12 @@ What must hold: the first signed-in watch of the agent service in a browser test
 Where: the tests of item 2 of the plan `go-s5-web-agents`; `src/frontend/src/server/api.ts`.
 It does not block the build. The task of the test writer of item 2 names it.
 
-## 1732. No test of the release of a lead's folder reports the repository's commit against a different saved first commit
-
-Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-projects`. The release keeps the first commit that the checkout has saved. The frozen tests cover a conflicting report while the repository has no commit, and a repository commit while the checkout has none. No case seeds two different commits and reports the repository's one. A release that overwrote the checkout's commit in that case would pass.
-
-What must hold: a release case seeds different commits on the repository and on the checkout, reports the repository's commit, and requires the cleared hold, both original values and no feed reference.
-Where: `src/server/internal/projects/lead_lifecycle_test.go`; `src/server/internal/projects/lead_lifecycle.go`.
-It does not block the build.
-
 ## 1734. Only the last folder of the path of the guard journal is checked for its owner and mode
 
 Found on 2026-11-28 by the review of item 4 of the plan `go-s5-client-runner`. The guard journal checks the owner and the mode of its own folder. It does not check the folders above it.
 
 What must hold: every folder from the state root down to the journal folder is owned by the user of the service and is not writable by another account.
 Where: `src/client/internal/runner/guard_journal.go`; the state package of the client.
-It does not block the build.
-
-## 1735. The replay tests of project creation do not vary the machine, the repository, the harness or the model alone
-
-Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The receipt of a creation fingerprints the whole request, and the built code includes all fields. The replay test changes the model and the effort together and never changes the machine, the repository or the harness. A fingerprint that left out those four fields would pass every test.
-
-What must hold: one case per field reuses a committed key with only that field changed, gets the conflict reply and creates no second start.
-Where: `src/server/internal/projects/create_project_test.go`; `src/server/internal/projects/create_project.go`.
-It does not block the build.
-
-## 1736. The readiness double of the project creation tests ignores which machine was asked about
-
-Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The built code asks about the machine it has locked. The test double discards that argument. A call that passed another identifier would pass every test.
-
-What must hold: the double opens the gate only for the machine chosen for the start, also in the evidence cases that switch machines.
-Where: `src/server/internal/projects/create_project_test.go`. Item 5 of the plan `go-s5-server-link` brings the real provider.
 It does not block the build.
 
 ## 1737. The table of all projects has no decided text for a project whose machine was removed
@@ -2615,28 +2453,12 @@ Decision of the owner on 2026-11-28: the machine cell shows the name of the remo
 What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
 Update of 2026-12-02 (s1-fix-web1): the website keeps the name of a machine that the machine watch removes during the session, and the machine cell of All projects shows it in its muted text (`removedMachineName` in `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/home.tsx`); the case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` checks it. What remains: a fresh visit after the removal has no name to show, because no record of the server keeps the name of a removed machine. That needs a field of the project record in `src/contracts/proto/lgtm/v1/projects.proto` that the server fills, which is outside the website.
 
-## 1740. No test retries an open repository creation while its machine is offline
-
-Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-projects`. A retry with the original key waits for the original outcome, also after the machine has disconnected. The built code does that. The frozen test retries an open creation only while the machine is connected, and it disconnects the machine only after the result is saved. A retry that asked for a connected machine first would pass.
-
-What must hold: one case disconnects the machine while the creation is open, retries with the original key, and observes the wait on the original operation.
-Where: `src/server/internal/projects/create_repository_test.go`; `src/server/internal/projects/operations.go`.
-It does not block the build.
-
 ## 1747. A quit signal kills the guard supervisor before it writes the exit record
 
 Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. The supervisor of the process guard outlives an interrupt, a hangup and a termination signal. A quit signal, which a terminal sends on Control-backslash, still kills it. The group of the adapter then stays alive without an exit record, and recovery on the same boot refuses it.
 
 What must hold: no signal that a terminal or a service manager sends on an ordinary stop ends the supervisor before the exit record is written. The quit signal joins the three that are caught, and the shutdown case of the test covers it.
 Where: `src/client/internal/runner/guard.go`; `src/client/internal/runner/guard_test.go`.
-It does not block the build.
-
-## 1750. The item number of a lead's output is not checked for overflow before the write
-
-Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. The plan asks for a capacity check before an item number is reserved. The built code adds one to a signed 64-bit number without that check, once for an identity and once more for a gap note. At the largest value the number wraps, and PostgreSQL refuses the write and rolls it back, so nothing wrong is saved. The caller gets a database error in place of the fixed error that the plan names.
-
-What must hold: the reducer checks the capacity before it reserves either number and returns its fixed error. The rollback assertions stay at both boundaries.
-Where: `src/server/internal/agents/output.go`; `src/server/internal/agents/output_test.go`.
 It does not block the build.
 
 ## 1754. A project without an assignment record shows the approval badge on its Settings tab
@@ -2687,14 +2509,6 @@ What must hold: the record shape is kept in one shared file that the paired test
 Where: `deploy/test/checks-s5.sh`; `src/linktest/`; `deploy/test/sprint4-certificate.sh`.
 It does not block the build. The joint cutover of wave 9 carries it.
 
-## 1764. The request time of a stop intent comes from the server process, the deadline from the database
-
-Found on 2026-11-28 by the same review. The agents part writes the request time of a stop intent from the clock of the server process. The sweep reads its clock from PostgreSQL after it takes the lock. Nothing decides by the request time today.
-
-What must hold: the request time is written from the database clock, or from the reading the sweep took, and one sentence in the code says which clock owns the column.
-Where: `src/server/internal/agents/settlement.go`; `src/server/internal/agents/sweep.go`.
-It does not block the build.
-
 ## 1767. The ten-second bound of an exact cancellation starts at execution, not at admission
 
 Found on 2026-11-28 by the review of item 7 of the plan `go-s5-client-runner`. The runner arms the clock for acquiring the writer and delivering a cancellation when the cancellation runs. The plan states the bound from admission. The two are the same as long as a cancellation is never queued behind earlier ordered work.
@@ -2734,6 +2548,9 @@ Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-age
 What must hold: one shared function gives these five outcomes their sentences for both parts; the two database sentences are statements; the sign-in sentence gets one decision of the owner for all its places.
 Where: `src/server/internal/agents/errors.go`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/thread_watch.go`; `src/server/internal/projects/errors.go`; `src/server/internal/api/session_check.go`.
 It does not block the build. The owner sees the proposed statements on the page of screen texts.
+
+Partly fixed on 2026-12-02 (s1-fix-b13). The new package `src/server/internal/publicerr` holds the five sentences and one mapping, `publicerr.Of`, and every part of the server now uses it: agents, projects, machines, link, board, reviews, requests, usage, connections, and the constants in `src/server/internal/api/session_check.go`. The two database sentences are now statements: "The database was busy, and the request was rolled back." and "The server cannot reach its database." `TestNoOtherPartWritesTheSentences` in `src/server/internal/publicerr/publicerr_test.go` fails when a part writes one of the five sentences, or one of the two old instructions, again.
+What stays open for the owner: the sentence "Sign in to continue.", which about a dozen places of the server and the website's tests use. These sentences at HEAD instruct the person in the same way: "The change feed is unavailable, try again." in `src/server/internal/store/read_feed.go`, "The watch authorization check is unavailable, try again." in `src/server/internal/watch/watch.go`, "The server could not issue a session, retry sign-in." in `src/server/internal/api/session_check.go`, and the four refusals of Join in `src/server/internal/machines/join.go` that end with "Make a new one." or "Make a new token."
 
 ## 1775. One workspace test of the website can fail in the whole browser suite
 
@@ -2892,16 +2709,6 @@ What must hold: a lead starts on a machine whose adapter is cached and whose har
 Where: `runGuardLeader` and `openGuardLaunchMembers` in `src/client/internal/runner/guard.go`, `handleStartReport` in `src/client/internal/runner/acp_wire.go`, and `acpStartReportProof` in `src/client/internal/runner/acp_decode.go`.
 It blocks the check A22.
 Note on 2026-12-02: the failure has not come back, and leads start on the same adapter. Two parts remain. The runner has no log, and an agent runs in a keeper process whose standard error is the null device, so logging which check refused a start needs a log channel from the keeper to the client. A possible cause of the first failure is a built-in plugin or skill of the account that is missing from the fixed list in `adapterBuiltinsForVersion` (`src/client/internal/runner/adapter_pins.go`): the start report then reads as unclean, and the start ends as adapter missing.
-
-## 1821. The repository form does not show the checkout's current commit
-
-Found on 2026-11-29 during the check R14. The repository form shows the checkout's branch, its remote and whether its working tree is clean. It does not show the commit the checkout is on, so a person cannot confirm the form read the right checkout.
-
-The owner approved on 2026-11-29 adding the current commit to the form, as a change to the visible website.
-What must hold: the form shows the short identifier of the checkout's current commit beside the branch, for both entry points of the form.
-Where: the folder report of the link carries only the first commit of the history (`first_commit` in `src/contracts/proto/lgtm/link/v1/folders.proto`), so the current commit needs a new field in the link and in the website contract. It belongs to the next revision of the link, in sprint 6. The form is the repository form in `src/frontend/src/dialogs.tsx`.
-
-Note of 2026-11-29 on issue 1819: the failure did not come back. A client built from the same commit with logging of every refusal started the next three leads, and none was refused. The scout found that the earlier refusal came from the adapter's first report, not from the guard: the adapter started, and its report listed a server, plugin or skill outside the built-in lists. Which entry it was is not known. The issue stays open until the client logs the refused names and the cause is found.
 
 ## 1823. Three Go tests fail at random
 

@@ -78,6 +78,22 @@ var statementForm = regexp.MustCompile(`^[EPO][1-9][0-9]{0,5}$`)
 type Reviews struct {
 	db   *store.Store
 	work *board.Board
+	// roundClosed and roundLimit are the hooks of the Usage part. They are set before the server
+	// serves, and nil leaves usage out.
+	roundClosed func(ctx context.Context, tx *store.Tx, seriesID string) error
+	roundLimit  func(ctx context.Context, tx *store.Tx, repositoryID string, kind linkv1.ReviewSeriesKind) (uint32, bool, error)
+}
+
+// SetRoundClosed sets the call that records a closed round's usage, in the write that closed the
+// round. An error of the call fails the close.
+func (r *Reviews) SetRoundClosed(closed func(ctx context.Context, tx *store.Tx, seriesID string) error) {
+	r.roundClosed = closed
+}
+
+// SetRoundLimit sets the call that reads the usage guardrail of a repository's review step: the
+// automated rounds that it allows, and whether a rule holds.
+func (r *Reviews) SetRoundLimit(limit func(ctx context.Context, tx *store.Tx, repositoryID string, kind linkv1.ReviewSeriesKind) (uint32, bool, error)) {
+	r.roundLimit = limit
 }
 
 // New returns the Reviews part over the store and the Board part, whose records it reads and
@@ -154,17 +170,15 @@ SELECT number, closed_at IS NULL FROM review_rounds WHERE series_id = $1 ORDER B
 }
 
 // openMajors reports whether a closed round left a blocker or a major open: a counted finding of
-// that severity whose statement the owner has not decided since. A decision starts the statement's
-// count again.
+// that severity. The owner's decision about a stuck statement starts the statement's count again
+// (see majorRounds), and it settles no finding: after a keep the blocker still stands, and a
+// changed text needs a review. So the next round reviews the statement again.
 func openMajors(ctx context.Context, q board.Querier, seriesID string, round int) (bool, error) {
 	var open bool
 	err := q.QueryRow(ctx, `
 SELECT EXISTS (
     SELECT 1 FROM review_findings f
-    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= 2
-      AND NOT EXISTS (
-          SELECT 1 FROM review_stuck k WHERE k.series_id = f.series_id AND f.statement <> ''
-              AND k.statement = f.statement AND k.round >= f.round AND k.decision IS NOT NULL))`,
+    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= 2)`,
 		seriesID, round).Scan(&open)
 	return open, err
 }
@@ -233,8 +247,10 @@ func callerLead(ctx context.Context, tx *store.Tx, callerID, sprintID string) (b
 // review or product review, and makes the series when it is the first round. Rounds 1 to the
 // workflow's full_rounds are full reviews. A later round opens only while the last round left a
 // blocker or a major open, and looks only for those. From approval_from_round on, a round opens only
-// after the owner approved it. A change of the plan's scope opens a full round and starts the count
-// of the stuck rule again.
+// after the owner approved it, and so does a round above the usage guardrail of the sprint's
+// repository. A round that the owner approved opens even when nothing is open, as a full round,
+// because it waited for a change of scope. A change of the plan's scope opens a full round and
+// starts the count of the stuck rule again.
 func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.StartReviewRoundRequest) (*linkv1.StartReviewRoundResult, error) {
 	sprintID := req.GetSprintId()
 	if !validID(sprintID) {
@@ -287,6 +303,13 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 		}
 	}
 	round := last + 1
+	// The owner's approval of the round, read before the rules that it answers.
+	ownerApproved := false
+	if found {
+		if ownerApproved, err = approved(ctx, tx, s.ID, round); err != nil {
+			return nil, err
+		}
+	}
 	full := scoped || round <= int(settings.GetFullRounds())
 	if found && !scoped {
 		if s.State == stateAccepted {
@@ -298,12 +321,32 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			if err != nil {
 				return nil, err
 			}
-			if !open {
+			switch {
+			case !open && ownerApproved:
+				// With nothing open, the round waited only because of a change of scope, which
+				// the owner approved, so it is a full review.
+				full = true
+			case !open:
 				return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN, fmt.Sprintf(
 					"Round %d left no blocker or major open, and rounds after round %d look only for those, so the review is done.",
 					last, settings.GetFullRounds()))
 			}
 		}
+	}
+	// The usage guardrail of the sprint's repository holds the series at its limit of automated
+	// rounds until the owner approves the next round. It approves nothing and ends no series.
+	var guardLimit uint32
+	guarded := false
+	if r.roundLimit != nil {
+		var repositoryID string
+		if err := tx.QueryRow(ctx, "SELECT repository_id FROM sprints WHERE id = $1", sprintID).Scan(&repositoryID); err != nil {
+			return nil, err
+		}
+		limit, holds, err := r.roundLimit(ctx, tx, repositoryID, linkv1.ReviewSeriesKind(kind))
+		if err != nil {
+			return nil, err
+		}
+		guardLimit, guarded = limit, holds && round > int(limit)
 	}
 	if !found {
 		id, err := store.NewID()
@@ -316,24 +359,31 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 	}
-	ownerApproved := false
-	if needsApproval(settings, round) {
-		if ownerApproved, err = approved(ctx, tx, s.ID, round); err != nil {
-			return nil, err
-		}
-		if !ownerApproved {
-			// A refused tool call commits its write, so the owner now sees the round waiting.
-			if s.State != stateWaiting {
-				if err := setState(ctx, tx, &s, stateWaiting); err != nil {
-					return nil, err
-				}
-				if err := saved(ctx, tx, s); err != nil {
-					return nil, err
-				}
+	if (guarded || needsApproval(settings, round)) && !ownerApproved {
+		// A refused tool call commits its write, so the owner now sees the round waiting.
+		if s.State != stateWaiting {
+			if err := setState(ctx, tx, &s, stateWaiting); err != nil {
+				return nil, err
 			}
-			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, fmt.Sprintf(
-				"Round %d waits for the owner's approval. The owner approves it, or tells you to stop reviewing and go on.", round))
+			if err := saved(ctx, tx, s); err != nil {
+				return nil, err
+			}
 		}
+		sentence := fmt.Sprintf("Round %d waits for the owner's approval.", round)
+		if guarded {
+			review := "plan review"
+			if kind == kindProduct {
+				review = "product review"
+			}
+			rounds := "rounds"
+			if guardLimit == 1 {
+				rounds = "round"
+			}
+			sentence = fmt.Sprintf("The usage guardrail of this repository allows %d automated %s of a %s, so round %d waits for the owner's approval.",
+				guardLimit, rounds, review, round)
+		}
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL,
+			sentence+" The owner approves it, or tells you to stop reviewing and go on.")
 	}
 	mode := modeBlockers
 	if full {
@@ -510,6 +560,11 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	if err := setState(ctx, tx, &s, state); err != nil {
 		return nil, err
 	}
+	if r.roundClosed != nil {
+		if err := r.roundClosed(ctx, tx, s.ID); err != nil {
+			return nil, err
+		}
+	}
 	if err := saved(ctx, tx, s); err != nil {
 		return nil, err
 	}
@@ -677,7 +732,7 @@ func statementText(ctx context.Context, q board.Querier, s series, statement str
 		if err := q.QueryRow(ctx, "SELECT plan FROM sprints WHERE id = $1", s.SprintID).Scan(&plan); err != nil {
 			return "", err
 		}
-		lines := strings.Split(plan, "\n")
+		lines := planLines(plan)
 		if number > len(lines) {
 			return "", nil
 		}
@@ -690,6 +745,16 @@ func statementText(ctx context.Context, q board.Querier, s series, statement str
 		}
 		return cutText(text, maxNewTextBytes), err
 	}
+}
+
+// planLines returns the lines of a sprint's plan, which P1, P2 and on name. A line break at the end
+// adds no line.
+func planLines(plan string) []string {
+	plan = strings.TrimRight(plan, "\r\n")
+	if plan == "" {
+		return nil
+	}
+	return strings.Split(plan, "\n")
 }
 
 // Finish is what a review task of a round brings to its finish: its round, and the findings to
@@ -777,12 +842,13 @@ WHERE s.sprint_id = $1 ORDER BY r.opened_at DESC LIMIT 1`, sprintID).Scan(&id, &
 }
 
 // checkFindings checks each finding: its statement, its severity or risk score by the kind of the
-// series, and its text. A statement E names a statement of the end result that was not removed, and
-// a statement O an answer of the owner in the series.
+// series, and its text. A statement E names a statement of the end result that was not removed, a
+// statement P a line of the sprint's plan, and a statement O an answer of the owner in the series.
 func checkFindings(ctx context.Context, q board.Querier, s series, findings []*linkv1.Finding) error {
 	if len(findings) > maxFindings {
 		return invalid("A review gives at most 48 findings.")
 	}
+	planCount := -1
 	for i, f := range findings {
 		place := fmt.Sprintf("Finding %d", i+1)
 		statement := f.GetStatement()
@@ -799,10 +865,27 @@ func checkFindings(ctx context.Context, q board.Querier, s series, findings []*l
 		case s.Kind == kindProduct && f.RiskScore == nil:
 			return invalid(place + " of a product review needs a risk score.")
 		}
-		if statement == "" || statement[0] == 'P' {
+		if statement == "" {
 			continue
 		}
 		number, _ := strconv.Atoi(statement[1:])
+		if statement[0] == 'P' {
+			if planCount < 0 {
+				var plan string
+				if err := q.QueryRow(ctx, "SELECT plan FROM sprints WHERE id = $1", s.SprintID).Scan(&plan); err != nil {
+					return err
+				}
+				planCount = len(planLines(plan))
+			}
+			if number > planCount {
+				lines := "lines"
+				if planCount == 1 {
+					lines = "line"
+				}
+				return invalid(fmt.Sprintf("%s names %s, but the sprint's plan has %d %s.", place, statement, planCount, lines))
+			}
+			continue
+		}
 		if statement[0] == 'E' {
 			_, removed, found, err := board.Statement(ctx, q, s.ProjectID, number)
 			if err != nil {

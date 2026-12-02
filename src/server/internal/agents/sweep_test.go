@@ -160,6 +160,21 @@ func requireStartDeadlineFailure(t *testing.T, f *leadReportsFixture, lead repor
 	f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
 	f.requireCheckout(t, lead, true, nil)
 	requireSettlementIntent(t, f, lead, true)
+	f.requireIntentAtFailure(t, lead)
+}
+
+// requireIntentAtFailure checks that the stop intent of a failed lead carries the database's time
+// of the write that failed it, which is also the beginning time of the lead's failure note.
+func (f *leadReportsFixture) requireIntentAtFailure(t *testing.T, lead reportLead) {
+	t.Helper()
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (
+    SELECT FROM agent_stop_intents AS i
+    JOIN thread_items AS n ON n.agent_id = i.agent_id AND n.kind = 'note' AND n.note_kind = $4
+    WHERE i.machine_id = $1 AND i.agent_id = $2 AND i.start_id = $3 AND i.requested_at = n.began_at
+)`, lead.machine, lead.agent, lead.start, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)) {
+		t.Error("The stop intent's request time is not the database time of the write that failed the lead.")
+	}
 }
 
 func awaitDeadlineFailure(t *testing.T, f *leadReportsFixture, lead reportLead, diagnostics <-chan struct{}, limit time.Duration) {

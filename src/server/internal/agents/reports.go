@@ -111,17 +111,19 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true); err != nil {
 		return err
 	}
-	if reason == "account_changed" {
-		return s.describeAfterAccountChanged(ctx, tx, machineID, report.AgentId)
+	if reason == "account_changed" || reason == "signed_out" {
+		return s.describeHarnessAgain(ctx, tx, machineID, report.AgentId)
 	}
 	return nil
 }
 
-// describeAfterAccountChanged asks the machine to describe the agent's harness again, after a start
-// found another account than the one it expected. The new description binds the account that is
-// now signed in (docs/specs/2026-12-01-account-usage-design.md, "Rules for reading usage and
-// choosing a worker"). A harness that the machine no longer reports is left alone.
-func (s *Service) describeAfterAccountChanged(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
+// describeHarnessAgain asks the machine to describe the agent's harness again, after a start found
+// another account than the one it expected, or after the harness refused a goal with its
+// authentication error. A description that says signed in is a claim, not proof (issue 1724). The
+// new description binds the account that is now signed in, or says that none is
+// (docs/specs/2026-12-01-account-usage-design.md, "Rules for reading usage and choosing a
+// worker"). A harness that the machine no longer reports is left alone.
+func (s *Service) describeHarnessAgain(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
 	var harness string
 	err := tx.QueryRow(ctx, `
 SELECT a.harness FROM agents AS a
@@ -155,6 +157,11 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
 		if err := appendLeadNote(ctx, tx, report.AgentId, *lead.activeTurn, note, link.UseFeedRefresh(ctx)); err != nil {
+			return err
+		}
+	}
+	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
+		if err := s.describeHarnessAgain(ctx, tx, machineID, report.AgentId); err != nil {
 			return err
 		}
 	}

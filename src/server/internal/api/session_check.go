@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -76,12 +77,12 @@ func cookieVerifier(req *http.Request, mode auth.CookieMode) (auth.Verifier, boo
 
 const (
 	messageNoSession   = "Sign in to continue."
-	messageUnknown     = "The database did not confirm whether the write committed."
-	messageBusy        = "The database was busy, retry the request."
+	messageUnknown     = publicerr.Unconfirmed
+	messageBusy        = publicerr.Busy
 	messageClock       = "The server could not issue a session, retry sign-in."
 	messageUnavailable = "Web session storage is unavailable."
-	messageCanceled    = "The request was canceled."
-	messageTimedOut    = "The request timed out."
+	messageCanceled    = publicerr.Canceled
+	messageTimedOut    = publicerr.TimedOut
 	messageInternal    = "The server could not complete the request."
 	messageRequestKey  = "This call does not accept a request key."
 )

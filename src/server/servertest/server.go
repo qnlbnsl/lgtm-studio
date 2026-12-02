@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,6 +64,8 @@ type LinkSeams struct {
 }
 
 // Server is a running fixture. Its client speaks cleartext HTTP/2 and keeps its cookies across restarts.
+// Start, Stop and Restart may run on any goroutine. SigningPublicKey changes only in Start and Restart,
+// so a test reads it on the goroutine that restarts, or after the restart has returned.
 type Server struct {
 	URL              string
 	HTTPClient       *http.Client
@@ -76,8 +79,11 @@ type Server struct {
 	limits            app.Limits
 	configurePostgres func(*pgxpool.Config)
 	gitHubAPI         string
-	app               *app.Server
 	port              *porttest.Port
+
+	// mu guards app, which launch sets and stop clears.
+	mu  sync.Mutex
+	app *app.Server
 }
 
 // clientTimeout bounds one request from the fixture's website client. It is a bound for a stuck request, not a
@@ -209,19 +215,26 @@ func (s *Server) launch(t testing.TB) {
 		Listen:            s.port.Listen,
 		GitHubAPI:         s.gitHubAPI,
 	}
-	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, seams)
+	// The fixture owns the application and ends it in stop, so a restart from a subtest outlives
+	// that subtest. The context keeps the values of the caller's test and drops its end.
+	server, err := app.StartWithLinkSeams(context.WithoutCancel(t.Context()), cfg, s.log, seams)
 	if err != nil {
 		t.Fatalf("The fixture application did not start: %v", err)
 	}
+	s.mu.Lock()
 	s.app = server
+	s.mu.Unlock()
 	s.SigningPublicKey = server.SigningPublicKey()
 }
 
 func (s *Server) stop() {
 	s.transport.CloseIdleConnections()
-	if s.app != nil {
-		_ = s.app.Close()
-		s.app = nil
+	s.mu.Lock()
+	server := s.app
+	s.app = nil
+	s.mu.Unlock()
+	if server != nil {
+		_ = server.Close()
 	}
 }
 

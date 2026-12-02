@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -75,7 +74,10 @@ ORDER BY id`, machineID)
 		return err
 	}
 
-	requestedAt := time.Now()
+	requestedAt, err := stopRequestTime(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var adopted []string
 	for _, lead := range leads {
 		start := reported[lead.stopTarget]

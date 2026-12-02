@@ -16980,6 +16980,19 @@ The cause of the missed startup bound has not been established.
 No wait or deadline was widened.
 The orchestrator should retain this observation when assessing the full check.
 
+## 1654. Small findings of the review of the built feed reader, follower and watch
+
+Found on 2026-11-26, by the review after the build of work items 7 to 9 of the plan `go-s1-server-store`. The report is `.plans/plans/go-s1-server-store/attack/post-build-c.md`. Its two major findings are gaps in the tests: the production timer for a stale stream has no test, and no test proves that a notification wakes the reader. Those went to a test writer on the same day. These minor findings are open.
+
+1. The feed reader swallows the errors of its listener. It sleeps and retries, and reports nothing.
+2. One snapshot is admitted at a time for the whole server, and that limit has no load budget.
+3. Every matching change takes one connection of the main pool for each watcher, so a saturated pool ends streams after two seconds.
+4. A callback that ignores its context blocks the serving of a watch for good.
+State: closed on 2026-12-02 as fixed (s1-fix-b15).
+Point 1: the feed reader reports a lost or failed notification listener once per outage through the follower's report function, with the fixed sentence `ErrFeedListenerLost`. `TestFeedListenerLossIsReported` and `TestFollowerReportsALostListener` in `src/server/internal/store/feed_listener_test.go` fail without the report.
+Points 2 and 3 now have a stated budget. `TestWatchLoadBudget` in `src/server/internal/watch/watch_budget_test.go` opens 36 watches at once on a main pool of 8 connections, which is two tabs of all 18 Watch calls, and requires every snapshot and one change on each watch. On 2026-12-02 the watches opened in 69 milliseconds and the change reached all of them in 55 milliseconds, far inside the bounds of 2 seconds.
+Point 4 is not a fault. `Serve` and `Source` state that their callbacks honour their context, and every watch of the server sends through `transport.Send`, which bounds each write by the send limit and the context.
+
 ## 1659. The website shows an empty page after sign-in while the watch of machines fails
 
 Found on 2026-11-26, when the website of the built stack was opened in a browser after the sign-in checks of sprint 2 passed. The sign-in page loads, a wrong password is refused with a sentence, and the right password signs in. After that the page stays empty.
@@ -16989,6 +17002,19 @@ Found on 2026-11-26, when the website of the built stack was opened in a browser
 
 Update of 2026-11-26: part 1 has ended. Work item 7 was built in commit `aa633e16`, and the page renders after sign-in. Part 2 stays open.
 State: closed on 2026-12-02 as fixed (s1-fix-web1): part 2 is fixed. A watch of the server's workspace that errors before the first records arrive keeps its reason in the connection state, and the page after sign-in shows the statement "The server's records did not arrive." with that reason instead of an empty busy page; the statement leaves when the records arrive (`src/frontend/src/server/sync.ts`, `src/frontend/src/app.tsx`). The case 'issue 1659: a first watch that errors says so until the records arrive' of `src/frontend/e2e/repository-watch.spec.ts` fails before the fix and passes after it.
+
+## 1665. A Machines service without a shared follower starts one follower for each watch
+
+Found on 2026-11-26 by the cross-vendor review of the Machines watch (finding post-c 4 of the plan `go-s3-server-machines`). The server program builds the Machines service with one shared follower of the feed. A service that is built without that option starts its own follower for every call of `WatchClients`, in `src/server/internal/machines/watch.go`. Each of those followers has no function to report an outage, so an outage of the feed is not logged. Each one also holds its own reader, its own listening connection and its own buffer, and all of them share the store's single page connection.
+
+The running server is not affected, because it always passes the shared follower. A test harness or a later program that forgets the option gets a cost that grows with the number of open watches.
+
+The next step is one of two changes. Either the constructor requires a follower, or the path without one is documented as a path for tests and gets a report function that reaches the log.
+
+The same review's finding post-c 8 needs no issue. It said that the plan's test filter also ran a test of the stream plan, which failed then. That test passes since the stream plan's item 9 was built.
+State: closed on 2026-12-02 as fixed (s1-fix-b15).
+The path without a shared follower is documented as a path for tests, on `WithFollower` and in `WatchClients`. Its own follower now reports its outages to the process log with the message `store_report`.
+`TestWatchClientsOwnFollowerReportsToTheLog` in `src/server/internal/machines/watch_own_follower_report_test.go` ends that follower's listening connection and requires the line in the log. It fails without the report function.
 
 ## 1668. Three small gaps in how the server starts and stops the machine stream
 
@@ -17144,6 +17170,31 @@ Found on 2026-11-27, in the review of item 7 of the plan `go-s4-server-link` and
 
 Where: `src/server/internal/transport/link_stream.go` and the read limit in `src/server/internal/api/server.go` for point 1; `src/server/internal/link/outbox_sweep.go` and `sweep_review_v2_test.go` for points 2 and 3; `src/server/internal/link/inbox.go` for point 4.
 State: closed on 2026-12-02 as fixed (s1-fix-b14): point 1 is in the contract as decided. The retention pass of `sweepCommandPages` in `src/server/internal/link/outbox_sweep.go` now goes on after a failed machine as the timeout pass does, held by `TestSweepRetentionContinuesAfterFailedDelete`; `TestSweepSkipsFailedMachineOnLaterPages` seeds 65 due commands for a failing machine and fails when the sweep tries it again on the second page; `applyReport` in `src/server/internal/link/inbox.go` refreshes the last heard time for every report routed to a part, held by `TestFolderReportRefreshesLastHeard`. Each test is in a new file of `src/server/internal/link/`.
+
+## 1705. A watch can start one more frame after its session has ended
+
+Found on 2026-11-27 in the review of item 7 of the plan `go-s4-server-projects` (`attack/post-build-7.md`, post-7 1).
+The contract says that a watch needs a session for as long as it is open.
+The shared watch checks the session when it reads a change, and then loads the record that it sends.
+A sign-out or an expiry that commits between that check and the first write of the frame does not stop the frame.
+The watch ends with the fixed answer at the next change.
+The point belongs to the shared watch in `src/server/internal/watch/`, so it holds for the machines watch too.
+This is security hardening, and it does not block the build.
+What must hold: the permission to start a frame is ordered with sign-out and expiry, and a record that finishes loading after the session ended is refused before its first write.
+State: closed on 2026-12-02 as fixed (s1-fix-b15).
+The session check of a watch frame grants the frame a permit, and the shared watch asks the permit right before the frame's first write. The permit refuses once a sign-out, or an eviction by later sign-ins, has removed the session, and once the session's expiry has passed.
+A removal takes the lock of the permits after the table lock of the sessions and holds it across its commit, so a permit that admits a frame comes before the removal.
+`TestWatchFrameAfterSessionEnded` in `src/server/internal/auth/frame_permit_test.go` ends the session by sign-out, by eviction and by expiry while a frame's record loads. Each case fails without the permit.
+
+## 1706. Two smaller points of the repository watch
+
+Found on 2026-11-27 in the review of item 7 of the plan `go-s4-server-projects` (`attack/post-build-7.md`, post-7 2 and post-7 3).
+
+1. A watch that falls behind while a large frame is half written ends with a closed connection, not with the fixed answer that the watch fell behind. The website opens the watch again after either ending, and the new watch gets a complete list, so a person sees no difference. A fixed answer cannot follow a frame that was cut off. The contract should say that a closed connection is also a signal to open the watch again, and a test with the real writer should cover both endings. The test goes into item 8 of the plan; the sentence in the contract waits for the next change to the contract.
+2. The tests of a watch that is opened without a session, or with an old one, check the status and not the sentence. The code sends the right sentence today. The assertion goes into the tests of item 8. Closed on 2026-11-28: `TestProjectWatchEntryRefusalSentence` checks the sentence.
+State: closed on 2026-12-02 as fixed (s1-fix-b15).
+Point 1: `src/contracts/proto/lgtm/v1/common.proto` now says that a caller that falls behind during a half-written message gets a closed connection, and that a closed connection is also a signal to open the call again. Its generated files were regenerated.
+`TestRepositoryWatchLagEndingsWithTheRealWriter` in `src/server/internal/projects/watch_lag_endings_test.go` covers both endings with the writer of net/http. A watch that falls behind while it loads a record ends with aborted and the fixed sentence. A watch that falls behind while a frame of 1 MiB is half written ends with a closed connection. After either ending, a reopened watch receives the complete list.
 
 ## 1714. A machine raises its own event mark through the numbers it reports in Hello
 
@@ -24178,6 +24229,169 @@ What must hold: no test checks a text end that a registered secret can begin whi
 Where: the lines above, and the frozen scenario of `writeSprintFiveA1Scenario`.
 State: closed on 2026-12-02 as fixed (s1-fix-b27), in the tests only. `testPairedGrowingAnswer` in `src/linktest/sprint_five_conversation_test.go` takes the first update as a non-empty beginning of "first", as the repair of issue 1835 did, and still requires the whole answer "first second" in the same item. The first text of `sprintFiveOutputAckScenario` in `src/linktest/sprint_five_output_test.go`, the new constant `sprintFiveOutputAckFirst`, ends in the emoji of the repair of issue 1836. With a server that made every connection token begin with "t", `GrowingAnswer` failed at HEAD and passed with the repair.
 
+## 1732. No test of the release of a lead's folder reports the repository's commit against a different saved first commit
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-projects`. The release keeps the first commit that the checkout has saved. The frozen tests cover a conflicting report while the repository has no commit, and a repository commit while the checkout has none. No case seeds two different commits and reports the repository's one. A release that overwrote the checkout's commit in that case would pass.
+
+What must hold: a release case seeds different commits on the repository and on the checkout, reports the repository's commit, and requires the cleared hold, both original values and no feed reference.
+Where: `src/server/internal/projects/lead_lifecycle_test.go`; `src/server/internal/projects/lead_lifecycle.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b20): the case `RepositoryCommitAgainstSavedFolderCommit` of `TestReleaseLeadFolderFirstCommit` in `src/server/internal/projects/lead_lifecycle_test.go` seeds different first commits on the checkout and the repository, reports the repository's commit, and requires the cleared hold, both original commits and no feed reference. It fails when the release overwrites the checkout's commit with a report that equals the repository's commit.
+
+## 1735. The replay tests of project creation do not vary the machine, the repository, the harness or the model alone
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The receipt of a creation fingerprints the whole request, and the built code includes all fields. The replay test changes the model and the effort together and never changes the machine, the repository or the harness. A fingerprint that left out those four fields would pass every test.
+
+What must hold: one case per field reuses a committed key with only that field changed, gets the conflict reply and creates no second start.
+Where: `src/server/internal/projects/create_project_test.go`; `src/server/internal/projects/create_project.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b20): `TestCreateProjectAtomicReplay` in `src/server/internal/projects/create_project_test.go` reuses the committed key with only the machine, only the repository, only the harness or only the model changed, and requires the conflict reply and no second start. It fails when the fingerprint leaves out any one of those four fields.
+
+## 1736. The readiness double of the project creation tests ignores which machine was asked about
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-server-projects`. The built code asks about the machine it has locked. The test double discards that argument. A call that passed another identifier would pass every test.
+
+What must hold: the double opens the gate only for the machine chosen for the start, also in the evidence cases that switch machines.
+Where: `src/server/internal/projects/create_project_test.go`. Item 5 of the plan `go-s5-server-link` brings the real provider.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b20): the readiness double `createProjectLinkDouble` in `src/server/internal/projects/create_project_test.go` opens its start gate only for its `readyMachine`, which `TestCreateProjectCheckoutEvidence` moves to each machine that it switches to, and the new case `StartGateOfAnotherMachine` of `TestCreateProjectPreconditions` requires the start gate's refusal when only another machine is ready. The tests fail when `CreateProject` asks about another identifier than the locked machine.
+
+## 1740. No test retries an open repository creation while its machine is offline
+
+Found on 2026-11-28 by the review of item 4 of the plan `go-s5-server-projects`. A retry with the original key waits for the original outcome, also after the machine has disconnected. The built code does that. The frozen test retries an open creation only while the machine is connected, and it disconnects the machine only after the result is saved. A retry that asked for a connected machine first would pass.
+
+What must hold: one case disconnects the machine while the creation is open, retries with the original key, and observes the wait on the original operation.
+Where: `src/server/internal/projects/create_repository_test.go`; `src/server/internal/projects/operations.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b20): `TestCreateRepositoryOpenReplayOffline` in `src/server/internal/projects/create_repository_test.go` disconnects the machine while a creation is open, retries with the original key, observes the retry's wait on the unchanged original operation, and receives the reply saved on it. It fails when a retry of an open creation asks for a connected machine first.
+
+## 1724. The adapter reports a sign-in as valid when it has expired
+
+Found on 2026-11-28 by the adapter preflight of the client runner on a host whose Claude Code sign-in had expired. The adapter reported the state authenticated, opened a session and changed its mode. The first prompt then failed with the protocol's authentication error.
+
+What must hold: the server and the website treat a harness description that says signed in as a claim, not as proof. A first goal that fails with the authentication error ends the start with the reason signed out, and the next description of that machine is requested again.
+Where: items 5 and 7 of the plan `go-s5-client-runner`; item of the harness choices in the plan `go-s5-server-agents`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b5): the client already ends a start that the authentication error refuses with the reason signed out, and a later turn with the outcome signed out; the server in `src/server/internal/agents/reports.go` now asks that machine to describe the harness again after either one, as it did after a changed account. `TestSignedOutDescribesAgain` in `src/server/internal/agents/signed_out_describe_test.go` requires one five-minute description command and a harness choice that waits for it after each, and none after another reason or outcome; it fails without the fix.
+
+## 1750. The item number of a lead's output is not checked for overflow before the write
+
+Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. The plan asks for a capacity check before an item number is reserved. The built code adds one to a signed 64-bit number without that check, once for an identity and once more for a gap note. At the largest value the number wraps, and PostgreSQL refuses the write and rolls it back, so nothing wrong is saved. The caller gets a database error in place of the fixed error that the plan names.
+
+What must hold: the reducer checks the capacity before it reserves either number and returns its fixed error. The rollback assertions stay at both boundaries.
+Where: `src/server/internal/agents/output.go`; `src/server/internal/agents/output_test.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b5): `nextItemNumber` in `src/server/internal/agents/output.go` checks the counter before it reserves the number of a new identity or of a gap note, and returns the fixed error "The agent's thread has no free item number." in place of a database error. `TestLeadOutputItemNumberCapacity` in `src/server/internal/agents/output_test.go` requires that error and an unchanged thread for a new identity and for a gap note at the largest number, and for an identity with its gap note one below it, and requires the last free number to stay usable; it fails without the fix.
+
+## 1764. The request time of a stop intent comes from the server process, the deadline from the database
+
+Found on 2026-11-28 by the same review. The agents part writes the request time of a stop intent from the clock of the server process. The sweep reads its clock from PostgreSQL after it takes the lock. Nothing decides by the request time today.
+
+What must hold: the request time is written from the database clock, or from the reading the sweep took, and one sentence in the code says which clock owns the column.
+Where: `src/server/internal/agents/settlement.go`; `src/server/internal/agents/sweep.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b5): `stopRequestTime` in `src/server/internal/agents/stop_intents.go` reads the database's time of the write, and its comment says that the database clock owns the column; the failure of a held lead, the inventory and the owner's stop all use it. The assertion `requireIntentAtFailure`, called by `TestAgentStartDeadline` and `TestAgentStartsReconcile`, requires the request time to equal the beginning time of the failure note of the same write; it fails with the clock of the server process.
+
+## 1656. Small findings of the review of the repaired router
+
+Found on 2026-11-26, by the review after the repair of two findings in work items 6 and 7 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-e.md`. Both repairs hold. These minor findings are open.
+
+1. A call to a procedure without a registered handler still looks up the session without the time limit of the call. The call then answers `unimplemented` late instead of timing out.
+2. No test fails when the router reads the body of a request before it checks the origin. The built router does not read it.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b16). Point 1: the router's fallback for a procedure without a handler bounds the session lookup with the call's Connect or gRPC time limit (`protocolTimeout` in `src/server/internal/api/server.go`), and `TestFallbackSessionLookupHonoursProtocolDeadline` requires `deadline_exceeded` for a held lookup on both protocols. Point 2: `TestRefusedOriginReadsNoBody` in `src/server/internal/api/router_review_test.go` requires no read of the body for a refused origin, on a registered route and on the fallback. Each test fails without its part.
+
+## 1708. Three smaller points of the Projects routes
+
+Found on 2026-11-27 in the review of the router part of item 8 of the plan `go-s4-server-projects` (`attack/post-build-8a.md`).
+The routes behave as the plan says today.
+
+1. The tests pass when the two unary routes stop requiring the protocol version header. Each unary route needs a case without the header that expects the fixed refusal and no call of the handler. Closed on 2026-11-28: `TestProjectRouterUnaryRequiresProtocolVersion`.
+2. The tests count that a write deadline is set and cleared, and do not check its length. A case should require the deadline to lie within the shared send budget. Closed on 2026-11-28: `TestProjectRouterWatchWriteDeadlineWithinSendBudget`.
+3. A message above the 32-kibibyte limit is refused only after the transport has read the rest of it. A signed-in sender that pauses after the limit delays the refusal. What must hold: the refusal can be returned before the sender has finished the body. This is hardening, and it does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b16), point 3. The router caps each web request body at the procedure's read limit plus one kibibyte of framing (`webReadMaxBytes` and `bodyFraming` in `src/server/internal/api/server.go`), so Connect's read of an oversized message ends at once. The read limits of the services come from the same function, and the Client service now has one too. `TestOversizedBodyRefusedBeforeItEnds` requires `resource_exhausted` for a unary call and a watch while the sender holds the rest of the body back; it fails without the cap.
+
+## 1645. Small findings of the review of the built database layer
+
+Found on 2026-11-26, by the review after the build of work items 1 to 3 of the plan `go-s1-server-store`. The report is `.plans/plans/go-s1-server-store/attack/post-build-a.md`. Its verdict was to ship. These minor findings are open.
+
+1. The connection defaults, the isolation level of `Read`, the order of the migration parts and the copy of the configuration in `Open` have no test.
+2. Two failures give the operator no useful sentence.
+3. A test run without the database setting skips the database tests and looks green.
+4. The module asks for Go 1.26.0, and the vulnerability scan reports faults of the standard library that later 1.26 releases fix. A `toolchain` line for the newest 1.26 release removes them.
+5. `Close` can block forever, and no test covers it.
+6. A nested error loses its outcome when it is sanitized a second time.
+7. The test fixture does not check the connection limit of the server.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b16). Point 1: `TestOpenSetsSessionTimeouts`, `TestOpenSetsTCPKeepalive`, `TestReadKeepsOneSnapshot`, `TestMigrateAppliesPartsInNameOrder` and `TestOpenLeavesCallerConfigurationUnchanged` in `src/server/internal/store`. Point 2: a failed migration is a `MigrationError` that names the part and the file, which startup prints after its migration sentence, and `Open` returns `ErrPoolSize` for a pool below eight connections (`TestMigrationErrorNamesPartAndFile`, `TestOpenNamesASmallPool`, `TestStartNamesTheFaultySetting`). Point 3: the check C12 already refuses a run without `LGTM_TEST_POSTGRES`, and `TestMigrateUsesStartupBudget` now reports SKIP through `storetest.SkipWithoutDatabase`. Point 4: `go.mod` names `toolchain go1.26.11`, the release that the server image builds with; the scan was not run again. Point 5: `Close` states that it waits for running callbacks, and `TestCloseReturnsAfterCancelledCallback` requires it to return once their contexts end. Point 6: `sanitizeError` keeps an inner unknown outcome (`TestNestedUnknownOutcomeStaysUnknown`). Point 7: `storetest.NewDatabase` reads the free connections of the server and refuses a database that does not fit, with a plain sentence (`TestRoomForRefusesATestDatabaseThatDoesNotFit`). Each new test of a change fails without it.
+
+## 1648. Small findings of the review of the built reader of the vault
+
+Found on 2026-11-26, by the review after the build of work item 8 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-b.md`. A reviewer of the builder's own vendor wrote it, because the reviewer of the other vendor was stopped by that vendor's content filter. Its major finding and two minor ones are gaps in tests, and went to a test writer on the same day. These are open.
+
+1. A load with a pin reports "restore the key" for failures that are not a replaced key.
+2. One sentence stands for five different failures at startup, and a database error is swallowed.
+3. The code that clears the seed from memory has no effect.
+4. The client of the vault has no close, and a token that the vault rejected stays cached.
+5. The reader gives the application no way to log whether the key was created or adopted, which the plan asks of work item 9.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b16). Point 1: under a pin, only an absent, deleted or different key returns the restore sentence, and a reply that the server cannot read returns the new `ErrMalformed` (`TestPinnedLoadNamesItsCause`). Point 2: a failed read or write of the pin returns `ErrPin`, which keeps the database error, and a create that left the entry absent returns `ErrCreate`; `ErrEstablish` remains only for a failed random source, and startup prints each sentence (`TestFirstLoadNamesItsCause`). Point 3: `newIdentity` clears the caller's seed (`TestNewIdentityClearsTheSeed`). Point 4: the client drops a token that OpenBao refused with 403, and `Client.Close` drops the token and the idle connections; startup closes the client when the server stops (`TestRefusedTokenIsForgotten`). Point 5 was already done: `LinkIdentity.Adopted` feeds the `adopted` field of the ready line of the log in `src/server/internal/app/start.go`. Each new test fails without its fix.
+
+## 1651. Small findings of the review of the built sign-in parts of the server
+
+Found on 2026-11-26, by the review after the build of work items 1 to 5 of the plan `go-s2-server-signin`. The report is `.plans/plans/go-s2-server-signin/attack/post-build-a.md`. It found no fault in the code that a user can reach. Its one major finding is a gap in the tests: no test forbids a loopback alias as a browser origin when the public origin uses HTTPS. That gap and the other test gaps went to a test writer on the same day. These minor findings in the code are open.
+
+1. The settings loader refuses `PGSERVICE` and lets other driver settings of the process environment reach the pool, such as `PGOPTIONS` and `PGAPPNAME`.
+2. The password file of the standalone mode is read without a size limit.
+3. The cookie reader accepts a value in double quotes, because the standard parser removes them.
+4. The plan has no register with the heading "Not reviewed before the build". Its unreviewed places are marked in the plan itself.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b16). Point 1: the settings loader also refuses `PGOPTIONS` and `PGTZ`, which change the session's defaults, and accepts `PGAPPNAME`, which only labels the session (`TestDriverSessionVariablesAreRefused`). Point 2: the standalone password file is read to at most 4,096 bytes, and a longer file is refused (`TestLongStandalonePasswordFileIsRefused`). Point 3: the cookie reader refuses a value in double quotes, and the test that recorded the old choice now requires the refusal (`TestQuotedCookieValueIsRefused`). Point 4 needs no change of code: the plan's own marks list the unreviewed places.
+
+## 1643. Findings of the review of the built contract that wait for the freeze of the link
+
+Found on 2026-11-26, by the review after the build of sprint 0. The report is `.plans/plans/go-s0-contract/attack/post-build-review.md`. Nothing here is fixed.
+
+The link is frozen when the plans `go-s3-server-machines` and `go-s3-client-link` have cleared review. The Contract team settles these findings before that.
+
+1. **The tests hold the shape of the link and none of its rules** (major). A rule that lives in a comment can be wrong, and every contract test passes. The rules are proven by the tests of the server, of the client and of `src/linktest/` in sprint 3.
+2. **The word "final" for a code does not say what a client does, and `event_gap` is called final although a later stream continues past it** (major).
+3. `COMMAND_OUTCOME_EXPIRED` has two meanings, and the edge of the retention time can produce a false one.
+4. A pending `SetState` has no end, and a removal names no end for pending commands.
+5. The removal rule does not say whether a pending event of a removed machine is acknowledged.
+6. The value rules do not list the numeric limits that the comments of the fields give.
+7. The handshake answers about a machine before it checks the machine's signature.
+8. A machine that is approved on a live stream never gets a connection token.
+9. A lost reply to `Join` cannot be recovered after the token expired.
+10. Nothing tells the client to give up a stream that went silent.
+
+Item 8 was repaired on 2026-12-01 in the client, without a change of the contract. When a call beside the stream waits for a token on a stream that was approved after its Welcome, the client sends its queued results, closes that stream, and dials again at once. The next Welcome carries the token, as `link.proto` says. A machine that is approved while no call waits keeps its stream. The paired case `TestSprintFiveHeldStarts/OldInventoryLostWelcome/WaitingApproval` still expects the lead's AgentStarted on the replaced stream, so it stays red until the case follows the new stream.
+
+State: closed on 2026-12-02 as stale (s1-fix-b18). Every point holds at HEAD. Point 1: the text tests of `src/contracts/rules_test.go` read the rules (`TestLinkCodesAreWritten`, `TestJoinRefusalOrderIsWritten`, `TestHandshakeOrderIsWritten`, `TestLinkNumbersAreWritten`, `TestProofCommentMatchesTheExample`). Point 2: the table of codes in `link.proto` gives each row its action, `event_gap` dials again, and only a final code stops; `TestLinkCodeRowsSayOnlyTheirAction` now also holds the prose of each row (issue 1657). Point 3: the server's own timeout is the server-only outcome `timed_out`, and `commands.proto` states the hour of margin between the two clocks. Point 4: `commands.proto` says that a removal ends pending commands as removed, including `SetState`, and `link.proto` says what a machine does on `APPROVAL_REMOVED` and that `Welcome.state` is never `APPROVAL_REMOVED`. Point 5: `link.proto` says that an `EventAck` after a removal covers only events committed before it. Point 6: the value rules of `link.proto` list the numeric limits and the rule of a heartbeat, and the comment of `Join` gives the two phases of its value rules. Point 7: the comment of `Open` accepts the oracle and gives the reason. Point 8: repaired in the client, and the paired case `OldInventoryLostWelcome/WaitingApproval` now follows the new stream. Point 9: the comment of `Join` says what follows a reply lost after the expiry. Point 10: `link.proto` and `events.proto` say that a machine that hears nothing for 30 seconds ends the stream and dials again.
+
+## 1657. Small findings of the review of the frozen link
+
+Found on 2026-11-26, by the review after the build of the amendment that freezes the link at revision 1 (plan `go-s0-contract`, items F1 to F5). The report is `.plans/plans/go-s0-contract/attack/post-build-f.md`. Its verdict was to ship, and it confirmed that the wire did not change. These minor findings are open.
+
+1. The test of the table of codes holds the columns of the table. It accepts a row whose prose says the opposite, such as "stop" in a row that means "dial again".
+2. The check of the history trusts the commit it is given as the baseline. A branch that passes its own tip as the baseline can rewrite revision 1 unseen.
+3. A new revision must be written on its own line with a leading comma. Neither the guide nor the error text says so.
+4. Check 3 of the contract plan still says that a gap in the events stops the client, and the amendment says the client dials again.
+5. The cases of an encrypted join with a self-signed certificate were moved out of wave 1, and no issue records them. They are: a join over `https` with a self-signed certificate, and the refusal of a wrong pin.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b18). Point 1: `TestLinkCodeRowsSayOnlyTheirAction` in `src/contracts/rules_test.go` refuses a row that names another row's reason, a dial-again row that says the machine stops or calls a code final, and a stop row that says dial again; each of the review's three edits fails it. Point 2: `scripts/check-go.sh` also holds the line of revision 1 to the commit that first recorded the freeze, so a base of the branch's own tip no longer hides a rewrite (`TestFreezeCheckFailsClosed`, case "against its own tip"). Point 3: the README already says where the comma goes, and the gate's refusal now says it too (`TestLinkFreezeAppendAgainstPriorBaseline`, case "the place of the comma"). Point 4: check 3 of the plan `go-s0-contract` now says that the gap ends the stream with `event_gap` and the machine dials again. Point 5: `TestJoinOverPinnedHTTPS` in `src/client/internal/enroll/join_https_test.go` joins over https with a pinned self-signed certificate and refuses a wrong pin before any request; it passes at HEAD, so this point was a gap in the tests. The new tests of points 1 to 3 fail without their change.
+
+## 1821. The repository form does not show the checkout's current commit
+
+Found on 2026-11-29 during the check R14. The repository form shows the checkout's branch, its remote and whether its working tree is clean. It does not show the commit the checkout is on, so a person cannot confirm the form read the right checkout.
+
+The owner approved on 2026-11-29 adding the current commit to the form, as a change to the visible website.
+What must hold: the form shows the short identifier of the checkout's current commit beside the branch, for both entry points of the form.
+Where: the folder report of the link carries only the first commit of the history (`first_commit` in `src/contracts/proto/lgtm/link/v1/folders.proto`), so the current commit needs a new field in the link and in the website contract. It belongs to the next revision of the link, in sprint 6. The form is the repository form in `src/frontend/src/dialogs.tsx`.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b18). `FolderFacts` gained `current_commit` (field 9) in the link and in the website contract; link revision 4 was amended in place, with its record and descriptions updated. The client reports the commit that HEAD names (`TestInspectFolderCurrentCommit`), its outgoing filter screens it, and its replay checks it. The server passes it to the website and refuses an empty one (`TestProjectReportIdentityAndFacts`), and a new empty repository may not carry one (`TestRepositoryMadeEvidence`). The repository form in `src/frontend/src/screens/service.tsx` shows the first seven characters under Commit, with the whole identifier on hover, for both entry points (`add-repository.spec.ts`, cases "issue 1821"). Each new test fails without its change.
+
 ## 2. Node.js 26 ships without pnpm or Corepack
 
 Triage (2026-11-23): open, P3, documents, high confidence. The README says pnpm is needed but does not say Node.js 26 lacks it or how to install it. Basis: README.md line 73 says only "needs Node.js 26 and pnpm"; no installer step or Corepack note.
@@ -24211,3 +24425,25 @@ State: Open.
 They should become one entry.
 
 State: closed on 2026-12-02 as fixed (s1-fix-docs). `docs/features.md` keeps one entry, "A Usage page for every harness account". Its new section "What the shorter entry added" holds the points that only the other entry had, and it names the account usage design of 2026-12-01. A change to a document has no failing test; the feature list now has one heading about a usage page.
+
+## 1652. Small findings of the review of the built machine records and join tokens
+
+Found on 2026-11-26, by the review after the build of work items 1 and 3 of the plan `go-s3-server-machines`. The report is `.plans/plans/go-s3-server-machines/attack/post-build-a.md`. Its verdict was to ship. Its one major finding is a gap in the tests: no test fails when the row lock of an approval or a rename is removed. That gap and the other test gaps went to a test writer on the same day. These minor findings are open.
+
+1. A missing signing key of the server is a plain error, which a caller will report as a database outage. The key is better checked once, when the token service is made.
+2. The registry accepts two names that look the same, one written with a precomposed letter and one with a combining accent.
+3. The schema leaves three rules to the code: one machine per token, a name on every approved machine, and the three columns of a used token set together.
+State: closed on 2026-12-02 as fixed (s1-fix-b13). Finding 1: `recordError` in `src/server/internal/machines/records.go` answers a signing public key of the wrong length with `internal` and the sentence "The server's signing public key is not a valid Ed25519 key.", so no caller reports it as a database outage; `TestCreateClientTokenNamesAWrongIssuerSetting` in `src/server/internal/machines/issuer_errors_test.go` covers it. The key is still checked in `Create`, not in `NewTokens`, because the server derives it from its private key, which always gives a valid one, and a check in `NewTokens` would change a signature that thirteen callers use. Finding 2: `NormalizeName` in `src/server/internal/machines/store.go` composes a name in Unicode normalization form C, so the precomposed and the combining spelling are one name; `TestNameLookAlikesAreOneName` in `src/server/internal/machines/machine_rules_test.go` failed before the change. Finding 3: the migration `src/server/internal/machines/migrations/0003_machine_rules.sql` adds a unique index on the token of a machine, a check that an approved machine has a name, and a check that the three use columns of a token are set together; `TestSchemaHoldsTheMachineRules` in the same test file failed before it. The fixtures in `src/server/internal/link/presence_test.go`, `src/server/internal/link/failed_requests_test.go` and `src/server/internal/machines/watch_test.go` that seeded several machines on one token now give each machine its own token.
+
+## 1658. Findings of the review of the built Join
+
+Found on 2026-11-26, by the review after the build of work item 4 of the plan `go-s3-server-machines`. The report is `.plans/plans/go-s3-server-machines/attack/post-build-b.md`. The reviewer was of the same vendor as the builder, so the rule that another vendor reviews was not met. Its one major finding went to a test writer and a builder on the same day: a malformed `Join` body can carry the submitted secret or key into the error text, because the decoder puts the raw value into its error. These minor findings are open.
+
+1. A `Join` that stops on its own time limit or is cancelled is reported with the sentence of a database outage.
+2. The host name is decoded before the refusals and the replay are decided, although it is checked only after them.
+State: closed on 2026-12-02 as fixed (s1-fix-b13). Finding 1: `Join` in `src/server/internal/link/join.go` maps a failure of the redemption through the new shared mapping `publicerr.OrUnreachable` in `src/server/internal/publicerr/`, so a canceled Join answers `canceled` with "The request was canceled." and a Join past its deadline answers `deadline_exceeded` with "The request timed out."; both codes mean that the machine dials again. `TestJoinStoppedRequestIsNoOutage` in `src/server/internal/link/join_stop_test.go` failed with the outage sentence before the change and passes after it. Finding 2 is not a fault: the Protocol Buffers decoder refuses invalid UTF-8 in `host_name` before any handler runs, and the Go client cannot marshal such a request either, so no first Join with that host name can succeed, and no replay of one exists. The contract's two-phase rule applies to a request that decoded.
+
+## 1664. A refused address of the token issuer is reported as a database outage
+
+Found on 2026-11-26 by the review of the built record calls (finding post-d 3 of the plan `go-s3-server-machines`). The plan names two errors of the issuer of join tokens, an invalid address and a missing certificate pin, and gives neither a public code or sentence. The built handler answers both with the sentence for an unreachable database. The address comes from the server's own settings, so a person meets this only after a wrong setting. The sentence should name the setting.
+State: closed on 2026-12-02 as fixed (s1-fix-b13). `recordError` in `src/server/internal/machines/records.go` answers `ErrInvalidAddress` and `ErrNoCertificatePin` with `failed_precondition`, and their sentences in `src/server/internal/machines/tokens.go` name the setting LGTM_PUBLIC_URL. `TestCreateClientTokenNamesAWrongIssuerSetting` in `src/server/internal/machines/issuer_errors_test.go` failed with the outage sentence before the change and passes after it.

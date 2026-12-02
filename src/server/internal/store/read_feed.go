@@ -20,6 +20,10 @@ const (
 // ErrFeedUnavailable reports that the change feed cannot be read now.
 var ErrFeedUnavailable = NewDomainError("The change feed is unavailable, try again.")
 
+// ErrFeedListenerLost reports that the notification listener of the feed is down.
+// The reader still polls the feed every two seconds until the listener is back.
+var ErrFeedListenerLost = NewDomainError("The change feed lost its notification listener and is polled until it returns.")
+
 var errFeedPageOrder = NewDomainError("The change feed page is out of order.")
 
 // activeSnapshots holds a completion channel for each Store with a snapshot in progress.
@@ -35,6 +39,7 @@ type feedReaderOptions struct {
 	now             func() time.Time
 	disableListener bool
 	onListen        func(int32)
+	onListenLost    func(error)
 	onReadError     func(error)
 	afterAcquire    func(context.Context, *ReadTx, int64) error
 	onPage          func(feedPage)
@@ -172,7 +177,7 @@ func readFeed(ctx context.Context, s *Store, after int64, options feedReaderOpti
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			listenForFeed(ctx, s.pool.Config(), wake, options.onListen)
+			listenForFeed(ctx, s.pool.Config(), wake, options.onListen, options.onListenLost)
 		}()
 		defer func() {
 			cancel()
@@ -220,16 +225,22 @@ func readFeed(ctx context.Context, s *Store, after int64, options feedReaderOpti
 	}
 }
 
-func listenForFeed(ctx context.Context, config *pgxpool.Config, wake chan<- struct{}, onListen func(int32)) {
+// listenForFeed keeps one listening connection and wakes the reader on each notification.
+// It reports the first failure of each outage to lost, and reports again only after a registration succeeded.
+func listenForFeed(
+	ctx context.Context, config *pgxpool.Config, wake chan<- struct{}, onListen func(int32), lost func(error),
+) {
 	signal := func() {
 		select {
 		case wake <- struct{}{}:
 		default:
 		}
 	}
+	reported := false
 	for ctx.Err() == nil {
 		conn, err := registerFeedListener(ctx, config)
 		if err == nil {
+			reported = false
 			signal()
 			if onListen != nil {
 				onListen(int32(conn.PgConn().PID()))
@@ -241,6 +252,10 @@ func listenForFeed(ctx context.Context, config *pgxpool.Config, wake chan<- stru
 				signal()
 			}
 			closeFeedListener(conn)
+		}
+		if ctx.Err() == nil && !reported && lost != nil {
+			reported = true
+			lost(ErrFeedListenerLost)
 		}
 		select {
 		case <-ctx.Done():

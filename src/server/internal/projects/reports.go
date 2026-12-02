@@ -136,7 +136,8 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 		path.Clean(resolved) != resolved || !validFolderFactText(resolved) ||
 		facts.GetName() != path.Base(resolved) || !validFolderFactText(facts.GetMainBranch()) ||
 		(facts.CheckedOutBranch != nil && !validFolderFactText(*facts.CheckedOutBranch)) ||
-		(facts.FirstCommit != nil && !validFolderFactText(*facts.FirstCommit)) {
+		(facts.FirstCommit != nil && !validFolderFactText(*facts.FirstCommit)) ||
+		(facts.CurrentCommit != nil && !validFolderFactText(*facts.CurrentCommit)) {
 		return nil
 	}
 	if facts.Remote != nil {
@@ -153,6 +154,7 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 		FirstCommit:      facts.FirstCommit,
 		Clean:            facts.GetClean(),
 		RemoteOmitted:    facts.GetRemoteOmitted(),
+		CurrentCommit:    facts.CurrentCommit,
 	}
 }
 

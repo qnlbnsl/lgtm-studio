@@ -1096,6 +1096,8 @@ type FolderFacts struct {
 	Clean bool `protobuf:"varint,7,opt,name=clean,proto3" json:"clean,omitempty"`
 	// True when the absent origin was withheld. A present origin requires false.
 	RemoteOmitted bool `protobuf:"varint,8,opt,name=remote_omitted,json=remoteOmitted,proto3" json:"remote_omitted,omitempty"`
+	// The opaque Git object identifier of the commit the checkout is on, when it has one.
+	CurrentCommit *string `protobuf:"bytes,9,opt,name=current_commit,json=currentCommit,proto3,oneof" json:"current_commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1184,6 +1186,13 @@ func (x *FolderFacts) GetRemoteOmitted() bool {
 		return x.RemoteOmitted
 	}
 	return false
+}
+
+func (x *FolderFacts) GetCurrentCommit() string {
+	if x != nil && x.CurrentCommit != nil {
+		return *x.CurrentCommit
+	}
+	return ""
 }
 
 // AddRepositoryRequest asks to save a folder under a new or existing repository.
@@ -3045,7 +3054,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"C\n" +
 	"\x15InspectFolderResponse\x12*\n" +
-	"\x05facts\x18\x01 \x01(\v2\x14.lgtm.v1.FolderFactsR\x05facts\"\xcf\x02\n" +
+	"\x05facts\x18\x01 \x01(\v2\x14.lgtm.v1.FolderFactsR\x05facts\"\x8e\x03\n" +
 	"\vFolderFacts\x12#\n" +
 	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -3055,10 +3064,12 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01\x12&\n" +
 	"\ffirst_commit\x18\x06 \x01(\tH\x02R\vfirstCommit\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\a \x01(\bR\x05clean\x12%\n" +
-	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmittedB\x15\n" +
+	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmitted\x12*\n" +
+	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01B\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
-	"\r_first_commit\"\x83\x01\n" +
+	"\r_first_commitB\x11\n" +
+	"\x0f_current_commit\"\x83\x01\n" +
 	"\x14AddRepositoryRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12(\n" +

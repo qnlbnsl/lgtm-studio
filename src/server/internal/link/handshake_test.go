@@ -46,7 +46,7 @@ const (
 	openTimeout   = "The machine did not answer in time."
 	openSignature = "The machine's signature did not verify."
 	openInvalid   = "The link message broke a rule of the contract."
-	openDatabase  = "The server cannot reach its database, try again."
+	openDatabase  = "The server cannot reach its database."
 	openReplaced  = "A newer connection of this machine replaced this one."
 )
 

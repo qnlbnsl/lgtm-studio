@@ -27,6 +27,34 @@ var (
 	errLedger         = NewDomainError("The migration manifest does not cover the recorded schema versions.")
 )
 
+// MigrationError names the part and the file of a migration that failed. Both names come from the
+// embedded manifest, so the sentence carries no data. It unwraps to the database error.
+type MigrationError struct {
+	Part, File string
+	cause      *Error
+}
+
+func (e *MigrationError) Error() string {
+	return "The migration " + e.File + " of the part " + e.Part + " failed."
+}
+
+func (e *MigrationError) Unwrap() error { return e.cause }
+
+// migrationFailure carries the names of a failed file to sanitizeError, which turns it into a MigrationError.
+type migrationFailure struct {
+	part, file string
+	err        error
+}
+
+func (e *migrationFailure) Error() string { return e.err.Error() }
+
+func (e *migrationFailure) Unwrap() error { return e.err }
+
+// migrationFile is one numbered SQL file of a part.
+type migrationFile struct {
+	name, sql string
+}
+
 // Migrations lists a part's numbered SQL files at the root of Files.
 type Migrations struct {
 	Part  string
@@ -60,12 +88,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		})
 }
 
-func loadMigrations(parts []Migrations) (map[string][]string, error) {
+func loadMigrations(parts []Migrations) (map[string][]migrationFile, error) {
 	builtin, err := fs.Sub(storeMigrations, "migrations")
 	if err != nil {
 		return nil, errManifest
 	}
-	manifest := make(map[string][]string, len(parts)+1)
+	manifest := make(map[string][]migrationFile, len(parts)+1)
 	for _, part := range append([]Migrations{{Part: storePart, Files: builtin}}, parts...) {
 		if !migrationPartName.MatchString(part.Part) || part.Files == nil {
 			return nil, errManifest
@@ -77,7 +105,7 @@ func loadMigrations(parts []Migrations) (map[string][]string, error) {
 		if err != nil || len(entries) == 0 {
 			return nil, errManifest
 		}
-		files := make([]string, len(entries))
+		files := make([]migrationFile, len(entries))
 		for i, file := range entries {
 			name := file.Name()
 			if !file.Type().IsRegular() || !migrationFileName.MatchString(name) {
@@ -91,14 +119,14 @@ func loadMigrations(parts []Migrations) (map[string][]string, error) {
 			if err != nil {
 				return nil, errManifest
 			}
-			files[i] = string(content)
+			files[i] = migrationFile{name: name, sql: string(content)}
 		}
 		manifest[part.Part] = files
 	}
 	return manifest, nil
 }
 
-func applyMigrations(ctx context.Context, tx pgx.Tx, manifest map[string][]string) error {
+func applyMigrations(ctx context.Context, tx pgx.Tx, manifest map[string][]migrationFile) error {
 	rows, err := tx.Query(ctx, "SELECT part, version FROM schema_migrations")
 	if err != nil {
 		return err
@@ -133,13 +161,13 @@ func applyMigrations(ctx context.Context, tx pgx.Tx, manifest map[string][]strin
 	for _, part := range order {
 		files := manifest[part]
 		for i := versions[part]; i < len(files); i++ {
-			if _, err := tx.Exec(ctx, files[i], pgx.QueryExecModeSimpleProtocol); err != nil {
-				return err
+			if _, err := tx.Exec(ctx, files[i].sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+				return &migrationFailure{part: part, file: files[i].name, err: err}
 			}
 			if _, err := tx.Exec(ctx, `
 INSERT INTO schema_migrations (part, version) VALUES ($1, $2)
 ON CONFLICT (part) DO UPDATE SET version = EXCLUDED.version`, part, i+1); err != nil {
-				return err
+				return &migrationFailure{part: part, file: files[i].name, err: err}
 			}
 		}
 	}

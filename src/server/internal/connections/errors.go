@@ -1,12 +1,12 @@
 package connections
 
 import (
-	"context"
 	"errors"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -35,20 +35,9 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, store.ErrRequestKeyConflict)
 	case errors.Is(err, store.ErrRequestFingerprintUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, store.ErrRequestFingerprintUnavailable)
-	case errors.Is(err, context.Canceled):
-		return connect.NewError(connect.CodeCanceled, errors.New("The request was canceled."))
-	case errors.Is(err, context.DeadlineExceeded):
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("The request timed out."))
 	}
-	var dbErr *store.Error
-	if errors.As(err, &dbErr) {
-		if dbErr.Outcome() == store.OutcomeUnknown {
-			return connect.NewError(connect.CodeUnavailable, errors.New("The database did not confirm whether the write committed."))
-		}
-		if dbErr.Retryable() {
-			return connect.NewError(connect.CodeAborted, errors.New("The database was busy, retry the request."))
-		}
-		return connect.NewError(connect.CodeUnavailable, errors.New("The server cannot reach its database, try again."))
+	if public := publicerr.Of(err); public != nil {
+		return public
 	}
 	return connect.NewError(connect.CodeInternal, errInternal)
 }

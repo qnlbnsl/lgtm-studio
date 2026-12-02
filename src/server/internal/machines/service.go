@@ -28,6 +28,8 @@ func NewService(s *store.Store, sessions *auth.Sessions, r *Registry, t *Tokens)
 }
 
 // WithFollower returns a service that uses the caller's shared feed follower.
+// The server program always passes one. A service without it starts a follower for each watch,
+// which suits tests only.
 func (s *Service) WithFollower(follower *store.Follower) *Service {
 	service := *s
 	service.follower = follower

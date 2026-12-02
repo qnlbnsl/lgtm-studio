@@ -461,3 +461,55 @@ WHERE id = $1 AND command_id = $2 AND state = 'open'`, admission.operationID, ad
 	requireOperationRefusal(t, inspect.run(t.Context(), s, call.key), connect.CodeAlreadyExists, operationConflict)
 	f.requireCounts(t, operationCounts{1, 1, 1, 1})
 }
+
+// TestCreateRepositoryOpenReplayOffline retries an open creation after its machine has disconnected.
+// The retry with the original key waits on the original operation instead of asking for the machine.
+func TestCreateRepositoryOpenReplayOffline(t *testing.T) {
+	f := newOperationFixture(t)
+	f.approve(t)
+	const originalRoot = "/workspace/offline"
+	root := &repositoryRootDouble{State: f.state, machine: f.machine, root: originalRoot, fresh: true}
+	call := createRepositoryCall{key: projectMigrationID(t), machine: f.machine, name: "Offline"}
+	ctx, cancel := context.WithCancel(t.Context())
+	first := call.start(t, ctx, f.service(t, f.db, root))
+	admission := awaitCreateRepository(t, f, call, originalRoot, first)
+	cancel()
+	if result := first.Wait(t); result.err == nil || result.reply != nil {
+		t.Fatal("The cancelled first call returned a reply for an open creation.")
+	}
+	f.disconnect(t)
+
+	// Observe the replay's first read-only transaction, which is its wait on the stored operation.
+	waits := make(chan struct{}, 1)
+	config := f.config.Copy()
+	config.ConnConfig.Tracer = operationQueryTrace(func(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) {
+		sql := strings.ToLower(data.SQL)
+		if strings.HasPrefix(sql, "begin ") && strings.Contains(sql, "read only") {
+			select {
+			case waits <- struct{}{}:
+			default:
+			}
+		}
+	})
+	replay := call.start(t, t.Context(), f.service(t, openOperationStore(t, config), root))
+	select {
+	case <-waits:
+	case <-replay.Done():
+		t.Fatal("The replay returned before waiting on the open operation while the machine was offline.")
+	case <-time.After(storetest.ObservationTimeout):
+		t.Fatal("The observer did not see the replay enter its read-only wait.")
+	}
+	if got, open := readCreateRepository(t, f, call, originalRoot); !open || got != admission {
+		t.Fatal("The offline replay changed the open operation or its command.")
+	}
+	f.requireCounts(t, operationCounts{1, 1, 1, 1})
+	select {
+	case <-replay.Done():
+		t.Fatal("The replay ended while the original operation was still open.")
+	default:
+	}
+
+	want := saveCreateRepositoryReply(t, f, admission, f.machine, call.name, originalRoot)
+	requireOperationReply(t, replay.Wait(t), want)
+	f.requireCounts(t, operationCounts{1, 1, 1, 1})
+}

@@ -379,7 +379,7 @@ func TestJoinDatabaseDown(t *testing.T) {
 	e.s.Close()
 	_, err := e.connect.Join(t.Context(), request(msg, keyOf(0x31), "box"))
 	ce := requireCode(t, "a closed store", err, connect.CodeUnavailable)
-	if ce.Message() != "The server cannot reach its database, try again." {
+	if ce.Message() != "The server cannot reach its database." {
 		t.Errorf("the message is %q", ce.Message())
 	}
 	if ce.Meta().Get(refusalKey) != "" {

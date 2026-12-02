@@ -279,6 +279,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{"Dirty", func(facts *linkv1.FolderFacts) { facts.Clean = false }},
 			{"Remote", func(facts *linkv1.FolderFacts) { facts.Remote = new("https://example.test/new-repository.git") }},
 			{"FirstCommit", func(facts *linkv1.FolderFacts) { facts.FirstCommit = new("unexpected-commit") }},
+			{"CurrentCommit", func(facts *linkv1.FolderFacts) { facts.CurrentCommit = new("unexpected-commit") }},
 			{"OmittedRemote", func(facts *linkv1.FolderFacts) { facts.RemoteOmitted = true }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

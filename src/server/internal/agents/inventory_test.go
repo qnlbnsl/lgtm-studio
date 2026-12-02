@@ -83,6 +83,7 @@ func TestAgentStartsReconcile(t *testing.T) {
 				f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
 				f.requireCheckout(t, lead, true, nil)
 				f.requireCleanup(t, machine, lead.agent, lead.start, false, nil)
+				f.requireIntentAtFailure(t, lead)
 			})
 		}
 		if !storetest.Scalar[bool](t, f.observer, `

@@ -176,6 +176,14 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
    * @generated from field: bool remote_omitted = 8;
    */
   remoteOmitted: boolean;
+
+  /**
+   * The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
+   * commit.
+   *
+   * @generated from field: optional string current_commit = 9;
+   */
+  currentCommit?: string | undefined;
 };
 
 /**

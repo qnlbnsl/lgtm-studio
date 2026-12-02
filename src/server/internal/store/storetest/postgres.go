@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"regexp"
@@ -23,10 +24,8 @@ var schemaName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 // The caller registers application connection cleanup after NewDatabase returns.
 func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 	t.Helper()
+	SkipWithoutDatabase(t)
 	setting := os.Getenv("LGTM_TEST_POSTGRES")
-	if setting == "" {
-		t.Skip("LGTM_TEST_POSTGRES is not set. Run through deploy/test/with-postgres.sh.")
-	}
 
 	config, err := pgxpool.ParseConfig(setting)
 	if err != nil {
@@ -59,6 +58,10 @@ func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 	if err != nil || !canCreate {
 		t.Fatal("The PostgreSQL fixture login needs the CREATEDB privilege.")
 	}
+	// The pool of the new database and its setup connection must fit under the server's limit.
+	if err := connectionRoom(ctx, conn, int(max(config.MaxConns, 8))+1); err != nil {
+		t.Fatal(err.Error())
+	}
 
 	database := "lgtm_test_" + strings.ToLower(rand.Text())
 	quotedDatabase := pgx.Identifier{database}.Sanitize()
@@ -90,6 +93,36 @@ func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 		t.Fatal("The PostgreSQL fixture schema could not be created.")
 	}
 	return app
+}
+
+// SkipWithoutDatabase skips a test when no PostgreSQL fixture is set. A test whose subtests all
+// need the database calls it first, so that its line says SKIP and not PASS.
+func SkipWithoutDatabase(t testing.TB) {
+	t.Helper()
+	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
+		t.Skip("LGTM_TEST_POSTGRES is not set. Run through deploy/test/with-postgres.sh.")
+	}
+}
+
+// connectionRoom reads the server's connection limit and the connections in use, and refuses a
+// test database that would not fit, so the test fails with a plain sentence and not with 53300.
+func connectionRoom(ctx context.Context, conn *pgx.Conn, need int) error {
+	var limit, reserved, inUse int
+	err := conn.QueryRow(ctx, `
+SELECT current_setting('max_connections')::int, current_setting('superuser_reserved_connections')::int,
+       (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')::int`).Scan(&limit, &reserved, &inUse)
+	if err != nil {
+		return errors.New("The PostgreSQL fixture could not read the server's connection limit.")
+	}
+	return roomFor(limit-reserved, inUse, need)
+}
+
+// roomFor compares the connections a test database needs with the free connections of the server.
+func roomFor(limit, inUse, need int) error {
+	if free := limit - inUse; free < need {
+		return fmt.Errorf("The PostgreSQL fixture server has %d free connections, and a test database needs %d.", free, need)
+	}
+	return nil
 }
 
 func dropDatabase(t testing.TB, maintenance *pgx.ConnConfig, quotedDatabase string) {

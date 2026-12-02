@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
 // Verifier is the SHA-256 digest of the binary session token.
@@ -27,6 +29,11 @@ type Sessions struct {
 
 	cacheMu sync.Mutex
 	cache   []sessionRecord // The least recently used tuple comes first.
+
+	// endMu orders the start of a watch frame with the removal of a session.
+	// A removal takes it after the table lock and holds it across its commit. A frame's permit holds it while it checks.
+	endMu sync.RWMutex
+	ended map[Verifier]time.Time // A removed session, until any permit of it has expired anyway.
 }
 
 // SessionLimit is the number of sessions kept after a sign-in.
@@ -49,6 +56,7 @@ func NewSessions(s *store.Store, password Password) *Sessions {
 		issueSlot:  make(chan struct{}, 1),
 		verifySlot: make(chan struct{}, 1),
 		deriveKey:  deriveBindingKey,
+		ended:      make(map[Verifier]time.Time),
 	}
 }
 
@@ -82,10 +90,18 @@ func (s *Sessions) Issue(ctx context.Context) (string, error) {
 	}
 	defer clear(key[:])
 
+	var removed []Verifier
+	ending := false
+	defer func() {
+		if ending {
+			s.endMu.Unlock()
+		}
+	}()
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := lockSessions(ctx, tx); err != nil {
 			return err
 		}
+		s.lockEnding(&ending)
 		var sample time.Time
 		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&sample); err != nil {
 			return err
@@ -100,6 +116,8 @@ func (s *Sessions) Issue(ctx context.Context) (string, error) {
 				live = append(live, existing)
 			} else if err := removeSession(ctx, tx, existing.verifier); err != nil {
 				return err
+			} else {
+				removed = append(removed, existing.verifier)
 			}
 		}
 
@@ -127,9 +145,13 @@ VALUES ($1, $2, $3, $4)`, row.verifier[:], row.createdAt, row.salt[:], row.bindi
 			if err := removeSession(ctx, tx, existing.verifier); err != nil {
 				return err
 			}
+			removed = append(removed, existing.verifier)
 		}
 		return nil
 	})
+	if ending && (err == nil || unknownOutcome(err)) {
+		s.endLocked(removed...)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -151,12 +173,68 @@ func (s *Sessions) Check(ctx context.Context, verifier Verifier) error {
 }
 
 // CheckInRead verifies a session in the caller's read snapshot.
+// Inside the authorization of a watch frame it grants the frame a permit, which refuses once the session
+// is removed or expires.
 func (s *Sessions) CheckInRead(ctx context.Context, tx *store.ReadTx, verifier Verifier) error {
-	row, err := s.lookupLiveSession(ctx, tx, verifier)
+	// The local clock is read before the database samples its own, so the permit never outlives the session.
+	checked := time.Now()
+	row, sample, err := s.lookupLiveSessionAt(ctx, tx, verifier)
 	if err != nil {
 		return err
 	}
-	return s.verifyBinding(ctx, row)
+	if err := s.verifyBinding(ctx, row); err != nil {
+		return err
+	}
+	expires := checked.Add(row.createdAt.Add(SessionMaxAgeSeconds * time.Second).Sub(sample))
+	watch.Grant(ctx, &framePermit{sessions: s, verifier: verifier, expires: expires})
+	return nil
+}
+
+// framePermit admits a watch frame of one session.
+type framePermit struct {
+	sessions *Sessions
+	verifier Verifier
+	expires  time.Time
+}
+
+// Admit refuses once the session is removed or past its expiry.
+// A removal holds endMu across its commit, so an Admit that succeeds comes before the removal.
+func (p *framePermit) Admit() error {
+	p.sessions.endMu.RLock()
+	defer p.sessions.endMu.RUnlock()
+	if _, ended := p.sessions.ended[p.verifier]; ended || !time.Now().Before(p.expires) {
+		return ErrNoSession
+	}
+	return nil
+}
+
+// lockEnding takes endMu for a removal that holds the table lock of the sessions, and keeps it until the caller
+// returns. Removals wait for each other on the table lock first, and a permit never holds a database lock.
+func (s *Sessions) lockEnding(ending *bool) {
+	if !*ending {
+		s.endMu.Lock()
+		*ending = true
+	}
+}
+
+// endLocked records removed sessions, so that their permits refuse from now on.
+// An entry is dropped once every permit of its session has expired anyway. The caller holds endMu.
+func (s *Sessions) endLocked(verifiers ...Verifier) {
+	now := time.Now()
+	for verifier, until := range s.ended {
+		if now.After(until) {
+			delete(s.ended, verifier)
+		}
+	}
+	for _, verifier := range verifiers {
+		s.ended[verifier] = now.Add(SessionMaxAgeSeconds*time.Second + sessionFutureAllowance)
+	}
+}
+
+// unknownOutcome reports a write whose commit the database did not confirm.
+func unknownOutcome(err error) bool {
+	var storeErr *store.Error
+	return errors.As(err, &storeErr) && storeErr.Outcome() == store.OutcomeUnknown
 }
 
 // Revoke deletes the verified session when the same live tuple still exists under the write lock.
@@ -166,10 +244,17 @@ func (s *Sessions) Revoke(ctx context.Context, verifier Verifier) error {
 		return err
 	}
 
+	ending := false
+	defer func() {
+		if ending {
+			s.endMu.Unlock()
+		}
+	}()
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := lockSessions(ctx, tx); err != nil {
 			return err
 		}
+		s.lockEnding(&ending)
 		current, err := s.lookupLiveSession(ctx, tx, verifier)
 		if err != nil {
 			return err
@@ -181,6 +266,9 @@ func (s *Sessions) Revoke(ctx context.Context, verifier Verifier) error {
 	})
 	if err == nil || err == ErrNoSession {
 		s.dropCachedSession(verifier)
+	}
+	if ending && (err == nil || err == ErrNoSession || unknownOutcome(err)) {
+		s.endLocked(verifier)
 	}
 	return err
 }
@@ -203,6 +291,14 @@ type sessionQuerier interface {
 }
 
 func (s *Sessions) lookupLiveSession(ctx context.Context, tx sessionQuerier, verifier Verifier) (sessionRecord, error) {
+	row, _, err := s.lookupLiveSessionAt(ctx, tx, verifier)
+	return row, err
+}
+
+// lookupLiveSessionAt also returns the database clock at which it found the session live.
+func (s *Sessions) lookupLiveSessionAt(
+	ctx context.Context, tx sessionQuerier, verifier Verifier,
+) (sessionRecord, time.Time, error) {
 	var createdAt, sample time.Time
 	var salt, binding []byte
 	err := tx.QueryRow(ctx, `
@@ -210,17 +306,17 @@ SELECT created_at, password_salt, password_binding, clock_timestamp()
 FROM web_sessions WHERE verifier = $1`, verifier[:]).Scan(&createdAt, &salt, &binding, &sample)
 	if err == pgx.ErrNoRows {
 		s.dropCachedSession(verifier)
-		return sessionRecord{}, ErrNoSession
+		return sessionRecord{}, time.Time{}, ErrNoSession
 	}
 	if err != nil {
-		return sessionRecord{}, err
+		return sessionRecord{}, time.Time{}, err
 	}
 	row := sessionRecord{verifier: verifier, createdAt: createdAt, salt: [16]byte(salt), binding: [32]byte(binding)}
 	if !row.liveAt(sample) {
 		s.dropCachedSession(verifier)
-		return sessionRecord{}, ErrNoSession
+		return sessionRecord{}, time.Time{}, ErrNoSession
 	}
-	return row, nil
+	return row, sample, nil
 }
 
 func (s *Sessions) verifyBinding(ctx context.Context, row sessionRecord) error {

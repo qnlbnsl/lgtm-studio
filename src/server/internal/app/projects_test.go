@@ -1502,7 +1502,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_project_start_bind();
 	}
 	for attempt := int64(1); attempt <= 2; attempt++ {
 		reply, err := call()
-		requireProjectStatus(t, err, connect.CodeUnavailable, "The server cannot reach its database, try again.")
+		requireProjectStatus(t, err, connect.CodeUnavailable, "The server cannot reach its database.")
 		if reply != nil || err != nil && strings.Contains(err.Error(), requestFault) {
 			t.Fatal("The failed bind returned a reply or exposed the fixture failure detail.")
 		}

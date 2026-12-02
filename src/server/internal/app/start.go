@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -38,6 +39,7 @@ import (
 const (
 	linePassword        = "LGTM_WEB_PASSWORD is missing or invalid."
 	lineDatabaseConfig  = "The PostgreSQL settings are invalid."
+	linePrivateStack    = "The LGTM_ALLOW_PRIVATE_STACK setting is invalid."
 	lineDatabaseOpen    = "The database connection failed, check the PostgreSQL connection settings."
 	lineInstanceBusy    = "Another server is already using this database."
 	lineCanceled        = "Server startup was canceled."
@@ -98,6 +100,8 @@ type Server struct {
 	cancel    context.CancelCauseFunc
 	done      chan struct{}
 	err       error
+	// closeErr is the failure of the release, which Close returns.
+	closeErr error
 }
 
 type phaseBudgets struct {
@@ -164,6 +168,8 @@ type startup struct {
 	workers  sync.WaitGroup
 	requests sync.RWMutex
 	stopping bool
+	log      *slog.Logger
+	vault    *vault.Client
 }
 
 func start(ctx context.Context, cfg config.Config, log *slog.Logger, budgets phaseBudgets) (*Server, error) {
@@ -176,7 +182,7 @@ func startWithLinkSeams(ctx context.Context, cfg config.Config, log *slog.Logger
 	}
 	password, passwordErr := auth.NewPassword(cfg.Password)
 	life, cancel := context.WithCancelCause(ctx)
-	st := &startup{ctx: ctx, life: life, cancel: cancel, budgets: budgets, usable: passwordErr == nil}
+	st := &startup{ctx: ctx, life: life, cancel: cancel, budgets: budgets, usable: passwordErr == nil, log: log}
 
 	server, lines := st.run(cfg, password, log, seams)
 	if lines != nil {
@@ -189,10 +195,16 @@ func startWithLinkSeams(ctx context.Context, cfg config.Config, log *slog.Logger
 // run performs the phases. It returns the diagnostic sentences of a refused start.
 func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logger, seams LinkSeams) (*Server, []string) {
 	// The database phase ends before session reconciliation, so each of its failures reports both.
+	if cfg.PrivateStackInvalid {
+		return nil, st.unreconciled(linePrivateStack)
+	}
 	if cfg.Postgres == nil {
 		return nil, st.unreconciled(lineDatabaseConfig)
 	}
 	s, err := store.Open(st.ctx, cfg.Postgres, store.ConnectionPolicy{AllowPrivateStackPostgres: cfg.AllowPrivateStack})
+	if errors.Is(err, store.ErrPoolSize) {
+		return nil, st.unreconciled(err.Error())
+	}
 	if err != nil {
 		return nil, st.unreconciled(st.interrupted(nil, lineDatabaseOpen))
 	}
@@ -216,7 +228,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations())
 	cancelMigration()
 	if err != nil {
-		return nil, st.unreconciled(st.interrupted(migration, lineMigrate))
+		line := st.interrupted(migration, lineMigrate)
+		// The failed file's name comes from the embedded manifest, so it can be shown.
+		var failed *store.MigrationError
+		if line == lineMigrate && errors.As(err, &failed) {
+			return nil, st.unreconciled(line, failed.Error())
+		}
+		return nil, st.unreconciled(line)
 	}
 
 	// The prerequisite deadline starts after the migration, which has a budget of its own.
@@ -251,6 +269,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err != nil {
 		lines = append(lines, vaultLine(err))
 	}
+	st.vault = client
 	if lines != nil {
 		return nil, lines
 	}
@@ -362,6 +381,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// tools of rounds and the findings of a finish reach it through the Teams part.
 	rounds := reviews.New(s, work)
 	tools.SetReviews(rounds)
+	// A closed round records the usage finding of its series in the same write, and a round above
+	// the usage guardrail of its repository waits for the owner.
+	rounds.SetRoundClosed(usage.RecordReviewRound)
+	rounds.SetRoundLimit(func(ctx context.Context, tx *store.Tx, repositoryID string, kind linkv1.ReviewSeriesKind) (uint32, bool, error) {
+		return usage.ReviewRoundLimit(ctx, tx, repositoryID, usage.ReviewStep(kind))
+	})
 	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
 	connectionService, err := connections.NewService(s, client, connections.Options{APIBase: seams.GitHubAPI})
@@ -508,27 +533,36 @@ func (st *startup) serve(server *Server, httpServer *http.Server, served <-chan 
 	st.requests.Lock()
 	st.stopping = true
 	st.requests.Unlock()
-	st.release()
+	server.closeErr = st.release()
 	server.err = failure
 	close(server.done)
 }
 
 // release stops the workers and the monitor, unlocks and closes the Store. It runs once per start.
-func (st *startup) release() {
+// A failed unlock is logged and returned; the lock's socket is closed regardless.
+func (st *startup) release() error {
 	st.cancel(errClosed)
 	st.workers.Wait()
 	if st.follower != nil {
 		st.follower.Close()
 	}
 	st.monitor.Wait()
+	var failure error
 	if st.lock != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), unlockTimeout)
-		_ = st.lock.Close(ctx)
+		if err := st.lock.Close(ctx); err != nil {
+			st.log.Warn(storeReportMessage, "error", err.Error())
+			failure = err
+		}
 		cancel()
+	}
+	if st.vault != nil {
+		st.vault.Close()
 	}
 	if st.store != nil {
 		st.store.Close()
 	}
+	return failure
 }
 
 // probe checks the instance lock once within the probe budget.
@@ -590,7 +624,8 @@ func (st *startup) unreconciled(lines ...string) []string {
 
 // vaultLine returns the vault package's fixed sentence, or the establishment sentence for any other error.
 func vaultLine(err error) string {
-	for _, known := range []error{vault.ErrCredential, vault.ErrAddress, vault.ErrUnavailable, vault.ErrEstablish, vault.ErrReplaced} {
+	for _, known := range []error{vault.ErrCredential, vault.ErrAddress, vault.ErrUnavailable, vault.ErrEstablish,
+		vault.ErrReplaced, vault.ErrPin, vault.ErrCreate, vault.ErrMalformed} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
@@ -635,9 +670,9 @@ func (s *Server) Wait() error {
 }
 
 // Close gives requests up to five seconds to finish, then cancels and joins them before cleanup.
-// It is safe to call more than once.
+// It returns the failure of the unlock, which the log names too. It is safe to call more than once.
 func (s *Server) Close() error {
 	s.cancel(errClosed)
 	<-s.done
-	return nil
+	return s.closeErr
 }
