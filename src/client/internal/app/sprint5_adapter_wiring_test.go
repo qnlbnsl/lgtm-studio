@@ -27,6 +27,7 @@ func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
 	if os.Mkdir(opts.StateDir, 0o700) != nil {
 		t.Fatal("could not prepare a private state directory")
 	}
+	endTestKeepers(t, opts.StateDir)
 	checkout := sprint5AppCheckout(t, filepath.Dir(opts.StateDir), "lead")
 	settings := link.RunOptions{Filter: link.NewOutgoingFilter(), Settings: config.Settings{AgentLimit: 1}}
 	if configureRunner(&settings, opts, opts.StateDir) != nil || settings.NewRunner == nil {
@@ -108,6 +109,7 @@ func TestSprint5NormalDescribeInstallsAdapter(t *testing.T) {
 	if os.Mkdir(opts.StateDir, 0o700) != nil {
 		t.Fatal("could not prepare a private state directory")
 	}
+	endTestKeepers(t, opts.StateDir)
 	home := filepath.Dir(opts.StateDir)
 	checkout := sprint5AppCheckout(t, home, "lead")
 	t.Cleanup(func() {

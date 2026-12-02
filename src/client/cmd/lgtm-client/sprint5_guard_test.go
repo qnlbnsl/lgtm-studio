@@ -255,6 +255,7 @@ func newSprint5Env(t *testing.T, tools *sprint5Tools) *sprint5Env {
 	}
 	e.peer.start(t)
 	seedCommandState(t, e.state, e.peer, false, false)
+	endTestKeepers(t, e.state)
 	return e
 }
 

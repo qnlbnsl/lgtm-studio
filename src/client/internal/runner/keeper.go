@@ -69,7 +69,15 @@ const (
 	keeperAttachLimit = 10 * time.Second
 	// keeperAttachedBudget bounds the commands that Attached names, below the frame limit.
 	keeperAttachedBudget = keeperFrameLimit - 8<<10
+	// keeperSelfEndLimit bounds the wait for the agent's end after the keeper ended the agent by
+	// itself, on SIGTERM or after its wait without any client. The keeper then ends anyway, and its
+	// runner's shutdown ends what is left of the agent.
+	keeperSelfEndLimit = acpCleanupLimit + 2*time.Second
 )
+
+// A client waits keeperEndLimit for a keeper to end. This constant does not compile when the
+// keeper's own wait and its runner's shutdown no longer fit inside.
+const _ = uint64(keeperEndLimit - keeperSelfEndLimit - acpCleanupLimit)
 
 var errKeeperStart = errors.New("runner: the keeper could not start")
 
@@ -311,6 +319,15 @@ func (k *keeper) run() int {
 
 	wait := k.clientWait()
 	detached := time.Now()
+	// endBy is set once the keeper ended the agent by itself. The agent's end may never arrive, for
+	// example when the state folder is gone, so the keeper waits for it only until endBy.
+	var endBy time.Time
+	selfEnd := func() {
+		k.endNow()
+		if endBy.IsZero() {
+			endBy = time.Now().Add(keeperSelfEndLimit)
+		}
+	}
 	for {
 		k.mu.Lock()
 		// A handover ends the agent as well, with its session saved.
@@ -319,31 +336,36 @@ func (k *keeper) run() int {
 		if gone && acknowledged {
 			break
 		}
-		var expire <-chan time.Time
-		var timer *time.Timer
+		var deadline time.Time
 		switch {
+		case !endBy.IsZero():
+			deadline = endBy
 		case attached:
 			detached = time.Time{}
 		case detached.IsZero():
 			detached = time.Now()
 		}
-		if !attached {
-			left := time.Until(detached.Add(wait))
-			if left <= 0 {
-				if gone {
-					break
-				}
-				// An hour without any client: the agent ends as a stop ends it. The keeper then waits
-				// for the end without a timer, so the loop does not spin.
-				k.endNow()
-			} else {
-				timer = time.NewTimer(left)
-				expire = timer.C
+		if endBy.IsZero() && !attached {
+			deadline = detached.Add(wait)
+		}
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			if gone || !endBy.IsZero() {
+				break
 			}
+			// An hour without any client: the agent ends as a stop ends it. endNow runs once, and
+			// the next pass waits until endBy.
+			selfEnd()
+			continue
+		}
+		var expire <-chan time.Time
+		var timer *time.Timer
+		if !deadline.IsZero() {
+			timer = time.NewTimer(time.Until(deadline))
+			expire = timer.C
 		}
 		select {
 		case <-terms:
-			k.endNow()
+			selfEnd()
 		case <-expire:
 		case <-k.changed:
 		}

@@ -9119,15 +9119,6 @@ Found on 2026-11-30 during the repair of the re-review of the stack repair. The 
 What must hold: a claim succeeds only while the number of held slots stays below the capacity it measured, whatever their numbers.
 Where: `test_claim_stack_slot` in `deploy/test/test-ports.sh`. A simple count of held slots in the wait loop still lets two claims pass at the same moment, so the repair needs one lock around the measurement and the claim.
 
-## 1826. On Linux, a group kill that reaches only some members can still lead to a proof
-
-Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 2). State: open, deferred.
-This is a case of a hostile process. The owner decided that security issues do not block the build, so it is deferred to the penetration testing sprint after sprint 10.
-
-What happens: on Linux, the supervisor sends SIGKILL to the agent's process group and then takes one census of the group. The kernel checks the permission for each member, and the group signal succeeds when it reached any one member. On a host that hides other accounts' processes in `/proc` (the mount option `hidepid`), a member that runs under another account can survive the kill and be missing from the census. The census then lists only the exited leader, and the supervisor writes the proof while that member is still live.
-What must hold: a census is used as proof only when it sees every member of the group, and only when no member that it cannot see could still fork or join the group. Otherwise the teardown stays unproved.
-Where: the Linux final sweep in `terminateBy` in `src/client/internal/runner/guard.go`, and the census in `src/client/internal/runner/guard_linux.go`. The release gate that trusts the proof is in `src/client/internal/runner/runner.go`.
-
 ## 1827. On macOS, a pending join to the agent's group can follow the proof that the group is gone
 
 Found on 2026-11-30 by the third review of the macOS guard by the other vendor (finding 3). State: open, deferred.
@@ -9136,6 +9127,7 @@ This is a case of a hostile process. The owner decided that security issues do n
 What happens: the guard starts the agent in a new process group inside the session of the client. On macOS, a process of the same session can call `setpgid` to join that group while the group still has a member. The kernel takes its reference to the group before it inserts the process. If the last member is reaped in between, the supervisor's probe can be answered "no such process" while the group is empty, and the pending join then inserts a live process into the same group after the proof.
 What must hold: the proof that the group is gone rests on an answer after which no process can join the group, the pending join included. One way is to start the agent in a session of its own, so that no other process can name its group in `setpgid`.
 Where: the start of the group in `src/client/internal/runner/guard.go` (the launch with `Setpgid`), and the proof in `terminateAfterReap` in the same file.
+Finding of 2026-12-02: since stage 1, part 1, every agent runs in a keeper that leads a session of its own, and the supervisor and the group of that agent start inside it. That session holds only the keeper, the supervisor and the agent's group, so no process of the client or of another agent can name the group in `setpgid`. Only a process of the same agent that left its group can still join it, and such a process already outlives the teardown, as issue 1597 records. Closing that gap needs the sandbox that the owner planned for after the move.
 
 ## 1833. Tests of the server still reserve a port and close it before use
 
@@ -9286,16 +9278,15 @@ What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-clie
 What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
 Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
 
-## 1863. A keeper left behind by a test spins at a fifth of a core and ignores SIGTERM
-
-Found on 2026-12-02 by the orchestrator of stage 1. State: open.
-What happens: 223 processes `lgtm-client agent-keeper` from tests of `src/linktest`, `src/client/internal/app` and `src/client/cmd/lgtm-client` outlived their tests by up to 13 hours. Their test folders and binaries were deleted. Each used about 20 percent of a core, and together they raised the host's load average to 266. SIGTERM did not end them, and SIGKILL did. The tests named on them included `TestSprint5NativeRecoveryBeforeDial`, `TestSprint5RemovedStopsRunner`, `TestSprintSevenRolesReplacingFile`, `TestSprintEightCodexTools`, `TestSprintEightCodexSteeringRunningTurn` and `TestSprintNineRestartSupervisorKilled`.
-What must hold: a keeper without an agent and without a client ends after a bounded wait, and it waits without a busy loop. A keeper ends on SIGTERM. Every test that starts a keeper ends it in its cleanup.
-Where: the keeper's loop in `src/client/internal/runner/` (the files of the keeper), and the cleanup of the tests that start a keeper.
-
 ## 1864. The repository page holds five watches, and a sixth blocks the owner's calls on a loopback address
 
 Found on 2026-12-02 by item s1-repo-W4. State: open.
 What happens: over HTTP/1.1, which a loopback address uses, the browser keeps at most six connections to one server. The repository page on a server that runs agents already holds five watches. When the trends of the command center held a sixth watch, the owner's calls such as "Start repository agent", "Approve" and "Create project" waited without end, and 8 of 20 checks of `e2e/repository-page.spec.ts` failed. The trends now read the first list of sprints and close the stream.
 What must hold: no screen holds so many streams that the owner's calls wait. A new watch on any page counts against the same six connections.
 Where: the watches of `src/frontend/src/server/`. One way is to share streams through one watch of several topics; another is HTTP/2 on the loopback address.
+## 1865. Runner checkpoints inside a keeper never reach a test
+
+Found on 2026-12-02 by item s1-lt2. State: open.
+What happens: since the keeper (s1-surv-C1), the runner of an agent's session runs inside the keeper process. The keeper builds its inner runner with `New(k.ctx, Options{...})` in `src/client/internal/runner/keeper.go` and passes no `Checkpoint`. A test that holds `before-prompt-write`, `before-startup-teardown`, `output-accepted`, `output-backpressured` or `before-agent-started-buffered` therefore never sees the checkpoint: it times out, or the held step runs at once. `TestSprintFiveConversation`, `TestSprintFiveHistoryEffects/LostPromptResult`, `TestSprintFiveTermination/StartupFailureWithChild` and probably `TestSprintFiveOutputFilter/Rotation` fail on it.
+What must hold: a test can hold a step of a runner inside a keeper, as it could before the keeper.
+Where: `keeper.go`, and a way for the keeper to pass checkpoints to a test, such as a keeper frame or a file hold like the client subprocess's.

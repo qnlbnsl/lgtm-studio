@@ -1081,9 +1081,9 @@ func removeKeeperSockets(dir string) {
 	_ = os.Remove(dir)
 }
 
-// EndAgentsMain ends every agent of the client's state folder through its keeper, for the removal
-// of the client. It needs no lock of the state folder, so a running client may still hold it. It
-// returns 0 when every keeper ended.
+// EndAgentsMain ends every agent of the client's state folder through its keeper, and every keeper
+// of the folder that still runs, for the removal of the client. It needs no lock of the state
+// folder, so a running client may still hold it. It returns 0 when every keeper ended.
 func EndAgentsMain(stateDir string) int {
 	dir := filepath.Join(stateDir, "runner")
 	entries, err := os.ReadDir(dir)
@@ -1103,7 +1103,9 @@ func EndAgentsMain(stateDir string) int {
 		if err != nil || !record.kept() || record.Phase != guardKept || record.GroupGone {
 			continue
 		}
-		if held, err := keeperLeaseHeld(path); err != nil || !held {
+		// A keeper that let go of the lease proved its agent's group gone, and it holds the end for
+		// the next client. A removal starts no next client, so that keeper ends as well.
+		if held, err := keeperLeaseHeld(path); err != nil || !held && keeperProcessGone(record) {
 			continue
 		}
 		if !endKeeperByFrame(dir, record) && !endKeeperProcess(record) {

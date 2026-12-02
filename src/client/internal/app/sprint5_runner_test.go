@@ -378,6 +378,7 @@ func startSprint5App(t *testing.T, p *sprint5AppPeer, tools *sprint5AppTools) *s
 	t.Helper()
 	opts, _ := appOptions(t)
 	seedApp(t, opts, p.appPeer, false)
+	endTestKeepers(t, opts.StateDir)
 	c := &sprint5AppClient{opts: opts, home: filepath.Dir(opts.StateDir), reached: make(chan string, 64), status: make(chan int, 1)}
 	opts.Runner = &RunnerFixture{
 		HelperExecutable: tools.helper, AdapterPath: tools.agent, AdapterSHA256: tools.digest,

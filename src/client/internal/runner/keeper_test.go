@@ -71,6 +71,8 @@ type keeperFixture struct {
 	build  acpFixtureBuild
 	buffer *keeperBuffer
 	launch adapterLaunch
+	// clientWait is the keepers' wait without any client. Zero means the product's hour.
+	clientWait time.Duration
 }
 
 func newKeeperFixture(t *testing.T, script acpScript) *keeperFixture {
@@ -83,6 +85,12 @@ func newKeeperFixture(t *testing.T, script acpScript) *keeperFixture {
 	fixture := &runnerFixture{ctx: ctx, root: root}
 	f.dir = fixture.repo(t, "checkout")
 	f.launch = build.launch(t, root, "keeper-scenario.json", "fixture", script)
+	// The keepers of the test end before its folders go. A keeper outlives its client by design.
+	t.Cleanup(func() {
+		if EndAgentsMain(root) != 0 {
+			t.Error("a keeper of the test did not end")
+		}
+	})
 	return f
 }
 
@@ -92,7 +100,7 @@ func (f *keeperFixture) open(t *testing.T, run string) (*Runner, context.CancelF
 	ctx, cancel := context.WithCancel(context.Background())
 	r, err := New(ctx, Options{
 		StateDir: f.root, Env: []string{"HOME=" + f.root, "XDG_CONFIG_HOME=" + f.root, "PATH=/usr/bin:/bin"},
-		Limit: 4, HelperExecutable: f.build.helper, RunID: run, Keepers: true,
+		Limit: 4, HelperExecutable: f.build.helper, RunID: run, Keepers: true, KeeperClientWait: f.clientWait,
 		Filter: outputFixtureOptions(&outputEventRecorder{}).Filter,
 		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return f.launch, nil },
 		Emit:   f.buffer.emit,

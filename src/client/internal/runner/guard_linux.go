@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,7 +57,52 @@ func watchGuardExit(pid int) (func() (bool, error), func(), error) {
 	}, func() {}, nil
 }
 
+// guardProcMounts reads the mounts that this process sees. Tests replace it.
+var guardProcMounts = func() ([]byte, error) { return os.ReadFile("/proc/self/mountinfo") }
+
+// procShowsEveryProcess reports whether the /proc that this process sees lists every process of
+// the host. A /proc mounted with hidepid hides the processes of other accounts, or refuses to show
+// their state, unless this process belongs to the group that the mount option gid names. The last
+// /proc in the mount table is the one on top.
+func procShowsEveryProcess(mountinfo []byte, groups []int) bool {
+	shows := false
+	for _, line := range strings.Split(string(mountinfo), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || fields[4] != "/proc" {
+			continue
+		}
+		// The optional fields end with a lone "-", which the file system type and its options follow.
+		end := slices.Index(fields, "-")
+		if end < 0 || len(fields) < end+4 || fields[end+1] != "proc" {
+			shows = false
+			continue
+		}
+		hidden, exempt := false, -1
+		for _, option := range strings.Split(fields[end+3], ",") {
+			key, value, _ := strings.Cut(option, "=")
+			switch key {
+			case "hidepid":
+				hidden = value != "0" && value != "off"
+			case "gid":
+				if id, err := strconv.Atoi(value); err == nil {
+					exempt = id
+				}
+			}
+		}
+		shows = !hidden || exempt >= 0 && slices.Contains(groups, exempt)
+	}
+	return shows
+}
+
+// nativeGuardCensus lists the members of a group from /proc. A census of a /proc that may hide a
+// member is refused: a member of another account can survive a group's SIGKILL, and a census that
+// cannot see it would prove the group gone while it lives.
 func nativeGuardCensus(group int) ([]guardMember, error) {
+	mountinfo, err := guardProcMounts()
+	groups, groupsErr := unix.Getgroups()
+	if err != nil || groupsErr != nil || !procShowsEveryProcess(mountinfo, append(groups, unix.Getegid())) {
+		return nil, errGuardUnproved
+	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, err
