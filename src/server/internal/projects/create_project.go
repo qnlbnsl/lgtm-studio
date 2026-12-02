@@ -104,11 +104,16 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		return nil, folderOperationError(store.ErrInvalidRequestKey)
 	}
 	receipt := createProjectReceipt(msg, keys[0])
-	if msg.PermissionLevel == nil {
-		permission = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
-	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		return s.startProject(ctx, tx, msg, permission)
+		// A request that names no level gives the lead the settings' lead level.
+		level := permission
+		if msg.PermissionLevel == nil {
+			var err error
+			if level, err = settingsLeadLevel(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
+		return s.startProject(ctx, tx, msg, level)
 	})
 	if err != nil {
 		return nil, createProjectError(err)
@@ -118,6 +123,19 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		return nil, projectError(connect.CodeInternal, messageProjectInternal)
 	}
 	return connect.NewResponse(&response), nil
+}
+
+// settingsLeadLevel returns the lead level of the owner's permission settings, which the Requests
+// part stores. Without a stored row it is the settings' default, automatic review, as
+// requests.ReadSettings returns it. The Requests part imports this package, so the level is read
+// here from its table.
+func settingsLeadLevel(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel, error) {
+	level := int32(webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
+	err := tx.QueryRow(ctx, "SELECT lead_level FROM permission_settings WHERE id = 1").Scan(&level)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	return webv1.PermissionLevel(level), nil
 }
 
 // validProjectKindChoices accepts a known kind. A repository project carries neither a merge target

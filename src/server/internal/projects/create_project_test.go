@@ -19,9 +19,11 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -48,6 +50,12 @@ type createProjectFixture struct {
 
 func newCreateProjectFixture(t *testing.T, f *operationFixture) *createProjectFixture {
 	t.Helper()
+	// CreateProject reads the owner's permission settings, which the Requests part stores. A
+	// migration names every part that the database already holds.
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
+		projects.Migrations(), requests.Migrations()); err != nil {
+		t.Fatal("The create project fixture could not apply the migration of the Requests part.")
+	}
 	// These fixture tables model the joined Agents writes until Agents item 1 is built.
 	execProjectMigrationSQL(t, f.observer, `
 CREATE TABLE project_test_leads (
@@ -947,4 +955,52 @@ func TestCreateProjectUnconfirmedCommit(t *testing.T) {
 		t.Fatal("A retry after the unconfirmed commit must recover the original project and lead.")
 	}
 	f.requireUnchanged(t, committed)
+}
+
+// TestCreateProjectLeadLevelFromSettings checks that a request that names no level gives the lead
+// the lead level of the owner's permission settings, and that a named level wins over it.
+func TestCreateProjectLeadLevelFromSettings(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	s := f.projectService(t, f.db, f.commands)
+	create := func(t *testing.T, key string, level *webv1.PermissionLevel) (webv1.PermissionLevel, linkv1.PermissionLevel) {
+		t.Helper()
+		repo := seedSprintFiveRepository(t, f.observer)
+		f.addFolder(t, f.machine, repo, "/work/"+key, nil)
+		msg := createProjectRequest(f.machine, repo)
+		msg.PermissionLevel = level
+		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+		var lead webv1.Agent
+		if proto.Unmarshal(observeCreateProject[[]byte](t, f, "SELECT agent FROM project_test_leads WHERE id = $1",
+			reply.GetLeadAgentId()), &lead) != nil {
+			t.Fatal("The saved lead could not be decoded.")
+		}
+		var command linkv1.Command
+		if proto.Unmarshal(observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id WHERE a.id = $1`,
+			reply.GetLeadAgentId()), &command) != nil {
+			t.Fatal("The lead's start could not be decoded.")
+		}
+		return lead.GetPermissionLevel(), command.GetStartAgent().GetPermissionLevel()
+	}
+
+	// Without stored settings, the default lead level is automatic review.
+	if lead, start := create(t, "level-default", nil); lead != webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
+		start != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
+		t.Errorf("Without settings the lead got %v and its start %v, want automatic review.", lead, start)
+	}
+	execProjectMigrationSQL(t, f.observer, `
+INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VALUES (1, $1, $2, true)`,
+		int32(webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING), int32(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
+	if lead, start := create(t, "level-settings", nil); lead != webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
+		start != linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
+		t.Errorf("With the settings' lead level, the lead got %v and its start %v, want edit without asking.", lead, start)
+	}
+	named := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
+	if lead, start := create(t, "level-named", &named); lead != named ||
+		start != linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS {
+		t.Errorf("With a named level, the lead got %v and its start %v, want full access.", lead, start)
+	}
 }
