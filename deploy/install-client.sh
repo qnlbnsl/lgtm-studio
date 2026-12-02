@@ -120,11 +120,34 @@ manage_unit() {
         fail "systemctl --user $1 lgtm-client.service failed."
 }
 
+# A stop of the client leaves its agents running in their keepers. The removal therefore stops the
+# client, so that it starts no agent, and then ends every agent of the machine with the installed
+# program. When an agent could not be ended, the program and the service file stay, so that a
+# second removal can end it.
+end_agents() {
+    local dir
+    [[ -x $bin ]] || return 0
+    if [[ -e $unit_file ]]; then
+        if [[ $os == Darwin ]]; then
+            dir=$(launch_agent_state_dir 2>/dev/null) || dir=''
+        else
+            dir=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null | tail -n 1) ||
+                dir=''
+        fi
+    else
+        dir=${LGTM_CLIENT_STATE_DIR:-$HOME/.local/state/lgtm-client}
+    fi
+    safe_absolute_path "$dir" || fail 'The state folder of the installed client could not be read.'
+    LGTM_CLIENT_STATE_DIR=$dir "$bin" end-agents ||
+        fail 'Some agents of this machine could not be ended. The client is stopped, and its program and service stay; run install-client.sh --remove again.'
+}
+
 remove_client() {
     if ! systemctl --user disable --now lgtm-client.service >/dev/null 2>&1 &&
         [[ -e $unit_file ]]; then
         fail 'systemctl --user disable lgtm-client.service failed.'
     fi
+    end_agents
     rm -f -- "$unit_file" "$bin" 2>/dev/null ||
         fail 'The installed program or user service could not be removed.'
     manage_unit daemon-reload
@@ -140,6 +163,7 @@ bootout_launch_agent() {
 
 remove_launch_agent() {
     bootout_launch_agent
+    end_agents
     rm -f -- "$unit_file" "$bin" 2>/dev/null ||
         fail 'The installed program or launch agent could not be removed.'
     printf '%s\n' 'Removed the lgtm-client launch agent and program and kept its state.'

@@ -140,8 +140,9 @@ update_updates_the_client_after_the_stack() {
     installer=$(log_line '^installer  project=lgtm-s10-proof$')
     [[ -n $start && -n $installer ]] && ((start < installer)) &&
         [[ $(grep -c '^installer' "$FAKE_LOG") == 1 ]] || return 1
-    # The command says that the client's restart ends the agents before it updates the client.
-    grep -Eiq 'agent' <<<"$output" && grep -Eiq 'resume' <<<"$output"
+    # The command says that it updates the client and that the agents keep running (item s1-surv-X1).
+    grep -Fq 'updating the client of this computer' <<<"$output" &&
+        grep -Eiq 'agents keep running' <<<"$output" && ! grep -Eiq 'resume|ends every agent' <<<"$output"
 }
 
 update_no_client_leaves_the_client() {

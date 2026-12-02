@@ -10,6 +10,8 @@ Environment=PATH=@LGTM_CLIENT_PATH@
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10
+# A stop ends only the client. Each agent's keeper lives on, and the next client attaches to it.
+KillMode=process
 
 [Install]
 WantedBy=default.target

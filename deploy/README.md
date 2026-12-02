@@ -48,11 +48,13 @@ deploy/stack-service.sh client
   keeps the client's state folder, its machine key, its repositories and its
   settings.
 
-The update of the client restarts it. The restart ends every agent of this
-machine, and the bell on the website names them. "Resume" continues each
-conversation. The command prints this before it updates the client. It
-updates only a client that joined this stack, so the update of a second
-stack on the same computer leaves the client alone.
+The update of the client restarts it, and the agents of this machine keep
+running. Each agent runs in a keeper process of its own, which outlives the
+client, and the new client attaches to it again. An agent moves onto the new
+client program when its current turn has ended. The command prints that the
+agents keep running before it updates the client. It updates only a client
+that joined this stack, so the update of a second stack on the same computer
+leaves the client alone.
 
 The service starts the images that exist and builds nothing, so a change in
 the checkout reaches the stack only through an update. The service runs the
@@ -408,6 +410,11 @@ If `XDG_CONFIG_HOME` is set, the unit is installed under that directory
 at `systemd/user/lgtm-client.service`.
 Read the client's output with `journalctl --user -u lgtm-client.service`.
 
+The unit sets `KillMode=process`, so a stop or a restart of the service ends
+only the client. The agents' keepers keep running, and the next client
+attaches to them. At the next start of the service, systemd writes one line
+about the keepers that it left running. That line is expected.
+
 The client can reconnect after a reboot before you log in when lingering
 is enabled for its user and Docker starts at boot. Lingering lets the
 user's services start at boot. The installer reports an error if it cannot
@@ -420,10 +427,18 @@ The launch agent is installed at
 The agent starts the client when its user logs in.
 Read the client's output in `$HOME/Library/Logs/lgtm-client.log`.
 
+The launch agent sets `AbandonProcessGroup`, so a stop of the client leaves
+the agents' keepers running, and the next client attaches to them.
+
 ### Remove the client or join again
 
 Run `deploy/install-client.sh --remove` to stop the client and remove its
 program and service. This command keeps the state folder.
+The removal ends every agent of this machine. It stops the client first,
+and then ends the agents with the installed program's role `end-agents`.
+When an agent cannot be ended, the command exits with an error and keeps the
+program and the service, so that a second run can end the agent. A stop of
+the service by itself ends no agent.
 
 Join again if the machine was removed on the Machines page, the published
 port changed, or a previous join did not finish.

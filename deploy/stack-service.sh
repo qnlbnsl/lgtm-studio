@@ -252,7 +252,7 @@ update_client() {
             "$name" "${address:-its address}"
         return 0
     fi
-    printf '%s\n' 'updating the client of this computer; its restart ends every agent of this machine, the bell names them, and Resume continues each conversation'
+    printf '%s\n' 'updating the client of this computer; its agents keep running'
     client_installer ||
         fail "The stack $name was updated, and the client was not. Run deploy/stack-service.sh client to update it."
 }
