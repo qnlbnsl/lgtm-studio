@@ -412,8 +412,11 @@ Read the client's output with `journalctl --user -u lgtm-client.service`.
 
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
 only the client. The agents' keepers keep running, and the next client
-attaches to them. At the next start of the service, systemd writes one line
-about the keepers that it left running. That line is expected.
+attaches to them. Each keeper runs its agent's processes below it, and they
+stay in the service's control group. At a stop, systemd writes a line for
+each process that it left running. At the next start, it writes "Found
+left-over process" for each of them, with a second line about an unclean
+termination. These lines are expected.
 
 The client can reconnect after a reboot before you log in when lingering
 is enabled for its user and Docker starts at boot. Lingering lets the
