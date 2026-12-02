@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,8 +73,12 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 	if err != nil {
 		return err
 	}
-	return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, withTaskLines(text, lines))
+	return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, cutNotice(withTaskLines(text, lines)))
 }
+
+// noticeTaskLinesBytes is the most bytes of the lines that name the tasks a worker finished in one
+// turn. With the worker's answer of at most noticeAnswerBytes, a notice stays within noticeBytes.
+const noticeTaskLinesBytes = 16_384
 
 // noticeTaskLines composes the lines of a notice about the worker's tasks on the board. The notice
 // of a turn names each task that the worker finished in that turn with its outcome, and the task it
@@ -95,18 +100,34 @@ ORDER BY e.at, s.number, t.number, e.number`, change.WorkerID, change.Turn, int3
 		if err != nil {
 			return "", err
 		}
+		// The lines of finished tasks stay within noticeTaskLinesBytes, so that a worker that
+		// finishes many tasks in one turn cannot make a notice larger than a message.
+		size, left := 0, 0
 		finished, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
 			var sprint, number int
 			var title string
 			var outcome int32
-			err := row.Scan(&sprint, &number, &title, &outcome)
-			return "It finished task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " +
-				outcomeWord(linkv1.TaskOutcome(outcome)) + ".", err
+			if err := row.Scan(&sprint, &number, &title, &outcome); err != nil {
+				return "", err
+			}
+			line := "It finished task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " +
+				outcomeWord(linkv1.TaskOutcome(outcome)) + "."
+			if left > 0 || size+len(line)+1 > noticeTaskLinesBytes {
+				left++
+				return "", nil
+			}
+			size += len(line) + 1
+			return line, nil
 		})
 		if err != nil {
 			return "", err
 		}
-		lines = finished
+		lines = slices.DeleteFunc(finished, func(line string) bool { return line == "" })
+		if left == 1 {
+			lines = append(lines, "It finished 1 more task in this turn, which this notice does not name.")
+		} else if left > 1 {
+			lines = append(lines, "It finished "+strconv.Itoa(left)+" more tasks in this turn, which this notice does not name.")
+		}
 		held, found, err := board.HeldTask(ctx, tx, change.WorkerID)
 		if err != nil {
 			return "", err

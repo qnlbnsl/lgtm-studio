@@ -246,6 +246,9 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if err != nil {
 		return nil, err
 	}
+	// A channel that does not exist yet is made only after every check below, because a refused
+	// post writes nothing but the call's receipt.
+	saved := true
 	switch {
 	case req.ReplyToPostId != nil:
 		reply, found, err := readPost(ctx, tx, p.ID, req.GetReplyToPostId())
@@ -264,11 +267,11 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		}
 		d.channel, d.replyTo = c, &reply
 	case toLeads && !req.GetToTeam():
-		if d.channel, err = leadsChannel(ctx, tx, p.ID); err != nil {
+		if d.channel, saved, err = findLeadsChannel(ctx, tx, p.ID); err != nil {
 			return nil, err
 		}
 	case req.GetToTeam() || len(d.toAgents) > 1 || len(d.toAgents) == 1 && d.toOwner:
-		if d.channel, err = teamChannel(ctx, tx, p.ID, team); err != nil {
+		if d.channel, saved, err = findTeamChannel(ctx, tx, p.ID, team); err != nil {
 			return nil, err
 		}
 	case len(d.toAgents) == 1:
@@ -276,11 +279,11 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 		if err != nil {
 			return nil, err
 		}
-		if d.channel, err = directChannel(ctx, tx, p.ID, caller, &other); err != nil {
+		if d.channel, saved, err = findDirectChannel(ctx, tx, p.ID, caller, &other); err != nil {
 			return nil, err
 		}
 	case d.toOwner:
-		if d.channel, err = directChannel(ctx, tx, p.ID, caller, nil); err != nil {
+		if d.channel, saved, err = findDirectChannel(ctx, tx, p.ID, caller, nil); err != nil {
 			return nil, err
 		}
 	default:
@@ -324,6 +327,21 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if len(d.toAgents) == 0 && !d.toOwner {
 		return nil, errPostAddressed
 	}
+	if d.needsReply {
+		var open int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM posts WHERE author_agent_id = $1 AND status = 2", caller.ID).
+			Scan(&open); err != nil {
+			return nil, err
+		}
+		if open >= maxOpenPosts {
+			return nil, errPostOpen
+		}
+	}
+	if !saved {
+		if err := saveChannel(ctx, tx, d.channel); err != nil {
+			return nil, err
+		}
+	}
 	id, woken, err := b.writePost(ctx, tx, d)
 	if err != nil {
 		return nil, err
@@ -341,16 +359,6 @@ func (b *Board) writePost(ctx context.Context, tx *store.Tx, d draft) (string, [
 	}
 	if d.channel.Archived {
 		return "", nil, invalid("The channel is archived.")
-	}
-	if d.author != nil && d.needsReply {
-		var open int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM posts WHERE author_agent_id = $1 AND status = 2", authorID).
-			Scan(&open); err != nil {
-			return "", nil, err
-		}
-		if open >= maxOpenPosts {
-			return "", nil, errPostOpen
-		}
 	}
 	var sequence int64
 	if err := tx.QueryRow(ctx, `

@@ -120,49 +120,69 @@ func toOtherLeads(ctx context.Context, q querier, caller Agent, to []string) (bo
 // leadsChannel returns the channel of a project's leads, and makes it when it does not exist yet.
 // The caller's write holds the lock of the project's machine.
 func leadsChannel(ctx context.Context, tx *store.Tx, projectID string) (channelRow, error) {
-	c, err := scanChannelRow(tx.QueryRow(ctx, channelRowSelect+" WHERE kind = 3 AND project_id = $1", projectID))
-	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+	c, saved, err := findLeadsChannel(ctx, tx, projectID)
+	if err != nil || saved {
 		return c, err
+	}
+	return c, saveChannel(ctx, tx, c)
+}
+
+// findLeadsChannel returns the channel of a project's leads, with saved true. When the channel does
+// not exist yet, it returns the channel that saveChannel would make, with saved false, and writes
+// nothing.
+func findLeadsChannel(ctx context.Context, q querier, projectID string) (channelRow, bool, error) {
+	c, err := scanChannelRow(q.QueryRow(ctx, channelRowSelect+" WHERE kind = 3 AND project_id = $1", projectID))
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return c, err == nil, err
 	}
 	id, err := store.NewID()
 	if err != nil {
-		return channelRow{}, err
+		return channelRow{}, false, err
 	}
-	c = channelRow{ID: id, ProjectID: projectID, Kind: channelLeads, Name: "Leads"}
-	if _, err := tx.Exec(ctx, "INSERT INTO channels (id, project_id, kind, name) VALUES ($1, $2, $3, $4)",
-		c.ID, c.ProjectID, c.Kind, c.Name); err != nil {
-		return channelRow{}, err
-	}
-	return c, recordChannel(tx, projectID, c.ID)
+	return channelRow{ID: id, ProjectID: projectID, Kind: channelLeads, Name: "Leads"}, false, nil
 }
 
 // teamChannel returns the channel of a lead's team, and makes it when it does not exist yet. The
 // caller's write holds the lock of the project's machine.
 func teamChannel(ctx context.Context, tx *store.Tx, projectID, leadID string) (channelRow, error) {
-	c, err := scanChannelRow(tx.QueryRow(ctx, channelRowSelect+" WHERE kind = 1 AND lead_agent_id = $1", leadID))
-	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+	c, saved, err := findTeamChannel(ctx, tx, projectID, leadID)
+	if err != nil || saved {
 		return c, err
 	}
-	lead, err := ReadAgent(ctx, tx, leadID)
+	return c, saveChannel(ctx, tx, c)
+}
+
+// findTeamChannel returns the channel of a lead's team as findLeadsChannel does.
+func findTeamChannel(ctx context.Context, q querier, projectID, leadID string) (channelRow, bool, error) {
+	c, err := scanChannelRow(q.QueryRow(ctx, channelRowSelect+" WHERE kind = 1 AND lead_agent_id = $1", leadID))
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return c, err == nil, err
+	}
+	lead, err := ReadAgent(ctx, q, leadID)
 	if err != nil {
-		return channelRow{}, err
+		return channelRow{}, false, err
 	}
 	id, err := store.NewID()
 	if err != nil {
-		return channelRow{}, err
+		return channelRow{}, false, err
 	}
-	c = channelRow{ID: id, ProjectID: projectID, Kind: channelTeam, Name: "Team of " + lead.Name, LeadID: leadID}
-	if _, err := tx.Exec(ctx, "INSERT INTO channels (id, project_id, kind, name, lead_agent_id) VALUES ($1, $2, $3, $4, $5)",
-		c.ID, c.ProjectID, c.Kind, c.Name, c.LeadID); err != nil {
-		return channelRow{}, err
-	}
-	return c, recordChannel(tx, projectID, c.ID)
+	return channelRow{ID: id, ProjectID: projectID, Kind: channelTeam, Name: "Team of " + lead.Name, LeadID: leadID}, false, nil
 }
 
 // directChannel returns the direct channel of an agent and another agent, or of an agent and the
 // owner when other is nil, and makes it when it does not exist yet. The caller's write holds the
 // lock of the project's machine.
 func directChannel(ctx context.Context, tx *store.Tx, projectID string, one Agent, other *Agent) (channelRow, error) {
+	c, saved, err := findDirectChannel(ctx, tx, projectID, one, other)
+	if err != nil || saved {
+		return c, err
+	}
+	return c, saveChannel(ctx, tx, c)
+}
+
+// findDirectChannel returns the direct channel of two agents, or of an agent and the owner, as
+// findLeadsChannel does.
+func findDirectChannel(ctx context.Context, q querier, projectID string, one Agent, other *Agent) (channelRow, bool, error) {
 	a, b, name := one.ID, ownerReader, one.Name+" and the owner"
 	if other != nil {
 		first, second := one, *other
@@ -171,21 +191,35 @@ func directChannel(ctx context.Context, tx *store.Tx, projectID string, one Agen
 		}
 		a, b, name = first.ID, second.ID, first.Name+" and "+second.Name
 	}
-	c, err := scanChannelRow(tx.QueryRow(ctx, channelRowSelect+
+	c, err := scanChannelRow(q.QueryRow(ctx, channelRowSelect+
 		" WHERE kind = 2 AND project_id = $1 AND member_a = $2 AND member_b = $3", projectID, a, b))
 	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-		return c, err
+		return c, err == nil, err
 	}
 	id, err := store.NewID()
 	if err != nil {
-		return channelRow{}, err
+		return channelRow{}, false, err
 	}
-	c = channelRow{ID: id, ProjectID: projectID, Kind: channelDirect, Name: cut(name, 512), MemberA: a, MemberB: b}
-	if _, err := tx.Exec(ctx, "INSERT INTO channels (id, project_id, kind, name, member_a, member_b) VALUES ($1, $2, $3, $4, $5, $6)",
-		c.ID, c.ProjectID, c.Kind, c.Name, c.MemberA, c.MemberB); err != nil {
-		return channelRow{}, err
+	return channelRow{ID: id, ProjectID: projectID, Kind: channelDirect, Name: cut(name, 512), MemberA: a, MemberB: b}, false, nil
+}
+
+// saveChannel makes a channel that a find function returned unsaved. A team channel stores its
+// lead, and a direct channel its two members, the second of which is empty for the owner; the
+// other columns of a kind stay NULL.
+func saveChannel(ctx context.Context, tx *store.Tx, c channelRow) error {
+	var leadID, memberA, memberB *string
+	switch c.Kind {
+	case channelTeam:
+		leadID = &c.LeadID
+	case channelDirect:
+		memberA, memberB = &c.MemberA, &c.MemberB
 	}
-	return c, recordChannel(tx, projectID, c.ID)
+	if _, err := tx.Exec(ctx, `
+INSERT INTO channels (id, project_id, kind, name, lead_agent_id, member_a, member_b) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		c.ID, c.ProjectID, c.Kind, c.Name, leadID, memberA, memberB); err != nil {
+		return err
+	}
+	return recordChannel(tx, c.ProjectID, c.ID)
 }
 
 // agentMembers returns the agents of a channel: the lead of a team channel first, then the workers
