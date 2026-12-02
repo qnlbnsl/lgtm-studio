@@ -195,11 +195,24 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Issue 1721: the clause that makes the two names enable real-agent mode is pinned as one unit,
+	// so a comment that reverses it fails.
 	projectName, agentName := regexp.QuoteMeta(project), regexp.QuoteMeta(agent)
-	bothServices := regexp.MustCompile(`(?:^|[^\w./-])(?:` + projectName + ` and ` + agentName + `|` + agentName + ` and ` + projectName + `)(?:$|[^\w./-])`)
-	nonSample := regexp.MustCompile(`(?i)\b(?:non[- ]sample|real (?:server|response|reply)|sample\s*(?:=\s*|is )false)\b`)
-	agentMode := regexp.MustCompile(`(?i)\bagent (?:mode|data path|features)\b`)
-	required := regexp.MustCompile(`(?i)\b(?:only|requires?|required|needs?|must)\b`)
+	realAgentClause := regexp.MustCompile(`(?:^|[.] )The website enables real-agent mode only when a non-sample reply lists (?:` +
+		projectName + ` and ` + agentName + `|` + agentName + ` and ` + projectName + `)[.,;]?(?:\s|$)`)
+	clean := func(text string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")
+	}
+	for _, reversed := range []string{
+		"The website disables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
+		"The website enables real-agent mode only when a non-sample reply lists neither " + project + " nor " + agent + ".",
+		"The website never enables real-agent mode only when a non-sample reply lists " + project + " and " + agent + ".",
+		"The website enables real-agent mode only when a sample reply lists " + project + " and " + agent + ".",
+	} {
+		if realAgentClause.MatchString(clean(reversed)) {
+			t.Fatalf("the pinned clause accepts a reversed comment: %s", reversed)
+		}
+	}
 	for _, doc := range []struct {
 		name string
 		text string
@@ -208,14 +221,9 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 		{"README.md", string(readme)},
 	} {
 		t.Run(doc.name, func(t *testing.T) {
-			text := strings.Join(strings.Fields(strings.ReplaceAll(doc.text, "`", "")), " ")
-			for _, sentence := range strings.Split(text, ". ") {
-				if bothServices.MatchString(strings.TrimSuffix(sentence, ".")) && nonSample.MatchString(sentence) &&
-					agentMode.MatchString(sentence) && required.MatchString(sentence) {
-					return
-				}
+			if !realAgentClause.MatchString(clean(doc.text)) {
+				t.Errorf("%s must say that the website enables real-agent mode only when a non-sample reply lists %s and %s", doc.name, project, agent)
 			}
-			t.Errorf("%s must require both %s and %s in a non-sample reply for real-agent mode", doc.name, project, agent)
 		})
 	}
 	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 1(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {

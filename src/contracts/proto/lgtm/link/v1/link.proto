@@ -238,8 +238,11 @@ service LinkService {
   //   `failed_precondition` and unknown_machine.
   // - A stream whose admission committed before the removal may still receive its Welcome after
   //   the removal commits. The server refuses the next frame of that stream with
-  //   `failed_precondition` and unknown_machine, sends it no EventAck, and nothing that stream
-  //   sends changes the machine. Its connection token opens nothing.
+  //   `failed_precondition` and unknown_machine, and nothing that stream sends changes the
+  //   machine. Its connection token opens nothing.
+  // - The server checks that a stream is current before it sends each EventAck. An EventAck whose
+  //   check ran before the removal committed may still arrive after the commit. Such an EventAck
+  //   covers only events that the server committed before the removal.
   // - A removal ends every pending command and staged result of the machine as removed.
   // - The server ends the machine's current stream with the same code and reason. Every later
   //   Open of that machine gets a Challenge and then the same code.

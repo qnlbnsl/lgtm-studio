@@ -298,7 +298,26 @@ func TestStartWithListedHTTPSLoopbackOrigins(t *testing.T) {
 		t.Fatal("Startup rejected the listed HTTPS loopback origins as an invalid LGTM_ALLOWED_ORIGINS setting.")
 	}
 	started(t, task)
-	requireHealthy(t, appClient(t), cfg)
+	client := appClient(t)
+	requireHealthy(t, client, cfg)
+
+	// Issue 1806: health answers before the origin rule applies, so a session discovery call
+	// from each listed origin proves that the running server admits it.
+	service := lgtmv1connect.NewSessionServiceClient(client, cfg.PublicURL)
+	discover := func(origin string) error {
+		req := connect.NewRequest(&webv1.GetServerRequest{})
+		req.Header().Set("Origin", origin)
+		_, err := service.GetServer(t.Context(), req)
+		return err
+	}
+	for _, origin := range cfg.AllowedOrigins {
+		if err := discover(origin); err != nil {
+			t.Errorf("The running server refused session discovery from the listed origin %s: %v", origin, err)
+		}
+	}
+	if connect.CodeOf(discover("https://127.0.0.1:8789")) != connect.CodePermissionDenied {
+		t.Error("The running server answered session discovery from an unlisted origin.")
+	}
 }
 
 func TestStartRevokesBeforeListen(t *testing.T) {

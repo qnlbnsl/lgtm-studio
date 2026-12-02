@@ -120,6 +120,9 @@ type PartHooks struct {
 	// AllowAgentStart is the single provider of cleanup readiness for a machine.
 	AllowAgentStart    func(context.Context, *store.Tx, string) (bool, error)
 	AgentStartsApplied func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error
+	// InventoryRole names the owner of AgentStartsApplied. The Agents callback runs first and the
+	// Projects callback second, and a callback without a role makes the owner set incomplete.
+	InventoryRole InventoryRole
 	// Unary hooks receive the authenticated machine identifier after Link checks the start and run.
 	GetStartInstructions StartInstructionsHandler
 	CallTool             CallToolHandler
@@ -131,6 +134,15 @@ type PartHooks struct {
 	PrepareAgentStart  func(context.Context, *store.Tx, string, *linkv1.StartAgent) error
 	AgentStartEnqueued func(context.Context, *store.Tx, string, string, *linkv1.StartAgent) error
 }
+
+// InventoryRole names the part that owns an inventory callback.
+type InventoryRole int
+
+const (
+	InventoryNone InventoryRole = iota
+	InventoryAgents
+	InventoryProjects
+)
 
 var (
 	errDuplicatePartRoute = errors.New("A link part route is already registered.")
@@ -244,6 +256,7 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		MachineRemoved:     hooks.MachineRemoved,
 		AllowAgentStart:    hooks.AllowAgentStart,
 		AgentStartsApplied: hooks.AgentStartsApplied,
+		InventoryRole:      hooks.InventoryRole,
 		ReportObserved:     maps.Clone(hooks.ReportObserved),
 		PrepareAgentStart:  hooks.PrepareAgentStart,
 		AgentStartEnqueued: hooks.AgentStartEnqueued,
@@ -257,17 +270,8 @@ func (s *State) SealSprintFiveParts() error {
 	if s.sealed {
 		return errPartsSealed
 	}
-	var inventory []PartHooks
-	for _, block := range s.lifecycleHooks {
-		if block.AgentStartsApplied != nil {
-			inventory = append(inventory, block)
-		}
-	}
-	if len(inventory) != 2 {
-		return errPartOwnerSet
-	}
-	agents, projects := inventory[0], inventory[1]
-	if agents.AllowAgentStart == nil || projects.AllowAgentStart != nil ||
+	agents, projects, ok := s.inventoryOwners()
+	if !ok || agents.AllowAgentStart == nil || projects.AllowAgentStart != nil ||
 		agents.RunChanged == nil || agents.StreamAdmitted == nil ||
 		agents.MachineRemoved == nil || projects.MachineRemoved == nil ||
 		!ownsRoutes(agents, agentsSettlements, agentsReports) ||
@@ -276,6 +280,26 @@ func (s *State) SealSprintFiveParts() error {
 	}
 	s.sealed = true
 	return nil
+}
+
+// inventoryOwners returns the Agents and the Projects inventory blocks. It reports false unless
+// exactly these two blocks hold an inventory callback or a role, in that order, each with both.
+func (s *State) inventoryOwners() (agents, projects PartHooks, ok bool) {
+	var inventory []PartHooks
+	for _, block := range s.lifecycleHooks {
+		if block.AgentStartsApplied != nil || block.InventoryRole != InventoryNone {
+			inventory = append(inventory, block)
+		}
+	}
+	if len(inventory) != 2 {
+		return PartHooks{}, PartHooks{}, false
+	}
+	agents, projects = inventory[0], inventory[1]
+	if agents.InventoryRole != InventoryAgents || projects.InventoryRole != InventoryProjects ||
+		agents.AgentStartsApplied == nil || projects.AgentStartsApplied == nil {
+		return PartHooks{}, PartHooks{}, false
+	}
+	return agents, projects, true
 }
 
 // ownsRoutes reports whether one registered block holds every named route with a callback.
@@ -350,26 +374,17 @@ func (s *State) dispatchRemoval(ctx context.Context, tx *store.Tx, machineID str
 	return nil
 }
 
-// dispatchAgentStarts calls the accepted inventory hooks in registration order.
-// It refuses before the first hook unless both inventory owners are registered.
+// dispatchAgentStarts calls the Agents inventory hook and then the Projects one.
+// It refuses before the first hook unless both owners hold their roles in order, also before the seal.
 func (s *State) dispatchAgentStarts(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarts) error {
-	owners := 0
-	for _, hooks := range s.lifecycleHooks {
-		if hooks.AgentStartsApplied != nil {
-			owners++
-		}
-	}
-	if owners != 2 {
+	agents, projects, ok := s.inventoryOwners()
+	if !ok {
 		return errMissingPartOwner
 	}
-	for _, hooks := range s.lifecycleHooks {
-		if hooks.AgentStartsApplied != nil {
-			if err := hooks.AgentStartsApplied(ctx, tx, machineID, report); err != nil {
-				return err
-			}
-		}
+	if err := agents.AgentStartsApplied(ctx, tx, machineID, report); err != nil {
+		return err
 	}
-	return nil
+	return projects.AgentStartsApplied(ctx, tx, machineID, report)
 }
 
 // cleanupProvider returns the single registered cleanup readiness provider, or nil.

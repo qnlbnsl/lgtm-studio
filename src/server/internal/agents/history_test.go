@@ -175,14 +175,19 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		lead := f.lead(t, machine, "working", true)
-		results := historyNoteSettlements(t, lead)
+		// The active turn is above 1, so a deferred note with a constant turn fails (issue 1763).
+		settlementLaterTurnDouble(t, f, lead, lead.run, 3)
 		// The unresolved and failed prompt outcomes are tested separately. Here use
 		// the known failure and both kinds of cancellation for this exact turn.
-		results[2] = agentSettlement(t, lead, link.CommandPrompt, link.OutcomeExpired, 1)
+		results := []link.Settlement{
+			agentSettlement(t, lead, link.CommandCancelTurn, link.OutcomeHistoryRestored, 3),
+			agentSettlement(t, lead, link.CommandCancelTurn, link.OutcomeFailed, 3),
+			agentSettlement(t, lead, link.CommandPrompt, link.OutcomeExpired, 3),
+		}
 		saveRepairSettlementsDouble(t, f, machine, results)
 		applyHistoryCutoff(t, f, f.service, machine)
-		f.requireLead(t, lead, "idle", lead.run, 0, "", false, true, 2)
-		f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)
+		f.requireLead(t, lead, "idle", lead.run, 0, "", false, true, 4)
+		f.requireNote(t, lead, 4, 3, 4, webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)
 		requireDeferredRows(t, f, machine, 0)
 		for _, result := range results {
 			requireSettlementLedger(t, f, result)

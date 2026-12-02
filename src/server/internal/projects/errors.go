@@ -11,13 +11,17 @@ import (
 )
 
 const (
-	messageFolderNoAnswer  = "The machine did not answer the folder request."
-	messageProjectInternal = "The server could not complete the request."
+	messageFolderNoAnswer      = "The machine did not answer the folder request."
+	messageProjectInternal     = "The server could not complete the request."
+	messageDatabaseUnreachable = "The server cannot reach its database, try again."
 )
 
 var (
 	errFolderMachineUnavailable = store.NewDomainError("The machine is not connected.")
 	errFolderWaitExpired        = errors.New(messageFolderNoAnswer)
+	// errFolderWaitRead is a failed read of an accepted operation. The read writes nothing, so its
+	// outcome is never the uncertain outcome of a write.
+	errFolderWaitRead = errors.New(messageDatabaseUnreachable)
 )
 
 func projectError(code connect.Code, message string) error {
@@ -49,6 +53,8 @@ func folderOperationError(err error) error {
 		return connect.NewError(connect.CodeUnavailable, errFolderMachineUnavailable)
 	case errors.Is(err, errFolderWaitExpired):
 		return connect.NewError(connect.CodeDeadlineExceeded, errFolderWaitExpired)
+	case errors.Is(err, errFolderWaitRead):
+		return connect.NewError(connect.CodeUnavailable, errFolderWaitRead)
 	case errors.Is(err, context.Canceled):
 		return projectError(connect.CodeCanceled, "The request was canceled.")
 	case errors.Is(err, context.DeadlineExceeded):
@@ -63,7 +69,7 @@ func folderOperationError(err error) error {
 			return projectError(connect.CodeAborted, "The database was busy, retry the request.")
 		}
 	}
-	return projectError(connect.CodeUnavailable, "The server cannot reach its database, try again.")
+	return projectError(connect.CodeUnavailable, messageDatabaseUnreachable)
 }
 
 func storedFolderFailure(failure string) error {

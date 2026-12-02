@@ -174,7 +174,10 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 	case "", reportAgentStarts:
 		return nil
 	default:
-		return s.dispatchReport(ctx, tx, kind, machine.ID, event)
+		// A report routed to a part refreshes the time the machine was last heard, as Facts do.
+		if err := s.dispatchReport(ctx, tx, kind, machine.ID, event); err != nil {
+			return err
+		}
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE link_connections SET last_heard_at = clock_timestamp(),

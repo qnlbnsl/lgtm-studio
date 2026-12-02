@@ -87,6 +87,15 @@ func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
 		})
 	})
 
+	// Issue 1806: the IPv6 loopback address is admitted with the secure cookie when it is listed.
+	t.Run("listed IPv6 loopback origin", func(t *testing.T) {
+		const httpsIPv6 = "https://[::1]:8788"
+		p := mustPolicy(t, public, []string{httpsIPv6})
+		runOriginCases(t, p, []originCase{
+			{name: "listed IPv6 address", origin: httpsIPv6, mode: secureMode},
+			{name: "unlisted IPv4 address", origin: httpsIP, refuse: true},
+		})
+	})
 }
 
 // Sprint 10: a listed HTTPS origin with any host, beside the plain loopback

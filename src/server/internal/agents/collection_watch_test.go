@@ -138,6 +138,32 @@ func TestAgentCollectionWatches(t *testing.T) {
 	})
 }
 
+// TestAgentCollectionStateRevision requires the thread revision at which the lead's state last
+// changed, not the head of its thread, on the snapshot and on a later save (issue 1746).
+func TestAgentCollectionStateRevision(t *testing.T) {
+	f := newLeadRecordsFixture(t)
+	machine := f.machine(t)
+	choice := f.saveChoice(t, machine)
+	lead := recordsLead(t, machine)
+	requireRecordsWrite(t, f.create(t, lead, initialRecordsGoal, recordsID(t)), "The state revision fixture could not save a lead.")
+	lead.State, lead.HoldsFolder, lead.ThreadRevision = webv1.AgentState_AGENT_STATE_STARTING, true, 1
+	// Output after the state change moves the thread head and leaves the state revision behind.
+	storetest.Exec(t, f.observer, "UPDATE agents SET thread_revision = 3 WHERE id = $1", lead.GetId())
+
+	client, token, _ := serveCollections(t, f, nil)
+	agents, harnesses := openCollections(t, client, token)
+	requireCollectionSnapshots(t, agents, harnesses, uint64(recordsFeedHead(t, f.observer)), []*webv1.Agent{lead}, []*webv1.HarnessChoice{choice})
+
+	storetest.Exec(t, f.observer, "UPDATE agents SET thread_revision = 5 WHERE id = $1", lead.GetId())
+	lead.Name = "Lead renamed behind its thread head"
+	change := writeCollectionDouble(t, f, lead, nil, store.Saved)
+	saved := nextCollectionFrame(t, agents, "the saved lead")
+	if saved.GetPosition().GetValue() != change || saved.GetSaved().GetThreadRevision() != 1 || !proto.Equal(saved.GetSaved(), lead) {
+		t.Fatalf("The saved lead carried thread revision %d. It must carry the state revision 1, not the thread head 5.",
+			saved.GetSaved().GetThreadRevision())
+	}
+}
+
 type collectionRoutesDouble struct {
 	lgtmv1connect.UnimplementedAgentServiceHandler
 	service *Service

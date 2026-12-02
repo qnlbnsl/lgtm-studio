@@ -406,6 +406,36 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 		})
 	})
 
+	// A settlement closes a creation only when its machine, operation and command all match (issue 1756).
+	t.Run("SettlementCorrelation", func(t *testing.T) {
+		f := newRepositoryMadeFixture(t)
+		peer := f.registerPeer(t, "Other settlement fixture")
+		op, other := f.admitCreation(t), f.admitCreation(t)
+		before, otherBefore := f.row(t, op.row), f.row(t, other.row)
+		for _, tc := range []struct {
+			name    string
+			machine string
+			edit    func(*linkv1.Command)
+		}{
+			{"Machine", peer.ID, func(*linkv1.Command) {}},
+			{"Operation", f.machine, func(cmd *linkv1.Command) { cmd.GetMakeRepository().OperationId = other.row.id }},
+			{"Command", f.machine, func(cmd *linkv1.Command) { cmd.Id = other.row.command }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cmd := madeCommand(op.row, op.call.name)
+				tc.edit(cmd)
+				f.settle(t, tc.machine, cmd, link.OutcomeExpired)
+				f.requireUnchanged(t, op.row, before)
+				f.requireUnchanged(t, other.row, otherBefore)
+			})
+		}
+		t.Run("ValidAfterMismatches", func(t *testing.T) {
+			f.settle(t, f.machine, madeCommand(op.row, op.call.name), link.OutcomeExpired)
+			f.requireCreationFailure(t, op, "failed", connect.CodeDeadlineExceeded, "The machine did not take the folder command.")
+			f.requireUnchanged(t, other.row, otherBefore)
+		})
+	})
+
 	t.Run("NoEvidence", func(t *testing.T) {
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)

@@ -40,5 +40,6 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 		},
 		MachineRemoved:     service.RemoveMachine,
 		AgentStartsApplied: service.AgentStartsApplied,
+		InventoryRole:      link.InventoryProjects,
 	})
 }

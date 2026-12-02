@@ -957,22 +957,36 @@ func testOperationIndependentWrite(t *testing.T) {
 func testOperationWaitDeadline(t *testing.T) {
 	f := newOperationFixture(t)
 	f.approve(t)
-	s := f.service(t, f.db, f.state)
+	// The service's wait starts right before its first read of the accepted operation, so the
+	// test measures the limit from that read (issue 1704).
+	config := f.config.Copy()
+	firstRead := make(chan time.Time, 1)
+	config.ConnConfig.Tracer = operationQueryTrace(func(_ context.Context, _ *pgx.Conn, query pgx.TraceQueryStartData) {
+		sql := strings.ToLower(strings.TrimSpace(query.SQL))
+		if strings.HasPrefix(sql, "select") && strings.Contains(sql, "folder_operations") {
+			select {
+			case firstRead <- time.Now():
+			default:
+			}
+		}
+	})
+	s := f.service(t, openOperationStore(t, config), f.state)
 	call := operationCall{key: "server-deadline-fixture", machine: f.machine, path: "/workspace/checkout"}
 	// Leave enough room for the service to answer before the caller's deadline.
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
-	started := time.Now()
 	task := call.start(t, ctx, s)
 	id, _ := f.awaitOperation(t, call, task)
+	started := storetest.Receive(t, "the first read of the open wait", firstRead)
 	f.disconnect(t)
 	select {
 	case <-task.Done():
 	case <-ctx.Done():
 		t.Fatal("The caller's deadline elapsed before the Projects deadline.")
 	}
-	if elapsed := time.Since(started); elapsed < 24500*time.Millisecond || elapsed > 32*time.Second {
-		t.Errorf("The call waited %v. Want the service to end its open wait after 25 seconds.", elapsed)
+	// The allowance covers the start of the read's transaction and the answer under the race detector.
+	if elapsed := time.Since(started); elapsed < 24500*time.Millisecond || elapsed > 26*time.Second {
+		t.Errorf("The call waited %v after its first read. Want the service to end its open wait after 25 seconds.", elapsed)
 	}
 	requireOperationRefusal(t, task.Result(), connect.CodeDeadlineExceeded, operationDeadline)
 	if !storetest.Scalar[bool](t, f.observer, `

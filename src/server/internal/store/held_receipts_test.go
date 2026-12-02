@@ -640,3 +640,34 @@ FOR EACH ROW WHEN (NEW.held) EXECUTE FUNCTION held_receipt_reject_insert();`)
 	feedRequireCount(t, obs, "receipts", 1)
 	feedRequireCount(t, obs, "records", 1)
 }
+
+// TestHeldReceiptReplayFailure covers issue 1683: a replay that fails returns its error,
+// gives no reply, and rolls back what it wrote, while the first operation and its held receipt stay.
+func TestHeldReceiptReplayFailure(t *testing.T) {
+	s, _, obs := feedFixture(t, nil)
+	req := heldReceiptProjectRequest()
+	const identifier = "held operation"
+	heldReceiptStartOperation(t, s, req, identifier)
+	feedRequireOrder(t, obs, identifier)
+
+	refused := NewDomainError("The fixture replay refused the retry.")
+	replays := 0
+	reply, err := s.WriteOnceRetained(t.Context(), req, heldReceiptNoStart, func(ctx context.Context, tx *Tx, saved []byte) error {
+		replays++
+		if !bytes.Equal(saved, []byte(identifier)) {
+			return NewDomainError("The replay did not receive the saved operation identifier.")
+		}
+		if err := feedSave(ctx, tx, "failed replay"); err != nil {
+			return err
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) || reply != nil || replays != 1 {
+		t.Fatalf("the failed replay ran %d times and returned %d bytes and error %v, want one run, no reply and its error",
+			replays, len(reply), err)
+	}
+	heldReceiptCheckPair(t, obs, req, identifier, true)
+	feedRequireCount(t, obs, "receipts", 1)
+	feedRequireCount(t, obs, "records", 1)
+	feedRequireOrder(t, obs, identifier)
+}

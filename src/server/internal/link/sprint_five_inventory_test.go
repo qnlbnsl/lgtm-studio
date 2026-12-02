@@ -173,8 +173,8 @@ func journalInventoryHook(step string, next inventoryHook) inventoryHook {
 func registerInventoryJournal(t *testing.T, f *handshakeFixture, provider func(context.Context, *store.Tx, string) (bool, error)) {
 	t.Helper()
 	newInventoryJournal(t, f.presenceFixture)
-	registerFolderPart(t, f, PartHooks{AllowAgentStart: provider, AgentStartsApplied: journalInventoryHook("agents", nil)})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects", nil)})
+	registerFolderPart(t, f, PartHooks{AllowAgentStart: provider, InventoryRole: InventoryAgents, AgentStartsApplied: journalInventoryHook("agents", nil)})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: journalInventoryHook("projects", nil)})
 }
 
 func requireInventorySteps(t *testing.T, f *presenceFixture, machine string, want ...string) {
@@ -224,11 +224,12 @@ func testInventoryHelloCutoff(t *testing.T) {
 		RunChanged: func(ctx context.Context, tx *store.Tx, change RunChange) error {
 			return recordInventoryStep(ctx, tx, change.MachineID, "promotion", nil)
 		},
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: journalInventoryHook("agents", nil),
 	}, func(ctx context.Context, tx *store.Tx, settlement Settlement) error {
 		return recordInventoryStep(ctx, tx, settlement.MachineID, "result", nil)
 	})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects", inventoryBitAlreadyOpen)})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: journalInventoryHook("projects", inventoryBitAlreadyOpen)})
 	wire := inventoryWire(t, f)
 	peer, stream := openInventoryPeer(t, f, wire, m.ID, key, fixtureStreamID(t), 2, 0, 1, 0)
 	requireInventoryReady(t, f.presenceFixture, m.ID, false)
@@ -388,8 +389,9 @@ func testInventoryHookRollback(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true)
 	registerFolderPart(t, f, PartHooks{AllowAgentStart: sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: journalInventoryHook("agents", nil)})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects",
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: journalInventoryHook("projects",
 		func(ctx context.Context, tx *store.Tx, machine string, report *linkv1.AgentStarts) error {
 			err := inventoryBitAlreadyOpen(ctx, tx, machine, report)
 			entered <- err == nil
@@ -457,8 +459,9 @@ func testInventoryCommitSeam(t *testing.T) {
 	f.approve(t, m.ID)
 	newInventoryJournal(t, f.presenceFixture)
 	registerFolderPart(t, f, PartHooks{AllowAgentStart: sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: journalInventoryHook("agents", nil)})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: journalInventoryHook("projects",
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: journalInventoryHook("projects",
 		func(context.Context, *store.Tx, string, *linkv1.AgentStarts) error {
 			projectsRan.Store(true)
 			return nil
@@ -594,6 +597,7 @@ func TestSprintFiveDeferredEffectsAtFreshInventory(t *testing.T) {
 	prompt, creation := sprintFiveActionCases()[1], sprintFiveActionCases()[5]
 	newSprintFiveHistoryAudit(t, f.presenceFixture, PartHooks{
 		AllowAgentStart:    sprintFiveCleanupClear,
+		InventoryRole:      InventoryAgents,
 		AgentStartsApplied: journalInventoryHook("liveness", nil),
 		ReportApplied: map[ReportKind]reportHook{
 			ReportTurnEnded: func(ctx context.Context, tx *store.Tx, machine string, event *linkv1.Event) error {
@@ -614,7 +618,7 @@ func TestSprintFiveDeferredEffectsAtFreshInventory(t *testing.T) {
 			SELECT id, machine_id, action FROM link_commands WHERE id=$1`, result.Command.GetId())
 		return err
 	})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: func(ctx context.Context, tx *store.Tx, machine string, _ *linkv1.AgentStarts) error {
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: func(ctx context.Context, tx *store.Tx, machine string, _ *linkv1.AgentStarts) error {
 		tag, err := tx.Exec(ctx, `UPDATE fixture_inventory_deferred SET resolution='fresh inventory'
 			WHERE machine_id=$1 AND action='make_repository' AND resolution IS NULL`, machine)
 		if err != nil || tag.RowsAffected() == 0 {
@@ -738,6 +742,7 @@ func testRestoredServerStartGate(t *testing.T, outcome linkv1.CommandOutcome, te
 			err := tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT FROM fixture_inventory_cleanup WHERE machine_id=$1)", machine).Scan(&clear)
 			return clear, err
 		},
+		InventoryRole: InventoryAgents,
 		AgentStartsApplied: func(ctx context.Context, tx *store.Tx, machine string, inventory *linkv1.AgentStarts) error {
 			for _, entry := range inventory.GetStarts() {
 				id, err := enqueueInventoryCleanup(ctx, tx, f.state, machine, entry)
@@ -763,7 +768,7 @@ func testRestoredServerStartGate(t *testing.T, outcome linkv1.CommandOutcome, te
 			},
 		},
 	})
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: sprintFiveProjectsInventory})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: sprintFiveProjectsInventory})
 	seedAdmissionMark(t, f, m.ID, 1)
 	wire := inventoryWire(t, f)
 	run := fixtureStreamID(t)
@@ -888,11 +893,12 @@ func testInventoryFeedBudget(t *testing.T, coverResults bool) {
 	}
 	newSprintFiveHistoryAudit(t, f.presenceFixture, PartHooks{
 		AllowAgentStart: sprintFiveCleanupClear,
+		InventoryRole:   InventoryAgents,
 		AgentStartsApplied: func(ctx context.Context, tx *store.Tx, machine string, inventory *linkv1.AgentStarts) error {
 			return applyInventoryBudgetAgents(ctx, tx, f.state, machine, inventory)
 		},
 	}, publishSprintFiveHistoryEffect)
-	registerFolderPart(t, f, PartHooks{AgentStartsApplied: applyInventoryBudgetProjects})
+	registerFolderPart(t, f, PartHooks{InventoryRole: InventoryProjects, AgentStartsApplied: applyInventoryBudgetProjects})
 	_, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
 	var results []string
 	if coverResults {

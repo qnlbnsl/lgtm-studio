@@ -2480,15 +2480,6 @@ The client reads the origin of a checkout by passing the checkout's configuratio
 What must hold: a credential in a checkout's configuration stays inside the client process. Today it is also present in the memory of the Git process that parses the configuration. Where: `src/client/internal/folders/` (the origin reader).
 The fix is to parse and clean the configuration inside the client. It is a minor finding, and it does not block sprint 4.
 
-## 1680. Two gaps in the tests of the Projects tables
-
-Found on 2026-11-27, in the review of item 1 of the plan `go-s4-server-projects` (post-1 1 and post-1 2). The review's verdict was to ship, and the tables themselves are right.
-
-1. No test deletes a repository that a settled operation points at, and then checks that the operation still holds its target identifier and its reply. A change that deleted such operations with their repository would pass.
-2. The tests of the two partial indexes of `folder_operations` check the key columns and that a condition exists, and not which condition. The two conditions could be swapped unnoticed.
-
-Where: `src/server/internal/projects/migrate_test.go`. Items 3 and 6 of the plan use both properties, and their tests are the natural place to close the gaps.
-
 ## 1681. Four minor findings on the private stack fixture of the tests
 
 Found on 2026-11-27, in the review of item 1 of the plan `go-s4-stack-checks` (post-1c 4, 5, 6 and 8).
@@ -2506,13 +2497,6 @@ Found on 2026-11-27, in the repair of item 1 of the plan `go-s4-web-repositories
 
 The Files editor of the website holds unsaved text in a map that belongs to the page and not to the workspace. The map is keyed by worktree and path. A second sample workspace reuses the identifiers of the first and can show its unsaved text.
 Where: `src/frontend/src/screens/files.tsx`. A real server sends no worktree in sprint 4, so the real workspace is not affected today. The map must move into the workspace before Files reads real data.
-
-## 1683. No test requires a replayed held receipt to pass on its callback's error
-
-Found on 2026-11-27, in the review of the Store items of sprint 4 (post-store 1). The review's verdict was to ship, and the code is right.
-
-When a retry finds its held receipt, the Store calls the caller's function under the receipt's lock. If that function fails, the Store returns the error and rolls back what the function wrote. No test requires this. A change that dropped the error and committed the function's writes would pass the whole Store package.
-Where: `src/server/internal/store/held_receipts_test.go`. The missing test requires the error, no reply, the first operation and receipt still present, and no row or feed reference from the failed call.
 
 ## 1684. A checkout that borrows objects from another repository is refused
 
@@ -2545,16 +2529,6 @@ The website now drops a discovery answer, a sign-in answer and a sample workflow
 4. The Design canvas channel keeps its last state after its view is gone.
 
 Where: `src/frontend/src/screens/` and the shared toast and dialog actions. All of these screens show sample data only in sprint 4. Each must be bound to its workspace before its screen reads real data. Issue 1682 is the same kind of fault in the Files editor.
-
-## 1688. Two gaps in the tests of the server fixture's observers
-
-Found on 2026-11-27, in the review of item 8 of the plan `go-s4-server-link` (post-8 1 and post-8 2). The review's verdict was to ship, and the code is right.
-
-1. No test makes the observer of a claimed send return an error. A change that dropped that error and sent the command anyway would pass.
-2. No test faults an inventory event at the observer before its commit. A change that skipped the observer for such events would pass.
-
-Where: `src/server/servertest/link_v2_test.go`. The tests of the paired fixtures in `src/linktest/` use both observers in a later wave, and are the natural place to close the gaps.
-
 
 ## 1689. Four minor findings on the website's session handling
 
@@ -2617,30 +2591,6 @@ What must hold:
 
 Where: `MaskText`, `TextStream.Push` and the matcher in `src/client/internal/link/filter.go`, and the scan settlement in `src/client/internal/link/commands.go`. Each point needs a test in `src/client/internal/link/filter_test.go` or beside it.
 
-## 1699. Three smaller points of the server's replay and promotion
-
-Found on 2026-11-27, in the review of item 5 of the plan `go-s4-server-link` (post-5c 1 to post-5c 3). The review's verdict was to ship, and the code is right.
-
-1. The tests of the claim fence and of the send fence use a machine that never had a ready run. A change of the readiness query to "some run was ready once" would pass. The case that matters is a machine whose earlier run is ready and whose newer run is admitted and still replays.
-2. The recovery test promotes the run in its own fixture unless the variable `LGTM_TEST_LINK_STREAM_PROMOTION` is set to 1, and nothing sets it. Since item 5 the event write promotes the run, so the fixture promotion and the variable can go, and the test then always requires the strict order.
-3. The server checks that a stream is still current before it sends an acknowledgement, in a read of its own. A removal that commits between that read and the send still lets one acknowledgement out. An acknowledgement changes nothing on the machine. The contract says that a removed machine receives no acknowledgement after the removal commits; its wording should say that this covers acknowledgements that begin after the commit. The check also costs one database read for each event.
-
-Where: `src/server/internal/link/run_gate_test.go` and `recovery_v2_test.go` for points 1 and 2; `dispatch` in `src/server/internal/link/stream.go` and the Removal section of the link contract for point 3. The test writer of item 7 of the plan makes the changes of points 1 and 2.
-
-Points 1 and 2 were closed on 2026-11-27 by the tests of item 7 of the plan. Point 3 stays open.
-
-## 1702. Four smaller points of the server's folder route and sweep
-
-Found on 2026-11-27, in the review of item 7 of the plan `go-s4-server-link` and of the repair of its item 6 (post-7c 1 to post-7c 4). The review's verdict was to ship.
-
-1. The receive limit of 65,536 bytes is checked against the size on the wire. A request of exactly that size that grows when it is compressed is refused, although the contract says the limit applies after decompression. The client does not compress its requests, and a real event stays near 49,152 bytes. Either the server measures the decoded request, or the contract says that the limit also applies to the size on the wire. A test with padding that does not compress decides it either way.
-   Decided on 2026-11-28: the contract says that the limit applies to both sizes. The wording is changed with the contract plan of `docs/specs/2026-11-28-server-authority-on-history-design.md`.
-2. The retention pass of the sweep stops at the first machine whose delete fails. The timeout pass already goes on to the other machines; the retention pass should do the same, with a test that fails one machine's delete.
-3. No test fails when the sweep tries a failed machine again on every later page. A case with more than 64 due commands for the failing machine closes the gap.
-4. A folder report that is applied does not refresh the time the machine was last heard. Facts and harness reports do. Heartbeats keep the time fresh, so the effect is on the Machines screen only.
-
-Where: `src/server/internal/transport/link_stream.go` and the read limit in `src/server/internal/api/server.go` for point 1; `src/server/internal/link/outbox_sweep.go` and `sweep_review_v2_test.go` for points 2 and 3; `src/server/internal/link/inbox.go` for point 4.
-
 ## 1703. Three smaller points of the client's bounded screening
 
 Found on 2026-11-27, in the review of the repair after review 10 of the plan `go-s4-client-folders` (post-11c 5 to post-11c 7). The three major points and the test gaps of that review go through a repair.
@@ -2650,15 +2600,6 @@ Found on 2026-11-27, in the review of the repair after review 10 of the plan `go
 3. Local text waits while samples overlap. Under a steady stream of overlapping refreshes a log record runs out of time and is dropped without a trace. The client should count dropped records and write one summary line when screening recovers.
 
 Where: `src/client/internal/link/commands.go`, `folder_command.go`, `outbox.go` and `filter.go`, and `Handle` in `src/client/internal/app/outgoing.go`.
-
-## 1704. Two smaller points of the durable Projects operation
-
-Found on 2026-11-27, in the review of item 2 of the plan `go-s4-server-projects` (post-2 1 and post-2 2). The review's verdict was to ship.
-
-1. While a call waits for its result it reads the operation in a read-only transaction. When the database does not confirm that read, the caller is told that the database did not confirm whether the write committed, although the accepting write is committed. A retry with the same key recovers the result. The waiting read should answer with the fixed sentence for an unavailable database.
-2. The test of the 25-second wait starts its clock before the acceptance and allows up to 32 seconds. A wait limit of 30 seconds passes. The test should observe the limit from the first read after the acceptance, with a small allowance.
-
-Where: the error mapping in `src/server/internal/projects/errors.go` and the waiting read in `operations.go` for point 1; `TestProjectOperationDeadlineAndDisconnect` in `operations_test.go` for point 2.
 
 ## 1705. A watch can start one more frame after its session has ended
 
@@ -2678,14 +2619,6 @@ Found on 2026-11-27 in the review of item 7 of the plan `go-s4-server-projects` 
 1. A watch that falls behind while a large frame is half written ends with a closed connection, not with the fixed answer that the watch fell behind. The website opens the watch again after either ending, and the new watch gets a complete list, so a person sees no difference. A fixed answer cannot follow a frame that was cut off. The contract should say that a closed connection is also a signal to open the watch again, and a test with the real writer should cover both endings. The test goes into item 8 of the plan; the sentence in the contract waits for the next change to the contract.
 2. The tests of a watch that is opened without a session, or with an old one, check the status and not the sentence. The code sends the right sentence today. The assertion goes into the tests of item 8. Closed on 2026-11-28: `TestProjectWatchEntryRefusalSentence` checks the sentence.
 
-## 1707. Two gaps in the tests of removing a machine's repositories
-
-Found on 2026-11-27 in the review of item 6 of the plan `go-s4-server-projects` (`attack/post-build-6.md`, post-6 1 and post-6 2).
-The code is right in both points today, and the tests would not notice if it stopped being right.
-
-1. The tests pass when the refresh reference of a large removal is committed in a write of its own. It must commit with the removal, so that a removal that fails later leaves no refresh behind. The combined startup case of item 8 should fail a write after the refresh is recorded and require the feed position to stay unchanged.
-2. The case without a pending command leaves an open Add and no open Inspect. Both kinds of open operation must fail with the fixed refusal when their machine is removed. Closed on 2026-11-28: `TestProjectMachineRemovalFailsOpenOperationsWithoutCommands` covers both kinds.
-
 ## 1708. Three smaller points of the Projects routes
 
 Found on 2026-11-27 in the review of the router part of item 8 of the plan `go-s4-server-projects` (`attack/post-build-8a.md`).
@@ -2694,14 +2627,6 @@ The routes behave as the plan says today.
 1. The tests pass when the two unary routes stop requiring the protocol version header. Each unary route needs a case without the header that expects the fixed refusal and no call of the handler. Closed on 2026-11-28: `TestProjectRouterUnaryRequiresProtocolVersion`.
 2. The tests count that a write deadline is set and cleared, and do not check its length. A case should require the deadline to lie within the shared send budget. Closed on 2026-11-28: `TestProjectRouterWatchWriteDeadlineWithinSendBudget`.
 3. A message above the 32-kibibyte limit is refused only after the transport has read the rest of it. A signed-in sender that pauses after the limit delays the refusal. What must hold: the refusal can be returned before the sender has finished the body. This is hardening, and it does not block the build.
-
-## 1711. Two gaps in the startup tests of Projects
-
-Found on 2026-11-28 in the review of the startup part of item 8 of the plan `go-s4-server-projects` (`attack/post-build-8b.md`).
-The code is right in both points today.
-
-1. The startup tests pass when the server's startup discards the error of registering the Projects routes with the link. A case should make a route overlap inside the assembled startup and require the fixed diagnostic, no worker started and no listener opened.
-2. The case of lag during a half-written frame on a real socket accepts a frame that is completed before the fixed answer. The watch's own held-writer test does catch a send that ignores cancellation. The socket case should also observe that lag interrupts the write that is in progress.
 
 ## 1712. A paired test bounds the server's wait by the test's own clock
 
@@ -2720,14 +2645,6 @@ The paths of the watched folders then run past the right edge of the screen, alt
 On a desktop the same name pushes the last columns of the table out of view.
 What must hold: a long name wraps or is shortened inside the screen's width, so that the detail stays readable. The form is a visible change.
 Where: the Machines table and `MachineDetail` in `src/frontend/src/screens/service.tsx`.
-
-## 1714. A machine raises its own event mark through the numbers it reports in Hello
-
-Found on 2026-11-28 while designing the rule that the server is the authority on a machine's history.
-The server takes the acknowledged number that a client reports in Hello when its own mark is lower.
-What must hold: only a stream whose Proof verified can raise a mark, a machine can raise only its own mark, and the raise happens under the lock of that machine in the admitting write. The server checks the reported numbers against each other and against the range of event numbers before it uses them.
-A machine that reports a number it never reached harms only its own record. This is security hardening and does not block the build.
-Where: the admission of a stream in `src/server/internal/link/`, once the server plan of `docs/specs/2026-11-28-server-authority-on-history-design.md` is built.
 
 ## 1715. No rule says what a machine shows when its event numbers are used up
 
@@ -2778,14 +2695,6 @@ What must hold: a fixture that runs Git clears the Git variables it inherits (`G
 Where: the fixtures that call `git` in `src/client/internal/folders/`, `src/linktest/` and `deploy/test/`.
 It does not block the build.
 
-## 1721. The test of service discovery accepts a comment that says the opposite
-
-Found on 2026-11-28 by the review of item 5 of the contract of sprint 5. The test of the comment on the list of services looks for the two service names, a reply that is not a sample, real-agent mode and a requirement word in one sentence. It does not check which way the sentence points. A comment that says the two names disable real-agent mode passes.
-
-What must hold: the test pins the clause that says the two names enable real-agent mode, as one unit, and a comment that reverses it fails.
-Where: `src/contracts/service_discovery_test.go`, the test `TestSprintFiveServiceDiscovery`.
-It does not block the build. The comment in the contract is correct today.
-
 ## 1724. The adapter reports a sign-in as valid when it has expired
 
 Found on 2026-11-28 by the adapter preflight of the client runner on a host whose Claude Code sign-in had expired. The adapter reported the state authenticated, opened a session and changed its mode. The first prompt then failed with the protocol's authentication error.
@@ -2794,36 +2703,12 @@ What must hold: the server and the website treat a harness description that says
 Where: items 5 and 7 of the plan `go-s5-client-runner`; item of the harness choices in the plan `go-s5-server-agents`.
 It does not block the build.
 
-## 1725. The test of the binary decode marker does not check that other unknown fields survive
-
-Found on 2026-11-28 by the review of item 8 of the plan `go-s5-server-agents`. The built decoder removes only the reserved marker and keeps every other unknown field. The frozen test checks that the marker disappears and that the handler runs. It does not check what the handler receives beside the marker.
-
-What must hold: a valid request that carries the marker and unrelated unknown fields reaches its handler with exactly those unrelated fields, including a field whose payload contains bytes shaped like the marker. A decoder that clears all unknown fields on a match must fail a test.
-Where: `TestAgentRouterRoutesAndDiscovery` in `src/server/internal/api/agents_test.go`; the decoder in `src/server/internal/api/session_decode.go`.
-It does not block the build.
-
 ## 1726. The test of the link schema of sprint 5 never stages a result for a new action
 
 Found on 2026-11-28 by the review of the schema part of item 1 of the plan `go-s5-server-link`. The migration as built stores a staged result for each of the six new actions. The frozen test probes the staging rule only with the actions of revision 2.
 
 What must hold: for each of the six new actions, a dispatched command can durably stage a result whose last event number is ahead of the mark of the server, and the outcome and the event number read back. A schema that allows staging only for the four older actions must fail a test.
 Where: `TestSprintFiveLinkSchema` in `src/server/internal/link/migration_v3_test.go`; the tests of items 2 and 3 of the same plan may cover it instead.
-It does not block the build.
-
-## 1727. The test of the unique holder of a folder covers only folders without a saved first commit
-
-Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-projects`. The index as built is unique for every holder that is set. The frozen fixture leaves the first commit absent on every row, so an index limited to rows without a first commit would also pass.
-
-What must hold: two folders with saved first commits cannot have the same holder, and neither can a folder with a saved first commit and one without. Both attempts fail with the unique violation of PostgreSQL.
-Where: `TestSprintFiveProjectSchema/UniqueHolder` and `/Indexes` in `src/server/internal/projects/sprint_five_schema_test.go`.
-It does not block the build.
-
-## 1728. Two cases of the project schema test depend on a sibling case for their setup
-
-Found on 2026-11-28 by the review of item 1 of the plan `go-s5-server-projects`. The schema is installed inside the case `Manifest`. Selecting `UniqueHolder` or `HistoricalReferences` alone fails at a missing column, which can be mistaken for the proof of a mutation.
-
-What must hold: the parent fixture applies the manifest, the case `Manifest` keeps the check of the repeated application, and every case passes when selected alone.
-Where: `TestSprintFiveProjectSchema` in `src/server/internal/projects/sprint_five_schema_test.go`.
 It does not block the build.
 
 ## 1729. No browser test observes the session cookie on a request to the agent service
@@ -2901,14 +2786,6 @@ What must hold: one case disconnects the machine while the creation is open, ret
 Where: `src/server/internal/projects/create_repository_test.go`; `src/server/internal/projects/operations.go`.
 It does not block the build.
 
-## 1741. No test saves an older project while the project watch is open
-
-Found on 2026-11-28 by the review of item 8 of the plan `go-s5-server-projects`. Each save on the project watch carries the complete record of the project that the feed names. The built code loads that project. The frozen tests save only the newest project, so a loader that returned the newest project for every save would pass.
-
-What must hold: one case saves an older project while two or more projects exist, and the watch delivers the record of that project.
-Where: `src/server/internal/projects/project_watch_test.go`; `src/server/internal/projects/project_watch.go`.
-It does not block the build.
-
 ## 1742. A large tool result ahead of its update kind ends the agent
 
 Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The decoder of the client skips the large fields of a tool record only after it has read the kind of the update. The pinned adapter writes the kind first, so this order does not occur today. Another adapter, or a later version of this one, that writes a `content` of 20,000 bytes or more before the kind would end the agent.
@@ -2931,14 +2808,6 @@ Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runn
 
 What must hold: the plan states which refusals end the agent, and the code ends it for those only.
 Where: `src/client/internal/runner/output.go`; `.plans/plans/go-s5-client-runner/plan.md`.
-It does not block the build.
-
-## 1746. No test of the lead list uses a lead whose state revision differs from its thread head
-
-Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-agents`. A lead record carries the thread revision at which its state last changed, so that the browser shows a state after the output that precedes it. The built code reads that revision. The frozen tests use only leads whose thread head and state revision are both 1, so a record that carried the thread head would pass.
-
-What must hold: one case has a lead whose thread head is ahead of its state revision, and requires the state revision on the first snapshot and on a later save.
-Where: `src/server/internal/agents/collection_watch_test.go`; `src/server/internal/agents/collection_watch.go`.
 It does not block the build.
 
 ## 1747. A quit signal kills the guard supervisor before it writes the exit record
@@ -2973,14 +2842,6 @@ What must hold: the reducer checks the capacity before it reserves either number
 Where: `src/server/internal/agents/output.go`; `src/server/internal/agents/output_test.go`.
 It does not block the build.
 
-## 1751. No test reads the subject of a permission refusal from a live frame of the thread watch
-
-Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. A refusal note carries the masked subject of the permission request. The built code delivers it. The frozen tests read the subject from storage and from a replacement snapshot only, so a live frame without the subject would pass, and a viewer would see an incomplete refusal until the watch reopened.
-
-What must hold: one case sends a real refusal report and requires the subject in the next live frame of the watch. The replacement assertion stays as a control.
-Where: `src/server/internal/agents/thread_watch_test.go`; `src/server/internal/agents/thread_watch.go`.
-It does not block the build.
-
 ## 1752. The project of an errored lead opens as a blank page in a workspace of the server
 
 Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. Item 2 keeps an errored lead and shows links to its project on the Machines screen and in the All projects table. The project screen still follows the path of the sample data for an errored lead and reads the name of a machine that a workspace of the server does not hold. Following the link throws in the browser and shows no project. The same happens when the error arrives while the project is open. The plan gives the project route and the composer of a real workspace to item 7.
@@ -3005,28 +2866,12 @@ What must hold: the screening of a title sees the whole title, or the cut stays 
 Where: `src/client/internal/runner/acp_decode.go`; `src/client/internal/runner/output.go`; `src/client/internal/link/filter.go`.
 It is a security issue, so it does not block the build. It is also in the security list.
 
-## 1756. No test settles a repository creation with one wrong identity
-
-Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-projects`. The settlement of a creation command closes an operation only when the machine, the operation and the command all match. The built code checks all three. The frozen tests pass when any one of the three checks is removed, so a later change could let a settlement close the wrong operation.
-
-What must hold: three cases settle a creation with a wrong machine, a wrong operation and a wrong command in turn, each with the other two right, and require that the operation stays open.
-Where: `src/server/internal/projects/repository_reports_test.go`; `src/server/internal/projects/repository_settlement.go`.
-It does not block the build.
-
 ## 1757. No test rejects a withdrawn model when the effort is left at the harness default
 
 Found on 2026-11-28 by the review of item 3 of the plan `go-s5-web-agents`. A model that the machine has withdrawn must stay unavailable until the person changes the selection. The built resolver rejects it with any effort. The frozen test checks the withdrawn model with an explicit effort only, so a resolver that rejects it only then would pass.
 
 What must hold: a case asks the resolver for the withdrawn model with the effort omitted and requires no result, at both widths.
 Where: `src/frontend/e2e/agent-choices.test.ts`; `src/frontend/src/project-lead.tsx`.
-It does not block the build.
-
-## 1758. No test defers a repository creation with another creation's command
-
-Found on 2026-11-28 by the review of item 6 of the plan `go-s5-server-projects`. A deferred settlement marks an operation only when the operation, the command and the machine all match. The built code checks all three. The frozen tests always supply the matching command, so they pass when the command comparison is removed; the wrong operation would then be marked and closed as unknown at the next inventory cutoff. Issue 1756 is the same gap in the ordinary settlement.
-
-What must hold: a case with two open creations on one machine supplies one operation with the other's command and requires both to stay open and unmarked through the cutoff; the matching command then marks only its own operation.
-Where: `src/server/internal/projects/repository_history_test.go`; `src/server/internal/projects/repository_settlement.go`.
 It does not block the build.
 
 ## 1759. A receipt of an earlier cutover run stays after a later run of the same commit fails
@@ -3053,36 +2898,12 @@ What must hold: the record shape is kept in one shared file that the paired test
 Where: `deploy/test/checks-s5.sh`; `src/linktest/`; `deploy/test/sprint4-certificate.sh`.
 It does not block the build. The joint cutover of wave 9 carries it.
 
-## 1762. No test requires the stop that follows at once when a start or a prompt settles as failed
-
-Found on 2026-11-28 by the review of item 5 of the plan `go-s5-server-agents`. When a held start or a prompt settles with an outcome other than done, the agents part queues the stop in the same write, if the machine is approved and connected. The built code does this. Every test passes when that step is removed, because the sweep asks for the stop within 30 seconds anyway.
-
-What must hold: a case settles a held start as expired on an approved and connected machine and requires one outstanding stop command for the exact intent in the same write; the same case with the machine absent, and with the machine not approved, requires no command.
-Where: `src/server/internal/agents/settlement_test.go`; `src/server/internal/agents/settlement.go`.
-It does not block the build.
-
-## 1763. The tests cannot tell the turn of a prompt failure note from turn 1
-
-Found on 2026-11-28 by the same review. The note that a message was not delivered takes its turn from the settled command. Every prompt case uses a lead whose active turn is 1, so the tests pass when the turn is replaced by the constant 1.
-
-What must hold: the fixture of the prompt cases uses a lead whose active turn is above 1, and the note carries that exact turn.
-Where: `src/server/internal/agents/settlement_test.go`; `src/server/internal/agents/history_test.go`.
-It does not block the build.
-
 ## 1764. The request time of a stop intent comes from the server process, the deadline from the database
 
 Found on 2026-11-28 by the same review. The agents part writes the request time of a stop intent from the clock of the server process. The sweep reads its clock from PostgreSQL after it takes the lock. Nothing decides by the request time today.
 
 What must hold: the request time is written from the database clock, or from the reading the sweep took, and one sentence in the code says which clock owns the column.
 Where: `src/server/internal/agents/settlement.go`; `src/server/internal/agents/sweep.go`.
-It does not block the build.
-
-## 1765. Two properties of the machine removal write have no test
-
-Found on 2026-11-28 by the review of item 7 of the plan `go-s5-server-projects`. The removal records its feed refresh once per write, and it stamps the terminal time only on creation operations. The built code does both. Every test passes when the refresh is recorded without the once-per-write guard, and when every kind of operation is stamped.
-
-What must hold: a case with a second hook in the same write that records the same reference requires one refresh; and a case requires that a closed inspection and a closed attachment stay unstamped, or the plan says that their stamp does not matter.
-Where: `src/server/internal/projects/sprint_five_removal_test.go`; `src/server/internal/projects/removal.go`.
 It does not block the build.
 
 ## 1767. The ten-second bound of an exact cancellation starts at execution, not at admission
@@ -3132,14 +2953,6 @@ Found on 2026-11-28 by the review of items 4 and 6 of the plan `go-s5-server-age
 What must hold: one shared function gives these five outcomes their sentences for both parts; the two database sentences are statements; the sign-in sentence gets one decision of the owner for all its places.
 Where: `src/server/internal/agents/errors.go`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/thread_watch.go`; `src/server/internal/projects/errors.go`; `src/server/internal/api/session_check.go`.
 It does not block the build. The owner sees the proposed statements on the page of screen texts.
-
-## 1773. Two guards of the agent actions have no test of their own
-
-Found on 2026-11-28 by the same review. A second stop keeps the first attribution through an early return and through a condition of the write; the tests fail only when both are removed. A machine that is held but not approved is refused before its presence is read; every fixture machine is approved, so the tests pass without that clause. The request time of a stop intent written by inventory also comes from the clock of the server process, which is issue 1764.
-
-What must hold: one case with a held machine that is not approved requires the sentence that the machine is not connected and no command; and one case requires that a second stop whose intent already points to a command queues no command.
-Where: `src/server/internal/agents/actions_test.go`; `src/server/internal/agents/actions.go`; `src/server/internal/agents/stop_intents.go`.
-It does not block the build.
 
 ## 1775. One workspace test of the website can fail in the whole browser suite
 
@@ -3229,14 +3042,6 @@ What must hold: a case marks an ordinary row and a start on an earlier stream, a
 Where: `src/server/internal/link/sprint_five_delivery_test.go`; `src/server/internal/link/outbox_send.go`; `src/server/internal/link/stream.go`.
 It does not block the build.
 
-## 1787. A marked handoff is rewritten on every retry, and a live seam sits in a file named as a stub
-
-Found on 2026-11-29 by the same review. The first write of a send marks the row again when the marker is already stored, so each retry rewrites the row and uses two transactions under the machine lock. The key that the send reads on every handoff is declared in `sprint_five_delivery_stub.go`, whose name says it is scaffolding.
-
-What must hold: the first write reads the stored marker and skips the update when it is set, with the two writes kept; and the key is declared beside its use, with the stub file removed.
-Where: `src/server/internal/link/outbox_send.go`; `src/server/internal/link/sprint_five_delivery_stub.go`.
-It does not block the build. The builder of items 8 and 9 moves the key.
-
 ## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
 
 Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
@@ -3268,14 +3073,6 @@ Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. W
 What must hold: the joined store errors are logged before the return, or the store stop is returned when it has a fault code.
 Where: the stop path of `src/client/internal/link/session.go`.
 It does not block the build.
-
-## 1794. An unsealed link counts inventory callbacks without checking their owners
-
-Found on 2026-11-29 by the review of items 8 and 9 of the plan `go-s5-server-link`. The startup seal checks which registration owns each inventory callback, and the server always seals before it listens. The guard on the write path only counts the callbacks. In an unsealed test fixture, an unrelated registration can take the place of a missing Projects participant, and the fresh inventory then commits its mark and opens start storage.
-
-What must hold: each inventory registration carries an explicit Agents or Projects role, and the write path requires those roles in order before the first callback, also in an unsealed fixture. A PostgreSQL case replaces a missing participant with an unrelated registration and requires no callback, acknowledgement, mark, readiness or outbox wake.
-Where: `dispatchAgentStarts` and `SealSprintFiveParts` in `src/server/internal/link/parts.go`; the two registrations in `src/server/internal/app/`.
-It does not block the build. No path of the running server reaches it, because startup refuses an owner set that fails the seal.
 
 ## 1795. Six rules of the lead transcript on the website have no test
 
@@ -3332,17 +3129,6 @@ Found on 2026-11-29 on the first live run of `deploy/test/checks-s5.sh --cutover
 What must hold: a refused cutover run names the step that refused, without a password, a token or a key in its output. The launcher checks the installed Go version before it starts a stack and says so in one sentence when it is too old.
 Where: `s5_driver` in `deploy/test/checks-s5.sh`; `certificate_live_on_fixture` and `certificate_build` in `deploy/test/sprint4-certificate.sh`; `deploy/test/checks-s5-assertions-test.sh`.
 It does not block the build. The guide `deploy/test/README-s5.md` names the Go requirement since 2026-11-29.
-
-## 1806. Two tests of the HTTPS loopback origins leave a gap
-
-Found on 2026-11-29 by the review of item 10a of decision 30 of the plan `go-s5-stack-checks`. The built code is correct. Two wrong versions of it would still pass the tests.
-
-- The startup test checks only readiness and the health answer. The health answer is given before the origin rule applies. A server that validated the listed origins and then served with the public origin alone would pass.
-- The origin test names the Internet Protocol version 6 (IPv6) loopback address only as an unlisted origin that is refused. A server that could not admit that address when it is listed would pass.
-
-What must hold: the startup test sends one session discovery call with each configured HTTPS origin and requires an answer from the running server. A separate origin case lists `https://[::1]:8788` and requires the Secure cookie with the Strict same-site rule.
-Where: `TestStartWithListedHTTPSLoopbackOrigins` in `src/server/internal/app/start_test.go`; `TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins` in `src/server/internal/auth/origin_test.go`.
-It does not block the build. The deployed test of item 10b signs in through the HTTPS address of a real stack, which covers the first gap from outside.
 
 ## 1809. The stack launcher names the settings file when the jq command is missing
 

@@ -98,6 +98,31 @@ func TestMakeRepositoryDeferredHistory(t *testing.T) {
 		requireRepositoryCounts(t, f.reportFixture, 1, 1)
 	})
 
+	// A deferred settlement marks a creation only when its command matches too (issue 1758).
+	t.Run("AnotherCreationsCommand", func(t *testing.T) {
+		f := newRepositoryMadeFixture(t)
+		clock := useRepositoryHistoryClock(t, f)
+		op, other := f.admitCreation(t), f.admitCreation(t)
+		foreign := madeCommand(op.row, op.call.name)
+		foreign.Id = other.row.command
+		deferCreationSettlementOn(t, f, f.machine, foreign, link.OutcomeDone)
+		for _, open := range []madeOperation{op, other} {
+			requireOpenCreationMarker(t, f, open, "")
+		}
+		freshInventoryLinkDouble(t, f, &linkv1.AgentStarts{})
+		for _, open := range []madeOperation{op, other} {
+			requireOpenCreationMarker(t, f, open, "")
+		}
+
+		deferCreationSettlement(t, f, op, link.OutcomeDone)
+		requireOpenCreationMarker(t, f, op, string(link.OutcomeDone))
+		requireOpenCreationMarker(t, f, other, "")
+		freshInventoryLinkDouble(t, f, &linkv1.AgentStarts{})
+		f.requireCreationFailure(t, op, "unknown", connect.CodeDeadlineExceeded, repositoryCreationUnknown)
+		requireCreationRetentionStamp(t, f, op, clock.now)
+		requireOpenCreationMarker(t, f, other, "")
+	})
+
 	t.Run("CutoffOnStoredMarker", func(t *testing.T) {
 		f := newRepositoryMadeFixture(t)
 		clock := useRepositoryHistoryClock(t, f)
@@ -222,8 +247,14 @@ func admitCreationOnOtherMachine(t *testing.T, f *repositoryMadeFixture) madeOpe
 // deferCreationSettlement supplies the callback input that Link item 4 produces during repair.
 func deferCreationSettlement(t *testing.T, f *repositoryMadeFixture, op madeOperation, outcome link.SettlementOutcome) {
 	t.Helper()
+	deferCreationSettlementOn(t, f, op.call.machine, madeCommand(op.row, op.call.name), outcome)
+}
+
+// deferCreationSettlementOn supplies a deferred settlement of any command on the named machine.
+func deferCreationSettlementOn(t *testing.T, f *repositoryMadeFixture, machine string, cmd *linkv1.Command, outcome link.SettlementOutcome) {
+	t.Helper()
 	settlement := link.Settlement{
-		MachineID: op.call.machine, Command: madeCommand(op.row, op.call.name),
+		MachineID: machine, Command: cmd,
 		Outcome: outcome, DeferForAgentStarts: true,
 	}
 	if outcome != link.OutcomeHistoryRestored {

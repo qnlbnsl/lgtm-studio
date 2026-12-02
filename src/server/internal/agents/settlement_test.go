@@ -10,6 +10,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -52,17 +53,19 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 			}
 		})
 		t.Run("Prompt/"+string(outcome), func(t *testing.T) {
+			// The active turn is above 1, so a note with a constant turn fails (issue 1763).
 			lead := f.lead(t, machine, "working", true)
+			settlementLaterTurnDouble(t, f, lead, lead.run, 3)
 			before := f.snapshot(t, lead)
-			settleAgentDouble(t, f, agentSettlement(t, lead, link.CommandPrompt, outcome, 1))
+			settleAgentDouble(t, f, agentSettlement(t, lead, link.CommandPrompt, outcome, 3))
 			switch outcome {
 			case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
-				f.requireLead(t, lead, "idle", lead.run, 0, "", false, true, 2)
-				f.requireNote(t, lead, 2, 1, 2, deliveryNote)
+				f.requireLead(t, lead, "idle", lead.run, 0, "", false, true, 4)
+				f.requireNote(t, lead, 4, 3, 4, deliveryNote)
 				requireSettlementIntent(t, f, lead, false)
 			case link.OutcomeTimedOut:
-				f.requireLead(t, lead, "failed", lead.run, 0, "machine_did_not_answer", false, true, 2)
-				f.requireNote(t, lead, 2, 1, 2, failedNote)
+				f.requireLead(t, lead, "failed", lead.run, 0, "machine_did_not_answer", false, true, 4)
+				f.requireNote(t, lead, 4, 3, 4, failedNote)
 				requireSettlementIntent(t, f, lead, true)
 			default:
 				f.requireSnapshot(t, lead, before)
@@ -169,6 +172,81 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 			testSettlementTerminalPrecedence(t, f, ownerStop)
 		}
 	})
+}
+
+// TestAgentSettlementQueuesStopAtOnce requires the stop that the settling write itself queues
+// when a held start or a prompt settles as failed, without waiting for the sweep (issue 1762).
+func TestAgentSettlementQueuesStopAtOnce(t *testing.T) {
+	cases := []struct {
+		name               string
+		approved, attached bool
+	}{
+		{"ApprovedAndConnected", true, true},
+		{"MachineAbsent", true, false},
+		{"MachineNotApproved", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSettlementFixture(t)
+			var machine string
+			if tc.approved {
+				machine = f.machine(t)
+			} else {
+				requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					waiting, err := f.registry.CreateWaiting(ctx, tx, machines.NewMachine{
+						PublicKey: make([]byte, 32), HostName: "Waiting scripted machine", TokenID: recordsID(t),
+					})
+					machine = waiting.ID
+					return err
+				}), "The unapproved fixture machine could not be created.")
+			}
+			presence := &stopPresenceDouble{State: link.NewState(f.db, f.registry, link.NewHub())}
+			if tc.attached {
+				presence.machine, presence.stream, presence.held = machine, recordsID(t), true
+			}
+			f.service.commands = presence
+
+			start := f.lead(t, machine, "starting", true)
+			settleAgentDouble(t, f, agentSettlement(t, start, link.CommandStartAgent, link.OutcomeExpired, 0))
+			f.requireLead(t, start, "failed", "", 0, "start_not_delivered", true, true, 2)
+			requireImmediateStop(t, f, start, tc.approved && tc.attached, 1)
+
+			prompt := f.lead(t, machine, "working", true)
+			settleAgentDouble(t, f, agentSettlement(t, prompt, link.CommandPrompt, link.OutcomeTimedOut, 1))
+			f.requireLead(t, prompt, "failed", prompt.run, 0, "machine_did_not_answer", false, true, 2)
+			requireImmediateStop(t, f, prompt, tc.approved && tc.attached, 2)
+		})
+	}
+}
+
+// requireImmediateStop requires the lead's stop intent and, when want holds, one unsettled stop
+// command that its intent points to and that carries its exact start; total counts the
+// machine's unsettled stop commands so far.
+func requireImmediateStop(t *testing.T, f *leadReportsFixture, lead reportLead, want bool, total int) {
+	t.Helper()
+	requireSettlementIntent(t, f, lead, true)
+	id := storetest.Scalar[string](t, f.observer, `
+SELECT coalesce(command_id, '') FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3
+`, lead.machine, lead.agent, lead.start)
+	count := storetest.Scalar[int](t, f.observer, `
+SELECT count(*) FROM link_commands WHERE machine_id = $1 AND action = 'stop_agent' AND outcome IS NULL`, lead.machine)
+	if !want {
+		if id != "" || count != 0 {
+			t.Fatalf("The settlement queued a stop on a machine that is absent or not approved: %d unsettled stop commands.", count)
+		}
+		return
+	}
+	if id == "" || count != total {
+		t.Fatalf("The settling write left %d unsettled stop commands and an intent without a command (%t). Want %d and a command.",
+			count, id == "", total)
+	}
+	payload := storetest.Scalar[[]byte](t, f.observer, `
+SELECT payload FROM link_commands WHERE machine_id = $1 AND id = $2 AND action = 'stop_agent' AND outcome IS NULL`, lead.machine, id)
+	command := new(linkv1.Command)
+	if err := proto.Unmarshal(payload, command); err != nil ||
+		command.GetStopAgent().GetAgentId() != lead.agent || command.GetStopAgent().GetStartId() != lead.start {
+		t.Fatal("The queued stop command does not carry the exact failed start.")
+	}
 }
 
 func testSettlementTerminalPrecedence(t *testing.T, f *leadReportsFixture, ownerStop bool) {

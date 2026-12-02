@@ -513,6 +513,56 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 	})
 }
 
+// TestAgentActionGuards gives two guards of the agent actions a case of their own (issue 1773).
+func TestAgentActionGuards(t *testing.T) {
+	f := newActionsFixture(t)
+
+	t.Run("HeldMachineNotApproved", func(t *testing.T) {
+		var waiting machines.Machine
+		requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			waiting, err = f.registry.CreateWaiting(ctx, tx, machines.NewMachine{
+				PublicKey: make([]byte, 32), HostName: "Waiting scripted machine", TokenID: recordsID(t),
+			})
+			return err
+		}), "The unapproved fixture machine could not be created.")
+		stream := recordsID(t)
+		_, err := f.commands.BecomeCurrent(t.Context(), waiting.ID, stream, "127.0.0.1", link.RunAnnouncement{ID: recordsID(t), FirstEventNumber: 1})
+		requireRecordsWrite(t, err, "Link could not admit the unapproved scripted stream.")
+		f.commands.mu.Lock()
+		f.commands.streams[waiting.ID] = stream
+		f.commands.mu.Unlock()
+		f.commands.connect(waiting.ID)
+
+		lead := f.idleLead(t, waiting.ID)
+		before := f.observe(t, lead)
+		_, err = callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage}, actionKey(t))
+		requireActionRefusal(t, err, connect.CodeUnavailable, actionOffline)
+		f.requireNoAction(t, lead, before)
+	})
+
+	t.Run("StopOfIntentWithCommand", func(t *testing.T) {
+		lead := f.lead(t, f.connected, "working", true)
+		// An automatic stop has queued its attempt before the owner's stop.
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			if err := f.service.putStopIntent(ctx, tx, lead.machine, lead.agent, lead.start, false, nil, time.Now()); err != nil {
+				return err
+			}
+			return f.service.queueStopAttempt(ctx, tx, lead.machine, stopTarget{AgentID: lead.agent, StartID: lead.start})
+		})
+		queued := f.requireStops(t, lead, 1)[0]
+
+		_, err := callAction(t, f, f.client.StopAgent, &webv1.StopAgentRequest{AgentId: lead.agent}, actionKey(t))
+		requireActionReply(t, err)
+		intent := f.ownerIntent(t, lead)
+		intent.command = &queued
+		f.requireIntent(t, intent, true)
+		if got := f.requireStops(t, lead, 1); got[0] != queued {
+			t.Error("The owner's stop replaced the outstanding attempt of the automatic stop.")
+		}
+	})
+}
+
 var errActionQueueFault = errors.New("The scripted command queue refused the action.")
 
 // actionCommandsDouble stores real Link commands and stands in for the hub's held presence.

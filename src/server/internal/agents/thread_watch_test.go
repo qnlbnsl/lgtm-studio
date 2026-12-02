@@ -177,6 +177,41 @@ func TestAgentThreadOrderedRevision(t *testing.T) {
 	requireThreadWatchError(t, stream, connect.CodeUnauthenticated, "Sign in again to reopen this watch.")
 }
 
+// TestAgentThreadLiveRefusalSubject requires the subject of a refusal note in the live frame that a
+// real refusal report produces, and keeps the replacement snapshot as a control (issue 1751).
+func TestAgentThreadLiveRefusalSubject(t *testing.T) {
+	f := newThreadOutputFixture(t)
+	watch := serveThreadWatch(t, f.leadRecordsFixture, nil, nil)
+	stream := watch.open(t, f.agentID, watch.credential)
+	requireThreadSnapshot(t, nextThreadFrame(t, stream), uint64(recordsFeedHead(t, f.observer)), 1, false, 1, 1)
+
+	subject := "Run the command git push to the remote"
+	f.apply(t, f.machine, noteOutput(recordsID(t), subject))
+	head := uint64(recordsFeedHead(t, f.observer))
+	// The same write saves the lead after the thread item, so the item has its own feed position.
+	saved := storetest.Scalar[int64](t, f.observer,
+		"SELECT position FROM feed WHERE topic = 'agent_thread' AND scope = $1 AND key = '2/2'", f.agentID)
+	requireRefusalNote := func(item *webv1.ThreadItem, frame string) {
+		t.Helper()
+		if item.GetNumber() != 2 || item.GetThreadRevision() != 2 || item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_NOTE ||
+			item.GetNote().GetKind() != webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED ||
+			item.GetNote().Subject == nil || item.GetNote().GetSubject() != subject {
+			t.Fatalf("The %s carried note kind %v with subject %q. It must carry the refusal with its exact subject.",
+				frame, item.GetNote().GetKind(), item.GetNote().GetSubject())
+		}
+	}
+	live := nextThreadFrame(t, stream)
+	if live.GetPosition().GetValue() != uint64(saved) || live.GetSaved() == nil {
+		t.Fatalf("The live frame was not the saved refusal note at feed position %d.", saved)
+	}
+	requireRefusalNote(live.GetSaved(), "live frame")
+	_ = stream.Close()
+
+	stream = watch.open(t, f.agentID, watch.credential)
+	list := requireThreadSnapshot(t, nextThreadFrame(t, stream), head, 2, false, 1, 2)
+	requireRefusalNote(list.GetItems()[1], "replacement snapshot")
+}
+
 type threadWatchHandlerDouble struct {
 	lgtmv1connect.UnimplementedAgentServiceHandler
 	service *Service

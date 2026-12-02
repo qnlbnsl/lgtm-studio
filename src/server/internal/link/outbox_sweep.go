@@ -64,8 +64,8 @@ func (s *State) SweepCommands(ctx context.Context) error {
 
 func (s *State) sweepCommandPages(ctx context.Context, query string, cutoff time.Time, prune bool, busy map[string]bool) error {
 	after := commandSweepKey{dueAt: pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true}}
-	failedTimeouts := make(map[string]bool)
-	var firstTimeoutErr error
+	failedMachines := make(map[string]bool)
+	var firstErr error
 	for ctx.Err() == nil {
 		var page []commandSweepKey
 		err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -81,13 +81,13 @@ func (s *State) sweepCommandPages(ctx context.Context, query string, cutoff time
 			return err
 		})
 		if err != nil {
-			return cmp.Or(firstTimeoutErr, err)
+			return cmp.Or(firstErr, err)
 		}
 
 		groups := make(map[string][]int64)
 		var machinesInOrder []string
 		for _, ref := range page {
-			if busy[ref.machineID] || failedTimeouts[ref.machineID] {
+			if busy[ref.machineID] || failedMachines[ref.machineID] {
 				continue
 			}
 			if groups[ref.machineID] == nil {
@@ -97,7 +97,7 @@ func (s *State) sweepCommandPages(ctx context.Context, query string, cutoff time
 		}
 		for _, machineID := range machinesInOrder {
 			if err := ctx.Err(); err != nil {
-				return cmp.Or(firstTimeoutErr, err)
+				return cmp.Or(firstErr, err)
 			}
 			err := s.sweepCommandBatch(ctx, machineID, groups[machineID], cutoff, prune)
 			switch err {
@@ -105,12 +105,9 @@ func (s *State) sweepCommandPages(ctx context.Context, query string, cutoff time
 			case errCommandSweepBusy:
 				busy[machineID] = true
 			default:
-				if prune {
-					return err
-				}
-				// Retry this machine's timeouts on the next sweep.
-				failedTimeouts[machineID] = true
-				firstTimeoutErr = cmp.Or(firstTimeoutErr, err)
+				// Retry this machine's timeouts or deletes on the next sweep, and go on with the others.
+				failedMachines[machineID] = true
+				firstErr = cmp.Or(firstErr, err)
 			}
 		}
 		if len(page) < commandSweepPageSize {
@@ -118,7 +115,7 @@ func (s *State) sweepCommandPages(ctx context.Context, query string, cutoff time
 		}
 		after = page[len(page)-1]
 	}
-	return cmp.Or(firstTimeoutErr, ctx.Err())
+	return cmp.Or(firstErr, ctx.Err())
 }
 
 func (s *State) sweepCommandBatch(ctx context.Context, machineID string, sequences []int64, cutoff time.Time, prune bool) error {

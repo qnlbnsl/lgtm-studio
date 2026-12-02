@@ -260,15 +260,23 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 					t.Error("A refused call reached a generated service double.")
 				}
 				deadlines, clears := installed.Load(), cleared.Load()
-				for i, body := range [][]byte{sentinel, append(bytes.Clone(sentinel), protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 1)...)} {
-					reply := sendProjectRequest(t, server, route, body, "proto", false, projectAllowedOrigin, live)
+				// Issue 1725: the decoder removes the marker and keeps every other unknown field, including
+				// a field whose payload holds bytes shaped like the marker.
+				number := protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 1)
+				lookalike := protowire.AppendBytes(protowire.AppendTag(nil, 101, protowire.BytesType), sentinel)
+				unrelated := append(bytes.Clone(number), lookalike...)
+				for i, valid := range []struct{ body, unknown []byte }{
+					{sentinel, nil},
+					{append(append(append(bytes.Clone(number), sentinel...), lookalike...), sentinel...), unrelated},
+				} {
+					reply := sendProjectRequest(t, server, route, valid.body, "proto", false, projectAllowedOrigin, live)
 					reply.requireSuccess(t, route)
 					got := calls.last.Load()
 					if calls.count.Load() != before+int32(i)+1 || got == nil || got.procedure != route.procedure {
 						t.Fatal("The valid signed-in call must reach the matching generated handler once.")
 					}
-					if bytes.Contains(got.unknown, sentinel) {
-						t.Error("The valid binary call delivered the reserved decode marker to the generated handler.")
+					if !bytes.Equal(got.unknown, valid.unknown) {
+						t.Errorf("The valid binary call delivered unknown fields %x to the generated handler, want %x.", got.unknown, valid.unknown)
 					}
 				}
 				if route.watch && (installed.Load() <= deadlines || cleared.Load() <= clears) {

@@ -17,7 +17,12 @@ import (
 func TestSprintFiveProjectSchema(t *testing.T) {
 	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
 	s, observer, _ := authtest.ClockStore(t, at)
+	// Each case can run alone, so the parent applies the manifest once (issue 1728).
+	if err := s.Migrate(t.Context(), projects.Migrations()); err != nil {
+		t.Fatal("The Projects manifest could not be applied before the schema cases.")
+	}
 	t.Run("Manifest", func(t *testing.T) {
+		// The parent applied the manifest already, so both runs repeat an application.
 		for run := 1; run <= 2; run++ {
 			if err := s.Migrate(t.Context(), projects.Migrations()); err != nil {
 				t.Fatalf("Projects manifest application %d failed.", run)
@@ -44,6 +49,20 @@ VALUES ($1, $2, $3, $4, $5)`
 		execProjectMigrationSQL(t, observer, insert, projectMigrationID(t), repositoryID, projectMigrationID(t), "/work/two", nil)
 		execProjectMigrationSQL(t, observer, insert, projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/three", nil)
 		rejectProjectMigrationSQL(t, observer, "23505", insert, projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/four", holder)
+
+		// A saved first commit does not lift the uniqueness of the holder (issue 1727).
+		const insertWithCommit = `
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, held_by_agent_id, first_commit)
+VALUES ($1, $2, $3, $4, $5, $6)`
+		committedHolder := projectMigrationID(t)
+		execProjectMigrationSQL(t, observer, insertWithCommit,
+			projectMigrationID(t), repositoryID, projectMigrationID(t), "/work/five", committedHolder, "first-commit")
+		rejectProjectMigrationSQL(t, observer, "23505", insertWithCommit,
+			projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/six", committedHolder, "other-commit")
+		rejectProjectMigrationSQL(t, observer, "23505", insertWithCommit,
+			projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/seven", committedHolder, nil)
+		rejectProjectMigrationSQL(t, observer, "23505", insertWithCommit,
+			projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/eight", holder, "first-commit")
 	})
 	t.Run("HistoricalReferences", func(t *testing.T) {
 		requireSprintFiveColumns(t, observer, "projects",
@@ -186,6 +205,26 @@ SELECT EXISTS (
       AND pg_get_indexdef(i.indexrelid, 1, true) = 'held_by_agent_id'
 )`) {
 		t.Error("The checkout holder needs a unique partial index.")
+	}
+	// The holder index covers every set holder, with or without a saved first commit (issue 1727).
+	holderRows := storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index i
+    WHERE i.indrelid = to_regclass('repository_folders') AND i.indisvalid AND i.indisunique
+      AND i.indpred IS NOT NULL AND pg_get_indexdef(i.indexrelid, 1, true) = 'held_by_agent_id'
+)`)
+	if len(holderRows) != 1 {
+		t.Fatal("The checkout holder needs exactly one unique partial index.")
+	}
+	if covered := storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT label FROM (VALUES
+        ('held'::text, 'agent'::text, NULL::text), ('held with commit', 'agent', 'commit'),
+        ('free', NULL, NULL), ('free with commit', NULL, 'commit')
+    ) AS repository_folders(label, held_by_agent_id, first_commit)
+    WHERE (`+holderRows[0]+`) ORDER BY label
+)`); !slices.Equal(covered, []string{"held", "held with commit"}) {
+		t.Error("The checkout holder index must cover every set holder, with or without a saved first commit.")
 	}
 	if !storetest.Scalar[bool](t, observer, `
 SELECT EXISTS (

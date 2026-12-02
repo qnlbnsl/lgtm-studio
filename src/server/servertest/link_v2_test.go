@@ -25,6 +25,7 @@ func TestServerLinkRevisionTwoWiring(t *testing.T) {
 	t.Run("PoolRestart", parallelCase(testFixtureLinkPoolRestart))
 	t.Run("EventRollbackAndAcknowledgements", parallelCase(testFixtureLinkEvents))
 	t.Run("ClaimedSend", parallelCase(testFixtureLinkClaimedSend))
+	t.Run("ClaimedSendError", parallelCase(testFixtureLinkClaimedSendError))
 }
 
 const wiringPassword = "fixture wiring password"
@@ -422,6 +423,53 @@ func testFixtureLinkClaimedSend(t *testing.T) {
 			SELECT dispatched FROM link_commands WHERE id = $1 AND machine_id = $2 AND attempt = $3`,
 			held.commandID, machine.ID, attempt)
 	})
+}
+
+// testFixtureLinkClaimedSendError covers issue 1688: an error of the claimed-send observer ends the stream
+// before the command is sent, and the next stream delivers the command.
+func testFixtureLinkClaimedSendError(t *testing.T) {
+	claims := make(chan string, 2)
+	var refuse atomic.Bool
+	refuse.Store(true)
+	refusal := errors.New("The fixture refused the claimed send.")
+	server := servertest.Start(t, servertest.Options{
+		Password: wiringPassword,
+		LinkSeams: servertest.LinkSeams{
+			BeforeCommandSend: func(_ context.Context, _, commandID string) error {
+				claims <- commandID
+				if refuse.Swap(false) {
+					return refusal
+				}
+				return nil
+			},
+		},
+	})
+	machine, clients := joinFixtureWiringMachine(t, server)
+	observer := fixtureLinkObserver(t, server)
+	stream, closeStream := openFixtureWiringStream(t, server, machine, 0)
+	refused := readFixtureWiringReply(t, stream)
+	approveFixtureWiringMachine(t, clients, machine.ID)
+	commandID := requireFixtureWiringHold(t, refused, "refused command send", claims)
+	reply := refused.Wait(t)
+	if reply.frame != nil || reply.err == nil {
+		t.Fatal("The stream received a frame after the claimed-send observer returned an error.")
+	}
+	if storetest.Scalar[bool](t, observer, "SELECT dispatched FROM link_commands WHERE id = $1", commandID) {
+		t.Fatal("The refused command was marked as dispatched.")
+	}
+
+	closeStream()
+	stream, _ = openFixtureWiringStream(t, server, machine, 0)
+	delivered := readFixtureWiringReply(t, stream)
+	if requireFixtureWiringHold(t, delivered, "retried command send", claims) != commandID {
+		t.Fatal("The next stream claimed a different command than the refused one.")
+	}
+	reply = delivered.Wait(t)
+	command := reply.frame.GetCommand()
+	if reply.err != nil || command.GetId() != commandID ||
+		command.GetSetState().GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED {
+		t.Fatal("The next stream did not deliver the refused command.")
+	}
 }
 
 // parallelCase runs a case side by side with the other cases of its group. Every case opens its own database and

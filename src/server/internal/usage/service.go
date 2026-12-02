@@ -14,7 +14,7 @@ import (
 
 // Service answers UsageService and applies the usage reports of the machines.
 type Service struct {
-	// The calls of findings answer unimplemented until the findings item of part 4 lands.
+	// The findings answer ListUsageFindings and ActOnUsageFinding in findings.go.
 	lgtmv1connect.UnimplementedUsageServiceHandler
 	store         *store.Store
 	sessions      *auth.Sessions
@@ -52,12 +52,6 @@ func (s *Service) GetUsage(ctx context.Context, req *connect.Request[webv1.GetUs
 		return nil, usageReadError(err)
 	}
 	return connect.NewResponse(response), nil
-}
-
-// findingTurns returns the turns that a finding references. Findings are not recorded yet, so every
-// finding is unknown.
-func (s *Service) findingTurns(context.Context, *store.ReadTx, string) (*findingScope, error) {
-	return nil, errFindingMissing
 }
 
 func usageReadError(err error) error {

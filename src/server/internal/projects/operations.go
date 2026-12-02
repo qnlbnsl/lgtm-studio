@@ -226,8 +226,11 @@ func (s *Service) waitFolderOperation(ctx context.Context, id string) (folderRes
 		if err := ctx.Err(); err != nil {
 			return folderResult{}, folderWaitError(err)
 		}
-		if err != nil || result.state != "open" {
-			return result, err
+		if err != nil {
+			return folderResult{}, errFolderWaitRead
+		}
+		if result.state != "open" {
+			return result, nil
 		}
 		select {
 		case <-ctx.Done():

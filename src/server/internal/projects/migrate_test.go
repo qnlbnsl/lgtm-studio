@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -250,6 +251,55 @@ SELECT EXISTS (
 			t.Errorf("The planned index on %s beginning with %s is missing.", index.table, index.first)
 		}
 	}
+	// Each partial index of the operations covers its own states, so the two conditions cannot swap (issue 1680).
+	for _, index := range []struct {
+		first  string
+		states []string
+	}{
+		{first: "machine_id", states: []string{"open", "unknown"}},
+		{first: "retention_started_at", states: []string{"failed", "succeeded", "unknown"}},
+	} {
+		if got := folderOperationIndexStates(t, observer, index.first); !slices.Equal(got, index.states) {
+			t.Errorf("The partial index on folder_operations beginning with %s covers the states %v, want %v.",
+				index.first, got, index.states)
+		}
+	}
+
+	// A settled operation keeps its target and reply after its repository is deleted (issue 1680).
+	t.Run("settled operation outlives its repository", func(t *testing.T) {
+		targetID, operationID := projectMigrationID(t), projectMigrationID(t)
+		execProjectMigrationSQL(t, observer, insertRepo, targetID, "removed", "main", nil, nil, false)
+		execProjectMigrationSQL(t, observer, insertOperation, operationID, machineID,
+			"settled-before-deletion", "add", targetID, projectMigrationID(t), "succeeded", []byte{7, 8}, nil, nil)
+		execProjectMigrationSQL(t, observer, "DELETE FROM repositories WHERE id = $1", targetID)
+		if !storetest.Scalar[bool](t, observer, `
+SELECT EXISTS (
+    SELECT FROM folder_operations
+    WHERE id = $1 AND target_repository_id = $2 AND state = 'succeeded' AND reply = $3 AND failure IS NULL
+)`, operationID, targetID, []byte{7, 8}) {
+			t.Fatal("Deleting the repository removed or changed the settled operation that points at it.")
+		}
+	})
+}
+
+// folderOperationIndexStates evaluates the condition of the one valid partial index on
+// folder_operations that begins with the named column, and returns the states it covers in order.
+func folderOperationIndexStates(t *testing.T, observer *pgx.Conn, first string) []string {
+	t.Helper()
+	predicates := storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index i
+    WHERE i.indrelid = to_regclass('folder_operations') AND i.indisvalid AND i.indpred IS NOT NULL
+      AND pg_get_indexdef(i.indexrelid, 1, true) = $1
+)`, first)
+	if len(predicates) != 1 {
+		t.Fatalf("Want one partial index on folder_operations beginning with %s, found %d.", first, len(predicates))
+	}
+	return storetest.Scalar[[]string](t, observer, `
+SELECT ARRAY(
+    SELECT state FROM (VALUES ('open'::text), ('unknown'), ('succeeded'), ('failed')) AS folder_operations(state)
+    WHERE (`+predicates[0]+`) ORDER BY state
+)`)
 }
 
 func requireProjectMigrationTables(t *testing.T, observer *pgx.Conn, want bool) {

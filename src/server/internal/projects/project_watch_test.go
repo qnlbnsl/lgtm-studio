@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,6 +249,47 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 		position := projectWatchHead(t, db)
 		requireWatchedProjectSnapshot(t, result.stream.Msg(), previous, project)
 		requireWatchedProjectSave(t, nextWatchedProject(t, result.stream, "the save after the snapshot head"), position, changed)
+	})
+
+	// A save names one project, and the watch loads that project, not the newest one (issue 1741).
+	t.Run("OlderProjectSave", func(t *testing.T) {
+		db := newProjectWatchStore(t, nil)
+		sessions := auth.NewSessions(db, auth.Password{})
+		base, _ := watchSessionContext(t, sessions)
+		older, olderRepository := watchedProjectSeed(t, "Older project")
+		newer, newerRepository := watchedProjectSeed(t, "Newer project")
+		third, thirdRepository := watchedProjectSeed(t, "Third project")
+		head := writeWatchSeed(t, db, func(ctx context.Context, tx *store.Tx) error {
+			for _, seed := range []struct {
+				project    *webv1.Project
+				repository *webv1.Repository
+			}{{older, olderRepository}, {newer, newerRepository}, {third, thirdRepository}} {
+				if err := insertWatchedProject(ctx, tx, seed.project, seed.repository); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		ordered := []*webv1.Project{older, newer, third}
+		slices.SortFunc(ordered, func(a, b *webv1.Project) int { return strings.Compare(a.Id, b.Id) })
+		client, _ := serveProjectWatch(t, db, sessions, base)
+		stream := openProjectsWatch(t, client)
+		requireWatchedProjectSnapshot(t, nextWatchedProject(t, stream, "the snapshot of three projects"), head, ordered...)
+
+		// The saved project has neither the highest identifier nor the last write.
+		target := ordered[0]
+		if target.Id == third.Id {
+			target = ordered[1]
+		}
+		changed := proto.CloneOf(target)
+		changed.Branch = proto.String("work/older-project-branch")
+		position := writeWatchSeed(t, db, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET branch = $2 WHERE id = $1", changed.Id, changed.Branch); err != nil {
+				return err
+			}
+			return tx.Record(store.ChangeRef{Topic: watchedProjectTopic, Key: changed.Id, Change: store.Saved})
+		})
+		requireWatchedProjectSave(t, nextWatchedProject(t, stream, "the save of the older project"), position, changed)
 	})
 
 	t.Run("Refresh", func(t *testing.T) {

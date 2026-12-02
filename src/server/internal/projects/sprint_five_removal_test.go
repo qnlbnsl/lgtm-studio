@@ -22,6 +22,48 @@ func TestSprintFiveProjectRemoval(t *testing.T) {
 	t.Run("ConflictRollsBack", testRemovalRollsBackProjectCleanup)
 	t.Run("RemovalWinsLateReport", func(t *testing.T) { testRemovalAgainstLateCreation(t, false) })
 	t.Run("ReportWinsRemoval", func(t *testing.T) { testRemovalAgainstLateCreation(t, true) })
+	t.Run("SharedRefreshOnce", testRemovalSharesRefresh)
+	t.Run("InspectionAndAttachmentUnstamped", testRemovalLeavesFolderOperationsUnstamped)
+}
+
+// testRemovalSharesRefresh lets an earlier part record the repository refresh in the same write,
+// and requires one refresh in the feed (issue 1765).
+func testRemovalSharesRefresh(t *testing.T) {
+	report := newReportFixture(t, reportControls{})
+	refresh := removalRepositoryRef("refresh", store.Saved)
+	earlierRefreshDouble := link.PartHooks{MachineRemoved: func(_ context.Context, tx *store.Tx, _ string) error {
+		return tx.RecordOnce(refresh)
+	}}
+	f := sprintFiveRemovalFixture(t, report, link.PartHooks{MachineRemoved: report.service.RemoveMachine}, earlierRefreshDouble)
+	seedRepository(t, report, f.machine, repositoryOrigin{})
+	head := repositoryFeedHead(t, report)
+	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
+	f.requireRemovedMachine(t, f.machine)
+	requireRepositoryCounts(t, report, 0, 0)
+	f.requireFeed(t, head, removalMachineRef(f.machine), refresh)
+}
+
+// testRemovalLeavesFolderOperationsUnstamped requires that removal stamps the retention time only
+// on creations. An inspection and an attachment that it closes start their retention when the
+// retirement pass first observes them, as before sprint 5 (issue 1765).
+func testRemovalLeavesFolderOperationsUnstamped(t *testing.T) {
+	f := newRemovalFixture(t, false)
+	inspect := f.admit(t, "inspection open at removal", false)
+	add := f.admit(t, "attachment open at removal", true)
+	// Without their Link commands, the removal hook of Projects closes both operations itself.
+	f.disconnect(t)
+	f.exec(t, "DELETE FROM link_commands WHERE machine_id = $1", f.machine)
+	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
+	for _, closed := range []struct {
+		kind string
+		op   reportOperation
+	}{{"inspection", inspect}, {"attachment", add}} {
+		f.requireFailure(t, closed.op, "machine_removed", connect.CodeNotFound, removalMachineMessage)
+		if !repositoryObserve[bool](t, f.reportFixture,
+			"SELECT retention_started_at IS NULL FROM folder_operations WHERE id = $1", closed.op.id) {
+			t.Errorf("Removal stamped the retention time of the closed %s.", closed.kind)
+		}
+	}
 }
 
 func seedHeldRemovalProject(t *testing.T, f *reportFixture) (*webv1.Project, *webv1.Repository) {

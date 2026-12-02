@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -352,6 +353,31 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 				t.Fatalf("Project hook registration did not install the folder %s route.", name)
 			}
 		}
+	})
+
+	// The assembled startup refuses a Projects route that another part holds already (issue 1711).
+	t.Run("DuplicateRouteRefusesStartup", func(t *testing.T) {
+		t.Parallel()
+		cfg, _ := appConfig(t)
+		output := new(fixtureLog)
+		seams := agentAppSeams{beforeAgentHooks: func(state *link.State) error {
+			// The Agents routes do not overlap this one, so only the Projects registration fails.
+			return state.RegisterPart(link.PartHooks{ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+				link.ReportFolderSeen: func(context.Context, *store.Tx, string, *linkv1.Event) error { return nil },
+			}})
+		}}
+		server, err := Start(withAgentAppSeams(t.Context(), seams), cfg, slog.New(slog.NewJSONHandler(output, nil)))
+		if server != nil {
+			_ = server.Close()
+			t.Error("Startup admitted a Projects route that another part holds.")
+		}
+		if err == nil || !strings.Contains(err.Error(), "A link part route is already registered.") {
+			t.Error("Startup did not return the duplicate-route refusal of the Projects registration.")
+		}
+		if strings.Contains(output.String(), readyMessage) {
+			t.Error("Startup reported readiness after the Projects route collision.")
+		}
+		requireClosed(t, cfg.ListenAddr)
 	})
 
 	t.Run("DiscoveryAndGuards", runParallel(testProjectAppGuards))
@@ -1329,33 +1355,6 @@ func requireProjectSocketEOF(t *testing.T, reader io.Reader) {
 	}
 }
 
-func requireProjectSocketEnd(t *testing.T, tcp *net.TCPConn, body io.Reader) {
-	t.Helper()
-	var header [5]byte
-	n, err := io.ReadFull(body, header[:])
-	if n == 0 && projectSocketClosed(err) {
-		boundProjectSocketRead(t, tcp)
-		requireProjectSocketEOF(t, tcp)
-		return
-	}
-	if err != nil {
-		t.Fatalf("The lagged socket did not close or send a complete terminal header. %v", err)
-	}
-	size := binary.BigEndian.Uint32(header[1:])
-	if header[0] != 2 || size > 4096 {
-		t.Fatal("The lagged socket sent another data frame instead of its terminal response.")
-	}
-	var end struct {
-		Error struct{ Code, Message string }
-	}
-	payload := make([]byte, size)
-	if _, err := io.ReadFull(body, payload); err != nil || json.Unmarshal(payload, &end) != nil ||
-		end.Error.Code != "aborted" || end.Error.Message != projectLagSentence {
-		t.Fatal("The lagged socket did not return the fixed aborted response.")
-	}
-	requireProjectSocketEOF(t, body)
-}
-
 func testProjectAppSocketLag(t *testing.T) {
 	f := startProjectApp(t)
 	tcp, body := openProjectSocket(t, f)
@@ -1406,16 +1405,17 @@ func testProjectAppSocketLag(t *testing.T) {
 		t.Fatal("The fixture could not restore the socket's receive capacity.")
 	}
 	boundProjectSocketRead(t, tcp)
-	if n, err := io.CopyN(io.Discard, body, size); err != nil {
-		if !projectSocketClosed(err) {
-			t.Fatalf("The partially written watch frame did not end with a closed connection. Read %d of %d bytes with error %v.", n, size, err)
-		}
-		boundProjectSocketRead(t, tcp)
-		requireProjectSocketEOF(t, tcp)
-	} else {
-		boundProjectSocketRead(t, tcp)
-		requireProjectSocketEnd(t, tcp, body)
+	// Lag interrupts the write in progress (issue 1711). The kernel buffers hold far less than the
+	// frame, so a write that ignored the lag would complete the frame here.
+	n, err := io.CopyN(io.Discard, body, size)
+	if err == nil {
+		t.Fatal("The lagged watch completed its partially written frame instead of interrupting the write.")
 	}
+	if !projectSocketClosed(err) {
+		t.Fatalf("The partially written watch frame did not end with a closed connection. Read %d of %d bytes with error %v.", n, size, err)
+	}
+	boundProjectSocketRead(t, tcp)
+	requireProjectSocketEOF(t, tcp)
 	requireProjectSnapshot(t, f.watch(t), f.head(t), []*webv1.Repository{large})
 }
 

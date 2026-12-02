@@ -78,6 +78,7 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 		MachineRemoved:     service.RemoveMachine,
 		AllowAgentStart:    service.AllowAgentStart,
 		AgentStartsApplied: service.AgentStartsApplied,
+		InventoryRole:      link.InventoryAgents,
 	}
 	if edit != nil {
 		edit(&hooks)

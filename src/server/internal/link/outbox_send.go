@@ -158,11 +158,13 @@ func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, com
 			return err
 		}
 		if !handoffCommitted && machine.Approval == machines.ApprovalApproved && !firstFramePending {
-			// Commit a possible handoff before taking the transport turn. The marker survives reassignment.
+			// Commit a possible handoff before taking the transport turn. The marker survives reassignment,
+			// so a retry whose marker is already stored skips this write and sends in this transaction.
 			grace := pgtype.Interval{Microseconds: commandRetryGrace.Microseconds(), Valid: true}
 			tag, err := tx.Exec(ctx, `
 UPDATE link_commands SET handoff_started = true
 `+claimedCommandFence+`
+  AND NOT handoff_started
   AND action <> 'set_state' AND (action <> 'start_agent' OR $6)
   AND expires_at > clock_timestamp() - $5::interval`, append(claim, grace, inventoryReceived)...)
 			if err != nil {
@@ -180,7 +182,7 @@ UPDATE link_commands SET handoff_started = true
 SELECT action, expires_at, clock_timestamp()
 FROM link_commands
 `+claimedCommandFence+`
-  AND (action = 'set_state' OR ($5 AND handoff_started))`, append(claim, handoffCommitted)...).Scan(&action, &expiresAt, &databaseNow)
+  AND (action = 'set_state' OR handoff_started)`, claim...).Scan(&action, &expiresAt, &databaseNow)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
