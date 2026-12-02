@@ -20,6 +20,10 @@ const (
 	CommandStopAgent       CommandKind = "stop_agent"
 	CommandDescribeHarness CommandKind = "describe_harness"
 	CommandMakeRepository  CommandKind = "make_repository"
+	// CommandAnswerRequest answers a request that an agent waits on. Stage 1, part 2.
+	CommandAnswerRequest CommandKind = "answer_request"
+	// CommandSetLevel sets the mode of a living session to a permission level. Stage 1, part 2.
+	CommandSetLevel CommandKind = "set_level"
 )
 
 type ReportKind string
@@ -37,6 +41,10 @@ const (
 	ReportHarnessesFound   ReportKind = "harnesses_found"
 	// ReportAccountUsageObserved is a reading of an account's limits. Stage 1, part 4.
 	ReportAccountUsageObserved ReportKind = "account_usage_observed"
+	// ReportRequestAsked is a request that an agent waits on. Stage 1, part 2.
+	ReportRequestAsked ReportKind = "request_asked"
+	// ReportRequestClosed is a request that the adapter withdrew. Stage 1, part 2.
+	ReportRequestClosed ReportKind = "request_closed"
 )
 
 type SettlementOutcome string
@@ -138,10 +146,11 @@ var (
 )
 
 // requiredSettlement names the new settlements whose absent owner fails the write even before the seal.
+// The two commands of requests and levels need an owner, because only an owner enqueues them.
 func requiredSettlement(kind CommandKind) bool {
 	switch kind {
 	case CommandStartAgent, CommandPrompt, CommandSteer, CommandCancelTurn, CommandStopAgent, CommandDescribeHarness,
-		CommandMakeRepository:
+		CommandMakeRepository, CommandAnswerRequest, CommandSetLevel:
 		return true
 	default:
 		return false
@@ -149,10 +158,12 @@ func requiredSettlement(kind CommandKind) bool {
 }
 
 // requiredReport names the new ordinary reports whose absent owner fails the write even before the seal.
+// A request without an owner fails the write, so that an agent never waits on a request that the
+// server dropped.
 func requiredReport(kind ReportKind) bool {
 	switch kind {
 	case ReportAgentStarted, ReportAgentStartFailed, ReportThreadOutput, ReportMessageDelivered, ReportTurnEnded, ReportAgentEnded,
-		ReportHarnessDescribed, ReportRepositoryMade:
+		ReportHarnessDescribed, ReportRepositoryMade, ReportRequestAsked, ReportRequestClosed:
 		return true
 	default:
 		return false

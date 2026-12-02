@@ -92,7 +92,7 @@ func TestAgentAppRegistration(t *testing.T) {
 			}
 		}
 		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='agents' AND version>=1)
-			AND EXISTS (SELECT FROM schema_migrations WHERE part='link' AND version=5)`) {
+			AND EXISTS (SELECT FROM schema_migrations WHERE part='link' AND version>=5)`) {
 			t.Error("Startup did not apply the Agents and Link manifests before listening.")
 		}
 

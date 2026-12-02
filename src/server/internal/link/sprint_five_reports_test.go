@@ -280,7 +280,7 @@ func testThreadReportShape(t *testing.T, s reportShape) {
 	}}
 	noteShape := reportShape{note, s.kind}
 	noteShape.enum(t, "kind", 4, 3)
-	noteShape.enum(t, "note.kind", 2, 1)
+	noteShape.enum(t, "note.kind", 3, 1, 2)
 	noteShape.text(t, "note.subject", 1024, true)
 
 	t.Run("MissingPart", func(t *testing.T) {

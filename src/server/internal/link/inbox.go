@@ -272,6 +272,14 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && ValidAccountUsage(report.AccountUsageObserved) {
 			return ReportAccountUsageObserved
 		}
+	case *linkv1.Event_RequestAsked:
+		if report != nil && validRequestAsked(report.RequestAsked) {
+			return ReportRequestAsked
+		}
+	case *linkv1.Event_RequestClosed:
+		if report != nil && validRequestClosed(report.RequestClosed) {
+			return ReportRequestClosed
+		}
 	}
 	return ""
 }
@@ -362,7 +370,8 @@ func validThreadOutput(report *linkv1.ThreadOutput) bool {
 			validReportText(part.Tool.Preview, 2<<10) && part.Tool.OutputBytes <= toolOutputLimit
 	case *linkv1.ThreadOutput_Note:
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
-			part != nil && part.Note != nil && part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+			part != nil && part.Note != nil && (part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
+			part.Note.Kind == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK) &&
 			validOptionalReportText(part.Note.Subject, 1024)
 	case *linkv1.ThreadOutput_ToolOutput:
 		return report.Kind == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOL_OUTPUT &&
@@ -583,4 +592,166 @@ func ValidTurnUsage(rows []*linkv1.TurnModelUsage) bool {
 		}
 	}
 	return true
+}
+
+// The bounds of a reported request. Stage 1, part 2. The bounds of a form's options and questions
+// are shared with the answer in agent_actions.go.
+const (
+	requestTitleLimit       = 512
+	requestCommandLimit     = 8_192
+	requestFolderLimit      = 8_192
+	requestPreviewLimit     = 4_096
+	requestPathLimit        = 1_024
+	requestPathCount        = 32
+	requestHostLimit        = 255
+	requestToolLimit        = 128
+	requestChoiceLimit      = 8
+	requestChoiceLabel      = 128
+	requestMessageLimit     = 4_096
+	requestQuestionHeader   = 128
+	requestQuestionText     = 2_048
+	requestOptionLabel      = 256
+	requestOptionDescribing = 1_024
+)
+
+// validRequestAsked checks the shape and bounds of a reported request. It names the agent, start,
+// run and turn, a request number from 1, an optional item, and exactly one body. The Requests part
+// decides everything that depends on stored state, such as the agent's level.
+func validRequestAsked(report *linkv1.RequestAsked) bool {
+	if report == nil || !validReportAgent(report.AgentId, report.StartId, report.RunId) ||
+		!validCommandTurn(report.Turn) || !validCommandTurn(report.Request) ||
+		(report.ItemId != nil && !runUUID.MatchString(*report.ItemId)) {
+		return false
+	}
+	switch body := report.Body.(type) {
+	case *linkv1.RequestAsked_Permission:
+		return body != nil && validPermissionAsked(body.Permission)
+	case *linkv1.RequestAsked_Question:
+		return body != nil && validQuestionAsked(body.Question)
+	default:
+		return false
+	}
+}
+
+// validPermissionAsked checks a permission request. A subject, when present, fits its action:
+// a command for Execute, files for Read and Edit, a host for Fetch, and a tool for Tool. A Mode or
+// Sandbox request names no subject. A subject may be absent, because the runner leaves out a key
+// that holds a secret. Only Execute names a folder, and only Mode has choices.
+func validPermissionAsked(asked *linkv1.PermissionAsked) bool {
+	if asked == nil || asked.Action < linkv1.RequestAction_REQUEST_ACTION_READ ||
+		asked.Action > linkv1.RequestAction_REQUEST_ACTION_SANDBOX ||
+		!validReportText(asked.Title, requestTitleLimit) || !validReportText(asked.Preview, requestPreviewLimit) {
+		return false
+	}
+	action := asked.Action
+	switch subject := asked.Subject.(type) {
+	case nil:
+	case *linkv1.PermissionAsked_Command:
+		if subject == nil || action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE ||
+			!validRequiredReportText(subject.Command, requestCommandLimit) {
+			return false
+		}
+	case *linkv1.PermissionAsked_Files:
+		if subject == nil || (action != linkv1.RequestAction_REQUEST_ACTION_READ &&
+			action != linkv1.RequestAction_REQUEST_ACTION_EDIT) || !validRequestFiles(subject.Files) {
+			return false
+		}
+	case *linkv1.PermissionAsked_Host:
+		if subject == nil || action != linkv1.RequestAction_REQUEST_ACTION_FETCH ||
+			!validRequestHost(subject.Host) {
+			return false
+		}
+	case *linkv1.PermissionAsked_Tool:
+		if subject == nil || action != linkv1.RequestAction_REQUEST_ACTION_TOOL || subject.Tool == nil ||
+			!validReportText(subject.Tool.Server, requestToolLimit) ||
+			!validRequiredReportText(subject.Tool.Name, requestToolLimit) {
+			return false
+		}
+	default:
+		return false
+	}
+	if asked.Folder != nil && (action != linkv1.RequestAction_REQUEST_ACTION_EXECUTE ||
+		!validRequiredReportText(*asked.Folder, requestFolderLimit)) {
+		return false
+	}
+	if action != linkv1.RequestAction_REQUEST_ACTION_MODE {
+		return len(asked.Choices) == 0
+	}
+	return validRequestChoices(asked.Choices)
+}
+
+// validRequestFiles accepts at most 32 resolved paths, each a clean absolute path of at most
+// 1,024 bytes.
+func validRequestFiles(files *linkv1.RequestFiles) bool {
+	if files == nil || len(files.Paths) > requestPathCount {
+		return false
+	}
+	for _, resolved := range files.Paths {
+		if !validReportText(resolved, requestPathLimit) || !path.IsAbs(resolved) || path.Clean(resolved) != resolved {
+			return false
+		}
+	}
+	return true
+}
+
+// validRequestHost accepts a host name or address of at most 255 bytes without spaces, slashes or
+// control characters, so that a rule compares the host alone.
+func validRequestHost(host string) bool {
+	if !validRequiredReportText(host, requestHostLimit) {
+		return false
+	}
+	for _, char := range host {
+		if char <= ' ' || char == 0x7f || char == '/' || char == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+// validRequestChoices accepts one to eight choices with distinct numbers. An allowing choice names
+// one of the five levels, and a refusing choice names none.
+func validRequestChoices(choices []*linkv1.RequestChoice) bool {
+	if len(choices) == 0 || len(choices) > requestChoiceLimit {
+		return false
+	}
+	seen := make(map[uint32]bool, len(choices))
+	for _, choice := range choices {
+		if choice == nil || seen[choice.Id] || !validRequiredReportText(choice.Label, requestChoiceLabel) {
+			return false
+		}
+		seen[choice.Id] = true
+		if choice.Allows != validPermissionLevel(choice.Level) ||
+			(!choice.Allows && choice.Level != linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED) {
+			return false
+		}
+	}
+	return true
+}
+
+// validQuestionAsked accepts a form of one to four questions. Each question has a text and at most
+// eight options, and each option has a label.
+func validQuestionAsked(asked *linkv1.QuestionAsked) bool {
+	if asked == nil || !validReportText(asked.Message, requestMessageLimit) ||
+		len(asked.Questions) == 0 || len(asked.Questions) > requestQuestionLimit {
+		return false
+	}
+	for _, question := range asked.Questions {
+		if question == nil || !validReportText(question.Header, requestQuestionHeader) ||
+			!validRequiredReportText(question.Text, requestQuestionText) || len(question.Options) > requestOptionLimit {
+			return false
+		}
+		for _, option := range question.Options {
+			if option == nil || !validRequiredReportText(option.Label, requestOptionLabel) ||
+				!validReportText(option.Description, requestOptionDescribing) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// validRequestClosed checks a withdrawal: the agent, start and run, and a request number from 1.
+func validRequestClosed(report *linkv1.RequestClosed) bool {
+	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		validCommandTurn(report.Request)
 }

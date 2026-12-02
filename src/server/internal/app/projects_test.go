@@ -317,7 +317,7 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 	t.Run("Migration", func(t *testing.T) {
 		t.Parallel()
 		f := startProjectApp(t)
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=4)
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version>=4)
 			AND to_regclass('repositories') IS NOT NULL AND to_regclass('repository_folders') IS NOT NULL
 			AND to_regclass('folder_operations') IS NOT NULL AND to_regclass('projects') IS NOT NULL`) {
 			t.Fatal("Startup became ready without applying the Projects migration.")
@@ -558,7 +558,7 @@ func (f *projectApp) rawProjectWatchError(t *testing.T, message []byte) {
 
 func (f *projectApp) requireMigration(t *testing.T) {
 	t.Helper()
-	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=4)") {
+	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version>=4)") {
 		t.Fatal("The assembled fixture requires startup to apply the Projects migration.")
 	}
 }
