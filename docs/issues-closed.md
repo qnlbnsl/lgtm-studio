@@ -17441,6 +17441,14 @@ What must hold: the owner decides whether a removal on the server ends the machi
 Where: the end of a run in `src/client/internal/link/session.go` (`shutdownRunner`), and `Shutdown` in `src/client/internal/runner/runner.go`. Item s1-surv-C2 owns `session.go`. A runner method that ends every agent, called by the link after a verified removal, would restore the old behaviour.
 Closed on 2026-12-01: repaired by item s1-surv-C2. The orchestrator decided on 2026-12-01 that a verified removal of the machine ends every agent of the machine at once, as before the keeper. The runner's new method `EndAgents` sends `EndNow` to every attached keeper, waits until each keeper's process is gone, and then stops the runner as `Shutdown` does. The link calls it instead of `Shutdown` after a verified "unknown machine" refusal (`isVerifiedRemoval` in `session.go`). `TestSprint5RemovedStopsRunner` passes again, and `TestKeptStartInInventoryAndEndAgents` checks that the agent's process group and its keeper are gone after `EndAgents`.
 
+## 1860. A frozen test of sprint 5 expects a restarted client to end an agent that it had not yet reported
+
+Found on 2026-12-01 by item s1-surv-C1. State: closed.
+What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-client/sprint5_guard_test.go` kills the client before or just after its `AgentStarted` is numbered. It then expects the next client to end the agent before it sends Hello, and to find the guard's process in the client's journal. Since the keeper, the agent lives on in its keeper, the next client attaches to it, and the guard's process is named in the keeper's own journal. All four cases of the test fail.
+What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
+Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
+Closed on 2026-12-02 by item s1-surv-X2 (commit b8c0b183): the check kills the keeper with the crashed client and reads the guard's journal inside the keeper's folder, as the survival design asks; the client suite passes on that commit.
+
 ## 1861. A call of LGTM Studio's tools by a Codex agent ends after 300 seconds of an outage of the server
 
 Found on 2026-12-01 by item s1-surv-C2. State: closed.

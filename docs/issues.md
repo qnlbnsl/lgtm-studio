@@ -9239,13 +9239,6 @@ Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Co
 Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` and `.aws` in every writable root of its sandbox. For a missing name, its sandbox launcher creates an empty mount point on the host and removes it after the command (`codex-rs/linux-sandbox/src/bwrap.rs` and `linux_run_main.rs`). The removal runs in the launcher's supervising process. Codex kills that process with SIGKILL when a command times out, and after a short grace when a turn is cancelled (`codex-rs/core/src/exec.rs`), so the mount points stay. A run of the pinned `codex sandbox` in a private namespace reproduced it: four empty folders stayed in its `/tmp` after the launcher was killed.
 `/tmp` is a writable root of every turn at "Edit without asking" and "Automatic review", because the adapter 2.12.1 sends `excludeSlashTmp: false` with each turn. CODEX_CONFIG therefore cannot remove it. The client can keep these folders out of the shared `/tmp` only by giving each Codex agent a private `/tmp`, which belongs to the isolation of agents that the owner placed after the move on 2026-11-30. The defect itself is Codex's.
 
-## 1860. A frozen test of sprint 5 expects a restarted client to end an agent that it had not yet reported
-
-Found on 2026-12-01 by item s1-surv-C1. State: open.
-What happens: `TestSprint5NativeRecoveryBeforeDial` in `src/client/cmd/lgtm-client/sprint5_guard_test.go` kills the client before or just after its `AgentStarted` is numbered. It then expects the next client to end the agent before it sends Hello, and to find the guard's process in the client's journal. Since the keeper, the agent lives on in its keeper, the next client attaches to it, and the guard's process is named in the keeper's own journal. All four cases of the test fail.
-What must hold: the design of full survival says that the keeper does not end its agent when the client goes away. The test was frozen in sprint 5, so a builder does not change it.
-Where: the test, and the recovery in `src/client/internal/runner/keeper_client.go`. Item s1-surv-X2 revises the tests of sprint 5 in `src/linktest`, and this test of `cmd/lgtm-client` needs the same revision.
-
 ## 1867. An agent ends when it prints a sign-in value in the seconds after the sign-in changed
 
 Found on 2026-12-02 by item s1-fix-token-leak. State: open.
