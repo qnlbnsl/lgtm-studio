@@ -944,15 +944,23 @@ const GATE_WORD: Record<string, string> = {
 const gateWord = (gate: string) => GATE_WORD[gate] ?? gate;
 const timeOf = (t: Timestamp | undefined) => (t ? timestampMs(t) : undefined);
 
-/** The views of Status on a server: the Overview, the End result and the Message board. */
-export function ServerStatusNav({ project, current }: { project: Project; current: 'overview' | 'result' }) {
+/** The views of Status on a server: the Overview, the Reviews, the End result and the Message board. */
+export function ServerStatusNav({ project, current }: { project: Project; current: 'overview' | 'review' | 'result' }) {
+  // The Reviews say in a word when a stuck statement or a round waits for the owner.
+  const waiting = work.reviewsWaiting(project.id);
+  const mark = waiting.some((x) => work.stuckWaiting(x).length > 0) ? tx('board.reviews.nav.stuck')
+    : waiting.length ? tx('board.reviews.nav.waits') : '';
   const views = [
     { id: 'overview', label: tx('board.status.nav.overview'), to: `/p/${project.id}/status` },
+    ...(work.workOffered() ? [{ id: 'review', label: tx('board.reviews.nav.reviews'), to: `/p/${project.id}/status/review`, mark }] : []),
     { id: 'result', label: tx('board.status.nav.end_result'), to: `/p/${project.id}/end-result` },
     { id: 'messages', label: tx('board.status.nav.message_board'), to: `/p/${project.id}/message-board` },
   ];
   return <nav class="wf-nav" aria-label={tx('workflow.status_nav.status_views')}>
-    {views.map((v) => <a key={v.id} class="wf-tab" aria-current={current === v.id ? 'page' : undefined} href={href(v.to)}>{v.label}</a>)}
+    {views.map((v) => <a key={v.id} class="wf-tab" aria-current={current === v.id ? 'page' : undefined} href={href(v.to)}>
+      {v.label}
+      {'mark' in v && v.mark && <span class="warn-text">{v.mark}</span>}
+    </a>)}
   </nav>;
 }
 
@@ -1009,6 +1017,7 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
   const choose = (sp: WireSprint, move: OwnerMove) => { if (move.met) void work.moveSprint(sp.id, move.to); else setConfirm({ sp, move }); };
   const override = async () => { if (confirm && await work.moveSprint(confirm.sp.id, confirm.move.to, true)) setConfirm(null); };
   return <div class="wf-body">
+    <ReviewsWaiting s={s} p={p} />
     <ol class="wf-strip" style={{ gridTemplateColumns: `repeat(${Math.max(1, phases.length)}, minmax(0, 1fr))` }} aria-label={tx('board.status.phases_of_the_project')}>
       {phases.map((x, n) => { const st = n < cur ? 'done' : n === cur ? 'now' : 'next';
         return <li key={x.id} class={st}>
@@ -1106,6 +1115,326 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
         </tbody>
       </table>
     </div>
+  </div>;
+}
+
+// ---- the Reviews of a project on a server ------------------------------------------------
+// The server keeps each review series of a sprint: its rounds, findings and points, its stuck
+// statements and the owner's decisions. The owner decides a stuck statement and approves a late
+// round here, on the Overview, and from the bell.
+const KIND_WORD: Record<number, string> = { [work.ReviewSeriesKind.PLAN]: tx('board.reviews.kind.plan'), [work.ReviewSeriesKind.PRODUCT]: tx('board.reviews.kind.product') };
+const KIND_LOWER: Record<number, string> = { [work.ReviewSeriesKind.PLAN]: tx('board.reviews.kind_lower.plan'), [work.ReviewSeriesKind.PRODUCT]: tx('board.reviews.kind_lower.product') };
+const SERIES_STATE: Record<number, [string, string]> = {
+  [work.ReviewSeriesState.OPEN]: ['info', tx('board.reviews.state.open')], [work.ReviewSeriesState.CLEAN]: ['success', tx('board.reviews.state.clean')],
+  [work.ReviewSeriesState.STUCK]: ['warn', tx('board.reviews.state.stuck')], [work.ReviewSeriesState.WAITING_FOR_APPROVAL]: ['warn', tx('board.reviews.state.waiting')],
+  [work.ReviewSeriesState.ACCEPTED]: ['success', tx('board.reviews.state.accepted')],
+};
+const SEVERITY_WORD: Record<number, [Severity, string]> = {
+  [work.FindingSeverity.MINOR]: ['minor', SEV_LABEL.minor], [work.FindingSeverity.MAJOR]: ['major', SEV_LABEL.major], [work.FindingSeverity.BLOCKER]: ['blocker', SEV_LABEL.blocker],
+};
+const VERDICT_WORD: Record<number, string> = { [work.ReviewVerdict.PASS]: tx('board.reviews.verdict.pass'), [work.ReviewVerdict.CHANGES]: tx('board.reviews.verdict.changes') };
+const FLAG_WORD: Record<number, string> = {
+  [work.LedgerFlag.UNVERIFIED_CLAIM]: tx('board.reviews.flag.unverified_claim'), [work.LedgerFlag.INSTRUCTION_BREACH]: tx('board.reviews.flag.instruction_breach'),
+  [work.LedgerFlag.TEST_GAMING]: tx('board.reviews.flag.test_gaming'), [work.LedgerFlag.SCOPE_CREEP]: tx('board.reviews.flag.scope_creep'), [work.LedgerFlag.STUB]: tx('board.reviews.flag.stub'),
+};
+/** "You kept E2", "You changed E2" or "You dropped E2". */
+function decisionWords(x: work.WireStuckStatement): string {
+  const values = { statement: x.statement };
+  if (x.decision === work.StatementDecision.CHANGE) return tx('board.reviews.stuck.changed', values);
+  if (x.decision === work.StatementDecision.DROP) return tx('board.reviews.stuck.dropped', values);
+  return tx('board.reviews.stuck.kept', values);
+}
+
+/** "sprint 3", or "a sprint" while the board has not sent the sprint. */
+const sprintWords = (sprintId: Id) => { const sp = work.wireSprint(sprintId); return sp ? tx('board.reviews.sprint_label', { label: sp.label }) : tx('board.reviews.a_sprint'); };
+const agentName = (s: State, id: Id | undefined) => (id && s.agents.find((a) => a.id === id)?.name) || tx('board.reviews.ended_agent');
+/** The number of an end-result statement such as E3, or nothing for a statement of the plan or of the owner. */
+const endResultNumber = (statement: string) => { const m = /^E(\d+)$/.exec(statement); return m ? Number(m[1]) : undefined; };
+
+/** A statement that a finding names: an end-result statement links to the End result. */
+function StatementRef({ p, statement }: { p: Project; statement: string }) {
+  if (!statement) return <span class="faint">—</span>;
+  const n = endResultNumber(statement);
+  const text = n === undefined ? undefined : work.projectStage(p.id)?.endResult?.statements.find((x) => x.number === n)?.text;
+  return n === undefined ? <span class="mono">{statement}</span> : <a class="link mono" href={href(`/p/${p.id}/end-result`)} title={text}>{statement}</a>;
+}
+
+/** One stuck statement that waits for the owner: its text, its points, and keep, change and drop. */
+function StuckChoice({ series, x }: { series: work.WireReviewSeries; x: work.WireStuckStatement }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(x.text);
+  const [note, setNote] = useState('');
+  const busy = work.workBusy('stuck:' + series.id + ':' + x.statement);
+  const score = work.scoreOf(series, x.statement, x.round);
+  const decide = (decision: work.StatementDecision, newText?: string) => void work.decideStatement(series.id, x.statement, decision, note.trim(), newText);
+  return <div class="wf-stuck-one">
+    <p class="row" style="gap:8px">
+      <span class="tag mono">{x.statement}</span>
+      {score && <span>{tx('board.reviews.stuck.points', { b: (children) => <b class="num">{children}</b>, points: score.points, share: score.share, round: x.round })}</span>}
+    </p>
+    <blockquote class="wf-quote">{x.text}</blockquote>
+    {x.reason && <p class="muted">{x.reason}</p>}
+    {editing ? <div class="col" style="gap:8px">
+      <textarea class="textarea" rows={3} aria-label={tx('board.reviews.stuck.new_text', { statement: x.statement })} value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      <textarea class="textarea" rows={2} aria-label={tx('board.reviews.stuck.note', { statement: x.statement })} value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+      <div class="row" style="gap:8px">
+        <button type="button" class="btn primary" disabled={busy || !text.trim() || text.trim() === x.text} onClick={() => decide(work.StatementDecision.CHANGE, text.trim())}>
+          {tx('board.reviews.stuck.save', { statement: x.statement })}
+        </button>
+        <button type="button" class="btn" onClick={() => { setEditing(false); setText(x.text); }}>{tx('board.status.cancel')}</button>
+      </div>
+    </div> : <>
+      <textarea class="textarea" rows={1} aria-label={tx('board.reviews.stuck.note', { statement: x.statement })} value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+      <div class="wf-choices">
+        <button type="button" class="wf-choice primary" disabled={busy} onClick={() => setEditing(true)}><b>{tx('board.reviews.stuck.change', { statement: x.statement })}</b></button>
+        <button type="button" class="wf-choice" disabled={busy} onClick={() => decide(work.StatementDecision.KEEP)}><b>{tx('board.reviews.stuck.keep', { statement: x.statement })}</b></button>
+        <button type="button" class="wf-choice" disabled={busy} onClick={() => decide(work.StatementDecision.DROP)}><b>{tx('board.reviews.stuck.drop', { statement: x.statement })}</b></button>
+      </div>
+    </>}
+  </div>;
+}
+
+/** The stuck statements of one series: each one that waits, with its choices, and each one the owner decided. */
+function ServerStuckCard({ series, all = false }: { series: work.WireReviewSeries; all?: boolean }) {
+  const now = useNow();
+  const waiting = work.stuckWaiting(series);
+  if (!waiting.length && !(all && series.stuck.length)) return null;
+  const round = series.rounds.find((r) => r.number === waiting[0]?.round);
+  const closed = round?.closedAt ? timestampMs(round.closedAt) : undefined;
+  const title = tx('board.reviews.stuck.title', { kind: KIND_LOWER[series.kind] ?? '', sprint: sprintWords(series.sprintId) });
+  return <section class={cx('req wf-stuck', !waiting.length && 'closed')} aria-label={title}>
+    <div class="req-head">
+      <span class={cx('kind', waiting.length ? 'question' : 'closed')}>{tx('workflow.stuck_card.stuck_statement')}</span>
+      <span class="tag">{title}</span>
+      {closed != null && waiting.length > 0 && <span class="age">{tx('workflow.stuck_card.waiting_ago', { ago: ago(closed, now) })}</span>}
+    </div>
+    {waiting.map((x) => <StuckChoice key={x.statement + ':' + x.round} series={series} x={x} />)}
+    {all && series.stuck.filter(work.decided).map((x) => <div key={x.statement + ':' + x.round} class="answer">
+      <Icon name="check" size={14} />
+      <span>
+        {decisionWords(x)}
+        {x.newText && <> · <q>{x.newText}</q></>}
+        {x.note && <span class="muted"> · {x.note}</span>}
+      </span>
+    </div>)}
+  </section>;
+}
+
+/** The open blockers and majors of a series' last round, in words. */
+function openAfter(series: work.WireReviewSeries): string {
+  const last = series.rounds.filter((r) => r.closedAt).at(-1);
+  if (!last) return '';
+  const counted = last.findings.filter((f) => !f.repeatsFindingId);
+  const blockers = counted.filter((f) => f.settled === work.FindingSeverity.BLOCKER).length;
+  const majors = counted.filter((f) => f.settled === work.FindingSeverity.MAJOR).length;
+  const parts = [blockers && tx('board.reviews.approval.blockers', { count: blockers }), majors && tx('board.reviews.approval.majors', { count: majors })].filter(Boolean);
+  return parts.length ? tx('board.reviews.approval.open_after', { open: parts.join(', '), round: last.number }) : tx('board.reviews.approval.closed', { round: last.number });
+}
+
+/** A round that waits for the owner's approval, with approve and stop. */
+function ServerApprovalCard({ series }: { series: work.WireReviewSeries }) {
+  const [note, setNote] = useState('');
+  const round = work.roundWaiting(series);
+  if (round === undefined) return null;
+  const busy = work.workBusy('approve:' + series.id);
+  const title = tx('board.reviews.approval.title', { round, kind: KIND_LOWER[series.kind] ?? '', sprint: sprintWords(series.sprintId) });
+  return <section class="req wf-stuck" aria-label={title}>
+    <div class="req-head">
+      <span class="kind question">{tx('board.reviews.approval.kind')}</span>
+      <span class="tag">{title}</span>
+    </div>
+    <p>{openAfter(series)}</p>
+    <textarea class="textarea" rows={1} aria-label={tx('board.reviews.approval.note')} value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn primary" disabled={busy} onClick={() => void work.approveReviewRound(series.id, round, true, note.trim())}>
+        {tx('board.reviews.approval.approve', { round })}
+      </button>
+      <button type="button" class="btn" disabled={busy} onClick={() => void work.approveReviewRound(series.id, round, false, note.trim())}>
+        {tx('board.reviews.approval.stop')}
+      </button>
+    </div>
+  </section>;
+}
+
+/** Every review of a project that waits for the owner, on the Overview. */
+function ReviewsWaiting({ s, p }: { s: State; p: Project }) {
+  work.useReviews(s, p.id);
+  const waiting = work.reviewsWaiting(p.id);
+  if (!waiting.length) return null;
+  return <>
+    {waiting.map((x) => <div key={x.id} class="col" style="gap:var(--space-3)">
+      <ServerStuckCard series={x} />
+      <ServerApprovalCard key={x.id + ':' + (work.roundWaiting(x) ?? 0)} series={x} />
+    </div>)}
+  </>;
+}
+
+/** The bell's entries: one for each round with stuck statements that wait, and one for each round that waits for approval. */
+export function useReviewBellEntries(s: State): { entries: { id: string; label: string; hint: string; onSelect: () => void }[]; stuck: number; rounds: number } {
+  work.useReviewBell(s);
+  const entries: { id: string; label: string; hint: string; onSelect: () => void }[] = [];
+  let stuck = 0; let rounds = 0;
+  for (const p of s.projects) {
+    if (p.archived) continue;
+    for (const series of work.reviewsWaiting(p.id)) {
+      const kind = KIND_LOWER[series.kind] ?? '';
+      const sprint = sprintWords(series.sprintId);
+      const open = () => go(`/p/${p.id}/status`);
+      const waiting = work.stuckWaiting(series);
+      if (waiting.length) {
+        stuck++;
+        const points = waiting.map((x) => { const score = work.scoreOf(series, x.statement, x.round); return score ? tx('board.reviews.bell.points', { statement: x.statement, points: score.points }) : x.statement; });
+        entries.push({
+          id: 'stuck:' + series.id, onSelect: open,
+          label: tx('board.reviews.bell.stuck', { statements: waiting.map((x) => x.statement).join(', '), kind, sprint }),
+          hint: points.join(', ') + ' · ' + p.name,
+        });
+      }
+      const round = work.roundWaiting(series);
+      if (round !== undefined) {
+        rounds++;
+        entries.push({ id: 'approve:' + series.id, onSelect: open, label: tx('board.reviews.bell.round', { round, kind, sprint }), hint: p.name });
+      }
+    }
+  }
+  return { entries, stuck, rounds };
+}
+
+/** The Reviews of Status for a project on a server: each series with its rounds, points, reviewers and findings. */
+export function ServerReviews({ s, p }: { s: State; p: Project }) {
+  work.useStage(s, p.id);
+  work.useBoard(s, { projectId: p.id });
+  work.useReviews(s, p.id);
+  const [sid, setSid] = useQuery('series'); const [rq, setRq] = useQuery('round');
+  if (!work.reviewsLoaded(p.id) || !work.boardLoaded({ projectId: p.id })) return <div class="wf-body" aria-busy="true" />;
+  const all = work.reviewsOfProject(p.id);
+  if (!all.length) return <div class="wf-body">
+    <p class="wf-status"><span>{tx('workflow.review.no_review')}</span></p>
+    <p class="muted wf-none" data-empty>{tx('workflow.review.no_findings')}</p>
+  </div>;
+  const series = all.find((x) => x.id === sid) ?? all[0]!;
+  const sprint = work.wireSprint(series.sprintId);
+  const last = series.rounds.at(-1);
+  const n = Math.min(Number(rq) || last?.number || 0, last?.number ?? 0);
+  const round = series.rounds.find((r) => r.number === n);
+  const state = SERIES_STATE[series.state] ?? ['', ''];
+  // The statements of the series, the most points first, then by their names.
+  const total = (statement: string) => series.rounds.reduce((sum, r) => sum + (r.scores.find((x) => x.statement === statement)?.points ?? 0), 0);
+  const statements = [...new Set(series.rounds.flatMap((r) => r.scores.map((x) => x.statement)))].sort((a, b) => total(b) - total(a) || a.localeCompare(b));
+  const top = Math.max(1, ...series.rounds.map((r) => r.scores.reduce((sum, x) => sum + x.points, 0)));
+  const reviewers = round ? work.reviewTasksOf(series, round.number) : [];
+  const taskOf = (id: Id) => work.wireTask(id);
+  const stuckIn = new Set(series.stuck.filter((x) => x.round === n).map((x) => x.statement));
+  const findings = round ? [...round.findings].sort((a, b) => work.findingPoints(b) - work.findingPoints(a) || a.finding!.statement.localeCompare(b.finding!.statement)) : [];
+  return <div class="wf-body">
+    {all.length > 1 && <div class="seg" role="group" aria-label={tx('board.reviews.series')} style="justify-self:start">
+      {all.map((x) => <button type="button" key={x.id} aria-pressed={x.id === series.id} onClick={() => { setSid(x.id); setRq(null); }}>
+        {tx('board.reviews.series_button', { label: work.wireSprint(x.sprintId)?.label ?? '?', kind: KIND_WORD[x.kind] ?? '' })}
+      </button>)}
+    </div>}
+    <header class="wf-rvhead">
+      <div class="grow">
+        <h2>
+          {tx('board.reviews.heading', { kind: KIND_WORD[series.kind] ?? '', label: sprint?.label ?? '?' })}
+          {sprint && <>{' '}<a class="link" href={href(`/p/${p.id}/sprint/${sprint.id}`)}>{sprint.name}</a></>}
+        </h2>
+        <p class="muted">
+          {last ? tx('board.reviews.round_of', { round: last.number, mode: last.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full') }) : tx('board.reviews.no_rounds')}
+        </p>
+      </div>
+      <span class={cx('badge', state[0])}>{state[1]}</span>
+    </header>
+    <ServerStuckCard series={series} all />
+    <ServerApprovalCard key={series.id + ':' + (work.roundWaiting(series) ?? 0)} series={series} />
+    {series.rounds.length > 0 && <div class="wf-rounds" role="tablist" aria-label={tx('workflow.review.review_rounds')}>
+      {series.rounds.map((r) => { const pts = r.scores.reduce((sum, x) => sum + x.points, 0);
+        return <button type="button" key={r.number} role="tab" class="wf-round" aria-selected={n === r.number} onClick={() => setRq(String(r.number))}>
+          <div class="bar" aria-hidden="true">
+            {pts === 0 ? <Icon name="check" size={14} class="success-text" /> : <span class="wf-col"><span class="num">{pts}</span><i class="by0" style={{ height: Math.max(3, pts / top * 100) + '%' }} /></span>}
+          </div>
+          <b>{tx('workflow.review.round_k', { k: r.number })}</b>
+          <span class="num">{pts === 0 ? tx('workflow.review.clean') : tx('workflow.review.count_points', { count: pts })}</span>
+          <span class="muted">
+            {r.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full')}
+            {r.approvedByOwner && ' · ' + tx('board.reviews.approved_by_you')}
+            {!r.closedAt && ' · ' + tx('board.reviews.round_open')}
+          </span>
+        </button>; })}
+    </div>}
+    {round?.scopeChange && <p class="muted">{tx('board.reviews.scope_change', { reason: round.scopeChange })}</p>}
+    <div class="section-head wf-sec"><h2>{tx('board.reviews.points_title')}</h2><span class="count">{statements.length}</span></div>
+    <div class="table-wrap">
+      <table class="table" aria-label={tx('board.reviews.points_title')}>
+        <thead><tr>
+          <th>{tx('board.reviews.col.statement')}</th>
+          {series.rounds.map((r) => <th key={r.number} class="num">{tx('workflow.review.round_k', { k: r.number })}</th>)}
+        </tr></thead>
+        <tbody>
+          {statements.length === 0 ? <tr><td colspan={series.rounds.length + 1} class="muted" data-empty>{tx('workflow.review.no_findings')}</td></tr>
+          : statements.map((statement) => <tr key={statement}>
+            <td><StatementRef p={p} statement={statement} /></td>
+            {series.rounds.map((r) => { const score = r.scores.find((x) => x.statement === statement);
+              return <td key={r.number} class="num">
+                {score ? score.points : '—'}
+                {score?.stuck && <> <span class="warn-text">{tx('board.reviews.stuck_mark')}</span></>}
+              </td>; })}
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    {round && <>
+      <div class="section-head wf-sec"><h2>{tx('board.reviews.reviewers_of_round', { n: round.number })}</h2><span class="count">{reviewers.length}</span></div>
+      <div class="table-wrap">
+        <table class="table" aria-label={tx('board.reviews.reviewers_of_round', { n: round.number })}>
+          <thead><tr>
+            <th>{tx('board.reviews.col.task')}</th><th>{tx('board.reviews.col.reviewer')}</th><th>{tx('board.reviews.col.verdict')}</th>
+            <th>{tx('board.reviews.col.grade')}</th><th>{tx('board.reviews.col.flags')}</th>
+          </tr></thead>
+          <tbody>
+            {reviewers.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('board.reviews.no_reviewers')}</td></tr>
+            : reviewers.map((t) => <tr key={t.id}>
+              <td class="wrap"><a class="tag" href={href(`/p/${p.id}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a></td>
+              <td class="wrap">
+                {agentName(s, t.holderAgentId)}
+                {t.holderVendor && <span class="muted"> · {t.holderVendor}</span>}
+                {t.sameVendor && <span class="badge warn" style="margin-left:6px">{tx('board.reviews.same_vendor')}</span>}
+              </td>
+              <td>{VERDICT_WORD[t.verdict ?? 0] ?? '—'}</td>
+              <td class="num">{t.grade !== undefined ? tx('board.reviews.grade', { grade: t.grade }) : '—'}</td>
+              <td class="wrap">{t.flags.length ? t.flags.map((f) => FLAG_WORD[f] ?? '').filter(Boolean).join(', ') : <span class="faint">—</span>}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div class="section-head wf-sec"><h2>{tx('board.reviews.findings_of_round', { n: round.number })}</h2><span class="count">{round.findings.length}</span></div>
+      <div class="table-wrap">
+        <table class="table" aria-label={tx('board.reviews.findings_of_round', { n: round.number })}>
+          <thead><tr>
+            <th>{tx('board.reviews.col.severity')}</th><th class="num">{tx('board.reviews.col.points')}</th><th>{tx('board.reviews.col.statement')}</th>
+            <th>{tx('board.reviews.col.finding')}</th><th>{tx('board.reviews.col.reviewer')}</th><th>{tx('board.reviews.col.outcome')}</th>
+          </tr></thead>
+          <tbody>
+            {findings.length === 0 ? <tr><td colspan={6} class="muted" data-empty>{tx('workflow.review.no_findings_the_review_is_clean')}</td></tr>
+            : findings.map((f) => { const sev = SEVERITY_WORD[f.settled]; const statement = f.finding?.statement ?? ''; const pts = work.findingPoints(f);
+              const decision = series.stuck.find((x) => x.round === n && x.statement === statement && work.decided(x));
+              return <tr key={f.id}>
+                <td class="wrap">
+                  {sev ? <span class={cx('wf-sev', sev[0])}><i />{sev[1]}</span> : '—'}
+                  {f.finding?.riskScore !== undefined && <span class="muted"> · {tx('board.reviews.risk', { score: f.finding.riskScore })}</span>}
+                </td>
+                <td class="num">{f.repeatsFindingId ? '—' : pts}</td>
+                <td><StatementRef p={p} statement={statement} /></td>
+                <td class="wrap">{f.finding?.text}</td>
+                <td class="wrap">{agentName(s, taskOf(f.reviewTaskId)?.holderAgentId)}</td>
+                <td class="wrap">
+                  {f.repeatsFindingId ? tx('board.reviews.outcome.repeats') : tx('board.reviews.outcome.counted')}
+                  {!f.repeatsFindingId && statement && stuckIn.has(statement) && <> · <span class="warn-text">{decision ? decisionWords(decision) : tx('board.reviews.stuck_mark')}</span></>}
+                </td>
+              </tr>; })}
+          </tbody>
+        </table>
+      </div>
+    </>}
   </div>;
 }
 

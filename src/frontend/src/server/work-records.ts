@@ -19,6 +19,9 @@ import {
   type WatchSprintsResponse, type WatchTasksResponse, type Workflow, type WorkflowMove,
   type ProjectStage, type Statement as WireStatement, type WatchProjectStagesResponse,
   PhaseScope, type GateState, type PhaseOutput, type Team as WireTeam, type WatchTeamsResponse, type WorkflowPhase,
+  FindingSeverity, LedgerFlag, ReviewRoundMode, ReviewSeriesKind, ReviewSeriesState, ReviewVerdict, StatementDecision,
+  type FindingRecord, type ReviewRound as WireReviewRound, type ReviewSeries as WireReviewSeries, type StuckStatement as WireStuckStatement,
+  type WatchReviewsResponse,
 } from '@lgtm/api/work';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
@@ -30,6 +33,8 @@ import { captureSession, followWatch, reason, type SessionScope, type WatchFeed 
 export { ChannelKind, MoveActor, PhaseScope, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
 export type { ProjectStage, WireChannel, WirePost, WireSprint, WireStatement, WireTask, WireTaskEvent };
 export type { GateState, PhaseOutput, WireTeam, WorkflowPhase };
+export { FindingSeverity, LedgerFlag, ReviewRoundMode, ReviewSeriesKind, ReviewSeriesState, ReviewVerdict, StatementDecision };
+export type { FindingRecord, WireReviewRound, WireReviewSeries, WireStuckStatement };
 
 /** A board is the sprints of one project with its tasks, or the sprints of every project of a repository. */
 export type BoardTarget = { projectId: Id; repositoryId?: undefined } | { repositoryId: Id; projectId?: undefined };
@@ -128,6 +133,7 @@ export function stopWorkRecords(): void {
   for (const room of [...rooms.values()]) closeRoom(room);
   for (const watch of [...stages.values()]) closeStage(watch);
   for (const watch of [...teamWatches.values()]) closeTeams(watch);
+  for (const watch of [...reviewWatches.values()]) closeReviews(watch);
   askedStatements.clear();
   workflows.clear();
   pending.clear();
@@ -842,4 +848,153 @@ export const wireTeam = (projectId: Id, teamId: Id): WireTeam | undefined => tea
 export function deleteTeam(teamId: Id): Promise<boolean> {
   return act('team:' + teamId, (client, scope, key) => client.deleteTeam({ teamId },
     actionOptions(scope, key, new AbortController().signal))).then((reply) => !!reply);
+}
+
+// ---- the reviews of a project ------------------------------------------------------------
+// A project's review series open while a screen or the bell shows them, and close a short while
+// after the last one leaves, as a board does. The bell keeps the series of every open project.
+interface ReviewWatch {
+  projectId: Id;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | undefined;
+  feed: WatchFeed;
+  series: Map<Id, WireReviewSeries>;
+}
+const reviewWatches = new Map<Id, ReviewWatch>();
+
+/** Opens the review series of a project for one screen. The returned function releases them. */
+export function openReviews(scope: SessionScope, projectId: Id): () => void {
+  if (workScope !== scope) stopWorkRecords();
+  workScope = scope;
+  let watch = reviewWatches.get(projectId);
+  if (!watch) {
+    watch = { projectId, users: 0, linger: undefined, feed: { controller: new AbortController() }, series: new Map() };
+    reviewWatches.set(projectId, watch);
+    const opened = watch;
+    void followWatch(scope, watch.feed, (signal) => workClient(scope).watchReviews({ projectId }, { signal }), (_, frame: WatchReviewsResponse) => {
+      if (reviewWatches.get(projectId) !== opened) return;
+      applyChange(opened.series, frame.change, (x) => x.series);
+    });
+  }
+  watch.users++;
+  clearTimeout(watch.linger);
+  watch.linger = undefined;
+  const opened = watch;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    opened.users--;
+    if (opened.users > 0 || reviewWatches.get(projectId) !== opened) return;
+    opened.linger = setTimeout(() => {
+      if (opened.users > 0 || reviewWatches.get(projectId) !== opened) return;
+      closeReviews(opened);
+      update(() => {});
+    }, lingerMs);
+  };
+}
+
+function closeReviews(watch: ReviewWatch): void {
+  clearTimeout(watch.linger);
+  watch.feed.controller.abort();
+  reviewWatches.delete(watch.projectId);
+}
+
+/** Keeps the review series of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
+export function useReviews(s: State, projectId: Id | null): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  useEffect(() => (scope && projectId ? openReviews(scope, projectId) : undefined), [scope, projectId]);
+}
+
+/**
+ * Keeps the review series of every project that is not archived open, for the bell. A project
+ * whose review waits for the owner also keeps its sprints open, so the bell names the sprint.
+ */
+export function useReviewBell(s: State): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const ids = s.projects.filter((p) => !p.archived).map((p) => p.id).sort();
+  const key = ids.join('\n');
+  useEffect(() => {
+    if (!scope || !key) return undefined;
+    const releases = key.split('\n').map((id) => openReviews(scope, id));
+    return () => { for (const release of releases) release(); };
+  }, [scope, key]);
+  const waiting = ids.filter((id) => reviewsWaiting(id).length > 0).join('\n');
+  useEffect(() => {
+    if (!scope || !waiting) return undefined;
+    const releases = waiting.split('\n').map((projectId) => openBoard(scope, { projectId }));
+    return () => { for (const release of releases) release(); };
+  }, [scope, waiting]);
+}
+
+/** Whether the open review series of a project hold the server's first list. */
+export const reviewsLoaded = (projectId: Id): boolean => !!reviewWatches.get(projectId)?.feed.attempt?.initialized;
+
+const sprintNumber = (sprintId: Id) => wire.sprints.get(sprintId)?.number ?? Number.MAX_SAFE_INTEGER;
+
+/** The review series of a project, in the order of their sprints, the plan review before the product review. */
+export function reviewsOfProject(projectId: Id): WireReviewSeries[] {
+  const watch = reviewWatches.get(projectId);
+  if (!watch) return [];
+  return [...watch.series.values()].sort((a, b) => sprintNumber(a.sprintId) - sprintNumber(b.sprintId) || a.sprintId.localeCompare(b.sprintId) || a.kind - b.kind);
+}
+
+/** The points of a finding's settled severity, as the build loop counts them. */
+export const SEVERITY_POINTS: Record<number, number> = { [FindingSeverity.MINOR]: 1, [FindingSeverity.MAJOR]: 3, [FindingSeverity.BLOCKER]: 9 };
+
+/** The points that a finding counts: none for a finding that repeats another. */
+export const findingPoints = (f: FindingRecord): number => (f.repeatsFindingId ? 0 : SEVERITY_POINTS[f.settled] ?? 0);
+
+/** Whether the owner has decided a stuck statement. */
+export const decided = (x: WireStuckStatement): boolean => x.decision !== undefined && x.decision !== StatementDecision.UNSPECIFIED;
+
+/** The stuck statements of a series that wait for the owner's decision. */
+export const stuckWaiting = (series: WireReviewSeries): WireStuckStatement[] => series.stuck.filter((x) => !decided(x));
+
+/**
+ * The round that waits for the owner's approval, or nothing. It is an open round that the owner
+ * has not approved, and otherwise the round after the last one.
+ */
+export function roundWaiting(series: WireReviewSeries): number | undefined {
+  if (series.state !== ReviewSeriesState.WAITING_FOR_APPROVAL) return undefined;
+  const last = series.rounds.at(-1);
+  if (last && !last.closedAt && !last.approvedByOwner) return last.number;
+  return (last?.number ?? 0) + 1;
+}
+
+/** The series of a project that wait for the owner: a stuck statement to decide, or a round to approve. */
+export const reviewsWaiting = (projectId: Id): WireReviewSeries[] =>
+  reviewsOfProject(projectId).filter((x) => stuckWaiting(x).length > 0 || roundWaiting(x) !== undefined);
+
+/** The points and share of a statement in one round of a series. */
+export function scoreOf(series: WireReviewSeries, statement: string, round: number): { points: number; share: number; stuck: boolean } | undefined {
+  const score = series.rounds.find((r) => r.number === round)?.scores.find((x) => x.statement === statement);
+  return score && { points: score.points, share: score.sharePercent, stuck: score.stuck };
+}
+
+/** The review tasks of one round of a series, in the order of their numbers. */
+export const reviewTasksOf = (series: WireReviewSeries, round: number): WireTask[] =>
+  [...wire.tasks.values()].filter((t) => t.seriesId === series.id && t.round === round).sort((a, b) => a.number - b.number);
+
+function saveSeries(series: WireReviewSeries | undefined): void {
+  const watch = series && reviewWatches.get(series.projectId);
+  if (watch && series) watch.series.set(series.id, series);
+}
+
+/** Keeps, changes or drops a stuck statement. A change carries the statement's new text. */
+export function decideStatement(seriesId: Id, statement: string, decision: StatementDecision, note: string, text?: string): Promise<boolean> {
+  return act('stuck:' + seriesId + ':' + statement, (client, scope, key) => client.decideStatement({ seriesId, statement, decision, note, ...(text !== undefined && { text }) },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    saveSeries(reply?.series);
+    return !!reply;
+  });
+}
+
+/** Approves the round that waits, or tells the lead to stop reviewing and go on, which ends the series as accepted. */
+export function approveReviewRound(seriesId: Id, round: number, approve: boolean, note: string): Promise<boolean> {
+  return act('approve:' + seriesId, (client, scope, key) => client.approveReviewRound({ seriesId, round, approve, note },
+    actionOptions(scope, key, new AbortController().signal))).then((reply) => {
+    saveSeries(reply?.series);
+    return !!reply;
+  });
 }

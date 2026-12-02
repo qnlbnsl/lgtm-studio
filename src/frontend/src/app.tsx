@@ -33,7 +33,7 @@ import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
-import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview } from './screens/workflow';
+import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries } from './screens/workflow';
 import { inDefine, phaseName, projectStage, useStage, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, seedService, Saved, machineAction } from './screens/service';
 import { PreviewSettings } from './screens/browser';
@@ -394,12 +394,16 @@ function Bell({ s }: { s: State }) {
   }));
   // One entry for each account whose reading warns now. It opens that account's row on the Usage page.
   const usage = useUsageWarnings(s, now);
-  const count = lost.length + open.length + failed.length + usage.length;
+  // One entry for each review round whose stuck statements wait for the owner, and one for each round that waits for approval.
+  const reviews = useReviewBellEntries(s);
+  const count = lost.length + open.length + failed.length + usage.length + reviews.entries.length;
   const openLabel = open.length ? tx('app.bell.count_open_requests', { count: open.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
     failed.length && plural(failed.length, 'failed request'),
     usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
+    reviews.stuck && tx('board.reviews.bell.stuck_count', { count: reviews.stuck }),
+    reviews.rounds && tx('board.reviews.bell.rounds_count', { count: reviews.rounds }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={label} align="end" width={360}
@@ -408,6 +412,7 @@ function Bell({ s }: { s: State }) {
       ...lost,
       ...failed,
       ...usage,
+      ...reviews.entries,
       { id: 'open-requests', heading: open.length ? 'Open requests, longest wait first' : 'No open requests' },
       ...open.slice(0, 6).map((r) => ({ id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) })),
       { sep: true },
@@ -709,7 +714,11 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <EndResultView s={s} project={project} />
     </div>
     : realPage && tab === 'end-result' ? <EndResultView s={s} project={project} />
-    // A server without the Board's service sends no phases, sprints or teams. The Reviews come with sprint C.
+    // A server without the Board's service sends no phases, sprints, teams or reviews.
+    : realPage && tab === 'status' && p3 === 'review' && workOffered() ? <div class="wf" data-main>
+      <ServerStatusNav project={project} current="review" />
+      <ServerReviews s={s} p={project} />
+    </div>
     : realPage && tab === 'status' && (!p3 || p3 === 'overview') && workOffered() ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="overview" />
       <ServerOverview s={s} p={project} />
