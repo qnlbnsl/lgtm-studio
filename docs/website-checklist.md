@@ -22,21 +22,22 @@ Sprints 4 to 10 are built, with the selection registry and Codex beside Claude C
 Every line that waited for one of these sprints is now ticked, or names the part after the move that it waits for.
 Twenty unticked lines say which of their parts is already real.
 On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 through commit 690f8925 and item s1-web-after.
+On 2026-12-02, five lines of part 5 were ticked for tracking, set-up and GitHub accounts, item s1-repo-W3.
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 39 |
+| Real today | 44 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 66 |
+| Ticked | 71 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
 | 2. Permissions | 18 |
 | 3. Teams, tasks and the build loop | 36 |
 | 4. Usage of each account | 6 |
-| 5. Repositories in full | 14 |
+| 5. Repositories in full | 9 |
 | **Stage 2, the product** | |
 | 6. The sign-in that the server holds | 12 |
 | 7. Cursor and Gemini | 0 |
@@ -47,7 +48,7 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Old engine only | 8 |
 | Total | 258 |
 
-Stage 1 holds 74 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+Stage 1 holds 69 lines and stage 2 holds 108. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -171,16 +172,16 @@ Stage 1 holds 74 lines and stage 2 holds 108. The order of the parts is in `.pla
 
 ## Repositories
 
-- [ ] Browse and search repositories from connected GitHub accounts, including public and private entries.
-      Where: Add a repository. When: After the move: repositories in full.
-- [ ] Track a repository by selecting it or pasting a Hypertext Transfer Protocol Secure (HTTPS) or Secure Shell (SSH) link.
-      Where: Add a repository. When: After the move: repositories in full.
+- [x] Browse and search repositories from connected GitHub accounts, including public and private entries.
+      Where: Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
+- [x] Track a repository by selecting it or pasting a Hypertext Transfer Protocol Secure (HTTPS) or Secure Shell (SSH) link.
+      Where: Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [x] Add a repository folder on an online machine after seeing what the machine found in it.
       Where: Add repository, Add to a machine. When: sprint 4, real since 2026-11-28.
-- [ ] Set up a tracked repository on a machine and get a repository agent.
-      Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01.
-- [ ] Stop tracking a repository that has yet to be set up.
-      Where: Repository setup. When: After the move: repositories in full.
+- [x] Set up a tracked repository on a machine and get a repository agent.
+      Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01. Real since 2026-12-02 (item s1-repo-W3).
+- [x] Stop tracking a repository that has yet to be set up.
+      Where: Repository setup. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [ ] Talk to the repository agent beside the main checkout’s views.
       Where: Repository agent. When: After the move: repositories in full. Placed by the order of 2026-12-01.
 - [ ] See projects, open requests, checkouts, and base-branch activity for a repository.
@@ -554,8 +555,8 @@ Stage 1 holds 74 lines and stage 2 holds 108. The order of the parts is in `.pla
       Where: Settings → Workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Set default test-first work, agent review, and review rounds.
       Where: Settings → Workflow. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
-- [ ] Connect or remove GitHub accounts and see their access and repositories.
-      Where: Settings → Connections, Add a repository. When: After the move: repositories in full.
+- [x] Connect or remove GitHub accounts and see their access and repositories.
+      Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [ ] Choose whose identity appears on pushes and pull requests, with a project override.
       Where: Settings → Connections, Project Settings → General. When: After the move: the rest of the website, kept by the owner's decision of 2026-12-01.
 - [ ] Choose the model for Git messages and see examples and title constraints.

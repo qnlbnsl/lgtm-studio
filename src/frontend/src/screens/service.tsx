@@ -18,18 +18,25 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import type { PermissionLevel } from '@lgtm/api/agents';
+import { PermissionLevel } from '@lgtm/api/agents';
 import { agentLevelPending, permissionSettingsPending, setPermissionSettingsOnServer } from '../server/agent-actions';
-import { retainedAgent } from '../server/agent-records';
+import { currentChoices, retainedAgent } from '../server/agent-records';
+import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import {
+  connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, listGitHubAccounts, QUERY_BYTES, searchGitHub, TOKEN_BYTES,
+  type GitHubAccountRow, type GitHubRepositoryRow,
+} from '../server/connections';
+import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepository } from '../server/repositories';
+import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
 import {
   addRepository, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
   folderRejected, folderRepositoryMissing, inspectFolder, type FolderIntent,
 } from '../server/folders';
 import { Avatar, Menu, Dialog, registerDialog, Empty, NotConnected, StateWord, CodeBox, SettingHelp } from '../ui';
-import type { FolderFacts } from '@lgtm/api/projects';
+import { CloneFailureReason, type FolderFacts } from '@lgtm/api/projects';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
-import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Route, Settings, State, Subscription, Team } from '../types';
+import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Repo, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
@@ -802,6 +809,9 @@ function WatchedAddRepository({ s, d }: DialogProps) {
   const canAdd = !!m && !busy && (!!progress || (online && !!facts));
   const pendingFact = <span class="faint">{checking ? tx('service.watched_add_repository.detecting') : '—'}</span>;
   return <Dialog title={known ? tx('service.watched_add_repository.add_name_to_a_machine', { name: known.name }) : tx('service.watched_add_repository.add_repository')} onClose={close} onSubmit={add} foot={<>
+      {s.server.agentMode && !known && !d.back && <button type="button" class="btn ghost" style="margin-right:auto" onClick={() => act.openDialog({ type: 'track-repository' })}>
+        <Icon name="link" size={14} />{tx('repositories.tracking.track_by_link')}
+      </button>}
       {why && <span class="why" style="overflow-wrap:anywhere">{why}</span>}
       <button type="button" class="btn" onClick={close}>{d.back ? tx('service.watched_add_repository.back') : tx('service.watched_add_repository.cancel')}</button>
       <button type="submit" class="btn primary" disabled={!canAdd} aria-busy={busy}>{busy ? tx('service.watched_add_repository.adding') : tx('service.watched_add_repository.add_repository')}</button>
@@ -922,7 +932,10 @@ const connectGitHub = (account?: string) => update((st) => {
 });
 // The dialog has one field, after the "New project" page of Vercel: it searches the repositories
 // of the connected accounts, and a pasted link becomes the first row of the list.
-function TrackRepository({ s }: DialogProps) {
+function TrackRepository({ s, d }: DialogProps) {
+  return s.server.agentMode ? <RealTrackRepository s={s} d={d} /> : <SampleTrackRepository s={s} d={d} />;
+}
+function SampleTrackRepository({ s }: DialogProps) {
   const accounts = accountsOf(s); const [q, setQ] = useState(''); const [pick, setPick] = useState<string | null>(null);
   const account = pick && accounts.includes(pick) ? pick : accounts[0]; const now = Date.now();
   const parsed = parseLink(q); const looksLikeLink = /[:/@]/.test(q.trim()); const word = looksLikeLink ? '' : q.trim().toLowerCase();
@@ -981,6 +994,9 @@ function TrackRepository({ s }: DialogProps) {
 registerDialog('track-repository', TrackRepository);
 /** The page of a repository that is on no machine yet. */
 export function RepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; name: string; remote?: string | null } }) {
+  return s.server.agentMode ? <RealRepoSetup s={s} repo={r as Repo} /> : <SampleRepoSetup s={s} repo={r} />;
+}
+function SampleRepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; name: string; remote?: string | null } }) {
   const [machine, setMachine] = useState(() => (s.machines.find((m) => m.status === 'online') || s.machines[0])?.id || '');
   const m = byId(s.machines, machine); const busy = s.ui.settingUp?.[r.id]; const on = byId(s.machines, busy || machine);
   useEffect(() => { document.title = `${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [r.name]);
@@ -1015,6 +1031,282 @@ export function RepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; na
         <button type="button" class="btn ghost" disabled={!!busy} onClick={remove}>{tx('service.repo_setup.stop_tracking')}</button>
       </div>
     </div>
+  </div>;
+}
+
+// ---- tracking and set-up on a server (stage 1, part 5) ------------------------------
+// The server tracks a repository by its HTTPS or SSH link, and checks the link itself. A repository of a connected
+// GitHub account is tracked by its SSH link. "Set up" clones a tracked repository on one machine, and the server starts
+// its repository agent there once the clone is whole.
+const githubSearchDelay = 300;
+const since = (ts: number, now: number): string => { const a = ago(ts, now); return a === 'now' ? a : tx('service.track_repository.ago', { ago: a }); };
+const actionText = (e: unknown): string => agentActionUnresolved(e) ? agentActionFailure(e) : server.reason(e);
+const sameRemote = (a: string | null | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
+
+interface GitHubFound { query: string; login: string; repositories: GitHubRepositoryRow[]; next?: string }
+function RealTrackRepository({ s, d }: DialogProps) {
+  const [scope] = useState(server.captureSession);
+  const github = connectionsOffered();
+  const [q, setQ] = useState('');
+  const [accounts, setAccounts] = useState<GitHubAccountRow[] | null>(null);
+  const [pick, setPick] = useState('');
+  const [found, setFound] = useState<GitHubFound | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [more, setMore] = useState<AbortController | null>(null);
+  const [listError, setListError] = useState('');
+  const [sending, setSending] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
+  const text = q.trim(); const looksLikeLink = /[:/@]/.test(text); const word = looksLikeLink ? '' : text;
+  // One account is the chosen one. Several are searched together until the owner chooses one.
+  const login = accounts?.length === 1 ? accounts[0]!.login : pick && accounts?.some((a) => a.login === pick) ? pick : '';
+  const now = Date.now();
+
+  useEffect(() => {
+    if (!scope || !github) return;
+    const controller = new AbortController();
+    listGitHubAccounts(scope, controller.signal).then((list) => { if (!controller.signal.aborted) setAccounts(list); }, (e) => {
+      if (!controller.signal.aborted && !server.expireSession(scope, e)) setListError(server.reason(e));
+    });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (!scope || !accounts?.length || looksLikeLink) return;
+    const controller = new AbortController();
+    setSearching(true); setListError('');
+    const timer = setTimeout(() => {
+      searchGitHub(scope, { query: word, ...(login && { login }) }, controller.signal).then((page) => {
+        if (controller.signal.aborted) return;
+        setFound({ query: word, login, ...page }); setSearching(false);
+      }, (e) => {
+        if (controller.signal.aborted) return;
+        setSearching(false);
+        if (!server.expireSession(scope, e)) setListError(server.reason(e));
+      });
+    }, githubSearchDelay);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [accounts, word, login, looksLikeLink]);
+  useEffect(() => () => more?.abort(), [more]);
+
+  const loadMore = () => {
+    if (!scope || !found?.next || more) return;
+    const controller = new AbortController(); const shown = found;
+    setMore(controller);
+    searchGitHub(scope, { query: shown.query, ...(shown.login && { login: shown.login }), pageToken: shown.next! }, controller.signal).then((page) => {
+      if (controller.signal.aborted) return;
+      setFound((now) => now === shown ? { ...shown, repositories: [...shown.repositories, ...page.repositories], next: page.next } : now);
+      setMore(null);
+    }, (e) => {
+      if (controller.signal.aborted) return;
+      setMore(null);
+      if (!server.expireSession(scope, e)) setListError(server.reason(e));
+    });
+  };
+  const track = async (link: string) => {
+    if (!scope || !isCurrent() || sending) return;
+    setSending(link); setFeedback('');
+    try {
+      const repository = await trackRepository(scope, link);
+      if (!isCurrent()) return;
+      setSending(null);
+      if (!repository?.id) return;
+      act.closeDialog(); go('/r/' + repository.id);
+    } catch (e) {
+      if (!isCurrent() || server.expireSession(scope, e)) return;
+      setSending(null);
+      setFeedback(actionText(e));
+    }
+  };
+  const knownOf = (r: GitHubRepositoryRow) => (r.repositoryId && byId(s.repos, r.repositoryId)) ||
+    s.repos.find((x) => sameRemote(x.remote, r.httpsLink.replace(/^https:\/\//, '').replace(/\.git$/, '')));
+  const list = found && found.query === word && found.login === login ? found.repositories : [];
+  const settled = !!found && found.query === word && found.login === login && !searching;
+
+  return <Dialog title={tx('service.track_repository.add_a_repository')} size="track" onClose={act.closeDialog}
+    onSubmit={() => { if (looksLikeLink) void track(text); }} foot={<>
+      {github && <a class="btn ghost" style="margin-right:auto" href={href('/settings?section=connections')} onClick={act.closeDialog}><Icon name="settings" size={14} />{tx('service.track_repository.connections')}</a>}
+      <button type="button" class="btn ghost" style={github ? undefined : 'margin-right:auto'} onClick={() => act.openDialog({ type: 'add-repository' })}>{tx('service.track_repository.use_a_folder_on_a_machine')}</button>
+      <button type="button" class="btn" onClick={act.closeDialog}>{tx('service.track_repository.close')}</button>
+    </>}>
+    <div class="tr-find">
+      <Icon name="search" size={15} class="faint" />
+      <input id="tr-link" class="input" autocomplete="off" spellcheck={false} maxLength={LINK_BYTES}
+        aria-label={tx('service.track_repository.search_the_repositories_or_paste_an')} placeholder={tx('service.track_repository.search_or_paste_an_https_or')}
+        value={q} onInput={(e) => { setQ(e.currentTarget.value); setFeedback(''); }} aria-invalid={!!feedback} aria-describedby={feedback ? 'tr-link-err' : undefined} />
+    </div>
+    {feedback && <span class="error" id="tr-link-err" role="alert" style="overflow-wrap:anywhere">{feedback}</span>}
+    {looksLikeLink && <ul class="tr-list">
+      <li>
+        <Icon name="link" size={14} class="faint" />
+        <span class="mono truncate">{text}</span>
+        <span />
+        <button type="submit" class="btn sm primary" disabled={!!sending} aria-busy={sending === text}>
+          {sending === text ? tx('repositories.tracking.tracking') : tx('repositories.tracking.track')}
+        </button>
+      </li>
+    </ul>}
+    {!looksLikeLink && github && accounts?.length === 0 && <div class="tr-off">
+      <Icon name="folder-git-2" size={20} class="faint" />
+      <strong>{tx('service.track_repository.github_is_not_connected')}</strong>
+      <a class="btn primary" href={href('/settings?section=connections')} onClick={act.closeDialog}>{tx('service.track_repository.connect_github')}</a>
+    </div>}
+    {listError && <span class="error" role="alert" style="overflow-wrap:anywhere">{listError}</span>}
+    {!looksLikeLink && !!accounts?.length && <>
+      <div class="tr-accounts">
+        <div class="seg" role="group" aria-label={tx('service.track_repository.github_account')}>
+          {accounts.length > 1 && <button type="button" aria-pressed={!login} onClick={() => setPick('')}>{tx('repositories.tracking.all_accounts')}</button>}
+          {accounts.map((a) => <button type="button" key={a.login} aria-pressed={a.login === login} onClick={() => setPick(a.login)}>{a.login}</button>)}
+        </div>
+        <span class="grow" />
+        <span class="muted num" role="status">{searching ? tx('repositories.tracking.searching') : settled ? tx('service.track_repository.count_repositories', { count: list.length }) : ''}</span>
+      </div>
+      <ul class="tr-list" data-main aria-busy={searching}>
+        {settled && list.length === 0 && <li class="muted" data-empty>{tx('service.track_repository.no_repository_matches')}</li>}
+        {list.map((r) => { const known = knownOf(r);
+          return <li key={r.login + '/' + r.fullName} title={[r.httpsLink, r.sshLink].join('\n')}>
+            <Icon name={r.private ? 'lock' : 'folder-git-2'} size={14} class="faint" aria-label={r.private ? tx('service.track_repository.private') : tx('service.track_repository.public')} />
+            <span class="truncate"><span class="mono">{r.fullName}</span>{r.description && <span class="muted">{' · ' + r.description}</span>}</span>
+            <span class="muted num">{[r.defaultBranch, r.pushedAt ? since(r.pushedAt, now) : ''].filter(Boolean).join(' · ')}</span>
+            {known ? <a class="link tr-added" href={href('/r/' + known.id)} onClick={act.closeDialog}>{tx('service.track_repository.open')}</a>
+              : <button type="button" class="btn sm" aria-label={tx('service.track_repository.add_name', { name: r.fullName })} disabled={!!sending}
+                aria-busy={sending === r.sshLink} onClick={() => void track(r.sshLink)}>{tx('service.track_repository.add')}</button>}
+          </li>; })}
+        {settled && found?.next && <li><span /><button type="button" class="btn sm ghost" disabled={!!more} aria-busy={!!more} onClick={loadMore}>{tx('repositories.tracking.more')}</button></li>}
+      </ul>
+    </>}
+  </Dialog>;
+}
+
+/** The sentence of a failed clone. */
+function cloneFailure(reason: CloneFailureReason, name: string, machine: string): string {
+  switch (reason) {
+    case CloneFailureReason.NAME_EXISTS: return tx('repositories.tracking.clone_name_exists', { name, machine });
+    case CloneFailureReason.PATH_NOT_USABLE: return tx('repositories.tracking.clone_path_not_usable', { machine });
+    case CloneFailureReason.NOT_READABLE: return tx('repositories.tracking.clone_not_readable', { machine });
+    case CloneFailureReason.CLONE_FAILED: return tx('repositories.tracking.clone_failed', { machine });
+    case CloneFailureReason.TIMED_OUT: return tx('repositories.tracking.clone_timed_out', { machine });
+    case CloneFailureReason.UNKNOWN: return tx('repositories.tracking.clone_unknown', { machine });
+    case CloneFailureReason.NOT_TAKEN: return tx('repositories.tracking.clone_not_taken', { machine });
+    case CloneFailureReason.MACHINE_REMOVED: return tx('repositories.tracking.clone_machine_removed');
+    default: return tx('repositories.tracking.clone_unspecified', { machine });
+  }
+}
+
+const SETUP_HARNESS = 'claude';
+interface SetUpPick { harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
+/** "Repository setup" on a server: the set-up of a tracked repository on a machine, and the end of its tracking. */
+function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
+  const [scope] = useState(server.captureSession);
+  const { cloneLink, setup } = repoTracking(r);
+  const cloning = setup?.state === 'cloning';
+  const [clientId, setClientId] = useState(() => (s.machines.find((m) => m.status === 'online') ?? s.machines[0])?.id ?? '');
+  const [pick, setPick] = useState<SetUpPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
+  const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | 'stopping'>('idle');
+  const [feedback, setFeedback] = useState('');
+  const sentFrom = useRef<typeof setup>(undefined);
+  useEffect(() => { document.title = `${r.name} · LGTM Studio`; return () => { document.title = 'LGTM Studio'; }; }, [r.name]);
+  // A sent set-up waits until the repositories watch shows its clone.
+  useEffect(() => { if (phase === 'sent' && setup !== sentFrom.current) setPhase('idle'); }, [phase, setup]);
+  const edit = (apply: () => void) => { setFeedback(''); apply(); };
+
+  const m = byId(s.machines, clientId);
+  const options = scope && currentChoices(scope) ? realLeadChoiceOptions(scope, clientId) : [];
+  const harness = pick.harness ?? (options.some((c) => c.harness === SETUP_HARNESS) ? SETUP_HARNESS : options[0]?.harness);
+  const offered = options.find((c) => c.harness === harness)?.result;
+  const description = offered?.case === 'description' ? offered.value : undefined;
+  const models = description?.models ?? [];
+  const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((x) => x.id === pick.modelId)?.efforts ?? [];
+  const choice = scope && harness && m?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
+    harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
+    permissionLevel: pick.permissionLevel,
+  }) : undefined;
+  const busy = cloning || phase !== 'idle';
+  const on = setup ? byId(s.machines, setup.clientId) : undefined;
+  const onName = on?.name ?? tx('repositories.tracking.the_machine');
+  const state = cloning ? tx('service.repo_setup.cloning_on_name', { name: onName })
+    : setup?.state === 'failed' ? cloneFailure(setup.failure, r.name, onName) : tx('service.repo_setup.tracked_on_no_machine');
+  const folderOn = cloning ? on : m;
+  const held = s.projects.some((p) => p.repo === r.id) || !!r.folderRecords?.length;
+  const why = feedback || (!s.machines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
+    : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name })
+    : m && scope && currentChoices(scope) && !description ? tx('repositories.page.no_signed_in_harness') : '');
+
+  const start = async () => {
+    if (!scope || busy || !choice) return;
+    sentFrom.current = setup;
+    setPhase('sending'); setFeedback('');
+    try {
+      await setUpRepository(scope, { repositoryId: r.id, clientId, ...choice });
+      if (scope.isCurrent()) setPhase('sent');
+    } catch (e) {
+      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
+      setPhase('idle');
+      setFeedback(actionText(e));
+    }
+  };
+  const stop = async () => {
+    if (!scope || busy) return;
+    setPhase('stopping'); setFeedback('');
+    try {
+      await untrackRepository(scope, r.id);
+      if (!scope.isCurrent()) return;
+      act.toast(tx('repositories.tracking.stopped_tracking_name', { name: r.name }));
+      go('/home');
+    } catch (e) {
+      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
+      setPhase('idle');
+      setFeedback(actionText(e));
+    }
+  };
+  const remove = () => act.confirm({
+    title: tx('service.repo_setup.stop_tracking_name', { name: r.name }), action: tx('service.repo_setup.stop_tracking'),
+    body: tx('service.repo_setup.the_repository_leaves_the_list_nothing'), lost: [], onConfirm: () => { void stop(); },
+  });
+  const field = (id: string, label: string, control: ComponentChildren) => <div class="field">
+    <label for={id}>{label}</label>
+    {control}
+  </div>;
+  return <div class="view-body">
+    <form class="page rs" data-main aria-busy={busy} onSubmit={(e) => { e.preventDefault(); void start(); }}>
+      <h1 class="mono">{r.name}</h1>
+      <dl class="rs-facts">
+        <dt>{tx('service.repo_setup.link')}</dt><dd class="mono">{cloneLink ?? r.remote ?? '—'}</dd>
+        <dt>{tx('service.repo_setup.state')}</dt><dd>{state}</dd>
+        <dt>{tx('service.repo_setup.folder')}</dt><dd class="mono">{folderOn?.workspace ? `${folderOn.workspace}/${r.name}` : '—'}</dd>
+      </dl>
+      <div class="col" style="gap:var(--space-3);max-width:480px">
+        {field('rs-harness', tx('repositories.page.harness'), <select id="rs-harness" class="select" value={harness ?? ''} disabled={busy || !options.length}
+          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
+          {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
+        </select>)}
+        {field('rs-model', tx('repositories.page.model'), <select id="rs-model" class="select" value={pick.modelId ?? ''} disabled={busy || !description}
+          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined })); }}>
+          <option value="">{tx('repositories.page.harness_default')}</option>
+          {models.map((x) => <option key={x.id} value={x.id}>{x.label || x.id}</option>)}
+        </select>)}
+        {field('rs-effort', tx('repositories.page.effort'), <select id="rs-effort" class="select" value={pick.effortId ?? ''} disabled={busy || !efforts.length}
+          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined })); }}>
+          <option value="">{tx('repositories.page.harness_default')}</option>
+          {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
+        </select>)}
+        {field('rs-level', tx('repositories.page.permission'), <select id="rs-level" class="select" value={String(pick.permissionLevel)} disabled={busy}
+          onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
+          {PERMISSION_MODES.map((mode, i) => <option key={mode} value={String(i + 1)}>{mode}</option>)}
+        </select>)}
+      </div>
+      {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
+      <div class="rs-act">
+        <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.clientId : clientId} disabled={busy}
+          onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+          {s.machines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? tx('service.repo_setup.offline') : ''}</option>)}
+        </select>
+        <button type="submit" class="btn primary" disabled={busy || !choice} aria-busy={busy && phase !== 'stopping'}>
+          {busy && phase !== 'stopping' ? tx('service.repo_setup.setting_up') : m ? tx('service.repo_setup.set_up_on_name', { name: m.name }) : tx('service.repo_setup.set_up_on_a_machine')}
+        </button>
+        <span class="grow" />
+        <button type="button" class="btn ghost" disabled={busy || held} aria-busy={phase === 'stopping'} onClick={remove}>{tx('service.repo_setup.stop_tracking')}</button>
+      </div>
+    </form>
   </div>;
 }
 
@@ -1715,6 +2007,9 @@ function ServerStandingRules(_: ScreenProps) {
 }
 // The sections of Settings that a server with the request service makes real. The other sections are not connected.
 const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { defaults: ServerPermissionDefaults, 'stall-watch': ServerStandingRules };
+/** The section of Settings that a server draws: Connections with its connections, the others with its requests. */
+const serverSection = (id: string): ComponentType<ScreenProps> | undefined =>
+  id === 'connections' ? (connectionsOffered() ? RealConnections : undefined) : requestsOffered() ? SERVER_SECTIONS[id] : undefined;
 
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
@@ -1983,6 +2278,103 @@ function Connections({ s }: ScreenProps) {
     </Row>
   </div>;
 }
+// Connections on a server: the owner's GitHub accounts, each connected by a personal access token. The server keeps the
+// token, and no reply carries it back.
+function RealConnections({ s }: ScreenProps) {
+  const [scope] = useState(server.captureSession);
+  const [accounts, setAccounts] = useState<GitHubAccountRow[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [token, setToken] = useState('');
+  const [phase, setPhase] = useState<'idle' | 'sending'>('idle');
+  const [feedback, setFeedback] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
+  const now = useNow();
+  useEffect(() => {
+    if (!scope) return;
+    const controller = new AbortController();
+    listGitHubAccounts(scope, controller.signal).then((list) => { if (!controller.signal.aborted) setAccounts(list); }, (e) => {
+      if (!controller.signal.aborted && !server.expireSession(scope, e)) setLoadError(server.reason(e));
+    });
+    return () => controller.abort();
+  }, []);
+  const tracked = (login: string) => s.repos.filter((r) => r.remote?.toLowerCase().startsWith(`github.com/${login.toLowerCase()}/`)).length;
+  const close = () => { setAdding(false); setToken(''); setFeedback(''); };
+  const connect = async () => {
+    const value = token.trim();
+    if (!scope || !value || phase !== 'idle') return;
+    setPhase('sending'); setFeedback('');
+    try {
+      const account = await connectAccount(scope, value);
+      if (!scope.isCurrent()) return;
+      setPhase('idle');
+      if (!account) return;
+      setAccounts((list) => [...(list ?? []).filter((a) => a.login !== account.login), account]);
+      close();
+      act.toast(tx('service.connect_git_hub.github_connected_to_next', { next: account.login }));
+    } catch (e) {
+      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
+      setPhase('idle');
+      setFeedback(actionText(e));
+    }
+  };
+  const disconnect = async (login: string) => {
+    if (!scope || removing) return;
+    setRemoving(login);
+    try {
+      await disconnectGitHub(scope, login);
+      if (!scope.isCurrent()) return;
+      setAccounts((list) => (list ?? []).filter((a) => a.login !== login));
+      act.toast(tx('repositories.tracking.removed_login', { login }));
+    } catch (e) {
+      if (!scope.isCurrent() || server.expireSession(scope, e)) return;
+      act.toast(actionText(e), 'error');
+    } finally {
+      if (scope.isCurrent()) setRemoving(null);
+    }
+  };
+  const remove = (login: string) => act.confirm({
+    title: tx('service.connections.remove_a', { a: login }), body: tx('repositories.tracking.remove_account_body', { login }),
+    action: tx('service.connections.remove'), danger: true, onConfirm: () => { void disconnect(login); },
+  });
+  const list = accounts ?? [];
+  return <div class="svc-rows">
+    <div class="cn-block">
+      <div class="cn-head">
+        <h3>{tx('service.connections.github')}</h3>
+        {!adding && accounts && <button type="button" class="btn sm" onClick={() => setAdding(true)}>
+          <Icon name="plus" size={13} />{list.length ? tx('service.connections.connect_another_account') : tx('service.connections.connect_github')}
+        </button>}
+      </div>
+      {adding && <form class="row" style="gap:var(--space-2);align-items:end;flex-wrap:wrap" aria-busy={phase !== 'idle'} onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+        <div class="field grow" style="min-width:200px;margin:0">
+          <label for="cn-token">{tx('repositories.tracking.token')}</label>
+          <input id="cn-token" class="input mono" type="password" autocomplete="off" spellcheck={false} maxLength={TOKEN_BYTES} autofocus
+            value={token} onInput={(e) => { setToken(e.currentTarget.value); setFeedback(''); }} />
+        </div>
+        <button type="submit" class="btn primary" disabled={!token.trim() || phase !== 'idle'} aria-busy={phase !== 'idle'}>
+          {phase === 'idle' ? tx('repositories.tracking.connect') : tx('repositories.tracking.connecting')}
+        </button>
+        <button type="button" class="btn" disabled={phase !== 'idle'} onClick={close}>{tx('service.watched_add_repository.cancel')}</button>
+      </form>}
+      {(feedback || loadError) && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{feedback || loadError}</p>}
+      <table class="table cn-table">
+        <thead><tr><th>{tx('service.connections.account')}</th><th>{tx('repositories.tracking.connected')}</th><th class="num">{tx('service.connections.repositories_here')}</th><th /></tr></thead>
+        <tbody aria-busy={!accounts && !loadError}>
+          {accounts && list.length === 0 && <tr><td colspan={4} class="muted" data-empty>{tx('service.connections.not_connected')}</td></tr>}
+          {list.map((a) => { const n = tracked(a.login);
+            return <tr key={a.login}>
+              <td><span class="mono">{a.login}</span>{a.refused && <span class="error-text">{' · ' + tx('repositories.tracking.refused_by_github')}</span>}</td>
+              <td class="muted">{a.connectedAt ? since(a.connectedAt, now) : '—'}</td>
+              <td class="num">{n || '—'}</td>
+              <td class="cn-act"><button type="button" class="btn sm ghost" aria-label={tx('service.connections.remove_a_2', { a: a.login })} disabled={!!removing}
+                aria-busy={removing === a.login} onClick={() => remove(a.login)}>{tx('service.connections.remove')}</button></td>
+            </tr>; })}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
 function GitMessages({ s }: ScreenProps) {
   const set = s.settings; const m = set.gitModel || (live.on ? '' : 'Haiku 5.5'); const h = harnessOfModel(m) || (live.on ? '' : 'claude');
   const usable = new Set(s.subscriptions.filter(usableSubscription).map((x) => x.harness));
@@ -2090,7 +2482,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
   const sections = SECTIONS.filter((x) => !live.on || x[0] !== 'github');
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
-  const ServerBody = s.server.agentMode && requestsOffered() ? SERVER_SECTIONS[cur[0]] : undefined;
+  const ServerBody = s.server.agentMode ? serverSection(cur[0]) : undefined;
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
       {s.server.repositoryMode && cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>

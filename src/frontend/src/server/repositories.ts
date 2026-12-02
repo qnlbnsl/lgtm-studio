@@ -2,8 +2,10 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
 import type { PermissionLevel } from '@lgtm/api/agents';
 import {
-  PlanGoalState, ProjectKind, type CreateProjectResponse, type Project as ProjectRecord, type Repository, type WatchRepositoriesResponse,
+  CloneFailureReason, PlanGoalState, ProjectKind, RepositorySetupState, type CreateProjectResponse, type Project as ProjectRecord, type Repository,
+  type WatchRepositoriesResponse,
 } from '@lgtm/api/projects';
+import { update } from '../lib';
 import type { Repo, RepoGoal, State } from '../types';
 import { actionOptions, createProject, projectIntent, requestKey, type ProjectIntent } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
@@ -15,6 +17,22 @@ function toGoal({ id, title, state, projectId, note }: Repository['plan'][number
     ...(projectId && { project: projectId }), ...(note && { note }),
   };
 }
+
+/** The set-up of a tracked repository while it clones, or after the clone failed. */
+export interface RepoSetupRecord { clientId: string; state: 'cloning' | 'failed'; failure: CloneFailureReason; startedAt: number }
+/** What a repository carries when the owner tracks it by its link. */
+export interface RepoTracking { tracked?: boolean; cloneLink?: string; setup?: RepoSetupRecord }
+
+function trackingOf({ tracked, cloneLink, setup }: Repository): RepoTracking {
+  const state = setup?.state === RepositorySetupState.CLONING ? 'cloning' : setup?.state === RepositorySetupState.FAILED ? 'failed' : undefined;
+  return {
+    ...(tracked && { tracked }), ...(cloneLink && { cloneLink }),
+    ...(setup && state && { setup: { clientId: setup.clientId, state, failure: setup.failure, startedAt: setup.startedAt ? timestampMs(setup.startedAt) : 0 } }),
+  };
+}
+
+/** The tracking fields of a display repository. */
+export const repoTracking = (r: Repo): RepoTracking => r as RepoTracking;
 
 function toRepo(repository: Repository, previous?: Repo): Repo {
   const folderRecords = repository.folders
@@ -34,6 +52,7 @@ function toRepo(repository: Repository, previous?: Repo): Repo {
     folders: Object.fromEntries(folders),
     folderRecords,
     plan: repository.plan.map(toGoal),
+    ...trackingOf(repository),
     // The agents watch names the repository agent. A change of the repository keeps it until that watch changes it.
     ...(previous?.agent && { agent: previous.agent }),
   };
@@ -124,4 +143,43 @@ export function repositoryAgentIntent(start: RepositoryAgentStart): ProjectInten
 /** Sends the start of a repository agent. An obsolete reply or failure returns undefined. */
 export function startRepositoryAgent(intent: ProjectIntent, attempt: { scope: SessionScope; signal: AbortSignal; isCurrent: () => boolean }): Promise<CreateProjectResponse | undefined> {
   return createProject(intent, attempt);
+}
+
+// ---- tracking a repository by its link, and setting it up ---------------------------
+
+/** The longest link that the server takes, in bytes. */
+export const LINK_BYTES = 2048;
+
+/** Stores a repository from a reply before the repositories watch brings it, so its page opens at once. */
+function keepRepository(repository: Repository): void {
+  update((s) => {
+    const previous = s.repos.find((r) => r.id === repository.id);
+    const repo = toRepo(repository, previous);
+    s.repos = previous ? s.repos.map((r) => r.id === repo.id ? repo : r) : [...s.repos, repo];
+  });
+}
+
+/** Tracks a repository by its HTTPS or SSH link. The server returns a stored repository with an equal remote. */
+export async function trackRepository(scope: SessionScope, link: string): Promise<Repository | undefined> {
+  const reply = await keyedCall(scope, 'track:' + link, (options) => scope.clients.projects.trackRepository({ link }, options));
+  if (reply.repository && scope.isCurrent()) keepRepository(reply.repository);
+  return reply.repository;
+}
+
+/** Removes a tracked repository that has no folder and no project. */
+export async function untrackRepository(scope: SessionScope, repositoryId: string): Promise<void> {
+  await keyedCall(scope, 'untrack:' + repositoryId, (options) => scope.clients.projects.untrackRepository({ repositoryId }, options));
+  if (scope.isCurrent()) update((s) => { s.repos = s.repos.filter((r) => r.id !== repositoryId); });
+}
+
+/** What the owner chose for the set-up of a tracked repository. */
+export interface RepositorySetUp {
+  repositoryId: string; clientId: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel;
+}
+
+/** Clones a tracked repository on a machine, and the server starts its repository agent there. */
+export async function setUpRepository(scope: SessionScope, setUp: RepositorySetUp): Promise<string> {
+  const retained = 'set-up:' + JSON.stringify(setUp);
+  const reply = await keyedCall(scope, retained, (options) => scope.clients.projects.setUpRepository(setUp, options));
+  return reply.operationId;
 }

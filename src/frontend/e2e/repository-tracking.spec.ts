@@ -1,0 +1,292 @@
+// Item s1-repo-W3 of stage 1: tracking a repository on a server. "Add a repository" tracks a pasted HTTPS or SSH link,
+// and tracks a repository of a connected GitHub account by its SSH link. Settings → Connections connects a GitHub
+// account with a personal access token and removes it. "Repository setup" sets a tracked repository up on a machine,
+// shows the clone and its failure, and stops the tracking.
+//
+// "Add a repository" and Settings run in the whole website against a fixture server. "Repository setup" runs in the
+// probe in support/repository-setup.probe.tsx, because the website's shell shows "not connected" for a repository
+// without a folder on a server.
+import { fileURLToPath } from 'node:url';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { AgentService, PermissionLevel } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ConnectionService } from '@lgtm/api/connections';
+import { CloneFailureReason, ProjectService, RepositorySetupState, type RepositorySchema } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { expect, test as plain, type Page } from '@playwright/test';
+import { controlledAgentUnary, controlledAgentWatch, serveAgentProbe, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+type RepositoryRecord = MessageInitShape<typeof RepositorySchema>;
+const exact = { exact: true };
+const entry = fileURLToPath(new URL('./support/repository-setup.probe.tsx', import.meta.url));
+const machine = { id: 'track-machine', name: 'Track machine', state: ClientState.ONLINE, agentLimit: 4, workspace: '/checkouts' };
+const offline = { id: 'off-machine', name: 'Off machine', state: ClientState.OFFLINE, agentLimit: 4, workspace: '/off' };
+const known: RepositoryRecord = {
+  id: 'known-repo', name: 'docs', mainBranch: 'main', remote: 'github.com/acme/docs',
+  folders: [{ id: 'known-folder', clientId: machine.id, resolvedPath: '/checkouts/docs' }],
+};
+const tracked: RepositoryRecord = {
+  id: 'tracked-repo', name: 'shop', mainBranch: 'main', remote: 'github.com/acme/shop', tracked: true,
+  cloneLink: 'git@github.com:acme/shop.git', folders: [],
+};
+const choice = {
+  id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
+  result: {
+    case: 'description' as const, value: {
+      signedIn: true, cut: true, defaultModelEfforts: [{ id: 'high', label: 'High' }],
+      models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }],
+    },
+  },
+};
+
+const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) done();
+  else signal.addEventListener('abort', () => done(), { once: true });
+});
+
+async function peer(pageOrigin: string, { github, repositories }: { github: boolean; repositories: RepositoryRecord[] }) {
+  const repositoryWatch = controlledAgentWatch(ProjectService.method.watchRepositories);
+  const track = controlledAgentUnary(ProjectService.method.trackRepository);
+  const untrack = controlledAgentUnary(ProjectService.method.untrackRepository);
+  const setUp = controlledAgentUnary(ProjectService.method.setUpRepository);
+  const accounts = controlledAgentUnary(ConnectionService.method.listGitHubAccounts);
+  const connect = controlledAgentUnary(ConnectionService.method.connectGitHub);
+  const disconnect = controlledAgentUnary(ConnectionService.method.disconnectGitHub);
+  const search = controlledAgentUnary(ConnectionService.method.searchGitHubRepositories);
+  const server = await serveAgentServer({
+    pageOrigin, tls: true,
+    routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, ...github ? [ConnectionService.typeName] : []],
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [machine, offline] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { choices: [choice] } } };
+        await untilAborted(signal);
+      });
+      for (const endpoint of [repositoryWatch, track, untrack, setUp, accounts, connect, disconnect, search]) endpoint.register(router);
+    },
+  });
+  const repositoriesSent = async () => {
+    await expect.poll(() => repositoryWatch.attempts.length).toBeGreaterThan(0);
+    repositoryWatch.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories } } });
+  };
+  return { origin: server.origin, close: server.stop, repositoryWatch, repositoriesSent, track, untrack, setUp, accounts, connect, disconnect, search };
+}
+
+type Peer = Awaited<ReturnType<typeof peer>>;
+type Rig = Peer & { web: string };
+interface Options { github: boolean; repositories: RepositoryRecord[] }
+
+async function guard(page: Page, origins: string[], server: string) {
+  const allowed = new Set(origins);
+  await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+  await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server);
+}
+
+const siteTest = test.extend<{ options: Options; rig: Rig }>({
+  options: [{ github: false, repositories: [known] }, { option: true }],
+  rig: async ({ page, website, options }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const server = await peer(web.origin, options);
+      try {
+        await guard(page, [web.origin, server.origin], server.origin);
+        await use({ ...server, web: web.origin });
+      } finally {
+        await server.close();
+      }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+siteTest.use({ ignoreHTTPSErrors: true });
+
+const probeTest = plain.extend<{ rig: Rig }>({
+  rig: async ({ page }, use) => {
+    const site = await serveAgentProbe(entry);
+    try {
+      const server = await peer(site.origin, { github: false, repositories: [tracked] });
+      try {
+        await guard(page, [site.origin, server.origin], server.origin);
+        await use({ ...server, web: site.origin });
+      } finally {
+        await server.close();
+      }
+    } finally {
+      await site.stop();
+    }
+  },
+});
+probeTest.use({ ignoreHTTPSErrors: true });
+
+async function open(page: Page, rig: Rig, path: string) {
+  await page.goto(`${rig.web}/#${path}`);
+  await rig.repositoriesSent();
+}
+
+/** Opens "Add a repository" by link: the plus of the sidebar opens the dialog of a folder, which leads to tracking. */
+async function openTracking(page: Page) {
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
+  await page.evaluate(() => window.lgtm.act.openDialog({ type: 'add-repository' }));
+  await page.getByRole('dialog').getByRole('button', { name: 'Track by link', ...exact }).click();
+  return page.getByRole('dialog', { name: 'Add a repository', ...exact });
+}
+
+siteTest('Add a repository tracks a pasted link and opens the tracked repository', async ({ page, rig }) => {
+  await open(page, rig, '/machines');
+  const dialog = await openTracking(page);
+  await expect(dialog.getByText('GitHub is not connected', exact), 'A server without connections offers no GitHub list.').toHaveCount(0);
+  const field = dialog.getByRole('textbox', { name: 'Search the repositories, or paste an HTTPS or SSH link', ...exact });
+
+  // A refused link shows the server's sentence, and the dialog stays.
+  await field.fill('https://owner:secret@github.com/acme/shop.git');
+  await dialog.getByRole('button', { name: 'Track', ...exact }).click();
+  await expect.poll(() => rig.track.calls.length).toBe(1);
+  expect(rig.track.calls[0]!.body.link).toBe('https://owner:secret@github.com/acme/shop.git');
+  expect(rig.track.calls[0]!.requestKey, 'Tracking carries a request key.').toMatch(/^[0-9a-f]{32}$/);
+  rig.track.calls[0]!.refuse(new ConnectError('The link holds a password.', Code.InvalidArgument));
+  await expect(dialog.getByText('The link holds a password.', exact)).toBeVisible();
+
+  await field.fill('git@github.com:acme/shop.git');
+  await dialog.getByRole('button', { name: 'Track', ...exact }).click();
+  await expect.poll(() => rig.track.calls.length).toBe(2);
+  expect(rig.track.calls[1]!.body.link).toBe('git@github.com:acme/shop.git');
+  rig.track.calls[1]!.reply({ repository: tracked });
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).hash).toBe(`#/r/${tracked.id}`);
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.repos.map((r) => [r.id, r.tracked, r.cloneLink])))
+    .toContainEqual([tracked.id, true, tracked.cloneLink]);
+});
+
+siteTest.describe('with GitHub connections', () => {
+  siteTest.use({ options: { github: true, repositories: [known] } });
+
+  siteTest('Add a repository searches a connected GitHub account and tracks a repository by its SSH link', async ({ page, rig }) => {
+    await open(page, rig, '/machines');
+    const dialog = await openTracking(page);
+    await expect.poll(() => rig.accounts.calls.length).toBe(1);
+    rig.accounts.calls[0]!.reply({ accounts: [{ login: 'acme', connectedAt: timestampFromMs(Date.now() - 86_400_000) }] });
+    await expect(dialog.getByRole('button', { name: 'acme', ...exact })).toBeVisible();
+
+    await expect.poll(() => rig.search.calls.length).toBeGreaterThan(0);
+    rig.search.calls.at(-1)!.reply({ repositories: [] });
+    await dialog.getByRole('textbox', { name: 'Search the repositories, or paste an HTTPS or SSH link', ...exact }).fill('sh');
+    await expect.poll(() => rig.search.calls.at(-1)?.body.query).toBe('sh');
+    const searched = rig.search.calls.at(-1)!;
+    expect(searched.body.login).toBe('acme');
+    const pushedAt = timestampFromMs(Date.now() - 2 * 86_400_000);
+    searched.reply({
+      repositories: [
+        {
+          login: 'acme', fullName: 'acme/shop', private: true, description: 'The shop.', defaultBranch: 'main', pushedAt,
+          httpsLink: 'https://github.com/acme/shop.git', sshLink: 'git@github.com:acme/shop.git',
+        },
+        {
+          login: 'acme', fullName: 'acme/docs', private: false, defaultBranch: 'main', pushedAt, repositoryId: known.id,
+          httpsLink: 'https://github.com/acme/docs.git', sshLink: 'git@github.com:acme/docs.git',
+        },
+      ],
+    });
+    await expect(dialog.getByRole('link', { name: 'Open', ...exact }), 'A stored repository opens instead of tracking again.').toHaveAttribute('href', `#/r/${known.id}`);
+    await dialog.getByRole('button', { name: 'Add acme/shop', ...exact }).click();
+    await expect.poll(() => rig.track.calls.length).toBe(1);
+    expect(rig.track.calls[0]!.body.link, 'A repository from the list is tracked by its SSH link.').toBe('git@github.com:acme/shop.git');
+    rig.track.calls[0]!.reply({ repository: tracked });
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/r/${tracked.id}`);
+  });
+
+  siteTest('Settings → Connections connects a GitHub account by its token and removes it', async ({ page, rig }) => {
+    await open(page, rig, '/settings?section=connections');
+    await expect.poll(() => rig.accounts.calls.length).toBe(1);
+    rig.accounts.calls[0]!.reply({ accounts: [] });
+    const pane = page.locator('.svc-pane');
+    await expect(pane.getByText('Not connected', exact)).toBeVisible();
+
+    await pane.getByRole('button', { name: 'Connect GitHub', ...exact }).click();
+    const token = pane.getByLabel('Personal access token', exact);
+    await expect(token).toHaveAttribute('type', 'password');
+    await token.fill('ghp_fixture_token');
+    await pane.getByRole('button', { name: 'Connect', ...exact }).click();
+    await expect.poll(() => rig.connect.calls.length).toBe(1);
+    expect(rig.connect.calls[0]!.body.token).toBe('ghp_fixture_token');
+    expect(rig.connect.calls[0]!.requestKey).toMatch(/^[0-9a-f]{32}$/);
+    rig.connect.calls[0]!.refuse(new ConnectError('GitHub refused the token.', Code.InvalidArgument));
+    await expect(pane.getByText('GitHub refused the token.', exact)).toBeVisible();
+
+    await token.fill('ghp_second_token');
+    await pane.getByRole('button', { name: 'Connect', ...exact }).click();
+    await expect.poll(() => rig.connect.calls.length).toBe(2);
+    rig.connect.calls[1]!.reply({ account: { login: 'acme', connectedAt: timestampFromMs(Date.now()) } });
+    const row = pane.getByRole('row').filter({ hasText: 'acme' });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('cell', { name: '1', ...exact }), 'The stored repository of the account counts.').toBeVisible();
+    await expect(pane.getByLabel('Personal access token', exact), 'The token field closes once the account is connected.').toHaveCount(0);
+    await expect(page.getByText('ghp_second_token')).toHaveCount(0);
+
+    await row.getByRole('button', { name: 'Remove acme', ...exact }).click();
+    await page.getByRole('dialog', { name: 'Remove acme?', ...exact }).getByRole('button', { name: 'Remove', ...exact }).click();
+    await expect.poll(() => rig.disconnect.calls.length).toBe(1);
+    expect(rig.disconnect.calls[0]!.body.login).toBe('acme');
+    expect(rig.disconnect.calls[0]!.requestKey).toMatch(/^[0-9a-f]{32}$/);
+    rig.disconnect.calls[0]!.reply({});
+    await expect(row).toHaveCount(0);
+    await expect(pane.getByText('Not connected', exact)).toBeVisible();
+  });
+});
+
+probeTest('Repository setup sets up a tracked repository, shows the clone and its failure, and stops the tracking', async ({ page, rig }) => {
+  await open(page, rig, `/r/${tracked.id}`);
+  await expect(page.getByRole('heading', { name: 'shop', ...exact })).toBeVisible();
+  await expect(page.getByText(tracked.cloneLink!, exact)).toBeVisible();
+  await expect(page.getByText('Tracked. On no machine.', exact)).toBeVisible();
+
+  await page.getByLabel('Model', exact).selectOption('opus');
+  await page.getByLabel('Effort', exact).selectOption('low');
+  await page.getByRole('button', { name: 'Set up on Track machine', ...exact }).click();
+  await expect.poll(() => rig.setUp.calls.length).toBe(1);
+  const call = rig.setUp.calls[0]!;
+  expect(call.body).toMatchObject({
+    repositoryId: tracked.id, clientId: machine.id, harness: 'claude', modelId: 'opus', effortId: 'low',
+    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+  });
+  expect(call.requestKey).toMatch(/^[0-9a-f]{32}$/);
+  call.reply({ operationId: 'clone-operation' });
+
+  const setupAt = timestampFromMs(Date.now());
+  const watch = rig.repositoryWatch.attempts.at(-1)!;
+  watch.send({ change: { case: 'saved', value: { ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.CLONING, startedAt: setupAt } } } });
+  await expect(page.getByText('Cloning on Track machine…', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop tracking', ...exact }), 'A clone that runs cannot be untracked.').toBeDisabled();
+
+  watch.send({ change: { case: 'saved', value: {
+    ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.NAME_EXISTS, startedAt: setupAt },
+  } } });
+  await expect(page.getByText('A folder named shop already exists on Track machine.', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Set up on Track machine', ...exact }), 'A failed clone can be set up again.').toBeEnabled();
+
+  await page.getByRole('button', { name: 'Stop tracking', ...exact }).click();
+  await page.getByRole('dialog', { name: 'Stop tracking shop?', ...exact }).getByRole('button', { name: 'Stop tracking', ...exact }).click();
+  await expect.poll(() => rig.untrack.calls.length).toBe(1);
+  expect(rig.untrack.calls[0]!.body.repositoryId).toBe(tracked.id);
+  expect(rig.untrack.calls[0]!.requestKey).toMatch(/^[0-9a-f]{32}$/);
+  rig.untrack.calls[0]!.reply({});
+  await expect(page.locator('[data-gone]'), 'The untracked repository leaves the list at once.').toBeVisible();
+});
