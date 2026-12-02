@@ -9,7 +9,7 @@ import {
 } from './lib';
 import {
   usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
-  openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById,
+  openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
@@ -1232,7 +1232,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
-        <span class={cx('ctxuse', a.context >= 80 && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
+        <span class={cx('ctxuse', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
           {a.context == null ? '—' : a.context + '%'}
         </span>
         {pending
@@ -1254,20 +1254,64 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
 
 // ---- misc ---------------------------------------------------------------------
 // `short` marks a tab that shows only its icon in a narrow window. Its name stays for a screen reader.
+// The views are links and their row also holds buttons, so the row is a navigation and the open view is the current page.
 export interface TabItem { id: string; label: ComponentChildren; icon?: string | undefined; count?: number | undefined; tone?: string | null | undefined; short?: boolean }
 export function Tabs({ tabs, current, base }: { tabs: TabItem[]; current: string | null | undefined; base: string }) {
-  return tabs.map((t) => <a key={t.id} class={cx('tab', t.short && 'short')} role="tab" aria-selected={current === t.id} href={href(base + t.id)}>
+  return tabs.map((t) => <a key={t.id} class={cx('tab', t.short && 'short')} aria-current={current === t.id ? 'page' : undefined} href={href(base + t.id)}
+    data-tip={t.short && typeof t.label === 'string' ? t.label : undefined}>
     {t.icon && <Icon name={t.icon} size={14} />}
     <span>{t.label}</span>
     {t.count! > 0 && <span class={cx('count', t.tone)}>{t.count}</span>}
   </a>);
+}
+/**
+ * A row of views scrolls sideways, and a box that scrolls cuts off whatever leaves it, also downwards. A tooltip of an
+ * element in such a row is therefore drawn in one layer above the page, under the element and inside the window.
+ */
+const ROW_TIP = '.tabrow [data-tip]';
+export function installRowTips(): void {
+  if (typeof document === 'undefined' || document.querySelector('.row-tip')) return;
+  const tip = document.createElement('div');
+  tip.className = 'row-tip'; tip.setAttribute('aria-hidden', 'true'); tip.hidden = true;
+  document.body.append(tip);
+  let shown: Element | null = null; let timer: ReturnType<typeof setTimeout> | undefined;
+  const hide = () => { clearTimeout(timer); shown = null; tip.hidden = true; };
+  const show = (el: Element) => {
+    if (el === shown) return;
+    // A short tab needs its tooltip only while its name is hidden and its icon stands alone.
+    if (el.matches('.tab.short') && (el.querySelector(':scope > span')?.getBoundingClientRect().width ?? 0) > 1) { hide(); return; }
+    hide(); shown = el;
+    // The same short wait as the drawn tooltips, so passing over a row shows nothing.
+    timer = setTimeout(() => {
+      if (shown !== el || !el.isConnected) return;
+      tip.textContent = el.getAttribute('data-tip'); tip.hidden = false;
+      const at = el.getBoundingClientRect(); const box = tip.getBoundingClientRect();
+      const left = Math.min(Math.max(4, at.left + at.width / 2 - box.width / 2), window.innerWidth - box.width - 4);
+      // It opens under the row, so it hides none of the row's views.
+      const floor = el.closest('.tabrow')?.getBoundingClientRect().bottom ?? at.bottom;
+      tip.style.left = left + 'px'; tip.style.top = Math.max(at.bottom + 6, floor + 4) + 'px';
+    }, 350);
+  };
+  const hover = matchMedia('(hover: hover)');
+  document.addEventListener('pointerover', (e) => {
+    const el = (e.target as Element | null)?.closest?.(ROW_TIP);
+    if (el && hover.matches) show(el); else if (shown && !shown.contains(e.target as Node)) hide();
+  });
+  document.addEventListener('focusin', (e) => {
+    const el = (e.target as Element | null)?.closest?.(ROW_TIP);
+    if (el && (e.target as Element).matches(':focus-visible')) show(el); else hide();
+  });
+  document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide(); });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('scroll', hide, true);
+  document.addEventListener('pointerdown', hide, true);
 }
 export function Kbd({ k }: { k: string }) { return <kbd>{isMac ? <Icon name="command" size={10} /> : 'Ctrl'} {k}</kbd>; }
 export interface EmptyProps { title: ComponentChildren; children?: ComponentChildren; icon?: string | undefined }
 // ---- Back ---------------------------------------------------------------
 const VIEW_NAMES: Record<string, string> = { board: 'Board', sprint: 'Sprint', task: 'Task', questions: 'Questions', status: 'Status', 'end-result': 'End result', actions: 'Actions',
   design: 'Design', files: 'Files', git: 'Git', settings: 'Settings', conversation: 'Conversation', team: 'Team', 'message-board': 'Message board' };
-const PAGE_NAMES: Record<string, string> = { home: tx('ui.page_names.home'), machines: tx('ui.page_names.machines'), harnesses: tx('ui.page_names.harnesses'), usage: tx('ui.page_names.usage'), notifications: tx('ui.page_names.notifications'), workflows: tx('ui.page_names.workflows'), settings: tx('ui.page_names.settings'), r: tx('ui.page_names.r') };
+export const PAGE_NAMES: Record<string, string> = { home: tx('ui.page_names.home'), machines: tx('ui.page_names.machines'), harnesses: tx('ui.page_names.harnesses'), usage: tx('ui.page_names.usage'), notifications: tx('ui.page_names.notifications'), workflows: tx('ui.page_names.workflows'), settings: tx('ui.page_names.settings'), r: tx('ui.page_names.r') };
 /**
  * The Back button of a view's own header. It shows only when the owner followed a link from
  * another view to get here, and it names that view. It returns to the address they came from.

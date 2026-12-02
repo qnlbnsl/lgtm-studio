@@ -139,14 +139,62 @@ mark();
 // Only a click outside the standing lists of places is a link, and only when the address changes
 // right after it. An address typed by hand is not a link.
 addEventListener('click', (e) => { linkedAt = (e.target as Element | null)?.closest?.(SWITCHES) ? -1e9 : performance.now(); }, true);
+// A view opens where it was scrolled when the owner goes back or forward to it (issue 1616). The page
+// keeps, for each entry of its history, how far each box that the owner scrolled was down. A box is
+// known by its classes and its place among the boxes with the same classes. A conversation keeps its
+// own place at its end, so its box is left out. The positions live as long as the page.
+const scrolledBoxes = new Set<Element>();
+const positions = new Map<string, [string, number][]>();
+let restoring = 0;
+addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolledBoxes.add(e.target); }, true);
+const boxKey = (el: Element): string | null => {
+  const cls = typeof el.className === 'string' ? el.className.trim() : '';
+  if (!cls || el.closest('[data-thread-layout]')) return null;
+  const selector = '.' + cls.split(/\s+/).map((c) => CSS.escape(c)).join('.');
+  return selector + '|' + [...document.querySelectorAll(selector)].indexOf(el);
+};
+function keepScroll(entry: string): void {
+  const kept: [string, number][] = [];
+  for (const el of scrolledBoxes) {
+    if (!el.isConnected) { scrolledBoxes.delete(el); continue; }
+    const key = el.scrollTop > 0 ? boxKey(el) : null;
+    if (key) kept.push([key, el.scrollTop]);
+  }
+  if (kept.length) positions.set(entry, kept); else positions.delete(entry);
+}
+// The view draws after this listener, and its records may come a little later, so each box is tried on
+// each frame for about a second, until it is tall enough. A wheel, a touch or a key of the owner stops it.
+function restoreScroll(entry: string): void {
+  const kept = positions.get(entry); const run = ++restoring;
+  if (!kept) return;
+  let left = kept; let frames = 0;
+  const owner = ['wheel', 'pointerdown', 'keydown'];
+  const stop = () => { if (run === restoring) restoring += 1; done(); };
+  const done = () => { for (const name of owner) removeEventListener(name, stop, true); };
+  for (const name of owner) addEventListener(name, stop, true);
+  const step = () => {
+    if (run !== restoring) { done(); return; }
+    left = left.filter(([key, top]) => {
+      const [selector, at] = key.split('|') as [string, string];
+      const el = document.querySelectorAll(selector)[Number(at)];
+      if (!el || el.scrollHeight - el.clientHeight < top - 1) return true;
+      el.scrollTop = top; return false;
+    });
+    if (left.length && ++frames < 60) requestAnimationFrame(step); else done();
+  };
+  requestAnimationFrame(step);
+}
 // This listener is added before any screen's, so the place is right when the screen draws.
 addEventListener('hashchange', () => {
   const st = history.state as Placed;
-  if (typeof st?.i === 'number') { place = st.i; origin = st.from; } // the owner went back or forward
+  keepScroll(place + last);
+  if (typeof st?.i === 'number') { place = st.i; origin = st.from; restoreScroll(place + location.hash); } // the owner went back or forward
   else if (swapping) { origin = carried; mark(); }
   else { place += 1; origin = performance.now() - linkedAt < 1000 ? last : undefined; mark(); }
   swapping = false; linkedAt = -1e9; last = location.hash;
 });
+/** Makes the next change of the address a link, as a click is. A move chosen by the keyboard calls it. */
+export function followed(): void { linkedAt = performance.now(); }
 /** Puts a new address in the place of the present one, so Back skips the present one. */
 export function swap(path: string): void {
   const target = href(path);

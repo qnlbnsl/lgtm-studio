@@ -10,7 +10,7 @@ import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, plural, useNow, update, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf,
+  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
@@ -236,7 +236,7 @@ function Spend({ s, f, now }: PW) {
       {subs.length > 0 && <li class="k">{t('center.spend.limit_used')}</li>}
       {subs.map((x) => <li key={x.id}>
         <span class="truncate">{subLabel(s, x.id)}</span>
-        {x.usage ? <span class="meter"><span class="progress"><i class={x.usage.pct >= 85 ? 'warn' : undefined} style={{ width: x.usage.pct + '%' }} /></span><span class={cx('num', x.usage.pct >= 85 && 'warn-text')}>{x.usage.pct}%</span></span> : <span class="muted">{t('center.spend.signed_out')}</span>}
+        {x.usage ? <span class="meter"><span class="progress"><i class={x.usage.pct >= USAGE_WARN_PERCENT ? 'warn' : undefined} style={{ width: x.usage.pct + '%' }} /></span><span class={cx('num', x.usage.pct >= USAGE_WARN_PERCENT && 'warn-text')}>{x.usage.pct}%</span></span> : <span class="muted">{t('center.spend.signed_out')}</span>}
       </li>)}
     </ul>
   </Widget>;

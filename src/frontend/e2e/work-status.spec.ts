@@ -209,7 +209,7 @@ statusTest('the Overview shows the phases, the moves with their gates, the fix s
   const view = page.locator('.wf');
 
   // The tab of Status carries the project's phase, and the End result is a view of Status after Define.
-  await expect(page.getByRole('tab', { name: /^Status/ }).locator('.tab-word')).toHaveText('2 Design and teams');
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Status/ }).locator('.tab-word')).toHaveText('2 Design and teams');
   const nav = page.getByRole('navigation', { name: 'Status views', ...exact });
   await expect(nav.getByRole('link', { name: 'End result', ...exact })).toHaveAttribute('href', `#${root}/end-result`);
 
@@ -273,7 +273,7 @@ statusTest('the Overview shows the phases, the moves with their gates, the fix s
   await nav.getByRole('link', { name: 'End result', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/end-result$`));
   await expect(nav.getByRole('link', { name: 'End result', ...exact })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('tab', { name: /^Status/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Status/ })).toHaveAttribute('aria-current', 'page');
 });
 
 statusTest('the Team page shows each team with its lead, branch, agents and tasks, and the owner deletes a team', async ({ page, rig }, info) => {
@@ -324,7 +324,7 @@ statusTest('the Team page shows each team with its lead, branch, agents and task
 statusTest('a project past Define opens on its Command center, with phase progress, active sprints and finished tasks', async ({ page, rig }) => {
   await page.goto(`${rig.site}/#${root}`);
   await answer(rig);
-  await expect(page.getByRole('tab', { name: 'Command center', ...exact })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: 'Command center', ...exact })).toHaveAttribute('aria-current', 'page');
 
   const progress = page.getByRole('region', { name: 'Progress', ...exact });
   await expect(progress.getByText('2 Design and teams', exact)).toBeVisible();

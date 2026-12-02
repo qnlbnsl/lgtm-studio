@@ -4,7 +4,7 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, openRequests, taskPath, threadOf, threadRouteForRequest } from './data';
+import { agentLabel, agentOf, byId, openRequests, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
 import * as act from './actions';
 import * as chatLive from './live/chat';
@@ -15,6 +15,7 @@ import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
 import { projectStage, useBoard, workOffered } from './server/work-records';
 import { ToolOutput, hasWholeToolOutput, toolKindLabel } from './tool-output';
+import { pasteCommand } from './screens/terminal';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
 import { t as tx } from './texts';
 
@@ -566,8 +567,11 @@ export function samplePageThread(s: State, agentId: Id, now: number, onOpenThrea
   const a = agentOf(s, agentId);
   const opener = (r: Request) => (r.agent === agentId ? null : onOpenThread ? () => onOpenThread(r.agent, r.id) : threadRouteForRequest(s, r));
   const loading = liveMode.on && chatLive.busy('thread:' + agentId);
+  // A shell block of any agent's message pastes into the project's terminal, as the lead's does (issue 1556).
+  const project = liveMode.on ? undefined : projectOf(s, a.project);
   const rows = sampleRows(s, agentId, {
     now,
+    onCommand: project && ((cmd) => { pasteCommand(s, project, cmd); act.setPref('termOpen', true); }),
     requests: (ids) => ids.map((id) => { const r = byId(s.requests, id); return r ? <RequestBlock key={id} s={s} request={r} openThread={opener(r)} /> : null; }),
     request: (r) => <RequestBlock s={s} request={r} openThread={opener(r)} who={r.agent !== agentId} />,
   });

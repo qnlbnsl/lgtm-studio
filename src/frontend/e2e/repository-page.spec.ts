@@ -301,7 +301,7 @@ pageTest('the tab Board of a repository opens the board of the repository', asyn
   await open(page, peer, `/r/${repository.id}/board`);
   await expect.poll(() => peer.sprints.calls.length).toBeGreaterThan(0);
   expect(peer.sprints.calls[0]!.body.scope).toEqual({ case: 'repositoryId', value: repository.id });
-  await expect(page.getByRole('tab', { name: 'Board', ...exact })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('navigation', { name: 'Repository views', ...exact }).getByRole('link', { name: 'Board', ...exact })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('This page does not exist', exact)).toHaveCount(0);
 });
 

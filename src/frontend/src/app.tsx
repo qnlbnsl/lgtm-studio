@@ -16,7 +16,7 @@ import {
 } from './data';
 import * as act from './actions';
 import * as engine from './engine';
-import { Avatar, Menu, DialogHost, Toasts, Resizer, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, type TabItem } from './ui';
+import { Avatar, Menu, DialogHost, Toasts, Resizer, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, PAGE_NAMES, installRowTips, type TabItem } from './ui';
 import { ProjectCode } from './dialogs';
 import { ThreadView, samplePageThread } from './thread';
 import { Home, AllProjects } from './screens/home';
@@ -562,7 +562,7 @@ function RealProjectShell({ s, lead, column, label, path, home, tabrow, flush, l
     leadColumnArrival = undefined;
     previousPath.current = path;
     const row = root.current?.querySelector<HTMLElement>(':scope > .tabrow');
-    const tab = row?.querySelector('.tab[aria-selected="true"]');
+    const tab = row?.querySelector('.tab[aria-current="page"]');
     if (!row || !tab) return;
     const bounds = tab.getBoundingClientRect();
     const left = row.querySelector('.tab-start')?.getBoundingClientRect().right ?? row.getBoundingClientRect().left;
@@ -662,7 +662,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
-    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: !real },
+    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: 'Board' },
     !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: 'End result' },
     // The mock has a view for the questions of a project. The live website does not have it yet.
@@ -706,9 +706,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
   if (realPage && tab === 'conversation') return <div class="workspace">
     <div class="view">
-      <div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+      <nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <Tabs tabs={tabs} current={null} base={`/p/${project.id}/`} />
-      </div>
+      </nav>
       <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
         <ChatTab s={s} project={project} agentId={p3 || lead.id} route={route} />
       </div>
@@ -809,12 +809,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A team lead chosen in the switch takes the project lead's place in the conversation's column.
     const talkTo = side && side.role === 'team-lead' ? side : lead;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && (tab === 'message-board' || tab === 'questions')} tabrow={<div class="tabrow" role="tablist"
+      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && (tab === 'message-board' || tab === 'questions')} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} />
         <TalkPick s={s} project={project} current={talkTo} />
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
-      </div>}>
+      </nav>}>
         {body}
       </RealProjectShell>
     </div></div>;
@@ -828,7 +828,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     const hasList = ['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0);
     return <div class="workspace">
       <div class="view">
-        <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+        <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
           <TalkToggle s={s} home={current === 'end-result' && homeTab(s, project) === 'end-result'} locked={!!otherAgent} who={otherAgent ? agentLabel(s, otherAgent, { withTeam: true }) : 'Project lead'} short={otherAgent ? otherAgent.name : 'Lead'} />
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
@@ -838,7 +838,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
               <Icon name="panel-right" size={15} />
             </button>} />
           </div>
-        </div>}>
+        </nav>}>
           {body}
         </ProjectShell>
       </div>
@@ -846,7 +846,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   }
   return <div class="workspace">
     <div class="view">
-      {!focus && <div class="tabrow" role="tablist" aria-label={tx('app.project_view.project_views')}>
+      {!focus && <nav class="tabrow" aria-label={tx('app.project_view.project_views')}>
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
         {docked && !side && <div class="tab-end">
           <button type="button" class="btn sm" aria-pressed={!!showPanel} onClick={togglePanel} data-tip={showPanel ? tx('app.project_view.hide_the_project_lead') : tx('app.project_view.show_the_project_lead')} data-tip-side="left">
@@ -855,7 +855,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
             <Icon name="panel-right" size={14} />
           </button>
         </div>}
-      </div>}
+      </nav>}
       <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{body}</div>
     </div>
     {showPanel && !focus && <>
@@ -894,8 +894,13 @@ function App() {
     // Approvals became the Type filter on Needs attention.
     if (route.path === '/home/projects') go('/projects');
   }, [route.path]);
-  // A project's page names itself. Every other page keeps the product's name.
-  useEffect(() => { if (route.parts[0] !== 'p' && (live.on || route.parts[0] !== 'r')) document.title = 'LGTM Studio'; }, [route.parts[0]]);
+  // A project's page and a repository's page name themselves. Every other page of the menu names itself here, so
+  // the browser's tabs and history tell the pages apart. A page without a name keeps the product's name.
+  useEffect(() => {
+    if (route.parts[0] === 'p' || !live.on && route.parts[0] === 'r') return;
+    const name = top === 'projects' ? tx('app.sidebar.all_projects') : top === 'r' ? undefined : PAGE_NAMES[top === 'subscriptions' ? 'harnesses' : top];
+    document.title = name ? `${name} · LGTM Studio` : 'LGTM Studio';
+  }, [route.parts[0]]);
   // The live website opens Home once the engine says this browser is signed in.
   useEffect(() => { if (live.on && s.session.status === 'in' && (route.parts[0] === 'login' || s.session.firstRun && route.parts[0] !== 'setup')) go(s.session.firstRun ? '/setup' : '/home'); }, [s.session.status, s.session.firstRun, route.path]);
   const setupHash = useRef<string | null>(null);
@@ -1000,6 +1005,7 @@ export function mount(el: Element, { connection, slots: fills, mode = 'mock' }: 
   setDraftNotice(() => act.toast(tx('app.mount.this_draft_is_too_long_to'), 'error'));
   engine.setConnection(connection);
   slots = fills || {};
+  installRowTips();
   act.stopSimulation();
   live.on = mode === 'live';
   if (live.on) return mountLive(el);

@@ -10,7 +10,7 @@ import {
 import {
   agentOf, teamOf, teamName, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
   taskByLabel, HARNESSES, PERMISSION_MODES, machineOf, agentLabel, KIND_LABEL, subLabel,
-  taskPath,
+  taskPath, CONTEXT_WARN_PERCENT, USAGE_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
 import * as board from '../live/board';
@@ -595,8 +595,8 @@ function RowActions({ s, a }: { s: State; a: Agent }) {
   </span>;
 }
 function Context({ a }: { a: Agent }) {
-  return <span class={cx('meter ctx', a.context >= 70 && 'high')} title={tx('messages.context.share_of_the_context_window_in')}>
-    <span class="progress"><i class={a.context >= 70 ? 'warn' : ''} style={`width:${a.context}%`} /></span>
+  return <span class={cx('meter ctx', a.context >= CONTEXT_WARN_PERCENT && 'high')} title={tx('messages.context.share_of_the_context_window_in')}>
+    <span class="progress"><i class={a.context >= CONTEXT_WARN_PERCENT ? 'warn' : ''} style={`width:${a.context}%`} /></span>
     <span class="num">{live.on && a.context == null ? '—' : a.context + '%'}</span>
   </span>;
 }
@@ -728,9 +728,9 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
         <dd><b>{live.on ? '—' : fmtTokens(tokens)}</b><span>{live.on ? '' : tx('messages.agents_tab.gb_turns', { gb: turns.toLocaleString('en-GB') })}</span></dd>
       </div>
       <div class="subs">
-        <dt>{tx('messages.agents_tab.subscriptions_in_use')}</dt>
+        <dt>{tx('messages.agents_tab.accounts_in_use')}</dt>
         <dd>
-          {subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= 85 && 'high')} href={href('/subscriptions')} title={tx('messages.agents_tab.weekly_usage')}>
+          {subs.map((id) => { const x = byId(s.subscriptions, id)!; return <a key={id} class={cx('sub-use', x.usage && x.usage.pct >= USAGE_WARN_PERCENT && 'high')} href={href('/harnesses')} title={tx('messages.agents_tab.weekly_usage')}>
         {subLabel(s, id)}
         {' '}
         <b class="num">

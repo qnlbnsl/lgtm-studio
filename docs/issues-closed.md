@@ -8224,6 +8224,22 @@ The Git tab shows broken glyphs and a folder named ".".
 Machines and Subscriptions mostly say "not available yet".
 The rebuilt mock in `design/mock/` is the proposed reference for fixing these.
 
+## 616. The repository Design page draws every screen frame as a live copy of the mock
+
+Triage (2026-11-23): open, P3, website, high confidence. The Design page loads a full live copy of the mock for every screen frame, which is slow and heavy. Basis: design/mock/js/screens/design.js:186 still renders an iframe per frame, lazy loaded. It lives only in a screen that is being rebuilt.
+
+State: closed on 2026-12-02 as fixed (s1-fix-web5). Checked against the code on 2026-11-15. design/mock/js/screens/design.js:186 still renders an iframe per screen frame, only lazy loaded, so every frame loads a live mock copy. Kind: internal.
+
+Open: found on 2026-11-10 while building the Design page in `design/mock/`.
+Each screen frame on the Screens sheets is a frame that loads the whole mock at that
+screen's address.
+A flow with eight frames starts eight copies of the mock, each with its own data.
+The page takes about a second longer to settle on the larger flows, and it uses more memory
+than a picture would.
+A real build should draw the frames from the design file, or from stored pictures, and load
+a live copy only for the frame the owner opens.
+Closed on 2026-12-02 as fixed (s1-fix-web5): the Screens sheet of the website loads a live copy of the website only for the frame that the owner opens, one frame at a time, and every other frame shows its name (`FlowSheet` in `src/frontend/src/screens/design.tsx`). No stored pictures of the frames exist, so a picture of each frame is not drawn. The browser test "the Screens sheet loads a live copy only of the frame that the owner opens" in `src/frontend/e2e/later-website-points.spec.ts` fails without the fix.
+
 ## 617. The first marketing page pass overflowed on small phones and stretched its phone image
 
 Found: 2026-11-11, during the LGTM Studio marketing page browser checks.
@@ -16522,6 +16538,18 @@ The owner said on 2026-11-20, about the Project view, that each collapsible thin
 Home still closes an open request when another one is opened.
 Closed on 2026-12-02: each request on Needs attention now opens and closes on its own, a set of open rows in place of one (`Home` in `src/frontend/src/screens/home.tsx`), and `design/DESIGN.md` says so. The check is the browser test "Needs attention opens and closes each request on its own" in `src/frontend/e2e/permission-screens.spec.ts`.
 
+## 1553. A tooltip in the row of project views is cut off
+
+Triage (2026-11-23): open, P3, website, medium confidence. A tooltip on a button in the row of project views is clipped to a thin dark line. Basis: Entry state open; a layout fault of the present mock screen only. It lives only in a screen that is being rebuilt.
+
+Found: 2026-11-20, while checking the button that hides the conversation in `design/mock/`.
+State: closed on 2026-12-02 as fixed (s1-fix-web4). A tooltip of an element in a row of views is now drawn in one layer above the page, under the row and inside the window (`installRowTips` in `src/frontend/src/ui.tsx`, `.row-tip` in `src/frontend/src/css/base.css`). The tests "a tooltip in the row of views shows whole, below the row and inside the window" and "a tooltip at the end of the sample row is drawn whole" in `src/frontend/e2e/project-view-row.spec.ts` fail without the fix.
+
+The row of project views scrolls sideways, so it clips anything that leaves its box.
+A tooltip on a button in that row opens below the button and is cut to a thin dark line.
+The button "Project lead" at the end of the row shows this.
+The fault was there before the conversation moved to the left.
+
 ## 1557. The split diff in Git was drawn sideways
 
 Found: 2026-11-21, while giving the "Unified" and "Split" switch its words in `design/mock/`.
@@ -16591,6 +16619,20 @@ A question that is open above the message box shows its title in large type. The
 The alignment run of 2026-11-22 saw it again and left it. At 1440 pixels the open question "How big is a large item?" wraps to two lines, and its asker reads "Build lead · …". The closed line below reads "Build…". The name gives way twenty times faster than the title, by a rule in `design/mock/css/mission.css`. A change is a change of look, so it waits for the owner.
 
 The owner said yes on 2026-11-22. An open decision now names its asker in full, and the title wraps beside the name. In the two sample questions the title takes two lines, as before. A title of more than 48 characters takes the name's room back, so the worst-case title stays at six lines. The limit is a count of characters, not a measure of the row, so a very wide or very narrow column can still wrap one line more than it must.
+
+## 1570. The space checks find three older faults in the lead's conversation
+
+Triage (2026-11-23): open, P3, website, medium confidence. Space checks found large empty areas under the lead's conversation and an uneven margin on one document. Basis: Entry state open; three layout measurements at 1440 pixels on design/mock pages. It lives only in a screen that is being rebuilt.
+
+Found: 2026-11-22, while measuring the waiting decisions above the message box.
+State: closed on 2026-12-02 as stale (s1-fix-web5).
+
+The space checks were run on three pages at 1440 pixels. They found three faults. The same three show on the commit before the alignment change, so the change did not cause them.
+
+1. On the Board of the Agent console, 308 pixels are empty under the last message of the lead's conversation, in a pane 653 pixels tall.
+2. With worst-case data the same pane has 182 empty pixels, in a pane 568 pixels tall.
+3. In the Standing permission rules project, the document beside the conversation starts 11.6 pixels from the top and 20 pixels from the left.
+Closed on 2026-12-02 as stale (s1-fix-web5): the three faults were measured on `design/mock/`. In the website at 1440 by 900, the lead's conversation beside the Board of the Agent console fills its pane to the message box, with the sample data and with `?data=worst`. The end result of the Standing permission rules project is now a view of Status, and its statements start at the same edge as its heading. A conversation of two messages still leaves room under them, as any short conversation does.
 
 ## 1574. The Define redesign broke a journey of the live website
 
@@ -16980,6 +17022,45 @@ The cause of the missed startup bound has not been established.
 No wait or deadline was widened.
 The orchestrator should retain this observation when assessing the full check.
 
+## 1592. The row of views was longer than a window of 1000 pixels
+
+Found: 2026-11-23, in the design of the port.
+State: closed on 2026-12-02 as fixed (s1-fix-web4). On a server the row held ten views, and the Command center's tab kept its whole name, so the row was 39 pixels too wide at 1000 pixels and 7 pixels too wide at 1180 pixels. The Command center's tab now shows only its icon up to 1280 pixels on a server too, and its name shows as a tooltip while it is hidden (`src/frontend/src/css/center.css`, `Tabs` in `src/frontend/src/ui.tsx`, the row in `src/frontend/src/app.tsx`). Every view now fits the row from 1000 pixels up. The test "every view of a project on a server fits the row from 1000 pixels up" in `src/frontend/e2e/project-view-row.spec.ts` fails without the fix.
+
+The row held eleven names after Actions became a view, and at 1000 pixels it ended inside the seventh.
+The owner said which views are opened often, and three left the row.
+End result shows only while a project is in Define, and the board has its place after that.
+The message board is a tab of Status.
+The terminal is a panel under the view.
+The row now holds eight names, and all eight fit a window of 1000 pixels.
+
+## 1595. The addresses of the port were checked, and some are still wrong
+
+Found: 2026-11-23, when the owner reported that the back link of a task opened the sprint's Requests tab, and asked for a check of the addresses.
+State: closed on 2026-12-02 (s1-fix-web4). Fault 6 is fixed: a page outside a project and outside a repository names itself, such as "Home · LGTM Studio" or "Machines · LGTM Studio" (the title effect of `App` in `src/frontend/src/app.tsx`); the test "a page outside a project names itself in the browser" in `src/frontend/e2e/project-view-row.spec.ts` fails without the fix. Fault 1 concerns the live website, which is retired. The triage of 2026-12-01 found faults 3 to 5 fixed with issue 1623. Fault 2 is not a fault: the End result is one page at one address in every stage, and only the view that is marked for it changes; on a server the address `status/result` also shows it, but no link of the website uses that address. Fault 7 asks for something new, so it moved to [features.md](features.md) as "Filters and open panels in the address".
+Where: `design/mock-vite/src/app.tsx` and `design/mock-vite/src/screens/project.tsx`. The live website has its own addresses and was not checked.
+Fifty addresses were opened in a browser, and each one's marked view, marked tab, title and back link were read.
+
+These faults are fixed in the port.
+
+1. The back link of a task opened the sprint's Requests tab. A task now opens inside the Tasks tab of its sprint, so there is no back link.
+2. Every page had the same title in the browser's tab and history, "LGTM Studio". A project's page now names itself.
+3. Five pages had two addresses: Actions, Status, the End result after Define, the board with the terminal, and a task. Each old address now moves to the one address of its page.
+4. A wrong address inside a project showed the board, and a wrong address outside a project showed Home. Both now say "This page does not exist".
+5. The board's address in a project that is in Define showed an empty board with no tab marked. It now moves to the End result.
+6. The back arrow of an agent's conversation always opened the End result. It now returns to the page the owner came from.
+7. The words in the addresses were not the words on the screen. The owner agreed to a rename on 2026-11-23. Status is `status`, the End result is `end-result`, the Message board is `message-board`, and a conversation is `conversation`. The four older words move to the new ones. A check of 648 links on nineteen pages found no old word.
+
+These faults are open.
+
+1. The live website still uses the older words. Its addresses are the builders' work.
+2. The End result has one address, and it means two places. In Define it is the first view of the row, and after Define it is a tab of Status.
+3. A wrong tab name on a sprint's address opens the first tab, and the address stays wrong.
+4. A conversation's address with an agent that does not exist shows the board with the lead's conversation, and says nothing.
+5. The team page marks no view in the row.
+6. Pages outside a project still have the title "LGTM Studio".
+7. A list's filter, a Status phase that is open, and the terminal panel are not in the address, so a link cannot open them.
+
 ## 1654. Small findings of the review of the built feed reader, follower and watch
 
 Found on 2026-11-26, by the review after the build of work items 7 to 9 of the plan `go-s1-server-store`. The report is `.plans/plans/go-s1-server-store/attack/post-build-c.md`. Its two major findings are gaps in the tests: the production timer for a stale stream has no test, and no test proves that a notification wakes the reader. Those went to a test writer on the same day. These minor findings are open.
@@ -17266,6 +17347,15 @@ What must hold: item 7 reads the watched phase of the error and treats the machi
 Where: `src/frontend/src/ui.tsx`; `src/frontend/src/server/agent-records.ts`; item 7 of `.plans/plans/go-s5-web-agents/plan.md`.
 It does not block the build. Item 7 of the plan carries it, and no real workspace is usable before item 7.
 State: closed on 2026-12-02 as stale (s1-fix-web1): item 7 of the plan `go-s5-web-agents` made the project route read the watched lead and treat the machine as optional. The case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` opens the project of a lead that errored with the removal of its machine, once while the project is open and once on a fresh visit, and requires the lead's column, its failure sentence, the end result and no page error. Both visits pass on the code before this fix.
+
+## 1754. A project without an assignment record shows the approval badge on its Settings tab
+
+State: closed on 2026-12-02 as stale (s1-fix-web4). The Settings tab draws its badge only when the project is not on a server (`!real` in the Settings entry of the row in `src/frontend/src/app.tsx`). The Agents link with the waiting dot inside Settings is drawn only for a project of the sample, because a project of a server opens `RealProjectGeneral` or `RealProjectSettings`. The step "Use the real project bodies and keep the existing navigation" in `src/frontend/e2e/agent-views.spec.ts` already requires that the row shows no badge.
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. A project of the server has no model assignment record. The Settings tab reads the empty assignment as one that waits for approval and shows its badge. The plan says that a badge without a record behind it is not shown.
+
+What must hold: a project of the server without an assignment record shows the Settings tab without the badge, and a test of item 7 requires it.
+Where: `src/frontend/src/app.tsx`; `src/frontend/src/server/agent-records.ts`.
+It does not block the build. Item 7 of the plan carries it.
 
 ## 1778. Two valid frame shapes from an adapter end the agent or its setup
 

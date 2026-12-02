@@ -342,6 +342,7 @@ function press(sess: TermSession, k: Key, ctx: { close: (x: TermSession) => void
     if (sess.running) return false;
     if (c === 'u') { sess.input = sess.input.slice(sess.pos); sess.pos = 0; return true; }
     if (c === 'a') { sess.pos = 0; return true; }
+    if (c === 'b') { sess.pos = Math.max(0, sess.pos - 1); return true; }
     if (c === 'e') { sess.pos = sess.input.length; return true; }
     if (c === 'w') { const cut = sess.input.slice(0, sess.pos).replace(/\S+\s*$/, ''); sess.input = cut + sess.input.slice(sess.pos); sess.pos = cut.length; return true; }
     if (c === 'd' && !sess.input) { ctx.close(sess); return true; }
@@ -574,7 +575,9 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.metaKey || e.isComposing) return;
     const c = e.key.toLowerCase();
-    if (e.ctrlKey && (c === 'k' || c === 'b' || c === 'v' || c === 'r' || e.shiftKey)) return;
+    // Control and B belongs to the terminal, as DESIGN.md says, so the page's shortcut to fold the sidebar does not see it.
+    if (e.ctrlKey && c === 'b' && !e.shiftKey && !e.altKey) e.stopPropagation();
+    else if (e.ctrlKey && (c === 'k' || c === 'v' || c === 'r' || e.shiftKey)) return;
     if (e.ctrlKey && c === 'c' && String(getSelection())) return;
     if (e.key === 'Tab' && e.shiftKey) return;
     const k = { key: e.key, ctrl: e.ctrlKey || ctrl };

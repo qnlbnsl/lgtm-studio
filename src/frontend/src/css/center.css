@@ -5,9 +5,13 @@
 .cc { container-type: inline-size; padding: var(--space-4) var(--space-5) var(--space-10); width: 100%; }
 .cc-menu { margin-right: var(--space-2); }
 /* In a narrow window the row of views must still fit: the command center's tab and the menu
-   keep their icons, and their words stay for a screen reader. */
+   keep their icons, and their words stay for a screen reader. Up to 1280 pixels the Status tab
+   also names the stage, so the command center's tab keeps only its icon there too. */
+@media (max-width: 1280px) {
+  .tab.short > span:not(.count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @media (max-width: 1100px) {
-  .tab.short > span:not(.count), .cc-menu .cc-menu-k { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cc-menu .cc-menu-k { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tabrow .tab-word { display: none; }
   .tabrow .tab { padding-inline: 8px; }
 }

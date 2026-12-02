@@ -11,7 +11,7 @@ import {
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
   machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort, harnessOfModel, WORK_KINDS, proposeAssignment,
-  repoPrefix,
+  repoPrefix, USAGE_WARN_PERCENT,
 } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
@@ -132,10 +132,11 @@ function Seg({ value, options, onChange, label }: { value: string; options: SegO
   </button>)}
   </div>;
 }
-function Meter({ pct, wide }: { pct: number | undefined; wide?: boolean }) {
+// A machine's processor and memory warn from 80 percent. An account's limit warns where the server's warning does.
+function Meter({ pct, wide, warnAt = 80 }: { pct: number | undefined; wide?: boolean; warnAt?: number }) {
   // A machine whose figure is not known yet shows a dash, as an offline machine does.
   if (typeof pct !== 'number') return <span class="faint">—</span>;
-  const tone = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : null;
+  const tone = pct >= 100 ? 'full' : pct >= warnAt ? 'warn' : null;
   return <span class={cx('svc-meter', wide && 'wide')}>
     <span class="progress" role="img" aria-label={tx('service.meter.pct_percent_used', { pct })}>
       <i class={tone!} style={{ width: Math.min(100, pct) + '%' }} />
@@ -1319,7 +1320,7 @@ function subState(x: Subscription): { word: string; tone: string | null; dot: st
   if (!x.enabled) return { word: tx('service.sub_state.turned_off'), tone: null, dot: 'idle' };
   if (x.window && x.window.pct >= 100) return { word: tx('service.sub_state.limit_reached'), tone: 'error', dot: 'failed' };
   if (x.usage && x.usage.pct >= 100) return { word: tx('service.sub_state.weekly_limit_reached'), tone: 'error', dot: 'failed' };
-  if ((x.window && x.window.pct >= 80) || (x.usage && x.usage.pct >= 80)) return { word: tx('service.sub_state.near_its_limit'), tone: 'warn', dot: 'waiting' };
+  if ((x.window && x.window.pct >= USAGE_WARN_PERCENT) || (x.usage && x.usage.pct >= USAGE_WARN_PERCENT)) return { word: tx('service.sub_state.near_its_limit'), tone: 'warn', dot: 'waiting' };
   if (x.signInKnown === false) return { word: tx('service.sub_state.not_reported'), tone: null, dot: 'idle' };
   return { word: tx('service.sub_state.signed_in'), tone: null, dot: 'working' };
 }
@@ -1358,13 +1359,13 @@ function SubRow({ s, x, now }: { s: State; x: Subscription; now: Ms }) {
       </div>
       <div class="c-use" data-label="5 hours">
         {live.on && s.accountLimits?.[x.id] ? <small class="muted">{tx('service.sub_row.resets_in_until', { until: until(s.accountLimits[x.id], now) })}</small> : x.window ? <>
-        <Meter pct={x.window.pct} wide />
+        <Meter pct={x.window.pct} wide warnAt={USAGE_WARN_PERCENT} />
         <small class={cx(x.window.pct >= 100 ? 'error-text' : 'muted')}>{tx('service.sub_row.resets_in_until', { until: until(x.window.resetsAt, now) })}</small>
       </> : <span class="faint">{tx('service.sub_row.not_reported')}</span>}
       </div>
       <div class="c-use" data-label="This week">
         {x.usage ? <>
-        <Meter pct={x.usage.pct} wide />
+        <Meter pct={x.usage.pct} wide warnAt={USAGE_WARN_PERCENT} />
         <small class="muted">
           {(x.usage.resetsAt - now < DAY) ? tx('service.sub_row.resets_in_until', { until: until(x.usage.resetsAt, now) }) : tx('service.sub_row.resets_long', { long: new Date(x.usage.resetsAt).toLocaleDateString('en-GB', { weekday: 'long' }) })}
         </small>

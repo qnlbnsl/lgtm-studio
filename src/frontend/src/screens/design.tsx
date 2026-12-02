@@ -315,13 +315,16 @@ function flowLayout(frames: FlowFrame[]) {
   const cols = Math.max(1, ...screens.map((x) => x.frames.length));
   return { screens, w: cols * FW + (cols - 1) * GX, h: screens.length * FH + (screens.length - 1) * GY };
 }
+// A frame loads a live copy of the website only when the owner opens it, and one frame at a time (issue 616).
+// The other frames show their name, so a flow of eight frames starts one copy, not eight.
 function FlowSheet({ frames, c, page }: { frames: FlowFrame[]; c: CanvasState; page: string }) {
   const { screens, w, h } = flowLayout(frames.length ? frames : [F(page, null, null)]);
+  const [opened, setOpened] = useState<string | null>(null);
   return <div class="dz-flow" style={{ width: w + 'px', height: h + 'px' }}>
     {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? `${f.screen} / ${f.state}` : f.screen;
-      return <button type="button" key={name} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => c.focus(x, y - 60, FW, FH + 60)}>
+      return <button type="button" key={name} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened(name); c.focus(x, y - 60, FW, FH + 60); }}>
         <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
-        {f.addr && !FRAMED ? <iframe src={'./#' + f.addr} title={name} loading="lazy" tabindex={-1} aria-hidden="true" inert />
+        {f.addr && !FRAMED && opened === name ? <iframe src={'./#' + f.addr} title={name} tabindex={-1} aria-hidden="true" inert />
           : <span class="dz-ph">
             {frames.length ? (f.addr ? name : tx('design.flow_sheet.opens_from_screen', { screen: row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen })) : tx('design.flow_sheet.create_the_page', { page })}
           </span>}

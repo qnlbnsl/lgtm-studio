@@ -247,7 +247,7 @@ async function sampleControls(page: Page, web: string, calls: string[]) {
   await expect(page.getByRole('navigation', { name: 'Where you are', ...exact })).toBeVisible();
   await navigate(page, '/p/console');
   await expect(page.getByRole('navigation', { name: 'Where you are', ...exact }).getByText('Agent console', exact)).toBeVisible();
-  await expect(page.getByRole('tablist', { name: 'Project views', ...exact })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact })).toBeVisible();
   expect(calls.length, 'The in-page sample opens no network lead watch or action.').toBe(before);
 
   const embedded = await serveRepositoryRemount();
@@ -317,9 +317,9 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await expectGoal(page);
     // The project root may resolve to its real End result address.
     expect([projectRoot, endResult]).toContain(new URL(page.url()).hash.slice(1));
-    const tabs = page.getByRole('tablist', { name: 'Project views', ...exact });
+    const tabs = page.getByRole('navigation', { name: 'Project views', ...exact });
     for (const name of [/^End result$/, /^Questions$/, /^Status/, /^Actions$/, /^Design$/, /^Files$/, /^Git$/, /^Settings$/]) {
-      await expect(tabs.getByRole('tab', { name })).toBeVisible();
+      await expect(tabs.getByRole('link', { name })).toBeVisible();
     }
     await expect(tabs.getByRole('img', { name: /model assignment waits for your approval/i })).toHaveCount(0);
     await navigate(page, projectRoot + '/questions');
@@ -681,9 +681,9 @@ viewTest('Second review finding 1 shows the missing page at an inherited view na
       await waitForCollections(peer);
       await seed(peer, idle(2n));
       await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
-      const tabs = page.getByRole('tablist', { name: 'Project views', ...exact });
+      const tabs = page.getByRole('navigation', { name: 'Project views', ...exact });
       await expect(tabs, 'The joined project at ' + path + ' shows its project tabs.').toBeVisible();
-      for (const name of projectTabs) await expect(tabs.getByRole('tab', { name })).toBeVisible();
+      for (const name of projectTabs) await expect(tabs.getByRole('link', { name })).toBeVisible();
       await showView(page);
       await expect(page.locator('.view-body').getByText(missingPage, exact),
         'The joined project at ' + path + ' shows the existing missing-page body.').toBeVisible();

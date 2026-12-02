@@ -1,7 +1,7 @@
 // The Usage page: what each account has used against its limits, where the tokens went,
 // and what a review of that use found. It is a draft on sample data, in the mock only.
 import { Icon, cx, href, update, ago, useNow, HOUR, DAY } from '../lib';
-import { HARNESSES, projectOf, repoOf, agentOf, routeForAgent, subLabel } from '../data';
+import { HARNESSES, projectOf, repoOf, agentOf, routeForAgent, subLabel, USAGE_WARN_PERCENT } from '../data';
 import * as act from '../actions';
 import type { ComponentChildren } from 'preact';
 import type { Id, Ms, State, Subscription } from '../types';
@@ -111,9 +111,9 @@ function Limits({ s, x, now }: { s: State; x: Subscription; now: number }) {
     {list.map((l) => <div key={l.label} class="usg-limit">
     <span>{l.label}</span>
     <span class="progress" role="img" aria-label={t('usage.limits.pct_percent_used', { pct: l.pct })}>
-      <i class={l.pct >= 100 ? 'full' : l.pct >= 80 ? 'warn' : undefined} style={{ width: Math.min(100, l.pct) + '%' }} />
+      <i class={l.pct >= 100 ? 'full' : l.pct >= USAGE_WARN_PERCENT ? 'warn' : undefined} style={{ width: Math.min(100, l.pct) + '%' }} />
     </span>
-    <span class={cx('num', l.pct >= 100 ? 'error-text' : l.pct >= 80 && 'warn-text')}>{l.pct}%</span>
+    <span class={cx('num', l.pct >= 100 ? 'error-text' : l.pct >= USAGE_WARN_PERCENT && 'warn-text')}>{l.pct}%</span>
     <span class="faint">{t('usage.limits.resets_in_until', { until: until(l.resetsAt, now) })}</span>
   </div>)}
   </div>;

@@ -42,7 +42,7 @@ const missing = 'This repository is not known';
 const repoPath = (repository: Repository, child = '') => '/r/' + repository.id + (child ? '/' + child : '');
 const tree = (page: Page) => page.getByRole('navigation', { name: 'Repositories', ...exact });
 const content = (page: Page) => page.locator('.main');
-const tabs = (page: Page) => page.getByRole('tablist', { name: 'Repository views', ...exact });
+const tabs = (page: Page) => page.getByRole('navigation', { name: 'Repository views', ...exact });
 const designNav = (page: Page) => page.getByRole('navigation', { name: 'Design views', ...exact });
 const widget = (page: Page, name: string) => content(page).getByRole('region', { name, ...exact });
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
@@ -171,12 +171,12 @@ async function expectNoSampleShell(page: Page, label: string) {
 
 async function expectRepositoryTabs(page: Page, repository: Repository, active: string) {
   await expect(tabs(page)).toBeVisible();
-  await expect(tabs(page).getByRole('tab')).toHaveCount(tabLabels.length);
+  await expect(tabs(page).locator('a.tab')).toHaveCount(tabLabels.length);
   for (const [index, child] of ['center', 'board', 'design', 'files', 'git'].entries()) {
-    await expect(tabs(page).getByRole('tab', { name: tabLabels[index], ...exact }))
+    await expect(tabs(page).getByRole('link', { name: tabLabels[index], ...exact }))
       .toHaveAttribute('href', '#' + repoPath(repository, child));
   }
-  await expect(tabs(page).getByRole('tab', { name: active, ...exact })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs(page).getByRole('link', { name: active, ...exact })).toHaveAttribute('aria-current', 'page');
 }
 
 async function expectDesignNav(page: Page, active: string) {
@@ -368,7 +368,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
     const { trace } = await start(page, rig, [present]);
     await navigate(page, repoPath(present, 'center'));
     for (const { tab, child, subject, sample } of routeFamilies) {
-      await tabs(page).getByRole('tab', { name: tab, ...exact }).click();
+      await tabs(page).getByRole('link', { name: tab, ...exact }).click();
       expect(new URL(page.url()).hash).toBe('#' + repoPath(present, child));
       await expectRepositoryTabs(page, present, tab);
       if (child === 'design') await expectDesignNav(page, 'Screens');

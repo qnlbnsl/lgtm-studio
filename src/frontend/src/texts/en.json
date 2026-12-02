@@ -1497,7 +1497,7 @@
   "messages.agents_tab.of_all_agents": "of {all} agents",
   "messages.agents_tab.project_lead": "Project lead",
   "messages.agents_tab.signed_out": "signed out",
-  "messages.agents_tab.subscriptions_in_use": "Subscriptions in use",
+  "messages.agents_tab.accounts_in_use": "Accounts in use",
   "messages.agents_tab.table": "Table",
   "messages.agents_tab.tokens_used": "Tokens used",
   "messages.agents_tab.totals": "Totals",

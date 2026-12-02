@@ -5,7 +5,7 @@ import { Icon, cx, href, go, swap, useQuery, useMedia, ago, clock, dayLabel, use
 import {
   STAGES, PHASES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, epicsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, teamsOf, agentOf, agentsOfTeam, agentsOfProject,
   requestsOfSprint, requestsOfTask, openRequests, sprintProgress, agentStatus, byId, repoOf, machineOf, leadOf, routeForAgent, agentLabel, HARNESSES, subLabel,
-  moveNeeds, nextLane, LANE_STAGE,
+  moveNeeds, nextLane, LANE_STAGE, CONTEXT_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
 import * as board from '../live/board';
@@ -891,7 +891,7 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
     {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span>{team && <span class="muted">{teamName(team)}</span>}</h2>}
     <p class="agp-facts muted">
       <span>{HARNESSES[a.harness]?.name || a.harness} · {a.model}{a.effort ? ' · ' + a.effort : ''}</span>
-      <span class={cx('num', a.context >= 70 && 'warn-text')}>{tx('project.agent_page.context', { context: a.context })}</span>
+      <span class={cx('num', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')}>{tx('project.agent_page.context', { context: a.context })}</span>
       <span class="num">{tx('project.agent_page.count_turns', { count: a.turns })}</span>
       {team && <span class="mono">{team.branch}</span>}
     </p>
@@ -977,7 +977,7 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
             {' · '}
             {live.on ? s.boardAgents?.[a.id]?.efforts.find((e: { id: string; label?: string }) => e.id === a.effort)?.label || a.effort : a.effort}
           </td>
-          <td class={cx('num', a.context >= 70 ? 'warn-text' : 'muted')}>
+          <td class={cx('num', a.context >= CONTEXT_WARN_PERCENT ? 'warn-text' : 'muted')}>
             {live.on ? (s.boardAgents?.[a.id]?.context == null ? '' : s.boardAgents[a.id].context + '%') : a.context + '%'}
           </td>
         </tr>; })}

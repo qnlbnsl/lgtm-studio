@@ -7,6 +7,11 @@ import type {
   Agent, Channel, Epic, Harness, Id, Machine, Post, Prefs, Project, Repo, Request, Settings, Sprint, State, Status, Subscription, Task, Team, ThreadItem, ToolLine,
 } from './types';
 
+/** The share of an agent's context window from which every place that shows it turns amber (issue 1551). */
+export const CONTEXT_WARN_PERCENT = 80;
+/** The share of an account's limit from which every usage meter turns amber. The server's warning uses the same share. */
+export const USAGE_WARN_PERCENT = 90;
+
 const T = Date.now();
 const at = (msAgo: number) => T - msAgo;
 

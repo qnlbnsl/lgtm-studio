@@ -8,7 +8,7 @@ import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
   openRequests, PERMISSION_MODES, roleLabel,
-  taskPath,
+  taskPath, CONTEXT_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
@@ -69,7 +69,7 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
         <dd>{machineOf(s, project.machine).name}</dd>
         <dt>{tx('chat.aside.context')}</dt>
         <dd class="row">
-          <span class="progress" style="width:72px"><i class={a.context >= 80 ? 'warn' : ''} style={{ width: a.context + '%' }} /></span>
+          <span class="progress" style="width:72px"><i class={a.context >= CONTEXT_WARN_PERCENT ? 'warn' : ''} style={{ width: a.context + '%' }} /></span>
           <span class="num">{a.context == null ? '—' : a.context + '%'}</span>
         </dd>
         <dt>{tx('chat.aside.session')}</dt>

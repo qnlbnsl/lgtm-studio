@@ -243,7 +243,7 @@ reviewTest('the Reviews view shows each series with its rounds, the points of ea
 
   const nav = page.getByRole('navigation', { name: 'Status views', ...exact });
   await expect(nav.getByRole('link', { name: /^Reviews/ })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('tab', { name: /^Status/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Status/ })).toHaveAttribute('aria-current', 'page');
 
   // The series of the project, in the order of their sprints. The first is shown.
   const picker = view.getByRole('group', { name: 'Review series', ...exact });

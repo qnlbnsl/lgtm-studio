@@ -1039,7 +1039,6 @@ function Integrate({ s, w, project }: { s: State; w: Worktree; project: Project 
 
 // ---- the tab ----------------------------------------------------------------------
 const KIND_WORD: Record<string, string> = { base: tx('git.kind_word.base'), project: tx('git.kind_word.project'), team: tx('git.kind_word.team'), agent: tx('git.kind_word.agent') };
-// Files is its own project tab beside Git. It is a placeholder until the file view is chosen.
 
 export function GitTab({ s, project }: { s: State; project: Project }) {
   useEffect(() => liveGit.openScreen('git', project.id), [project.id]);

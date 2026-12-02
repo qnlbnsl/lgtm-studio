@@ -108,20 +108,20 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         : tab === 'design' ? <>{designNav()}{unavailable}</> : unavailable;
       return <div class="workspace"><div class="view">
         <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />} label={who} path={route.path} home={false} flush={tab === 'board'}
-          tabrow={<div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
+          tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
             {tabLinks}
             {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
-          </div>}>
+          </nav>}>
           {body}
         </Shell>
       </div></div>;
     }
     return <div class="workspace"><div class="view">
-      <div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
+      <nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
         {tabLinks}
         {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
-      </div>
+      </nav>
       <div class="view-body">
         {tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' ? <>{designNav()}{unavailable}</> : unavailable}
       </div>
@@ -150,14 +150,14 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   if (term) body = <div class="with-term"><div class={cx('wt-view', (tab === 'design' || tab === 'files' || tab === 'git' || tab === 'board') && 'fill')}>{body}</div><TerminalPanel s={s} place={place} /></div>;
   const fill = term || tab === 'design' || tab === 'files' || tab === 'git' || tab === 'board';
   const hasList = tab === 'git' || tab === 'files';
-  const tabrow = <div class="tabrow" role="tablist" aria-label={t('repo.repo_view.repository_views')}>
+  const tabrow = <nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
     {agent && <TalkToggle s={s} home={false} locked={false} who="Repository agent" short="Agent" />}
     {tabLinks}
     <div class="tab-end not-phone">
       {tab === 'center' && <RepoWidgets s={s} />}
       {hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} title={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}><Icon name="panel-right" size={15} /></button>}
     </div>
-  </div>;
+  </nav>;
   // A repository that has no agent yet shows its views alone.
   if (!agent) return <div class="workspace"><div class="view">{tabrow}<div class={cx('view-body', fill && 'rp-fill')}>{body}</div></div></div>;
   return <div class="workspace">

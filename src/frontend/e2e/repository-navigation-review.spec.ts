@@ -125,7 +125,7 @@ async function expectMissingPage(page: Page) {
   const missing = page.locator('.main [data-empty]').filter({ has: page.getByText('This page does not exist', exact) });
   await expect(missing).toBeVisible();
   await expect(missing.getByRole('link', { name: 'Go to Home', ...exact })).toHaveAttribute('href', '#/home');
-  await expect(page.getByRole('tablist', { name: 'Repository views', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Repository views', ...exact })).toHaveCount(0);
 }
 
 for (const leaf of ['center', 'board', 'terminal']) {
@@ -141,7 +141,7 @@ reviewTest('post-9 4: Design, Files and Git descendants keep their repository vi
   await openRepositoryAddress(page, 'unknown');
   await expectMissingPage(page);
 
-  const tabs = page.getByRole('tablist', { name: 'Repository views', ...exact });
+  const tabs = page.getByRole('navigation', { name: 'Repository views', ...exact });
   const design = page.getByRole('navigation', { name: 'Design views', ...exact });
   const unavailable = page.locator('.main [data-empty]').filter({
     has: page.getByText('The service does not send this to the website yet.', exact),
@@ -154,7 +154,7 @@ reviewTest('post-9 4: Design, Files and Git descendants keep their repository vi
   ] as const) {
     await test.step(`Open ${child}`, async () => {
       await openRepositoryAddress(page, child);
-      await expect(tabs.getByRole('tab', { name: 'Design', selected: true, ...exact })).toBeVisible();
+      await expect(tabs.getByRole('link', { name: 'Design', ...exact })).toHaveAttribute('aria-current', 'page');
       await expect(design.getByRole('link', { name: section, ...exact })).toHaveAttribute('aria-current', 'page');
       await expect(unavailable.getByText('This page is not connected yet', exact)).toBeVisible();
     });
@@ -165,7 +165,7 @@ reviewTest('post-9 4: Design, Files and Git descendants keep their repository vi
   ] as const) {
     await test.step(`Open ${child}`, async () => {
       await openRepositoryAddress(page, child);
-      await expect(tabs.getByRole('tab', { name: tab, selected: true, ...exact })).toBeVisible();
+      await expect(tabs.getByRole('link', { name: tab, ...exact })).toHaveAttribute('aria-current', 'page');
       await expect(unavailable.getByText(`${subject} is not connected yet`, exact)).toBeVisible();
     });
   }

@@ -3,7 +3,7 @@ import { live, refuse } from './lib';
 // Dialogs that belong to no single screen: the quick switcher, New project,
 // the merge review, and provider sign-in.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { Icon, cx, go, store, update, useKey } from './lib';
+import { Icon, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
   PERMISSION_MODES,
@@ -18,6 +18,7 @@ import { ProjectKind } from '@lgtm/api/projects';
 import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
+import { usageOffered } from './server/usage';
 import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
@@ -45,8 +46,8 @@ type SampleFile = GitFile & { 0?: string; 2?: { add?: number; del?: number } };
 // lead edges out other agents whose names match; and ties
 // rank repositories, then projects, then agents.
 const STOP = new Set('a an the of on in at to for and or is was were be been which what who where when how that this it its with from by my me i we our any some all was'.split(' '));
-const KIND_WORDS: Record<string, string> = { repository: 'Repository', repositories: 'Repository', repo: 'Repository', repos: 'Repository', project: 'Project', projects: 'Project', agent: 'Agent', agents: 'Agent' };
-const KIND_ORDER: Record<string, number> = { Repository: 0, Project: 1, Agent: 2, Page: 3 };
+const KIND_WORDS: Record<string, string> = { repository: 'Repository', repositories: 'Repository', repo: 'Repository', repos: 'Repository', project: 'Project', projects: 'Project', team: 'Team', teams: 'Team', agent: 'Agent', agents: 'Agent' };
+const KIND_ORDER: Record<string, number> = { Repository: 0, Project: 1, Team: 2, Agent: 3, Page: 4 };
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1');
 const words = (t: string | null | undefined) => (t || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w));
 /** One row of the quick switcher. */
@@ -88,7 +89,18 @@ function Switcher({ s }: { s: State }) {
     const p = projectOf(s, a.project); if (!p || p.archived) continue; const st = agentStatus(s, a); const t = a.team && teamOf(s, a.team);
     all.push({ kind: 'Agent', label: a.name, sub: `${p.name}${t ? ' · ' + teamName(t) : ''}`, text: live.on ? text.agents[a.id] : `${a.role} ${t ? teamName(t) : ''} ${a.activity || ''} ${p.name} ${repoOf(s, p).name}`, boost: a.role === 'project-lead' ? 0.5 : 0, note: st.word, tone: st.tone, to: routeForAgent(s, a), agent: a });
   }
-  for (const [to, label, icon] of [['/home', 'Home', 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', 'Machines', 'server'], ['/harnesses', 'Harnesses', 'key-round'], ['/notifications', 'Notifications', 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']]) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
+  // A team is a result of its own, and it opens the team's page (issue 1551).
+  for (const t of s.teams) {
+    const p = projectOf(s, t.project); if (!p || p.archived) continue;
+    all.push({ kind: 'Team', label: teamName(t), sub: p.name, text: `${p.name} ${repoOf(s, p).name}`, to: `/p/${p.id}/team/${t.id}`, icon: 'users' });
+  }
+  // The pages are those that the sidebar links in this workspace, Usage and Workflows among them (issue 1551).
+  const usagePage = s.server.agentMode ? usageOffered() : !live.on;
+  const workflowsPage = live.on || !s.server.repositoryMode;
+  const pages: [string, string, string][] = [['/home', 'Home', 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', 'Machines', 'server'], ['/harnesses', 'Harnesses', 'key-round'],
+    ...(usagePage ? [['/usage', 'Usage', 'gauge'] as [string, string, string]] : []), ...(workflowsPage ? [['/workflows', 'Workflows', 'workflow'] as [string, string, string]] : []),
+    ['/notifications', 'Notifications', 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
+  for (const [to, label, icon] of pages) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
   const ql = q.trim();
   const found = ql
     ? all.map((x): [number, SearchItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
@@ -114,7 +126,8 @@ function Switcher({ s }: { s: State }) {
     if (repositoryMode) setSelectedTo(shown[index]?.to);
     else setI(index);
   };
-  const pick = (x: SearchItem) => { act.closeDialog(); go(x.to); };
+  // A pick is a link, also by the keyboard, so the view it opens offers Back (issue 1616).
+  const pick = (x: SearchItem) => { act.closeDialog(); followed(); go(x.to); };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(shown.length - 1, activeIndex + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); select(Math.max(0, activeIndex - 1)); }

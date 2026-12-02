@@ -736,7 +736,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
   // Where the row is too narrow for every tab, the chosen view's tab is brought into sight, clear of the row's end.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const row = root.current?.querySelector(':scope > .tabrow'); const tab = row?.querySelector('.tab[aria-selected="true"]'); if (!row || !tab) return;
+    const row = root.current?.querySelector(':scope > .tabrow'); const tab = row?.querySelector('.tab[aria-current="page"]'); if (!row || !tab) return;
     const end = row.querySelector<HTMLElement>('.tab-end'); const r = row.getBoundingClientRect(); const t = tab.getBoundingClientRect();
     const start = row.querySelector('.tab-start');
     const hi = (end?.offsetParent ? end.getBoundingClientRect().left : r.right) - 16; const lo = (start ? start.getBoundingClientRect().right : r.left) + 10;

@@ -162,7 +162,7 @@ async function openMessages(page: Page, rig: Rig, path: string) {
 messageTest('the owner reads, answers and writes posts on the Message board', async ({ page, rig }, info) => {
   messageTest.skip(info.project.name === 'phone', 'The phone shows the same screen in one column; the desktop run covers the records and the calls.');
   await openMessages(page, rig, 'message-board/waiting');
-  await expect(page.getByRole('tablist', { name: 'Project views', ...exact }).getByRole('tab', { name: 'Messages', ...exact })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: 'Messages', ...exact })).toHaveAttribute('aria-current', 'page');
 
   // The channels carry the server's unread and waiting marks.
   const list = page.getByRole('navigation', { name: 'Channels', ...exact });
@@ -301,8 +301,8 @@ messageTest('a message to an agent names a task of its project', async ({ page, 
 messageTest('the Board tab of a real project opens the board from the server', async ({ page, rig }, info) => {
   messageTest.skip(info.project.name === 'phone', 'The phone opens the same address; the desktop run covers the routing.');
   await page.goto(`${rig.site}/#${root}/end-result`);
-  const tabs = page.getByRole('tablist', { name: 'Project views', ...exact });
-  await tabs.getByRole('tab', { name: 'Board', ...exact }).click();
+  const tabs = page.getByRole('navigation', { name: 'Project views', ...exact });
+  await tabs.getByRole('link', { name: 'Board', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/board$`));
   await expect.poll(() => rig.sprints.attempts.length).toBe(1);
   expect(rig.sprints.calls[0]!.body.scope).toEqual({ case: 'projectId', value: project.id });
@@ -314,7 +314,7 @@ messageTest('the Board tab of a real project opens the board from the server', a
   await lane.locator('.sprint-card').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/sprint/${sprint.id}`));
   await expect(page.getByRole('heading', { name: sprint.name!, ...exact })).toBeVisible();
-  await expect(tabs.getByRole('tab', { name: 'Board', ...exact })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('link', { name: 'Board', ...exact })).toHaveAttribute('aria-current', 'page');
 });
 
 messageTest('a late reply to Mark as answered does not replace the newer post that the watch delivered', async ({ page, rig }, info) => {

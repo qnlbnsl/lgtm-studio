@@ -735,20 +735,7 @@ The full list of changes is in `design/mock/feedback/2026-11-10-design-categorie
 under "What LGTM Studio's file must change to meet the standard".
 The Design lead agent proposes those changes, and the owner approves them.
 
-## 616. The repository Design page draws every screen frame as a live copy of the mock
-
-Triage (2026-11-23): open, P3, website, high confidence. The Design page loads a full live copy of the mock for every screen frame, which is slow and heavy. Basis: design/mock/js/screens/design.js:186 still renders an iframe per frame, lazy loaded. It lives only in a screen that is being rebuilt.
-
-State: open. Checked against the code on 2026-11-15. design/mock/js/screens/design.js:186 still renders an iframe per screen frame, only lazy loaded, so every frame loads a live mock copy. Kind: internal.
-
-Open: found on 2026-11-10 while building the Design page in `design/mock/`.
-Each screen frame on the Screens sheets is a frame that loads the whole mock at that
-screen's address.
-A flow with eight frames starts eight copies of the mock, each with its own data.
-The page takes about a second longer to settle on the larger flows, and it uses more memory
-than a picture would.
-A real build should draw the frames from the design file, or from stored pictures, and load
-a live copy only for the frame the owner opens.
+Update (2026-12-02, s1-fix-web5): left open. The fix is a change of the design file `design/lgtm.fig`, and the owner approves such a change, as this entry says. The website's palette sheet still compares the code's colours with the 15 colours of the file (`FILE_COLORS` in `src/frontend/src/screens/design.tsx`). The file's canvas is stored compressed, so the name in its agent rows was not checked again.
 
 ## 719. Account homes can retain discovery session history.
 
@@ -1228,17 +1215,19 @@ State: Open.
 - The mock's sample data has no General channel, although the feature list says each project starts with one.
 - `design/DESIGN.md` says Control B does nothing while the terminal has focus. The researcher did not find that guard in the code.
 
-## 1553. A tooltip in the row of project views is cut off
+Update (2026-12-02, s1-fix-web5): six points are fixed, one is stale, and two stay open.
 
-Triage (2026-11-23): open, P3, website, medium confidence. A tooltip on a button in the row of project views is clipped to a thin dark line. Basis: Entry state open; a layout fault of the present mock screen only. It lives only in a screen that is being rebuilt.
+- Point 1 is fixed. Every place that shows an agent's context turns amber from 80 percent, through `CONTEXT_WARN_PERCENT` in `src/frontend/src/data.ts`. The roster, the agent's page and the team's table used 70 percent, and the message box and "About this agent" used 80.
+- Point 6 is fixed. Every meter of an account's usage turns amber from 90 percent, through `USAGE_WARN_PERCENT` in `src/frontend/src/data.ts`. That is the share of `design/DESIGN.md` and of the server's warning, and `WARN_BASIS_POINTS` in `src/frontend/src/server/usage.ts` is now made from it. The Command center and the roster used 85 percent, and the Harnesses rows and the Usage page used 80. A machine's processor and memory still warn from 80 percent.
+- Point 2 is fixed. The roster's total reads "Accounts in use", the word of the Harnesses page, and it links to Harnesses. The roster shows only with the retired engine, so no browser test reaches it.
+- Point 4 is fixed. The comment in `src/frontend/src/screens/git.tsx` is gone.
+- Point 5 is fixed. The search of projects and agents lists Usage and Workflows where those pages work, and each team of an open project, which opens the team's page (`Switcher` in `src/frontend/src/dialogs.tsx`).
+- Point 9 is fixed. Control and B in the terminal goes to the terminal, which moves the cursor back one character, and the sidebar stays as it is (`src/frontend/src/screens/terminal.tsx`). Outside the terminal the keys still fold the sidebar.
+- Point 7 is stale. The website has one End result view: it is the first view in Define, and a view of Status after Define (`ProjectView` in `src/frontend/src/app.tsx`).
+- Point 3 stays open. The Workflow tab's settings are a sample page of the workflow editor of stage 2. The design of 2026-12-01 in `docs/specs/2026-12-01-teams-tasks-build-loop-design.md` has full rounds and an approval from a round on, and no hard limit. What the setting becomes is a choice of the design.
+- Point 8 stays open. `ChannelKind` in `src/contracts/proto/lgtm/v1/work.proto` has team, direct and leads channels, and no General channel. Whether a project starts with a General channel is the owner's decision. The feature list describes the retired engine.
 
-Found: 2026-11-20, while checking the button that hides the conversation in `design/mock/`.
-State: Open.
-
-The row of project views scrolls sideways, so it clips anything that leaves its box.
-A tooltip on a button in that row opens below the button and is cut to a thin dark line.
-The button "Project lead" at the end of the row shows this.
-The fault was there before the conversation moved to the left.
+The tests are "an agent's context turns amber at one share in the message box, on the agent's page and in its team's table", "an account's usage turns amber at the share of the server's warning on every meter", "the search of projects and agents finds Usage, Workflows and a team" and "the terminal keeps Control and B, and the sidebar stays as it is" in `src/frontend/e2e/later-website-points.spec.ts`. Each fails without its fix.
 
 ## 1555. Git and Files are too narrow beside the conversation
 
@@ -1261,6 +1250,8 @@ The list sat in the middle, between the conversation and the content, and drew t
 The mock now puts the list of Git and Files on the far right.
 The narrow content remains: the list and the conversation still take the same room.
 
+Update (2026-12-02, s1-fix-web5): left open, by the owner's ruling of 2026-11-25. A server shows Git and Files as not connected (`NotConnected` in `ProjectView`, `src/frontend/src/app.tsx`), so their layout is decided with their contract in stage 2.
+
 ## 1556. Smaller gaps left by the changes of 2026-11-20 in the mock
 
 Triage (2026-11-23): open, P3, website, medium confidence. Four small gaps remain in the design: a missing paste button, limited unpinning, fixed pin order and a crowded session picker. Basis: Entry state open; all four are in design/mock screens. It lives only in a screen that is being rebuilt.
@@ -1273,6 +1264,11 @@ A pinned project can only be unpinned from the open sidebar, not from its tile i
 The pinned tiles cannot be put in a different order.
 The session picker in the Terminal view shows a plain browser menu and crowds its row when the view is narrow.
 
+Update (2026-12-02, s1-fix-web5): the first point is fixed, and three stay open.
+
+- A shell block in any agent's thread now has "Paste in terminal". It pastes the command into the project's terminal and opens the terminal beside the view (`samplePageThread` in `src/frontend/src/thread.tsx`). The test "a shell block in another agent's thread pastes into the terminal" in `src/frontend/e2e/later-website-points.spec.ts` fails without the fix.
+- Unpinning from the folded sidebar, an order of the pins and a new session picker are additions that the design has not made yet. On a server the sidebar has no pins and no terminal.
+
 ## 1560. With its list hidden, Files has no way to open another file
 
 Triage (2026-11-23): open, P2, website, medium confidence. With the list hidden in Files or Git, there is no way to open another file without showing the list again. Basis: Entry state open; the search box lives inside the hidden tree in design/mock. It lives only in a screen that is being rebuilt.
@@ -1283,6 +1279,8 @@ State: Open.
 The search box "Go to file" lives inside the tree of Files.
 Hiding the list hides the search box too, so the owner must show the list again to open another file.
 Git has the same gap for choosing another changed file.
+
+Update (2026-12-02, s1-fix-web5): left open. Where "Go to file" goes while the list is hidden is a choice of the design. A server shows Files and Git as not connected (`NotConnected` in `ProjectView`, `src/frontend/src/app.tsx`), so the place is decided with their contract in stage 2.
 
 ## 1561. Faults the evaluation of the sprint page found
 
@@ -1423,18 +1421,7 @@ Two new points came with the change.
 - On a phone the stage is not shown at all.
 - A tab that scrolls under the conversation button is cut with no fade.
 
-## 1570. The space checks find three older faults in the lead's conversation
-
-Triage (2026-11-23): open, P3, website, medium confidence. Space checks found large empty areas under the lead's conversation and an uneven margin on one document. Basis: Entry state open; three layout measurements at 1440 pixels on design/mock pages. It lives only in a screen that is being rebuilt.
-
-Found: 2026-11-22, while measuring the waiting decisions above the message box.
-State: Open.
-
-The space checks were run on three pages at 1440 pixels. They found three faults. The same three show on the commit before the alignment change, so the change did not cause them.
-
-1. On the Board of the Agent console, 308 pixels are empty under the last message of the lead's conversation, in a pane 653 pixels tall.
-2. With worst-case data the same pane has 182 empty pixels, in a pane 568 pixels tall.
-3. In the Standing permission rules project, the document beside the conversation starts 11.6 pixels from the top and 20 pixels from the left.
+Update (2026-12-02, s1-fix-web4): the row of views on a server now holds every view from 1000 pixels up, so the point that the tabs scroll under the stage below about 1140 pixels is settled; the test is "every view of a project on a server fits the row from 1000 pixels up" in `src/frontend/e2e/project-view-row.spec.ts`. The list of stages is gone, so the point about a menu with nothing to choose is settled too. The row is a navigation now (issue 1619). The other findings are choices of the design, and they wait for the owner's ruling of 2026-11-25 that the rebuild decides them.
 
 ## 1572. The owner's review of the website on 2026-11-23
 
@@ -1502,18 +1489,6 @@ Three points are about the port's own code.
 - The colours of the three reviewers are three new tokens, `--color-series-1` to `--color-series-3`. The design document does not name them yet.
 - The sample data gives each finding to one of three reviewers in turn. The engine does not record which reviewer made a finding.
 
-## 1592. The row of views was longer than a window of 1000 pixels
-
-Found: 2026-11-23, in the design of the port.
-State: fixed in 4dc13155.
-
-The row held eleven names after Actions became a view, and at 1000 pixels it ended inside the seventh.
-The owner said which views are opened often, and three left the row.
-End result shows only while a project is in Define, and the board has its place after that.
-The message board is a tab of Status.
-The terminal is a panel under the view.
-The row now holds eight names, and all eight fit a window of 1000 pixels.
-
 ## 1593. Facts of the old Agents view have no place in the port
 
 Found: 2026-11-23, when the Agents tab became the message board.
@@ -1556,33 +1531,6 @@ State: open. Item 1 is fixed in 8de408af.
 5. Mocks and Design. The owner said both are needed and that the mocks will be redone. Whether they become one view is not decided.
 6. Files. The owner opens it rarely and still wants it. It stays in the row.
 7. A window under 1100 pixels has no button for the conversation with a name. It is an icon, as before.
-
-## 1595. The addresses of the port were checked, and some are still wrong
-
-Found: 2026-11-23, when the owner reported that the back link of a task opened the sprint's Requests tab, and asked for a check of the addresses.
-State: open. Seven faults are fixed in 89dbc84e and 3ab7f9da, and seven are open.
-Where: `design/mock-vite/src/app.tsx` and `design/mock-vite/src/screens/project.tsx`. The live website has its own addresses and was not checked.
-Fifty addresses were opened in a browser, and each one's marked view, marked tab, title and back link were read.
-
-These faults are fixed in the port.
-
-1. The back link of a task opened the sprint's Requests tab. A task now opens inside the Tasks tab of its sprint, so there is no back link.
-2. Every page had the same title in the browser's tab and history, "LGTM Studio". A project's page now names itself.
-3. Five pages had two addresses: Actions, Status, the End result after Define, the board with the terminal, and a task. Each old address now moves to the one address of its page.
-4. A wrong address inside a project showed the board, and a wrong address outside a project showed Home. Both now say "This page does not exist".
-5. The board's address in a project that is in Define showed an empty board with no tab marked. It now moves to the End result.
-6. The back arrow of an agent's conversation always opened the End result. It now returns to the page the owner came from.
-7. The words in the addresses were not the words on the screen. The owner agreed to a rename on 2026-11-23. Status is `status`, the End result is `end-result`, the Message board is `message-board`, and a conversation is `conversation`. The four older words move to the new ones. A check of 648 links on nineteen pages found no old word.
-
-These faults are open.
-
-1. The live website still uses the older words. Its addresses are the builders' work.
-2. The End result has one address, and it means two places. In Define it is the first view of the row, and after Define it is a tab of Status.
-3. A wrong tab name on a sprint's address opens the first tab, and the address stays wrong.
-4. A conversation's address with an agent that does not exist shows the board with the lead's conversation, and says nothing.
-5. The team page marks no view in the row.
-6. Pages outside a project still have the title "LGTM Studio".
-7. A list's filter, a Status phase that is open, and the terminal panel are not in the address, so a link cannot open them.
 
 ## 1613. Most of the website's records are not in the contract yet
 
@@ -1710,6 +1658,17 @@ Open points of the button itself:
 9. The older layout in the same code, used when the live engine is on, was not checked.
 10. All twenty-one flows in `design/flows.md` were walked by hand-written scripts, in Chromium only. No test in the repository covers any of them, and no blind review was run.
 
+Update (2026-12-02, s1-fix-web5): two points are fixed, one is stale, and the rest stay open.
+
+- Point 6 of the views is fixed. Back and Forward return a view to where it was scrolled. The page keeps, for each entry of its history, how far each scrolled box was down, and sets it again when the owner returns ("where the owner came from" in `src/frontend/src/lib.tsx`). A conversation keeps its own place at its end. The positions last as long as the page, so a reload forgets them.
+- Point 8 of the button is fixed. A move chosen in the search of projects and agents by the keyboard now offers Back, as a click does (`followed` in `src/frontend/src/lib.tsx`, used by `Switcher` in `src/frontend/src/dialogs.tsx`).
+- Point 5 of the views is stale. Git keeps the open file and the open commit in the page's state, so Back to Git opens the file that was open. This was checked in a browser on the sample workspace.
+- Points 1 to 3 of the views were settled with issue 1623: Status, the Message board and the Board keep their choices in the address.
+- Point 4 of the views stays open. Mocks keeps its open change and its filter of the data in the page. A server shows Design as not connected, so this waits for its contract in stage 2.
+- Points 1 to 7, 9 and 10 of the button stay open as choices of the design or notes on what was not tried.
+
+The tests are "Back returns a view to where it was scrolled" and "a move chosen in the search by the keyboard offers Back" in `src/frontend/e2e/later-website-points.spec.ts`. Each fails without its fix.
+
 ## 1617. What the project's Settings does not have yet, after its rework
 
 Found: 2026-11-23, in the owner's review of the views of a project.
@@ -1740,6 +1699,8 @@ Reviewed on 2026-11-23, after the build: one blind reviewer, the space checks an
 - "Need-to-know", "Remove agent credits" and "Stuck at" are the product's own words, explained only in the row's help.
 - A control that is off, such as "Delete project", gives its reason only as hover text.
 - The Previews page is mostly empty, and the General page is a third empty, at 1440 by 900.
+
+Update (2026-12-02, s1-fix-web5): left open. Each remaining point is an addition that the design has not made, or a record for stage 2. These pages are the sample's (`ProjectSettings` in `src/frontend/src/screens/service.tsx`). A server shows `RealProjectGeneral` and `RealProjectSettings` instead.
 
 ## 1618. The Browser page shows a product only when the product works without an origin of its own
 
@@ -1785,6 +1746,14 @@ What happened: the check runs axe-core, walks the page with the Tab key, and app
 Not tested by the script, and not tested by hand: a screen reader, status messages (WCAG 4.1.3), content on hover (WCAG 1.4.13), forced colours, and the keyboard beyond the Tab walk.
 
 Fixed in the same change: a sidebar link said "pressed" where a link is "current"; the "Add a task or a file" button had no name; the pickers of Browser and Files had a name that left out their words; the help mark in a table's header stayed invisible when the keyboard reached it; the "Skip to content" link slid in over 120 milliseconds and now shows at once.
+
+Update (2026-12-02, s1-fix-web4): points 1 and 2 are fixed, and points 3 to 6 stay open.
+
+- Point 1 is fixed. The row of views of a project and of a repository is a `nav` with its name, and the open view's link carries `aria-current="page"` (`Tabs` in `src/frontend/src/ui.tsx`, the rows in `src/frontend/src/app.tsx` and `src/frontend/src/screens/repo.tsx`). The test "the row of views is a navigation whose open view is the current page" in `src/frontend/e2e/project-view-row.spec.ts` fails without the fix.
+- Point 2 is fixed. The faint colour on the raised surface measures 4.57 to 1 in the dark theme with the present tokens.
+- Point 3 is open. The menus of the message box and of the lead's choices in the new project form still have names that leave out their words.
+- Points 4 and 6 are open. They are in the sample's Files view; on a server the Files view is not connected yet.
+- Point 5 is open. It was not measured again.
 
 ## 1620. What the blind review of the Design view left open
 
@@ -2460,14 +2429,6 @@ Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-run
 What must hold: no signal that a terminal or a service manager sends on an ordinary stop ends the supervisor before the exit record is written. The quit signal joins the three that are caught, and the shutdown case of the test covers it.
 Where: `src/client/internal/runner/guard.go`; `src/client/internal/runner/guard_test.go`.
 It does not block the build.
-
-## 1754. A project without an assignment record shows the approval badge on its Settings tab
-
-Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. A project of the server has no model assignment record. The Settings tab reads the empty assignment as one that waits for approval and shows its badge. The plan says that a badge without a record behind it is not shown.
-
-What must hold: a project of the server without an assignment record shows the Settings tab without the badge, and a test of item 7 requires it.
-Where: `src/frontend/src/app.tsx`; `src/frontend/src/server/agent-records.ts`.
-It does not block the build. Item 7 of the plan carries it.
 
 ## 1755. The title of a tool call is cut before it is screened
 
