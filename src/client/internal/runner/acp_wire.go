@@ -95,6 +95,10 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 			return skipACPLine(reader)
 		}
 		if !pending.proved {
+			// An update of the session's own state is no update of the turn (issue 1853).
+			if session == id && acpSessionStateUpdate(ctx, reader) {
+				return skipACPLine(reader)
+			}
 			s.failTurnProof(ctx, pending, acpFolderChanged, true)
 			return skipACPLine(reader)
 		}

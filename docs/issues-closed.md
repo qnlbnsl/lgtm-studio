@@ -17103,6 +17103,17 @@ Repaired on 2026-11-29 in `src/client/clienttest/clienttest.go`: a client that t
 It closes when the whole gate passes on the commit that carries the adapter pin.
 Closed on 2026-11-30: the whole gate passed on commit `31a6653c`, which carries the adapter pin: 899 Go tests with no failure, every stack step, the typecheck and 630 browser runs. No test fetched an adapter.
 
+## 1824. A new agent failed to start at random with the reason other
+
+Found on 2026-11-30 by the repair of issue 1823. The client locked a start's guard lease without waiting. A `flock` lock belongs to the open file, so a process that the client forked at the same moment kept a copy of the lease and its lock until it ran its program. The start then met a busy lock for about a millisecond and failed with "guard journal is unavailable", reported as the reason other. It happened most when the client forked other processes at once: several agents starting, a harness description, a repository check.
+
+State: closed.
+Repaired on 2026-11-30 in `src/client/internal/runner/`: `lockGuardLease` tries the lock again every millisecond while it is busy, bounded by the startup limit at a start and by two seconds at a journal save; a holder that stays keeps the lease. `TestGuardLeaseOutlivedByForkedCopy` fails without the repair.
+It closes when a review by the other vendor passes.
+
+Note of 2026-11-30 on issue 1823: the three tests pass ten runs in a row alone and in two runs of the pool. The test of restored requests waited too early; the two paired tests failed because of issue 1824. A fourth test, `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery`, failed once in the pool ("Timed out waiting for a look_at_folder command on the expected stream") and is not examined yet.
+Closed on 2026-12-02: the repair stands. Three reviews by the other vendor (`post-build-mac-guard-1824.md`, `post-build-mac-guard-r.md` and `post-build-mac-guard-r2.md` under `.plans/plans/go-s5-client-runner/attack/`) confirmed the lease retry by mutation; their open findings concern the teardown of the macOS guard and are issues 1826 and 1827. `TestGuardLeaseOutlivedByForkedCopy` fails in all three cases when a busy lock is not tried again, and passes with the repair. The lease cannot use a lock that a forked process does not inherit, because the guard's supervisor inherits the lease and its lock on purpose.
+
 ## 1828. The case R7 of folder settlement waited on a leg of the client it had stopped
 
 Found on 2026-11-30 while the smoke check C12 ran without the race detector. The case `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery` in `src/linktest/sprint_four_settlement_test.go` failed in three runs of three without the race detector, with "Timed out waiting for a look_at_folder command on the expected stream." It passed with the race detector. It is the fourth test named in the note on issue 1823.
@@ -17374,6 +17385,14 @@ Where: the real project view in `src/frontend/src/app.tsx` (`RealProjectShell` a
 Repaired on 2026-12-01: a link of a repository's Projects widget now shows the End result on a phone, and the button to show or hide the lead's conversation stays in the row of views; the check no longer depends on its helper's one reading of the button.
 Closed on 2026-12-02: the repair of 2026-12-01 holds. A link of a repository's Projects widget chooses the End result view on a phone (`center.tsx`), and the check asserts the End result and the button that shows or hides the lead's conversation directly. In the full browser suite of 2026-12-02 the check passed on the desktop and the phone projects.
 
+## 1851. One refused model failed the whole description of Claude Code
+
+Found on 2026-12-01 by check E7 of sprint 10. State: closed.
+What happened: the description of Claude Code changes the session's model to each offered model, to read its efforts. The pinned adapter checks each change with the provider. The account was refused the two Fable models with a rate limit, and the adapter answered those changes with an internal error. The client treated that error as a broken session, so every machine described Claude Code as failed, and no Claude Code lead could start.
+What must hold: a model that the account is refused is left out of the description, and the other models are described.
+Repair: an error answer to a change of a choice is a refused choice (`acp.go`), and the description leaves a refused model out (`describe.go`). The check is the subtest `refused_model_is_left_out` of `TestSprint5Description`.
+Closed on 2026-12-02: the repair of 2026-12-01 stands. With the old rule, which took only the error code -32602 as a refused choice, `refused_model_is_left_out` fails, and it passes with the repair. A refused model at a start, not in a description, ends that start with the reason choice refused.
+
 ## 1852. A Codex lead cannot call LGTM Studio's tools, because Codex's companion program is not installed
 
 Found on 2026-12-01 by check E7 of sprint 10. State: closed.
@@ -17381,6 +17400,14 @@ What happens: a Codex lead's call of `start_worker` fails, and the lead says tha
 What must hold: a Codex lead calls the five tools at every level.
 Where: the pins in `src/client/internal/runner/adapter_pins_codex.go` and the resolution in `adapter_codex.go`. Either the client pins and installs `codex-code-mode-host` beside `codex` for each platform, or the session turns the feature `code_mode_host` off, if Codex then calls a tool server directly. Neither is verified yet.
 Closed on 2026-12-01: the client now pins Codex's companion program `codex-code-mode-host` 0.172.0 for each platform where it installs Codex, and stores it beside `codex` in the same entry of the adapter cache. Codex looks for the program beside its own executable, so a setting of a session cannot replace it: `features.code_mode_host = false` in `CODEX_CONFIG` reached every session and did not change the failure, because Codex's app-server starts the program by its own decision. The checks are `TestCodexPinsCarryCodeModeHost` and `TestCodexHostInstalledBesideCodex`. Check E7 then ran a Codex lead with a Codex worker, and a Claude Code lead with a Codex worker. Both leads started the worker, committed its file and pushed its branch. The server's sprint 7 rule that a worker runs only on Claude Code was lifted for that check in a private copy; the selection registry's change of `workers.go` lifts it in the tree.
+
+## 1853. A lead's first start failed once with "folder changed" before it started
+
+Found on 2026-12-01 by check E7 of sprint 10. State: closed.
+What happened: the first Claude Code lead of a new project failed before its start with the reason `FOLDER_CHANGED`. The clone had not changed. Resume started the same lead at once, and three later projects on the same clone started without the failure. The client had been restarted about a minute earlier, and the repository had been added a few minutes before that.
+What must hold: a lead on an unchanged checkout starts.
+Where: the folder checks of a start in `src/client/internal/folders/reserved.go` and `src/client/internal/runner/` (`OpenReserved`, `checkDirectory` and the uses of `reasonChanged`).
+Closed on 2026-12-02: the failure was not reproduced, and the one mechanism found in the code is repaired. The runner proves a turn by Claude Code's start report, and it took every `session/update` before that report as an update of the turn, which ends the turn with folder changed. The pinned adapter 0.113.0 asks for a session title when it queues a session's first prompt, and it sends the title as a `session_info_update` when a small model answers, apart from the turn's stream (`onPromptQueued` in its `src/session-titles.ts`). A first turn whose start report came after that answer therefore failed on an unchanged checkout, and a later start usually wins the race. Before the start report, the runner now drops an update of the session's own state (`session_info_update`, `available_commands_update`, `current_mode_update`, `config_option_update` and `usage_update`), as it does outside a turn (`acpSessionStateUpdate` in `src/client/internal/runner/acp_session_update.go`). Any other update before the report still ends the turn with folder changed. `TestSessionStateUpdateBeforeStartReport` fails without the repair. Decision 37 of the client runner's plan speaks of an update of the turn, and this reading keeps its rule that no output of a turn is passed on before the proof.
 
 ## 1854. A Codex agent at a sandboxed level cannot run a shell command on a machine without bubblewrap
 

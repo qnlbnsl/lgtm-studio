@@ -9104,15 +9104,6 @@ Found on 2026-11-29 while the gate's Go tests moved to the pool. Each was run al
 What must hold: each test passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
 It blocks the gate, so it blocks the close of sprint 5.
 
-## 1824. A new agent failed to start at random with the reason other
-
-Found on 2026-11-30 by the repair of issue 1823. The client locked a start's guard lease without waiting. A `flock` lock belongs to the open file, so a process that the client forked at the same moment kept a copy of the lease and its lock until it ran its program. The start then met a busy lock for about a millisecond and failed with "guard journal is unavailable", reported as the reason other. It happened most when the client forked other processes at once: several agents starting, a harness description, a repository check.
-
-Repaired on 2026-11-30 in `src/client/internal/runner/`: `lockGuardLease` tries the lock again every millisecond while it is busy, bounded by the startup limit at a start and by two seconds at a journal save; a holder that stays keeps the lease. `TestGuardLeaseOutlivedByForkedCopy` fails without the repair.
-It closes when a review by the other vendor passes.
-
-Note of 2026-11-30 on issue 1823: the three tests pass ten runs in a row alone and in two runs of the pool. The test of restored requests waited too early; the two paired tests failed because of issue 1824. A fourth test, `TestSprintFourFolderSettlement/R7/DisconnectBeforeDelivery`, failed once in the pool ("Timed out waiting for a look_at_folder command on the expected stream") and is not examined yet.
-
 ## 1825. A stack slot claim can exceed a capacity that fell since an earlier claim
 
 Found on 2026-11-30 during the repair of the re-review of the stack repair. The claim in `deploy/test/test-ports.sh` measures the daemon's free subnets when it starts and allows the slot files numbered below that limit. It does not count the slots that other claims hold at higher numbers. A claim made while the capacity was larger can hold slot 4, and a later claim that measures room for one stack can still take slot 0. The daemon then carries more test stacks than the later measurement allows.
@@ -9230,20 +9221,6 @@ Item 4 repaired on 2026-12-01: a Codex session gets the start's role instruction
 Item 3 repaired on 2026-12-02: the Codex adapter 2.12.1 writes the whole of CODEX_CONFIG, the secret of the tool server included, into the first line of its log. It writes that log only when `APP_SERVER_LOGS` names a folder, and the guard now never passes that name to an adapter. Codex 0.172.0's app-server traces a request by its method only, and its clients of tool servers trace no command and no environment. The check is `TestCodexAdapterGetsNoLogFolder`.
 Item 1 read again on 2026-12-02: since the repair of issue 1861, the runner names no tool server in the session request, so the adapter skips nothing. Codex merges the table `lgtm` of CODEX_CONFIG key by key over a table of the same name in the owner's configuration, so the owner's keys such as `enabled`, `enabled_tools` or `url` still apply. The owner's other tool servers stay in every Codex session. Only a Codex home of LGTM Studio's own removes both, and that home waits for the owner's decision on the sign-in that the server holds.
 Item 2 read on 2026-12-02: the adapter's mode `agent`, which is "Automatic review", sends its approvals to Codex's own reviewer, by the mode's design. Which requests still reach the client is not verified with a real Codex.
-
-## 1851. One refused model failed the whole description of Claude Code
-
-Found on 2026-12-01 by check E7 of sprint 10. State: repaired on 2026-12-01.
-What happened: the description of Claude Code changes the session's model to each offered model, to read its efforts. The pinned adapter checks each change with the provider. The account was refused the two Fable models with a rate limit, and the adapter answered those changes with an internal error. The client treated that error as a broken session, so every machine described Claude Code as failed, and no Claude Code lead could start.
-What must hold: a model that the account is refused is left out of the description, and the other models are described.
-Repair: an error answer to a change of a choice is a refused choice (`acp.go`), and the description leaves a refused model out (`describe.go`). The check is the subtest `refused_model_is_left_out` of `TestSprint5Description`.
-
-## 1853. A lead's first start failed once with "folder changed" before it started
-
-Found on 2026-12-01 by check E7 of sprint 10. State: open, not reproduced.
-What happened: the first Claude Code lead of a new project failed before its start with the reason `FOLDER_CHANGED`. The clone had not changed. Resume started the same lead at once, and three later projects on the same clone started without the failure. The client had been restarted about a minute earlier, and the repository had been added a few minutes before that.
-What must hold: a lead on an unchanged checkout starts.
-Where: the folder checks of a start in `src/client/internal/folders/reserved.go` and `src/client/internal/runner/` (`OpenReserved`, `checkDirectory` and the uses of `reasonChanged`).
 
 ## 1855. A Codex agent reads the owner's own global Codex instructions and skills
 
