@@ -216,7 +216,7 @@ boardTest('the board shows the server sprints, and the owner moves and orders th
 
   await page.getByRole('link', { name: 'Table', ...exact }).click();
   const table = page.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Phase', 'Status', 'Tasks', 'Points']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Team', 'Phase', 'Status', 'Tasks', 'Points']);
   const row = table.getByRole('row').filter({ hasText: first.name! });
   for (const text of ['Website', 'High', '4 Build', 'In progress', '1 of 3']) await expect(row.getByText(text, exact)).toBeVisible();
   await expect(row.getByRole('cell').last()).toHaveText('3 of 8');

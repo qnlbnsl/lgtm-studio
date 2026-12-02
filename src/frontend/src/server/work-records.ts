@@ -25,7 +25,7 @@ import {
 } from '@lgtm/api/work';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
-import type { Channel, Id, Post, Sprint, State, Task } from '../types';
+import type { Channel, Id, Post, Sprint, State, Task, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
@@ -214,8 +214,11 @@ export function phaseName(projectId: Id, phaseId: string): string {
   return workflowOf(projectId)?.phases.find((p) => p.id === phaseId)?.name || phaseId;
 }
 
-/** A move that the owner may make from a sprint's phase, with the column that it enters. */
-export interface SprintMove { to: string; name: string; label: string; column: string }
+/**
+ * A move that the owner may make from a sprint's phase, with the column that it enters, whether its
+ * gate is met, and the server's sentence of a gate that is not.
+ */
+export interface SprintMove { to: string; name: string; label: string; column: string; met: boolean; sentence: string }
 
 /**
  * The moves out of a sprint's present phase. The owner makes any move of the workflow. A sprint's
@@ -229,13 +232,27 @@ export function movesOf(sp: Sprint): SprintMove[] {
   const listed: Pick<WorkflowMove, 'toPhaseId' | 'label'>[] = wire.nextMoves.length
     ? wire.nextMoves.map((m) => ({ toPhaseId: m.toPhaseId, label: '' }))
     : (workflow?.moves ?? []).filter((m) => m.fromPhaseId === wire.phaseId);
+  const gates = new Map(ownerMovesOf(wire).map((m) => [m.to, m]));
   const seen = new Set<string>();
   return listed.flatMap((m) => {
     const phase = phaseOf(m.toPhaseId);
     if (seen.has(m.toPhaseId) || m.toPhaseId === wire.phaseId) return [];
     seen.add(m.toPhaseId);
-    return [{ to: m.toPhaseId, name: phase?.name || m.toPhaseId, label: m.label, column: phase ? laneColumn(phase.lane) : '' }];
+    const gate = gates.get(m.toPhaseId);
+    return [{
+      to: m.toPhaseId, name: phase?.name || m.toPhaseId, label: m.label, column: phase ? laneColumn(phase.lane) : '',
+      met: gate?.met ?? true, sentence: gate?.sentence ?? '',
+    }];
   });
+}
+
+/**
+ * The move that takes a sprint into a lane of the Board: a move whose gate is met first. A lane that
+ * no move leads into has none.
+ */
+export function laneMove(sp: Sprint, column: string): SprintMove | undefined {
+  const into = movesOf(sp).filter((m) => m.column === column);
+  return into.find((m) => m.met) ?? into[0];
 }
 
 // ---- the projection into the store -------------------------------------------------------
@@ -854,9 +871,10 @@ export function openTeams(scope: SessionScope, projectId: Id): () => void {
     watch = { projectId, users: 0, linger: undefined, feed: { controller: new AbortController() }, teams: new Map() };
     teamWatches.set(projectId, watch);
     const opened = watch;
-    void followWatch(scope, watch.feed, (signal) => workClient(scope).watchTeams({ projectId }, { signal }), (_, frame: WatchTeamsResponse) => {
+    void followWatch(scope, watch.feed, (signal) => workClient(scope).watchTeams({ projectId }, { signal }), (s, frame: WatchTeamsResponse) => {
       if (teamWatches.get(projectId) !== opened) return;
       applyChange(opened.teams, frame.change, (x) => x.teams);
+      projectTeams(s);
     });
   }
   watch.users++;
@@ -872,7 +890,7 @@ export function openTeams(scope: SessionScope, projectId: Id): () => void {
     opened.linger = setTimeout(() => {
       if (opened.users > 0 || teamWatches.get(projectId) !== opened) return;
       closeTeams(opened);
-      update(() => {});
+      update(projectTeams);
     }, lingerMs);
   };
 }
@@ -902,6 +920,35 @@ export function teamsOfProject(projectId: Id): WireTeam[] {
 
 /** A team of a project whose teams are open. */
 export const wireTeam = (projectId: Id, teamId: Id): WireTeam | undefined => teamWatches.get(projectId)?.teams.get(teamId);
+
+/**
+ * Keeps the teams of every project that is not archived open, so that each screen that reads a
+ * team through the store names it: the Board, a sprint's page, the End result and the tree.
+ */
+export function useWorkspaceTeams(s: State): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const key = s.projects.filter((p) => !p.archived).map((p) => p.id).sort().join('\n');
+  useEffect(() => {
+    if (!scope || !key) return undefined;
+    const releases = key.split('\n').map((id) => openTeams(scope, id));
+    return () => { for (const release of releases) release(); };
+  }, [scope, key]);
+}
+
+/**
+ * The store's teams from the open team watches. A deleted team is left out, as its sprints went
+ * back to the project lead's team. The project lead's team has no branch of its own.
+ */
+function projectTeams(s: State): void {
+  const teams: Team[] = [];
+  for (const watch of teamWatches.values()) {
+    for (const team of teamsOfProject(watch.projectId)) {
+      if (team.deleted) continue;
+      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId });
+    }
+  }
+  s.teams = teams;
+}
 
 /** Deletes a team whose agents ended and none of whose tasks is queued or claimed. */
 export function deleteTeam(teamId: Id): Promise<boolean> {

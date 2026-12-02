@@ -26,22 +26,22 @@ On 2026-12-02, seven lines of part 3 were ticked for the website of stage 1 thro
 On 2026-12-02, five lines of part 5 were ticked for tracking, set-up and GitHub accounts, item s1-repo-W3.
 On 2026-12-02, eight lines of part 2 were ticked for requests, answers, standing rules and the lead's level, item s1-perm-X1.
 On 2026-12-02, every unticked line that named a part of stage 1 or a sprint was checked against the website and the server, and against the browser specs of stage 1 (item s1-retick). Thirty-eight lines were ticked, and three lines were added for features of stage 1 that the list lacked.
-Six lines of part 3 wait for issue 1881. Nine lines, or the rest of them, were left by the designs of stage 1, and no part after the move holds them yet.
-Twenty-four unticked lines say which of their parts is already real.
+On 2026-12-02 the six lines of part 3 that waited for issue 1881 were ticked (item s1-fix-1881). Nine lines, or the rest of them, were left by the designs of stage 1, and no part after the move holds them yet.
+Eighteen unticked lines say which of their parts is already real.
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
 
 | State | Lines |
 |---|---:|
-| Real today | 93 |
+| Real today | 99 |
 | Works in the browser, needs no server | 24 |
 | Sample mode only, by design | 3 |
-| Ticked | 120 |
+| Ticked | 126 |
 | **Stage 1, retire Herdr** | |
 | 1. Full survival of a restart | 0 |
 | 2. Permissions | 0 |
-| 3. Teams, tasks and the build loop, waiting for issue 1881 | 6 |
+| 3. Teams, tasks and the build loop | 0 |
 | 4. Usage of each account | 0 |
 | 5. Repositories in full | 0 |
 | Left by the designs of stage 1, in no part yet | 9 |
@@ -59,7 +59,7 @@ On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept an
 | Old engine only | 8 |
 | Total | 261 |
 
-Stage 1 holds 15 unticked lines: 6 of part 3 and 9 that its designs left. Stage 2 holds 115. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
+Stage 1 holds 9 unticked lines, all left by its designs. Stage 2 holds 115. The order of the parts is in `.plans/epics/go-rewrite/epic.md`, "The work after the move" (2026-12-01).
 
 ## Signing in and connecting to the server
 
@@ -84,8 +84,8 @@ Stage 1 holds 15 unticked lines: 6 of part 3 and 9 that its designs left. Stage 
 
 - [x] Open Home, All projects, Usage, and Settings from the sidebar.
       Where: Navigation. When: works in the browser, needs no server.
-- [ ] Open a repository, project, team, or agent from the expandable tree and see its stage, status, or request count.
-      Where: Navigation → Repositories. When: sprint 4 for repositories, sprint 5 for projects and leads, sprint 7 for workers, and part 2, permissions, for the request counts. Repositories are real since 2026-11-28, projects and leads since 2026-11-29, and workers since 2026-12-01 (sprint 7, commits 0fad1de1 and 9cba192e). The request counts are real since 2026-12-01 (commit 690f8925, item s1-perm-W2). The repository agent and team leads show as agents under their repository and project since 2026-12-02 (commits 690f8925 and 292f57bf). After the move: teams, tasks and the build loop: on a server the tree has no row of a team (issue 1881).
+- [x] Open a repository, project, team, or agent from the expandable tree and see its stage, status, or request count.
+      Where: Navigation → Repositories. When: sprint 4 for repositories, sprint 5 for projects and leads, sprint 7 for workers, and part 2, permissions, for the request counts. Repositories are real since 2026-11-28, projects and leads since 2026-11-29, and workers since 2026-12-01 (sprint 7, commits 0fad1de1 and 9cba192e). The request counts are real since 2026-12-01 (commit 690f8925, item s1-perm-W2). The repository agent and team leads show as agents under their repository and project since 2026-12-02 (commits 690f8925 and 292f57bf). Each team of a team lead has a row with its request count, and its lead and the lead's workers under it, since 2026-12-02 (issue 1881, item s1-fix-1881).
 - [x] Limit the tree to projects with requests you can answer.
       Where: Navigation → Repositories. When: After the move: permissions. Real since 2026-12-01 (commit 690f8925, item s1-perm-W2).
 - [x] Pin or unpin projects for quick access in the folded sidebar.
@@ -326,20 +326,20 @@ Stage 1 holds 15 unticked lines: 6 of part 3 and 9 that its designs left. Stage 
       Where: Project or repository → Board. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [x] Filter sprints by text and epic or by repository project.
       Where: Board. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
-- [ ] See sprint priority, phase, team, task progress, and lane requirements.
-      Where: Board. When: Priority, phase and task progress are real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1). After the move: teams, tasks and the build loop: on a server a card names no team, and a lane says only whether a move leads into it, not what the move still needs (issue 1881).
+- [x] See sprint priority, phase, team, task progress, and lane requirements.
+      Where: Board. When: Priority, phase and task progress are real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1). A card's team and the table's column of teams are real since 2026-12-02, and a lane names the server's sentence of the unmet gate that keeps a dragged card out (issue 1881, item s1-fix-1881).
 - [x] Reorder sprint cards or move them between lanes when requirements allow.
       Where: Board. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1): a card takes its place in its lane, or makes its workflow's move into another lane, and the server refuses a move whose gate is unmet.
 - [x] Put the board in focus mode to use the full window.
       Where: Board. When: works in the browser, needs no server.
-- [ ] See a sprint’s goal, team, dependencies, linked statements, and evidence.
-      Where: Sprint → About this sprint. When: The goal, the dependencies, the statements that the sprint delivers, and the outputs of its moves as evidence are real since 2026-12-01 (commits 9ee234a0 and 690f8925). After the move: teams, tasks and the build loop: on a server the page names no team (issue 1881).
+- [x] See a sprint’s goal, team, dependencies, linked statements, and evidence.
+      Where: Sprint → About this sprint. When: The goal, the dependencies, the statements that the sprint delivers, and the outputs of its moves as evidence are real since 2026-12-01 (commits 9ee234a0 and 690f8925). The team, with a link to its page, is real since 2026-12-02 (issue 1881, item s1-fix-1881).
 - [ ] See and act on outstanding requests attached to a sprint.
       Where: Sprint → Requests. When: Left by the designs of parts 2 and 3 on 2026-12-01: part 3 left the requests of a sprint to part 2, and a request of part 2 names its agent and project, not a sprint or a task. No part after the move holds it yet.
-- [ ] Move a sprint from its detail page and confirm any override of unmet requirements or team shutdown.
-      Where: Sprint. When: The move from the sprint's page is real since 2026-12-01 (commit 9ee234a0). The override of an unmet gate is real on Status → Overview since 2026-12-01 (commit 690f8925, item s1-loop-B-W2). After the move: teams, tasks and the build loop: the sprint's page names no gate and offers no override (issue 1881).
-- [ ] Read the sprint plan and jump from a task to its part of the plan.
-      Where: Sprint → Plan, Tasks. When: The plan, as text or as its path, and each task's section of the plan by name are real since 2026-12-01 (commit 9ee234a0). After the move: teams, tasks and the build loop: a task does not open its part of the plan (issue 1881).
+- [x] Move a sprint from its detail page and confirm any override of unmet requirements or team shutdown.
+      Where: Sprint. When: The move from the sprint's page is real since 2026-12-01 (commit 9ee234a0). The override of an unmet gate is real on Status → Overview since 2026-12-01 (commit 690f8925, item s1-loop-B-W2). The sprint's page lists the gate of each next move, and asks before it overrides an unmet gate, since 2026-12-02 (issue 1881, item s1-fix-1881). The design of part 3 stops no team on a move of a sprint, so the Go server has no team shutdown to confirm.
+- [x] Read the sprint plan and jump from a task to its part of the plan.
+      Where: Sprint → Plan, Tasks. When: The plan, as text or as its path, and each task's section of the plan by name are real since 2026-12-01 (commit 9ee234a0). A task opens the part of the plan whose Markdown heading names its section since 2026-12-02 (issue 1881, item s1-fix-1881). A plan without such a heading, or a plan that is only a path, has no part to open.
 - [x] See task status, assignment, and points.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [x] Add a task to an open sprint.
@@ -355,8 +355,8 @@ Stage 1 holds 15 unticked lines: 6 of part 3 and 9 that its designs left. Stage 
       Where: End result → Statements. When: The earlier wordings, the delivery status and the evidence are real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1). Left by the designs of parts 2 and 3 on 2026-12-01: a question of part 2 names no statement. No part after the move holds related questions yet.
 - [x] Reply to the lead about a specific statement.
       Where: End result → Statements, Project lead. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1).
-- [ ] See active teams for the end result and follow their work.
-      Where: End result → Teams. When: Each statement names the sprints that deliver it, with their phase, since 2026-12-01 (commit 690f8925). After the move: teams, tasks and the build loop: on a server the End result shows no teams (issue 1881).
+- [x] See active teams for the end result and follow their work.
+      Where: End result → Teams. When: Each statement names the sprints that deliver it, with their phase, since 2026-12-01 (commit 690f8925). The teams of team leads, each with its lead's state or its open requests and a link to its page, are real since 2026-12-02 (issue 1881, item s1-fix-1881).
 - [x] Open the finished-page or pull-request shortcut from the Hand over phase.
       Where: Status → Overview → Hand over. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925).
 - [ ] See the finished-page deliverables, evidence, open items, and pull request.

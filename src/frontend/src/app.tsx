@@ -34,7 +34,7 @@ import { RepoView } from './screens/repo';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, seedWorkflow, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries } from './screens/workflow';
-import { inDefine, phaseName, projectStage, useStage, workOffered } from './server/work-records';
+import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, seedService, Saved, machineAction } from './screens/service';
 import { PreviewSettings } from './screens/browser';
 import { Login, FirstRun, seedAuth } from './screens/auth';
@@ -98,6 +98,12 @@ function RepositoryAgentRow({ s, agent, repoId }: { s: State; agent: Agent; repo
     label={tx('app.project_tree.repository_agent')} title={real ? tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent) : undefined}
     state={real ? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
 }
+// An agent of a project on a server below its lead: a worker or a team lead.
+function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: ReturnType<typeof projectWorkers>[number]; depth: number; current: boolean }) {
+  return <TreeRow kind="agent" depth={depth} to={routeForAgent(s, worker)} current={current}
+    icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
+    {...workerTreeState(s, worker)} />;
+}
 function ProjectTree({ s, route }: { s: State; route: Route }) {
   const path = route.path; const pinned = s.prefs.pinned || [];
   const repositoryMode = s.server.repositoryMode;
@@ -123,22 +129,26 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
           const ps = projectStatus(s, p); const lead = leadAsShown(leadOf(s, p)); const ls = agentStatus(s, lead);
           const inProject = route.parts[0] === 'p' && route.parts[1] === p.id;
           const onLead = inProject && route.parts[2] === 'conversation' && (!route.parts[3] || route.parts[3] === lead.id);
+          // On a server the project lead's own team is the lead's row. Each team of a team lead has a row of its own,
+          // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
+          const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
+          const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
           return <div key={p.id}>
             <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{p.stage}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={(pinned.includes(p.id) ? 'Unpin ' : 'Pin ') + p.name} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
               <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} title={s.server.agentMode ? tx('app.project_tree.project_lead') + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
-              {s.server.agentMode && projectWorkers(s, p).map((worker) => <TreeRow key={worker.id} kind="agent" depth={2}
-                to={routeForAgent(s, worker)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id}
-                icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
-                {...workerTreeState(s, worker)} />)}
-              {teamsOf(s, p.id).map((t) => {
+              {s.server.agentMode && projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
+                current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
+              {teams.map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
                   <TreeRow kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} to={`/p/${p.id}/team/${t.id}`} current={inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
                   {topen && <div class="tree-children" style="--guide:41px">
                     {agentsOfTeam(s, t.id).map((a) => {
+                    if (s.server.agentMode) return <ServerWorkerRow key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
+                      current={inProject && route.parts[2] === 'conversation' && route.parts[3] === a.id} />;
                     const st = agentStatus(s, a);
                     return <TreeRow key={a.id} kind="agent" depth={3} to={routeForAgent(s, a)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === a.id} icon={<Avatar agent={a} s={s} size="sm" />} label={a.name} title={a.activity || st.word} state={st.tone ? st.word.replace('Stopped · ', '') : null} tone={st.tone} />;
                   })}
@@ -915,6 +925,8 @@ function App() {
     }
     setupHash.current = null;
   }, [s.server.repositoryMode, s.session.status, route]);
+  // Every screen that reads a team names it, so a server's teams stay open for every project.
+  useWorkspaceTeams(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.
   useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
   // The website has no server until one answers at an address.

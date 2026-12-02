@@ -18,6 +18,7 @@ import { captureSession, type SessionScope } from '../server/sync';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
 import { agentRunsLine } from '../harnesses';
+import { workerStateWord } from '../server/agent-records';
 import type { ComponentChildren, TextareaHTMLAttributes } from 'preact';
 import type { Agent, Id, Ms, Project, Request, State, ThreadItem, UiState } from '../types';
 import { t as tx } from '../texts';
@@ -627,6 +628,7 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
         <h3 class="mc-label">{tx('mission.end_result.next')}</h3>
         <Paras list={er.nextSteps.split(/\n+/).filter(Boolean)} />
       </section>}
+      <ServerResultTeams s={s} project={project} />
     </div>
     {written && statements.some((x) => !x.removed) && <footer class="mc-doc-foot">
       {agreed ? <>
@@ -645,6 +647,26 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
       </>}
     </footer>}
   </aside>;
+}
+
+// The teams of team leads that work on the end result, each with its lead's state or its open requests. The
+// project lead's own team is the conversation beside the end result, and a deleted team is gone from the store.
+function ServerResultTeams({ s, project }: { s: State; project: Project }) {
+  const teams = teamsOf(s, project.id).filter((t) => t.lead !== project.lead);
+  if (!teams.length) return null;
+  return <section>
+    <h3 class="mc-label">{tx('mission.end_result.teams', { teams: <span class="num">{teams.length}</span> })}</h3>
+    <ul class="mc-rows" aria-label={tx('board.team.teams')}>
+      {teams.map((t) => { const tl = s.agents.find((a) => a.id === t.lead); const n = answerableRequests(s, { team: t.id }).length;
+      return <li key={t.id}>
+        <a href={href(`/p/${project.id}/team/${t.id}`)}>
+          {tl && <Avatar agent={tl} s={s} size="sm" status={false} />}
+          <span class="truncate grow">{teamName(t)}</span>
+          <span class={cx('truncate', n ? 'warn-text' : 'faint')}>{n ? tx('mission.end_result.count_requests', { count: n }) : tl ? workerStateWord(tl) : ''}</span>
+        </a>
+      </li>; })}
+    </ul>
+  </section>;
 }
 
 // ---- the view ----------------------------------------------------------------------

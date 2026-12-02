@@ -25060,3 +25060,21 @@ What must hold: the case passes in ten runs alone and in the whole pool, or its 
 Where: the check after the update in `src/linktest/survival_update_test.go`, and the adoption of a kept start by the client of the current build.
 
 State: closed on 2026-12-02 as fixed (s1-fix-survival). The test was at fault. When the client of the older build stopped before it delivered the lead's AgentStarted, the keeper handed that report to the client of the current build. That one report set the lead's run and the working state in one write. The wait for the new run then returned before the watch of the agents delivered the working state, and the check read the watch. In that path no inventory adopted a kept start, which is what the case means to check. On HEAD, 4 of 10 runs alone failed with this message. The case now waits until the server shows the lead working before the update. After that change, the case passed this check in all 51 runs: 20 alone, 30 in two instances side by side, and one in the whole pool. One of the 20 runs alone failed later, at the handover, which is issue 1882.
+
+## 1881. On a server, the Board, a sprint's page, the End result and the tree name no team, and a sprint's page names no gate
+
+Found on 2026-12-02 by the check of the website checklist against stage 1 (s1-retick). State: open.
+What happens: on a server, the website keeps no teams in its workspace. The teams of a project come only through the watch that the Team page opens (`teamsOfProject` and `wireTeam` in `src/frontend/src/server/work-records.ts`), and `s.teams` stays empty. Every screen that reads a team through `teamOf` or `teamsOf` in `src/frontend/src/data.ts` therefore shows none on a server:
+
+- A card of the Board names no team, and the table of the Board drops its column of teams.
+- A sprint's page names no team, although the server sends the sprint's `team_id`.
+- The End result names no teams that work on it.
+- The tree of the sidebar has no row of a team. Team leads show there as agents of the project.
+
+A lane of the Board on a server says only whether a move leads into it, and a sprint's page lists the moves of its workflow without their gates. The server sends each next move with its gate, whether it is met, and the sentence of an unmet gate. The owner's override of an unmet gate is offered only on Status → Overview, so a move from a sprint's page with an unmet gate ends in the server's refusal.
+A task names its section of the plan by name, and the plan on a server is text without anchors, so a task does not open its part of the plan.
+What must hold: the design of part 3 (`docs/specs/2026-12-01-teams-tasks-build-loop-design.md`, "The lines of the website checklist") placed the team, the conditions of a lane and the active teams of the End result in sprint B. Each of these screens shows them on a server, and a sprint's page offers the override of an unmet gate as the Overview does.
+Where: `src/frontend/src/screens/project.tsx` (`SprintCard`, `ServerCardFoot`, `TableView`, `BoardView`, `SprintPage`), `src/frontend/src/screens/mission.tsx` (`ServerEndResult`), the tree in `src/frontend/src/app.tsx`, and `src/frontend/src/server/work-records.ts`.
+It does not block the build.
+
+State: closed on 2026-12-02 as fixed (s1-fix-1881). The website keeps the teams of every project that is not archived open on a server (`useWorkspaceTeams` in `src/frontend/src/server/work-records.ts`) and puts them in the store, so `teamOf` and `teamsOf` name them. A card and the table of the Board name the team, a sprint's page names it with a link, the End result lists the teams of team leads, and the tree has a row for each team of a team lead with its lead and workers under it. A lane names the sentence of the unmet gate that keeps a card out. A sprint's page lists the gate of each next move and asks before it overrides an unmet gate. A task opens the part of the plan whose Markdown heading names its section. Test: `src/frontend/e2e/work-teams-and-gates.spec.ts`, whose four cases fail at HEAD `19c9a4f4` and pass with the fix.

@@ -2417,22 +2417,6 @@ Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` an
 
 Note (2026-12-02, orchestrator): the empty `/tmp/.git` appeared again several times during the afternoon, created by this machine's user and removed within seconds, while no test of the repository had `/tmp` as its working folder. While it exists, `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` in `src/client/internal/app/` fails, because the harness scan does not trust a probe below a folder that holds a `.git` entry. A test that depends on the shared temporary folder having no `.git` entry is therefore not reliable on a machine that runs Codex agents.
 
-## 1881. On a server, the Board, a sprint's page, the End result and the tree name no team, and a sprint's page names no gate
-
-Found on 2026-12-02 by the check of the website checklist against stage 1 (s1-retick). State: open.
-What happens: on a server, the website keeps no teams in its workspace. The teams of a project come only through the watch that the Team page opens (`teamsOfProject` and `wireTeam` in `src/frontend/src/server/work-records.ts`), and `s.teams` stays empty. Every screen that reads a team through `teamOf` or `teamsOf` in `src/frontend/src/data.ts` therefore shows none on a server:
-
-- A card of the Board names no team, and the table of the Board drops its column of teams.
-- A sprint's page names no team, although the server sends the sprint's `team_id`.
-- The End result names no teams that work on it.
-- The tree of the sidebar has no row of a team. Team leads show there as agents of the project.
-
-A lane of the Board on a server says only whether a move leads into it, and a sprint's page lists the moves of its workflow without their gates. The server sends each next move with its gate, whether it is met, and the sentence of an unmet gate. The owner's override of an unmet gate is offered only on Status → Overview, so a move from a sprint's page with an unmet gate ends in the server's refusal.
-A task names its section of the plan by name, and the plan on a server is text without anchors, so a task does not open its part of the plan.
-What must hold: the design of part 3 (`docs/specs/2026-12-01-teams-tasks-build-loop-design.md`, "The lines of the website checklist") placed the team, the conditions of a lane and the active teams of the End result in sprint B. Each of these screens shows them on a server, and a sprint's page offers the override of an unmet gate as the Overview does.
-Where: `src/frontend/src/screens/project.tsx` (`SprintCard`, `ServerCardFoot`, `TableView`, `BoardView`, `SprintPage`), `src/frontend/src/screens/mission.tsx` (`ServerEndResult`), the tree in `src/frontend/src/app.tsx`, and `src/frontend/src/server/work-records.ts`.
-It does not block the build.
-
 ## 1882. The update case of survival once found no keeper of the current build after the turn ended
 
 Found on 2026-12-02 by the repair of issue 1880. State: open, not examined.
