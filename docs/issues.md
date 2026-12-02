@@ -9271,3 +9271,10 @@ Found on 2026-12-01 by check E7 of sprint 10. State: open.
 What happens: a Codex worker listed files with `rg`, and the command failed with "command not found: rg". The worker then used `find`, and its task still worked. A Codex package ships ripgrep as `codex-path/rg`, and Codex's own install adds that folder to the search path. The client pins only `codex`, its two companion programs, Node and the adapter script, and the machine has no `rg`.
 What must hold: a Codex agent finds the tools that Codex's own install gives it.
 Where: the Codex pins in `src/client/internal/runner/adapter_pins_codex.go` and the agent's environment in `harness_profile.go`. The client could pin ripgrep from the Codex release and put its folder on the agent's search path, or the guide could list `rg` as a requirement of a machine.
+
+## 1857. A Codex agent under bubblewrap leaves empty `.git`, `.codex` and `.agents` folders in the shared temporary folder
+
+Found on 2026-12-01 while 34 tests of `src/linktest` failed. State: open.
+What happens: empty folders named `.git`, `.codex` and `.agents` appeared in the shared temporary folder at the same moment, during the Codex checks of 2026-12-01. These three names are the mount points that Codex's bubblewrap sandbox binds read-only inside each writable root, and bubblewrap creates a missing mount point on the host. A folder that holds `.git` counts as part of a Git work tree, so the client's scan refused every harness program below the temporary folder as an untrusted folder.
+What must hold: an agent's sandbox leaves no files outside the agent's own folders.
+Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Codex sandbox settings in `src/client/internal/runner/harness_profile.go`. The tests of `src/linktest` no longer use the shared temporary folder.

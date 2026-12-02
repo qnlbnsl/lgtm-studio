@@ -122,9 +122,18 @@ func (d *diagnostics) joinFailureCode() string {
 	return "unrecognized"
 }
 
+// newClient returns the options of a client with a disposable home. The home has a short name of its own instead
+// of a t.TempDir, whose name holds the test's name: the runner's tools socket lies in the client's state folder,
+// a Unix socket address holds at most 107 bytes, and with a long test name a t.TempDir in the private temporary
+// folder of TestMain made the socket fail on 2026-12-01.
 func newClient(t *testing.T, logs *diagnostics) clienttest.Options {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
+	created, err := os.MkdirTemp("", "c")
+	if err != nil {
+		t.Fatal("Could not create the disposable client home.")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(created) })
+	home, err := filepath.EvalSymlinks(created)
 	if err != nil {
 		t.Fatal("Could not resolve the disposable client home.")
 	}
