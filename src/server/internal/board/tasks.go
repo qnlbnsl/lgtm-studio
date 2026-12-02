@@ -1,0 +1,1088 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The states of a task, as the table stores them.
+const (
+	stateQueued  = "queued"
+	stateClaimed = "claimed"
+	stateReview  = "review"
+	stateBlocked = "blocked"
+	stateDone    = "done"
+	stateDropped = "dropped"
+)
+
+var stateValues = map[string]linkv1.TaskState{
+	stateQueued:  linkv1.TaskState_TASK_STATE_QUEUED,
+	stateClaimed: linkv1.TaskState_TASK_STATE_CLAIMED,
+	stateReview:  linkv1.TaskState_TASK_STATE_REVIEW,
+	stateBlocked: linkv1.TaskState_TASK_STATE_BLOCKED,
+	stateDone:    linkv1.TaskState_TASK_STATE_DONE,
+	stateDropped: linkv1.TaskState_TASK_STATE_DROPPED,
+}
+
+func stateName(state linkv1.TaskState) string {
+	for name, value := range stateValues {
+		if value == state {
+			return name
+		}
+	}
+	return ""
+}
+
+// maxBriefMessageBytes bounds the composed brief that a worker receives as a message. A longer
+// brief is cut, and the worker reads the whole task with read_task.
+const maxBriefMessageBytes = 30 << 10
+
+var commitForm = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// taskRow is a task as the Board's rules read it.
+type taskRow struct {
+	ID           string
+	ProjectID    string
+	SprintID     string
+	SprintNumber int
+	SprintName   string
+	Number       int
+	Title        string
+	Brief        string
+	Kind         linkv1.TaskKind
+	Files        []string
+	DependsOn    []string
+	DoneWhen     string
+	Points       int32
+	PlanSection  *string
+	State        string
+	Holder       *string
+	HolderName   string
+	HolderEnded  bool
+	Outcome      *int32
+	Summary      string
+	Commit       *string
+	HandoffNote  string
+}
+
+func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + strconv.Itoa(t.Number) }
+
+const taskRowSelect = `
+SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
+    t.depends_on, t.done_when, t.points, t.plan_section, t.state, t.holder_agent_id,
+    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
+    t.outcome, t.summary, t.commit, t.handoff_note
+FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
+
+func scanTaskRow(row pgx.Row) (taskRow, error) {
+	var t taskRow
+	var kind int32
+	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
+		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &t.Points, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote)
+	t.Kind = linkv1.TaskKind(kind)
+	return t, err
+}
+
+// readTask reads a task of a project. It returns found false when the project has no such task.
+func readTask(ctx context.Context, q querier, projectID, taskID string) (taskRow, bool, error) {
+	if !validID(taskID) {
+		return taskRow{}, false, nil
+	}
+	t, err := scanTaskRow(q.QueryRow(ctx, taskRowSelect+" WHERE t.id = $1 AND ($2 = '' OR t.project_id = $2)", taskID, projectID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, false, nil
+	}
+	return t, err == nil, err
+}
+
+func (t taskRow) summary() *linkv1.TaskSummary {
+	return &linkv1.TaskSummary{
+		TaskId: t.ID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
+		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Points: uint32(t.Points),
+	}
+}
+
+// event is one event of a task's history.
+type event struct {
+	kind     webv1.TaskEventKind
+	agent    *Agent
+	byOwner  bool
+	withSeat bool
+	outcome  *linkv1.TaskOutcome
+	commit   *string
+	note     string
+}
+
+// addEvent appends an event to a task's history and keeps the newest 128.
+func addEvent(ctx context.Context, tx *store.Tx, taskID string, e event) error {
+	var number int
+	if err := tx.QueryRow(ctx, "UPDATE tasks SET last_event_number = last_event_number + 1 WHERE id = $1 RETURNING last_event_number",
+		taskID).Scan(&number); err != nil {
+		return err
+	}
+	var agentID *string
+	var harness, model, effort string
+	if e.agent != nil {
+		agentID = &e.agent.ID
+		if e.withSeat {
+			harness, model, effort = e.agent.Harness, e.agent.ModelID, e.agent.EffortID
+		}
+	}
+	var outcome *int32
+	if e.outcome != nil {
+		value := int32(*e.outcome)
+		outcome = &value
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO task_events (task_id, number, kind, agent_id, by_owner, harness, model_id, effort_id, outcome, commit, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		taskID, number, int32(e.kind), agentID, e.byOwner, harness, model, effort, outcome, e.commit,
+		cut(e.note, maxEventNoteBytes)); err != nil {
+		return err
+	}
+	if number > maxHistory {
+		if _, err := tx.Exec(ctx, "DELETE FROM task_events WHERE task_id = $1 AND number <= $2", taskID, number-maxHistory); err != nil {
+			return err
+		}
+	}
+	return recordTask(ctx, tx, taskID)
+}
+
+// taskSpec is a task to add, checked.
+type taskSpec struct {
+	spec *linkv1.TaskSpec
+	// dependsOn holds the identifiers of existing tasks, and earlier holds the places of earlier
+	// tasks of the same call, counted from 1.
+	dependsOn []string
+	earlier   []int
+}
+
+// checkSpec checks one task to add. A task of a call may depend on an earlier task of the same
+// call as "#n", where n is its place in the call, counted from 1.
+func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.TaskSpec, place int) (taskSpec, error) {
+	checked := taskSpec{spec: spec}
+	switch {
+	case !validLine(spec.GetTitle(), maxTitleBytes):
+		return checked, invalid("A task's title must be one nonblank line of at most 256 bytes.")
+	case !validText(spec.GetBrief(), maxBriefBytes) || blank(spec.GetBrief()):
+		return checked, invalid("A task's brief must be nonblank text of at most 16,384 bytes.")
+	case spec.GetKind() == linkv1.TaskKind_TASK_KIND_UNSPECIFIED || linkv1.TaskKind_name[int32(spec.GetKind())] == "":
+		return checked, invalid("A task's kind must be build, tests, review or other.")
+	case !validText(spec.GetDoneWhen(), maxDoneWhenBytes):
+		return checked, invalid("A task's \"done when\" checks must be text of at most 4,096 bytes.")
+	case spec.GetPoints() > maxPoints:
+		return checked, invalid("A task has at most 100 points.")
+	case linkv1.WorkerComplexity_name[int32(spec.GetComplexity())] == "":
+		return checked, invalid("The task's complexity is not known.")
+	case spec.PlanSection != nil && !validText(spec.GetPlanSection(), maxPlanSectionBytes):
+		return checked, invalid("A task's section of the plan must be at most 256 bytes.")
+	}
+	if err := checkFiles(spec.GetFiles()); err != nil {
+		return checked, err
+	}
+	if len(spec.GetDependsOn()) > maxTaskDepends {
+		return checked, invalid("A task depends on at most 32 tasks.")
+	}
+	seen := map[string]bool{}
+	for _, dependency := range spec.GetDependsOn() {
+		if seen[dependency] {
+			return checked, invalid("A task names the same dependency twice.")
+		}
+		seen[dependency] = true
+		if rest, ok := strings.CutPrefix(dependency, "#"); ok {
+			n, err := strconv.Atoi(rest)
+			if err != nil || n < 1 || n >= place || place == 0 {
+				return checked, invalid("A task may depend on an earlier task of the same call as \"#n\", where n is its place in the call.")
+			}
+			checked.earlier = append(checked.earlier, n)
+			continue
+		}
+		if _, found, err := readTask(ctx, q, projectID, dependency); err != nil {
+			return checked, err
+		} else if !found {
+			return checked, errTaskUnknown
+		}
+		checked.dependsOn = append(checked.dependsOn, dependency)
+	}
+	return checked, nil
+}
+
+func checkFiles(files []string) error {
+	if len(files) > maxTaskFiles {
+		return invalid("A task names at most 64 files.")
+	}
+	total := 0
+	seen := map[string]bool{}
+	for _, file := range files {
+		total += len(file)
+		if !validLine(file, maxPathBytes) || seen[file] {
+			return invalid("Each file of a task must be one nonblank line of at most 1,024 bytes, named once.")
+		}
+		seen[file] = true
+	}
+	if total > maxFilesBytes {
+		return invalid("The files of a task hold at most 8,192 bytes together.")
+	}
+	return nil
+}
+
+// insertTask stores a new task in a sprint and returns its identifier and number.
+func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, spec *linkv1.TaskSpec, dependsOn []string, byOwner bool) (string, int, error) {
+	id, err := store.NewID()
+	if err != nil {
+		return "", 0, err
+	}
+	var number int
+	if err := tx.QueryRow(ctx, "UPDATE sprints SET last_task_number = last_task_number + 1 WHERE id = $1 RETURNING last_task_number",
+		sprintID).Scan(&number); err != nil {
+		return "", 0, err
+	}
+	_, err = tx.Exec(ctx, `
+INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points,
+    complexity, plan_section, state, added_by_owner)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'queued', $14)`,
+		id, projectID, sprintID, number, spec.GetTitle(), spec.GetBrief(), int32(spec.GetKind()), nonNil(spec.GetFiles()),
+		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetPoints()), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
+		byOwner)
+	return id, number, err
+}
+
+var errSprintDone = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The sprint is done, so it takes no new task.")
+
+// AddTasks is the lead's tool add_tasks: up to 16 tasks of at most 61,440 bytes together.
+func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.AddTasksRequest) (*linkv1.AddTasksResult, error) {
+	lead, p, err := b.callerLead(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	sprint, found, err := readSprint(ctx, tx, p.ID, req.GetSprintId())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errSprintUnkown
+	}
+	if sprint.Lane == webv1.SprintLane_SPRINT_LANE_DONE {
+		return nil, errSprintDone
+	}
+	specs := req.GetTasks()
+	size := 0
+	for _, spec := range specs {
+		size += proto.Size(spec)
+	}
+	if len(specs) == 0 || len(specs) > maxTasksPerCall || size > maxTasksCallBytes {
+		return nil, invalid("A call adds from 1 to 16 tasks of at most 61,440 bytes together.")
+	}
+	checked := make([]taskSpec, len(specs))
+	for i, spec := range specs {
+		if checked[i], err = checkSpec(ctx, tx, p.ID, spec, i+1); err != nil {
+			return nil, err
+		}
+	}
+	result := &linkv1.AddTasksResult{}
+	ids := make([]string, len(specs))
+	for i, c := range checked {
+		dependsOn := c.dependsOn
+		for _, n := range c.earlier {
+			dependsOn = append(dependsOn, ids[n-1])
+		}
+		id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, c.spec, dependsOn, false)
+		if err != nil {
+			return nil, err
+		}
+		ids[i] = id
+		if err := addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ADDED, agent: &lead}); err != nil {
+			return nil, err
+		}
+		result.Tasks = append(result.Tasks, &linkv1.TaskRef{TaskId: id, Label: sprint.label() + "." + strconv.Itoa(number)})
+	}
+	return result, nil
+}
+
+// UpdateTask is the lead's tool update_task. A field that is present replaces the stored one. A
+// task that is done or dropped does not change, and a task is dropped only while it is queued or
+// blocked.
+func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.UpdateTaskRequest) (*linkv1.UpdateTaskResult, error) {
+	lead, p, err := b.callerLead(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	task, found, err := readTask(ctx, tx, p.ID, req.GetTaskId())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errTaskUnknown
+	}
+	if task.State == stateDone || task.State == stateDropped {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The task is "+task.State+", so it does not change.")
+	}
+	if req.GetDrop() {
+		if task.State != stateQueued && task.State != stateBlocked {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "A task is dropped only while it is queued or blocked.")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'dropped', holder_agent_id = NULL WHERE id = $1", task.ID); err != nil {
+			return nil, err
+		}
+		if err := addEvent(ctx, tx, task.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_DROPPED, agent: &lead}); err != nil {
+			return nil, err
+		}
+		return b.updatedTask(ctx, tx, p.ID, task.ID)
+	}
+	// The fields are checked as a whole task, with the stored values in place of absent ones.
+	spec := &linkv1.TaskSpec{
+		Title: task.Title, Brief: task.Brief, Kind: task.Kind, Files: task.Files, DoneWhen: task.DoneWhen,
+		Points: uint32(task.Points), PlanSection: task.PlanSection,
+	}
+	var complexity int32
+	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", task.ID).Scan(&complexity); err != nil {
+		return nil, err
+	}
+	spec.Complexity = linkv1.WorkerComplexity(complexity)
+	if req.Title != nil {
+		spec.Title = req.GetTitle()
+	}
+	if req.Brief != nil {
+		spec.Brief = req.GetBrief()
+	}
+	if req.DoneWhen != nil {
+		spec.DoneWhen = req.GetDoneWhen()
+	}
+	if req.Points != nil {
+		spec.Points = req.GetPoints()
+	}
+	if req.Complexity != nil {
+		spec.Complexity = req.GetComplexity()
+	}
+	if req.PlanSection != nil {
+		spec.PlanSection = req.PlanSection
+	}
+	if req.Files != nil {
+		spec.Files = req.GetFiles().GetPaths()
+	}
+	if req.DependsOn != nil {
+		spec.DependsOn = req.GetDependsOn().GetIds()
+	}
+	checked, err := checkSpec(ctx, tx, p.ID, spec, 0)
+	if err != nil {
+		return nil, err
+	}
+	if req.DependsOn != nil {
+		if err := checkNoCycle(ctx, tx, task.ID, checked.dependsOn); err != nil {
+			return nil, err
+		}
+	} else {
+		checked.dependsOn = task.DependsOn
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE tasks SET title = $2, brief = $3, done_when = $4, points = $5, complexity = $6, plan_section = $7,
+    files = $8, depends_on = $9
+WHERE id = $1`, task.ID, spec.GetTitle(), spec.GetBrief(), spec.GetDoneWhen(), int32(spec.GetPoints()),
+		int32(spec.GetComplexity()), emptyNil(spec.PlanSection), nonNil(spec.GetFiles()), nonNil(checked.dependsOn))
+	if err != nil {
+		return nil, err
+	}
+	if err := addEvent(ctx, tx, task.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_EDITED, agent: &lead}); err != nil {
+		return nil, err
+	}
+	return b.updatedTask(ctx, tx, p.ID, task.ID)
+}
+
+func (b *Board) updatedTask(ctx context.Context, tx *store.Tx, projectID, taskID string) (*linkv1.UpdateTaskResult, error) {
+	task, _, err := readTask(ctx, tx, projectID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.UpdateTaskResult{Task: task.summary()}, nil
+}
+
+// checkNoCycle refuses dependencies that would lead back to the task itself.
+func checkNoCycle(ctx context.Context, q querier, taskID string, dependsOn []string) error {
+	var cycle bool
+	err := q.QueryRow(ctx, `
+WITH RECURSIVE reach (id) AS (
+    SELECT unnest($2::text[])
+    UNION
+    SELECT unnest(t.depends_on) FROM tasks t JOIN reach r ON t.id = r.id
+)
+SELECT EXISTS (SELECT 1 FROM reach WHERE id = $1)`, taskID, nonNil(dependsOn)).Scan(&cycle)
+	if err != nil {
+		return err
+	}
+	if cycle {
+		return invalid("A task cannot depend on itself, directly or through other tasks.")
+	}
+	return nil
+}
+
+// ListTasks is the tool list_tasks: the tasks of the caller's project, optionally of one sprint
+// and of some states, up to 128 and 61,440 bytes.
+func (b *Board) ListTasks(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.ListTasksRequest) (*linkv1.ListTasksResult, error) {
+	caller, err := ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	sprintID := ""
+	if req.SprintId != nil {
+		sprint, found, err := readSprint(ctx, tx, caller.ProjectID, req.GetSprintId())
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errSprintUnkown
+		}
+		sprintID = sprint.ID
+	}
+	states := make([]string, 0, len(req.GetStates()))
+	for _, state := range req.GetStates() {
+		name := stateName(state)
+		if name == "" {
+			return nil, invalid("A state of the list is not known.")
+		}
+		states = append(states, name)
+	}
+	rows, err := tx.Query(ctx, taskRowSelect+`
+WHERE t.project_id = $1 AND ($2 = '' OR t.sprint_id = $2) AND (cardinality($3::text[]) = 0 OR t.state = ANY($3))
+ORDER BY s.number, t.number LIMIT $4`, caller.ProjectID, sprintID, states, maxListedTasks+1)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (taskRow, error) { return scanTaskRow(row) })
+	if err != nil {
+		return nil, err
+	}
+	result := &linkv1.ListTasksResult{}
+	size := 0
+	for i, task := range tasks {
+		summary := task.summary()
+		size += proto.Size(summary) + 4
+		if i == maxListedTasks || size > maxTasksCallBytes {
+			result.More = true
+			break
+		}
+		result.Tasks = append(result.Tasks, summary)
+	}
+	return result, nil
+}
+
+// ReadTask is the tool read_task: the whole task of the caller's project.
+func (b *Board) ReadTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.ReadTaskRequest) (*linkv1.ReadTaskResult, error) {
+	caller, err := ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	task, found, err := readTask(ctx, tx, caller.ProjectID, req.GetTaskId())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errTaskUnknown
+	}
+	return readTaskResult(ctx, tx, task)
+}
+
+func readTaskResult(ctx context.Context, q querier, task taskRow) (*linkv1.ReadTaskResult, error) {
+	result := &linkv1.ReadTaskResult{
+		Task: task.summary(), SprintLabel: strconv.Itoa(task.SprintNumber), Brief: task.Brief, Files: task.Files,
+		DoneWhen: task.DoneWhen, PlanSection: task.PlanSection, Summary: task.Summary, Commit: task.Commit,
+		HandoffNote: task.HandoffNote,
+	}
+	if task.Outcome != nil {
+		outcome := linkv1.TaskOutcome(*task.Outcome)
+		result.Outcome = &outcome
+	}
+	if len(task.DependsOn) > 0 {
+		rows, err := q.Query(ctx, `
+SELECT t.id, s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+WHERE t.id = ANY($1) ORDER BY s.number, t.number`, task.DependsOn)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*linkv1.TaskRef, error) {
+			var ref linkv1.TaskRef
+			return &ref, row.Scan(&ref.TaskId, &ref.Label)
+		})
+		if err != nil {
+			return nil, err
+		}
+		result.DependsOn = refs
+	}
+	return result, nil
+}
+
+// kindsOf returns the kinds of task that a worker's role takes.
+func kindsOf(role string) []int32 {
+	other := int32(linkv1.TaskKind_TASK_KIND_OTHER)
+	switch role {
+	case "builder":
+		return []int32{int32(linkv1.TaskKind_TASK_KIND_BUILD), other}
+	case "test_writer":
+		return []int32{int32(linkv1.TaskKind_TASK_KIND_TESTS), other}
+	case "reviewer":
+		return []int32{int32(linkv1.TaskKind_TASK_KIND_REVIEW), other}
+	default:
+		return []int32{other}
+	}
+}
+
+func roleTakes(role string, kind linkv1.TaskKind) bool {
+	for _, k := range kindsOf(role) {
+		if k == int32(kind) {
+			return true
+		}
+	}
+	return false
+}
+
+var errRoleMismatch = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH,
+	"A build task is taken by a builder, a tests task by a test writer, and a review task by a reviewer.")
+
+// checkTakeable returns the refusal that stops a worker of a role from taking a task, or nil. A
+// queued task must be ready. A claimed task may move only when its holder ended, and a blocked
+// task only by its lead's choice.
+func checkTakeable(ctx context.Context, q querier, task taskRow, role string, byLead bool) error {
+	if !roleTakes(role, task.Kind) {
+		return errRoleMismatch
+	}
+	switch task.State {
+	case stateQueued:
+		return checkReady(ctx, q, task)
+	case stateClaimed:
+		if task.HolderEnded {
+			return nil
+		}
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, "Another worker holds the task.")
+	case stateBlocked:
+		if byLead {
+			return nil
+		}
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The task is blocked, and its lead decides who takes it.")
+	default:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The task is "+task.State+", so no worker can take it.")
+	}
+}
+
+// checkReady returns the refusal of a queued task that is not ready: a task it depends on is not
+// done, or a claimed task of the same sprint names one of its files.
+func checkReady(ctx context.Context, q querier, task taskRow) error {
+	var open, held bool
+	err := q.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ANY($1) AND state <> 'done'),
+    EXISTS (SELECT 1 FROM tasks WHERE sprint_id = $2 AND id <> $3 AND state = 'claimed' AND files && $4)`,
+		nonNil(task.DependsOn), task.SprintID, task.ID, nonNil(task.Files)).Scan(&open, &held)
+	switch {
+	case err != nil:
+		return err
+	case open:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_NOT_READY, "A task that it depends on is not done.")
+	case held:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_FILES_HELD, "A claimed task of the same sprint names one of its files.")
+	}
+	return nil
+}
+
+// holdsClaim reports whether an agent holds a claimed task.
+func holdsClaim(ctx context.Context, q querier, agentID string) (bool, error) {
+	var holds bool
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM tasks WHERE holder_agent_id = $1 AND state = 'claimed')", agentID).Scan(&holds)
+	return holds, err
+}
+
+var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER,
+	"The worker already holds a claimed task. A worker holds one task at a time.")
+
+// hold gives a task to a worker and records the claim or the assignment with the worker's
+// harness, model and effort.
+func hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
+		return err
+	}
+	e := event{kind: kind, agent: &worker, withSeat: true}
+	if byLead != nil {
+		e.note = "Given by " + byLead.Name + "."
+	}
+	return addEvent(ctx, tx, task.ID, e)
+}
+
+// ClaimTask is the worker's tool claim_task. Without a named task, it takes the oldest ready task
+// of its lead's sprints whose kind matches its role. A task whose holder ended is taken only when
+// it is named.
+func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.ClaimTaskRequest) (*linkv1.ClaimTaskResult, error) {
+	worker, err := ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	if worker.IsLead() {
+		return nil, errNotWorker
+	}
+	if holds, err := holdsClaim(ctx, tx, worker.ID); err != nil {
+		return nil, err
+	} else if holds {
+		return nil, errHoldsTask
+	}
+	var task taskRow
+	if req.TaskId != nil {
+		var found bool
+		task, found, err = readTask(ctx, tx, worker.ProjectID, req.GetTaskId())
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errTaskUnknown
+		}
+		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
+			return nil, err
+		}
+	} else {
+		var id string
+		err := tx.QueryRow(ctx, `
+SELECT t.id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+WHERE t.project_id = $1 AND t.state = 'queued' AND t.kind = ANY($2)
+    AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = ANY(t.depends_on) AND d.state <> 'done')
+    AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.sprint_id = t.sprint_id AND c.state = 'claimed' AND c.files && t.files)
+ORDER BY t.created_at, s.number, t.number LIMIT 1`, worker.ProjectID, kindsOf(worker.Role)).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if task, _, err = readTask(ctx, tx, worker.ProjectID, id); err != nil {
+			return nil, err
+		}
+	}
+	if err := hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {
+		return nil, err
+	}
+	task, _, err = readTask(ctx, tx, worker.ProjectID, task.ID)
+	if err != nil {
+		return nil, err
+	}
+	result, err := readTaskResult(ctx, tx, task)
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.ClaimTaskResult{Task: result}, nil
+}
+
+// assignment is a task that a lead may give to one of its workers.
+type assignment struct {
+	lead    Agent
+	project project
+	task    taskRow
+}
+
+// checkAssign returns the refusal that stops a lead from giving a task to a worker of a role.
+func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, role string) (assignment, error) {
+	lead, p, err := b.callerLead(ctx, tx, leadID)
+	if err != nil {
+		return assignment{}, err
+	}
+	task, found, err := readTask(ctx, tx, p.ID, taskID)
+	if err != nil {
+		return assignment{}, err
+	}
+	if !found {
+		return assignment{}, errTaskUnknown
+	}
+	if err := checkTakeable(ctx, tx, task, role, true); err != nil {
+		return assignment{}, err
+	}
+	return assignment{lead: lead, project: p, task: task}, nil
+}
+
+// CheckStartTask returns the refusal that stops a lead from starting a worker of a role on a task,
+// before the worker exists. The role is "builder", "test_writer" or "reviewer". The Teams part
+// calls it before start_worker starts a worker, and AssignTask once the worker exists.
+func (b *Board) CheckStartTask(ctx context.Context, tx *store.Tx, leadID, taskID, role string) error {
+	_, err := b.checkAssign(ctx, tx, leadID, taskID, role)
+	return err
+}
+
+// CheckAssignTask returns the refusal of assign_task, or nil, without writing. The worker must be
+// a living worker of the lead that holds no claimed task. The Teams part calls it before it
+// delivers the brief.
+func (b *Board) CheckAssignTask(ctx context.Context, tx *store.Tx, leadID string, req *linkv1.AssignTaskRequest) error {
+	_, _, err := b.checkAssignWorker(ctx, tx, leadID, req)
+	return err
+}
+
+func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID string, req *linkv1.AssignTaskRequest) (assignment, Agent, error) {
+	lead, err := ReadAgent(ctx, tx, leadID)
+	if err != nil {
+		return assignment{}, Agent{}, err
+	}
+	if !lead.IsLead() {
+		return assignment{}, Agent{}, errNotLead
+	}
+	unknown := refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The lead started no worker with that identifier.")
+	if !validID(req.GetWorkerId()) {
+		return assignment{}, Agent{}, unknown
+	}
+	worker, err := ReadAgent(ctx, tx, req.GetWorkerId())
+	var refusal *Refusal
+	if errors.As(err, &refusal) || err == nil && worker.LeadID != lead.ID {
+		return assignment{}, Agent{}, unknown
+	}
+	if err != nil {
+		return assignment{}, Agent{}, err
+	}
+	if worker.Ended() {
+		return assignment{}, Agent{}, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has stopped or failed.")
+	}
+	if holds, err := holdsClaim(ctx, tx, worker.ID); err != nil {
+		return assignment{}, Agent{}, err
+	} else if holds {
+		return assignment{}, Agent{}, errHoldsTask
+	}
+	a, err := b.checkAssign(ctx, tx, leadID, req.GetTaskId(), worker.Role)
+	return a, worker, err
+}
+
+// AssignTask is the board's half of the lead's tool assign_task. It gives the task to the worker
+// and returns the brief that the Teams part delivers to the worker as a message. It also gives a
+// task to a worker that start_worker has just made.
+func (b *Board) AssignTask(ctx context.Context, tx *store.Tx, leadID string, req *linkv1.AssignTaskRequest) (Assigned, error) {
+	a, worker, err := b.checkAssignWorker(ctx, tx, leadID, req)
+	if err != nil {
+		return Assigned{}, err
+	}
+	if err := hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
+		return Assigned{}, err
+	}
+	brief, err := Brief(ctx, tx, a.task.ID)
+	if err != nil {
+		return Assigned{}, err
+	}
+	return Assigned{TaskID: a.task.ID, Label: a.task.label(), Brief: brief}, nil
+}
+
+// Assigned is a task given to a worker.
+type Assigned struct {
+	TaskID string
+	Label  string
+	// Brief is the composed brief that the worker receives as a message.
+	Brief string
+}
+
+// Brief composes the brief that a worker receives as its first message or with assign_task: the
+// task's label and title, its sprint, its files, its dependencies, its "done when" checks, the
+// note of the last handoff, and the brief. It is cut to 30 kibibytes; the worker reads the rest
+// with read_task.
+func Brief(ctx context.Context, q querier, taskID string) (string, error) {
+	task, found, err := readTask(ctx, q, "", taskID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", errTaskUnknown
+	}
+	result, err := readTaskResult(ctx, q, task)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("Your task is " + task.label() + ": " + task.Title + "\n")
+	b.WriteString("Sprint " + strconv.Itoa(task.SprintNumber) + ": " + task.SprintName + "\n")
+	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
+	b.WriteString("Task identifier: " + task.ID + "\n")
+	if len(task.Files) > 0 {
+		b.WriteString("\nFiles you may edit:\n")
+		for _, file := range task.Files {
+			b.WriteString("- " + file + "\n")
+		}
+	}
+	if len(result.GetDependsOn()) > 0 {
+		b.WriteString("\nIt depends on:")
+		for i, ref := range result.GetDependsOn() {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(" " + ref.GetLabel())
+		}
+		b.WriteString("\n")
+	}
+	if task.DoneWhen != "" {
+		b.WriteString("\nDone when:\n" + task.DoneWhen + "\n")
+	}
+	if task.PlanSection != nil && *task.PlanSection != "" {
+		b.WriteString("\nSection of the plan: " + *task.PlanSection + "\n")
+	}
+	if task.HandoffNote != "" {
+		b.WriteString("\nNote of the last holder:\n" + task.HandoffNote + "\n")
+	}
+	b.WriteString("\nBrief:\n" + task.Brief + "\n")
+	b.WriteString("\nFinish the task with finish_task: complete, blocked or handoff, with a summary.")
+	text := b.String()
+	if len(text) > maxBriefMessageBytes {
+		text = cut(text, maxBriefMessageBytes-128) + "\n\nThe brief is cut here. Read the whole task with read_task."
+	}
+	return text, nil
+}
+
+func kindWord(kind linkv1.TaskKind) string {
+	switch kind {
+	case linkv1.TaskKind_TASK_KIND_BUILD:
+		return "build"
+	case linkv1.TaskKind_TASK_KIND_TESTS:
+		return "tests"
+	case linkv1.TaskKind_TASK_KIND_REVIEW:
+		return "review"
+	default:
+		return "other"
+	}
+}
+
+// FinishTask is the worker's tool finish_task. "Complete" makes the task done. "Blocked" makes it
+// blocked, and the holder keeps it. "Handoff" returns it to queued with the summary as the note
+// for the next holder, and the holder releases it.
+func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.FinishTaskRequest) (*linkv1.FinishTaskResult, error) {
+	worker, err := ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	if worker.IsLead() {
+		return nil, errNotWorker
+	}
+	task, found, err := readTask(ctx, tx, worker.ProjectID, req.GetTaskId())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errTaskUnknown
+	}
+	if task.Holder == nil || *task.Holder != worker.ID {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, "The worker does not hold the task.")
+	}
+	if task.State != stateClaimed && task.State != stateBlocked {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The task is "+task.State+", so it cannot be finished.")
+	}
+	switch {
+	case !validText(req.GetSummary(), maxSummaryBytes) || blank(req.GetSummary()):
+		return nil, invalid("The summary must be nonblank text of at most 20,480 bytes.")
+	case req.Commit != nil && !commitForm.MatchString(req.GetCommit()):
+		return nil, invalid("The commit must be 40 or 64 lowercase hexadecimal characters.")
+	case len(req.GetFilesChanged()) > maxChangedFiles:
+		return nil, invalid("A finish names at most 256 changed files.")
+	}
+	total := 0
+	for _, file := range req.GetFilesChanged() {
+		total += len(file)
+		if !validLine(file, maxPathBytes) {
+			return nil, invalid("Each changed file must be one nonblank line of at most 1,024 bytes.")
+		}
+	}
+	if total > maxFilesBytes {
+		return nil, invalid("The changed files hold at most 8,192 bytes together.")
+	}
+	var state string
+	switch req.GetOutcome() {
+	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
+		state = stateDone
+	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
+		state = stateBlocked
+	case linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF:
+		state = stateQueued
+	default:
+		return nil, invalid("The outcome must be complete, blocked or handoff.")
+	}
+	holder := &worker.ID
+	if state != stateBlocked {
+		holder = nil
+	}
+	handoff := task.HandoffNote
+	if state == stateQueued {
+		handoff = cut(req.GetSummary(), maxHandoffNoteBytes)
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE tasks SET state = $2, holder_agent_id = $3, outcome = $4, summary = $5, commit = $6, files_changed = $7,
+    handoff_note = $8
+WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(), req.Commit,
+		nonNil(req.GetFilesChanged()), handoff); err != nil {
+		return nil, err
+	}
+	outcome := req.GetOutcome()
+	if err := addEvent(ctx, tx, task.ID, event{
+		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: req.Commit,
+		note: req.GetSummary(),
+	}); err != nil {
+		return nil, err
+	}
+	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
+}
+
+// HeldTask returns the task that a worker holds claimed, or found false. The Teams part names it
+// in the notice of a turn that ends while the worker holds a task it did not finish.
+func HeldTask(ctx context.Context, q querier, workerID string) (TaskRef, bool, error) {
+	row := q.QueryRow(ctx, taskRowSelect+" WHERE t.holder_agent_id = $1 AND t.state = 'claimed'", workerID)
+	task, err := scanTaskRow(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TaskRef{}, false, nil
+	}
+	if err != nil {
+		return TaskRef{}, false, err
+	}
+	return TaskRef{ID: task.ID, Label: task.label(), Title: task.Title}, true, nil
+}
+
+// TaskRef names a task in a notice.
+type TaskRef struct {
+	ID, Label, Title string
+}
+
+// WorkerChanged updates the tasks that a worker holds when the worker changes: the website shows
+// whether a task's holder ended, and the task's history records the end. It runs in the write of
+// the change.
+func WorkerChanged(ctx context.Context, tx *store.Tx, workerID string, ended bool) error {
+	rows, err := tx.Query(ctx, "SELECT id FROM tasks WHERE holder_agent_id = $1", workerID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !ended {
+			if err := recordTask(ctx, tx, id); err != nil {
+				return err
+			}
+			continue
+		}
+		worker, err := ReadAgent(ctx, tx, workerID)
+		if err != nil {
+			return err
+		}
+		if err := addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_HOLDER_ENDED, agent: &worker}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The owner's AddTask, which WorkService calls in its keyed write.
+
+// ownerAddTask adds a task of the owner to a sprint whose lane is not done, and tells the lead.
+func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string, spec *webv1.TaskSpec) (string, error) {
+	sprint, p, err := b.ownerSprint(ctx, tx, sprintID)
+	if err != nil {
+		return "", err
+	}
+	if sprint.Lane == webv1.SprintLane_SPRINT_LANE_DONE {
+		return "", ownerError{code: codeFailedPrecondition, sentence: "The sprint is done, so it takes no new task."}
+	}
+	linkSpec := &linkv1.TaskSpec{
+		Title: spec.GetTitle(), Brief: spec.GetBrief(), Kind: linkv1.TaskKind(spec.GetKind()), Files: spec.GetFiles(),
+		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(), Points: spec.GetPoints(),
+		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection,
+	}
+	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
+	var refusal *Refusal
+	if errors.As(err, &refusal) {
+		return "", ownerError{code: codeInvalidArgument, sentence: refusal.Sentence}
+	}
+	if err != nil {
+		return "", err
+	}
+	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, linkSpec, checked.dependsOn, true)
+	if err != nil {
+		return "", err
+	}
+	if err := addEvent(ctx, tx, id, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ADDED, byOwner: true}); err != nil {
+		return "", err
+	}
+	text := "The owner added task " + sprint.label() + "." + strconv.Itoa(number) + ", " + spec.GetTitle() +
+		", to sprint " + sprint.label() + ", " + sprint.Name + ". Read it with read_task " + id + "."
+	if err := b.tellProjectLead(ctx, tx, p, text); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// The records of WorkService.
+
+const taskSelect = `
+SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
+    t.done_when, t.points, t.complexity, t.plan_section, t.state, t.holder_agent_id,
+    coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
+    t.handoff_note, t.added_by_owner
+FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
+
+// listTasks reads the tasks that match a condition on t, with their history.
+func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*webv1.Task, error) {
+	rows, err := q.Query(ctx, taskSelect+" WHERE "+where+" ORDER BY s.number, t.number", args...)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Task, error) {
+		var t webv1.Task
+		var number, sprintNumber, kind, points, complexity int32
+		var state string
+		var outcome *int32
+		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
+			&t.DependsOnTaskIds, &t.DoneWhen, &points, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
+			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner)
+		t.Number, t.Label = uint32(number), strconv.Itoa(int(sprintNumber))+"."+strconv.Itoa(int(number))
+		t.Kind, t.Points, t.Complexity = webv1.TaskKind(kind), uint32(points), webv1.WorkerComplexity(complexity)
+		t.State = webv1.TaskState(stateValues[state])
+		if outcome != nil {
+			value := webv1.TaskOutcome(*outcome)
+			t.Outcome = &value
+		}
+		return &t, err
+	})
+	if err != nil || len(tasks) == 0 {
+		return tasks, err
+	}
+	ids := make([]string, len(tasks))
+	byID := make(map[string]*webv1.Task, len(tasks))
+	for i, t := range tasks {
+		ids[i], byID[t.Id] = t.Id, t
+	}
+	rows, err = q.Query(ctx, `
+SELECT task_id, at, kind, agent_id, by_owner, harness, model_id, effort_id, outcome, commit, note
+FROM task_events WHERE task_id = ANY($1) ORDER BY task_id, number`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var taskID string
+		var e webv1.TaskEvent
+		var at time.Time
+		var kind int32
+		var outcome *int32
+		if err := rows.Scan(&taskID, &at, &kind, &e.AgentId, &e.ByOwner, &e.Harness, &e.ModelId, &e.EffortId, &outcome,
+			&e.Commit, &e.Note); err != nil {
+			return nil, err
+		}
+		e.At, e.Kind = timestamppb.New(at), webv1.TaskEventKind(kind)
+		if outcome != nil {
+			value := webv1.TaskOutcome(*outcome)
+			e.Outcome = &value
+		}
+		byID[taskID].History = append(byID[taskID].History, &e)
+	}
+	return tasks, rows.Err()
+}
+
+func loadTask(ctx context.Context, q querier, id string) (*webv1.Task, bool, error) {
+	tasks, err := listTasks(ctx, q, "t.id = $1", id)
+	if err != nil || len(tasks) == 0 {
+		return nil, false, err
+	}
+	return tasks[0], true, nil
+}

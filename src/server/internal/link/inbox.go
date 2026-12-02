@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"path"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -267,6 +268,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 		if report != nil && validRepositoryMade(report.RepositoryMade) {
 			return ReportRepositoryMade
 		}
+	case *linkv1.Event_AccountUsageObserved:
+		if report != nil && ValidAccountUsage(report.AccountUsageObserved) {
+			return ReportAccountUsageObserved
+		}
 	}
 	return ""
 }
@@ -301,6 +306,7 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	default:
@@ -379,7 +385,8 @@ func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
 	}
 	switch result := report.Result.(type) {
 	case *linkv1.HarnessDescribed_Description:
-		return result != nil && validHarnessDescription(result.Description)
+		return result != nil && validHarnessDescription(result.Description) &&
+			validDescribedAccount(report.Harness, result.Description)
 	case *linkv1.HarnessDescribed_Failure:
 		return result != nil && result.Failure >= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING &&
 			result.Failure <= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER
@@ -493,4 +500,87 @@ func validHarnesses(report *linkv1.HarnessesFound) bool {
 
 func validReportText(text string, limit int) bool {
 	return len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// The bounds of usage reports. Stage 1, part 4.
+const (
+	usageLimitsPerReport = 16
+	usageRowsPerTurn     = 16
+	// usageTokenLimit bounds one count, so that the sums of a turn stay exact.
+	usageTokenLimit = 1 << 50
+	// usageWindowLimit bounds a window's length in minutes, a little more than a year.
+	usageWindowLimit = 600_000
+)
+
+var (
+	usageAccountID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	usageWindowKey = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:-]{0,63}$`)
+)
+
+// validDescribedAccount checks the account of a description. Its first reading must be complete and
+// name the same harness and account as the description.
+func validDescribedAccount(harness string, description *linkv1.HarnessDescription) bool {
+	if description.AccountId != nil && !usageAccountID.MatchString(*description.AccountId) {
+		return false
+	}
+	reading := description.GetAccountUsage()
+	return reading == nil || (description.AccountId != nil && reading.GetHarness() == harness &&
+		reading.GetAccountId() == *description.AccountId && reading.GetComplete() && ValidAccountUsage(reading))
+}
+
+// ValidAccountUsage checks the bounds of a reading of an account's limits: a harness that a client
+// starts, an opaque account identifier, at most 16 distinct windows with allowlist-shaped keys,
+// basis points from 0 through 10,000, and valid times.
+func ValidAccountUsage(reading *linkv1.AccountUsageObserved) bool {
+	if reading == nil || !agentHarness(reading.Harness) || !usageAccountID.MatchString(reading.AccountId) ||
+		reading.ObservedAt == nil || reading.ObservedAt.CheckValid() != nil ||
+		len(reading.Limits) > usageLimitsPerReport {
+		return false
+	}
+	type window struct{ key, model string }
+	seen := make(map[window]bool, len(reading.Limits))
+	for _, limit := range reading.Limits {
+		if limit == nil || !usageWindowKey.MatchString(limit.Key) || !validOptionalReportText(limit.ModelId, 128) ||
+			(limit.WindowMinutes != nil && *limit.WindowMinutes > usageWindowLimit) ||
+			(limit.UsedBasisPoints != nil && *limit.UsedBasisPoints > 10_000) ||
+			(limit.ResetsAt != nil && limit.ResetsAt.CheckValid() != nil) ||
+			limit.Signal < linkv1.LimitSignal_LIMIT_SIGNAL_UNSPECIFIED || limit.Signal > linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED {
+			return false
+		}
+		key := window{limit.Key, limit.GetModelId()}
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
+}
+
+// ValidTurnUsage checks the token counts of a turn: at most 16 rows of distinct models, each model
+// identifier at most 128 bytes, and each count within the exact range. A turn end with invalid
+// counts still ends its turn, and the counts are not recorded.
+func ValidTurnUsage(rows []*linkv1.TurnModelUsage) bool {
+	if len(rows) > usageRowsPerTurn {
+		return false
+	}
+	seen := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row == nil || !validOptionalReportText(row.ModelId, 128) {
+			return false
+		}
+		model := "\x00"
+		if row.ModelId != nil {
+			model = *row.ModelId
+		}
+		if seen[model] {
+			return false
+		}
+		seen[model] = true
+		for _, count := range []*uint64{row.InputTokens, row.CacheReadTokens, row.CacheWriteTokens, row.OutputTokens} {
+			if count != nil && *count > usageTokenLimit {
+				return false
+			}
+		}
+	}
+	return true
 }

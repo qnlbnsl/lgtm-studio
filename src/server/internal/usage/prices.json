@@ -1,0 +1,18 @@
+{
+  "version": "2026-12-01",
+  "comment": "First-party standard token rates in United States dollars per million tokens. cache_write is the five-minute write. A null rate means the provider charges no such category. Claude Haiku 5.5 is left out, because its rate depends on the length of each request's prompt, which a turn's totals do not tell.",
+  "models": {
+    "claude-fable-5-2": {"input": "8", "cache_read": "0.20", "cache_write": "10", "output": "40"},
+    "claude-mythos-5-2": {"input": "8", "cache_read": "0.20", "cache_write": "10", "output": "40"},
+    "claude-opus-5-5": {"input": "4", "cache_read": "0.20", "cache_write": "5", "output": "20"},
+    "claude-sonnet-5-5": {"input": "2", "cache_read": "0.10", "cache_write": "2.50", "output": "10"},
+    "claude-opus-5": {"input": "5", "cache_read": "0.50", "cache_write": "6.25", "output": "25"},
+    "claude-sonnet-5": {"input": "2", "cache_read": "0.20", "cache_write": "2.50", "output": "10"},
+    "gpt-6.2-astra": {"input": "8", "cache_read": "0.40", "cache_write": null, "output": "40"},
+    "gpt-6.2-sol": {"input": "2", "cache_read": "0.10", "cache_write": null, "output": "10"},
+    "gpt-6.1-sol": {"input": "2", "cache_read": "0.10", "cache_write": null, "output": "10"},
+    "gpt-6.1-terra": {"input": "0.50", "cache_read": "0.025", "cache_write": null, "output": "2.50"},
+    "gpt-6-astra": {"input": "10", "cache_read": "1", "cache_write": null, "output": "50"},
+    "gpt-6-luna": {"input": "0.05", "cache_read": "0.005", "cache_write": null, "output": "0.25"}
+  }
+}

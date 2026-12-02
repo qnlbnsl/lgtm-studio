@@ -35,6 +35,8 @@ const (
 	ReportHarnessDescribed ReportKind = "harness_described"
 	ReportRepositoryMade   ReportKind = "repository_made"
 	ReportHarnessesFound   ReportKind = "harnesses_found"
+	// ReportAccountUsageObserved is a reading of an account's limits. Stage 1, part 4.
+	ReportAccountUsageObserved ReportKind = "account_usage_observed"
 )
 
 type SettlementOutcome string
@@ -101,6 +103,13 @@ type PartHooks struct {
 	// Unary hooks receive the authenticated machine identifier after Link checks the start and run.
 	GetStartInstructions StartInstructionsHandler
 	CallTool             CallToolHandler
+	// ReportObserved reads a report whose route another part owns. It runs before the owner's route,
+	// in registration order, and sees only reports with a valid shape. Stage 1, part 4.
+	ReportObserved map[ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error
+	// PrepareAgentStart may set the account of an agent start before its command is stored, and
+	// AgentStartEnqueued records it with the command's identifier. One part provides both.
+	PrepareAgentStart  func(context.Context, *store.Tx, string, *linkv1.StartAgent) error
+	AgentStartEnqueued func(context.Context, *store.Tx, string, string, *linkv1.StartAgent) error
 }
 
 var (
@@ -160,6 +169,9 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		(hooks.CallTool != nil && s.callTool != nil) {
 		return errDuplicatePartRoute
 	}
+	if (hooks.PrepareAgentStart == nil) != (hooks.AgentStartEnqueued == nil) {
+		return errPartOwnerSet
+	}
 	for kind := range hooks.CommandSettled {
 		if _, exists := s.commandSettled[kind]; exists {
 			return errDuplicatePartRoute
@@ -173,6 +185,13 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 	if hooks.AllowAgentStart != nil {
 		for _, registered := range s.lifecycleHooks {
 			if registered.AllowAgentStart != nil {
+				return errDuplicatePartRoute
+			}
+		}
+	}
+	if hooks.PrepareAgentStart != nil {
+		for _, registered := range s.lifecycleHooks {
+			if registered.PrepareAgentStart != nil {
 				return errDuplicatePartRoute
 			}
 		}
@@ -194,6 +213,9 @@ func (s *State) RegisterPart(hooks PartHooks) error {
 		MachineRemoved:     hooks.MachineRemoved,
 		AllowAgentStart:    hooks.AllowAgentStart,
 		AgentStartsApplied: hooks.AgentStartsApplied,
+		ReportObserved:     maps.Clone(hooks.ReportObserved),
+		PrepareAgentStart:  hooks.PrepareAgentStart,
+		AgentStartEnqueued: hooks.AgentStartEnqueued,
 	})
 	return nil
 }
@@ -248,6 +270,13 @@ func (s *State) dispatchSettlement(ctx context.Context, tx *store.Tx, kind Comma
 }
 
 func (s *State) dispatchReport(ctx context.Context, tx *store.Tx, kind ReportKind, machineID string, event *linkv1.Event) error {
+	for _, hooks := range s.lifecycleHooks {
+		if observe := hooks.ReportObserved[kind]; observe != nil {
+			if err := observe(ctx, tx, machineID, event); err != nil {
+				return err
+			}
+		}
+	}
 	if hook := s.reportApplied[kind]; hook != nil {
 		return hook(ctx, tx, machineID, event)
 	}
@@ -317,6 +346,27 @@ func (s *State) cleanupProvider() func(context.Context, *store.Tx, string) (bool
 	for _, hooks := range s.lifecycleHooks {
 		if hooks.AllowAgentStart != nil {
 			return hooks.AllowAgentStart
+		}
+	}
+	return nil
+}
+
+// PrepareAgentStart lets the registered part set the account of an agent start before the caller
+// stores the command. Without such a part the start is unchanged.
+func (s *State) PrepareAgentStart(ctx context.Context, tx *store.Tx, machineID string, start *linkv1.StartAgent) error {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.PrepareAgentStart != nil {
+			return hooks.PrepareAgentStart(ctx, tx, machineID, start)
+		}
+	}
+	return nil
+}
+
+// AgentStartEnqueued tells the registered part the identifier of a stored agent start.
+func (s *State) AgentStartEnqueued(ctx context.Context, tx *store.Tx, machineID, startID string, start *linkv1.StartAgent) error {
+	for _, hooks := range s.lifecycleHooks {
+		if hooks.AgentStartEnqueued != nil {
+			return hooks.AgentStartEnqueued(ctx, tx, machineID, startID, start)
 		}
 	}
 	return nil

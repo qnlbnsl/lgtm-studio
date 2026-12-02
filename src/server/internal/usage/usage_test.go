@@ -1,0 +1,442 @@
+package usage
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+)
+
+func count(n uint64) *uint64  { return &n }
+func text(s string) *string   { return &s }
+func points(n uint32) *uint32 { return &n }
+
+// TestPriceTable checks the shipped table and the rules of a priced row.
+func TestPriceTable(t *testing.T) {
+	if prices.Version == "" || len(prices.models) == 0 {
+		t.Fatal("The shipped price table is empty.")
+	}
+	// Opus 5.5: 4, 0.20, 5 and 20 dollars per million tokens.
+	row := prices.price(&linkv1.TurnModelUsage{
+		ModelId: text("claude-opus-5-5"), InputTokens: count(1_000_000), CacheReadTokens: count(2_000_000),
+		CacheWriteTokens: count(100_000), OutputTokens: count(10_000),
+	})
+	const wantMicros = 4_000_000 + 400_000 + 500_000 + 200_000
+	if !row.priced || row.tokens != 3_110_000 || row.costPico.Int64() != wantMicros*1_000_000 {
+		t.Fatalf("An Opus row priced as %v, %d tokens and %v; want 3,110,000 tokens at %d micros.", row.priced, row.tokens, row.costPico, wantMicros)
+	}
+	missingWrite := prices.price(&linkv1.TurnModelUsage{ModelId: text("claude-opus-5-5"), InputTokens: count(5), CacheReadTokens: count(5), OutputTokens: count(5)})
+	if missingWrite.priced || missingWrite.tokens != 15 {
+		t.Error("A Claude row without its cache writes was priced, or its tokens were not counted.")
+	}
+	codex := prices.price(&linkv1.TurnModelUsage{ModelId: text("gpt-6.2-sol"), InputTokens: count(1_000_000), CacheReadTokens: count(1_000_000), OutputTokens: count(1_000_000)})
+	if !codex.priced || codex.costPico.Int64() != (2_000_000+100_000+10_000_000)*1_000_000 {
+		t.Errorf("A Codex row without cache writes priced as %v at %v.", codex.priced, codex.costPico)
+	}
+	for _, unpriced := range []*linkv1.TurnModelUsage{
+		{ModelId: text("an-unknown-model"), InputTokens: count(7), OutputTokens: count(1)},
+		{InputTokens: count(7), OutputTokens: count(1)},
+	} {
+		if row := prices.price(unpriced); row.priced || row.tokens != 8 {
+			t.Errorf("A row of model %q was priced, or lost its tokens.", unpriced.GetModelId())
+		}
+	}
+	if _, err := parsePrices([]byte(`{"version":"x","models":{"m":{"input":"-1","cache_read":null,"cache_write":null,"output":"1"}}}`)); err == nil {
+		t.Error("A negative rate was accepted.")
+	}
+}
+
+// TestAccountBlocks checks the selection rules of a stored account at controlled times.
+func TestAccountBlocks(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour)
+	earlier := now.Add(-time.Minute)
+	allowed, refused := true, false
+	cases := []struct {
+		name    string
+		account Account
+		model   string
+		blocks  bool
+	}{
+		{"no reading", Account{SignedIn: true}, "", false},
+		{"below the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(8999), ResetsAt: &later, ObservedAt: now}}}, "", false},
+		{"at the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(9000), ResetsAt: &later, ObservedAt: now}}}, "", true},
+		{"after its reset", Account{Limits: []Limit{{UsedBasisPoints: points(10000), ResetsAt: &earlier, ObservedAt: now.Add(-2 * time.Hour)}}}, "", false},
+		{"no reset, fresh", Account{Limits: []Limit{{UsedBasisPoints: points(9500), ObservedAt: now.Add(-29 * time.Minute)}}}, "", true},
+		{"no reset, unread", Account{Limits: []Limit{{UsedBasisPoints: points(9500), ObservedAt: now.Add(-31 * time.Minute)}}}, "", false},
+		{"warning only", Account{Limits: []Limit{{Signal: linkv1.LimitSignal_LIMIT_SIGNAL_WARNING, UsedBasisPoints: points(8000), ResetsAt: &later, ObservedAt: now}}}, "", false},
+		{"rejection without reset", Account{Limits: []Limit{{Signal: linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED, ObservedAt: now.Add(-24 * time.Hour)}}}, "", true},
+		{"other model's bucket", Account{Limits: []Limit{{ModelID: "opus", UsedBasisPoints: points(10000), ResetsAt: &later, ObservedAt: now}}}, "sonnet", false},
+		{"own model's bucket", Account{Limits: []Limit{{ModelID: "opus", UsedBasisPoints: points(10000), ResetsAt: &later, ObservedAt: now}}}, "opus", true},
+		{"unresolved default", Account{Limits: []Limit{{ModelID: "opus", UsedBasisPoints: points(10000), ResetsAt: &later, ObservedAt: now}}}, "", true},
+		{"denied", Account{Denied: true}, "", true},
+		{"provider refuses", Account{OrdinaryUsageAllowed: &refused}, "", true},
+		{"provider allows", Account{OrdinaryUsageAllowed: &allowed}, "", false},
+	}
+	for _, c := range cases {
+		if got := c.account.Blocks(now, c.model); got != c.blocks {
+			t.Errorf("%s: Blocks returned %v, want %v.", c.name, got, c.blocks)
+		}
+	}
+}
+
+type usageFixture struct {
+	db      *store.Store
+	service *Service
+	machine string
+}
+
+func newUsageFixture(t *testing.T, schema string) *usageFixture {
+	t.Helper()
+	db := migrated.NewStore(t, schema, machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), Migrations())
+	f := &usageFixture{db: db, service: NewService(db, nil, nil, t.Context()), machine: newID(t)}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO machines (id, public_key, host_name, name, approval, state_revision, token_id)
+VALUES ($1, $2, 'host', 'Workbench', 'approved', 1, 'token')`, f.machine, make([]byte, 32))
+		return err
+	})
+	return f
+}
+
+func newID(t *testing.T) string {
+	t.Helper()
+	id, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func accountID() string {
+	random := make([]byte, 32)
+	_, _ = rand.Read(random)
+	return hex.EncodeToString(random)
+}
+
+func (f *usageFixture) write(t *testing.T, op func(context.Context, *store.Tx) error) {
+	t.Helper()
+	if err := f.db.Write(t.Context(), op); err != nil {
+		t.Fatalf("The write failed: %v", err)
+	}
+}
+
+// describe stores a newest description command for the pair and applies the description to it.
+func (f *usageFixture) describe(t *testing.T, harness string, description *linkv1.HarnessDescription) {
+	t.Helper()
+	command := newID(t)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id) VALUES ($1, $2, $3, true, $4)
+ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id = EXCLUDED.describe_command_id, present = true`,
+			newID(t), f.machine, harness, command); err != nil {
+			return err
+		}
+		return f.service.ApplyHarnessDescribed(ctx, tx, f.machine, &linkv1.HarnessDescribed{
+			CommandId: command, Harness: harness, Result: &linkv1.HarnessDescribed_Description{Description: description},
+		})
+	})
+}
+
+func (f *usageFixture) observe(t *testing.T, reading *linkv1.AccountUsageObserved) {
+	t.Helper()
+	if !link.ValidAccountUsage(reading) {
+		t.Fatal("The scripted reading breaks the link's bounds.")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAccountUsageObserved(ctx, tx, f.machine, &linkv1.Event{
+			Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: reading},
+		})
+	})
+}
+
+func (f *usageFixture) account(t *testing.T, harness string) Account {
+	t.Helper()
+	var account Account
+	err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		account, _, err = ReadAccount(ctx, tx, f.machine, harness)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return account
+}
+
+func window(key string, used uint32, resets time.Time) *linkv1.AccountLimitReading {
+	return &linkv1.AccountLimitReading{Key: key, UsedBasisPoints: points(used), ResetsAt: timestamppb.New(resets)}
+}
+
+func usedOf(account Account, key string) (uint32, bool) {
+	for _, limit := range account.Limits {
+		if limit.Key == key && limit.UsedBasisPoints != nil {
+			return *limit.UsedBasisPoints, true
+		}
+	}
+	return 0, false
+}
+
+// TestAccountReadings follows one slot through a described account, a sparse update, an older
+// sample, a changed sign-in and the removal of the machine.
+func TestAccountReadings(t *testing.T) {
+	f := newUsageFixture(t, "usage_accounts")
+	first, second := accountID(), accountID()
+	resets := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	sampled := time.Now().Add(-time.Minute)
+
+	f.describe(t, "codex", &linkv1.HarnessDescription{
+		AdapterVersion: "1", SignedIn: true, AccountId: &first,
+		AccountUsage: &linkv1.AccountUsageObserved{
+			Harness: "codex", AccountId: first, Complete: true, ObservedAt: timestamppb.New(sampled),
+			Limits: []*linkv1.AccountLimitReading{window("codex:primary", 4000, resets), window("codex:secondary", 1000, resets)},
+		},
+	})
+	account := f.account(t, "codex")
+	if account.AccountID != first || !account.SignedIn || len(account.Limits) != 2 || account.ID != SlotID(f.machine, "codex") {
+		t.Fatalf("The described account is %+v.", account)
+	}
+	if got := account.Limits[0].ResetsAt; got == nil || !got.Equal(resets) {
+		t.Errorf("The reset time is %v, want %v.", got, resets)
+	}
+
+	f.observe(t, &linkv1.AccountUsageObserved{
+		Harness: "codex", AccountId: first, ObservedAt: timestamppb.New(sampled.Add(time.Second)),
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 9200, resets)},
+	})
+	account = f.account(t, "codex")
+	if used, _ := usedOf(account, "codex:primary"); used != 9200 {
+		t.Errorf("A sparse update left the primary window at %d.", used)
+	}
+	if used, ok := usedOf(account, "codex:secondary"); !ok || used != 1000 {
+		t.Error("A sparse update did not preserve the other window.")
+	}
+	if !account.Blocks(time.Now(), "") {
+		t.Error("A window at 92 percent did not block a new start.")
+	}
+
+	f.observe(t, &linkv1.AccountUsageObserved{
+		Harness: "codex", AccountId: first, Complete: true, ObservedAt: timestamppb.New(sampled.Add(-time.Hour)),
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 100, resets)},
+	})
+	if used, _ := usedOf(f.account(t, "codex"), "codex:primary"); used != 9200 {
+		t.Error("An older sample replaced a newer reading.")
+	}
+
+	f.describe(t, "codex", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &second})
+	account = f.account(t, "codex")
+	if account.AccountID != second || len(account.Limits) != 0 || account.ObservedAt != nil {
+		t.Fatalf("A changed sign-in inherited the earlier account's reading: %+v.", account)
+	}
+	f.observe(t, &linkv1.AccountUsageObserved{
+		Harness: "codex", AccountId: first, Complete: true, ObservedAt: timestamppb.New(time.Now()),
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 5000, resets)},
+	})
+	if len(f.account(t, "codex").Limits) != 0 {
+		t.Error("A reading of the earlier account changed the new binding.")
+	}
+
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: false})
+	if claude := f.account(t, "claude"); claude.SignedIn || claude.AccountID != "" {
+		t.Errorf("A signed-out description left %+v.", claude)
+	}
+
+	f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.service.RemoveMachine(ctx, tx, f.machine) })
+	if account := f.account(t, "codex"); account.ID != "" {
+		t.Error("The removal of the machine kept its account row.")
+	}
+	var removed int
+	err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM feed WHERE topic = $1 AND change = 'removed'`, accountTopic).Scan(&removed)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 2 {
+		t.Errorf("The removal recorded %d removed rows for the watch, want 2.", removed)
+	}
+}
+
+type ledgerAgent struct {
+	agent, start, run, project, repository string
+}
+
+// seedAgent stores a repository, a project and a working lead in its first turn.
+func (f *usageFixture) seedAgent(t *testing.T, harness, name string) ledgerAgent {
+	t.Helper()
+	a := ledgerAgent{agent: newID(t), start: newID(t), run: newID(t), project: newID(t), repository: newID(t)}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'repo', 'main', false)`, a.repository); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal) VALUES ($1, $2, $3, $4, $5, $6, 'goal')`,
+			a.project, a.repository, newID(t), f.machine, a.agent, name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, start_id, run_id,
+    active_turn, last_turn, holds_folder, last_item_number, thread_revision, state_thread_revision)
+VALUES ($1, $2, $3, $4, $5, 3, 'working', $6, $7, 1, 1, true, 1, 1, 1)`,
+			a.agent, a.project, f.machine, "Lead of "+name, harness, a.start, a.run); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text) VALUES ($1, 1, 1, now(), 1, 'user', 'goal')`, a.agent)
+		return err
+	})
+	return a
+}
+
+// bind binds the agent's start to the slot's current account, as a stored start command does.
+func (f *usageFixture) bind(t *testing.T, a ledgerAgent, harness string) *linkv1.StartAgent {
+	t.Helper()
+	start := &linkv1.StartAgent{AgentId: a.agent, Harness: harness}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.service.PrepareAgentStart(ctx, tx, f.machine, start); err != nil {
+			return err
+		}
+		return f.service.AgentStartEnqueued(ctx, tx, f.machine, a.start, start)
+	})
+	return start
+}
+
+func (f *usageFixture) endTurn(t *testing.T, a ledgerAgent, outcome linkv1.TurnOutcome, rows ...*linkv1.TurnModelUsage) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, f.machine, &linkv1.TurnEnded{
+			AgentId: a.agent, StartId: a.start, RunId: a.run, Turn: 1, Outcome: outcome, Usage: rows,
+		})
+	})
+}
+
+func (f *usageFixture) usage(t *testing.T, req *webv1.GetUsageRequest) *webv1.GetUsageResponse {
+	t.Helper()
+	response, err := f.service.GetUsage(t.Context(), connect.NewRequest(req))
+	if err != nil {
+		t.Fatalf("GetUsage failed: %v", err)
+	}
+	return response.Msg
+}
+
+// TestTurnLedger records the turns of two projects on two accounts, reads the period, the account
+// shares and a drill-down, pages with a token, and denies an account after an unexplained
+// exhaustion until a complete reading confirms availability.
+func TestTurnLedger(t *testing.T) {
+	f := newUsageFixture(t, "usage_ledger")
+	claudeAccount, codexAccount := accountID(), accountID()
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &claudeAccount})
+	f.describe(t, "codex", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &codexAccount})
+
+	alpha, beta := f.seedAgent(t, "claude", "Alpha"), f.seedAgent(t, "codex", "Beta")
+	if start := f.bind(t, alpha, "claude"); start.GetAccountId() != claudeAccount {
+		t.Fatalf("A new start expected account %q, want the slot's binding.", start.GetAccountId())
+	}
+	f.bind(t, beta, "codex")
+
+	f.endTurn(t, alpha, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{
+		ModelId: text("claude-opus-5-5"), InputTokens: count(1_000_000), CacheReadTokens: count(0),
+		CacheWriteTokens: count(0), OutputTokens: count(100_000),
+	})
+	// A replay of the same turn end, and a turn end of another run, change nothing.
+	f.endTurn(t, alpha, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{ModelId: text("claude-opus-5-5"), InputTokens: count(1)})
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, f.machine, &linkv1.TurnEnded{
+			AgentId: beta.agent, StartId: beta.start, RunId: newID(t), Turn: 1,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, Usage: []*linkv1.TurnModelUsage{{InputTokens: count(99)}},
+		})
+	})
+	f.endTurn(t, beta, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{
+		ModelId: text("an-unknown-model"), InputTokens: count(300_000), OutputTokens: count(0),
+	})
+
+	period := &webv1.GetUsageRequest{From: timestamppb.New(time.Now().Add(-time.Hour)), Until: timestamppb.New(time.Now().Add(time.Hour))}
+	totals := f.usage(t, period)
+	want := &webv1.UsageAmount{Tokens: 1_400_000, PricedTokens: 1_100_000, EstimatedUsdMicros: count(4_000_000 + 2_000_000)}
+	if !proto.Equal(totals.GetPeriodTotal(), want) || !proto.Equal(totals.GetParentTotal(), want) || len(totals.GetGroups()) != 0 {
+		t.Fatalf("The period reads %v, want %v without groups.", totals, want)
+	}
+
+	byAccount := proto.Clone(period).(*webv1.GetUsageRequest)
+	byAccount.GroupBy = webv1.UsageDimension_USAGE_DIMENSION_ACCOUNT
+	groups := f.usage(t, byAccount).GetGroups()
+	if len(groups) != 2 || groups[0].GetKey() != claudeAccount || groups[0].GetAmount().GetTokens() != 1_100_000 ||
+		groups[0].GetLabel() != "claude · Workbench" || groups[1].GetKey() != codexAccount ||
+		groups[1].GetAmount().GetTokens() != 300_000 || groups[1].GetAmount().EstimatedUsdMicros != nil {
+		t.Fatalf("The account shares read %v.", groups)
+	}
+
+	drill := proto.Clone(period).(*webv1.GetUsageRequest)
+	drill.GroupBy = webv1.UsageDimension_USAGE_DIMENSION_AGENT
+	drill.Filters = []*webv1.UsageFilter{{Dimension: webv1.UsageDimension_USAGE_DIMENSION_PROJECT, Key: beta.project}}
+	drilled := f.usage(t, drill)
+	if drilled.GetParentTotal().GetTokens() != 300_000 || drilled.GetPeriodTotal().GetTokens() != 1_400_000 ||
+		len(drilled.GetGroups()) != 1 || drilled.GetGroups()[0].GetLabel() != "Lead of Beta" {
+		t.Fatalf("The drill-down into a project reads %v.", drilled)
+	}
+
+	byProject := proto.Clone(period).(*webv1.GetUsageRequest)
+	byProject.GroupBy, byProject.PageSize = webv1.UsageDimension_USAGE_DIMENSION_PROJECT, 1
+	page := f.usage(t, byProject)
+	if len(page.GetGroups()) != 1 || page.GetGroups()[0].GetLabel() != "Alpha" || page.GetNextPageToken() == "" {
+		t.Fatalf("The first page reads %v.", page)
+	}
+	// A turn recorded after the first page does not move the continued page.
+	gamma := f.seedAgent(t, "claude", "Gamma")
+	f.bind(t, gamma, "claude")
+	f.endTurn(t, gamma, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{ModelId: text("x"), InputTokens: count(5_000_000)})
+	byProject.PageToken = page.GetNextPageToken()
+	next := f.usage(t, byProject)
+	if len(next.GetGroups()) != 1 || next.GetGroups()[0].GetLabel() != "Beta" || next.GetNextPageToken() != "" ||
+		next.GetPeriodTotal().GetTokens() != 1_400_000 {
+		t.Fatalf("The continued page reads %v.", next)
+	}
+	byProject.GroupBy = webv1.UsageDimension_USAGE_DIMENSION_AGENT
+	if _, err := f.service.GetUsage(t.Context(), connect.NewRequest(byProject)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("A page token of another query returned %v.", err)
+	}
+	tooLong := &webv1.GetUsageRequest{From: timestamppb.New(time.Now().Add(-33 * 24 * time.Hour)), Until: timestamppb.New(time.Now())}
+	if _, err := f.service.GetUsage(t.Context(), connect.NewRequest(tooLong)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("A period of 33 days returned %v.", err)
+	}
+
+	// An exhaustion that no stored window explains denies the bound account.
+	delta := f.seedAgent(t, "codex", "Delta")
+	f.bind(t, delta, "codex")
+	f.endTurn(t, delta, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT)
+	if !f.account(t, "codex").Denied {
+		t.Fatal("An unexplained exhaustion did not deny the account.")
+	}
+	resets := time.Now().Add(time.Hour)
+	f.observe(t, &linkv1.AccountUsageObserved{
+		Harness: "codex", AccountId: codexAccount, ObservedAt: timestamppb.New(time.Now()),
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 100, resets)},
+	})
+	if !f.account(t, "codex").Denied {
+		t.Error("A sparse reading cleared the denial.")
+	}
+	f.observe(t, &linkv1.AccountUsageObserved{
+		Harness: "codex", AccountId: codexAccount, Complete: true, ObservedAt: timestamppb.New(time.Now()),
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 100, resets)},
+	})
+	if f.account(t, "codex").Denied {
+		t.Error("A complete reading below the limits did not clear the denial.")
+	}
+	if totals := f.usage(t, period).GetPeriodTotal(); totals.GetTurnsWithoutTokenCounts() != 1 {
+		t.Errorf("The turn without counts was counted %d times.", totals.GetTurnsWithoutTokenCounts())
+	}
+}

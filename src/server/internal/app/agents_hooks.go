@@ -7,6 +7,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
 // agentAppSeams lets tests observe the composition of the Agents part.
@@ -80,4 +81,29 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 		edit(&hooks)
 	}
 	return state.RegisterPart(hooks)
+}
+
+// registerUsageHooks installs the Usage block: the route of account readings, observers of the
+// description, harness and turn-end reports that Agents owns, the account binding of agent starts,
+// and the removal of a machine's account rows.
+func registerUsageHooks(state *link.State, service *usage.Service) error {
+	return state.RegisterPart(link.PartHooks{
+		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportAccountUsageObserved: service.ApplyAccountUsageObserved,
+		},
+		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportHarnessDescribed: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyHarnessDescribed(ctx, tx, machineID, event.GetHarnessDescribed())
+			},
+			link.ReportHarnessesFound: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyHarnessesFound(ctx, tx, machineID, event.GetHarnessesFound())
+			},
+			link.ReportTurnEnded: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+			},
+		},
+		PrepareAgentStart:  service.PrepareAgentStart,
+		AgentStartEnqueued: service.AgentStartEnqueued,
+		MachineRemoved:     service.RemoveMachine,
+	})
 }

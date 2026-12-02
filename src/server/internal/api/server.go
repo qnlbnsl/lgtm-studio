@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -26,6 +27,13 @@ type Options struct {
 	Projects lgtmv1connect.ProjectServiceHandler
 	Agents   lgtmv1connect.AgentServiceHandler
 	Link     linkv1connect.LinkServiceHandler
+	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
+	// when it is mounted.
+	Work lgtmv1connect.WorkServiceHandler
+	// Connections is the owner's GitHub accounts. GetServer lists it when it is mounted.
+	Connections lgtmv1connect.ConnectionServiceHandler
+	// Usage is the limits and token usage of each account. GetServer lists it when it is mounted.
+	Usage lgtmv1connect.UsageServiceHandler
 }
 
 // sessionReadMaxBytes bounds every message that the Session service reads, after decompression.
@@ -110,6 +118,64 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.PreviewServiceReleasePreviewProcedure: true,
 	lgtmv1connect.PreviewServiceSavePreviewProcedure:    true,
 	lgtmv1connect.PreviewServiceRemovePreviewProcedure:  true,
+
+	lgtmv1connect.WorkServiceWatchSprintsProcedure:       true,
+	lgtmv1connect.WorkServiceWatchTasksProcedure:         true,
+	lgtmv1connect.WorkServiceWatchChannelsProcedure:      true,
+	lgtmv1connect.WorkServiceWatchPostsProcedure:         true,
+	lgtmv1connect.WorkServiceListPostsProcedure:          true,
+	lgtmv1connect.WorkServiceCreatePostProcedure:         true,
+	lgtmv1connect.WorkServiceSetPostAnsweredProcedure:    true,
+	lgtmv1connect.WorkServiceMarkChannelReadProcedure:    true,
+	lgtmv1connect.WorkServiceMoveSprintProcedure:         true,
+	lgtmv1connect.WorkServiceRankSprintProcedure:         true,
+	lgtmv1connect.WorkServiceAddTaskProcedure:            true,
+	lgtmv1connect.WorkServiceGetWorkflowProcedure:        true,
+	lgtmv1connect.WorkServiceWatchTeamsProcedure:         true,
+	lgtmv1connect.WorkServiceDeleteTeamProcedure:         true,
+	lgtmv1connect.WorkServiceWatchProjectStagesProcedure: true,
+	lgtmv1connect.WorkServiceAgreeEndResultProcedure:     true,
+	lgtmv1connect.WorkServiceReopenEndResultProcedure:    true,
+	lgtmv1connect.WorkServiceMoveProjectProcedure:        true,
+	lgtmv1connect.WorkServiceWatchReviewsProcedure:       true,
+	lgtmv1connect.WorkServiceDecideStatementProcedure:    true,
+	lgtmv1connect.WorkServiceApproveReviewRoundProcedure: true,
+
+	lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure:       true,
+	lgtmv1connect.ConnectionServiceConnectGitHubProcedure:            true,
+	lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure:         true,
+	lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure: true,
+
+	lgtmv1connect.UsageServiceWatchAccountUsageProcedure: true,
+	lgtmv1connect.UsageServiceGetUsageProcedure:          true,
+	lgtmv1connect.UsageServiceListUsageFindingsProcedure: true,
+	lgtmv1connect.UsageServiceActOnUsageFindingProcedure: true,
+}
+
+// workProcedures holds every procedure of WorkService. The parts of the board answer them, and a
+// call of a later part answers "unimplemented" until its part lands.
+var workProcedures = []string{
+	lgtmv1connect.WorkServiceWatchSprintsProcedure,
+	lgtmv1connect.WorkServiceWatchTasksProcedure,
+	lgtmv1connect.WorkServiceWatchChannelsProcedure,
+	lgtmv1connect.WorkServiceWatchPostsProcedure,
+	lgtmv1connect.WorkServiceListPostsProcedure,
+	lgtmv1connect.WorkServiceCreatePostProcedure,
+	lgtmv1connect.WorkServiceSetPostAnsweredProcedure,
+	lgtmv1connect.WorkServiceMarkChannelReadProcedure,
+	lgtmv1connect.WorkServiceMoveSprintProcedure,
+	lgtmv1connect.WorkServiceRankSprintProcedure,
+	lgtmv1connect.WorkServiceAddTaskProcedure,
+	lgtmv1connect.WorkServiceGetWorkflowProcedure,
+	lgtmv1connect.WorkServiceWatchTeamsProcedure,
+	lgtmv1connect.WorkServiceDeleteTeamProcedure,
+	lgtmv1connect.WorkServiceWatchProjectStagesProcedure,
+	lgtmv1connect.WorkServiceAgreeEndResultProcedure,
+	lgtmv1connect.WorkServiceReopenEndResultProcedure,
+	lgtmv1connect.WorkServiceMoveProjectProcedure,
+	lgtmv1connect.WorkServiceWatchReviewsProcedure,
+	lgtmv1connect.WorkServiceDecideStatementProcedure,
+	lgtmv1connect.WorkServiceApproveReviewRoundProcedure,
 }
 
 // The request headers that a browser may send on a web procedure, in canonical form.
@@ -212,6 +278,39 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceResumeAgentProcedure,
 			lgtmv1connect.AgentServiceListThreadItemsProcedure,
 			lgtmv1connect.AgentServiceGetToolOutputProcedure)
+	}
+	if options.Connections != nil {
+		// The redacting decoder keeps a token in a malformed body out of the error's sentence.
+		_, handler := lgtmv1connect.NewConnectionServiceHandler(options.Connections,
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure,
+			lgtmv1connect.ConnectionServiceConnectGitHubProcedure,
+			lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure,
+			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure)
+	}
+	if options.Usage != nil {
+		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},
+			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.UsageServiceWatchAccountUsageProcedure,
+			lgtmv1connect.UsageServiceGetUsageProcedure,
+			lgtmv1connect.UsageServiceListUsageFindingsProcedure,
+			lgtmv1connect.UsageServiceActOnUsageFindingProcedure)
+	}
+	if options.Work != nil {
+		// A task and a post carry long text, so the calls that write them read more.
+		workDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
+			switch spec.Procedure {
+			case lgtmv1connect.WorkServiceAddTaskProcedure, lgtmv1connect.WorkServiceCreatePostProcedure:
+				return []connect.HandlerOption{connect.WithReadMaxBytes(textReadMaxBytes)}
+			default:
+				return []connect.HandlerOption{connect.WithReadMaxBytes(protectedReadMaxBytes)}
+			}
+		})
+		_, handler := lgtmv1connect.NewWorkServiceHandler(options.Work,
+			protocol, guard, workDecoding, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler), workProcedures...)
 	}
 	r.link = r.unsupported
 	if options.Link != nil {
@@ -385,6 +484,15 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.AgentServiceWatchAgentsProcedure] != nil {
 			services = append(services, lgtmv1connect.AgentServiceName)
 		}
+		if r.web[lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure] != nil {
+			services = append(services, lgtmv1connect.ConnectionServiceName)
+		}
+		if r.web[lgtmv1connect.UsageServiceWatchAccountUsageProcedure] != nil {
+			services = append(services, lgtmv1connect.UsageServiceName)
+		}
+		if r.web[lgtmv1connect.WorkServiceWatchSprintsProcedure] != nil {
+			services = append(services, lgtmv1connect.WorkServiceName)
+		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}
 	if handler, ok := r.web[procedure]; ok {
@@ -435,4 +543,17 @@ func httpStatus(code connect.Code) int {
 	default:
 		return http.StatusInternalServerError
 	}
+}
+
+// redactingUsageService refuses a malformed watch request with the fixed sentence, as the unary
+// calls do through their interceptor.
+type redactingUsageService struct {
+	lgtmv1connect.UsageServiceHandler
+}
+
+func (s redactingUsageService) WatchAccountUsage(ctx context.Context, req *connect.Request[lgtmv1.WatchAccountUsageRequest], stream *connect.ServerStream[lgtmv1.WatchAccountUsageResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.UsageServiceHandler.WatchAccountUsage(ctx, req, stream)
 }

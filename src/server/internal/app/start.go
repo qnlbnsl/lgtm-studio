@@ -17,14 +17,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The fixed sentences of startup. None of them carries a setting's value.
@@ -203,7 +207,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations())
 	cancelMigration()
 	if err != nil {
 		return nil, st.unreconciled(st.interrupted(migration, lineMigrate))
@@ -287,7 +291,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
-	teams.RegisterNotices(agentService)
+	// The Board part hears of each change too, so a task shows whether its holder ended.
+	notices := teams.NewNotices(agentService)
+	agentService.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
+		if err := notices.WorkerChanged(ctx, tx, change); err != nil {
+			return err
+		}
+		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
+	})
 	// Every start of a lead or a worker carries the hash of its composed role instructions.
 	library := roles.New(cfg.RolesFolder, log)
 	projectService.SetRoles(library)
@@ -310,6 +321,20 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := teams.New(agentService).Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
+	// The Usage part reads account limits and turn tokens, and binds each agent start to an account.
+	usageService := usage.NewService(s, sessions, follower, st.life)
+	if err := registerUsageHooks(state, usageService); err != nil {
+		return nil, []string{err.Error()}
+	}
+	// The Workflow part finds each project's workflow, and the Board part holds its sprints and
+	// tasks. The server has no setting for a folder of workflow files yet, so every project uses
+	// the shipped build loop. The Board tells a lead what the owner changed with a notice.
+	workflows := workflow.NewService(s, workflow.New("", log))
+	work := board.New(s, registry, workflows)
+	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
+		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
+	})
+	workService := board.NewService(work, workflows, sessions, follower, st.life)
 	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -350,6 +375,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Link:     streamService,
 		Projects: projectService,
 		Agents:   agentService,
+		Usage:    usageService,
+		Work:     workService,
 	})
 
 	// The last probe comes immediately before the listener opens.
