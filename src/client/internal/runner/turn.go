@@ -45,6 +45,9 @@ type runnerTurn struct {
 	// terminal report waits for them, so that a steered message is numbered inside its turn.
 	steering  int
 	steerIdle chan struct{}
+
+	// usage is the tokens of the turn's models, which its terminal report carries (usage.go).
+	usage []*linkv1.TurnModelUsage
 }
 
 type cancelDelivery struct {
@@ -297,6 +300,10 @@ func (r *Runner) watchTurnLocked(l *lead, t *runnerTurn, reply <-chan linkv1.Tur
 			r.mu.Unlock()
 			return
 		}
+		// The turn's end carries the tokens of its models, when the adapter reported them.
+		r.mu.Lock()
+		t.usage = session.takeTurnUsage(reply)
+		r.mu.Unlock()
 		_ = r.publishTerminal(l, t, outcome)
 	})
 }
@@ -327,6 +334,7 @@ func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutc
 		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome},
 	}}
 	r.mu.Lock()
+	event.GetTurnEnded().Usage = t.usage
 	t.report = event
 	r.mu.Unlock()
 

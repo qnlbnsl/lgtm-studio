@@ -3,6 +3,7 @@ package link
 import (
 	"bytes"
 	"errors"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -388,7 +389,16 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if report.RequestAsked == nil || !f.screenRequestAsked(report.RequestAsked) {
 			return nil, errInvalidReport
 		}
-	case *linkv1.Event_TurnEnded, *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
+	case *linkv1.Event_TurnEnded:
+		if report.TurnEnded != nil {
+			report.TurnEnded.Usage = f.screenTurnUsage(report.TurnEnded.Usage)
+		}
+	case *linkv1.Event_AccountUsageObserved:
+		if report.AccountUsageObserved == nil {
+			return nil, errInvalidReport
+		}
+		f.screenAccountUsage(report.AccountUsageObserved)
+	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
 		// Their strings are exact correlations. The final check refuses a match.
 	default:
 		return nil, errInvalidReport
@@ -590,6 +600,9 @@ func (f *OutgoingFilter) screenDescription(report *linkv1.HarnessDescribed) {
 		model.Efforts = f.screenOptions(model.Efforts)
 		return false
 	})
+	if usage := description.GetAccountUsage(); usage != nil {
+		f.screenAccountUsage(usage)
+	}
 	required := describedDefaultMode(report.GetHarness())
 	if description.SignedIn && !slices.ContainsFunc(description.Modes, func(mode *linkv1.HarnessOption) bool {
 		return mode.GetId() == required
@@ -683,4 +696,51 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 		return safe
 	})
 	return safe
+}
+
+// screenAccountUsage drops a window whose key or model the filter refuses. The account identifier
+// is an opaque hash, and the final check refuses a match.
+func (f *OutgoingFilter) screenAccountUsage(observed *linkv1.AccountUsageObserved) {
+	observed.Limits = slices.DeleteFunc(observed.Limits, func(limit *linkv1.AccountLimitReading) bool {
+		return limit == nil || !f.safeKey(limit.GetKey(), usageWindowKeyLimit) ||
+			limit.ModelId != nil && !f.safeKey(limit.GetModelId(), usageModelLimit)
+	})
+}
+
+// screenTurnUsage drops a model identifier that the filter refuses. Its counts join the row
+// without a model, which is not priced.
+func (f *OutgoingFilter) screenTurnUsage(rows []*linkv1.TurnModelUsage) []*linkv1.TurnModelUsage {
+	var unnamed *linkv1.TurnModelUsage
+	kept := rows[:0]
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		if row.ModelId != nil && f.safeKey(row.GetModelId(), usageModelLimit) {
+			kept = append(kept, row)
+			continue
+		}
+		row.ModelId = nil
+		if unnamed == nil {
+			unnamed = row
+			kept = append(kept, row)
+			continue
+		}
+		unnamed.InputTokens = sumUsageCount(unnamed.InputTokens, row.InputTokens)
+		unnamed.CacheReadTokens = sumUsageCount(unnamed.CacheReadTokens, row.CacheReadTokens)
+		unnamed.CacheWriteTokens = sumUsageCount(unnamed.CacheWriteTokens, row.CacheWriteTokens)
+		unnamed.OutputTokens = sumUsageCount(unnamed.OutputTokens, row.OutputTokens)
+	}
+	return kept
+}
+
+// sumUsageCount adds two counts. A sum with an unknown part is unknown.
+func sumUsageCount(a, b *uint64) *uint64 {
+	if a == nil || b == nil {
+		return nil
+	}
+	if *a > math.MaxUint64-*b {
+		return proto.Uint64(math.MaxUint64)
+	}
+	return proto.Uint64(*a + *b)
 }

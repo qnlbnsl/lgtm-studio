@@ -33,6 +33,10 @@ func run(args []string, stdout, stderr io.Writer, input ...io.Reader) int {
 
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := app.Options{Version: version, Stderr: stderr}
+	// The usage relay of a Codex start takes Codex's own arguments after its folder.
+	if len(args) >= 2 && args[0] == runner.UsageRelayRole {
+		return runner.UsageRelayMain(args[1], args[2:])
+	}
 	switch len(args) {
 	case 1:
 		switch args[0] {

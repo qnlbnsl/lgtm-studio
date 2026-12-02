@@ -135,6 +135,11 @@ type Runner struct {
 
 	programOnce sync.Once
 	programSum  []byte
+
+	// usage holds the account bindings of starts and the rejections that live readings named.
+	usage runnerUsage
+	// relays is the socket of the usage relays of Codex starts.
+	relays usageRelays
 }
 
 type lead struct {
@@ -181,6 +186,8 @@ type lead struct {
 	beforeStart bool
 	// textTaken counts the bytes of text that the client numbered from the start's keeper.
 	textTaken uint64
+	// relayDone removes the usage relay of a Codex start once its group is gone (usage_relay.go).
+	relayDone func()
 }
 
 type releaseEvidence struct {
@@ -235,6 +242,10 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	if opts.Keepers && opts.Secrets != nil {
 		r.workers.Go(r.refreshKeeperSecrets)
+	}
+	if opts.keeperCheckout == nil {
+		// The client's runner sees every numbered report, also those that its keepers send.
+		r.opts.Emit = r.observeUsage(opts.Emit)
 	}
 	return r, nil
 }
@@ -412,6 +423,11 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if reason != startPrepared {
 		return r.finishStartup(ctx, l, reason)
 	}
+	// A start that the server bound to an account checks it before its process is launched.
+	if reason := r.checkStartAccount(setupCtx, l, request); reason != startPrepared {
+		return r.finishStartup(ctx, l, reason)
+	}
+	r.usage.bind(l.id, request.GetHarness(), request.GetAccountId())
 	if r.opts.Keepers {
 		return r.runKeeperStart(ctx, setupCtx, l, request)
 	}
@@ -600,6 +616,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	// CODEX_CONFIG, because its session cannot set that limit (issue 1861).
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	setup.Limits = r.limitSink(request.GetHarness(), request.GetAccountId())
 	l.toolSet = request.GetToolSet()
 	r.mu.Unlock()
 	env := r.opts.Env
@@ -615,6 +632,11 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	if request.GetHarness() == codexHarness {
 		launch.CodexTools = setup.Tools
+		// A Codex start of a bound account observes Codex's limit updates through the relay.
+		relayDone := r.prepareCodexRelay(&launch, setup.Limits)
+		r.mu.Lock()
+		l.relayDone = relayDone
+		r.mu.Unlock()
 	}
 
 	r.mu.Lock()
@@ -826,6 +848,7 @@ func (r *Runner) startReleaseLocked(l *lead, evidence releaseEvidence) *releaseJ
 	evidence.Unheld = !l.held
 	r.workers.Go(func() {
 		defer close(job.done)
+		defer r.endCodexRelay(l)
 		if !evidence.Sealed {
 			if err := r.sealRelease(l, &evidence); err != nil {
 				r.mu.Lock()

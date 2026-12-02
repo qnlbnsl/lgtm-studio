@@ -355,7 +355,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		ended := report.TurnEnded
 		return ended != nil && validAgentIdentity(ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()) &&
 			ended.GetTurn() != 0 && ended.GetOutcome() >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED
+			ended.GetOutcome() <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validTurnUsage(ended.GetUsage())
+	case *linkv1.Event_AccountUsageObserved:
+		return report != nil && validAccountUsage(report.AccountUsageObserved)
 	case *linkv1.Event_HarnessDescribed:
 		return report != nil && report.HarnessDescribed != nil && validHarnessDescribed(report.HarnessDescribed)
 	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
@@ -407,6 +409,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return true
 	}
@@ -653,7 +656,7 @@ func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
 				return false
 			}
 		}
-		return true
+		return validDescribedAccount(described.GetHarness(), description)
 	case *linkv1.HarnessDescribed_Failure:
 		return result != nil && result.Failure >= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING &&
 			result.Failure <= linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER
@@ -727,4 +730,99 @@ func hasUnknownFields(message protoreflect.Message) bool {
 		return !unknown
 	})
 	return unknown
+}
+
+// The bounds of account usage, from the contract of stage 1, part 4.
+const (
+	usageLimitCount     = 16
+	usageModelRowCount  = 16
+	usageWindowKeyLimit = 64
+	usageModelLimit     = 128
+	usageBasisPointsMax = 10000
+)
+
+// validUsageAccountID accepts 64 lowercase hexadecimal characters.
+func validUsageAccountID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for i := range len(id) {
+		if c := id[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// validUsageWindowKey accepts a machine-readable bucket and slot: lowercase letters, digits,
+// underscore, hyphen and dot, at most 64 bytes.
+func validUsageWindowKey(key string) bool {
+	if key == "" || len(key) > usageWindowKeyLimit {
+		return false
+	}
+	for i := range len(key) {
+		if c := key[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// validAccountUsage checks a reading of an account as the server checks it: a described harness,
+// an account identifier, a sample time, at most 16 windows with distinct keys, and each window's
+// bounds.
+func validAccountUsage(observed *linkv1.AccountUsageObserved) bool {
+	if observed == nil || !describedHarness(observed.GetHarness()) || !validUsageAccountID(observed.GetAccountId()) ||
+		!observed.GetObservedAt().IsValid() || len(observed.GetLimits()) > usageLimitCount {
+		return false
+	}
+	keys := make(map[string]bool, len(observed.GetLimits()))
+	for _, limit := range observed.GetLimits() {
+		if limit == nil || !validUsageWindowKey(limit.GetKey()) || keys[limit.GetKey()] ||
+			!validOptionalReportString(limit.ModelId, usageModelLimit) ||
+			limit.WindowMinutes != nil && limit.GetWindowMinutes() == 0 ||
+			limit.UsedBasisPoints != nil && limit.GetUsedBasisPoints() > usageBasisPointsMax ||
+			limit.ResetsAt != nil && !limit.GetResetsAt().IsValid() ||
+			limit.GetSignal() < linkv1.LimitSignal_LIMIT_SIGNAL_UNSPECIFIED || limit.GetSignal() > linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED {
+			return false
+		}
+		keys[limit.GetKey()] = true
+	}
+	return true
+}
+
+// validDescribedAccount checks the account of a description. A reading needs the description's
+// account, and is complete.
+func validDescribedAccount(harness string, description *linkv1.HarnessDescription) bool {
+	if description.AccountId != nil && !validUsageAccountID(description.GetAccountId()) {
+		return false
+	}
+	usage := description.GetAccountUsage()
+	if usage == nil {
+		return true
+	}
+	return description.AccountId != nil && usage.GetComplete() && usage.GetHarness() == harness &&
+		usage.GetAccountId() == description.GetAccountId() && validAccountUsage(usage)
+}
+
+// validTurnUsage checks the tokens of a turn: at most 16 rows with distinct models.
+func validTurnUsage(rows []*linkv1.TurnModelUsage) bool {
+	if len(rows) > usageModelRowCount {
+		return false
+	}
+	models := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row == nil || !validOptionalReportString(row.ModelId, usageModelLimit) {
+			return false
+		}
+		key := "\x00"
+		if row.ModelId != nil {
+			key = row.GetModelId()
+		}
+		if models[key] {
+			return false
+		}
+		models[key] = true
+	}
+	return true
 }

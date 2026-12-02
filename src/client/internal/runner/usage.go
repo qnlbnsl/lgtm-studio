@@ -1,0 +1,904 @@
+package runner
+
+// The usage of a harness account, stage 1, part 4 (docs/specs/2026-12-01-account-usage-design.md).
+//
+// The client treats the active sign-in of each harness on its machine as one account. It derives
+// an opaque account identifier from the harness and a stable local subject with a keyed hash whose
+// key never leaves the machine. A description reads the account and its limits once, a start that
+// the server bound to an account checks it before the first prompt, a Claude Code session reports
+// the limit events that its adapter forwards, and a turn's end carries the tokens of its models.
+// The subject, paths, settings, credentials, command text and provider error text stay here.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+const (
+	// usageKeyFile holds the machine's key of account identifiers, in the client's state folder.
+	usageKeyFile = "usage-account.key"
+	usageKeySize = 32
+	// usageKeyContext separates this hash from any other use of the key.
+	usageKeyContext = "lgtm-studio account v1"
+
+	usageLimitCount     = 16
+	usageModelRowCount  = 16
+	usageWindowKeyLimit = 64
+	usageModelLimit     = 128
+	usageBasisPointsMax = 10000
+
+	// usageProbeLimit bounds one read of an account, from the guard's launch to the last answer.
+	usageProbeLimit = 30 * time.Second
+	// usageLineLimit bounds one line of a probe's answer.
+	usageLineLimit = 1 << 20
+)
+
+var (
+	// errUsageUnavailable says that a read found no usable answer. A description still succeeds.
+	errUsageUnavailable = errors.New("runner: the account usage could not be read")
+	// errUsageKey says that the machine's key of account identifiers could not be read or made.
+	errUsageKey = errors.New("runner: the account key is unusable")
+)
+
+// usageHarness returns the slug of a harness. Empty means Claude Code.
+func usageHarness(harness string) string {
+	if harness == "" {
+		return "claude"
+	}
+	return harness
+}
+
+// usageAccount is what one read of a harness's active sign-in found.
+type usageAccount struct {
+	// subject is the stable local subject of the account. Empty means that the identity is unknown.
+	subject string
+	// limits are the windows of a complete reading. ordinary is the provider's own decision about
+	// ordinary usage, or nil. read says that the provider answered the limits at all.
+	limits   []*linkv1.AccountLimitReading
+	ordinary *bool
+	read     bool
+}
+
+// loadUsageKey returns the machine's key of account identifiers. The first call makes it. The
+// file belongs to the owner, and only the owner can read it.
+func loadUsageKey(stateDir string) ([]byte, error) {
+	if !filepath.IsAbs(stateDir) {
+		return nil, errUsageKey
+	}
+	path := filepath.Join(stateDir, usageKeyFile)
+	if key, err := readUsageKey(path); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	key := make([]byte, usageKeySize)
+	if _, err := rand.Read(key); err != nil {
+		return nil, errUsageKey
+	}
+	temporary, err := os.CreateTemp(stateDir, ".usage-key-")
+	if err != nil {
+		return nil, errUsageKey
+	}
+	name := temporary.Name()
+	defer os.Remove(name)
+	if _, err := temporary.Write(key); err != nil || temporary.Sync() != nil || temporary.Close() != nil {
+		_ = temporary.Close()
+		return nil, errUsageKey
+	}
+	// A key that another process made first wins, so every reader derives the same identifiers.
+	if err := os.Link(name, path); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, errUsageKey
+	}
+	return readUsageKey(path)
+}
+
+func readUsageKey(path string) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return nil, os.ErrNotExist
+		}
+		return nil, errUsageKey
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	var stat unix.Stat_t
+	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o077 != 0 ||
+		int(stat.Uid) != os.Geteuid() || stat.Size != usageKeySize {
+		return nil, errUsageKey
+	}
+	key := make([]byte, usageKeySize)
+	if _, err := io.ReadFull(file, key); err != nil {
+		return nil, errUsageKey
+	}
+	return key, nil
+}
+
+// usageAccountID derives the opaque identifier of an account: 64 lowercase hexadecimal characters.
+func usageAccountID(key []byte, harness, subject string) string {
+	mac := hmac.New(sha256.New, key)
+	for _, part := range []string{usageKeyContext, usageHarness(harness), subject} {
+		mac.Write([]byte(part))
+		mac.Write([]byte{0})
+	}
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// validUsageAccountID accepts 64 lowercase hexadecimal characters.
+func validUsageAccountID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for i := range len(id) {
+		if c := id[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// validUsageWindowKey accepts an allowlisted machine-readable bucket and slot: lowercase letters,
+// digits, underscore, hyphen and dot, at most 64 bytes.
+func validUsageWindowKey(key string) bool {
+	if key == "" || len(key) > usageWindowKeyLimit {
+		return false
+	}
+	for i := range len(key) {
+		if c := key[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// usageBasisPoints converts a percentage from 0 through 100 into basis points. A value above 100
+// is a used-up window. A negative or undefined value is discarded.
+func usageBasisPoints(percent float64) *uint32 {
+	if math.IsNaN(percent) || math.IsInf(percent, 0) || percent < 0 {
+		return nil
+	}
+	points := math.Round(percent * 100)
+	if points > usageBasisPointsMax {
+		points = usageBasisPointsMax
+	}
+	return proto.Uint32(uint32(points))
+}
+
+// usageUnixTime converts Unix seconds into a time. Zero, a negative value and a value beyond the
+// year 9999 are discarded.
+func usageUnixTime(seconds float64) *timestamppb.Timestamp {
+	if math.IsNaN(seconds) || seconds <= 0 || seconds >= 253402300800 {
+		return nil
+	}
+	return timestamppb.New(time.Unix(int64(seconds), 0))
+}
+
+// usageWindowMinutes keeps a positive window length that fits the field.
+func usageWindowMinutes(minutes float64) *uint32 {
+	if math.IsNaN(minutes) || minutes < 1 || minutes > math.MaxUint32 {
+		return nil
+	}
+	return proto.Uint32(uint32(minutes))
+}
+
+// normalizeUsageLimits keeps the readings that the contract allows: an allowlisted key that is not
+// repeated, a model identifier that the filter allows, basis points within 10,000, a valid reset
+// time and a known signal. At most 16 remain.
+func normalizeUsageLimits(limits []*linkv1.AccountLimitReading, safe func(string) bool) []*linkv1.AccountLimitReading {
+	kept := make([]*linkv1.AccountLimitReading, 0, min(len(limits), usageLimitCount))
+	seen := make(map[string]bool, len(limits))
+	for _, limit := range limits {
+		if len(kept) == usageLimitCount {
+			break
+		}
+		if limit == nil || !validUsageWindowKey(limit.GetKey()) || seen[limit.GetKey()] ||
+			limit.ModelId != nil && !usageSafeModel(limit.GetModelId(), safe) ||
+			limit.UsedBasisPoints != nil && limit.GetUsedBasisPoints() > usageBasisPointsMax ||
+			limit.ResetsAt != nil && !limit.GetResetsAt().IsValid() ||
+			limit.GetSignal() < linkv1.LimitSignal_LIMIT_SIGNAL_UNSPECIFIED || limit.GetSignal() > linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED ||
+			limit.WindowMinutes != nil && limit.GetWindowMinutes() == 0 {
+			continue
+		}
+		seen[limit.GetKey()] = true
+		kept = append(kept, limit)
+	}
+	return kept
+}
+
+func usageSafeModel(model string, safe func(string) bool) bool {
+	return acpIdentifier(model, usageModelLimit) && validUsageText(model) && (safe == nil || safe(model))
+}
+
+// validUsageText refuses control characters and text that is not UTF-8, as the link does.
+func validUsageText(text string) bool {
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f || r == 0xfffd {
+			return false
+		}
+	}
+	return true
+}
+
+// usageObservation builds a report of one account. It returns nil without a usable identifier.
+func usageObservation(harness, account string, complete bool, limits []*linkv1.AccountLimitReading, ordinary *bool, at time.Time, safe func(string) bool) *linkv1.AccountUsageObserved {
+	if !validUsageAccountID(account) {
+		return nil
+	}
+	observed := &linkv1.AccountUsageObserved{
+		Harness: usageHarness(harness), AccountId: account, Complete: complete,
+		Limits: normalizeUsageLimits(limits, safe), ObservedAt: timestamppb.New(at),
+	}
+	if ordinary != nil {
+		observed.OrdinaryUsageAllowed = proto.Bool(*ordinary)
+	}
+	return observed
+}
+
+// usageTurnRow is the tokens of one model in disjoint categories. A nil count is unknown.
+type usageTurnRow struct {
+	model                                string
+	input, cacheRead, cacheWrite, output *uint64
+}
+
+// normalizeTurnUsage keeps at most 16 distinct model rows. A model identifier that the filter
+// refuses is dropped, and its counts join the row without a model, which is not priced.
+func normalizeTurnUsage(rows []usageTurnRow, safe func(string) bool) []*linkv1.TurnModelUsage {
+	var usage []*linkv1.TurnModelUsage
+	index := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.input == nil && row.cacheRead == nil && row.cacheWrite == nil && row.output == nil {
+			continue
+		}
+		model := row.model
+		if model != "" && !usageSafeModel(model, safe) {
+			model = ""
+		}
+		if at, ok := index[model]; ok {
+			merged := usage[at]
+			merged.InputTokens = addUsageCount(merged.InputTokens, row.input)
+			merged.CacheReadTokens = addUsageCount(merged.CacheReadTokens, row.cacheRead)
+			merged.CacheWriteTokens = addUsageCount(merged.CacheWriteTokens, row.cacheWrite)
+			merged.OutputTokens = addUsageCount(merged.OutputTokens, row.output)
+			continue
+		}
+		if len(usage) == usageModelRowCount {
+			continue
+		}
+		entry := &linkv1.TurnModelUsage{
+			InputTokens: cloneUsageCount(row.input), CacheReadTokens: cloneUsageCount(row.cacheRead),
+			CacheWriteTokens: cloneUsageCount(row.cacheWrite), OutputTokens: cloneUsageCount(row.output),
+		}
+		if model != "" {
+			entry.ModelId = proto.String(model)
+		}
+		index[model] = len(usage)
+		usage = append(usage, entry)
+	}
+	return usage
+}
+
+func cloneUsageCount(count *uint64) *uint64 {
+	if count == nil {
+		return nil
+	}
+	return proto.Uint64(*count)
+}
+
+// addUsageCount adds two counts. A sum with an unknown part is unknown.
+func addUsageCount(a, b *uint64) *uint64 {
+	if a == nil || b == nil {
+		return nil
+	}
+	if *a > math.MaxUint64-*b {
+		return proto.Uint64(math.MaxUint64)
+	}
+	return proto.Uint64(*a + *b)
+}
+
+// usageCount converts a JSON number into a count. A negative, fractional or undefined value is
+// unknown.
+func usageCount(value *float64) *uint64 {
+	if value == nil || math.IsNaN(*value) || *value < 0 || *value != math.Trunc(*value) || *value >= math.MaxUint64 {
+		return nil
+	}
+	return proto.Uint64(uint64(*value))
+}
+
+// usageLines reads the lines of a probe's answer, each at most usageLineLimit bytes.
+type usageLines struct {
+	reader io.Reader
+	buffer []byte
+	err    error
+}
+
+func (l *usageLines) next() ([]byte, error) {
+	for {
+		if at := bytes.IndexByte(l.buffer, '\n'); at >= 0 {
+			line := slices.Clone(l.buffer[:at])
+			l.buffer = l.buffer[at+1:]
+			return line, nil
+		}
+		if l.err != nil {
+			return nil, l.err
+		}
+		if len(l.buffer) > usageLineLimit {
+			return nil, errUsageUnavailable
+		}
+		chunk := make([]byte, 32<<10)
+		n, err := l.reader.Read(chunk)
+		l.buffer = append(l.buffer, chunk[:n]...)
+		if err != nil {
+			l.err = err
+		}
+	}
+}
+
+// usageReads coalesces overlapping reads of the same harness: a read that starts while another
+// read of the harness runs gets that read's result.
+type usageReads struct {
+	mu       sync.Mutex
+	inflight map[string]*usageRead
+}
+
+type usageRead struct {
+	done    chan struct{}
+	account usageAccount
+	err     error
+}
+
+func (u *usageReads) do(ctx context.Context, harness string, read func(context.Context) (usageAccount, error)) (usageAccount, error) {
+	harness = usageHarness(harness)
+	u.mu.Lock()
+	if u.inflight == nil {
+		u.inflight = make(map[string]*usageRead)
+	}
+	if call := u.inflight[harness]; call != nil {
+		u.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.account, call.err
+		case <-ctx.Done():
+			return usageAccount{}, ctx.Err()
+		}
+	}
+	call := &usageRead{done: make(chan struct{})}
+	u.inflight[harness] = call
+	u.mu.Unlock()
+	call.account, call.err = read(ctx)
+	u.mu.Lock()
+	delete(u.inflight, harness)
+	u.mu.Unlock()
+	close(call.done)
+	return call.account, call.err
+}
+
+// usageExchange writes and reads the lines of one probe. Its context's end closes both pipes.
+type usageExchange struct {
+	process *guardProcess
+	lines   *usageLines
+	stop    func() bool
+}
+
+func (e *usageExchange) start(ctx context.Context) {
+	if e.lines != nil {
+		return
+	}
+	e.lines = &usageLines{reader: e.process.Output}
+	process := e.process
+	e.stop = context.AfterFunc(ctx, func() {
+		_ = process.Input.Close()
+		_ = process.Output.Close()
+	})
+}
+
+func (e *usageExchange) close() {
+	if e.stop != nil {
+		e.stop()
+	}
+}
+
+func (e *usageExchange) send(ctx context.Context, message any) error {
+	e.start(ctx)
+	frame, err := json.Marshal(message)
+	if err != nil {
+		return errUsageUnavailable
+	}
+	if _, err := e.process.Input.Write(append(frame, '\n')); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errUsageUnavailable
+	}
+	return nil
+}
+
+func (e *usageExchange) receive(ctx context.Context) ([]byte, error) {
+	e.start(ctx)
+	line, err := e.lines.next()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errUsageUnavailable
+	}
+	return line, nil
+}
+
+// sortUsageLimits orders readings by key, so that a report does not depend on map order.
+func sortUsageLimits(limits []*linkv1.AccountLimitReading) {
+	slices.SortFunc(limits, func(a, b *linkv1.AccountLimitReading) int { return strings.Compare(a.GetKey(), b.GetKey()) })
+}
+
+// accountReads coalesces the overlapping reads of one harness in this process. The key holds the
+// state folder, so that runners of separate folders do not share a read.
+var accountReads usageReads
+
+// usageLaunchFor returns the launch that reads the account of a harness, or false when the launch
+// has no verified program for it.
+func usageLaunchFor(harness string, launch adapterLaunch) (adapterLaunch, bool) {
+	if harness == codexHarness {
+		return codexUsageLaunch(launch)
+	}
+	return claudeUsageLaunch(launch)
+}
+
+// readAccount reads the active sign-in of the describer's harness, and its limits when withLimits
+// is set. A read that fails finds nothing and returns no error, so that a signed-in description
+// still succeeds. Only a process group that could not be proven gone is an error.
+func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withLimits bool) (usageAccount, error) {
+	usage, ok := usageLaunchFor(d.harness, launch)
+	if !ok {
+		return usageAccount{}, nil
+	}
+	read := func(ctx context.Context) (usageAccount, error) {
+		var account usageAccount
+		err := d.guarded(ctx, usage, usageProbeLimit, func(ctx context.Context, process *guardProcess, _ *os.File) error {
+			var err error
+			if d.harness == codexHarness {
+				account, err = readCodexAccount(ctx, process, withLimits)
+			} else {
+				account, err = readClaudeAccount(ctx, process, withLimits)
+			}
+			return err
+		})
+		switch {
+		case errors.Is(err, errGuardUnproved):
+			return usageAccount{}, err
+		case err != nil:
+			return usageAccount{}, nil
+		}
+		return account, nil
+	}
+	if !withLimits {
+		return read(ctx)
+	}
+	return accountReads.do(ctx, d.stateDir+"\x00"+usageHarness(d.harness), read)
+}
+
+// attachUsage adds the account and its first complete reading to a signed-in description. An
+// unknown identity leaves both out.
+func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, description *linkv1.HarnessDescription) error {
+	account, err := d.readAccount(ctx, launch, true)
+	if err != nil || account.subject == "" {
+		return err
+	}
+	key, err := loadUsageKey(d.stateDir)
+	if err != nil {
+		return nil
+	}
+	id := usageAccountID(key, d.harness, account.subject)
+	description.AccountId = proto.String(id)
+	if account.read {
+		description.AccountUsage = usageObservation(d.harness, id, true, account.limits, account.ordinary, time.Now(), d.filter.SafeKey)
+		if proto.Size(description) > harnessDescriptionLimit {
+			description.AccountUsage = nil
+		}
+	}
+	return nil
+}
+
+// checkStartAccount checks the account that the server bound a new start to, before the start's
+// process is launched and its first prompt written. A start without a binding and a resume are
+// not checked: a resume keeps its original binding. A different account, or one that cannot be
+// verified, fails the start with account changed. It returns startPrepared when the start may go on.
+func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1.StartAgent) linkv1.AgentReportReason {
+	if request.AccountId == nil || request.ResumeSessionId != nil || r.opts.keeperCheckout != nil {
+		return startPrepared
+	}
+	harness := request.GetHarness()
+	var launch adapterLaunch
+	var err error
+	switch {
+	case r.opts.Launch != nil:
+		launch, err = r.opts.Launch(ctx, l.id, request)
+	case r.resolver(harness) != nil:
+		launch, err = r.resolver(harness)(ctx, false)
+	default:
+		err = errGuardAdapter
+	}
+	if err != nil {
+		return startupReason(errGuardAdapter)
+	}
+	d := describer{
+		harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
+		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+	}
+	if harness != codexHarness {
+		d.harness = ""
+	}
+	account, err := d.readAccount(ctx, launch, false)
+	if err != nil {
+		return startupReason(err)
+	}
+	if ctx.Err() != nil {
+		return startupReason(ctx.Err())
+	}
+	key, keyErr := loadUsageKey(r.opts.StateDir)
+	if account.subject == "" || keyErr != nil ||
+		!hmac.Equal([]byte(usageAccountID(key, harness, account.subject)), []byte(request.GetAccountId())) {
+		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED
+	}
+	return startPrepared
+}
+
+// acpQuotaRow is one row of a prompt response's _meta.quota.model_usage. Both pinned adapters use
+// one shape. Claude Code's inputTokens excludes cache reads and writes, which it reports apart.
+// Codex's inputTokens includes cachedInputTokens, its outputTokens includes reasoning, and it has no
+// cache writes. Pinned claude-agent-acp 0.113.0 src/session-usage.ts quotaMeta, and codex-acp 2.12.1
+// src/CodexAcpServer.ts buildQuotaMeta.
+type acpQuotaRow struct {
+	Model      string
+	TokenCount *acpQuotaCount
+}
+
+// acpQuotaCount is a row's token_count. A missing count is nil.
+type acpQuotaCount struct {
+	InputTokens, CachedInputTokens, CachedWriteTokens, OutputTokens *float64
+}
+
+// readACPQuota reads _meta.quota of a prompt response field by field, so that no value is
+// buffered beyond a scalar. A changed shape leaves the turn without counts.
+func readACPQuota(d *acpDecoder, rows *[]acpQuotaRow) error {
+	return acpReadFields(d, 3, func(key string) (bool, error) {
+		if key != "model_usage" {
+			return false, nil
+		}
+		if next, err := d.peek(); err != nil || next != '[' {
+			return false, err
+		}
+		var parsed []acpQuotaRow
+		err := acpReadArray(d, func() error {
+			var row acpQuotaRow
+			err := acpReadFields(d, 5, func(key string) (bool, error) {
+				switch key {
+				case "model":
+					return true, acpReadScalar(d, 6, func(raw []byte) error {
+						_ = json.Unmarshal(raw, &row.Model)
+						return nil
+					})
+				case "token_count":
+					row.TokenCount = &acpQuotaCount{}
+					return true, acpReadFields(d, 6, func(key string) (bool, error) {
+						var target **float64
+						switch key {
+						case "inputTokens":
+							target = &row.TokenCount.InputTokens
+						case "cachedInputTokens":
+							target = &row.TokenCount.CachedInputTokens
+						case "cachedWriteTokens":
+							target = &row.TokenCount.CachedWriteTokens
+						case "outputTokens":
+							target = &row.TokenCount.OutputTokens
+						default:
+							return false, nil
+						}
+						return true, acpReadScalar(d, 7, func(raw []byte) error {
+							var value float64
+							if json.Unmarshal(raw, &value) == nil {
+								*target = &value
+							}
+							return nil
+						})
+					})
+				}
+				return false, nil
+			})
+			if err == nil && len(parsed) < 4*usageModelRowCount {
+				parsed = append(parsed, row)
+			}
+			return err
+		})
+		if err == nil {
+			*rows = parsed
+		}
+		return true, err
+	})
+}
+
+// turnUsageRows converts the quota rows of one turn into disjoint categories.
+func turnUsageRows(harness string, quota []acpQuotaRow) []usageTurnRow {
+	rows := make([]usageTurnRow, 0, len(quota))
+	for _, entry := range quota {
+		count := entry.TokenCount
+		if count == nil {
+			continue
+		}
+		row := usageTurnRow{model: entry.Model, cacheRead: usageCount(count.CachedInputTokens), output: usageCount(count.OutputTokens)}
+		input := usageCount(count.InputTokens)
+		if harness == codexHarness {
+			if input != nil && row.cacheRead != nil && *input >= *row.cacheRead {
+				row.input = proto.Uint64(*input - *row.cacheRead)
+			}
+			row.cacheWrite = proto.Uint64(0)
+		} else {
+			row.input = input
+			row.cacheWrite = usageCount(count.CachedWriteTokens)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// keepTurnUsage holds the counts of an ended turn until its terminal report takes them.
+func (s *acpSession) keepTurnUsage(turn chan linkv1.TurnOutcome, quota []acpQuotaRow) {
+	if len(quota) == 0 {
+		return
+	}
+	usage := normalizeTurnUsage(turnUsageRows(s.harness, quota), s.filter.SafeKey)
+	if len(usage) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turnUsage == nil {
+		s.turnUsage = make(map[<-chan linkv1.TurnOutcome][]*linkv1.TurnModelUsage)
+	}
+	s.turnUsage[turn] = usage
+}
+
+// takeTurnUsage returns the counts of the turn whose outcome reply carried, once.
+func (s *acpSession) takeTurnUsage(reply <-chan linkv1.TurnOutcome) []*linkv1.TurnModelUsage {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	usage := s.turnUsage[reply]
+	delete(s.turnUsage, reply)
+	return usage
+}
+
+// tapRateLimit reads the forwarded rate-limit event of a Claude Code usage_update without
+// consuming the frame, which the output decoder reads as before. Only a frame that is complete
+// within the reader's buffer is read, and a usage_update is far smaller.
+func (s *acpSession) tapRateLimit(reader *bufio.Reader, session string) {
+	if s.harness == codexHarness || s.setup.Limits == nil {
+		return
+	}
+	buffered, _ := reader.Peek(reader.Buffered())
+	if !bytes.Contains(buffered, []byte(`"usage_update"`)) {
+		return
+	}
+	for {
+		if at := bytes.IndexByte(buffered, '\n'); at >= 0 {
+			if reading := claudeRateLimitFrame(buffered[:at], session); reading != nil {
+				s.setup.Limits(reading)
+			}
+			return
+		}
+		if len(buffered) >= reader.Size() {
+			return
+		}
+		// Waiting for one more byte waits only for the rest of this frame's own line.
+		var err error
+		if buffered, err = reader.Peek(len(buffered) + 1); err != nil {
+			return
+		}
+		buffered, _ = reader.Peek(reader.Buffered())
+	}
+}
+
+// runnerUsage holds what the client's runner knows of the accounts of its starts.
+type runnerUsage struct {
+	mu sync.Mutex
+	// starts maps a start to the harness and account that the server bound it to.
+	starts map[string]usageBinding
+	// rejectedUntil maps a harness and account to the latest reset of a window that a live reading
+	// rejected.
+	rejectedUntil map[usageBinding]time.Time
+}
+
+type usageBinding struct {
+	harness, account string
+}
+
+func (u *runnerUsage) bind(start, harness, account string) {
+	if !validUsageAccountID(account) {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.starts == nil {
+		u.starts = make(map[string]usageBinding)
+	}
+	u.starts[start] = usageBinding{usageHarness(harness), account}
+}
+
+// limitSink returns the receiver of a session's live rate-limit events. Each event becomes a
+// sparse report of the start's bound account, and a later event of the same window replaces one
+// that waits. A start without a binding reports nothing.
+func (r *Runner) limitSink(harness, account string) func(*linkv1.AccountLimitReading) {
+	if !validUsageAccountID(account) {
+		return nil
+	}
+	var mu sync.Mutex
+	waiting := map[string]*linkv1.AccountLimitReading{}
+	sending := false
+	return func(reading *linkv1.AccountLimitReading) {
+		mu.Lock()
+		waiting[reading.GetKey()] = reading
+		if sending {
+			mu.Unlock()
+			return
+		}
+		r.mu.Lock()
+		closing := r.closing
+		if !closing {
+			r.workers.Add(1)
+		}
+		r.mu.Unlock()
+		if closing {
+			mu.Unlock()
+			return
+		}
+		sending = true
+		mu.Unlock()
+		go func() {
+			defer r.workers.Done()
+			for {
+				mu.Lock()
+				if len(waiting) == 0 || r.ctx.Err() != nil {
+					sending = false
+					mu.Unlock()
+					return
+				}
+				limits := make([]*linkv1.AccountLimitReading, 0, len(waiting))
+				for _, waited := range waiting {
+					limits = append(limits, waited)
+				}
+				waiting = map[string]*linkv1.AccountLimitReading{}
+				mu.Unlock()
+				sortUsageLimits(limits)
+				observed := usageObservation(harness, account, false, limits, nil, time.Now(), r.opts.Filter.SafeKey)
+				if len(observed.GetLimits()) != 0 {
+					_, _ = r.emit(r.ctx, &linkv1.Event{
+						HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
+					})
+				}
+			}
+		}()
+	}
+}
+
+// observeUsage watches the numbered reports of the client's runner. A live rejection records its
+// reset. A turn that ended with no usage left, without a rejection whose reset is still ahead,
+// asks for one bounded reread of its start's account.
+func (r *Runner) observeUsage(emit func(context.Context, *linkv1.Event) (uint64, error)) func(context.Context, *linkv1.Event) (uint64, error) {
+	return func(ctx context.Context, event *linkv1.Event) (uint64, error) {
+		number, err := emit(ctx, event)
+		if err == nil && number != 0 {
+			r.usageReported(event)
+		}
+		return number, err
+	}
+}
+
+func (r *Runner) usageReported(event *linkv1.Event) {
+	u := &r.usage
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AccountUsageObserved:
+		observed := report.AccountUsageObserved
+		key := usageBinding{observed.GetHarness(), observed.GetAccountId()}
+		for _, limit := range observed.GetLimits() {
+			if limit.GetSignal() != linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED || limit.ResetsAt == nil {
+				continue
+			}
+			u.mu.Lock()
+			if u.rejectedUntil == nil {
+				u.rejectedUntil = make(map[usageBinding]time.Time)
+			}
+			if at := limit.GetResetsAt().AsTime(); at.After(u.rejectedUntil[key]) {
+				u.rejectedUntil[key] = at
+			}
+			u.mu.Unlock()
+		}
+	case *linkv1.Event_TurnEnded:
+		if report.TurnEnded.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT {
+			return
+		}
+		u.mu.Lock()
+		binding, bound := u.starts[report.TurnEnded.GetStartId()]
+		explained := time.Now().Before(u.rejectedUntil[binding])
+		u.mu.Unlock()
+		if bound && !explained {
+			r.rereadUsage(binding)
+		}
+	case *linkv1.Event_AgentEnded:
+		u.mu.Lock()
+		delete(u.starts, report.AgentEnded.GetStartId())
+		u.mu.Unlock()
+	case *linkv1.Event_AgentStartFailed:
+		u.mu.Lock()
+		delete(u.starts, report.AgentStartFailed.GetStartId())
+		u.mu.Unlock()
+	}
+}
+
+// rereadUsage reads an account's limits once more after an exhaustion that no live reading
+// explained, and reports the complete reading while the harness is still signed in with it.
+func (r *Runner) rereadUsage(binding usageBinding) {
+	r.mu.Lock()
+	if r.closing {
+		r.mu.Unlock()
+		return
+	}
+	r.workers.Add(1)
+	r.mu.Unlock()
+	go func() {
+		defer r.workers.Done()
+		ctx, cancel := context.WithTimeout(r.ctx, usageProbeLimit+acpCleanupLimit)
+		defer cancel()
+		harness := binding.harness
+		if harness != codexHarness {
+			harness = ""
+		}
+		var launch adapterLaunch
+		var err error
+		switch {
+		case r.opts.Launch != nil:
+			launch, err = r.opts.Launch(ctx, "", nil)
+		case r.resolver(binding.harness) != nil:
+			launch, err = r.resolver(binding.harness)(ctx, false)
+		default:
+			return
+		}
+		if err != nil {
+			return
+		}
+		d := describer{
+			harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
+			filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+		}
+		account, err := d.readAccount(ctx, launch, true)
+		if err != nil || account.subject == "" || !account.read {
+			return
+		}
+		key, err := loadUsageKey(r.opts.StateDir)
+		if err != nil || usageAccountID(key, binding.harness, account.subject) != binding.account {
+			return
+		}
+		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, time.Now(), r.opts.Filter.SafeKey)
+		_, _ = r.emit(ctx, &linkv1.Event{
+			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
+		})
+	}()
+}

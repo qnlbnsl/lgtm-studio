@@ -88,6 +88,9 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	pending, id, steer := s.pending, s.id, s.steering
 	s.mu.Unlock()
 	if method == "session/update" {
+		if session == id {
+			s.tapRateLimit(reader, id)
+		}
 		if pending == nil || pending.turn == nil || session != "" && session != id {
 			return skipACPLine(reader)
 		}
@@ -453,6 +456,7 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 	}
 	if s.clearPending(pending) {
 		outcome := control.reply.outcome()
+		s.keepTurnUsage(pending.turn, control.reply.turn.quota)
 		if !pending.proved && pending.onProof != nil {
 			reason := acpSetupFailed
 			if outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
@@ -515,6 +519,8 @@ type acpTurnResult struct {
 	severity     string
 	category     string
 	emptyActions bool
+	// quota is the turn's token count of each model, from _meta.quota.model_usage (usage.go).
+	quota []acpQuotaRow
 }
 
 func (r *acpTurnResult) read(d *acpDecoder) error {
@@ -524,6 +530,9 @@ func (r *acpTurnResult) read(d *acpDecoder) error {
 			return true, d.discriminator(&r.stopReason, 32)
 		case "_meta":
 			return true, acpReadFields(d, 2, func(key string) (bool, error) {
+				if key == "quota" {
+					return true, readACPQuota(d, &r.quota)
+				}
 				if key != "jetbrains" {
 					return false, nil
 				}

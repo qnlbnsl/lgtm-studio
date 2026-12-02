@@ -96,6 +96,10 @@ type acpSession struct {
 
 	// requests are the permission requests that wait for the owner (requests.go).
 	requests acpRequests
+
+	// turnUsage holds the token counts of each ended turn until its terminal report takes them
+	// (usage.go). It is guarded by mu.
+	turnUsage map[<-chan linkv1.TurnOutcome][]*linkv1.TurnModelUsage
 }
 
 type acpBuiltins struct {
@@ -170,6 +174,8 @@ type acpSessionSetup struct {
 	Instructions string
 	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
 	Tools *acpToolServer
+	// Limits receives each rate-limit event that the adapter forwards, or is nil (usage.go).
+	Limits func(*linkv1.AccountLimitReading)
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.

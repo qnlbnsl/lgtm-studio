@@ -49,7 +49,7 @@ func (d *describer) Describe(ctx context.Context, commandID string, command *lin
 	return report, nil
 }
 
-func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, result error) {
+func (d *describer) probe(ctx context.Context) (*linkv1.HarnessDescription, error) {
 	if d.resolve == nil {
 		return nil, errGuardAdapter
 	}
@@ -59,11 +59,39 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(d.startupLimit, guardStartupLimit))
+	var description *linkv1.HarnessDescription
+	err = d.guarded(ctx, launch, cmp.Or(d.startupLimit, guardStartupLimit), func(ctx context.Context, process *guardProcess, dir *os.File) error {
+		session, err := openHarnessSession(ctx, process, dir, d.harness, "")
+		if err != nil {
+			return err
+		}
+		version := session.version
+		if version == "" {
+			version = launch.Version
+		}
+		description, err = d.describeChoices(ctx, session, version)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if description.SignedIn {
+		// The account and its limits are read once more, by the harness itself (usage.go).
+		if err := d.attachUsage(ctx, launch, description); err != nil {
+			return nil, err
+		}
+	}
+	return description, nil
+}
+
+// guarded runs work on a process of launch under the guard, in a private folder of its own, within
+// limit. Its error is errGuardUnproved when the process group could not be proven gone.
+func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit time.Duration, work func(context.Context, *guardProcess, *os.File) error) (result error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	path, err := os.MkdirTemp(d.stateDir, "describe-")
 	if err != nil {
-		return nil, acpSetupFailed
+		return acpSetupFailed
 	}
 	journal := filepath.Join(d.stateDir, "runner", filepath.Base(path)+".json")
 	remove := true
@@ -77,11 +105,11 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 
 	physical, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, acpSetupFailed
+		return acpSetupFailed
 	}
 	dir, err := os.Open(physical)
 	if err != nil {
-		return nil, acpSetupFailed
+		return acpSetupFailed
 	}
 	defer dir.Close()
 
@@ -100,10 +128,10 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 			defer finish()
 			if recoverGuard(cleanup, journal, nil) != nil {
 				remove = false
-				return nil, errGuardUnproved
+				return errGuardUnproved
 			}
 		}
-		return nil, err
+		return err
 	}
 	defer func() {
 		stopErr := process.Stop()
@@ -116,16 +144,7 @@ func (d *describer) probe(ctx context.Context) (_ *linkv1.HarnessDescription, re
 			result = errGuardUnproved
 		}
 	}()
-
-	session, err := openHarnessSession(ctx, process, dir, d.harness, "")
-	if err != nil {
-		return nil, err
-	}
-	version := session.version
-	if version == "" {
-		version = launch.Version
-	}
-	return d.describeChoices(ctx, session, version)
+	return work(ctx, process, dir)
 }
 
 func (d *describer) describeChoices(ctx context.Context, session *acpSession, version string) (*linkv1.HarnessDescription, error) {
