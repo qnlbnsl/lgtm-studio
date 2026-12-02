@@ -13,7 +13,7 @@ import (
 
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
-    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id`
+    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
 type detailedThreadItemRow struct {
@@ -25,11 +25,13 @@ type detailedThreadItemRow struct {
 	origin        string
 	delivery      string
 	originAgentID *string
+	// requestID names the request of a request's card.
+	requestID *string
 }
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
-		&r.origin, &r.delivery, &r.originAgentID)...)
+		&r.origin, &r.delivery, &r.originAgentID, &r.requestID)...)
 }
 
 func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
@@ -48,6 +50,11 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.Origin = threadMessageOrigins[details.origin]
 		item.Delivery = threadMessageDeliveries[details.delivery]
 		item.OriginAgentId = details.originAgentID
+	}
+	// The card of a request has no content of its own. The Requests part's watch carries it.
+	if details.requestID != nil {
+		item.Kind = webv1.ThreadItemKind_THREAD_ITEM_KIND_REQUEST
+		item.RequestId = details.requestID
 	}
 	return item, nil
 }

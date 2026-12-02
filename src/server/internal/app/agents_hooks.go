@@ -32,7 +32,7 @@ func agentAppSeamsFrom(ctx context.Context) agentAppSeams {
 	return seams
 }
 
-// registerAgentHooks installs the Agents block: eight typed reports, six settlements,
+// registerAgentHooks installs the Agents block: eight typed reports, seven settlements,
 // the first inventory hook, the only cleanup provider, and the run, admission and removal hooks.
 func registerAgentHooks(state *link.State, service *agents.Service, edit func(*link.PartHooks)) error {
 	settle := service.SettleCommand
@@ -70,6 +70,8 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.CommandCancelTurn:      settle,
 			link.CommandStopAgent:       settle,
 			link.CommandDescribeHarness: settle,
+			// The level of a living agent, stage 1, part 2.
+			link.CommandSetLevel: service.SettleLevel,
 		},
 		StreamAdmitted:     service.StreamAdmitted,
 		RunChanged:         service.RunChanged,

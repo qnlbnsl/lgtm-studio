@@ -92,6 +92,10 @@ ORDER BY id`, machineID)
 				if _, err := tx.Exec(ctx, "UPDATE agents SET run_id = $2 WHERE id = $1", lead.AgentID, currentRun); err != nil {
 					return err
 				}
+				// The requests that the keeper still holds stay open, and the start's other ones close.
+				if err := s.keepAdoptedRequests(ctx, tx, lead.AgentID, lead.StartID, start.GetOpenRequests()); err != nil {
+					return err
+				}
 				adopted = append(adopted, lead.AgentID)
 				continue
 			}

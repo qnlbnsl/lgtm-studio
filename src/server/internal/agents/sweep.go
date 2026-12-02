@@ -167,6 +167,15 @@ ORDER BY a.id`, machineID, checkedAt, s.limits.Stall.Microseconds())
 		return err
 	}
 	for _, worker := range stalled {
+		// A worker that waits for the owner's answer to a request is not stalled. Its stall is not
+		// recorded either, so the sweep looks at it again once it no longer waits.
+		waiting, err := s.requestWaiting(ctx, tx, worker.AgentID)
+		if err != nil {
+			return err
+		}
+		if waiting {
+			continue
+		}
 		if _, err := tx.Exec(ctx, "UPDATE agents SET stalled_turn = $2 WHERE id = $1", worker.AgentID, worker.Turn); err != nil {
 			return err
 		}

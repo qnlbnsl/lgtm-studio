@@ -61,7 +61,9 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at,
        -- The lead of a repository project is the repository agent. The agents of an archived
        -- project are never resumed.
-       coalesce(pk.kind = 'repository', false), coalesce(pk.archived, false)
+       coalesce(pk.kind = 'repository', false), coalesce(pk.archived, false),
+       -- The level that a SetLevel command waits to apply.
+       a.requested_level
 FROM agents AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id`
 
@@ -138,7 +140,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
-		&repositoryProject, &archived)
+		&repositoryProject, &archived, &agent.RequestedLevel)
 	if err != nil {
 		return nil, err
 	}

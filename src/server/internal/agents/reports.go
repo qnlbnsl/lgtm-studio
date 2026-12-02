@@ -138,6 +138,10 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
+	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
+	if err := s.requestTurnEnded(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn); err != nil {
+		return err
+	}
 	if err := s.continueAfterTurn(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, lead.holdsFolder); err != nil {
 		return err
 	}
@@ -272,14 +276,18 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 	return s.queueApprovedStops(ctx, tx, change.MachineID)
 }
 
-// finishLeadState stores an agent's new state and note, and passes the end of a worker to the
-// registered function.
+// finishLeadState stores an agent's new state and note. When the agent ends, its waiting level
+// becomes its stored level, the Requests part closes the start's requests, and the end of a worker
+// passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, turn, note); err != nil {
 		return err
 	}
 	if state != "failed" && state != "stopped" {
 		return nil
+	}
+	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
+		return err
 	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
 }

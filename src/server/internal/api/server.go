@@ -105,6 +105,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AgentServiceResumeAgentProcedure:         true,
 	lgtmv1connect.AgentServiceListThreadItemsProcedure:     true,
 	lgtmv1connect.AgentServiceGetToolOutputProcedure:       true,
+	lgtmv1connect.AgentServiceSetAgentLevelProcedure:       true,
 
 	lgtmv1connect.MapServiceWatchMapProcedure:   true,
 	lgtmv1connect.MapServiceBuildMapProcedure:   true,
@@ -277,7 +278,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.AgentServiceStopAgentProcedure,
 			lgtmv1connect.AgentServiceResumeAgentProcedure,
 			lgtmv1connect.AgentServiceListThreadItemsProcedure,
-			lgtmv1connect.AgentServiceGetToolOutputProcedure)
+			lgtmv1connect.AgentServiceGetToolOutputProcedure,
+			lgtmv1connect.AgentServiceSetAgentLevelProcedure)
 	}
 	if options.Connections != nil {
 		// The redacting decoder keeps a token in a malformed body out of the error's sentence.

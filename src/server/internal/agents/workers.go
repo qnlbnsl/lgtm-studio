@@ -86,8 +86,8 @@ type WorkerStart struct {
 	ModelID, EffortID *string
 	// Complexity is how demanding the task is. Unspecified means medium.
 	Complexity linkv1.WorkerComplexity
-	// PermissionLevel is unspecified for the default: automatic review, or the lead's level when
-	// that is narrower.
+	// PermissionLevel is unspecified for the default: the worker level of the permission settings,
+	// or the lead's effective level when that is narrower.
 	PermissionLevel webv1.PermissionLevel
 	// Branch is the branch of a worktree of the worker's own. When it is absent and InLeadCheckout
 	// is false, the server chooses a branch.
@@ -172,11 +172,21 @@ SELECT role, state, project_id, permission_level, branch, worktree_path FROM age
 		return StartedWorker{}, errWorkerNotWorking
 	}
 
+	// A worker's level is at most its lead's effective level, which counts a lowering that waits
+	// to be applied. Without a level the worker gets the settings' worker level, capped by it.
+	leadLevel, err := EffectiveLevel(ctx, tx, request.LeadID)
+	if err != nil {
+		return StartedWorker{}, err
+	}
 	permission := request.PermissionLevel
 	if permission == webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED {
-		permission = min(webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, lead.permission)
+		defaultLevel, err := s.defaultWorkerLevel(ctx, tx)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		permission = min(defaultLevel, leadLevel)
 	}
-	if permission > lead.permission {
+	if permission > leadLevel {
 		return StartedWorker{}, errWorkerLevelTooHigh
 	}
 	// A worker runs on any harness that a lead can run on, whatever its lead's harness is. The

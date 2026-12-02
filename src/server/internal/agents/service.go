@@ -52,6 +52,9 @@ type Service struct {
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
 	accountUsage AccountUsageFunc
+	// requests holds the hooks of the Requests part. Without them no request closes here, no
+	// worker waits, and a worker's default level is automatic review.
+	requests RequestHooks
 }
 
 // NewService creates the Agents service for one server with an optional set of limits.
