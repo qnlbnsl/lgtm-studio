@@ -47,7 +47,8 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, db: db}
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL);
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
+    goal text NOT NULL DEFAULT 'The goal of the project.');
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
 INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1'), ('p2', 'r2', 'm1', 'lead-2');
@@ -140,6 +141,7 @@ func refused[T any](f *fixture, what string, kind linkv1.ToolRefusalKind, run fu
 
 func (f *fixture) plan(callerID, name string) *linkv1.PlanSprintResult {
 	f.t.Helper()
+	f.leaveDefine(callerID)
 	return must(f, "plan_sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
 		return f.board.PlanSprint(ctx, tx, callerID, &linkv1.PlanSprintRequest{Name: name, Goal: "The goal of " + name + "."})
 	})
@@ -285,7 +287,9 @@ func TestPlanAndClaim(t *testing.T) {
 		}
 		return rows.Err()
 	})
-	if want := []string{"repository_sprints/r1", "repository_sprints/r2", "sprints/p1", "sprints/p2", "tasks/p1"}; !slices.Equal(feed, want) {
+	// Planning reads the project's phase, so each project has a stage from then on.
+	if want := []string{"every_project_stage/", "project_stages/p1", "project_stages/p2",
+		"repository_sprints/r1", "repository_sprints/r2", "sprints/p1", "sprints/p2", "tasks/p1"}; !slices.Equal(feed, want) {
 		t.Errorf("The feed holds %v, want %v.", feed, want)
 	}
 }

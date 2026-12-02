@@ -62,7 +62,14 @@ INSERT INTO agents VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude',
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	part := teams.NewWithWorkers(boardWorkers{workers})
-	part.SetBoard(board.New(db, nil, workflow.NewService(db, workflow.New("", nil))))
+	work := board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
+	part.SetBoard(work)
+	// The owner agrees the end result, so that the project leaves 1 Define and its lead may plan.
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return work.AgreeEndResult(ctx, tx, "p1", 0)
+	}); err != nil {
+		t.Fatalf("The end result could not be agreed: %v", err)
+	}
 	return toolsFixture{db: db, part: part}
 }
 

@@ -88,6 +88,12 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	if err := b.checkPlanning(ctx, tx, p); err != nil {
+		return nil, err
+	}
+	if err := checkSprintStatements(ctx, tx, p.ID, req.GetStatements()); err != nil {
+		return nil, err
+	}
 	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
 	if err != nil {
 		return nil, err
@@ -107,15 +113,15 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	var number int
 	err = tx.QueryRow(ctx, `
 INSERT INTO sprints (id, project_id, repository_id, number, name, goal, epic, priority, phase_id, lane, rank,
-    depends_on, plan, plan_path, workflow_sha256, fix, fix_reason)
+    depends_on, plan, plan_path, workflow_sha256, fix, fix_reason, statements)
 SELECT $1, $2, $3, coalesce((SELECT max(number) FROM sprints WHERE project_id = $2), 0) + 1,
     $4, $5, $6, $7, $8, $9,
     coalesce((SELECT max(rank) FROM sprints WHERE project_id = $2 AND lane = $9), 0) + $10,
-    $11, $12, $13, $14, $15, $16
+    $11, $12, $13, $14, $15, $16, $17
 RETURNING number`,
 		id, p.ID, p.RepositoryID, req.GetName(), req.GetGoal(), emptyNil(req.Epic), int32(priority(req.GetPriority())),
 		first.GetId(), int32(first.GetLane()), rankStep, nonNil(req.GetDependsOnSprintIds()), req.GetPlan(),
-		emptyNil(req.PlanPath), sum, fixReason != nil, fixReason).Scan(&number)
+		emptyNil(req.PlanPath), sum, fixReason != nil, fixReason, statementNumbers(req.GetStatements())).Scan(&number)
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +176,9 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	if fixReason, err = checkFix(fix, fixReason); err != nil {
 		return nil, err
 	}
+	if err := checkSprintStatements(ctx, tx, p.ID, req.GetStatements().GetNumbers()); err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE sprints SET
     name = coalesce($2, name), goal = coalesce($3, goal),
@@ -178,11 +187,12 @@ UPDATE sprints SET
     plan = coalesce($8, plan),
     plan_path = CASE WHEN $9 THEN $10 ELSE plan_path END,
     depends_on = CASE WHEN $11 THEN $12 ELSE depends_on END,
-    fix = $13, fix_reason = $14
+    fix = $13, fix_reason = $14,
+    statements = CASE WHEN $15 THEN $16 ELSE statements END
 WHERE id = $1`,
 		sprint.ID, req.Name, req.Goal, req.Epic != nil, emptyNil(req.Epic), fields.setPriority, int32(priority(fields.priority)),
 		req.Plan, req.PlanPath != nil, emptyNil(req.PlanPath), fields.setDepends, nonNil(fields.dependsOn),
-		fixReason != nil, fixReason)
+		fixReason != nil, fixReason, req.Statements != nil, statementNumbers(req.GetStatements().GetNumbers()))
 	if err != nil {
 		return nil, err
 	}
@@ -537,6 +547,7 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
     s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
+    s.statements,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
@@ -555,13 +566,17 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var counts webv1.TaskCounts
 		var number, priority, lane int32
 		var created, entered time.Time
+		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
+			&statements, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
 			&s.PointsTotal, &s.PointsDone)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
 		s.TaskCounts, s.CreatedAt, s.PhaseEnteredAt = &counts, timestamppb.New(created), timestamppb.New(entered)
+		for _, number := range statements {
+			s.Statements = append(s.Statements, uint32(number))
+		}
 		return &s, err
 	})
 	if err != nil || len(sprints) == 0 {

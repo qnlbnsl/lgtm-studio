@@ -51,6 +51,10 @@ INSERT INTO agents VALUES
 
 	var taskIDs []string
 	write("The lead could not plan", func(ctx context.Context, tx *store.Tx) error {
+		// The owner agrees the end result, so that the project leaves 1 Define.
+		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {
+			return err
+		}
 		sprint, err := work.PlanSprint(ctx, tx, "lead-1", &linkv1.PlanSprintRequest{Name: "Parser", Goal: "Parse."})
 		if err != nil {
 			return err

@@ -45,21 +45,21 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	if !validMessageText(body) {
 		return nil, agentActionError(connect.CodeInvalidArgument, "The goal or message is invalid.")
 	}
-	taskIDs, err := s.checkMessageReferences(ctx, agentID, body, req.Msg.GetReferences())
+	refs, err := s.checkMessageReferences(ctx, agentID, body, req.Msg.GetReferences())
 	if err != nil {
 		return nil, err
 	}
 	response := new(webv1.SendMessageResponse)
 	err = s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
-			text, err := referencedText(ctx, tx, agentID, body, taskIDs)
+			text, err := referencedText(ctx, tx, agentID, body, refs)
 			if err != nil {
 				return err
 			}
 			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, text)
 			response.Turn, response.Item = delivered.Turn, delivered.Item
 			return err
-		}, append([]string{body}, taskIDs...)...)
+		}, append([]string{body}, refs.fields()...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -69,43 +69,72 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 // maxMessageReferences is the most references that one message of the owner carries.
 const maxMessageReferences = 16
 
+// messageReferences are the tasks and the statements of the end result that a message names, each
+// in the message's order.
+type messageReferences struct {
+	taskIDs    []string
+	statements []uint32
+}
+
+// fields returns the references for the request's fingerprint, each marked with its kind.
+func (r messageReferences) fields() []string {
+	fields := make([]string, 0, len(r.taskIDs)+len(r.statements))
+	for _, id := range r.taskIDs {
+		fields = append(fields, "task:"+id)
+	}
+	for _, number := range r.statements {
+		fields = append(fields, "statement:"+strconv.FormatUint(uint64(number), 10))
+	}
+	return fields
+}
+
 // checkMessageReferences checks the references of the owner's message before the keyed write, and
-// returns the identifiers of the tasks that they name, in their order. In sprint A a reference
-// names a task of the agent's project. A message and the block of its tasks together stay within
-// the limit of a message. A reference that breaks a rule is refused with invalid_argument.
-func (s *Service) checkMessageReferences(ctx context.Context, agentID, body string, refs []*webv1.MessageReference) ([]string, error) {
+// returns the tasks and statements that they name. A reference names a task of the agent's
+// project, or a statement of the project's end result by its number. A message and the block of its
+// references together stay within the limit of a message. A reference that breaks a rule is
+// refused with invalid_argument.
+func (s *Service) checkMessageReferences(ctx context.Context, agentID, body string, refs []*webv1.MessageReference) (messageReferences, error) {
+	var named messageReferences
 	if len(refs) == 0 {
-		return nil, nil
+		return named, nil
 	}
 	if len(refs) > maxMessageReferences {
-		return nil, agentActionError(connect.CodeInvalidArgument, "A message names at most 16 tasks.")
+		return named, agentActionError(connect.CodeInvalidArgument, "A message names at most 16 tasks and statements.")
 	}
-	taskIDs := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		id := ref.GetTaskId()
-		if !validTaskReference(id) {
-			return nil, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task.")
+		switch target := ref.GetTarget().(type) {
+		case *webv1.MessageReference_TaskId:
+			if !validTaskReference(target.TaskId) {
+				return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
+			}
+			named.taskIDs = append(named.taskIDs, target.TaskId)
+		case *webv1.MessageReference_StatementNumber:
+			if target.StatementNumber == 0 || target.StatementNumber > math.MaxInt32 {
+				return named, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
+			}
+			named.statements = append(named.statements, target.StatementNumber)
+		default:
+			return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
 		}
-		taskIDs = append(taskIDs, id)
 	}
 	var text string
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		text, err = referencedText(ctx, tx, agentID, body, taskIDs)
+		text, err = referencedText(ctx, tx, agentID, body, named)
 		return err
 	})
 	switch {
 	case errors.Is(err, errReferenceUnknown):
-		return nil, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
+		return named, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
 	case err != nil:
-		return nil, agentActionWriteError(err)
+		return named, agentActionWriteError(err)
 	case !validMessageText(text):
-		return nil, agentActionError(connect.CodeInvalidArgument, "The message and the lines of its tasks are longer than 32,768 bytes.")
+		return named, agentActionError(connect.CodeInvalidArgument, "The message and the lines of its references are longer than 32,768 bytes.")
 	}
-	return taskIDs, nil
+	return named, nil
 }
 
-var errReferenceUnknown = store.NewDomainError("A reference names no task of the agent's project.")
+var errReferenceUnknown = store.NewDomainError("A reference names no task or statement of the agent's project.")
 
 // validTaskReference reports whether a reference's identifier can name a task.
 func validTaskReference(id string) bool {
@@ -113,16 +142,20 @@ func validTaskReference(id string) bool {
 		!strings.ContainsFunc(id, func(r rune) bool { return r < 0x21 || r == 0x7f })
 }
 
-// referencedText adds the fixed block of the referenced tasks to the owner's message: each task's
-// label, title, state and holder, as they are in the caller's transaction. The Board part owns the
-// tables of sprints and tasks. A message whose block would pass the limit of a message is cut to it.
-func referencedText(ctx context.Context, q machines.Querier, agentID, body string, taskIDs []string) (string, error) {
-	if len(taskIDs) == 0 {
+// referencedText adds the fixed blocks of the references to the owner's message, as they are in
+// the caller's transaction: each task's label, title, state and holder, then each statement's
+// number and text. The Board part owns the tables of sprints, tasks and the end result. A message
+// whose blocks would pass the limit of a message is cut to it.
+func referencedText(ctx context.Context, q machines.Querier, agentID, body string, refs messageReferences) (string, error) {
+	if len(refs.taskIDs) == 0 && len(refs.statements) == 0 {
 		return body, nil
 	}
 	var b strings.Builder
-	b.WriteString(body + "\n\nThe message names these tasks of the project:")
-	for _, id := range taskIDs {
+	b.WriteString(body)
+	if len(refs.taskIDs) > 0 {
+		b.WriteString("\n\nThe message names these tasks of the project:")
+	}
+	for _, id := range refs.taskIDs {
 		var sprint, number int
 		var title, state string
 		var holder *string
@@ -144,6 +177,32 @@ WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
 			held = "held by " + *holder
 		}
 		b.WriteString("\n- Task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " + state + ", " + held + ".")
+	}
+	if len(refs.statements) > 0 {
+		b.WriteString("\n\nThe message names these statements of the project's end result:")
+	}
+	for _, number := range refs.statements {
+		var text string
+		var exclusion, removed bool
+		err := q.QueryRow(ctx, `
+SELECT st.text, st.exclusion, st.removed
+FROM end_result_statements st
+JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", errReferenceUnknown
+		}
+		if err != nil {
+			return "", err
+		}
+		line := "\n- Statement " + strconv.FormatUint(uint64(number), 10)
+		switch {
+		case removed:
+			line += ", removed"
+		case exclusion:
+			line += ", an exclusion"
+		}
+		b.WriteString(line + ": " + text)
 	}
 	text := b.String()
 	if len(text) > messageTextLimit {

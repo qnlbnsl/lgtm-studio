@@ -1,0 +1,443 @@
+package board
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// The limits of the end result, as the contract states them.
+const (
+	maxStatementsPerWrite = 128
+	maxStatementBytes     = 2048
+	maxNextStepsBytes     = 4096
+	maxEarlierWordings    = 16
+	maxSprintStatements   = 128
+)
+
+// statementRow is a statement of an end result as the Board's rules read it.
+type statementRow struct {
+	Number    int
+	Text      string
+	Exclusion bool
+	Removed   bool
+	Revision  int
+}
+
+// readStatements returns the statements of a project's end result, by their numbers.
+func readStatements(ctx context.Context, q querier, projectID string) (map[int]statementRow, error) {
+	rows, err := q.Query(ctx, `
+SELECT number, text, exclusion, removed, revision FROM end_result_statements WHERE project_id = $1`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[statementRow])
+	if err != nil {
+		return nil, err
+	}
+	statements := make(map[int]statementRow, len(list))
+	for _, s := range list {
+		statements[s.Number] = s
+	}
+	return statements, nil
+}
+
+// WriteEndResult is the project lead's tool write_end_result. While the end result is a draft,
+// the lead adds statements, changes or removes them by their numbers, and sets the next steps. A
+// new statement gets the next number, which no other statement of the project ever had. A
+// statement keeps its number when its text changes, and its earlier text stays with the revision
+// that it belonged to. Each write makes a new revision.
+func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.WriteEndResultRequest) (*linkv1.WriteEndResultResult, error) {
+	caller, p, err := b.callerLead(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	if caller.ID != p.LeadID {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead writes the end result.")
+	}
+	if err := checkEndResultWrite(req); err != nil {
+		return nil, err
+	}
+	stage, found, err := b.ensureStage(ctx, tx, p)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The project's workflow has no phases of the project.")
+	}
+	if stage.Agreed {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_END_RESULT_AGREED,
+			"The owner agreed the end result, and only the owner can reopen it.")
+	}
+	statements, err := readStatements(ctx, tx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Every number is checked before the first change, because a refused call commits.
+	named := append([]uint32{}, req.GetRemoveNumbers()...)
+	for _, spec := range req.GetStatements() {
+		if spec.Number != nil {
+			named = append(named, spec.GetNumber())
+		}
+	}
+	for _, number := range named {
+		if old, ok := statements[int(number)]; !ok || old.Removed {
+			return nil, invalid("Statement " + strconv.Itoa(int(number)) + " is not a statement of the end result.")
+		}
+	}
+	var revision int
+	if err := tx.QueryRow(ctx, `
+UPDATE project_stages SET end_result_revision = end_result_revision + 1, next_steps = coalesce($2, next_steps)
+WHERE project_id = $1 RETURNING end_result_revision`, p.ID, req.NextSteps).Scan(&revision); err != nil {
+		return nil, err
+	}
+
+	next := 1
+	for number := range statements {
+		next = max(next, number+1)
+	}
+	for _, number := range req.GetRemoveNumbers() {
+		if _, err := tx.Exec(ctx, "UPDATE end_result_statements SET removed = true WHERE project_id = $1 AND number = $2",
+			p.ID, int(number)); err != nil {
+			return nil, err
+		}
+	}
+	for _, spec := range req.GetStatements() {
+		if spec.Number != nil {
+			if err := changeStatement(ctx, tx, p.ID, statements[int(spec.GetNumber())], spec.GetText(), spec.GetExclusion(), revision); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO end_result_statements (project_id, number, text, exclusion, revision) VALUES ($1, $2, $3, $4, $5)`,
+			p.ID, next, spec.GetText(), spec.GetExclusion(), revision); err != nil {
+			return nil, err
+		}
+		next++
+	}
+	if err := recordStage(tx, p.ID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed ORDER BY number`, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+	if err != nil {
+		return nil, err
+	}
+	result := &linkv1.WriteEndResultResult{Revision: uint32(revision), Numbers: make([]uint32, len(numbers))}
+	for i, number := range numbers {
+		result.Numbers[i] = uint32(number)
+	}
+	return result, nil
+}
+
+// checkEndResultWrite returns a refusal when a write of the end result breaks a rule of its
+// fields. A number is named at most once in a write.
+func checkEndResultWrite(req *linkv1.WriteEndResultRequest) error {
+	if len(req.GetStatements()) > maxStatementsPerWrite {
+		return invalid("A write of the end result holds at most 128 statements.")
+	}
+	if req.NextSteps != nil && !validText(req.GetNextSteps(), maxNextStepsBytes) {
+		return invalid("The next steps must be text of at most 4,096 bytes.")
+	}
+	named := map[uint32]bool{}
+	for _, spec := range req.GetStatements() {
+		if !validText(spec.GetText(), maxStatementBytes) || blank(spec.GetText()) {
+			return invalid("A statement must be nonblank text of at most 2,048 bytes.")
+		}
+		if spec.Number == nil {
+			continue
+		}
+		if named[spec.GetNumber()] {
+			return invalid("A write names statement " + strconv.Itoa(int(spec.GetNumber())) + " twice.")
+		}
+		named[spec.GetNumber()] = true
+	}
+	for _, number := range req.GetRemoveNumbers() {
+		if named[number] {
+			return invalid("A write names statement " + strconv.Itoa(int(number)) + " twice.")
+		}
+		named[number] = true
+	}
+	return nil
+}
+
+// changeStatement gives a statement a new text and its exclusion mark in a revision. A changed
+// text keeps the earlier one with the revision it belonged to, and only the newest 16 earlier
+// wordings stay. Sprint C's decision about a stuck statement changes a statement this way too.
+func changeStatement(ctx context.Context, tx *store.Tx, projectID string, old statementRow, text string, exclusion bool, revision int) error {
+	if text == old.Text {
+		_, err := tx.Exec(ctx, "UPDATE end_result_statements SET exclusion = $3 WHERE project_id = $1 AND number = $2",
+			projectID, old.Number, exclusion)
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO end_result_wordings (project_id, number, revision, text) VALUES ($1, $2, $3, $4)
+ON CONFLICT (project_id, number, revision) DO NOTHING`, projectID, old.Number, old.Revision, old.Text); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2 AND revision NOT IN (
+    SELECT revision FROM end_result_wordings WHERE project_id = $1 AND number = $2 ORDER BY revision DESC LIMIT $3)`,
+		projectID, old.Number, maxEarlierWordings); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+UPDATE end_result_statements SET text = $3, exclusion = $4, revision = $5 WHERE project_id = $1 AND number = $2`,
+		projectID, old.Number, text, exclusion, revision)
+	return err
+}
+
+// AgreeEndResult is the owner's agreement of a project's end result. The owner agrees the newest
+// revision only. The agreement meets the gate end_result_agreed, and when the project's phase has
+// a move with that gate, the project makes it: in the shipped build loop, from 1 Define to 2 Design
+// and teams. The lead hears of the agreement. WorkService calls it in its keyed write, and a
+// refusal is an owner's error with its code.
+func (b *Board) AgreeEndResult(ctx context.Context, tx *store.Tx, projectID string, revision uint32) error {
+	p, stage, err := b.ownerStage(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if stage.Agreed {
+		return ownerError{code: codeFailedPrecondition, sentence: "The end result is agreed already."}
+	}
+	var current int
+	if err := tx.QueryRow(ctx, "SELECT end_result_revision FROM project_stages WHERE project_id = $1", p.ID).Scan(&current); err != nil {
+		return err
+	}
+	if int64(revision) != int64(current) {
+		return ownerError{code: codeFailedPrecondition,
+			sentence: "The end result changed: its newest revision is " + strconv.Itoa(current) + "."}
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed_at = transaction_timestamp()
+WHERE project_id = $1`, p.ID, current); err != nil {
+		return err
+	}
+	if err := recordStage(tx, p.ID); err != nil {
+		return err
+	}
+	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result"
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return err
+	}
+	for _, move := range w.GetMoves() {
+		if move.GetFromPhaseId() != stage.PhaseID || move.GetGate() != workflow.GateEndResultAgreed {
+			continue
+		}
+		to := workflow.Phase(w, move.GetToPhaseId())
+		heading := agreed + ", and the project entered " + to.GetName() + "."
+		return b.moveProject(ctx, tx, p, stage, w, to, output{byOwner: true}, heading)
+	}
+	return b.tellProjectLead(ctx, tx, p, agreed+".")
+}
+
+// reopenEndResult makes an agreed end result a draft again, so that the lead can change it. The
+// project stays in its phase.
+func (b *Board) reopenEndResult(ctx context.Context, tx *store.Tx, projectID string) error {
+	p, stage, err := b.ownerStage(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if !stage.Agreed {
+		return ownerError{code: codeFailedPrecondition, sentence: "The end result is a draft already."}
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL WHERE project_id = $1`,
+		p.ID); err != nil {
+		return err
+	}
+	if err := recordStage(tx, p.ID); err != nil {
+		return err
+	}
+	return b.tellProjectLead(ctx, tx, p, "The owner reopened the end result, which is a draft again.")
+}
+
+// ownerStage reads a project's stage for an owner's action, under the lock of its machine.
+func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) (project, stageRow, error) {
+	notFound := ownerError{code: codeNotFound, sentence: "The project was not found."}
+	if !validID(projectID) {
+		return project{}, stageRow{}, notFound
+	}
+	p, found, err := b.lockProject(ctx, tx, projectID, false)
+	if err != nil {
+		return p, stageRow{}, err
+	}
+	if !found {
+		return p, stageRow{}, notFound
+	}
+	stage, found, err := b.ensureStage(ctx, tx, p)
+	if err == nil && !found {
+		err = ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no phases of the project."}
+	}
+	return p, stage, err
+}
+
+// checkPlanning returns the refusal "project in define" while the project is in the first phase of
+// the project in its workflow: in the build loop, 1 Define. The lead plans sprints after the owner
+// agreed the end result.
+func (b *Board) checkPlanning(ctx context.Context, tx *store.Tx, p project) error {
+	stage, found, err := b.ensureStage(ctx, tx, p)
+	if err != nil || !found {
+		return err
+	}
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return err
+	}
+	first := workflow.FirstPhase(w, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
+	if first == nil || first.GetId() != stage.PhaseID {
+		return nil
+	}
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE,
+		"The project is in "+first.GetName()+", and the lead plans sprints after the owner agreed the end result.")
+}
+
+// checkSprintStatements returns a refusal unless every number names a statement of the project's
+// end result that was not removed, at most 128 numbers and each once.
+func checkSprintStatements(ctx context.Context, q querier, projectID string, numbers []uint32) error {
+	if len(numbers) == 0 {
+		return nil
+	}
+	if len(numbers) > maxSprintStatements {
+		return invalid("A sprint delivers at most 128 statements.")
+	}
+	statements, err := readStatements(ctx, q, projectID)
+	if err != nil {
+		return err
+	}
+	seen := make(map[uint32]bool, len(numbers))
+	for _, number := range numbers {
+		if seen[number] {
+			return invalid("A sprint names statement " + strconv.Itoa(int(number)) + " twice.")
+		}
+		seen[number] = true
+		if s, ok := statements[int(number)]; !ok || s.Removed {
+			return invalid("Statement " + strconv.Itoa(int(number)) + " is not a statement of the end result.")
+		}
+	}
+	return nil
+}
+
+// statementNumbers stores a list of statement numbers.
+func statementNumbers(numbers []uint32) []int32 {
+	stored := make([]int32, len(numbers))
+	for i, number := range numbers {
+		stored[i] = int32(number)
+	}
+	return stored
+}
+
+// loadEndResult reads a project's end result with its statements and their earlier wordings,
+// newest first.
+func loadEndResult(ctx context.Context, q querier, projectID string) (*webv1.EndResult, error) {
+	result := &webv1.EndResult{}
+	var revision int32
+	var agreedRevision *int32
+	var agreedAt *time.Time
+	err := q.QueryRow(ctx, `
+SELECT coalesce((SELECT goal FROM projects WHERE id = s.project_id), ''), s.end_result_revision, s.end_result_agreed,
+    s.agreed_revision, s.agreed_at, s.next_steps
+FROM project_stages s WHERE s.project_id = $1`, projectID).
+		Scan(&result.Goal, &revision, &result.Agreed, &agreedRevision, &agreedAt, &result.NextSteps)
+	if err != nil {
+		return nil, err
+	}
+	result.Revision = uint32(revision)
+	if agreedRevision != nil {
+		result.AgreedRevision = new(uint32(*agreedRevision))
+	}
+	if agreedAt != nil {
+		result.AgreedAt = timestamppb.New(*agreedAt)
+	}
+	rows, err := q.Query(ctx, `
+SELECT number, text, exclusion, removed FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	byNumber := map[int32]*webv1.Statement{}
+	result.Statements, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Statement, error) {
+		var s webv1.Statement
+		var number int32
+		err := row.Scan(&number, &s.Text, &s.Exclusion, &s.Removed)
+		s.Number, byNumber[number] = uint32(number), &s
+		return &s, err
+	})
+	if err != nil || len(result.Statements) == 0 {
+		return result, err
+	}
+	rows, err = q.Query(ctx, `
+SELECT number, revision, text, until FROM end_result_wordings WHERE project_id = $1 ORDER BY number, revision DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var number, revision int32
+		var earlier webv1.EarlierWording
+		var until time.Time
+		if err := rows.Scan(&number, &revision, &earlier.Text, &until); err != nil {
+			return nil, err
+		}
+		s := byNumber[number]
+		if s == nil || len(s.Earlier) >= maxEarlierWordings {
+			continue
+		}
+		earlier.Revision, earlier.Until = uint32(revision), timestamppb.New(until)
+		s.Earlier = append(s.Earlier, &earlier)
+	}
+	return result, rows.Err()
+}
+
+// AgreeEndResult agrees the newest revision of a project's end result.
+func (s *Service) AgreeEndResult(ctx context.Context, req *connect.Request[webv1.AgreeEndResultRequest]) (*connect.Response[webv1.AgreeEndResultResponse], error) {
+	if !validID(req.Msg.GetProjectId()) {
+		return nil, errInvalidID
+	}
+	id, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceAgreeEndResultProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) (string, error) {
+			return req.Msg.GetProjectId(), s.board.AgreeEndResult(ctx, tx, req.Msg.GetProjectId(), req.Msg.GetRevision())
+		})
+	if err != nil {
+		return nil, err
+	}
+	stage, err := readRecord(ctx, s, id, loadStage)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.AgreeEndResultResponse{Stage: stage}), nil
+}
+
+// ReopenEndResult makes an agreed end result a draft again.
+func (s *Service) ReopenEndResult(ctx context.Context, req *connect.Request[webv1.ReopenEndResultRequest]) (*connect.Response[webv1.ReopenEndResultResponse], error) {
+	if !validID(req.Msg.GetProjectId()) {
+		return nil, errInvalidID
+	}
+	id, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceReopenEndResultProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) (string, error) {
+			return req.Msg.GetProjectId(), s.board.reopenEndResult(ctx, tx, req.Msg.GetProjectId())
+		})
+	if err != nil {
+		return nil, err
+	}
+	stage, err := readRecord(ctx, s, id, loadStage)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.ReopenEndResultResponse{Stage: stage}), nil
+}

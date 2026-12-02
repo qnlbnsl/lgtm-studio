@@ -29,6 +29,10 @@ func TestSendMessageTaskReferences(t *testing.T) {
 	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
 	var taskID string
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		// The owner agrees the end result, so that the project leaves 1 Define.
+		if err := work.AgreeEndResult(ctx, tx, lead.project, 0); err != nil {
+			return err
+		}
 		sprint, err := work.PlanSprint(ctx, tx, lead.agent, &linkv1.PlanSprintRequest{Name: "Parser", Goal: "Parse the files."})
 		if err != nil {
 			return err

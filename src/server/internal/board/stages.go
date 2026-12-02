@@ -13,6 +13,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -260,8 +261,7 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	return p.ID, nil
 }
 
-// loadStage reads a project's stage with its outputs. The end result belongs to its own item, so
-// the record carries none here.
+// loadStage reads a project's stage with its outputs and its end result.
 func loadStage(ctx context.Context, q querier, projectID string) (*webv1.ProjectStage, bool, error) {
 	stage := &webv1.ProjectStage{Id: projectID}
 	var entered time.Time
@@ -289,7 +289,70 @@ SELECT phase_id, text, url, at, by_owner, gate_overridden FROM project_outputs W
 		out.At = timestamppb.New(at)
 		stage.Outputs = append(stage.Outputs, &out)
 	}
-	return stage, true, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	rows.Close()
+	if stage.EndResult, err = loadEndResult(ctx, q, projectID); err != nil {
+		return nil, false, err
+	}
+	return stage, true, nil
+}
+
+// listStages reads the stage of one project, or of every project when the identifier is empty.
+func listStages(ctx context.Context, q querier, projectID string) ([]*webv1.ProjectStage, error) {
+	rows, err := q.Query(ctx, "SELECT project_id FROM project_stages WHERE $1 = '' OR project_id = $1 ORDER BY project_id", projectID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	stages := make([]*webv1.ProjectStage, 0, len(ids))
+	for _, id := range ids {
+		stage, found, err := loadStage(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			stages = append(stages, stage)
+		}
+	}
+	return stages, nil
+}
+
+// WatchProjectStages sends the phase and end result of one project, or of every project, then
+// each change. A project has a stage from the first write that needs its phase.
+func (s *Service) WatchProjectStages(ctx context.Context, req *connect.Request[webv1.WatchProjectStagesRequest], stream *connect.ServerStream[webv1.WatchProjectStagesResponse]) error {
+	projectID := req.Msg.GetProjectId()
+	source := watch.Source[*webv1.ProjectStage]{
+		Topic: topicEveryProjectStage,
+		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.ProjectStage, error) {
+			return listStages(ctx, tx, projectID)
+		},
+		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.ProjectStage, bool, error) {
+			return loadStage(ctx, tx, id)
+		},
+	}
+	if req.Msg.ProjectId != nil {
+		if !validID(projectID) {
+			return errInvalidID
+		}
+		source.Topic, source.Scope = topicProjectStages, projectID
+	}
+	return serveWatch(ctx, s, source, func(m watch.Message[*webv1.ProjectStage]) error {
+		response := &webv1.WatchProjectStagesResponse{Position: &webv1.FeedPosition{Value: uint64(m.Position)}}
+		switch {
+		case m.Snapshot != nil:
+			response.Change = &webv1.WatchProjectStagesResponse_All{All: &webv1.ProjectStageList{Stages: m.Snapshot.Records}}
+		case m.Saved != nil:
+			response.Change = &webv1.WatchProjectStagesResponse_Saved{Saved: *m.Saved}
+		default:
+			response.Change = &webv1.WatchProjectStagesResponse_RemovedId{RemovedId: m.RemovedKey}
+		}
+		return stream.Send(response)
+	})
 }
 
 // MoveProject moves a project between the project's phases by a move of its workflow.
