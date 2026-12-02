@@ -15,7 +15,8 @@ const (
 	GateEndResultAgreed = "end_result_agreed"
 	// GateTasksDone is met when every task of the sprint is done or dropped.
 	GateTasksDone = "tasks_done"
-	// GateReviewClosed is met when no task of the sprint is in review.
+	// GateReviewClosed is met when no task of the sprint is in review. From sprint C, the sprint's
+	// product review must also be clean or accepted, with no stuck statement waiting for the owner.
 	GateReviewClosed = "review_closed"
 	// GateFixUsersCannotSee is met when the sprint is a fix sprint and the lead states with the
 	// move that no person using the product would notice the change.
@@ -37,7 +38,7 @@ var gateScopes = map[string]webv1.PhaseScope{
 var gateConditions = map[string]string{
 	GateEndResultAgreed:   "when the owner agreed the end result",
 	GateTasksDone:         "when every task of the sprint is done or dropped",
-	GateReviewClosed:      "when no task of the sprint is in review",
+	GateReviewClosed:      "when no task of the sprint is in review, the sprint's product review is clean or accepted, and no stuck statement waits for the owner",
 	GateFixUsersCannotSee: "when the sprint is a fix sprint and the lead states with the move that no person using the product would notice the change",
 }
 
@@ -69,6 +70,11 @@ type Facts struct {
 	// UsersCannotSee is the lead's statement with the move that no person using the product would
 	// notice the change.
 	UsersCannotSee bool
+	// ProductReviewOpen is true when the sprint has a product review that is neither clean nor
+	// accepted. A sprint without a product review has none open.
+	ProductReviewOpen bool
+	// StuckWaiting is true when a stuck statement of a review of the sprint waits for the owner.
+	StuckWaiting bool
 }
 
 // Evaluate reports whether a gate is met, and the server's sentence about it. A move without a
@@ -88,10 +94,15 @@ func Evaluate(gate string, facts Facts) (bool, string) {
 		}
 		return false, count(facts.OpenTasks, "task of the sprint is", "tasks of the sprint are") + " not done or dropped."
 	case GateReviewClosed:
-		if facts.TasksInReview == 0 {
-			return true, "No task of the sprint is in review."
+		switch {
+		case facts.TasksInReview > 0:
+			return false, count(facts.TasksInReview, "task of the sprint is", "tasks of the sprint are") + " in review."
+		case facts.StuckWaiting:
+			return false, "A stuck statement of the sprint's review waits for the owner."
+		case facts.ProductReviewOpen:
+			return false, "The sprint's product review is neither clean nor accepted."
 		}
-		return false, count(facts.TasksInReview, "task of the sprint is", "tasks of the sprint are") + " in review."
+		return true, "No task of the sprint is in review, and no review of the sprint holds the move."
 	case GateFixUsersCannotSee:
 		switch {
 		case !facts.Fix:

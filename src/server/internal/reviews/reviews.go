@@ -1,0 +1,923 @@
+// Package reviews holds the Reviews part of stage 1, part 3, sprint C: the review series of a
+// sprint, their rounds, the findings of each round's review tasks, the merge of repeated findings,
+// the points of each statement, the stuck rule, the rules of rounds, and the owner's decisions and
+// approvals.
+//
+// A series is the plan review or the product review of one sprint. The lead opens each round with
+// start_review_round and closes it with close_review_round. The reviewers of a round are review
+// tasks of the round's sprint, which the lead adds and starts as in sprint B, and which finish with
+// findings. The tables live in the Board's migration 0007, so the Board reads them for the gate
+// review_closed. The tools run inside Link's write, which holds the lock of the machine; the
+// owner's calls take that lock through the Board.
+package reviews
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// topicReviews is the topic of the change feed for the review series of a project. Its scope is
+// the project, and its key the series.
+const topicReviews = "reviews"
+
+// The limits of the fields, as the contract states them.
+const (
+	maxIDBytes          = 128
+	maxFindings         = 48
+	maxStatementBytes   = 16
+	maxFindingTextBytes = 384
+	maxScopeChangeBytes = 1024
+	maxNoteBytes        = 1024
+	maxNewTextBytes     = 2048
+)
+
+// The points of each severity, and the risk scores at which a product review's finding is a major
+// and a blocker.
+const (
+	pointsMinor   = 1
+	pointsMajor   = 3
+	pointsBlocker = 9
+	riskMajor     = 150
+	riskBlocker   = 400
+)
+
+// The stored values of the contract's enums.
+const (
+	kindPlan    = int32(linkv1.ReviewSeriesKind_REVIEW_SERIES_KIND_PLAN)
+	kindProduct = int32(linkv1.ReviewSeriesKind_REVIEW_SERIES_KIND_PRODUCT)
+
+	stateOpen     = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_OPEN)
+	stateClean    = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN)
+	stateStuck    = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK)
+	stateWaiting  = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL)
+	stateAccepted = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED)
+
+	modeFull       = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL)
+	modeBlockers   = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS)
+	severityMinor  = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MINOR)
+	severityMajor  = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MAJOR)
+	severityBlockr = int32(linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER)
+)
+
+// statementForm is a statement that a finding names: E, P or O and a number from 1.
+var statementForm = regexp.MustCompile(`^[EPO][1-9][0-9]{0,5}$`)
+
+// Reviews is the Reviews part.
+type Reviews struct {
+	db   *store.Store
+	work *board.Board
+}
+
+// New returns the Reviews part over the store and the Board part, whose records it reads and
+// through which it takes the lock of a project's machine and tells a sprint's lead.
+func New(db *store.Store, work *board.Board) *Reviews {
+	return &Reviews{db: db, work: work}
+}
+
+func refuse(kind linkv1.ToolRefusalKind, sentence string) error {
+	return &board.Refusal{Kind: kind, Sentence: sentence}
+}
+
+func invalid(sentence string) error {
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
+}
+
+var (
+	errNotLead       = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, "Only a lead can use this tool.")
+	errSprintUnknown = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_SPRINT_UNKNOWN, "No sprint of this project has that identifier.")
+	errSeriesUnknown = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_SERIES_UNKNOWN, "No review series of this project has that identifier.")
+	errStuck         = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_STATEMENT_STUCK,
+		"A stuck statement of this review waits for the owner, so no round opens until the owner decides it.")
+	errPlanReviewOff = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF, "The sprint's workflow has plan review off.")
+)
+
+// series is a stored review series.
+type series struct {
+	ID        string
+	ProjectID string
+	SprintID  string
+	Kind      int32
+	State     int32
+}
+
+const seriesColumns = "id, project_id, sprint_id, kind, state"
+
+func scanSeries(row pgx.Row) (series, bool, error) {
+	var s series
+	err := row.Scan(&s.ID, &s.ProjectID, &s.SprintID, &s.Kind, &s.State)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, false, nil
+	}
+	return s, err == nil, err
+}
+
+func readSeries(ctx context.Context, q board.Querier, id string) (series, bool, error) {
+	return scanSeries(q.QueryRow(ctx, "SELECT "+seriesColumns+" FROM review_series WHERE id = $1", id))
+}
+
+// kindWords names a series in a sentence, such as "the plan review of sprint 3".
+func kindWords(ctx context.Context, q board.Querier, s series) (string, error) {
+	var number int
+	if err := q.QueryRow(ctx, "SELECT number FROM sprints WHERE id = $1", s.SprintID).Scan(&number); err != nil {
+		return "", err
+	}
+	kind := "plan review"
+	if s.Kind == kindProduct {
+		kind = "product review"
+	}
+	return "the " + kind + " of sprint " + strconv.Itoa(number), nil
+}
+
+// lastRound returns the number of a series' newest round, 0 without one, and whether it is open.
+func lastRound(ctx context.Context, q board.Querier, seriesID string) (int, bool, error) {
+	var number int
+	var open bool
+	err := q.QueryRow(ctx, `
+SELECT number, closed_at IS NULL FROM review_rounds WHERE series_id = $1 ORDER BY number DESC LIMIT 1`, seriesID).
+		Scan(&number, &open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return number, open, err
+}
+
+// openMajors reports whether a closed round left a blocker or a major open: a counted finding of
+// that severity whose statement the owner has not decided since. A decision starts the statement's
+// count again.
+func openMajors(ctx context.Context, q board.Querier, seriesID string, round int) (bool, error) {
+	var open bool
+	err := q.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1 FROM review_findings f
+    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= 2
+      AND NOT EXISTS (
+          SELECT 1 FROM review_stuck k WHERE k.series_id = f.series_id AND f.statement <> ''
+              AND k.statement = f.statement AND k.round >= f.round AND k.decision IS NOT NULL))`,
+		seriesID, round).Scan(&open)
+	return open, err
+}
+
+// approved reports whether the owner approved a round of a series.
+func approved(ctx context.Context, q board.Querier, seriesID string, round int) (bool, error) {
+	var found bool
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM review_approvals WHERE series_id = $1 AND round = $2)",
+		seriesID, round).Scan(&found)
+	return found, err
+}
+
+// stateAfter returns the state of a series after its newest round closed with no statement
+// waiting: open while a blocker or a major is open, waiting for the owner when the next round
+// needs the owner's approval, and clean otherwise.
+func stateAfter(ctx context.Context, q board.Querier, seriesID string, round int, settings *webv1.WorkflowSettings) (int32, error) {
+	open, err := openMajors(ctx, q, seriesID, round)
+	switch {
+	case err != nil:
+		return 0, err
+	case !open:
+		return stateClean, nil
+	case needsApproval(settings, round+1):
+		return stateWaiting, nil
+	}
+	return stateOpen, nil
+}
+
+// needsApproval reports whether a round opens only after the owner's approval. A setting of 0 asks
+// for no approval.
+func needsApproval(settings *webv1.WorkflowSettings, round int) bool {
+	from := int(settings.GetApprovalFromRound())
+	return from > 0 && round >= from
+}
+
+// saved records the change of a series for the watch of reviews, and of its sprint, whose gate
+// review_closed reads the series.
+func saved(ctx context.Context, tx *store.Tx, s series) error {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: topicReviews, Scope: s.ProjectID, Key: s.ID, Change: store.Saved}); err != nil {
+		return err
+	}
+	return board.SprintChanged(ctx, tx, s.SprintID)
+}
+
+func setState(ctx context.Context, tx *store.Tx, s *series, state int32) error {
+	if _, err := tx.Exec(ctx, "UPDATE review_series SET state = $2 WHERE id = $1", s.ID, state); err != nil {
+		return err
+	}
+	s.State = state
+	return nil
+}
+
+// callerLead reads the calling lead. A team lead acts only on its team's sprints.
+func callerLead(ctx context.Context, tx *store.Tx, callerID, sprintID string) (board.Agent, error) {
+	caller, err := board.ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return caller, err
+	}
+	if !caller.IsLead() {
+		return caller, errNotLead
+	}
+	return caller, board.CheckTeamSprint(ctx, tx, callerID, sprintID)
+}
+
+// StartRound is the lead's tool start_review_round. It opens the next round of a sprint's plan
+// review or product review, and makes the series when it is the first round. Rounds 1 to the
+// workflow's full_rounds are full reviews. A later round opens only while the last round left a
+// blocker or a major open, and looks only for those. From approval_from_round on, a round opens only
+// after the owner approved it. A change of the plan's scope opens a full round and starts the count
+// of the stuck rule again.
+func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.StartReviewRoundRequest) (*linkv1.StartReviewRoundResult, error) {
+	sprintID := req.GetSprintId()
+	if !validID(sprintID) {
+		return nil, errSprintUnknown
+	}
+	caller, err := callerLead(ctx, tx, callerID, sprintID)
+	if err != nil {
+		return nil, err
+	}
+	var projectID string
+	err = tx.QueryRow(ctx, "SELECT project_id FROM sprints WHERE id = $1", sprintID).Scan(&projectID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && projectID != caller.ProjectID {
+		return nil, errSprintUnknown
+	}
+	if err != nil {
+		return nil, err
+	}
+	kind := int32(req.GetKind())
+	if kind != kindPlan && kind != kindProduct {
+		return nil, invalid("The kind of a review must be plan or product.")
+	}
+	settings, err := board.SprintSettings(ctx, tx, sprintID)
+	if err != nil {
+		return nil, err
+	}
+	if kind == kindPlan && !settings.GetPlanReview() {
+		return nil, errPlanReviewOff
+	}
+	scoped := req.ScopeChange != nil
+	if scoped && (!validText(req.GetScopeChange(), maxScopeChangeBytes) || strings.TrimSpace(req.GetScopeChange()) == "") {
+		return nil, invalid("The change of scope must be nonblank text of at most 1,024 bytes.")
+	}
+
+	s, found, err := scanSeries(tx.QueryRow(ctx, "SELECT "+seriesColumns+" FROM review_series WHERE sprint_id = $1 AND kind = $2",
+		sprintID, kind))
+	if err != nil {
+		return nil, err
+	}
+	last := 0
+	if found {
+		if s.State == stateStuck {
+			return nil, errStuck
+		}
+		var open bool
+		if last, open, err = lastRound(ctx, tx, s.ID); err != nil {
+			return nil, err
+		}
+		if open {
+			return nil, invalid(fmt.Sprintf("Round %d of this review is open. Close it with close_review_round first.", last))
+		}
+	}
+	round := last + 1
+	full := scoped || round <= int(settings.GetFullRounds())
+	if found && !scoped {
+		if s.State == stateAccepted {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
+				"The owner ended this review as accepted, so no further round opens.")
+		}
+		if !full {
+			open, err := openMajors(ctx, tx, s.ID, last)
+			if err != nil {
+				return nil, err
+			}
+			if !open {
+				return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN, fmt.Sprintf(
+					"Round %d left no blocker or major open, and rounds after round %d look only for those, so the review is done.",
+					last, settings.GetFullRounds()))
+			}
+		}
+	}
+	if !found {
+		id, err := store.NewID()
+		if err != nil {
+			return nil, err
+		}
+		s = series{ID: id, ProjectID: projectID, SprintID: sprintID, Kind: kind, State: stateOpen}
+		if _, err := tx.Exec(ctx, "INSERT INTO review_series (id, project_id, sprint_id, kind, state) VALUES ($1, $2, $3, $4, $5)",
+			s.ID, s.ProjectID, s.SprintID, s.Kind, s.State); err != nil {
+			return nil, err
+		}
+	}
+	ownerApproved := false
+	if needsApproval(settings, round) {
+		if ownerApproved, err = approved(ctx, tx, s.ID, round); err != nil {
+			return nil, err
+		}
+		if !ownerApproved {
+			// A refused tool call commits its write, so the owner now sees the round waiting.
+			if s.State != stateWaiting {
+				if err := setState(ctx, tx, &s, stateWaiting); err != nil {
+					return nil, err
+				}
+				if err := saved(ctx, tx, s); err != nil {
+					return nil, err
+				}
+			}
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, fmt.Sprintf(
+				"Round %d waits for the owner's approval. The owner approves it, or tells you to stop reviewing and go on.", round))
+		}
+	}
+	mode := modeBlockers
+	if full {
+		mode = modeFull
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change) VALUES ($1, $2, $3, $4, $5)`,
+		s.ID, round, mode, ownerApproved, req.ScopeChange); err != nil {
+		return nil, err
+	}
+	if err := setState(ctx, tx, &s, stateOpen); err != nil {
+		return nil, err
+	}
+	// Review tasks of the sprint that the lead added before the round opened, and that no round
+	// holds yet, belong to it.
+	rows, err := tx.Query(ctx, `
+SELECT id FROM tasks WHERE sprint_id = $1 AND kind = 3 AND subject_task_id IS NULL AND series_id IS NULL
+    AND state IN ('queued', 'claimed')`, sprintID)
+	if err != nil {
+		return nil, err
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for _, taskID := range waiting {
+		if err := board.JoinRound(ctx, tx, taskID, s.ID, round); err != nil {
+			return nil, err
+		}
+	}
+	if err := saved(ctx, tx, s); err != nil {
+		return nil, err
+	}
+	return &linkv1.StartReviewRoundResult{SeriesId: s.ID, Round: uint32(round), Mode: linkv1.ReviewRoundMode(mode)}, nil
+}
+
+// JoinOpenRound makes review tasks that a lead added review tasks of the round of their sprint that
+// is open, if one is. A review task that the server added for a subject belongs to no round.
+func JoinOpenRound(ctx context.Context, tx *store.Tx, taskIDs []string) error {
+	for _, taskID := range taskIDs {
+		var seriesID *string
+		var round *int
+		err := tx.QueryRow(ctx, `
+SELECT r.series_id, r.number FROM tasks t
+JOIN review_series s ON s.sprint_id = t.sprint_id
+JOIN review_rounds r ON r.series_id = s.id AND r.closed_at IS NULL
+WHERE t.id = $1 AND t.kind = 3 AND t.subject_task_id IS NULL AND t.series_id IS NULL
+ORDER BY r.opened_at DESC LIMIT 1`, taskID).Scan(&seriesID, &round)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := board.JoinRound(ctx, tx, taskID, *seriesID, *round); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// finding is a stored finding as the close of a round reads it.
+type finding struct {
+	ID        string
+	Statement string
+	Settled   int32
+	Repeats   *string
+}
+
+func points(settled int32) int {
+	switch settled {
+	case severityBlockr:
+		return pointsBlocker
+	case severityMajor:
+		return pointsMajor
+	default:
+		return pointsMinor
+	}
+}
+
+// CloseRound is the lead's tool close_review_round. The lead names the groups of findings that
+// repeat each other; the first of a group is kept and the others count no points. The server adds
+// up the points of each statement. A statement is stuck when it has at least stuck_points and
+// stuck_share_percent of the round's points, or when it drew a major or a blocker in stuck_rounds
+// rounds since its count last started. Every stuck statement of the round waits for the owner at
+// once, and the series stops.
+func (r *Reviews) CloseRound(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.CloseReviewRoundRequest) (*linkv1.CloseReviewRoundResult, error) {
+	if !validID(req.GetSeriesId()) {
+		return nil, errSeriesUnknown
+	}
+	s, found, err := readSeries(ctx, tx, req.GetSeriesId())
+	if err != nil {
+		return nil, err
+	}
+	caller, err := board.ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	if !caller.IsLead() {
+		return nil, errNotLead
+	}
+	if !found || s.ProjectID != caller.ProjectID {
+		return nil, errSeriesUnknown
+	}
+	if err := board.CheckTeamSprint(ctx, tx, callerID, s.SprintID); err != nil {
+		return nil, err
+	}
+	round := int(req.GetRound())
+	var closed bool
+	err = tx.QueryRow(ctx, "SELECT closed_at IS NOT NULL FROM review_rounds WHERE series_id = $1 AND number = $2", s.ID, round).Scan(&closed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_SERIES_UNKNOWN, fmt.Sprintf("The review has no round %d.", round))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if closed {
+		return nil, invalid(fmt.Sprintf("Round %d is closed already.", round))
+	}
+	var unfinished []string
+	rows, err := tx.Query(ctx, `
+SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+WHERE t.series_id = $1 AND t.round = $2 AND t.state IN ('queued', 'claimed') ORDER BY t.number`, s.ID, round)
+	if err != nil {
+		return nil, err
+	}
+	if unfinished, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return nil, err
+	}
+	if len(unfinished) > 0 {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, fmt.Sprintf(
+			"The review %s of round %d is not finished. Close the round after its review tasks finish, or drop them.",
+			taskWords(unfinished), round))
+	}
+	rows, err = tx.Query(ctx, `
+SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE series_id = $1 AND round = $2 ORDER BY number`,
+		s.ID, round)
+	if err != nil {
+		return nil, err
+	}
+	findings, err := pgx.CollectRows(rows, pgx.RowToStructByPos[finding])
+	if err != nil {
+		return nil, err
+	}
+	repeats, err := checkRepeats(findings, req.GetRepeats(), round)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := board.SprintSettings(ctx, tx, s.SprintID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Every check is done, so the writes begin.
+	for repeat, kept := range repeats {
+		if _, err := tx.Exec(ctx, "UPDATE review_findings SET repeats_finding_id = $2 WHERE id = $1", repeat, kept); err != nil {
+			return nil, err
+		}
+	}
+	scores, err := r.score(ctx, tx, s, round, findings, repeats, settings)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE review_rounds SET closed_at = transaction_timestamp() WHERE series_id = $1 AND number = $2",
+		s.ID, round); err != nil {
+		return nil, err
+	}
+	state := stateStuck
+	if !anyStuck(scores) {
+		if state, err = stateAfter(ctx, tx, s.ID, round, settings); err != nil {
+			return nil, err
+		}
+	}
+	if err := setState(ctx, tx, &s, state); err != nil {
+		return nil, err
+	}
+	if err := saved(ctx, tx, s); err != nil {
+		return nil, err
+	}
+	return &linkv1.CloseReviewRoundResult{State: linkv1.ReviewSeriesState(state), Scores: scores}, nil
+}
+
+func anyStuck(scores []*linkv1.StatementScore) bool {
+	for _, score := range scores {
+		if score.GetStuck() {
+			return true
+		}
+	}
+	return false
+}
+
+func taskWords(labels []string) string {
+	if len(labels) == 1 {
+		return "task " + labels[0]
+	}
+	return "tasks " + strings.Join(labels[:len(labels)-1], ", ") + " and " + labels[len(labels)-1]
+}
+
+// checkRepeats returns, for each finding that repeats another, the finding that is kept. A group
+// names at least two findings of the round, and a finding is named at most once.
+func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int) (map[string]string, error) {
+	ofRound := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		ofRound[f.ID] = true
+	}
+	named := map[string]bool{}
+	repeats := map[string]string{}
+	for _, group := range groups {
+		ids := group.GetFindingIds()
+		if len(ids) < 2 {
+			return nil, invalid("A group of repeats names at least two findings, the kept one first.")
+		}
+		for i, id := range ids {
+			switch {
+			case !ofRound[id]:
+				return nil, invalid(fmt.Sprintf("%q is not a finding of round %d.", cutText(id, maxIDBytes), round))
+			case named[id]:
+				return nil, invalid(fmt.Sprintf("The finding %q is named in more than one place of the repeats.", id))
+			}
+			named[id] = true
+			if i > 0 {
+				repeats[id] = ids[0]
+			}
+		}
+	}
+	return repeats, nil
+}
+
+// score adds up the points of each statement of a round, applies the stuck rule, and stores the
+// scores and the stuck statements. A finding without a statement, and a finding that repeats
+// another, count no points.
+func (r *Reviews) score(ctx context.Context, tx *store.Tx, s series, round int, findings []finding, repeats map[string]string,
+	settings *webv1.WorkflowSettings,
+) ([]*linkv1.StatementScore, error) {
+	byStatement := map[string]int{}
+	majors := map[string]bool{}
+	var order []string
+	total := 0
+	for _, f := range findings {
+		if f.Statement == "" || repeats[f.ID] != "" || f.Repeats != nil {
+			continue
+		}
+		if _, seen := byStatement[f.Statement]; !seen {
+			order = append(order, f.Statement)
+		}
+		byStatement[f.Statement] += points(f.Settled)
+		total += points(f.Settled)
+		if f.Settled >= severityMajor {
+			majors[f.Statement] = true
+		}
+	}
+	// The round of the newest change of scope: rounds before it no longer count for the stuck rule.
+	var scopeRound int
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce(max(number), 0) FROM review_rounds WHERE series_id = $1 AND number <= $2 AND scope_change IS NOT NULL`,
+		s.ID, round).Scan(&scopeRound); err != nil {
+		return nil, err
+	}
+	stuckPoints, stuckShare, stuckRounds := int(settings.GetStuckPoints()), int(settings.GetStuckSharePercent()), int(settings.GetStuckRounds())
+	scores := make([]*linkv1.StatementScore, 0, len(order))
+	for _, statement := range order {
+		got := byStatement[statement]
+		share := got * 100 / total
+		var reasons []string
+		if (stuckPoints > 0 || stuckShare > 0) && got >= stuckPoints && got*100 >= stuckShare*total {
+			reasons = append(reasons, fmt.Sprintf("%d points, %d%% of round %d.", got, share, round))
+		}
+		if majors[statement] && stuckRounds > 0 {
+			rounds, err := majorRounds(ctx, tx, s.ID, statement, round, scopeRound)
+			if err != nil {
+				return nil, err
+			}
+			if len(rounds) >= stuckRounds {
+				reasons = append(reasons, "A major or a blocker in rounds "+numberWords(rounds)+".")
+			}
+		}
+		score := &linkv1.StatementScore{Statement: statement, Points: uint32(got), SharePercent: uint32(share), Stuck: len(reasons) > 0}
+		scores = append(scores, score)
+		if _, err := tx.Exec(ctx, `
+INSERT INTO review_scores (series_id, round, statement, points, share_percent, stuck) VALUES ($1, $2, $3, $4, $5, $6)`,
+			s.ID, round, statement, got, share, score.Stuck); err != nil {
+			return nil, err
+		}
+		if !score.Stuck {
+			continue
+		}
+		text, err := statementText(ctx, tx, s, statement)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO review_stuck (series_id, round, statement, text, reason) VALUES ($1, $2, $3, $4, $5)`,
+			s.ID, round, statement, text, strings.Join(reasons, " ")); err != nil {
+			return nil, err
+		}
+	}
+	return scores, nil
+}
+
+// majorRounds lists the rounds of a series, up to a round, in which a statement drew a counted major
+// or blocker since its count last started: after the owner's newest decision about it, and from the
+// newest change of scope on.
+func majorRounds(ctx context.Context, tx *store.Tx, seriesID, statement string, round, scopeRound int) ([]int, error) {
+	rows, err := tx.Query(ctx, `
+SELECT DISTINCT f.round FROM review_findings f
+WHERE f.series_id = $1 AND f.statement = $2 AND f.round <= $3 AND f.round >= $4 AND f.settled >= 2
+  AND f.repeats_finding_id IS NULL
+  AND f.round > coalesce((SELECT max(k.round) FROM review_stuck k
+      WHERE k.series_id = $1 AND k.statement = $2 AND k.decision IS NOT NULL), 0)
+ORDER BY f.round`, seriesID, statement, round, scopeRound)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
+func numberWords(numbers []int) string {
+	words := make([]string, len(numbers))
+	for i, n := range numbers {
+		words[i] = strconv.Itoa(n)
+	}
+	if len(words) == 1 {
+		return words[0]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}
+
+// statementText returns the text of a statement: an end result statement's text, a line of the
+// sprint's plan, or the owner's answer in the series. It is empty when the server holds no text.
+func statementText(ctx context.Context, q board.Querier, s series, statement string) (string, error) {
+	if !statementForm.MatchString(statement) {
+		return "", nil
+	}
+	number, _ := strconv.Atoi(statement[1:])
+	switch statement[0] {
+	case 'E':
+		text, _, _, err := board.Statement(ctx, q, s.ProjectID, number)
+		return text, err
+	case 'P':
+		var plan string
+		if err := q.QueryRow(ctx, "SELECT plan FROM sprints WHERE id = $1", s.SprintID).Scan(&plan); err != nil {
+			return "", err
+		}
+		lines := strings.Split(plan, "\n")
+		if number > len(lines) {
+			return "", nil
+		}
+		return cutText(strings.TrimSpace(lines[number-1]), maxNewTextBytes), nil
+	default:
+		var text string
+		err := q.QueryRow(ctx, "SELECT text FROM review_answers WHERE series_id = $1 AND number = $2", s.ID, number).Scan(&text)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return cutText(text, maxNewTextBytes), err
+	}
+}
+
+// Finish is what a review task of a round brings to its finish: its round, and the findings to
+// store after the Board finished the task.
+type Finish struct {
+	taskID   string
+	series   series
+	round    int
+	join     bool
+	findings []*linkv1.Finding
+}
+
+// CheckFinish checks the findings of a finish_task before the Board finishes the task. It returns
+// nil when the task is not a review task of a round and has no findings, or when the Board will
+// refuse the call because the caller does not hold the task. A review task that the lead added
+// belongs to the round of its sprint that is open, if it does not belong to a round yet.
+func CheckFinish(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.FinishTaskRequest) (*Finish, error) {
+	found := req.GetFindings()
+	caller, err := board.ReadAgent(ctx, tx, callerID)
+	if err != nil {
+		return nil, nil
+	}
+	var sprintID, state string
+	var kind int32
+	var subject, holder, seriesID *string
+	var round *int
+	err = tx.QueryRow(ctx, `
+SELECT sprint_id, kind, subject_task_id, holder_agent_id, state, series_id, round FROM tasks WHERE id = $1 AND project_id = $2`,
+		req.GetTaskId(), caller.ProjectID).Scan(&sprintID, &kind, &subject, &holder, &state, &seriesID, &round)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if holder == nil || *holder != callerID || state != "claimed" && state != "blocked" {
+		return nil, nil
+	}
+	if kind != int32(linkv1.TaskKind_TASK_KIND_REVIEW) || subject != nil {
+		if len(found) > 0 {
+			return nil, invalid("Only a review task of a review round has findings.")
+		}
+		return nil, nil
+	}
+	if len(found) > 0 && req.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		return nil, invalid("A review gives its findings only when it finishes as complete.")
+	}
+	finish := &Finish{taskID: req.GetTaskId(), findings: found}
+	if seriesID == nil {
+		var number int
+		var id string
+		err := tx.QueryRow(ctx, `
+SELECT r.series_id, r.number FROM review_series s JOIN review_rounds r ON r.series_id = s.id AND r.closed_at IS NULL
+WHERE s.sprint_id = $1 ORDER BY r.opened_at DESC LIMIT 1`, sprintID).Scan(&id, &number)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if len(found) > 0 {
+				return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_SERIES_UNKNOWN,
+					"No review round of the task's sprint is open, so the findings belong to no round.")
+			}
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		seriesID, round, finish.join = &id, &number, true
+	}
+	s, _, err := readSeries(ctx, tx, *seriesID)
+	if err != nil {
+		return nil, err
+	}
+	finish.series, finish.round = s, *round
+	var closed bool
+	if err := tx.QueryRow(ctx, "SELECT closed_at IS NOT NULL FROM review_rounds WHERE series_id = $1 AND number = $2",
+		s.ID, *round).Scan(&closed); err != nil {
+		return nil, err
+	}
+	if closed && len(found) > 0 {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE,
+			fmt.Sprintf("Round %d of the review is closed, so it takes no more findings.", *round))
+	}
+	if err := checkFindings(ctx, tx, s, found); err != nil {
+		return nil, err
+	}
+	return finish, nil
+}
+
+// checkFindings checks each finding: its statement, its severity or risk score by the kind of the
+// series, and its text. A statement E names a statement of the end result that was not removed, and
+// a statement O an answer of the owner in the series.
+func checkFindings(ctx context.Context, q board.Querier, s series, findings []*linkv1.Finding) error {
+	if len(findings) > maxFindings {
+		return invalid("A review gives at most 48 findings.")
+	}
+	for i, f := range findings {
+		place := fmt.Sprintf("Finding %d", i+1)
+		statement := f.GetStatement()
+		switch {
+		case !validLine(f.GetText(), maxFindingTextBytes):
+			return invalid(place + " needs a nonblank text of at most 384 bytes on one line.")
+		case statement != "" && (len(statement) > maxStatementBytes || !statementForm.MatchString(statement)):
+			return invalid(place + " names a statement as E, P or O and a number, such as E3, P12 or O1, or none.")
+		case s.Kind == kindPlan && f.RiskScore != nil:
+			return invalid(place + " has a risk score, which only a product review gives.")
+		case s.Kind == kindPlan && (f.GetSeverity() < linkv1.FindingSeverity_FINDING_SEVERITY_MINOR ||
+			f.GetSeverity() > linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER):
+			return invalid(place + " of a plan review needs the severity minor, major or blocker.")
+		case s.Kind == kindProduct && f.RiskScore == nil:
+			return invalid(place + " of a product review needs a risk score.")
+		}
+		if statement == "" || statement[0] == 'P' {
+			continue
+		}
+		number, _ := strconv.Atoi(statement[1:])
+		if statement[0] == 'E' {
+			_, removed, found, err := board.Statement(ctx, q, s.ProjectID, number)
+			if err != nil {
+				return err
+			}
+			if !found || removed {
+				return invalid(place + " names " + statement + ", which is no statement of the end result.")
+			}
+			continue
+		}
+		var answered bool
+		if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM review_answers WHERE series_id = $1 AND number = $2)",
+			s.ID, number).Scan(&answered); err != nil {
+			return err
+		}
+		if !answered {
+			return invalid(place + " names " + statement + ", which is no answer of the owner in this review.")
+		}
+	}
+	return nil
+}
+
+// settle returns the severity that counts: a plan review's severity, or the severity of a product
+// review's risk score.
+func settle(kind int32, f *linkv1.Finding) int32 {
+	if kind == kindPlan {
+		return int32(f.GetSeverity())
+	}
+	switch risk := f.GetRiskScore(); {
+	case risk >= riskBlocker:
+		return severityBlockr
+	case risk >= riskMajor:
+		return severityMajor
+	default:
+		return severityMinor
+	}
+}
+
+// Save joins the task to its round and stores its findings, after the Board finished the task.
+func (f *Finish) Save(ctx context.Context, tx *store.Tx) error {
+	if f == nil {
+		return nil
+	}
+	if f.join {
+		if err := board.JoinRound(ctx, tx, f.taskID, f.series.ID, f.round); err != nil {
+			return err
+		}
+	}
+	if len(f.findings) == 0 {
+		return nil
+	}
+	var next int
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(number), 0) + 1 FROM review_findings WHERE series_id = $1 AND round = $2",
+		f.series.ID, f.round).Scan(&next); err != nil {
+		return err
+	}
+	for _, finding := range f.findings {
+		id, err := store.NewID()
+		if err != nil {
+			return err
+		}
+		severity := int32(0)
+		if f.series.Kind == kindPlan {
+			severity = int32(finding.GetSeverity())
+		}
+		var risk *int32
+		if finding.RiskScore != nil {
+			value := int32(min(finding.GetRiskScore(), 1<<31-1))
+			risk = &value
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO review_findings (id, series_id, round, number, review_task_id, statement, severity, risk_score, text, settled)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, id, f.series.ID, f.round, next, f.taskID, finding.GetStatement(), severity,
+			risk, finding.GetText(), settle(f.series.Kind, finding)); err != nil {
+			return err
+		}
+		next++
+	}
+	return saved(ctx, tx, f.series)
+}
+
+// SeriesSprint returns the sprint of a review series, or found false.
+func SeriesSprint(ctx context.Context, q board.Querier, seriesID string) (string, bool, error) {
+	s, found, err := readSeries(ctx, q, seriesID)
+	return s.SprintID, found, err
+}
+
+// validID reports whether an identifier from a request can name a record.
+func validID(id string) bool {
+	return id != "" && len(id) <= maxIDBytes && utf8.ValidString(id) &&
+		!strings.ContainsFunc(id, func(r rune) bool { return r < 0x21 || r == 0x7f })
+}
+
+// validLine reports whether text is nonblank, short enough, and free of control characters.
+func validLine(s string, limit int) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= limit && utf8.ValidString(s) &&
+		!strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// validText reports whether text is short enough and holds no control character other than a line
+// break or a tab.
+func validText(s string, limit int) bool {
+	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 0x20 && r != '\n' && r != '\t' && r != '\r') || r == 0x7f
+	})
+}
+
+// cutText cuts text to at most limit bytes at a complete character.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end]
+}

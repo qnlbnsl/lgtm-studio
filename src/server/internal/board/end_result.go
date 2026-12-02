@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -200,6 +201,51 @@ DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2 AND revisi
 UPDATE end_result_statements SET text = $3, exclusion = $4, revision = $5 WHERE project_id = $1 AND number = $2`,
 		projectID, old.Number, text, exclusion, revision)
 	return err
+}
+
+// Statement returns the text of a statement of a project's end result, and whether it is removed.
+// It returns found false when the project has no statement of that number. The Reviews part reads
+// it for a finding that names E and a number, and for the text of a stuck statement.
+func Statement(ctx context.Context, q querier, projectID string, number int) (text string, removed, found bool, err error) {
+	err = q.QueryRow(ctx, "SELECT text, removed FROM end_result_statements WHERE project_id = $1 AND number = $2",
+		projectID, number).Scan(&text, &removed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, false, nil
+	}
+	return text, removed, err == nil, err
+}
+
+// DecideStatement applies the owner's decision about a stuck statement of the end result. A change
+// gives the statement a new text and keeps its earlier wording; a drop makes it an exclusion. The
+// decision makes a new revision of the end result. An agreed end result stays agreed, at the new
+// revision, because the owner made the change. The lead hears of the decision from the Reviews
+// part, so this function tells no one. A refusal is an owner's error with its code.
+func (b *Board) DecideStatement(ctx context.Context, tx *store.Tx, projectID string, number int, drop bool, text string) error {
+	statements, err := readStatements(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	old, ok := statements[number]
+	switch {
+	case !ok:
+		return ownerError{code: codeNotFound, sentence: "The end result has no statement " + strconv.Itoa(number) + "."}
+	case old.Removed:
+		return ownerError{code: codeFailedPrecondition, sentence: "Statement " + strconv.Itoa(number) + " was removed from the end result."}
+	}
+	if drop {
+		text = old.Text
+	}
+	var revision int
+	if err := tx.QueryRow(ctx, `
+UPDATE project_stages SET end_result_revision = end_result_revision + 1,
+    agreed_revision = CASE WHEN end_result_agreed THEN end_result_revision + 1 ELSE agreed_revision END
+WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision); err != nil {
+		return err
+	}
+	if err := changeStatement(ctx, tx, projectID, old, text, drop || old.Exclusion, revision); err != nil {
+		return err
+	}
+	return recordStage(tx, projectID)
 }
 
 // AgreeEndResult is the owner's agreement of a project's end result. The owner agrees the newest

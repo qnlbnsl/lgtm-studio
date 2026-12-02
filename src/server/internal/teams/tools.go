@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -347,11 +348,12 @@ var (
 // sprints.
 const roleTeamLead = "team_lead"
 
-// withParts carries the parts that SetBoard and SetRepositories install beside the record of
-// workers.
+// withParts carries the parts that SetBoard, SetReviews and SetRepositories install beside the
+// record of workers.
 type withParts struct {
 	Workers
 	work         *board.Board
+	reviews      *reviews.Reviews
 	repositories Repositories
 }
 
@@ -377,12 +379,25 @@ func (p *Part) work() *board.Board {
 	return p.parts().work
 }
 
+// SetReviews installs the Reviews part of sprint C, which answers start_review_round and
+// close_review_round and keeps the findings of a review task of a round. Call it once, before the
+// server serves. Without it, those two tools answer that the Reviews part is not installed, and a
+// finish stores no findings.
+func (p *Part) SetReviews(rounds *reviews.Reviews) {
+	parts := p.parts()
+	parts.reviews = rounds
+	p.workers = parts
+}
+
+var errReviewsMissing = errors.New("The Reviews part is not installed.")
+
 // boardToolSet returns the set of a tool of the Board, or false for another tool.
 func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
-		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject:
+		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
 		return setLead, true
 	case *linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask:
 		return setWorker, true
@@ -448,6 +463,18 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 		if err != nil {
 			return nil, err
 		}
+		// A review task that the lead adds while a round of its sprint is open belongs to that round.
+		if rounds := p.parts().reviews; rounds != nil {
+			var added []string
+			for i, task := range result.GetTasks() {
+				if i < len(tool.AddTasks.GetTasks()) && tool.AddTasks.GetTasks()[i].GetKind() == linkv1.TaskKind_TASK_KIND_REVIEW {
+					added = append(added, task.GetTaskId())
+				}
+			}
+			if err := reviews.JoinOpenRound(ctx, tx, added); err != nil {
+				return nil, err
+			}
+		}
 		reply.Result = &linkv1.CallToolResponse_AddTasks{AddTasks: result}
 	case *linkv1.CallToolRequest_UpdateTask:
 		result, err := work.UpdateTask(ctx, tx, callerID, tool.UpdateTask)
@@ -480,8 +507,19 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 		}
 		reply.Result = &linkv1.CallToolResponse_ClaimTask{ClaimTask: result}
 	case *linkv1.CallToolRequest_FinishTask:
+		// The findings of a review task of a round are checked before the Board finishes the task,
+		// because a refused call commits its write, and stored after.
+		var finish *reviews.Finish
+		if p.parts().reviews != nil {
+			if finish, err = reviews.CheckFinish(ctx, tx, callerID, tool.FinishTask); err != nil {
+				return nil, err
+			}
+		}
 		result, err := work.FinishTask(ctx, tx, callerID, tool.FinishTask)
 		if err != nil {
+			return nil, err
+		}
+		if err := finish.Save(ctx, tx); err != nil {
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_FinishTask{FinishTask: result}
@@ -509,6 +547,26 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_MoveProject{MoveProject: result}
+	case *linkv1.CallToolRequest_StartReviewRound:
+		rounds := p.parts().reviews
+		if rounds == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errReviewsMissing)
+		}
+		result, err := rounds.StartRound(ctx, tx, callerID, tool.StartReviewRound)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_StartReviewRound{StartReviewRound: result}
+	case *linkv1.CallToolRequest_CloseReviewRound:
+		rounds := p.parts().reviews
+		if rounds == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errReviewsMissing)
+		}
+		result, err := rounds.CloseRound(ctx, tx, callerID, tool.CloseReviewRound)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_CloseReviewRound{CloseReviewRound: result}
 	}
 	return reply, nil
 }

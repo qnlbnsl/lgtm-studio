@@ -1216,7 +1216,7 @@ SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.
     coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
-    t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, '')
+    t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 // listTasks reads the tasks that match a condition on t, with their history.
@@ -1229,12 +1229,16 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 		var t webv1.Task
 		var number, sprintNumber, kind, points, complexity int32
 		var state, harness, model string
-		var outcome, verdict, grade *int32
+		var outcome, verdict, grade, round *int32
 		var flags []int32
 		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
 			&t.DependsOnTaskIds, &t.DoneWhen, &points, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
 			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner,
-			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model)
+			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model,
+			&t.SeriesId, &round)
+		if round != nil {
+			t.Round = proto.Uint32(uint32(*round))
+		}
 		if verdict != nil {
 			value := webv1.ReviewVerdict(*verdict)
 			t.Verdict = &value

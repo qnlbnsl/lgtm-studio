@@ -17,6 +17,31 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
+// ReviewHandler answers the review calls of WorkService. The Reviews part implements it.
+type ReviewHandler interface {
+	WatchReviews(context.Context, *connect.Request[lgtmv1.WatchReviewsRequest], *connect.ServerStream[lgtmv1.WatchReviewsResponse]) error
+	DecideStatement(context.Context, *connect.Request[lgtmv1.DecideStatementRequest]) (*connect.Response[lgtmv1.DecideStatementResponse], error)
+	ApproveReviewRound(context.Context, *connect.Request[lgtmv1.ApproveReviewRoundRequest]) (*connect.Response[lgtmv1.ApproveReviewRoundResponse], error)
+}
+
+// reviewingWork is WorkService with its review calls answered by the Reviews part.
+type reviewingWork struct {
+	lgtmv1connect.WorkServiceHandler
+	reviews ReviewHandler
+}
+
+func (w reviewingWork) WatchReviews(ctx context.Context, req *connect.Request[lgtmv1.WatchReviewsRequest], stream *connect.ServerStream[lgtmv1.WatchReviewsResponse]) error {
+	return w.reviews.WatchReviews(ctx, req, stream)
+}
+
+func (w reviewingWork) DecideStatement(ctx context.Context, req *connect.Request[lgtmv1.DecideStatementRequest]) (*connect.Response[lgtmv1.DecideStatementResponse], error) {
+	return w.reviews.DecideStatement(ctx, req)
+}
+
+func (w reviewingWork) ApproveReviewRound(ctx context.Context, req *connect.Request[lgtmv1.ApproveReviewRoundRequest]) (*connect.Response[lgtmv1.ApproveReviewRoundResponse], error) {
+	return w.reviews.ApproveReviewRound(ctx, req)
+}
+
 // Options names the parts that the request handler serves.
 // A nil service handler leaves its procedures unimplemented behind the guard.
 type Options struct {
@@ -30,6 +55,9 @@ type Options struct {
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
 	Work lgtmv1connect.WorkServiceHandler
+	// Reviews answers the three review calls of WorkService beside Work: WatchReviews,
+	// DecideStatement and ApproveReviewRound. It is mounted only with Work.
+	Reviews ReviewHandler
 	// Connections is the owner's GitHub accounts. GetServer lists it when it is mounted.
 	Connections lgtmv1connect.ConnectionServiceHandler
 	// Usage is the limits and token usage of each account. GetServer lists it when it is mounted.
@@ -351,7 +379,11 @@ func NewHandler(options Options) http.Handler {
 				return []connect.HandlerOption{connect.WithReadMaxBytes(protectedReadMaxBytes)}
 			}
 		})
-		_, handler := lgtmv1connect.NewWorkServiceHandler(options.Work,
+		var work lgtmv1connect.WorkServiceHandler = options.Work
+		if options.Reviews != nil {
+			work = reviewingWork{WorkServiceHandler: options.Work, reviews: options.Reviews}
+		}
+		_, handler := lgtmv1connect.NewWorkServiceHandler(work,
 			protocol, guard, workDecoding, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler), workProcedures...)
 	}

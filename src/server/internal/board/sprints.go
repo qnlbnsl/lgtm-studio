@@ -319,7 +319,38 @@ func sprintFacts(ctx context.Context, q querier, sprint sprintRow, usersCannotSe
 	err := q.QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE state NOT IN ('done', 'dropped')), count(*) FILTER (WHERE state = 'review')
 FROM tasks WHERE sprint_id = $1`, sprint.ID).Scan(&facts.OpenTasks, &facts.TasksInReview)
+	if err != nil {
+		return facts, err
+	}
+	holds, err := reviewHolds(ctx, q, []string{sprint.ID})
+	hold := holds[sprint.ID]
+	facts.ProductReviewOpen, facts.StuckWaiting = hold.productOpen, hold.stuck
 	return facts, err
+}
+
+// reviewHold is what the review series of a sprint add to the gate review_closed from sprint C.
+type reviewHold struct{ productOpen, stuck bool }
+
+// reviewHolds reads, for each sprint, whether its product review is neither clean nor accepted, and
+// whether a stuck statement of its reviews waits for the owner. A sprint without a series is absent.
+func reviewHolds(ctx context.Context, q querier, sprintIDs []string) (map[string]reviewHold, error) {
+	rows, err := q.Query(ctx, `
+SELECT sprint_id, bool_or(kind = 2 AND state NOT IN (2, 5)), bool_or(state = 3)
+FROM review_series WHERE sprint_id = ANY($1) GROUP BY sprint_id`, sprintIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	holds := map[string]reviewHold{}
+	for rows.Next() {
+		var id string
+		var hold reviewHold
+		if err := rows.Scan(&id, &hold.productOpen, &hold.stuck); err != nil {
+			return nil, err
+		}
+		holds[id] = hold
+	}
+	return holds, rows.Err()
 }
 
 // MoveSprint is the lead's tool move_sprint. The lead makes the moves that the sprint's workflow
@@ -588,9 +619,15 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 	}
 	ids := make([]string, len(sprints))
 	byID := make(map[string]*webv1.Sprint, len(sprints))
-	kept := map[string]*webv1.Workflow{}
 	for i, s := range sprints {
 		ids[i], byID[s.Id] = s.Id, s
+	}
+	holds, err := reviewHolds(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	kept := map[string]*webv1.Workflow{}
+	for _, s := range sprints {
 		key := string(s.WorkflowSha256)
 		w, ok := kept[key]
 		if !ok {
@@ -605,7 +642,9 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			TasksInReview: int(counts.GetReview()),
 			Fix:           s.GetFix(),
 			// The lead states it with the move, so a fix sprint shows the move as open.
-			UsersCannotSee: true,
+			UsersCannotSee:    true,
+			ProductReviewOpen: holds[s.Id].productOpen,
+			StuckWaiting:      holds[s.Id].stuck,
 		})
 	}
 	rows, err = q.Query(ctx, `

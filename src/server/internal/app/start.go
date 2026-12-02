@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -354,6 +355,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
 	tools.SetBoard(work)
 	workService := board.NewService(work, workflows, sessions, follower, st.life)
+	// The Reviews part keeps the review rounds of each sprint in the Board's tables. The lead's two
+	// tools of rounds and the findings of a finish reach it through the Teams part.
+	rounds := reviews.New(s, work)
+	tools.SetReviews(rounds)
+	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
 	connectionService, err := connections.NewService(s, client, connections.Options{})
 	if err != nil {
@@ -407,6 +413,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Agents:      agentService,
 		Usage:       usageService,
 		Work:        workService,
+		Reviews:     reviewService,
 		Connections: connectionService,
 		Requests:    requestService,
 		Streams:     true,
