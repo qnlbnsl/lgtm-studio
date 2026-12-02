@@ -19,8 +19,11 @@ const (
 	guardGuarded        = "guarded"
 	guardCleanupPending = "cleanup_pending"
 	guardRefused        = "refused"
-	guardJournalLimit   = 64 << 10
-	guardPollInterval   = 20 * time.Millisecond
+	// guardKept is the phase of a start whose keeper holds the session. The keeper writes it, with
+	// its own identity and secret, before it starts the agent.
+	guardKept         = "kept"
+	guardJournalLimit = 64 << 10
+	guardPollInterval = 20 * time.Millisecond
 	// guardLeaseRetry is the pause between two tries of a lease's lock that a short-lived copy holds.
 	guardLeaseRetry = time.Millisecond
 	// guardLeaseWait bounds how long a journal write waits for such a copy to let go of the lock.
@@ -79,6 +82,25 @@ type guardJournal struct {
 	FirstCommit         *string         `json:"first_commit,omitempty"`
 	ReleaseReason       json.RawMessage `json:"release_reason,omitempty"`
 	GroupGone           bool            `json:"group_gone,omitempty"`
+
+	// The keeper of the start. KeeperDir holds the keeper's socket and the journal of its guard.
+	KeeperPID       int    `json:"keeper_pid,omitempty"`
+	KeeperStartTime uint64 `json:"keeper_start_time,omitempty"`
+	KeeperBoot      string `json:"keeper_boot,omitempty"`
+	KeeperSecret    string `json:"keeper_secret,omitempty"`
+	KeeperDir       string `json:"keeper_dir,omitempty"`
+	// KeeperSocket is the keeper's socket, in a short private folder outside the state folder.
+	KeeperSocket string `json:"keeper_socket,omitempty"`
+	// Worktree says that the start asked for a worktree of its own, which the release removes when
+	// it is clean. SharedClaimAgent is the agent whose claim the start shares. A client that attaches
+	// to the start after a restart reads both.
+	Worktree         bool   `json:"worktree,omitempty"`
+	SharedClaimAgent string `json:"shared_claim_agent,omitempty"`
+}
+
+// kept reports whether a keeper wrote the record.
+func (r guardJournal) kept() bool {
+	return r.KeeperPID > 1 && r.KeeperStartTime > 0 && r.KeeperBoot != "" && r.KeeperDir != "" && r.KeeperSocket != ""
 }
 
 func (r guardJournal) pendingWithoutLaunch() bool {
@@ -87,7 +109,7 @@ func (r guardJournal) pendingWithoutLaunch() bool {
 
 func (r guardJournal) noProcessIdentity() bool {
 	return r.SupervisorPID == 0 && r.SupervisorStartTime == 0 &&
-		r.GuardPID == 0 && r.GroupID == 0 && r.GuardStartTime == 0 && r.BootIdentity == ""
+		r.GuardPID == 0 && r.GroupID == 0 && r.GuardStartTime == 0 && r.BootIdentity == "" && r.KeeperPID == 0
 }
 
 func (r guardJournal) hasProcessIdentity() bool {
@@ -268,7 +290,7 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 	for ctx.Err() == nil {
 		err = unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
-			return recoverGuardUnderLease(path, lease, probe)
+			return recoverGuardUnderLease(ctx, path, lease, probe)
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) {
 			return errGuardJournal
@@ -281,7 +303,7 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 				// The supervisor may have exited between observing the lock and
 				// probing its identity. Retry once under the lease.
 				if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
-					return recoverGuardUnderLease(path, lease, probe)
+					return recoverGuardUnderLease(ctx, path, lease, probe)
 				}
 				// The supervisor is gone, and the guard that shares its lease still holds it.
 				if !record.GroupGone {
@@ -298,13 +320,16 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 	return ctx.Err()
 }
 
-func recoverGuardUnderLease(path string, lease *os.File, probe func(int) (guardIdentity, error)) error {
+func recoverGuardUnderLease(ctx context.Context, path string, lease *os.File, probe func(int) (guardIdentity, error)) error {
 	record, err := readGuardJournal(path)
 	if err != nil {
 		return errGuardJournal
 	}
 	if record.pendingWithoutLaunch() {
 		return nil
+	}
+	if record.kept() {
+		return recoverKeptUnderLease(ctx, path, lease, record)
 	}
 	hasIdentity := record.hasProcessIdentity()
 	switch record.Phase {

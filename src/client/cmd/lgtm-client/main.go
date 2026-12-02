@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 )
@@ -37,6 +38,21 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		switch args[0] {
 		case "agent-guard":
 			return runner.GuardMain()
+		case runner.KeeperRole:
+			// The keeper of one agent, which the client starts and which outlives it.
+			return runner.KeeperMain()
+		case runner.EndAgentsRole:
+			// The removal of the client ends every agent of the machine first.
+			dir, err := config.StateDir(os.Getenv)
+			if err != nil {
+				fmt.Fprintln(stderr, "Set LGTM_CLIENT_STATE_DIR to an absolute state folder path.")
+				return 1
+			}
+			if runner.EndAgentsMain(dir) != 0 {
+				fmt.Fprintln(stderr, "Some agents of this machine could not be ended.")
+				return 1
+			}
+			return 0
 		case "folder-init":
 			return folders.InitRepositoryMain()
 		case "version":

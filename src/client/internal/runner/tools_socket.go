@@ -160,6 +160,9 @@ func (r *Runner) openToolSocket() (string, error) {
 		return r.tools.path, nil
 	}
 	path := filepath.Join(r.dir, toolsSocketName)
+	if r.opts.toolsSocket != "" {
+		path = r.opts.toolsSocket
+	}
 	// A socket of an earlier run of this client is stale: the state folder has one client.
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {

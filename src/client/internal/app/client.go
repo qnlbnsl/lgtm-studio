@@ -200,6 +200,9 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, filepath.Join(dir, ".credentials.json"), true), codex)
 }
 
+// fixtureKeeperClientWait is how long a keeper of a scripted test client waits without a client.
+const fixtureKeeperClientWait = 2 * time.Minute
+
 func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string) error {
 	filter := linkOptions.Filter
 	settings := runner.Options{
@@ -217,11 +220,21 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		},
 		Refresh:           filter.Refresh,
 		GuardStartupLimit: opts.GuardStartupLimit,
+		// Every agent runs in a keeper, which outlives this process. The client's end detaches.
+		Keepers: true,
+	}
+	if signIn := runnerSignInSource(opts); signIn != nil {
+		settings.Secrets = func() []string {
+			values, _ := signIn()
+			return secretForms(values...)
+		}
 	}
 	if fixture := opts.Runner; fixture != nil {
 		settings.HelperExecutable = fixture.HelperExecutable
 		settings.Launch = runner.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
 		settings.Checkpoint = fixture.Checkpoint
+		// A keeper of a scripted test client ends within minutes when its test is gone.
+		settings.KeeperClientWait = fixtureKeeperClientWait
 		linkOptions.RunnerCheckpoint = fixture.Checkpoint
 		linkOptions.StoreOptions.MaxBytes = int64(fixture.BufferBytes)
 	} else {

@@ -70,6 +70,21 @@ type Options struct {
 	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
 	// the first report. Zero means the production value of 120 seconds.
 	GuardStartupLimit time.Duration
+
+	// Keepers starts every agent in a keeper of its own, which outlives the client process. The
+	// client attaches to the keepers that live at its recovery, and leaves them at its end.
+	Keepers bool
+	// Secrets returns the filter's secrets in every form, for the keepers' own filter.
+	Secrets func() []string
+	// KeeperClientWait is how long a keeper waits without any client before it ends its agent.
+	// Zero means one hour.
+	KeeperClientWait time.Duration
+
+	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
+	// keeper: it opens no folder and makes or removes no worktree.
+	keeperCheckout *folders.Reserved
+	// toolsSocket replaces the path of the tools socket inside a keeper, which keeps it short.
+	toolsSocket string
 }
 
 const (
@@ -114,6 +129,9 @@ type Runner struct {
 	workers sync.WaitGroup
 	done    chan struct{}
 	fault   error
+
+	programOnce sync.Once
+	programSum  []byte
 }
 
 type lead struct {
@@ -148,6 +166,15 @@ type lead struct {
 	toolKey      toolKey
 	turnReports  sync.WaitGroup
 	promptWrites sync.WaitGroup
+
+	// keeper is the connection to the start's keeper. kept says that the start's keeper outlived an
+	// earlier client process, and that this process attached it. beforeStart says that the start
+	// ends before its AgentStarted was numbered.
+	keeper      *keeperLink
+	kept        bool
+	beforeStart bool
+	// textTaken counts the bytes of text that the client numbered from the start's keeper.
+	textTaken uint64
 }
 
 type releaseEvidence struct {
@@ -197,9 +224,13 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		return nil, errGuardJournal
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Runner{
+	r := &Runner{
 		opts: opts, dir: dir, adapter: adapter, codex: codex, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
-	}, nil
+	}
+	if opts.Keepers && opts.Secrets != nil {
+		r.workers.Go(r.refreshKeeperSecrets)
+	}
+	return r, nil
 }
 
 func (r *Runner) journalPath(id string) string {
@@ -216,6 +247,11 @@ func newLead(agent, id, run string) *lead {
 
 // Admit reserves preparation and prompt turns before the next command is dispatched.
 func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), error) {
+	if r.opts.Keepers && validKeptCommand(cmd) {
+		if run, ok := r.admitKept(cmd, canStart); ok {
+			return run, nil
+		}
+	}
 	switch cmd.GetAction().(type) {
 	case *linkv1.Command_StartAgent:
 		return r.admitStart(cmd.GetId(), cmd.GetStartAgent(), canStart)
@@ -242,6 +278,21 @@ func (r *Runner) Admit(cmd *linkv1.Command, canStart func() bool) (func(context.
 	default:
 		return nil, errRunnerCommand
 	}
+}
+
+// validKeptCommand checks a command of an agent as Admit checks it.
+func validKeptCommand(cmd *linkv1.Command) bool {
+	switch action := cmd.GetAction().(type) {
+	case *linkv1.Command_Prompt:
+		return validTarget(action.Prompt.GetAgentId(), action.Prompt.GetStartId()) && action.Prompt.GetTurn() != 0
+	case *linkv1.Command_Steer:
+		return validTarget(action.Steer.GetAgentId(), action.Steer.GetStartId())
+	case *linkv1.Command_CancelTurn:
+		return validTarget(action.CancelTurn.GetAgentId(), action.CancelTurn.GetStartId()) && action.CancelTurn.GetTurn() != 0
+	case *linkv1.Command_StopAgent:
+		return validTarget(action.StopAgent.GetAgentId(), action.StopAgent.GetStartId())
+	}
+	return false
 }
 
 func validTarget(agent, start string) bool {
@@ -325,7 +376,8 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 		}
 	}
 	l.held = l.held && count < r.opts.Limit
-	l.worktree = l.held && request.WorktreeBranch != nil
+	l.worktree = l.held && request.WorktreeBranch != nil && r.opts.keeperCheckout == nil
+	l.record.Worktree, l.record.SharedClaimAgent = l.worktree, request.GetSharedClaimAgentId()
 	r.leads[id] = l
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.runStart(ctx, l, request, canStart)
@@ -344,6 +396,9 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	}
 	if reason != startPrepared {
 		return r.finishStartup(ctx, l, reason)
+	}
+	if r.opts.Keepers {
+		return r.runKeeperStart(ctx, setupCtx, l, request)
 	}
 	// The instructions enter the session when it opens, so they are fetched before the guard
 	// spawns.
@@ -427,6 +482,9 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	var checkout *folders.Reserved
 	switch {
 	case !l.held:
+	case r.opts.keeperCheckout != nil:
+		// The keeper's client opened and checked the folder, and keeps its claim.
+		checkout = r.opts.keeperCheckout
 	case r.opts.Refresh != nil && r.opts.Refresh() != nil:
 	case !r.safeKey(request.ResolvedPath, 8192),
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
@@ -598,8 +656,11 @@ func (r *Runner) finishStartup(ctx context.Context, l *lead, reason linkv1.Agent
 	r.mu.Lock()
 	stopping := l.endReason != 0 || l.interrupted
 	process := l.process
+	if l.keeper != nil {
+		stopping = stopping || !l.keeper.alive()
+	}
 	r.mu.Unlock()
-	if process != nil && !stopping {
+	if (process != nil || l.keeper != nil) && !stopping {
 		_ = r.checkpoint(ctx, "before-startup-teardown", l, 0)
 	}
 	r.mu.Lock()
@@ -718,6 +779,9 @@ func (r *Runner) signalEndLocked(l *lead, reason linkv1.AgentReportReason, halt 
 	if l.process != nil {
 		_ = l.process.Stop()
 	}
+	if l.keeper != nil {
+		l.keeper.endNow()
+	}
 }
 
 func (r *Runner) haltReadLocked(l *lead) {
@@ -775,11 +839,17 @@ func waitRelease(ctx context.Context, job *releaseJob) error {
 // place, and sets evidence.WorktreeRemoved. A release that was sealed before keeps the earlier
 // answer.
 func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
-	ctx, cancel := context.WithTimeout(context.Background(), acpCleanupLimit)
-	defer cancel()
 	r.mu.Lock()
 	process, session, latch := l.process, l.session, l.stopLatch
+	kept := l.keeper != nil || l.record.kept()
 	r.mu.Unlock()
+	// A keeper ends its agent and lets go of the lease before its proof can be read.
+	limit := acpCleanupLimit
+	if kept {
+		limit = keeperEndLimit
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
 	if latch != nil {
 		select {
 		case <-latch:
@@ -815,9 +885,11 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		}
 	}
 	if record.hasProcessIdentity() && !record.GroupGone || record.AgentID != l.agent ||
-		record.StartID != l.id || record.RunID != l.run {
+		record.StartID != l.id || record.RunID != l.run && !l.kept {
 		return errGuardUnproved
 	}
+	// A kept start is released by the run that attached it.
+	record.RunID = l.run
 	var saved releaseEvidence
 	sealed := json.Unmarshal(record.ReleaseReason, &saved) == nil && saved.Sealed
 	if !sealed {
@@ -826,7 +898,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	if evidence.Reason != 0 {
 		if sealed {
 			evidence.WorktreeRemoved = saved.WorktreeRemoved
-		} else if !evidence.Unheld {
+		} else if !evidence.Unheld && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal.
 			path := record.CheckoutPath
@@ -962,6 +1034,9 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 		// The numbered event wins. Recovery can safely repeat the evidence.
 		r.fault = err
 	}
+	if l.record.kept() {
+		r.removeKeeperFiles(l.record)
+	}
 	delete(r.leads, start)
 	return number, nil
 }
@@ -975,11 +1050,16 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 		if !l.held {
 			continue
 		}
-		record, err := readGuardJournal(r.journalPath(l.id))
+		path := r.journalPath(l.id)
+		if l.record.kept() {
+			// The guard that the keeper's runner started proves whether the group lives.
+			path = keeperInnerJournal(l.record)
+		}
+		record, err := readGuardJournal(path)
 		live := false
 		if err == nil && record.hasProcessIdentity() && !record.GroupGone {
 			live, err = guardGroupHasLiveMembers(record.GroupID)
-			if current, readErr := readGuardJournal(r.journalPath(l.id)); readErr != nil {
+			if current, readErr := readGuardJournal(path); readErr != nil {
 				return errGuardJournal
 			} else if current.GroupGone {
 				live, err = false, nil
@@ -1007,12 +1087,24 @@ func (r *Runner) Recover(ctx context.Context) error {
 		evidence releaseEvidence
 	}
 	var releases []pending
+	var kept []*lead
 	heldAgents := make(map[string]bool)
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		path := filepath.Join(r.dir, entry.Name())
+		// A keeper that outlived the earlier client keeps its agent, and this client attaches it.
+		if record, err := readGuardJournal(path); err == nil && r.journalPath(record.StartID) == path {
+			if l := r.keeperRecovery(ctx, record); l != nil {
+				if heldAgents[l.agent] || len(heldAgents) == 64 {
+					return errGuardJournal
+				}
+				heldAgents[l.agent] = true
+				kept = append(kept, l)
+				continue
+			}
+		}
 		if err := recoverGuard(ctx, path, nil); err != nil {
 			// An earlier agent that still runs is named, so the client can say which one.
 			var running *EarlierAgentRunning
@@ -1073,6 +1165,11 @@ func (r *Runner) Recover(ctx context.Context) error {
 			r.startReleaseLocked(l, release.evidence)
 		}
 	}
+	for _, l := range kept {
+		r.leads[l.id] = l
+		link := l.keeper
+		r.workers.Go(func() { r.readKeeper(l, link) })
+	}
 	return nil
 }
 
@@ -1083,6 +1180,11 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 		r.closing = true
 		for _, l := range r.leads {
 			if l.interrupted && l.endReason == 0 {
+				continue
+			}
+			// The client's end detaches from a keeper. The keeper keeps the agent for the next client.
+			if l.keeper != nil && l.keeper.alive() && l.release == nil {
+				l.keeper.conn.close()
 				continue
 			}
 			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED, true)

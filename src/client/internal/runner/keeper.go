@@ -1,0 +1,804 @@
+package runner
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The keeper of an agent is a process of the client program, started with the role agent-keeper.
+// It holds the agent's session in a runner of its own, which starts the agent under the guard of
+// sprint 9 as before: keeper, supervisor, the guard's leader and the adapter. The keeper leads a
+// session of its own, so neither the client's end nor a signal to the client's group reaches it.
+// It serves the keeper protocol on a socket in its folder, and it ends its agent only on EndNow, on
+// SIGTERM, or after an hour without any client.
+
+// keeperHandoff is what the client gives a new keeper, on a pipe.
+type keeperHandoff struct {
+	ParentPID   int
+	JournalPath string
+	Dir         string
+	// Request is the encoded StartAgent.
+	Request      []byte
+	StartID      string
+	Launch       adapterLaunch
+	Env          []string
+	RunID        string
+	Workspace    string
+	Checkout     string
+	Branch       *string       `json:",omitempty"`
+	Unborn       bool          `json:",omitempty"`
+	StartupLimit time.Duration `json:",omitempty"`
+	// ClientWait is how long the keeper waits without any client. Zero means one hour.
+	ClientWait time.Duration `json:",omitempty"`
+	// SocketDir is the short private folder of the keeper's sockets, made by the client.
+	SocketDir string
+}
+
+const (
+	keeperHandoffFD = 3
+	keeperLeaseFD   = 4
+	keeperDirFD     = 5
+	keeperStatusFD  = 6
+
+	// keeperReady is the byte that the keeper writes once its record and its socket are ready.
+	keeperReady = 'k'
+	// keeperHandoffLimit bounds the handoff. A StartAgent is at most 64 kibibytes.
+	keeperHandoffLimit = 1 << 20
+	// keeperAttachLimit bounds the wait for the first frame of a connection.
+	keeperAttachLimit = 10 * time.Second
+	// keeperAttachedBudget bounds the commands that Attached names, below the frame limit.
+	keeperAttachedBudget = keeperFrameLimit - 8<<10
+)
+
+var errKeeperStart = errors.New("runner: the keeper could not start")
+
+// KeeperMain runs the keeper of one agent with the descriptors that the client passed.
+func KeeperMain() int {
+	var handoffStat, statusStat unix.Stat_t
+	if !guardPipeFD(keeperHandoffFD, unix.O_RDONLY, &handoffStat) ||
+		!guardPipeFD(keeperStatusFD, unix.O_WRONLY, &statusStat) || !isGuardPrivateFile(keeperLeaseFD) {
+		return 1
+	}
+	for fd := keeperHandoffFD; fd <= keeperStatusFD; fd++ {
+		unix.CloseOnExec(fd)
+	}
+	handoffFile := os.NewFile(keeperHandoffFD, "keeper handoff")
+	lease := os.NewFile(keeperLeaseFD, "keeper lease")
+	status := os.NewFile(keeperStatusFD, "keeper status")
+	data, err := io.ReadAll(io.LimitReader(handoffFile, keeperHandoffLimit+1))
+	closeGuardFiles(handoffFile)
+	var handoff keeperHandoff
+	if err != nil || len(data) > keeperHandoffLimit || json.Unmarshal(data, &handoff) != nil ||
+		!filepath.IsAbs(handoff.Checkout) || filepath.Clean(handoff.Checkout) != handoff.Checkout {
+		closeGuardFiles(lease, status)
+		return 1
+	}
+	// The session names the folder by its path, so the descriptor carries it.
+	dir := os.NewFile(keeperDirFD, handoff.Checkout)
+	k, err := openKeeper(handoff, lease, dir)
+	if err != nil {
+		closeGuardFiles(lease, dir, status)
+		return 1
+	}
+	if !writeGuardByte(status, keeperReady) {
+		closeGuardFiles(status)
+		k.close()
+		return 1
+	}
+	closeGuardFiles(status)
+	return k.run()
+}
+
+// keeper is the state of one keeper process.
+type keeper struct {
+	handoff  keeperHandoff
+	request  *linkv1.StartAgent
+	secret   []byte
+	program  []byte
+	listener net.Listener
+	socket   string
+	lease    *os.File
+	checkout *os.File
+	inner    *Runner
+	filter   keeperFilter
+	ctx      context.Context
+	stop     context.CancelFunc
+
+	mu           sync.Mutex
+	conn         *keeperConn
+	reports      []*keeperv1.Report
+	reportBytes  int
+	sequence     uint64
+	space        chan struct{}
+	commands     []*keeperv1.TakenCommand
+	byCommand    map[string]*keeperv1.TakenCommand
+	tools        map[string]*keeperWait[*keeperv1.ToolAnswer]
+	toolOrder    []string
+	guidance     *keeperWait[*keeperv1.Instructions]
+	gone         *keeperv1.GroupGone
+	ending       bool
+	acknowledged bool
+	changed      chan struct{}
+}
+
+// keeperWait is one question of the keeper that waits for the client's answer.
+type keeperWait[T any] struct {
+	frame  *keeperv1.KeeperFrame
+	done   chan struct{}
+	answer T
+}
+
+// privateKeeperFolder reports whether a path is a folder of this user that only this user can use.
+func privateKeeperFolder(path string) bool {
+	var info unix.Stat_t
+	return unix.Lstat(path, &info) == nil && info.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		info.Mode&0o777 == 0o700 && int(info.Uid) == os.Geteuid()
+}
+
+// validKeeperSocketDir reports whether a path names a keeper's socket folder.
+func validKeeperSocketDir(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		strings.HasPrefix(filepath.Base(path), keeperSocketPrefix)
+}
+
+// openKeeper checks the handoff against the journal, opens the socket and writes the keeper's
+// record. Nothing of the agent runs yet.
+func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
+	journalDir := filepath.Dir(handoff.JournalPath)
+	if handoff.ParentPID <= 1 || handoff.ParentPID != os.Getppid() ||
+		!filepath.IsAbs(handoff.JournalPath) || filepath.Clean(handoff.JournalPath) != handoff.JournalPath ||
+		filepath.Ext(handoff.JournalPath) != ".json" || filepath.Dir(handoff.Dir) != journalDir ||
+		filepath.Clean(handoff.Dir) != handoff.Dir || !validGuardLease(handoff.JournalPath, lease) {
+		return nil, errKeeperStart
+	}
+	request := &linkv1.StartAgent{}
+	if proto.Unmarshal(handoff.Request, request) != nil {
+		return nil, errKeeperStart
+	}
+	record, err := readGuardJournal(handoff.JournalPath)
+	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) ||
+		record.StartID != handoff.StartID || record.AgentID != request.GetAgentId() ||
+		record.CheckoutPath != handoff.Checkout {
+		return nil, errKeeperStart
+	}
+	if !privateKeeperFolder(handoff.Dir) || !validKeeperSocketDir(handoff.SocketDir) ||
+		!privateKeeperFolder(handoff.SocketDir) {
+		return nil, errKeeperStart
+	}
+	secret := make([]byte, keeperSecretBytes)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, errKeeperStart
+	}
+	self, err := nativeGuardProcess(os.Getpid())
+	boot, bootErr := nativeGuardBoot()
+	if err != nil || bootErr != nil || self.start == 0 {
+		return nil, errKeeperStart
+	}
+	socket := filepath.Join(handoff.SocketDir, keeperSocketName)
+	_ = os.Remove(socket)
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, errKeeperStart
+	}
+	record.Phase = guardKept
+	record.KeeperPID, record.KeeperStartTime, record.KeeperBoot = os.Getpid(), self.start, boot
+	record.KeeperSecret, record.KeeperDir = hex.EncodeToString(secret), handoff.Dir
+	record.KeeperSocket = socket
+	if writeGuardJournal(handoff.JournalPath, record) != nil {
+		_ = listener.Close()
+		return nil, errKeeperStart
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	k := &keeper{
+		handoff: handoff, request: request, secret: secret, program: programSHA256(),
+		listener: listener, socket: socket, lease: lease, checkout: dir, ctx: ctx, stop: stop,
+		space: make(chan struct{}), byCommand: make(map[string]*keeperv1.TakenCommand),
+		tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1),
+	}
+	return k, nil
+}
+
+// programSHA256 returns the SHA-256 of the running program, or nil when it cannot be read.
+func programSHA256() []byte {
+	path, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return nil
+	}
+	return hash.Sum(nil)
+}
+
+func (k *keeper) close() {
+	_ = k.listener.Close()
+	_ = os.Remove(k.socket)
+	removeKeeperSockets(k.handoff.SocketDir)
+	closeGuardFiles(k.lease, k.checkout)
+	k.stop()
+}
+
+// run starts the agent and serves clients until the agent is gone and a client took the end.
+func (k *keeper) run() int {
+	defer k.close()
+	// A hangup or an interrupt changes nothing. They are caught rather than ignored, so the agent's
+	// processes start with the default disposition. SIGTERM ends the agent as a stop does.
+	quiet := make(chan os.Signal, 1)
+	signal.Notify(quiet, unix.SIGHUP, unix.SIGINT)
+	defer signal.Stop(quiet)
+	go func() {
+		for range quiet {
+		}
+	}()
+	terms := make(chan os.Signal, 1)
+	signal.Notify(terms, unix.SIGTERM)
+	defer signal.Stop(terms)
+
+	helper, err := os.Executable()
+	if err != nil {
+		return 1
+	}
+	inner, err := New(k.ctx, Options{
+		StateDir: k.handoff.Dir, Env: k.handoff.Env, Limit: 1, HelperExecutable: helper,
+		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
+			return k.handoff.Launch, nil
+		},
+		Filter: k.filter.outputFilter(), RunID: k.handoff.RunID, Emit: k.emit, SpaceAvailable: k.spaceAvailable,
+		Instructions: k, Tools: k, Workspace: k.handoff.Workspace, GuardStartupLimit: k.handoff.StartupLimit,
+		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName),
+		keeperCheckout: &folders.Reserved{
+			Dir: k.checkout, Path: k.handoff.Checkout, Branch: k.handoff.Branch, Unborn: k.handoff.Unborn,
+		},
+	})
+	if err != nil {
+		return 1
+	}
+	k.inner = inner
+	start, err := inner.Admit(&linkv1.Command{
+		Id: k.handoff.StartID, Action: &linkv1.Command_StartAgent{StartAgent: k.request},
+	}, nil)
+	if err != nil {
+		return 1
+	}
+	go func() { _, _ = start(k.ctx) }()
+	go k.accept()
+
+	wait := k.clientWait()
+	detached := time.Now()
+	for {
+		k.mu.Lock()
+		gone, attached, acknowledged := k.gone != nil, k.conn != nil, k.acknowledged
+		k.mu.Unlock()
+		if gone && acknowledged {
+			break
+		}
+		var expire <-chan time.Time
+		var timer *time.Timer
+		switch {
+		case attached:
+			detached = time.Time{}
+		case detached.IsZero():
+			detached = time.Now()
+		}
+		if !attached {
+			left := time.Until(detached.Add(wait))
+			if left <= 0 {
+				if gone {
+					break
+				}
+				// An hour without any client: the agent ends as a stop ends it.
+				k.endNow()
+				continue
+			}
+			timer = time.NewTimer(left)
+			expire = timer.C
+		}
+		select {
+		case <-terms:
+			k.endNow()
+		case <-expire:
+		case <-k.changed:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+	return k.finish()
+}
+
+func (k *keeper) clientWait() time.Duration {
+	if k.handoff.ClientWait > 0 {
+		return k.handoff.ClientWait
+	}
+	return keeperClientWait
+}
+
+// finish ends the keeper after the agent is gone.
+func (k *keeper) finish() int {
+	ctx, cancel := context.WithTimeout(context.Background(), acpCleanupLimit)
+	defer cancel()
+	_ = k.inner.Shutdown(ctx)
+	k.mu.Lock()
+	conn := k.conn
+	k.mu.Unlock()
+	if conn != nil {
+		conn.close()
+	}
+	return 0
+}
+
+// wake tells the main loop that its state changed.
+func (k *keeper) wake() {
+	select {
+	case k.changed <- struct{}{}:
+	default:
+	}
+}
+
+// endNow ends the agent at once, as a stop does. The keeper keeps the end as the client's ack.
+func (k *keeper) endNow() {
+	k.mu.Lock()
+	k.acknowledged = true
+	ending := k.ending
+	k.ending = true
+	k.mu.Unlock()
+	k.wake()
+	if ending {
+		return
+	}
+	stop, err := k.inner.Admit(&linkv1.Command{
+		Id: "end-now", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+			AgentId: k.request.GetAgentId(), StartId: k.handoff.StartID,
+		}},
+	}, nil)
+	if err == nil {
+		go func() { _, _ = stop(k.ctx) }()
+	}
+}
+
+// accept serves the keeper's socket until the keeper ends.
+func (k *keeper) accept() {
+	for {
+		conn, err := k.listener.Accept()
+		if err != nil {
+			if k.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		go k.serve(conn)
+	}
+}
+
+// serve checks a client's Attach, makes it the attached client and reads its frames.
+func (k *keeper) serve(raw net.Conn) {
+	_ = raw.SetReadDeadline(time.Now().Add(keeperAttachLimit))
+	first, err := readKeeperFrame(raw)
+	attach := first.GetAttach()
+	if err != nil || attach == nil || subtle.ConstantTimeCompare(attach.GetSecret(), k.secret) != 1 {
+		_ = raw.Close()
+		return
+	}
+	_ = raw.SetReadDeadline(time.Time{})
+	conn := newKeeperConn(raw)
+	if attach.Secrets != nil {
+		k.filter.set(attach.GetSecrets().GetSecrets())
+	}
+
+	// The inner runner's lock is never taken under the keeper's lock.
+	session, idle := k.innerState()
+	k.mu.Lock()
+	previous := k.conn
+	k.conn = conn
+	k.dropReportsLocked(attach.GetReportsTaken())
+	attached := &keeperv1.Attached{
+		ProtocolVersion: keeperProtocolVersion, KeeperProgramSha256: k.program,
+		AgentId: k.request.GetAgentId(), StartId: k.handoff.StartID, SessionId: session,
+		Idle:     idle && len(k.tools) == 0 && k.guidance == nil,
+		Commands: k.attachedCommandsLocked(),
+	}
+	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
+	for _, report := range k.reports {
+		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
+	}
+	for _, id := range k.toolOrder {
+		conn.push(k.tools[id].frame)
+	}
+	if k.guidance != nil {
+		conn.push(k.guidance.frame)
+	}
+	if k.gone != nil {
+		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_GroupGone{GroupGone: k.gone}})
+	}
+	k.mu.Unlock()
+	if previous != nil {
+		previous.close()
+	}
+	k.wake()
+	go conn.write()
+	defer func() {
+		conn.close()
+		k.mu.Lock()
+		if k.conn == conn {
+			k.conn = nil
+		}
+		k.mu.Unlock()
+		k.wake()
+	}()
+	for {
+		frame, err := readKeeperFrame(raw)
+		if err != nil {
+			return
+		}
+		switch f := frame.GetFrame().(type) {
+		case *keeperv1.KeeperFrame_AgentCommand:
+			k.command(f.AgentCommand)
+		case *keeperv1.KeeperFrame_ReportsTaken:
+			k.mu.Lock()
+			k.dropReportsLocked(f.ReportsTaken.GetThroughSequence())
+			k.mu.Unlock()
+		case *keeperv1.KeeperFrame_ToolAnswer:
+			k.answerTool(f.ToolAnswer)
+		case *keeperv1.KeeperFrame_Instructions_:
+			k.answerInstructions(f.Instructions_)
+		case *keeperv1.KeeperFrame_FilterSecrets:
+			k.filter.set(f.FilterSecrets.GetSecrets())
+		case *keeperv1.KeeperFrame_EndNow:
+			k.endNow()
+		}
+	}
+}
+
+// innerState reads the session's identifier and whether the agent is idle.
+func (k *keeper) innerState() (*string, bool) {
+	if k.inner == nil {
+		return nil, false
+	}
+	r := k.inner
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.leads[k.handoff.StartID]
+	if l == nil || l.session == nil {
+		return nil, false
+	}
+	var session *string
+	if id := l.session.id; id != "" {
+		session = &id
+	}
+	idle := !l.preparing && l.endReason == 0 && (l.turn == nil || l.turn.finished || l.turn.report != nil)
+	return session, idle
+}
+
+// attachedCommandsLocked names the newest commands that fit into one Attached frame.
+func (k *keeper) attachedCommandsLocked() []*keeperv1.TakenCommand {
+	size := 0
+	first := len(k.commands)
+	for first > 0 && size+proto.Size(k.commands[first-1])+8 <= keeperAttachedBudget {
+		first--
+		size += proto.Size(k.commands[first]) + 8
+	}
+	return append([]*keeperv1.TakenCommand(nil), k.commands[first:]...)
+}
+
+// dropReportsLocked forgets the reports that a client wrote into its buffer.
+func (k *keeper) dropReportsLocked(through uint64) {
+	dropped := 0
+	for dropped < len(k.reports) && k.reports[dropped].GetSequence() <= through {
+		k.reportBytes -= proto.Size(k.reports[dropped])
+		dropped++
+	}
+	if dropped == 0 {
+		return
+	}
+	k.reports = append(k.reports[:0:0], k.reports[dropped:]...)
+	close(k.space)
+	k.space = make(chan struct{})
+}
+
+func (k *keeper) spaceAvailable() <-chan struct{} {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.space
+}
+
+// emit keeps one report of the session for a client. The end of the session is not a report: the
+// keeper retires its start and tells the client that the group is gone.
+func (k *keeper) emit(_ context.Context, event *linkv1.Event) (uint64, error) {
+	switch report := event.GetReport().(type) {
+	case *linkv1.Event_AgentEnded:
+		return k.inner.CommitRelease(event, func() (uint64, error) {
+			k.groupGone(report.AgentEnded.GetReason(), false)
+			return 1, nil
+		})
+	case *linkv1.Event_AgentStartFailed:
+		return k.inner.CommitRelease(event, func() (uint64, error) {
+			k.groupGone(report.AgentStartFailed.GetReason(), true)
+			return 1, nil
+		})
+	}
+	report := keeperReport(0, event)
+	if report == nil {
+		return 0, errRunnerReport
+	}
+	size := proto.Size(report) + 8
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.reports) > 0 && k.reportBytes+size > keeperReportBytes {
+		return 0, nil
+	}
+	k.sequence++
+	report.Sequence = k.sequence
+	k.reports = append(k.reports, report)
+	k.reportBytes += proto.Size(report)
+	if k.conn != nil {
+		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
+	}
+	return k.sequence, nil
+}
+
+// groupGone records the end of the agent after the proof that its group is gone. The keeper lets
+// go of the journal's lease first, so the client can seal its own evidence at once.
+func (k *keeper) groupGone(reason linkv1.AgentReportReason, before bool) {
+	closeGuardFiles(k.lease)
+	k.mu.Lock()
+	k.gone = &keeperv1.GroupGone{Reason: reason, BeforeStarted: before}
+	if k.conn != nil {
+		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_GroupGone{GroupGone: k.gone}})
+	}
+	k.mu.Unlock()
+	k.wake()
+}
+
+// command runs one command of the agent once. A command that the keeper took before is answered
+// with its outcome when it has one.
+func (k *keeper) command(command *keeperv1.AgentCommand) {
+	id := command.GetCommandId()
+	k.mu.Lock()
+	if taken := k.byCommand[id]; taken != nil {
+		if taken.Outcome != nil && k.conn != nil {
+			k.conn.push(commandDone(id, taken.GetOutcome()))
+		}
+		k.mu.Unlock()
+		return
+	}
+	taken := &keeperv1.TakenCommand{CommandId: id}
+	k.byCommand[id] = taken
+	k.commands = append(k.commands, taken)
+	k.mu.Unlock()
+
+	cmd := &linkv1.Command{Id: id}
+	switch c := command.GetCommand().(type) {
+	case *keeperv1.AgentCommand_Prompt:
+		cmd.Action = &linkv1.Command_Prompt{Prompt: c.Prompt}
+	case *keeperv1.AgentCommand_Steer:
+		cmd.Action = &linkv1.Command_Steer{Steer: c.Steer}
+	case *keeperv1.AgentCommand_CancelTurn:
+		cmd.Action = &linkv1.Command_CancelTurn{CancelTurn: c.CancelTurn}
+	case *keeperv1.AgentCommand_StopAgent:
+		cmd.Action = &linkv1.Command_StopAgent{StopAgent: c.StopAgent}
+		k.mu.Lock()
+		k.ending = true
+		k.mu.Unlock()
+	}
+	run, err := k.inner.Admit(cmd, nil)
+	if err != nil || run == nil {
+		k.settle(taken, actionFailed)
+		return
+	}
+	go func() {
+		outcome, _ := run(k.ctx)
+		k.settle(taken, outcome)
+	}()
+}
+
+func (k *keeper) settle(taken *keeperv1.TakenCommand, outcome linkv1.CommandOutcome) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	taken.Outcome = &outcome
+	if k.conn != nil {
+		k.conn.push(commandDone(taken.GetCommandId(), outcome))
+	}
+}
+
+func commandDone(id string, outcome linkv1.CommandOutcome) *keeperv1.KeeperFrame {
+	return &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_CommandDone{
+		CommandDone: &keeperv1.CommandDone{CommandId: id, Outcome: outcome},
+	}}
+}
+
+// CallTool relays one call of the session's tools to the client. The keeper holds the call while
+// no client is attached. A repeated try of the same call waits for the same answer.
+func (k *keeper) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	id := request.GetCallId()
+	if !acpIdentifier(id, 128) {
+		id = newToolCallID()
+	}
+	k.mu.Lock()
+	wait := k.tools[id]
+	if wait == nil {
+		call := proto.Clone(request).(*linkv1.CallToolRequest)
+		call.CallId = id
+		wait = &keeperWait[*keeperv1.ToolAnswer]{
+			frame: &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolCall{
+				ToolCall: &keeperv1.ToolCall{CallId: id, Request: call},
+			}},
+			done: make(chan struct{}),
+		}
+		k.tools[id] = wait
+		k.toolOrder = append(k.toolOrder, id)
+		if k.conn != nil {
+			k.conn.push(wait.frame)
+		}
+	}
+	k.mu.Unlock()
+	select {
+	case <-wait.done:
+	case <-ctx.Done():
+		k.forgetTool(id, wait)
+		return nil, ctx.Err()
+	}
+	if response := wait.answer.GetResponse(); response != nil {
+		return response, nil
+	}
+	return nil, connect.NewError(connect.CodeUnavailable, errToolsNoAnswer)
+}
+
+func (k *keeper) forgetTool(id string, wait *keeperWait[*keeperv1.ToolAnswer]) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.tools[id] == wait {
+		delete(k.tools, id)
+		for i, other := range k.toolOrder {
+			if other == id {
+				k.toolOrder = append(k.toolOrder[:i:i], k.toolOrder[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+func (k *keeper) answerTool(answer *keeperv1.ToolAnswer) {
+	k.mu.Lock()
+	wait := k.tools[answer.GetCallId()]
+	k.mu.Unlock()
+	if wait == nil {
+		return
+	}
+	k.forgetTool(answer.GetCallId(), wait)
+	wait.answer = answer
+	close(wait.done)
+}
+
+// GetStartInstructions asks the client for the start's instructions. The keeper holds the
+// question while no client is attached.
+func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartInstructionsRequest) (*linkv1.GetStartInstructionsResponse, error) {
+	k.mu.Lock()
+	wait := k.guidance
+	if wait == nil {
+		wait = &keeperWait[*keeperv1.Instructions]{
+			frame: &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_GetInstructions{GetInstructions: &keeperv1.GetInstructions{}}},
+			done:  make(chan struct{}),
+		}
+		k.guidance = wait
+		if k.conn != nil {
+			k.conn.push(wait.frame)
+		}
+	}
+	k.mu.Unlock()
+	select {
+	case <-wait.done:
+	case <-ctx.Done():
+		k.mu.Lock()
+		if k.guidance == wait {
+			k.guidance = nil
+		}
+		k.mu.Unlock()
+		return nil, ctx.Err()
+	}
+	if response := wait.answer.GetResponse(); response != nil {
+		return response, nil
+	}
+	return nil, connect.NewError(connect.CodeUnavailable, errInstructionsMissing)
+}
+
+func (k *keeper) answerInstructions(answer *keeperv1.Instructions) {
+	k.mu.Lock()
+	wait := k.guidance
+	k.guidance = nil
+	k.mu.Unlock()
+	if wait != nil {
+		wait.answer = answer
+		close(wait.done)
+	}
+}
+
+// keeperConn is one connection of the keeper protocol, on either side. Frames are written in the
+// order of push by one writer.
+type keeperConn struct {
+	raw    net.Conn
+	mu     sync.Mutex
+	queue  []*keeperv1.KeeperFrame
+	wake   chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newKeeperConn(raw net.Conn) *keeperConn {
+	return &keeperConn{raw: raw, wake: make(chan struct{}, 1), closed: make(chan struct{})}
+}
+
+// push queues one frame. It never blocks.
+func (c *keeperConn) push(frame *keeperv1.KeeperFrame) {
+	c.mu.Lock()
+	c.queue = append(c.queue, frame)
+	c.mu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// write writes the queued frames until the connection closes.
+func (c *keeperConn) write() {
+	defer c.close()
+	for {
+		c.mu.Lock()
+		frames := c.queue
+		c.queue = nil
+		c.mu.Unlock()
+		for _, frame := range frames {
+			if writeKeeperFrame(c.raw, frame) != nil {
+				return
+			}
+		}
+		select {
+		case <-c.wake:
+		case <-c.closed:
+			return
+		}
+	}
+}
+
+func (c *keeperConn) close() {
+	c.once.Do(func() {
+		close(c.closed)
+		_ = c.raw.Close()
+	})
+}
+
+func (c *keeperConn) done() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
+}
