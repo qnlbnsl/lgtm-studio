@@ -409,6 +409,9 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if task.State != stateQueued && task.State != stateBlocked {
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "A task is dropped only while it is queued or blocked.")
 		}
+		if err := checkReviewDrop(ctx, tx, task); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'dropped', holder_agent_id = NULL WHERE id = $1", task.ID); err != nil {
 			return nil, err
 		}

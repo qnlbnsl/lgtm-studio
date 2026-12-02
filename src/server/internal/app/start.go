@@ -362,10 +362,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
 		return account.AccountID, account, found, err
 	})
-	// The Workflow part finds each project's workflow, and the Board part holds its sprints and
-	// tasks. The server has no setting for a folder of workflow files yet, so every project uses
-	// the shipped build loop. The Board tells a lead what the owner changed with a notice.
-	workflows := workflow.NewService(s, workflow.New("", log))
+	// The Workflow part finds each project's workflow in the folder of workflow files that the
+	// settings name, in the order repository, server, shipped, and the Board part holds its sprints
+	// and tasks. The Board tells a lead what the owner changed with a notice.
+	workflows := workflow.NewService(s, workflow.New(cfg.WorkflowsFolder, log))
 	work := board.New(s, registry, workflows)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)

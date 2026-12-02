@@ -48,7 +48,8 @@ SELECT phase_id, workflow_sha256, end_result_agreed FROM project_stages WHERE pr
 }
 
 // ensureStage returns a project's stage. A project without one gets it now, in the first project
-// phase of its effective workflow, and keeps a copy of that workflow. It returns found false when
+// phase of its effective workflow, and keeps a copy of that workflow. The project enters that
+// phase now, so the project lead receives its steps in the same write. It returns found false when
 // the workflow has no phase of the project. The write holds the lock of the project's machine.
 func (b *Board) ensureStage(ctx context.Context, tx *store.Tx, p project) (stageRow, bool, error) {
 	s, found, err := readStage(ctx, tx, p.ID)
@@ -73,6 +74,10 @@ INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256
 		return s, false, err
 	}
 	if err := recordStage(tx, p.ID); err != nil {
+		return s, false, err
+	}
+	steps := workflow.StepsMessage(effective.Workflow, first.GetId(), "The project entered "+first.GetName()+".")
+	if err := b.tellProjectLead(ctx, tx, p, steps); err != nil {
 		return s, false, err
 	}
 	return stageRow{ProjectID: p.ID, PhaseID: first.GetId(), Workflow: sum}, true, nil

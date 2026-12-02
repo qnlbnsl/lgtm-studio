@@ -28,6 +28,10 @@ type Config struct {
 	// RolesFolder names the folder whose role files replace the shipped role instructions.
 	// Empty means that every role uses its shipped file.
 	RolesFolder string
+	// WorkflowsFolder names the folder of workflow files whose build-loop.json replaces the shipped
+	// workflow for the whole server, and whose repositories/<repository identifier>.json replaces it
+	// for the projects of one repository. Empty means that every project uses the shipped workflow.
+	WorkflowsFolder string
 	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
 	// application names that setting and not the PostgreSQL settings.
 	PrivateStackInvalid bool
@@ -54,9 +58,13 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
 		RolesFolder:           value("LGTM_ROLES_FOLDER"),
+		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
 	}
 	if cfg.RolesFolder != "" && (!filepath.IsAbs(cfg.RolesFolder) || strings.ContainsRune(cfg.RolesFolder, 0)) {
 		return cfg, errors.New("LGTM_ROLES_FOLDER must be an absolute path")
+	}
+	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {
+		return cfg, errors.New("LGTM_WORKFLOWS_FOLDER must be an absolute path")
 	}
 	if cfg.PublicURL == "" {
 		host, port, err := net.SplitHostPort(cfg.ListenAddr)

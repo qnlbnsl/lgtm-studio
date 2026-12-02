@@ -26,6 +26,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // topicReviews is the topic of the change feed for the review series of a project. Its scope is
@@ -243,6 +244,42 @@ func callerLead(ctx context.Context, tx *store.Tx, callerID, sprintID string) (b
 	return caller, board.CheckTeamSprint(ctx, tx, callerID, sprintID)
 }
 
+// checkSeriesPhase returns the refusal of a round in a phase that is not its series' phase. A plan
+// review belongs to the sprint's first phase, 3 Plan in the build loop. A product review belongs to
+// a phase that a move with the gate review_closed leaves, 6 Review in the build loop, because that
+// gate is what the product review answers. Both are read from the sprint's kept workflow, so a
+// workflow file with other phase names keeps the rule.
+func checkSeriesPhase(ctx context.Context, q board.Querier, sprintID string, kind int32) error {
+	var phaseID string
+	var sum []byte
+	if err := q.QueryRow(ctx, "SELECT phase_id, workflow_sha256 FROM sprints WHERE id = $1", sprintID).Scan(&phaseID, &sum); err != nil {
+		return err
+	}
+	w, err := workflow.Kept(ctx, q, sum)
+	if err != nil {
+		return err
+	}
+	name := phaseID
+	if phase := workflow.Phase(w, phaseID); phase != nil {
+		name = phase.GetName()
+	}
+	if kind == kindPlan {
+		first := workflow.FirstPhase(w, webv1.PhaseScope_PHASE_SCOPE_SPRINT)
+		if first == nil || first.GetId() != phaseID {
+			return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
+				"A plan review runs in the sprint's first phase, and the sprint is in "+name+".")
+		}
+		return nil
+	}
+	for _, move := range w.GetMoves() {
+		if move.GetFromPhaseId() == phaseID && move.GetGate() == workflow.GateReviewClosed {
+			return nil
+		}
+	}
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
+		"A product review runs in the phase whose move needs the review closed, and the sprint is in "+name+".")
+}
+
 // StartRound is the lead's tool start_review_round. It opens the next round of a sprint's plan
 // review or product review, and makes the series when it is the first round. Rounds 1 to the
 // workflow's full_rounds are full reviews. A later round opens only while the last round left a
@@ -278,6 +315,9 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	}
 	if kind == kindPlan && !settings.GetPlanReview() {
 		return nil, errPlanReviewOff
+	}
+	if err := checkSeriesPhase(ctx, tx, sprintID, kind); err != nil {
+		return nil, err
 	}
 	scoped := req.ScopeChange != nil
 	if scoped && (!validText(req.GetScopeChange(), maxScopeChangeBytes) || strings.TrimSpace(req.GetScopeChange()) == "") {

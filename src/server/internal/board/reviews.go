@@ -211,6 +211,22 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		note: "LGTM Studio added the review of task " + subject.label() + "."})
 }
 
+// checkReviewDrop returns the refusal of the drop of a review task that the server added for a
+// subject that is in review. Only the review's verdict moves the subject out of review, so the
+// drop would leave the subject in review for good, and the gates tasks_done and review_closed
+// would never be met. The lead gives the review to another reviewer with assign_task instead.
+func checkReviewDrop(ctx context.Context, q querier, review taskRow) error {
+	if review.SubjectID == nil {
+		return nil
+	}
+	subject, found, err := readTask(ctx, q, review.ProjectID, *review.SubjectID)
+	if err != nil || !found || subject.State != stateReview {
+		return err
+	}
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "Task "+subject.label()+
+		" waits in review for this review task, and only the review's verdict moves it, so the review task is not dropped.")
+}
+
 // settleSubject applies a review's verdict to its subject while the subject is in review. A pass
 // makes it done. A request for changes returns it to its last holder: claimed, or blocked when the
 // holder holds another claimed task. A living holder hears the review's summary.
