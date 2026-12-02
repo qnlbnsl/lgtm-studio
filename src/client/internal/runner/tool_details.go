@@ -163,20 +163,28 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 		if d.update != "" {
 			return false, nil
 		}
-		if key == "_meta" {
+		switch key {
+		case "_meta":
 			return true, d.toolMeta(frame, sink, depth)
-		}
-		if key != "toolCallId" {
+		case "toolCallId":
+			if next, err := d.peek(); err != nil || next != '"' {
+				return err != nil, err
+			}
+			value, err := d.boundedString(256, false)
+			frame.id = value
+			return true, err
+		case "status", "kind", "rawInput", "locations", "rawOutput":
+			// Only a tool update has these members, so they are read the same way before the
+			// update names its kind (issue 1742).
+		case "content":
+			// A message chunk's content is one block. Only a tool update's content is a list.
+			if next, err := d.peek(); err != nil || next != '[' {
+				return err != nil, err
+			}
+		default:
 			return false, nil
 		}
-		if next, err := d.peek(); err != nil || next != '"' {
-			return err != nil, err
-		}
-		value, err := d.boundedString(256, false)
-		frame.id = value
-		return true, err
-	}
-	if d.update == "tool_call" {
+	} else if d.update == "tool_call" {
 		frame.start = true
 	}
 	next, err := d.peek()

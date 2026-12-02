@@ -473,7 +473,7 @@ func (k *keeper) serve(raw net.Conn) {
 	_ = raw.SetReadDeadline(time.Time{})
 	conn := newKeeperConn(raw)
 	if attach.Secrets != nil {
-		k.filter.set(attach.GetSecrets().GetSecrets())
+		k.filter.add(attach.GetSecrets().GetSecrets())
 	}
 
 	// The inner runner's lock is never taken under the keeper's lock.
@@ -539,7 +539,7 @@ func (k *keeper) serve(raw net.Conn) {
 		case *keeperv1.KeeperFrame_Instructions_:
 			k.answerInstructions(f.Instructions_)
 		case *keeperv1.KeeperFrame_FilterSecrets:
-			k.filter.set(f.FilterSecrets.GetSecrets())
+			k.filter.add(f.FilterSecrets.GetSecrets())
 		case *keeperv1.KeeperFrame_EndNow:
 			k.endNow()
 		case *keeperv1.KeeperFrame_HandOver:

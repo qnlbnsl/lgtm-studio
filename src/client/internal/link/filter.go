@@ -2,7 +2,6 @@ package link
 
 import (
 	"bytes"
-	"errors"
 	"math"
 	"net/url"
 	"slices"
@@ -18,8 +17,9 @@ import (
 
 const redactedText = "[redacted]"
 
-// ErrCredentialScreening holds affected output until the source can be read.
-var ErrCredentialScreening = errors.New("Credential screening is unavailable.")
+// ErrCredentialScreening holds affected output until the source can be read. It is the runner's
+// error, so that the runner holds a report instead of ending its agent (issue 1745).
+var ErrCredentialScreening = runner.ErrScreeningUnavailable
 
 var errStaleOutputFilter = runner.ErrStaleOutputScreening
 

@@ -48,6 +48,10 @@ var (
 // ErrStaleOutputScreening asks the sender to rederive the uncommitted text.
 var ErrStaleOutputScreening = errors.New("Agent output must be screened again.")
 
+// ErrScreeningUnavailable refuses an append while the source of the secrets cannot be read. The
+// refusal lasts until the source can be read again, so the append is tried again later.
+var ErrScreeningUnavailable = errors.New("Credential screening is unavailable.")
+
 // TextStream screens a stream while holding a possible credential suffix.
 type TextStream interface {
 	Push([]byte) string
@@ -755,6 +759,10 @@ func outputPrefix(text []byte, limit int) int {
 	return n
 }
 
+// emit makes one append attempt. A refusal ends the agent only when no later attempt can succeed:
+// a refusal of the report itself, or a stale screening that yields the same text again (sendText).
+// A refusal that lasts only while the source of the secrets is unreadable holds the report until
+// the sender's next tick, and the agent goes on (issue 1745).
 func (s *outputSender) emit(event *linkv1.Event) (bool, error) {
 	committed, err := s.opts.TryEmit(s.ctx, event)
 	if err != nil {
@@ -762,7 +770,7 @@ func (s *outputSender) emit(event *linkv1.Event) (bool, error) {
 		if errors.Is(err, ErrStaleOutputScreening) {
 			return false, ErrStaleOutputScreening
 		}
-		if s.paused {
+		if s.paused || errors.Is(err, ErrScreeningUnavailable) {
 			return false, nil
 		}
 		return false, errOutputSend

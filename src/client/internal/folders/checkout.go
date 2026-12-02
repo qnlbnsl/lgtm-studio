@@ -951,29 +951,24 @@ func (v *checkoutView) readConfig(path string, config folderConfig) error {
 	if err != nil || data == nil {
 		return err
 	}
-	out, err := v.gitOutput(bytes.NewReader(data), "config", "--no-includes", "--file", "-", "--null", "--list")
+	// The client parses the file itself, because it can hold a credential in an origin address,
+	// and the credential stays inside the client.
+	entries, err := parseFolderConfig(data)
 	if err != nil {
 		return errFolderUnreadable
 	}
-	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		if entry == "" {
-			continue
-		}
-		key, value, hasValue := strings.Cut(entry, "\n")
+	for _, entry := range entries {
+		key, value := entry.key, entry.value
 		if key == "remote.origin.url" {
 			// Multiple different addresses cannot identify a single origin.
 			if previous, found := config[key]; found {
-				if previous == nil || !hasValue || *previous != value {
+				if previous == nil || value == nil || *previous != *value {
 					config[key] = nil
 				}
 				continue
 			}
 		}
-		if hasValue {
-			config[key] = &value
-		} else {
-			config[key] = nil
-		}
+		config[key] = value
 	}
 	return nil
 }
@@ -1131,26 +1126,34 @@ func (v *checkoutView) checkObjectFolder(objectPath string) error {
 }
 
 // checkObjectEntries walks one object directory and closes it.
+//
+// Each entry is classified by its own status, read relative to the open directory. The type
+// that a directory listing reports is not used: a file system may report no type, and Go then
+// looks the entry up by a path that the unnamed directory does not have, and skips it.
 func (v *checkoutView) checkObjectEntries(fd, depth int, entries *int) error {
 	dir := os.NewFile(uintptr(fd), "")
 	defer dir.Close()
 	for {
-		list, err := dir.ReadDir(256)
+		list, err := dir.Readdirnames(256)
 		if err != nil && err != io.EOF || v.ctx.Err() != nil {
 			return errFolderUnreadable
 		}
-		for _, entry := range list {
+		for _, name := range list {
 			*entries++
 			if *entries > maxObjectFolderEntries {
 				return errFolderUnreadable
 			}
-			switch entry.Type() {
-			case 0:
-			case fs.ModeDir:
+			var info unix.Stat_t
+			if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+				return errFolderUnreadable
+			}
+			switch info.Mode & unix.S_IFMT {
+			case unix.S_IFREG:
+			case unix.S_IFDIR:
 				if depth >= maxObjectFolderDepth {
 					return errFolderUnreadable
 				}
-				child, err := openContainedDirectory(v.ctx, int(dir.Fd()), entry.Name())
+				child, err := openContainedDirectory(v.ctx, int(dir.Fd()), name)
 				if err != nil {
 					return errFolderUnreadable
 				}

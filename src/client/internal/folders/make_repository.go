@@ -351,7 +351,7 @@ func InitRepositoryMain() int {
 		if unix.Mkdir(".git", 0o700) == nil && runRepositoryGitInit(git, ".") {
 			return 0
 		}
-	} else if initLongRepository(git) == nil {
+	} else if initLongRepository(git, os.Getenv(repositoryInitScratchVariable)) == nil {
 		return 0
 	}
 	return 1
@@ -378,19 +378,29 @@ func runRepositoryGitInit(git, workTree string) bool {
 	return cmd.Run() == nil && !diagnostic.reported
 }
 
-func initLongRepository(git string) error {
+// repositoryInitScratchVariable names the environment variable through which RunRepositoryInit
+// gives the helper its scratch folder for a long path.
+const repositoryInitScratchVariable = "LGTM_FOLDER_INIT_SCRATCH"
+
+// initLongRepository makes the repository's metadata in scratch, the empty private folder that
+// the caller of the helper made and removes, and installs it in the staging directory.
+func initLongRepository(git, scratch string) error {
 	// Git canonicalizes its worktree and metadata paths. Generate the empty metadata in
 	// a short private directory, then install it through the pinned staging directory.
+	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch {
+		return errFolderUnreadable
+	}
+	if info, err := os.Lstat(scratch); err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return errFolderUnreadable
+	}
+	if entries, err := os.ReadDir(scratch); err != nil || len(entries) != 0 {
+		return errFolderUnreadable
+	}
 	stage, err := os.OpenRoot(".")
 	if err != nil {
 		return err
 	}
 	defer stage.Close()
-	scratch, err := os.MkdirTemp("", "lgtm-git-init-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(scratch)
 	if !runRepositoryGitInit(git, scratch) {
 		return errFolderUnreadable
 	}
@@ -427,13 +437,24 @@ func initLongRepository(git string) error {
 }
 
 // RunRepositoryInit passes a held directory to the absolute client helper executable.
+//
+// It also makes the helper's scratch folder for a long path and removes it after the helper
+// has exited or was stopped, so that a stopped helper leaves no folder behind.
 func RunRepositoryInit(ctx context.Context, helper string, dir *os.File) error {
 	if !filepath.IsAbs(helper) || dir == nil {
 		return errFolderUnreadable
 	}
+	scratch, err := os.MkdirTemp("", "lgtm-git-init-")
+	if err != nil {
+		return errFolderUnreadable
+	}
+	defer os.RemoveAll(scratch)
+	if scratch, err = filepath.Abs(scratch); err != nil {
+		return errFolderUnreadable
+	}
 	cmd := exec.CommandContext(ctx, helper, "folder-init")
 	cmd.ExtraFiles = []*os.File{dir}
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), repositoryInitScratchVariable + "=" + scratch}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) != nil {

@@ -348,7 +348,7 @@ func (s *acpSession) readWithdrawal(ctx context.Context, reader *bufio.Reader) e
 	if withdrawn == nil {
 		return nil
 	}
-	if err := s.writeHeldCancel(ctx, withdrawn); err != nil {
+	if err := s.readerWrite(ctx, func() any { return heldCancelFrame(withdrawn) }); err != nil {
 		return err
 	}
 	if turn.emit != nil {

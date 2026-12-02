@@ -71,8 +71,22 @@ func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.Call
 			if err != nil {
 				return nil, err
 			}
-			if !currentUnaryStart(agentState) || msg.GetRunId() != admittedRun || (run != "" && run != admittedRun) {
+			if !currentUnaryStart(agentState) || msg.GetRunId() != admittedRun {
 				return nil, wrongUnaryStart()
+			}
+			if run != "" && run != admittedRun {
+				// A restarted client relays the calls that its keepers held, with its new run. The
+				// agent names the older run until the client's inventory adopts the start, so the
+				// call waits for that inventory (issue 1870). After it, the start is not current.
+				var inventoryReceived bool
+				if err := tx.QueryRow(ctx, `
+SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machineID).Scan(&inventoryReceived); err != nil {
+					return nil, err
+				}
+				if inventoryReceived {
+					return nil, wrongUnaryStart()
+				}
+				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the client's inventory yet."))
 			}
 			if run == "" {
 				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))

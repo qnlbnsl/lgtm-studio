@@ -59,7 +59,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	t.Run("startup and rotation on the approved stream", func(t *testing.T) {
 		opts, _ := appOptions(t)
 		home := opts.Getenv("HOME")
-		configDir := filepath.Join(home, "claude-config")
+		configDir := filepath.Join(home, ".claude")
 		credentials := filepath.Join(configDir, ".credentials.json")
 		bin := filepath.Join(home, "bin")
 		for _, dir := range []string{configDir, bin} {
@@ -141,7 +141,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 		if err != nil || os.WriteFile(paths.Settings, settings, 0o600) != nil {
 			t.Fatal("could not prepare the workspace settings")
 		}
-		stdout, stderr, status := runOutgoingProcess(t, binary, opts, configDir, stop, "run")
+		stdout, stderr, status := runOutgoingProcess(t, binary, opts, stop, "run")
 		key := appFile(t, paths.Key)
 		checkOutgoingStreams(t, p, stdout, stderr, key, outgoingSignIn, outgoingRefresh, outgoingPeerToken)
 		if status != 0 || stdout.Len() != 0 || opens.Load() != 1 {
@@ -231,7 +231,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 			t.Fatal("the fixture did not retain the acknowledged and required reports before replay")
 		}
 		before := appFile(t, paths.Store)
-		stdout, stderr, status := runOutgoingProcess(t, binary, opts, "", nil, "run")
+		stdout, stderr, status := runOutgoingProcess(t, binary, opts, nil, "run")
 		checkOutgoingStreams(t, p, stdout, stderr, appFile(t, paths.Key), outgoingSignIn, outgoingRefresh, outgoingPeerToken)
 		if !replacement.Load() || leaked.Load() || opens.Load() != 1 || status != 0 {
 			t.Error("the rotated credential did not stop required replay before any event or result was sent")
@@ -256,7 +256,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 			t.Fatal("could not obstruct the early state path")
 		}
 		for _, args := range [][]string{{"join", p.server.URL, p.token}, {"run"}} {
-			stdout, stderr, status := runOutgoingProcess(t, binary, opts, "", nil, args...)
+			stdout, stderr, status := runOutgoingProcess(t, binary, opts, nil, args...)
 			checkOutgoingStreams(t, p, stdout, stderr, nil, outgoingSignIn)
 			if status != 1 || stdout.Len() != 0 {
 				t.Error("the invalid state path did not stop the command with one error")
@@ -457,7 +457,7 @@ func stageOutgoingRotation(credentials, bin string) error {
 	}
 	// The version probe runs after command admission and before the report append.
 	script := `#!/bin/sh
-/bin/mv -f "$HOME/claude-config/.credentials.json.next" "$HOME/claude-config/.credentials.json" || exit 1
+/bin/mv -f "$HOME/.claude/.credentials.json.next" "$HOME/.claude/.credentials.json" || exit 1
 printf '%s\n' 'codex-cli 2.3.4-before.` + outgoingRefresh + `.` + outgoingSignIn + `.after'
 `
 	return os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0o700)
@@ -492,15 +492,12 @@ func sendOutgoingScan(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.Open
 	return stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Command{Command: cmd}})
 }
 
-func runOutgoingProcess(t *testing.T, binary string, opts Options, configDir string, stop <-chan struct{}, args ...string) (*bytes.Buffer, *bytes.Buffer, int) {
+func runOutgoingProcess(t *testing.T, binary string, opts Options, stop <-chan struct{}, args ...string) (*bytes.Buffer, *bytes.Buffer, int) {
 	t.Helper()
 	ctx := appContext(t)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	home := opts.Getenv("HOME")
 	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_CLIENT_STATE_DIR=" + opts.StateDir}
-	if configDir != "" {
-		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+configDir)
-	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if cmd.Start() != nil {

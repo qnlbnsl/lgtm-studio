@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -37,6 +38,9 @@ const (
 	keeperEndLimit = acpCleanupLimit + 10*time.Second
 	// keeperSecretsInterval is how often the client checks the filter's secrets for a change.
 	keeperSecretsInterval = 5 * time.Second
+	// keeperSecretsRoom bounds the encoded secrets of one frame. The rest of the frame's limit holds
+	// the frame's own tags and lengths.
+	keeperSecretsRoom = keeperFrameLimit - 16
 	// keeperToolMargin is how much earlier than the keeper the client gives up a tool call, so that
 	// its answer reaches the keeper while the keeper still waits.
 	keeperToolMargin = 5 * time.Second
@@ -62,7 +66,8 @@ type keeperLink struct {
 	mu       sync.Mutex
 	waits    map[string]chan linkv1.CommandOutcome
 	outcomes map[string]linkv1.CommandOutcome
-	secrets  [sha256.Size]byte
+	// sent holds every secret that the client gave the keeper. The keeper's list only grows.
+	sent map[string]struct{}
 	// taken is the keeper's sequence of the last report that the client numbered. Only the reader
 	// changes it.
 	taken uint64
@@ -190,39 +195,83 @@ func (k *keeperLink) alive() bool {
 	}
 }
 
-// sendSecrets gives the keeper the filter's secrets when they changed since the last time.
-func (k *keeperLink) sendSecrets(secrets [][]byte, sum [sha256.Size]byte) {
+// keeps reports whether the keeper keeps the agent when the client stops. That is so while the
+// keeper is attached, and also after the client's reader left the connection because the client
+// stops, as long as no end was asked for and the keeper did not report the group gone. Runner.mu
+// is held.
+func (k *keeperLink) keeps(l *lead) bool {
+	select {
+	case <-k.gone:
+		return false
+	default:
+		return !k.conn.done() || l.endReason == 0
+	}
+}
+
+// unsent returns the secrets that the client has not given the keeper yet, and records them as
+// given.
+func (k *keeperLink) unsent(secrets []string) [][]byte {
 	k.mu.Lock()
-	changed := k.secrets != sum
-	k.secrets = sum
-	k.mu.Unlock()
-	if changed {
+	defer k.mu.Unlock()
+	var values [][]byte
+	for _, secret := range secrets {
+		if _, ok := k.sent[secret]; ok {
+			continue
+		}
+		if k.sent == nil {
+			k.sent = make(map[string]struct{})
+		}
+		k.sent[secret] = struct{}{}
+		values = append(values, []byte(secret))
+	}
+	return values
+}
+
+// sendSecrets gives the keeper the filter's secrets that it does not have yet, in as many frames
+// as they need (issue 1868).
+func (k *keeperLink) sendSecrets(secrets []string) {
+	for _, chunk := range secretChunks(k.unsent(secrets), keeperSecretsRoom) {
 		k.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_FilterSecrets{
-			FilterSecrets: &keeperv1.FilterSecrets{Secrets: secrets},
+			FilterSecrets: &keeperv1.FilterSecrets{Secrets: chunk},
 		}})
 	}
 }
 
-// filterSecrets reads the filter's secrets and their digest.
-func (r *Runner) filterSecrets() ([][]byte, [sha256.Size]byte) {
+// secretChunks splits secrets into lists whose FilterSecrets each encode in at most room bytes.
+// The first list holds at most first bytes, because it travels in the Attach. A secret that cannot
+// fit in one frame is left out: no sign-in value comes near that size, and the link's final check
+// still refuses a report that holds it.
+func secretChunks(secrets [][]byte, room int) [][][]byte {
+	var chunks [][][]byte
+	var chunk [][]byte
+	size := 0
+	for _, secret := range secrets {
+		entry := protowire.SizeTag(1) + protowire.SizeBytes(len(secret))
+		if entry > room {
+			continue
+		}
+		if size+entry > room && len(chunk) > 0 {
+			chunks = append(chunks, chunk)
+			chunk, size = nil, 0
+		}
+		chunk = append(chunk, secret)
+		size += entry
+	}
+	if len(chunk) > 0 {
+		chunks = append(chunks, chunk)
+	}
+	return chunks
+}
+
+// filterSecrets reads the filter's secrets, sorted and without repeats.
+func (r *Runner) filterSecrets() []string {
 	var values []string
 	if r.opts.Secrets != nil {
 		values = slices.Clone(r.opts.Secrets())
 	}
+	values = slices.DeleteFunc(values, func(value string) bool { return value == "" })
 	slices.Sort(values)
-	values = slices.Compact(values)
-	secrets := make([][]byte, 0, len(values))
-	hash := sha256.New()
-	for _, value := range values {
-		if value == "" {
-			continue
-		}
-		secrets = append(secrets, []byte(value))
-		hash.Write([]byte(strconv.Itoa(len(value))))
-		hash.Write([]byte{0})
-		hash.Write([]byte(value))
-	}
-	return secrets, [sha256.Size]byte(hash.Sum(nil))
+	return slices.Compact(values)
 }
 
 // refreshKeeperSecrets gives every attached keeper the filter's secrets whenever they change.
@@ -235,11 +284,11 @@ func (r *Runner) refreshKeeperSecrets() {
 			return
 		case <-ticker.C:
 		}
-		secrets, sum := r.filterSecrets()
+		secrets := r.filterSecrets()
 		r.mu.Lock()
 		for _, l := range r.leads {
 			if l.keeper != nil {
-				l.keeper.sendSecrets(secrets, sum)
+				l.keeper.sendSecrets(secrets)
 			}
 		}
 		r.mu.Unlock()
@@ -533,13 +582,28 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 		return nil, errKeeperLost
 	}
 	taken := r.readTaken(record)
-	secrets, sum := r.filterSecrets()
 	attach := &keeperv1.Attach{
 		ProtocolVersion: keeperProtocolVersion, Secret: secret, ClientRunId: r.opts.RunID,
 		ClientProgramSha256: r.program(), ReportsTaken: taken,
 	}
+	// The Attach carries as many secrets as fit beside it, and FilterSecrets frames carry the rest
+	// right after it (issue 1868).
+	var secrets []string
+	var rest [][][]byte
 	if r.opts.Secrets != nil {
-		attach.Secrets = &keeperv1.FilterSecrets{Secrets: secrets}
+		secrets = r.filterSecrets()
+		values := make([][]byte, len(secrets))
+		for i, value := range secrets {
+			values[i] = []byte(value)
+		}
+		frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attach{Attach: attach}}
+		first := secretChunks(values, keeperSecretsRoom-proto.Size(frame))
+		attach.Secrets = &keeperv1.FilterSecrets{}
+		if len(first) > 0 {
+			attach.Secrets.Secrets = first[0]
+			values = values[len(first[0]):]
+		}
+		rest = secretChunks(values, keeperSecretsRoom)
 	}
 	_ = raw.SetDeadline(time.Now().Add(keeperAttachLimit))
 	stop := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
@@ -564,7 +628,12 @@ func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeper
 	}
 	_ = raw.SetDeadline(time.Time{})
 	link := newKeeperLink(newKeeperConn(raw), attached, taken)
-	link.secrets = sum
+	link.unsent(secrets)
+	for _, chunk := range rest {
+		link.conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_FilterSecrets{
+			FilterSecrets: &keeperv1.FilterSecrets{Secrets: chunk},
+		}})
+	}
 	if r.opts.KeeperTaken != nil {
 		link.takenKey = keeperTakenKey(record)
 	}
@@ -625,7 +694,8 @@ func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request 
 	if err != nil {
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
-	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil {
+	// A client that stops leaves the agent to its keeper (issue 1871).
+	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil && r.ctx.Err() == nil {
 		r.mu.Lock()
 		r.signalEndLocked(l, reasonOther, true)
 		r.mu.Unlock()
@@ -669,6 +739,11 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 // readKeeper reads the frames of one keeper until its connection closes.
 func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 	defer link.conn.close()
+	// failed says that the link refused a report of the keeper while the client runs. The client
+	// then ended the agent with EndNow, and it reads on, so that EndNow goes out and the keeper's
+	// GroupGone starts the release. It confirms no further report (finding M1 of the second review
+	// of the keeper, issue 1872).
+	failed := false
 	for {
 		frame, err := readKeeperFrame(link.conn.raw)
 		if err != nil {
@@ -686,8 +761,15 @@ func (r *Runner) readKeeper(l *lead, link *keeperLink) {
 		}
 		switch f := frame.GetFrame().(type) {
 		case *keeperv1.KeeperFrame_Report:
+			if failed {
+				continue
+			}
 			if !r.takeReport(l, link, f.Report) {
-				return
+				if r.ctx.Err() != nil {
+					// The client stops. The keeper keeps the agent for the next client.
+					return
+				}
+				failed = true
 			}
 		case *keeperv1.KeeperFrame_CommandDone:
 			link.settle(f.CommandDone)
@@ -751,7 +833,16 @@ func (r *Runner) takeReport(l *lead, link *keeperLink, report *keeperv1.Report) 
 		mark := keeperTakenMark{key: link.takenKey, sequence: report.GetSequence()}
 		if event.GetAgentStarted() != nil {
 			err = r.takeStarted(l, event, mark)
-		} else if _, err = r.emitTaken(l, event, mark); err == nil {
+		} else if _, err = r.emitTaken(l, event, mark); errors.Is(err, ErrStaleOutputScreening) {
+			// The keeper screened the report with an older list of secrets (issue 1867). The keeper
+			// gets the current list at once, and the report is screened again with it.
+			secrets := r.filterSecrets()
+			link.sendSecrets(secrets)
+			if rescreenReport(event, secrets) {
+				_, err = r.emitTaken(l, event, mark)
+			}
+		}
+		if err == nil && event.GetAgentStarted() == nil {
 			if text := event.GetThreadOutput().GetText(); text != nil {
 				l.textTaken += uint64(len(text.GetText()))
 				err = r.checkpoint(r.ctx, "output-accepted", l, l.textTaken)
@@ -801,6 +892,19 @@ func (r *Runner) emitTaken(l *lead, event *linkv1.Event, mark keeperTakenMark) (
 		}
 		number, err := r.opts.Emit(ctx, event)
 		switch {
+		case errors.Is(err, ErrStaleOutputScreening):
+			return 0, err
+		case errors.Is(err, ErrScreeningUnavailable):
+			// The source of the secrets cannot be read for now. The report waits and is tried
+			// again, and the agent goes on (issue 1745).
+			timer := time.NewTimer(outputInterval)
+			select {
+			case <-timer.C:
+			case <-ready:
+			case <-r.ctx.Done():
+			}
+			timer.Stop()
+			continue
 		case err != nil:
 			return 0, errRunnerReport
 		case number != 0:
@@ -842,6 +946,11 @@ func (r *Runner) takeStarted(l *lead, event *linkv1.Event, mark keeperTakenMark)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if number == 0 && r.ctx.Err() != nil {
+		// The client stops before it numbered the start. The keeper keeps the agent, and the next
+		// client takes the AgentStarted from it (issue 1871).
+		return err
+	}
 	l.preparing = false
 	if number == 0 {
 		close(l.startAbort)
@@ -1142,6 +1251,12 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 		return nil, 0
 	}
 	link.older, link.heldEnd = r.olderKeeper(link.attached), !held
+	if !held {
+		// The keeper's agent is gone, and the keeper holds its end or a handover behind the reports
+		// that it held. Commands wait until that frame is read: keeperGone and the resumed keeper
+		// close the channel (finding m1 of the second review of the keeper).
+		link.handover = make(chan struct{})
+	}
 	l := newLead(record.AgentID, record.StartID, r.opts.RunID)
 	l.record, l.held, l.keeper, l.kept, l.worktree = record, true, link, true, record.Worktree
 	l.startNumber = make(chan struct{})

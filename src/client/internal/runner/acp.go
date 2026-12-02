@@ -61,6 +61,10 @@ type acpSession struct {
 	done    chan struct{}
 	drained chan struct{}
 	readErr error
+	// answers holds the reader's answers to the adapter while another write holds the writer
+	// (acp_wire.go, readerWrite). It is made at its first use.
+	answers     chan func() any
+	answersOnce sync.Once
 
 	mu        sync.Mutex
 	next      uint64
@@ -607,6 +611,13 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 		}
 		opts.SessionID = s.id
 		pending.output = newACPTurnOutput(opts)
+		if pending.proved && pending.output != nil {
+			// A turn that the written prompt proves needs no room for a start report. The room is
+			// freed while the turn's sender is idle: once the prompt is written, the turn's first
+			// report can hold the sender until the start's AgentStarted, which waits for this
+			// prompt (issue 1869).
+			pending.output.sink.Release(acpTurnProofRoom)
+		}
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
@@ -620,13 +631,8 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 		}
 		return nil, err
 	}
-	if !harnessHasStartReport(s.harness) {
-		if pending.output != nil {
-			pending.output.sink.Release(acpTurnProofRoom)
-		}
-		if pending.onProof != nil {
-			pending.onProof(nil)
-		}
+	if !harnessHasStartReport(s.harness) && pending.onProof != nil {
+		pending.onProof(nil)
 	}
 	return pending.turn, nil
 }

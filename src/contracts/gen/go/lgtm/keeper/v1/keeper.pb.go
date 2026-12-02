@@ -406,7 +406,8 @@ type Attach struct {
 	// The keeper's sequence of the last report that this client's history file holds. The keeper
 	// forgets every report up to it.
 	ReportsTaken uint64 `protobuf:"varint,5,opt,name=reports_taken,json=reportsTaken,proto3" json:"reports_taken,omitempty"`
-	// The current secrets of the filter.
+	// Secrets of the filter, as many as fit in the frame. FilterSecrets frames right after the
+	// Attach carry the rest.
 	Secrets       *FilterSecrets `protobuf:"bytes,6,opt,name=secrets,proto3" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1449,11 +1450,12 @@ func (*InstructionsUnavailable) Descriptor() ([]byte, []int) {
 	return file_lgtm_keeper_v1_keeper_proto_rawDescGZIP(), []int{13}
 }
 
-// FilterSecrets gives the keeper the secrets of the filter. Text that the keeper takes while no
-// client is attached is filtered with the list it last received.
+// FilterSecrets gives the keeper secrets of the filter. The keeper adds them to its list and never
+// forgets one, as the filter never does, so a list that outgrows one frame travels in several.
+// Text that the keeper takes while no client is attached is filtered with its whole list.
 type FilterSecrets struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Every secret, in every form the client holds it.
+	// Secrets that the keeper does not have yet, in every form the client holds them.
 	Secrets       [][]byte `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

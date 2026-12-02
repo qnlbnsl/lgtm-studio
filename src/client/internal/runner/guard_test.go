@@ -544,6 +544,24 @@ func TestSprint5GuardNative(t *testing.T) {
 			t.Fatal("the adapter's standard error escaped into the output stream or client logs")
 		}
 	})
+
+	// Issue 1748. The supervisor catches its shutdown signals, and a caught signal returns to its
+	// default when the leader starts. A supervisor that ignored them instead would pass them on
+	// ignored, and the adapter would never end on an interrupt or a hangup.
+	t.Run("adapter starts with the default shutdown signals", func(t *testing.T) {
+		fixture := newGuardFixture(t)
+		fixture.startClient(t)
+		fixture.awaitStartup(t)
+		var entry guardFixtureAdapterEntry
+		if !fixture.read("adapter-entered", &entry) {
+			t.Fatal("read the adapter's entry")
+		}
+		if len(entry.IgnoredSignals) != 0 {
+			t.Errorf("the adapter started with these shutdown signals ignored: %v", entry.IgnoredSignals)
+		}
+		fixture.mark(t, "stop")
+		fixture.awaitGroupProof(t)
+	})
 }
 
 type guardFixture struct {
@@ -565,6 +583,8 @@ type guardFixtureAdapterEntry struct {
 	DirectoryOK   bool `json:"directory_ok"`
 	EnvironmentOK bool `json:"environment_ok"`
 	SearchPathOK  bool `json:"search_path_ok"`
+	// IgnoredSignals lists the shutdown signals that the adapter started with ignored.
+	IgnoredSignals []string `json:"ignored_signals"`
 }
 
 func newGuardFixture(t *testing.T) guardFixture {
@@ -1233,6 +1253,17 @@ func (f guardFixture) runClient(ctx context.Context) int {
 
 func (f guardFixture) runAdapter(ctx context.Context) int {
 	entry := guardFixtureAdapterEntry{PID: os.Getpid(), GuardPID: os.Getppid(), RecordSynced: f.has("record-synced")}
+	// The Go runtime keeps an interrupt or a hangup that a program starts with ignored, and
+	// reports it here. It installs its own handler for the termination signal in any case, so the
+	// leader, also a Go program, gives the adapter the default for that one regardless.
+	for _, shutdown := range []struct {
+		name   string
+		signal unix.Signal
+	}{{"interrupt", unix.SIGINT}, {"hangup", unix.SIGHUP}, {"termination", unix.SIGTERM}} {
+		if signal.Ignored(shutdown.signal) {
+			entry.IgnoredSignals = append(entry.IgnoredSignals, shutdown.name)
+		}
+	}
 	entry.SearchPathOK = true
 	if path, present := os.LookupEnv("PATH"); present {
 		for _, name := range strings.Split(path, string(os.PathListSeparator)) {

@@ -843,3 +843,52 @@ func TestSprint5MakeRepositoryFlushesPublication(t *testing.T) {
 		})
 	}
 }
+
+// Issue 1738: the caller of the folder-init helper owns the helper's scratch folder, so a helper
+// that is stopped after a timeout leaves no folder behind.
+func TestRepositoryInitScratchRemovedAfterStop(t *testing.T) {
+	base := t.TempDir()
+	record := filepath.Join(base, "scratch-path")
+	helper := filepath.Join(base, "helper.sh")
+	script := "#!/bin/sh\n" +
+		"[ -n \"$" + repositoryInitScratchVariable + "\" ] && mkdir \"$" + repositoryInitScratchVariable + "/.git\"\n" +
+		"printf '%s' \"$" + repositoryInitScratchVariable + "\" > '" + record + ".partial'\n" +
+		"mv '" + record + ".partial' '" + record + "'\n" +
+		"exec sleep 60\n"
+	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil {
+		t.Fatal("write the stand-in helper")
+	}
+	staging := filepath.Join(base, "staging")
+	if err := os.Mkdir(staging, 0o700); err != nil {
+		t.Fatal("make the staging folder")
+	}
+	dir, err := os.Open(staging)
+	if err != nil {
+		t.Fatal("open the staging folder")
+	}
+	defer dir.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RunRepositoryInit(ctx, helper, dir) }()
+	var scratch []byte
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if scratch, err = os.ReadFile(record); err == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+	cancel()
+	if runErr := <-done; runErr == nil {
+		t.Fatal("a stopped helper must fail the initialization")
+	}
+	if err != nil {
+		t.Fatal("the stand-in helper did not start")
+	}
+	if len(scratch) == 0 {
+		t.Fatal("the caller gave the helper no scratch folder")
+	}
+	if _, err := os.Lstat(string(scratch)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the scratch folder of a stopped helper stays behind (error %v)", err)
+	}
+}

@@ -195,14 +195,17 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 	if fixture := opts.Runner; fixture != nil && fixture.SignInPath != "" {
 		return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, fixture.SignInPath, true), codex)
 	}
-	dir := opts.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		if home == "" {
-			return nil
-		}
-		dir = filepath.Join(home, ".claude")
+	if home == "" {
+		return nil
 	}
-	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, filepath.Join(dir, ".credentials.json"), true), codex)
+	return joinSignInSources(claudeRunnerSignInReader(opts.Getenv, claudeSignInPath(home), true), codex)
+}
+
+// claudeSignInPath returns the sign-in file that an agent's Claude Code reads. The guard removes an
+// inherited CLAUDE_CONFIG_DIR, and an owner may not set it, so the agent reads the folder .claude in
+// the home folder that runnerEnvironment passes (issue 1791).
+func claudeSignInPath(home string) string {
+	return filepath.Join(home, ".claude", ".credentials.json")
 }
 
 // fixtureKeeperClientWait is how long a keeper of a scripted test client waits without a client.
@@ -273,13 +276,12 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 // agent_environment with the entry that declares their names to the runner's guard. An owner's
 // pair replaces the service's value of the same name.
 func runnerEnvironment(getenv func(string) string, owner []string) []string {
+	// The locale categories are named here, so that their names and values come from getenv alone
+	// (issue 1791).
 	names := []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TMP", "TEMP", "TZ",
-		"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
-	for _, entry := range os.Environ() {
-		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "LC_") {
-			names = append(names, name)
-		}
-	}
+		"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+		"LC_ALL", "LC_ADDRESS", "LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_MESSAGES",
+		"LC_MONETARY", "LC_NAME", "LC_NUMERIC", "LC_PAPER", "LC_TELEPHONE", "LC_TIME"}
 	listed := make(map[string]bool, len(owner))
 	for _, entry := range owner {
 		name, _, _ := strings.Cut(entry, "=")

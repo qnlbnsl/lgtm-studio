@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"syscall"
@@ -22,16 +21,11 @@ import (
 const maxClaudeSignInBytes = 64 << 10
 
 func claudeSignInReader(getenv func(string) string) func() []string {
-	dir := getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home := getenv("HOME")
-		if home == "" {
-			return nil
-		}
-		dir = filepath.Join(home, ".claude")
+	home := getenv("HOME")
+	if home == "" {
+		return nil
 	}
-	path := filepath.Join(dir, ".credentials.json")
-	read := claudeRunnerSignInReader(getenv, path, false)
+	read := claudeRunnerSignInReader(getenv, claudeSignInPath(home), false)
 	return func() []string {
 		values, _ := read()
 		return values
@@ -156,6 +150,9 @@ type outgoingHandler struct {
 	handler slog.Handler
 	filter  *link.OutgoingFilter
 	scopes  []logScope
+	// dropped counts the records that the filter withheld while the screening was unavailable. Every
+	// scope of one logger shares it, and the first record after recovery writes it (issue 1703).
+	dropped *atomic.Uint64
 }
 
 type logScope struct {
@@ -164,7 +161,7 @@ type logScope struct {
 }
 
 func newOutgoingLogger(output io.Writer, filter *link.OutgoingFilter) *slog.Logger {
-	return slog.New(&outgoingHandler{handler: slog.NewJSONHandler(output, nil), filter: filter})
+	return slog.New(&outgoingHandler{handler: slog.NewJSONHandler(output, nil), filter: filter, dropped: new(atomic.Uint64)})
 }
 
 func (h *outgoingHandler) Enabled(ctx context.Context, level slog.Level) bool {
@@ -202,7 +199,14 @@ func (h *outgoingHandler) Handle(ctx context.Context, record slog.Record) error 
 	}
 
 	var err error
+	written := false
 	h.filter.WithTextMask(func(mask func(string) string) {
+		written = true
+		if count := h.dropped.Swap(0); count != 0 {
+			summary := slog.NewRecord(record.Time, slog.LevelWarn, "log_records_dropped", 0)
+			summary.AddAttrs(slog.String("code", "credential_screening"), slog.Uint64("count", count))
+			_ = h.handler.Handle(ctx, summary)
+		}
 		handler := h.handler
 		screened := slog.NewRecord(record.Time, record.Level, mask(record.Message), record.PC)
 		for _, scope := range scopes {
@@ -215,6 +219,9 @@ func (h *outgoingHandler) Handle(ctx context.Context, record slog.Record) error 
 		screened.AddAttrs(maskLogAttrs(attrs, mask)...)
 		err = handler.Handle(ctx, screened)
 	})
+	if !written {
+		h.dropped.Add(1)
+	}
 	return err
 }
 

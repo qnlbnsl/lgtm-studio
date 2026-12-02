@@ -353,7 +353,7 @@ func TestKeeperReportTakesClientRun(t *testing.T) {
 // The keeper's filter masks a secret that arrives in two pieces.
 func TestKeeperFilterMasksAcrossPieces(t *testing.T) {
 	var filter keeperFilter
-	filter.set([][]byte{[]byte("sk-secret-value")})
+	filter.add([][]byte{[]byte("sk-secret-value")})
 	stream := filter.outputFilter().NewText()
 	text := stream.Push([]byte("token sk-sec")) + stream.Push([]byte("ret-value end")) + stream.Flush()
 	if strings.Contains(text, "secret") || text != "token "+keeperRedacted+" end" {

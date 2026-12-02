@@ -14489,6 +14489,26 @@ Read: every original assertion remains in place.
 Read: the suite audit found no other real-service message assertion with this raw-delta assumption.
 Read: related assertions read complete prompt deliveries, join text fragments, or end live-gated prose with a safe delimiter.
 
+## 1286. An unreadable login store can refuse a permission request before its event is emitted.
+
+Triage (2026-11-23): open, P2, engine, medium confidence. If a login store becomes unreadable, an agent's permission request is refused with no event, and the turn just fails. Basis: State: reproduced and recorded, fail-closed kept; no fix commit found by git log.
+
+Found: 2026-11-16, while investigating the owner's round-five live-check observation.
+State: reproduced and recorded without weakening fail-closed credential coverage.
+
+Read: the owner's three live checks passed thirteen, thirteen, and nineteen of twenty-three steps.
+Read: nineteen is the known normal result.
+Read: the two shorter runs reported a worker turn ending without a permission request at step four.
+Ran: corrupting a fake login store after launch made permission identifier checks return a refusal.
+Ran: no permission event was emitted and the fake harness propagated the remote-procedure-call error into a failed turn.
+Read: remote procedure call is abbreviated RPC.
+Read: this is a possible path rather than a diagnosis of those live runs.
+Ran: all four queue-cap tests preserve a healthy permission request until its answer.
+Read: those tests cover count and byte caps with and without the redactor's explicit withholding method.
+Read: neither those caps nor ordinary tool withholding generate a terminal update themselves.
+
+State: closed on 2026-12-02 as stale (s1-fix-b7): in the Go client a permission request is not refused while the sign-in file cannot be read. `emitRunner` in `src/client/internal/link/sprint5_inventory.go` answers that a report other than output is not numbered yet, and the runner retries it at the next heartbeat's space broadcast. `TestPermissionRequestWaitsForUnreadableSignIn` in `src/client/internal/link/permission_screening_test.go` requires that wait and the numbering after the file reads again; it fails when the emitter returns the screening error.
+
 ## 1287. The new message regression initially relied on a helper to narrow event types.
 
 Found: 2026-11-16, in the first round-five typecheck.
@@ -16304,6 +16324,18 @@ It now batches index and tree pointer reads.
 A missing submodule directory reports no new head.
 Review metadata and its file list use the same rename detection.
 
+## 1514. Worker rollback cannot remove a worktree containing a gitlink
+
+Triage (2026-11-23): open, P2, git, medium confidence. When creating a worker fails, its worktree is left behind if it contains a submodule link, because Git refuses to remove it. Basis: packages/engine/src/project/git/index.ts:376 runs `worktree remove` without force; no cleanup policy found; entry state open.
+
+Found in review round 1 of unit s31 on 2026-11-20.
+State: closed on 2026-12-02 as fixed (s1-fix-b8): the removal of a worker's worktree in `src/client/internal/runner/worktree.go` uses Git's force option for a worktree that Git refuses because of its submodules, and only when no work would be lost. The client first runs Git's own clean check of the worktree and its submodules. It then requires that every commit which a populated submodule's references or HEAD reach is also on one of that submodule's remote-tracking branches. It also requires that every repository in the worktree's own folder of submodules is one of the submodules it checked. A locked worktree stays. `TestWorktreeWithSubmoduleRemoval` in `src/client/internal/runner/worktree_submodule_test.go` removes a worktree with a clean submodule, and keeps one with a commit only in the submodule, one with an untracked file in the submodule and one with the repository of a deinitialized submodule; each case fails when its check is removed.
+
+Git refuses `git worktree remove` without force when a worktree contains a gitlink.
+A worker allocation that fails after creation can therefore leave its worktree behind.
+The rollback warning asks for inspection.
+Automatic cleanup still needs a safe policy that protects nested work and never forces removal blindly.
+
 ## 1515. Project agents can read their repository's copy patterns
 
 Triage (2026-11-23): a record, not a fault to fix. Agents in a project can read the repository's copy patterns, which are not secrets, and the documents now say so. Basis: Entry state: documented limitation; documentation states this visibility.
@@ -16963,6 +16995,15 @@ The next step is to register the teardown of a stream as soon as the handler own
 
 Closed on 2026-11-27. The handler of a stream registers its teardown as soon as it owns the stream, so a panic unregisters the exact handle and releases its context. An admission notes the cleanup of its exact stream before the database call, and a panic queues it. The tests are `TestReviewGAdmissionCommitPanicUnregistersFailedHandle` and `TestReviewGCommittedAdmissionPanicCleansExactStream`. The builder did not fence the previous stream on an uncertain panic, as the review proposed, because the earlier test requires that stream to get its commands again after a rollback.
 
+## 1679. The client hands a checkout's whole Git configuration to a Git process before it removes credentials
+
+Found on 2026-11-27, in the review of item 4 of the plan `go-s4-client-folders` (post-4 5).
+
+The client reads the origin of a checkout by passing the checkout's configuration to the installed `git config` and reading the listing back. A password inside an origin address is removed before the address is reported, and it reaches no log and no report.
+What must hold: a credential in a checkout's configuration stays inside the client process. Today it is also present in the memory of the Git process that parses the configuration. Where: `src/client/internal/folders/` (the origin reader).
+The fix is to parse and clean the configuration inside the client. It is a minor finding, and it does not block sprint 4.
+State: closed on 2026-12-02 as fixed (s1-fix-b8): `readConfig` parses a checkout's configuration inside the client with `parseFolderConfig` in `src/client/internal/folders/config_parse.go`, which follows the rules of Git's own reader; no Git process receives the file. `TestFolderConfigReadWithoutGit` reads a configuration with a credential in its origin while no Git program exists, and fails without the fix. `TestFolderConfigParserMatchesGit` compares the parser with the installed Git on 57 files, including files that Git refuses.
+
 ## 1686. A broken symbolic branch pointer is reported as a branch
 
 Found on 2026-11-27, in the second review of item 4 of the plan `go-s4-client-folders` (post-4b 4).
@@ -17053,6 +17094,24 @@ A machine that reports a number it never reached harms only its own record. This
 Where: the admission of a stream in `src/server/internal/link/`, once the server plan of `docs/specs/2026-11-28-server-authority-on-history-design.md` is built.
 State: closed on 2026-12-02 as stale (s1-fix-b14): the history plan built every rule of this entry. `BecomeCurrent` in `src/server/internal/link/presence.go` raises the mark only after the Proof verified, for the machine of that stream, under its lock in the admitting write, and `RunAnnouncement.valid` in `admission.go` checks the reported numbers against each other and against the maximum. `TestRevisionThreeProofAndRunAdmission` (cases AcknowledgedAboveLast and AcknowledgedAboveMaximum) and `TestAdmissionRaisesHistoryMark` (with a second machine as an isolation control) hold it. A false number still harms only that machine's own record, as the entry accepts.
 
+## 1738. A stopped Git helper leaves its temporary folder behind when a repository is made at a long path
+
+Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-runner`. For a long path the helper makes the repository in a temporary folder first. That folder is outside the staging folder that the caller retires, and only the helper removes it. When the caller stops the helper after a timeout, one folder named `lgtm-git-init-*` stays.
+
+What must hold: the caller owns the temporary folder and retires it after the helper has exited or was stopped.
+Where: `src/client/internal/folders/make_repository.go`, `initLongRepository` and `RunRepositoryInit`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b8): `RunRepositoryInit` makes the helper's scratch folder, passes its path in the helper's environment, and removes it after the helper has exited or was stopped. `initLongRepository` uses that folder and makes none of its own. `TestRepositoryInitScratchRemovedAfterStop` in `src/client/internal/folders/make_repository_test.go` stops a stand-in helper and requires the scratch folder to be gone; it fails without the fix.
+
+## 1742. A large tool result ahead of its update kind ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The decoder of the client skips the large fields of a tool record only after it has read the kind of the update. The pinned adapter writes the kind first, so this order does not occur today. Another adapter, or a later version of this one, that writes a `content` of 20,000 bytes or more before the kind would end the agent.
+
+What must hold: a tool record is classified the same way in any order of its members.
+Where: `src/client/internal/runner/acp_decode.go`.
+It does not block the build.
+State: closed on 2026-12-02. The decoder reads a tool update's status, kind, rawInput, locations, rawOutput and list content the same way before the update names its kind, and a tool call that names its kind last still begins its call (`toolDetail` in `src/client/internal/runner/tool_details.go`, the field `sessionUpdate` in `acp_decode.go`). The check is `TestReadingToolContentBeforeKind`, with 22,400 bytes of content ahead of the kind. Content that comes before the call's identifier still cannot reach its call, because the decoder does not hold content; both pinned adapters write the identifier first.
+
 ## 1743. A lead with more than eight tool calls in flight shows eight of them
 
 Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The client keeps eight tool slots for one agent. A ninth call that starts while eight are in flight is left out of the thread, and so are its updates. The agent keeps running. A lead that starts a dozen tasks at once shows eight of them on the website.
@@ -17069,6 +17128,42 @@ Decision of 2026-11-29, second part: the first step is built without the preview
 What the research found: both fold consecutive calls into one line, use the present tense while a call runs and the past tense when it has finished, and open to one line for each call. Claude Code names each kind with a verb and a count, and adds a count of calls that did not succeed. Codex does the same in its desktop app. Where the kinds are mixed or a call still runs, the Codex terminal shows one total and the title of the latest call. Neither uses the first title with a count of the rest.
 What follows for the first step: a call travels as a title and a state, with no kind, so a line by kind cannot be built yet. The folded line gives the total and the title of the latest call, and adds the number of errored calls when there is one. A single call shows its own title with no count. A line by kind follows in sprint 6, when the contract carries the kind of a call beside its preview.
 Closed on 2026-11-30: live tool calls are admitted by bytes instead of a limit of eight (commit e710df74, repaired in 056526c5), so every call in flight reaches the link. The review by the other vendor shipped it.
+
+## 1744. A large reply or an unknown notification on the output path ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The output reader of the client bounds every frame the same way. A reply of 100,000 bytes, or a notification of an unknown method with more than about 8,000 bytes of parameters, ends the agent. Nothing calls this reader outside tests yet, so it is not known whether such frames reach it.
+
+What must hold: when item 5 of the plan wires the dispatcher, replies never reach this reader, or an unknown method is skipped without being recorded.
+Where: `src/client/internal/runner/output.go`; `src/client/internal/runner/acp.go`.
+It does not block the build. Item 5 of the plan carries it.
+State: closed on 2026-12-02. The session's dispatcher (`readFrame` in `src/client/internal/runner/acp_wire.go`) gives the output reader only frames of `session/update`. A reply and a frame of another method go to the control reader, which skips the members it does not need without keeping them, and `RunOutput` is called only by tests. The check is `TestReadingLargeReplyAndUnknownNotice`: during a turn, a reply of 100,000 bytes to another request and an unknown notification with 10,000 bytes of parameters leave the turn running, and it ends as finished with its text. The check passed before any change, so no product code changed for this issue.
+
+## 1745. Any failed append of an output record ends the agent
+
+Found on 2026-11-28 by the third review of item 6 of the plan `go-s5-client-runner`. The client ends the agent with the reason other when the event buffer refuses a record. The plan states that rule for a stale screening and for a repeated candidate only. A short local error of the event buffer would end a healthy agent.
+
+What must hold: the plan states which refusals end the agent, and the code ends it for those only.
+Where: `src/client/internal/runner/output.go`; `.plans/plans/go-s5-client-runner/plan.md`.
+It does not block the build.
+State: closed on 2026-12-02. An append that the source of the secrets refuses for the moment (`ErrScreeningUnavailable` in `src/client/internal/runner/output.go`, which the link's `ErrCredentialScreening` now is) holds the report and tries it again, both in the turn's sender (`emit` in `output.go`) and in the client's reading of a keeper's reports (`emitTaken` in `keeper_client.go`). An append ends the agent only when no later attempt can succeed: a refusal of the report itself, a stale screening that yields the same text again, or a fault of the event buffer, which ends the client's run. The rule is written beside `emit`. The checks are `TestReadingUnavailableScreeningHoldsOutput` and `TestReadingKeeperReportWaitsForScreening`.
+
+## 1778. Two valid frame shapes from an adapter end the agent or its setup
+
+Found on 2026-11-29 by the same review. A frame whose top-level key straddles the 4,096-byte buffer of the header read ends the session as an invalid frame, although the frame is valid. A blank line between frames does the same. A setup or configuration reply larger than 32,768 bytes ends setup with the general failure, so a long list of choices cannot be cut as the plan describes.
+
+What must hold: a failed read of a header key leaves the method unknown and lets the control reader classify the frame; the plan says whether a blank line ends the agent; and a setup reply over the bound either fits a raised bound or gets its own outcome. Cases cover a discriminating key after 4,096 bytes of small fields and a reply just over the bound.
+Where: `src/client/internal/runner/acp_wire.go`.
+It does not block the build.
+State: closed on 2026-12-02. A blank line between frames is skipped (`skipACPBlankLines` in `src/client/internal/runner/acp_wire.go`), and `TestReadingBlankLinesBetweenFrames` checks it. The other two parts no longer apply. The header read is a preview that leaves the method unknown when a key lies beyond the reader's buffer, so the control reader classifies the frame; `TestReadingLateHeaderKey`, with the method or the identifier after 8,192 bytes of small fields, passed before the change. A setup reply now fits a reply budget of 60 kibibytes, and `TestSprint5ControlReplyBudget` covers a reply above 56 kibibytes and one a byte over the budget.
+
+## 1779. The reader of an adapter waits behind a parked prompt write
+
+Found on 2026-11-29 by the same review. The reader answers requests of the adapter through the same writer as the prompt. While a prompt write is parked on a full pipe, the reader stops draining the adapter's output, and a cancellation waits as well, until the prompt's own deadline ends.
+
+What must hold: the reader never waits on the prompt write; its replies have a bounded queue or a short deadline of their own. A case uses an undrained input and a pending request.
+Where: `src/client/internal/runner/acp_wire.go`.
+It does not block the build.
+State: closed on 2026-12-02. The reader writes its answers to the adapter (the refusal of an unknown method, a permission answer, a declined form and the cancel of a withdrawn request) at once when the writer is free. Otherwise the answer waits in a queue of 16 with a writer of its own, and the reader goes on draining the adapter's output (`readerWrite` in `src/client/internal/runner/acp_wire.go`). The cancel that a failed proof writes keeps its deadline of 10 seconds. The check is `TestReadingReplyBesideParkedPrompt`, with an input that nothing reads and a pending request.
 
 ## 1787. A marked handoff is rewritten on every retry, and a live seam sits in a file named as a stub
 
@@ -17561,6 +17656,30 @@ What must hold: a test can hold a step of a runner inside a keeper, as it could 
 Where: `keeper.go`, and a way for the keeper to pass checkpoints to a test, such as a keeper frame or a file hold like the client subprocess's.
 Closed on 2026-12-02: the keeper now relays the checkpoints that only its own runner reaches (`before-prompt-write`, `before-startup-teardown` and `stop-latched`) to the client in a new keeper frame `Checkpoint`, when the client that started it runs with checkpoints. The client gives each one to its own `Checkpoint` and answers with `CheckpointPassed`. A keeper without a client holds the checkpoint for the next client. The client already reaches the other checkpoints of a kept start itself. `TestSprintFiveConversation`, `TestSprintFiveHistoryEffects/LostPromptResult` and `TestSprintFiveTermination/StartupFailureWithChild` pass, and the check in the runner is `TestKeeperRelaysCheckpointToClient`. `TestSprintFiveOutputFilter/Rotation` holds no checkpoint and still fails for issue 1867.
 
+## 1867. An agent ends when it prints a sign-in value in the seconds after the sign-in changed
+
+Found on 2026-12-02 by item s1-fix-token-leak. State: closed.
+What happens: the client sends its list of secrets to the keepers every five seconds, and only when the list changed (`refreshKeeperSecrets` in `src/client/internal/runner/keeper_client.go`). The link's filter learns a new sign-in value at its next read. A keeper that has not yet received the value sends it unmasked in a report. The link's final check refuses the report with "Agent output must be screened again." `emitTaken` turns that refusal into `errRunnerReport`, and `takeReport` ends the agent with the reason "other". The value does not leave the machine. `TestSprintFiveOutputFilter/Rotation` times out waiting for the held suffix in the durable buffer for this reason: it changes the sign-in, and the agent prints the new values a moment later.
+What must hold: a report that the keeper screened with an older list is screened again with the current list, and the agent goes on.
+Where: `takeReport` and `emitTaken` in `src/client/internal/runner/keeper_client.go`, the keeper's filter in `src/client/internal/runner/keeper_filter.go`, and the final check of `ThreadOutput` in `filterReport` in `src/client/internal/link/filter.go`.
+Closed on 2026-12-02: when the link refuses a keeper's report as screened with an older list, the client gives the keeper the current list at once and screens the report again with it (`takeReport` in `src/client/internal/runner/keeper_client.go`, `rescreenReport` in `keeper_filter.go`). Each secret becomes a mark of its own length, so the piece keeps its byte count and the item's later positions stay right; the agent goes on. The check is `TestKeeperReportScreenedAgainWithTheCurrentList`. A value split across two reports in the same window is issue 1876.
+
+## 1868. The keeper's list of secrets can outgrow one keeper frame
+
+Found on 2026-12-02 by item s1-fix-token-leak. State: closed.
+What happens: the client sends the whole list of secrets in one `Attach` or `FilterSecrets` frame, and a keeper frame holds at most 64 kibibytes (`keeperFrameLimit`). The list holds six forms of each sign-in value: the value, its hexadecimal form and four Base64 forms, about 8.3 times the value's length. The link's filter never forgets a value, so the list grows with every change of a sign-in. A value of 1,500 bytes, the size of a signed web token, takes about 12,500 bytes of the list. A frame above the limit is not written: an attach then fails, and a connection to a keeper that has run for a while closes.
+What must hold: the client can always give a keeper its whole list of secrets.
+Where: `filterSecrets`, `attachKeeper` and `sendSecrets` in `src/client/internal/runner/keeper_client.go`, `writeKeeperFrame` in `src/client/internal/runner/keeper_frames.go`, and `FilterSecrets` in `src/contracts/proto/lgtm/keeper/v1/`.
+Closed on 2026-12-02: the keeper's list of secrets now only grows, as the link's filter does (`keeperFilter.add`), so the client sends it in as many frames as it needs. The Attach carries what fits beside it, FilterSecrets frames carry the rest right after it, and a later change sends only the new values (`secretChunks`, `sendSecrets` and `attachKeeper` in `src/client/internal/runner/keeper_client.go`; the comments of `FilterSecrets` in `src/contracts/proto/lgtm/keeper/v1/keeper.proto`). A single form above one frame, near 64 kibibytes, is left out; no sign-in value comes near it. The checks are `TestKeeperAttachGivesAListAboveOneFrame` and `TestKeeperSecretsTravelInFrames`.
+
+## 1869. `TestCodexToolsPermission` fails in a loaded run of the runner package
+
+Found on 2026-12-02 by the orchestrator. State: closed.
+What happens: in a run of the whole runner package under the race detector, with eight packages at a time and a load average of 30 to 40, `TestCodexToolsPermission` failed on commits 770126c2 and 653e23e3 with "the command did not complete with COMMAND_OUTCOME_DONE at the required boundary". Alone on the same commits, it passed both times.
+What must hold: the test passes under the load of a full run, or it states the bound that it needs.
+Where: `src/client/internal/runner/codex_tools_test.go` and the waits of its permission flow.
+Closed on 2026-12-02: the cause was a deadlock, not a short bound. On a Codex turn, the runner freed the room kept for a start report only after it wrote the prompt. A fast adapter's first tool call could reach the turn's sender first, and the sender then waited for the start's AgentStarted, which waits for the prompt, which waited for the sender. The room is now freed before the prompt is written, while the sender is idle (`promptWithHooks` in `src/client/internal/runner/acp.go`). The check is `TestCodexPromptReturnsWhileTheFirstReportWaits`.
+
 ## 1873. The client's link refused every tool call with a list of numbers or enumeration words
 
 Found on 2026-12-02 by item s1-loop-B-X1. State: closed.
@@ -17572,6 +17691,30 @@ Closed on 2026-12-02: lists of numbers, enumerations and booleans carry no text 
 Found on 2026-12-02 by item s1-perm-X1. State: closed.
 What happened: `validReport` in `src/client/internal/link/replay.go` accepted only the note "permission refused", while the runner emits "mode set back" when it sets back a mode above the agent's level. The refused report also kept the client, and another in-process client of the same test, from exiting within 15 seconds when stopped.
 Closed on 2026-12-02: the link accepts both notes; the permission checks P2 and P4 prove it. Why one client's refused report held another client's exit is not yet explained.
+
+## 1870. A tool call relayed right after a client restart can be refused for good
+
+Found on 2026-12-02 by item s1-surv-X2. State: closed.
+What happens: in one run of `TestSurvivalCommandsAcrossRestart/ToolCallWhileClientDown`, the lead's `start_worker` returned "LGTM Studio's server did not answer the call within 30 seconds." The other runs passed. When the call reaches the server while the new client's start is not yet known to it, `CallTool` in `src/server/internal/link/unary.go` answers with `wrongUnaryStart()`, and the client retries only `Unavailable`.
+What must hold: a tool call that a keeper relays across a client restart is answered once, by the server, within the relay budget.
+Where: `src/server/internal/link/unary.go` and the retry in `src/client/internal/runner/tools_socket.go`.
+Closed on 2026-12-02: a restarted client relays a kept call with its new run before the server applied its inventory, while the agent still names the older run. `CallTool` in `src/server/internal/link/unary.go` now answers such a call `Unavailable`, which the client tries again, until the connection's inventory arrives; after it, a start that names another run is refused as before. With the current client, the same race returned "LGTM Studio's server refused the call." The check is `TestCallToolWaitsForInventoryAfterRestart`.
+
+## 1871. A client can exit with status 1 on SIGTERM while a keeper reports
+
+Found on 2026-12-02 by item s1-surv-X2. State: closed.
+What happens: in one of three runs of `TestSurvivalUpdate/NextIdleMoment` under load, the client of the older build logged `client_stop_failed` with `runner_failed` after SIGTERM, shortly after its lead began a turn. The check now logs a nonzero exit of that client instead of failing on it.
+What must hold: a client stops with status 0 on SIGTERM while its keepers keep their agents.
+Where: the stop of the client's runner in `src/client/internal/app/` and `src/client/internal/runner/keeper_client.go`.
+Closed on 2026-12-02: the session cancels the runner's context before it shuts the runner down. A keeper's report or `AgentStarted` that waited for space then made the keeper's reader leave, `Shutdown` saw a keeper that was not attached, and it started a release that waited up to `keeperEndLimit` for the lease that the living keeper holds, and then returned a fault. A start that waited for its `AgentStarted`, or that was at the checkpoint after the keeper's spawn, was also ended by the stop. Now `Shutdown` leaves an agent to its keeper while no end was asked for and the keeper did not report the group gone (`keeperLink.keeps`), and the start path ends no kept agent when the client stops (`takeStarted` and `runKeeperStart` in `src/client/internal/runner/keeper_client.go`). The check is `TestKeeperClientStopWhileAReportWaits`.
+
+## 1875. A client's shutdown waits on a guard's lease while a start's release recovers its guard
+
+Found on 2026-12-02 by item s1-usage-paired. State: closed.
+What happens: when a check ended right after a refused tool call, while the lead's turn was still ending, the client did not exit within the fixture's limit in two of three runs. A goroutine dump showed `Runner.Shutdown` waiting for a worker that was in `startReleaseLocked`, then `sealRelease`, then `recoverGuard` (`guard_journal.go:319`), waiting for a guard's lease. "Timed out waiting for the client to exit and release its state" also appeared in the permission and output-filter checks of the same pool.
+What must hold: a client's shutdown ends within its bound while a start's release recovers its guard.
+Where: `Runner.Shutdown` and the release path in `src/client/internal/runner/`, and `recoverGuard` in `guard_journal.go`.
+Closed on 2026-12-02: the dump is the release of a kept start, which waits up to `keeperEndLimit` (about 17 seconds) for the lease that its living keeper holds; the fixture waits 15 seconds. `Shutdown` started that release when the keeper's reader had left, either because the client stopped (issue 1871) or because the link refused a report (finding M1 of the second review of the keeper). Both are fixed: the stop leaves the agent to its keeper, and a refused report ends the agent through the keeper's own end. The checks are `TestKeeperClientStopWhileAReportWaits` and `TestKeeperRefusedReportEndsTheAgentOnce`.
 
 ## 1. The engine's event log has no retention rule
 
@@ -23376,6 +23519,18 @@ Where: the machine selection of `NewProject` in `src/frontend/src/dialogs.tsx`.
 Accepted on 2026-11-28: the dialog stays as it is. The case needs a new website on a server from before sprint 4, and the stack builds and starts both together.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The owner accepted the dialog behaviour on 2026-11-28, and the stack always builds the website and server together.
 
+## 1703. Three smaller points of the client's bounded screening
+
+Found on 2026-11-27, in the review of the repair after review 10 of the plan `go-s4-client-folders` (post-11c 5 to post-11c 7). The three major points and the test gaps of that review go through a repair.
+
+1. One stalled read of the sign-in file holds the only screening slot. Every later folder command then fails at once until the read returns, and the owner sees no reason. The plan should say that this is the intended bound, the client should give a diagnostic code, and a test should show that the next command recovers after the read returns.
+2. The one-second limit for screening a folder report starts before the link's loop picks up the finished screening. A busy loop can fail a report that was screened in time. The result is safe and needlessly lossy.
+3. Local text waits while samples overlap. Under a steady stream of overlapping refreshes a log record runs out of time and is dropped without a trace. The client should count dropped records and write one summary line when screening recovers.
+
+Where: `src/client/internal/link/commands.go`, `folder_command.go`, `outbox.go` and `filter.go`, and `Handle` in `src/client/internal/app/outgoing.go`.
+
+State: closed on 2026-12-02 (s1-fix-b7). Point 1 is fixed: a folder command that finds both read permits held writes the warning `folder_command_refused` with the code `folder_reads_busy`. `TestBusyFolderReadsGiveACode` in `src/client/internal/link/folder_busy_test.go` requires the code, and requires that the next command after a returned read is inspected. Point 2 is stale: no one-second screening clock exists any more, because `finishFolder` in `src/client/internal/link/folder_command.go` screens the report at its append in the link's loop. Point 3 is fixed: a log record no longer waits on overlapping samples, and the log handler in `src/client/internal/app/outgoing.go` counts the records that it withholds while screening is unavailable. Before the first record after recovery it writes one line `log_records_dropped` with the code `credential_screening` and the count. `TestOutgoingLogCountsDroppedRecords` in `src/client/internal/app/outgoing_dropped_test.go` requires that line.
+
 ## 1704. Two smaller points of the durable Projects operation
 
 Found on 2026-11-27, in the review of item 2 of the plan `go-s4-server-projects` (post-2 1 and post-2 2). The review's verdict was to ship.
@@ -23522,6 +23677,16 @@ Decision of 2026-11-29: the stack gains an HTTPS listener with HTTP/2 on loopbac
 
 Found on 2026-11-29 by the test writer of item 10c: on the plain listener, a call that waits in the browser for a free connection is dropped when the network of the computer changes. Chromium fails it with `net::ERR_NETWORK_CHANGED`, and the website then shows that the server did not answer. A container network that appears or disappears on the same computer is such a change. Over the HTTPS listener a call does not wait for a connection, so it is not dropped in this way.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The decision was carried out: deploy/Caddyfile at HEAD serves https://127.0.0.1:8443 and https://localhost:8443 with tls internal and the protocols h1, h2 and h2c.
+
+## 1791. The file screened for the sign-in secret can differ from the file the agent reads
+
+Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. The client takes the folder of the sign-in file from one environment variable and falls back to the home folder. The environment that the agent receives does not carry that variable, so the agent always reads the file in the home folder. When the service environment names another folder, the filter screens a different file, or none.
+
+What must hold: the file that the outgoing filter reads is the file that the environment of the adapter resolves. The names and the values of the locale variables in that environment come from one source.
+Where: `runnerSignInSource` and `runnerEnvironment` in `src/client/internal/app/client.go`.
+It does not block the build. It is also on the security list.
+
+State: closed on 2026-12-02 as fixed (s1-fix-b7): the guard removes CLAUDE_CONFIG_DIR from every agent, so the output filter now reads `.claude/.credentials.json` in the home folder that the agent receives, through `claudeSignInPath` in `src/client/internal/app/client.go`. `runnerEnvironment` names the locale categories itself, so their names and their values both come from getenv. `TestSignInSourceReadsTheAgentsFile` and `TestRunnerEnvironmentLocaleFromOneSource` in `src/client/internal/app/sign_in_source_test.go` fail before the change.
 
 ## 1793. The normal client has no launch, so every real start ends as adapter missing
 
@@ -23720,6 +23885,42 @@ What must hold: one case with a held machine that is not approved requires the s
 Where: `src/server/internal/agents/actions_test.go`; `src/server/internal/agents/actions.go`; `src/server/internal/agents/stop_intents.go`.
 It does not block the build.
 State: closed on 2026-12-02 as fixed (s1-fix-b22): `TestAgentActionGuards` in `src/server/internal/agents/actions_test.go` sends a message to a lead on a held machine that is not approved and requires the sentence that the machine is not connected and no command; it also lets an automatic stop queue its attempt and requires that the owner's stop then attributes the intent and queues no second command. It fails when either guard is removed. Issue 1764, the clock of an inventory stop's request time, stays open.
+
+## 1739. No test observes the two directory flushes of repository creation with the default flush
+
+Found on 2026-11-28 by the second review of item 2 of the plan `go-s5-client-runner`. The flush tests replace the flush with their own function. A default that returned success without flushing would pass every test.
+
+What must hold: one native test observes both directory flushes while the option is unset.
+Where: `src/client/internal/folders/make_repository_test.go`; `src/client/internal/folders/make_repository.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b26): `TestMakeRepositoryDefaultFlush` in `src/client/internal/folders/make_repository_flush_linux_test.go` leaves the flush option unset and, after publication, lets a seccomp filter on the creating thread refuse the flush of the published directory or of its root by descriptor; both require the unknown outcome, and a refusal on an unrelated descriptor still succeeds. It fails when the default returns success without flushing and when it flushes the published directory alone.
+
+## 1748. No test tells a caught signal from an ignored signal in the guard supervisor
+
+Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. The supervisor catches its shutdown signals. A caught signal returns to its default in the adapter that the supervisor starts, and an ignored signal would stay ignored there. The tests pass when the signals are ignored instead, although the adapter would then never receive its termination signal.
+
+What must hold: one case requires that the adapter started by the supervisor has the default handling of the interrupt, hangup and termination signals.
+Where: `src/client/internal/runner/guard_test.go`; `src/client/internal/runner/guard.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b26): the case `adapter starts with the default shutdown signals` of `TestSprint5GuardNative` in `src/client/internal/runner/guard_test.go` has the fixture adapter report which shutdown signals it started with ignored, and requires none. It fails with the interrupt and the hangup ignored when the supervisor ignores the signals instead of catching them; the Go leader resets the termination signal in either case.
+
+## 1749. No test covers the lease check before the proof of an earlier boot is written
+
+Found on 2026-11-28 by the second review of item 4 of the plan `go-s5-client-runner`. Recovery writes the proof for a record of an earlier boot only while it holds the lease that the journal names. The built code checks that. The tests pass when the check is removed.
+
+What must hold: one case replaces the named lease file while recovery holds the old one, and requires that the record of the earlier boot is left without proof.
+Where: `src/client/internal/runner/guard_test.go`; `src/client/internal/runner/guard_journal.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b26): `TestGuardEarlierBootProofNeedsTheNamedLease` in `src/client/internal/runner/guard_earlier_boot_test.go` runs recovery of an earlier boot's record under a held lease, once while the journal names it and once after a newer lease replaced the name; only the first writes the proof. It fails when the lease check before the proof is removed.
+
+## 1782. Three wrong forms of session setup pass every test
+
+Found on 2026-11-29 by the same review. The tests pass when the check of the effort after the last mode re-application is removed, when the describe deadline is one hundred times the startup limit, and for any handling of an oversized reply or an unknown notification.
+
+What must hold: a script whose last mode reply resets the effort, a describe case whose command context ends early, and the oversized frames of issue 1778.
+Where: `src/client/internal/runner/acp_test.go`; `src/client/internal/runner/describe_test.go`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-b26): `TestSessionSetupWrongForms` in `src/client/internal/runner/session_setup_forms_test.go` has a last mode reply that resets the effort and requires the refused choice, and a description whose command outlasts a startup limit of 15 seconds and requires the setup deadline at that limit. It fails when the effort check is removed and when the deadline is one hundred times the limit. The third form, an oversized reply or an unknown notification, is required by issues 1778 and 1744, which stay open.
 
 ## 1680. Two gaps in the tests of the Projects tables
 

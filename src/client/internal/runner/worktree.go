@@ -272,6 +272,9 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 // the option that forces it, so a worktree with a changed or an untracked file stays; ignored
 // files do not keep it. The branch is never deleted. A removal that takes longer than
 // worktreeRemoveLimit is abandoned, and the worktree counts as kept.
+//
+// Git refuses that removal for every worktree that holds a submodule. Such a worktree is removed
+// with Git's force option only when submoduleWorkSafe finds no work that the removal would lose.
 func removeWorktree(workspace, agentID, path string) bool {
 	own := ownWorktreePath(workspace, agentID)
 	if own == "" || path != own {
@@ -306,10 +309,147 @@ func removeWorktree(workspace, agentID, path string) bool {
 		return false
 	}
 	if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", path); err != nil {
-		return false
+		// A single force option still refuses a locked worktree.
+		if !submoduleWorkSafe(ctx, git, path, gitDir) {
+			return false
+		}
+		if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", "--force", path); err != nil {
+			return false
+		}
 	}
 	_, err = os.Lstat(path)
 	return errors.Is(err, os.ErrNotExist)
+}
+
+const (
+	// maxWorktreeIndexListing bounds the listing of a worktree's index that names its submodules.
+	maxWorktreeIndexListing   = 16 << 20
+	maxWorktreeSubmodules     = 256
+	maxWorktreeSubmoduleDepth = 8
+	maxWorktreeModuleFolders  = 4096
+)
+
+// submoduleWorkSafe reports whether the worktree at path holds at least one submodule and a
+// forced removal of it loses no work. That is the case when:
+//
+//   - Git's own check of a removal finds no change: no changed or untracked file in the worktree
+//     and in its submodules, and every submodule at the commit that the worktree records;
+//   - every commit that a populated submodule's references or HEAD reach is also on one of the
+//     submodule's remote-tracking branches, so a local branch, a tag or a stash only there
+//     keeps the worktree;
+//   - every repository in the worktree's own folder of submodules, which the removal deletes, is
+//     the Git folder of a submodule that passed the check above.
+//
+// gitDir is the worktree's own Git folder. Each check that cannot be completed keeps the worktree.
+func submoduleWorkSafe(ctx context.Context, git, path, gitDir string) bool {
+	status, err := worktreeGitOutput(ctx, git, path, "status", "--porcelain", "-z", "--ignore-submodules=none", "--untracked-files=normal")
+	if err != nil || status != "" {
+		return false
+	}
+	checked := make(map[string]bool)
+	if !submodulesWorkSafe(ctx, git, path, 0, checked) {
+		return false
+	}
+	modules := filepath.Join(gitDir, "modules")
+	if _, err := os.Lstat(modules); errors.Is(err, os.ErrNotExist) {
+		return len(checked) > 0
+	} else if err != nil {
+		return false
+	}
+	return moduleFoldersChecked(modules, checked) && len(checked) > 0
+}
+
+// submodulesWorkSafe checks each populated submodule of the checkout at root, and the submodules
+// inside it, and adds the resolved Git folder of each to checked.
+func submodulesWorkSafe(ctx context.Context, git, root string, depth int, checked map[string]bool) bool {
+	if depth >= maxWorktreeSubmoduleDepth {
+		return false
+	}
+	listing, err := worktreeGitOutputLimit(ctx, git, root, maxWorktreeIndexListing, "ls-files", "-z", "--stage")
+	if err != nil {
+		return false
+	}
+	for entry := range strings.SplitSeq(listing, "\x00") {
+		fields, name, found := strings.Cut(entry, "\t")
+		if !found || !strings.HasPrefix(fields, "160000 ") {
+			continue
+		}
+		if !filepath.IsLocal(name) {
+			return false
+		}
+		sub := filepath.Join(root, name)
+		if _, err := os.Lstat(filepath.Join(sub, ".git")); errors.Is(err, os.ErrNotExist) {
+			// The submodule is not populated, so the worktree holds none of its work.
+			continue
+		} else if err != nil {
+			return false
+		}
+		top, err := worktreeGitOutput(ctx, git, sub, "rev-parse", "--path-format=absolute", "--show-toplevel")
+		if err != nil || top != sub {
+			return false
+		}
+		subGit, err := worktreeGitOutput(ctx, git, sub, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return false
+		}
+		if subGit, err = filepath.EvalSymlinks(subGit); err != nil || checked[subGit] {
+			return false
+		}
+		local, err := worktreeGitOutput(ctx, git, sub, "rev-list", "--max-count=1", "--all", "--not", "--remotes")
+		if err != nil || local != "" {
+			return false
+		}
+		checked[subGit] = true
+		if len(checked) > maxWorktreeSubmodules || !submodulesWorkSafe(ctx, git, sub, depth+1, checked) {
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// moduleFoldersChecked reports whether every repository below modules is a Git folder in
+// checked. A link, or a folder that cannot be read, fails.
+func moduleFoldersChecked(modules string, checked map[string]bool) bool {
+	resolved, err := filepath.EvalSymlinks(modules)
+	if err != nil {
+		return false
+	}
+	folders := 0
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		if folders++; folders > maxWorktreeModuleFolders {
+			return false
+		}
+		if info, err := os.Lstat(filepath.Join(dir, "HEAD")); err == nil && info.Mode().IsRegular() {
+			// A repository: its own submodules live in its folder modules.
+			if !checked[dir] {
+				return false
+			}
+			nested := filepath.Join(dir, "modules")
+			if info, err := os.Lstat(nested); errors.Is(err, os.ErrNotExist) {
+				return true
+			} else if err != nil || !info.IsDir() {
+				return false
+			}
+			return walk(nested)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			info, err := os.Lstat(filepath.Join(dir, entry.Name()))
+			if err != nil || !info.IsDir() {
+				// A file or a link outside a repository is nothing that Git made here.
+				return false
+			}
+			if !walk(filepath.Join(dir, entry.Name())) {
+				return false
+			}
+		}
+		return true
+	}
+	return walk(resolved)
 }
 
 // worktreeListed reports whether the output of `git worktree list --porcelain -z` names path.
@@ -426,6 +566,11 @@ const maxWorktreeGitOutput = 64 << 10
 // configuration, no hooks, no file system monitor and no network protocol. It returns the trimmed
 // standard output. Exit status 1 without a diagnostic is errWorktreeNoResult.
 func worktreeGitOutput(ctx context.Context, git, dir string, args ...string) (string, error) {
+	return worktreeGitOutputLimit(ctx, git, dir, maxWorktreeGitOutput, args...)
+}
+
+// worktreeGitOutputLimit is worktreeGitOutput with limit bytes of output at most.
+func worktreeGitOutputLimit(ctx context.Context, git, dir string, limit int, args ...string) (string, error) {
 	prefix := []string{"--no-optional-locks",
 		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.untrackedCache=false", "-c", "core.commitGraph=false"}
@@ -437,7 +582,7 @@ func worktreeGitOutput(ctx context.Context, git, dir string, args ...string) (st
 		"GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0",
 	}
-	var stdout, stderr limitedWorktreeOutput
+	stdout, stderr := limitedWorktreeOutput{limit: limit}, limitedWorktreeOutput{limit: maxWorktreeGitOutput}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -461,10 +606,13 @@ func worktreeGitOutput(ctx context.Context, git, dir string, args ...string) (st
 	return strings.TrimSuffix(stdout.String(), "\n"), nil
 }
 
-type limitedWorktreeOutput struct{ bytes.Buffer }
+type limitedWorktreeOutput struct {
+	bytes.Buffer
+	limit int
+}
 
 func (out *limitedWorktreeOutput) Write(p []byte) (int, error) {
-	if len(p) > maxWorktreeGitOutput-out.Len() {
+	if len(p) > out.limit-out.Len() {
 		return 0, errWorktreeRefused
 	}
 	return out.Buffer.Write(p)

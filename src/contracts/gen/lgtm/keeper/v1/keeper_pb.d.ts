@@ -243,7 +243,8 @@ export declare type Attach = Message<"lgtm.keeper.v1.Attach"> & {
   reportsTaken: bigint;
 
   /**
-   * The current secrets of the filter.
+   * Secrets of the filter, as many as fit in the frame. FilterSecrets frames right after the
+   * Attach carry the rest.
    *
    * @generated from field: lgtm.keeper.v1.FilterSecrets secrets = 6;
    */
@@ -712,14 +713,15 @@ export declare type InstructionsUnavailable = Message<"lgtm.keeper.v1.Instructio
 export declare const InstructionsUnavailableSchema: GenMessage<InstructionsUnavailable>;
 
 /**
- * FilterSecrets gives the keeper the secrets of the filter. Text that the keeper takes while no
- * client is attached is filtered with the list it last received.
+ * FilterSecrets gives the keeper secrets of the filter. The keeper adds them to its list and never
+ * forgets one, as the filter never does, so a list that outgrows one frame travels in several.
+ * Text that the keeper takes while no client is attached is filtered with its whole list.
  *
  * @generated from message lgtm.keeper.v1.FilterSecrets
  */
 export declare type FilterSecrets = Message<"lgtm.keeper.v1.FilterSecrets"> & {
   /**
-   * Every secret, in every form the client holds it.
+   * Secrets that the keeper does not have yet, in every form the client holds them.
    *
    * @generated from field: repeated bytes secrets = 1;
    */

@@ -436,6 +436,10 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 				d.discard = true
 				d.releaseRecord()
 			}
+			if sink, ok := d.sink.(*outputSink); ok && d.outputOnly && d.update == "tool_call" {
+				// A tool call begins a call also when it names its kind after its other members.
+				sink.frame.start = true
+			}
 			return nil
 		case "content":
 			if next, _ := d.peek(); next == '{' {

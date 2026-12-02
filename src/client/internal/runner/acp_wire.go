@@ -80,6 +80,9 @@ func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error
 }
 
 func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error {
+	if err := skipACPBlankLines(reader); err != nil {
+		return err
+	}
 	method, session, err := acpHeader(ctx, reader)
 	if err != nil {
 		return err
@@ -172,14 +175,81 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		}
 	}
 	if validACPRequestID(control.id) {
-		return s.withWriter(ctx, func() error {
-			return s.write(ctx, map[string]any{
-				"jsonrpc": "2.0", "id": control.id,
+		id := control.id
+		return s.readerWrite(ctx, func() any {
+			return map[string]any{
+				"jsonrpc": "2.0", "id": id,
 				"error": map[string]any{"code": -32601, "message": "Method not found"},
-			})
+			}
 		})
 	}
 	return nil
+}
+
+// acpAnswerQueue bounds the reader's answers that wait for the writer. When it is full, the reader
+// waits for room, which bounds what an adapter's requests can hold.
+const acpAnswerQueue = 16
+
+// readerWrite writes the reader's answer to a request of the adapter. build makes the frame while
+// the writer is held, so that the answer shows the session's state at its write. When another write
+// holds the writer, for example a prompt parked on an input that the adapter does not drain, the
+// answer waits in a bounded queue for a writer of its own, and the reader goes on draining the
+// adapter's output (issue 1779). A queued answer reports no error to the reader: a failed write
+// closes the input, which ends the session.
+func (s *acpSession) readerWrite(ctx context.Context, build func() any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-s.done:
+		return acpSetupFailed
+	case s.writer <- struct{}{}:
+		defer func() { <-s.writer }()
+		return s.write(ctx, build())
+	default:
+	}
+	s.answersOnce.Do(func() {
+		s.answers = make(chan func() any, acpAnswerQueue)
+		go s.writeAnswers()
+	})
+	select {
+	case s.answers <- build:
+		return nil
+	case <-s.done:
+		return acpSetupFailed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// writeAnswers writes the reader's queued answers in order until the session ends.
+func (s *acpSession) writeAnswers() {
+	ctx := context.Background()
+	for {
+		select {
+		case <-s.done:
+			return
+		case build := <-s.answers:
+			_ = s.withWriter(ctx, func() error { return s.write(ctx, build()) })
+		}
+	}
+}
+
+// skipACPBlankLines passes over the line ends and spaces between two frames. A blank line is no
+// frame, and the adapter's stream goes on after it (issue 1778).
+func skipACPBlankLines(reader *bufio.Reader) error {
+	for {
+		next, err := reader.Peek(1)
+		if err != nil {
+			return err
+		}
+		switch next[0] {
+		case '\n', '\r', ' ', '\t':
+			_, _ = reader.Discard(1)
+		default:
+			return nil
+		}
+	}
 }
 
 func skipACPLine(reader *bufio.Reader) error {
@@ -890,31 +960,34 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	if !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
 		return nil
 	}
-	note, unproved := false, false
 	if pending.needsProof() || pending == nil || pending.output == nil {
 		var endWrite context.CancelFunc
 		ctx, endWrite = context.WithTimeout(ctx, cancelGrace)
 		defer endWrite()
 	}
-	err := s.withWriter(ctx, func() error {
+	// The reader decides the note and the option. The outcome is decided at the write, after any
+	// cancellation that was written before it.
+	s.mu.Lock()
+	active := pending != nil && pending.turn != nil && s.pending == pending && request.session == s.id
+	unproved := active && !pending.proved
+	s.mu.Unlock()
+	note := active && !unproved
+	option := request.option
+	if s.allowsTool(pending, request) {
+		option = request.allow
+	}
+	err := s.readerWrite(ctx, func() any {
 		s.mu.Lock()
 		active := pending != nil && pending.turn != nil && s.pending == pending && request.session == s.id
-		unproved = active && !pending.proved
-		cancelled := !active || unproved || pending.cancelled
+		cancelled := !active || !pending.proved || pending.cancelled
 		s.mu.Unlock()
-
 		outcome := map[string]string{"outcome": "cancelled"}
-		option := request.option
-		if s.allowsTool(pending, request) {
-			option = request.allow
-		}
 		if !cancelled && option != "" {
 			outcome = map[string]string{"outcome": "selected", "optionId": option}
 		}
-		note = active && !unproved
-		return s.write(ctx, map[string]any{
+		return map[string]any{
 			"jsonrpc": "2.0", "id": id, "result": map[string]any{"outcome": outcome},
-		})
+		}
 	})
 	if unproved {
 		s.failTurnProof(ctx, pending, acpFolderChanged, true)

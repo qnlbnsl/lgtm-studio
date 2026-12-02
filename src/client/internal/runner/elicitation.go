@@ -115,7 +115,9 @@ func (s *acpSession) readElicitation(ctx context.Context, reader *bufio.Reader, 
 	if cancelled {
 		action = "cancel"
 	}
-	err = s.writeElicitationResult(ctx, request.id, map[string]any{"action": action})
+	err = s.readerWrite(ctx, func() any {
+		return map[string]any{"jsonrpc": "2.0", "id": request.id, "result": map[string]any{"action": action}}
+	})
 	if unproved {
 		s.failTurnProof(ctx, pending, acpFolderChanged, true)
 	}
@@ -365,10 +367,16 @@ func (s *acpSession) answerQuestion(ctx context.Context, held *heldRequest, answ
 
 // writeHeldCancel answers a held request with the outcome cancelled, in the shape of its request.
 func (s *acpSession) writeHeldCancel(ctx context.Context, held *heldRequest) error {
+	return s.withWriter(ctx, func() error { return s.write(ctx, heldCancelFrame(held)) })
+}
+
+// heldCancelFrame is the answer with the outcome cancelled to a held request.
+func heldCancelFrame(held *heldRequest) map[string]any {
+	result := map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}
 	if held.question != nil {
-		return s.writeElicitationResult(ctx, held.id, map[string]any{"action": "cancel"})
+		result = map[string]any{"action": "cancel"}
 	}
-	return s.writeRequestOutcome(ctx, held.id, "")
+	return map[string]any{"jsonrpc": "2.0", "id": held.id, "result": result}
 }
 
 func (s *acpSession) writeElicitationResult(ctx context.Context, id json.RawMessage, result map[string]any) error {

@@ -1354,8 +1354,9 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 			if l.interrupted && l.endReason == 0 {
 				continue
 			}
-			// The client's end detaches from a keeper. The keeper keeps the agent for the next client.
-			if l.keeper != nil && l.keeper.alive() && l.release == nil {
+			// The client's end detaches from a keeper. The keeper keeps the agent for the next client,
+			// also when the keeper's reader already left because the client stops (issue 1871).
+			if l.keeper != nil && l.keeper.keeps(l) && l.release == nil {
 				l.keeper.conn.close()
 				continue
 			}

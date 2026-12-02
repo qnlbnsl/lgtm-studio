@@ -45,6 +45,7 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 	path, home, filter := action.GetPath(), h.folderHome, h.filter
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
+	warnBusy := h.warnFolderBusy
 
 	go func() {
 		defer cancel()
@@ -52,8 +53,12 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 		select {
 		case reads <- struct{}{}:
 		default:
-			// Retired calls keep their permits until the filesystem returns.
+			// Retired calls keep their permits until the filesystem returns. The next command
+			// after one of them returns is inspected again.
 			unreadable.expired = !canStart()
+			if warnBusy != nil {
+				warnBusy()
+			}
 			completed <- unreadable
 			return
 		}

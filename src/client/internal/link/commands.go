@@ -90,7 +90,10 @@ type commandHandler struct {
 	send              func(context.Context, *session, *linkv1.CommandResult) error
 	elapsed           func() (time.Duration, error)
 	warnStateConflict func()
-	filter            *OutgoingFilter
+	// warnFolderBusy writes the diagnostic of a folder command that found both read permits held
+	// by earlier reads, such as a stalled read of the sign-in file (issue 1703).
+	warnFolderBusy func()
+	filter         *OutgoingFilter
 
 	current   *session
 	state     *linkv1.MachineState
@@ -128,6 +131,7 @@ func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, err
 	return &commandHandler{
 		store: store, scan: scan, send: send, elapsed: elapsed,
 		warnStateConflict: func() { logger.Warn(conflictingStateMessage) },
+		warnFolderBusy:    func() { logger.Warn("folder_command_refused", "code", "folder_reads_busy") },
 		completed:         make(chan scanCompletion, 1),
 		folderReads:       make(chan struct{}, 2),
 		folderCompleted:   make(chan folderInspection, 1),
