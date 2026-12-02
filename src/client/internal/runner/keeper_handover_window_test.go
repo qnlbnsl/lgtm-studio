@@ -1,0 +1,100 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The tests of finding m2 of the second conformance review of full survival. The client sends
+// EndNow as soon as it takes HandedOver, and the keeper that handed over then ends. The pending
+// record of the keeper of the current build follows only later. A client that stops in between
+// left a record that said nothing of the handover, and the next client reported the agent as
+// "client restarted", which the server does not resume by itself. A handover that fails ends the
+// agent with "client updated", and the server resumes it in its saved session.
+
+// readRawJournal reads a journal as raw JSON, so that the test reads the fields that the keeper
+// writes, whatever the struct calls them.
+func readRawJournal(t *testing.T, path string) map[string]any {
+	t.Helper()
+	var record map[string]any
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &record) != nil {
+		t.Fatal("read the start's journal")
+	}
+	return record
+}
+
+// A keeper that hands its agent over names the handed session in the start's journal, under its
+// lease and before it sends HandedOver.
+func TestKeeperJournalNamesTheHandedSession(t *testing.T) {
+	k := inProcessKeeper()
+	k.handoff.JournalPath = filepath.Join(t.TempDir(), "start.json")
+	if writeGuardJournal(k.handoff.JournalPath, guardJournal{AgentID: "agent-kept", StartID: "start-kept"}) != nil {
+		t.Fatal("could not write the start's journal")
+	}
+	k.requests = 4
+	// The keeper closed the adapter's input for a handover, and the adapter exited with its
+	// session saved.
+	k.inputClosed, k.handSession = true, "session-kept"
+	k.ended(reasonExited, false)
+	if k.handed.GetSessionId() != "session-kept" {
+		t.Fatalf("the keeper did not hand the session over: %v, %v", k.handed, k.gone)
+	}
+	record := readRawJournal(t, k.handoff.JournalPath)
+	if record["handed_session"] != "session-kept" || record["requests"] != float64(4) {
+		t.Fatalf("the journal after the handover was %v, want it to name the handed session and the request number", record)
+	}
+}
+
+// A client that stopped after the keeper that handed over ended, and before the keeper of the
+// current build wrote its record, leaves the old keeper's record or the pending record of the
+// handover. The next client reports both as AgentEnded with "client updated".
+func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
+	root := claimTestRoot(t)
+	folders := map[string]string{}
+	for _, name := range []string{"handed", "pending"} {
+		folders[name] = filepath.Join(root, name)
+		if os.Mkdir(folders[name], 0o700) != nil {
+			t.Fatal("make the start's folder")
+		}
+	}
+	boot, err := nativeGuardBoot()
+	if err != nil {
+		t.Fatal("read the boot identity")
+	}
+	buffer := &keeperBuffer{}
+	r := survivalRunner(t, root, "", buffer)
+	secret := make([]byte, keeperSecretBytes)
+	socket := filepath.Join(os.TempDir(), keeperSocketPrefix+"gone", keeperSocketName)
+	// The record of the keeper that handed over and ended, on the current boot.
+	keptRecord(t, r, "lead-handed", "start-handed", folders["handed"], boot, socket, secret, 3, false)
+	handed := readRawJournal(t, r.journalPath("start-handed"))
+	handed["handed_session"] = "session-handed"
+	if data, err := json.Marshal(handed); err != nil || os.WriteFile(r.journalPath("start-handed"), data, 0o600) != nil {
+		t.Fatal("write the record of the keeper that handed over")
+	}
+	// The pending record of a handover whose keeper of the current build never started.
+	pendingRecord(t, r, "worker-moving", "start-moving", folders["pending"], map[string]any{
+		"pending_boot": boot, "handover": true, "requests": 2,
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := r.Recover(ctx); err != nil {
+		t.Fatalf("the client did not recover: %v", err)
+	}
+	for _, start := range []string{"start-handed", "start-moving"} {
+		report := buffer.wait(t, ctx, "the end of "+start, func(e *linkv1.Event) bool {
+			return e.GetAgentEnded().GetStartId() == start || e.GetAgentStartFailed().GetStartId() == start
+		})
+		if report.GetAgentEnded().GetReason() != survivalClientUpdated {
+			t.Errorf("the interrupted handover of %s was reported as %v, want AgentEnded with client updated", start, report.GetReport())
+		}
+	}
+}

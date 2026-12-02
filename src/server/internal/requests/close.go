@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -84,10 +85,13 @@ func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID str
 		`machine_id = $2`, machineID)
 }
 
-// Waiting reports whether the agent has an open request. The stall sweep skips a worker that waits.
-func (s *Service) Waiting(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+// Waiting reports whether the agent has an open request, or a request that closed after since.
+// The stall sweep skips a worker that waits, and a worker whose wait for the owner ended within its
+// stall: the worker's silence counts from the close, not from its last output before the wait.
+func (s *Service) Waiting(ctx context.Context, tx *store.Tx, agentID string, since time.Time) (bool, error) {
 	var waiting bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM requests WHERE agent_id = $1 AND open)`, agentID).Scan(&waiting)
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM requests WHERE agent_id = $1 AND (open OR closed_at > $2))`,
+		agentID, since).Scan(&waiting)
 	return waiting, err
 }
 

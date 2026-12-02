@@ -167,8 +167,10 @@ ORDER BY a.id`, machineID, checkedAt, s.limits.Stall.Microseconds())
 	}
 	for _, worker := range stalled {
 		// A worker that waits for the owner's answer to a request is not stalled. Its stall is not
-		// recorded either, so the sweep looks at it again once it no longer waits.
-		waiting, err := s.requestWaiting(ctx, tx, worker.AgentID)
+		// recorded either, so the sweep looks at it again once it no longer waits. A request that
+		// closed within the stall counts as a wait as well, so that the worker's silence counts from
+		// the owner's answer, not from its output before the wait.
+		waiting, err := s.requestWaiting(ctx, tx, worker.AgentID, checkedAt.Add(-s.limits.Stall))
 		if err != nil {
 			return err
 		}

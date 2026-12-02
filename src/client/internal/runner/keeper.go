@@ -500,7 +500,7 @@ func (k *keeper) serve(raw net.Conn) {
 	conn := newKeeperConn(raw)
 
 	// The inner runner's lock is never taken under the keeper's lock.
-	session, idle := k.innerState()
+	session, idle, open := k.innerState()
 	k.mu.Lock()
 	previous := k.conn
 	k.conn = conn
@@ -511,8 +511,9 @@ func (k *keeper) serve(raw net.Conn) {
 	attached := &keeperv1.Attached{
 		ProtocolVersion: keeperProtocolVersion, KeeperProgramSha256: k.program,
 		AgentId: k.request.GetAgentId(), StartId: k.handoff.StartID, SessionId: session,
-		Idle:     idle && len(k.tools) == 0 && k.guidance == nil,
-		Commands: k.attachedCommandsLocked(attach.GetReportsTaken()),
+		Idle:         idle && len(k.tools) == 0 && k.guidance == nil,
+		Commands:     k.attachedCommandsLocked(attach.GetReportsTaken()),
+		OpenRequests: open,
 	}
 	conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Attached{Attached: attached}})
 	for _, report := range k.reports {
@@ -583,24 +584,27 @@ func (k *keeper) serve(raw net.Conn) {
 	}
 }
 
-// innerState reads the session's identifier and whether the agent is idle.
-func (k *keeper) innerState() (*string, bool) {
+// innerState reads the session's identifier, whether the agent is idle, and the numbers of the
+// requests that wait in the session. The client names those numbers in its inventory, so that the
+// server keeps them open across the client's restart (permissions design, "Where this part meets
+// the other parts").
+func (k *keeper) innerState() (*string, bool, []uint64) {
 	if k.inner == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	r := k.inner
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.leads[k.handoff.StartID]
 	if l == nil || l.session == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	var session *string
 	if id := l.session.id; id != "" {
 		session = &id
 	}
 	idle := !l.preparing && l.endReason == 0 && (l.turn == nil || l.turn.finished || l.turn.report != nil)
-	return session, idle
+	return session, idle, l.session.requests.heldNumbers()
 }
 
 // attachedCommandsLocked names the newest commands that fit into one Attached frame, as copies. A
@@ -717,7 +721,7 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	switch {
 	case closed && stopped:
 		k.groupGone(reasonStopped, false)
-	case closed && !forced && reason == reasonExited && session != "" && k.saveRequests() == nil:
+	case closed && !forced && reason == reasonExited && session != "" && k.saveHandover(session) == nil:
 		k.handedOver(session)
 	case closed:
 		k.groupGone(linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED, false)
@@ -726,10 +730,12 @@ func (k *keeper) ended(reason linkv1.AgentReportReason, before bool) {
 	}
 }
 
-// saveRequests writes the start's highest request number into its journal while the keeper still
-// holds the lease. The keeper that resumes the session after a handover numbers its requests after
-// it.
-func (k *keeper) saveRequests() error {
+// saveHandover writes the handed session and the start's highest request number into its journal
+// while the keeper still holds the lease. The keeper that resumes the session after a handover
+// numbers its requests after it. A client that stops before the keeper of the current build wrote
+// its record finds the handed session in the journal, and the next client reports the agent as
+// "client updated" (finding m2 of the second conformance review of full survival).
+func (k *keeper) saveHandover(session string) error {
 	k.mu.Lock()
 	requests := k.requests
 	k.mu.Unlock()
@@ -737,10 +743,8 @@ func (k *keeper) saveRequests() error {
 	if err != nil || record.StartID != k.handoff.StartID {
 		return errGuardJournal
 	}
-	if record.Requests >= requests {
-		return nil
-	}
-	record.Requests = requests
+	record.Requests = max(record.Requests, requests)
+	record.HandedSession = session
 	return writeGuardJournal(k.handoff.JournalPath, record)
 }
 

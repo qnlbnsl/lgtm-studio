@@ -439,12 +439,16 @@ func bootChanged(record guardJournal) bool {
 // recoveryEvidence names the end of a start that the recovery found without a release. ended is
 // the reason that the attach decided, or zero. A start whose record names an earlier boot ended
 // with a restart of the machine. A start of a keeper whose AgentStarted no client took ended
-// before it started. "Client updated" is always reported as AgentEnded, as the design and the
-// server's inbox have it, and the server fails a lead that had not started as before its start
-// (finding m1 of the conformance review of full survival).
+// before it started. A handover that no keeper of the current build took over ended with "client
+// updated". "Client updated" is always reported as AgentEnded, as the design and the server's
+// inbox have it, and the server fails a lead that had not started as before its start (finding m1
+// of the conformance review of full survival).
 func (r *Runner) recoveryEvidence(record guardJournal, ended linkv1.AgentReportReason) releaseEvidence {
 	if ended == 0 && bootChanged(record) {
 		ended = reasonMachineRestarted
+	}
+	if ended == 0 && record.handoverInterrupted() {
+		ended = reasonClientUpdated
 	}
 	if ended == 0 {
 		return releaseEvidence{Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED}

@@ -107,6 +107,18 @@ type guardJournal struct {
 	// Handover says that the record belongs to the keeper of the current build that takes over a
 	// start that had started. Its start's end is therefore never one before the start.
 	Handover bool `json:"handover,omitempty"`
+	// HandedSession is the session that the start's keeper handed over. The keeper writes it under
+	// its lease before it names the session to the client, and the pending record of the keeper of
+	// the current build replaces the record.
+	HandedSession string `json:"handed_session,omitempty"`
+}
+
+// handoverInterrupted reports whether the record is of a handover that no keeper of the current
+// build took over: the record of the keeper that handed over, or the pending record of the keeper
+// that would take over, which never launched. Such a handover failed, and its agent ends with
+// "client updated" (finding m2 of the second conformance review of full survival).
+func (r guardJournal) handoverInterrupted() bool {
+	return r.HandedSession != "" || r.Handover && r.pendingWithoutLaunch()
 }
 
 // kept reports whether a keeper wrote the record.

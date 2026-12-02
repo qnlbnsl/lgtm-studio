@@ -93,8 +93,29 @@ func TestRequestGateAndRules(t *testing.T) {
 	f.settings(t, "on", true)
 	f.requireClosed(t, f.ask(t, lead, 1, command("go test ./src/danger")), webv1.RequestOutcome_REQUEST_OUTCOME_DENIED_BY_RULE)
 	f.requireClosed(t, f.ask(t, lead, 1, command("go test ./src/other")), webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED_BY_RULE)
-	if f.waiting(t, worker.id) || !f.waiting(t, lead.id) {
+	// A moment ahead of every close counts only the open requests.
+	ahead := time.Now().Add(time.Hour)
+	if f.waiting(t, worker.id, ahead) || !f.waiting(t, lead.id, ahead) {
 		t.Error("Waiting does not follow the open requests.")
+	}
+}
+
+// TestWaitingAfterAnswer checks that a request that closed after the moment from which the stall
+// sweep counts a worker's silence is a wait as well, and one that closed before it is not. The
+// sweep then counts a worker's silence from the owner's answer.
+func TestWaitingAfterAnswer(t *testing.T) {
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	id := f.ask(t, lead, 1, command("make release"))
+	before := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	f.answer(t, "allow", id, allow(0))
+	f.requireClosed(t, id, webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED)
+	closed := storetest.Scalar[time.Time](t, f.observer, `SELECT closed_at FROM requests WHERE id = $1`, id)
+	if !f.waiting(t, lead.id, before) {
+		t.Error("A request answered within the stall does not count as a wait.")
+	}
+	if f.waiting(t, lead.id, closed) {
+		t.Error("A request answered before the stall began counts as a wait.")
 	}
 }
 
@@ -492,12 +513,12 @@ func (f *fixture) settle(t *testing.T, id string, outcome link.SettlementOutcome
 	})
 }
 
-func (f *fixture) waiting(t *testing.T, agentID string) bool {
+func (f *fixture) waiting(t *testing.T, agentID string, since time.Time) bool {
 	t.Helper()
 	var waiting bool
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		waiting, err = f.service.Waiting(ctx, tx, agentID)
+		waiting, err = f.service.Waiting(ctx, tx, agentID, since)
 		return err
 	})
 	return waiting

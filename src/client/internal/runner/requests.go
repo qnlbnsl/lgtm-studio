@@ -189,6 +189,22 @@ func (s *acpSession) holdPermission(ctx context.Context, pending *acpPending, id
 	return true
 }
 
+// heldNumbers returns the numbers of the requests that wait for the owner, in ascending order. The
+// runner holds at most requestHeldLimit of them.
+func (q *acpRequests) heldNumbers() []uint64 {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.held) == 0 {
+		return nil
+	}
+	numbers := make([]uint64, 0, len(q.held))
+	for number := range q.held {
+		numbers = append(numbers, number)
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
 // release removes a held request. It reports whether the request was still held.
 func (q *acpRequests) release(number uint64) bool {
 	q.mu.Lock()

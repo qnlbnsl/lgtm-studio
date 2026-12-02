@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -1155,6 +1156,7 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 			// new keeper's start, no journal names a living group, but the start lives on.
 			starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
 				AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: true, Kept: l.kept,
+				OpenRequests: l.keptRequests(),
 			})
 			continue
 		}
@@ -1164,6 +1166,7 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 			// end is numbered, so the server adopts it and then applies the end with its reason.
 			starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
 				AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: true, Kept: true,
+				OpenRequests: l.keptRequests(),
 			})
 			continue
 		}
@@ -1189,10 +1192,27 @@ func (r *Runner) WithInventory(commit func(*linkv1.AgentStarts) error) error {
 		// which the server adopts.
 		starts.Starts = append(starts.Starts, &linkv1.HeldAgentStart{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, ProcessAlive: live, Kept: l.kept,
+			OpenRequests: l.keptRequests(),
 		})
 	}
 	sort.Slice(starts.Starts, func(i, j int) bool { return starts.Starts[i].StartId < starts.Starts[j].StartId })
 	return commit(starts)
+}
+
+// keptRequests returns, for a start whose keeper this process attached in its recovery, the
+// numbers of the requests that waited in the keeper when it was attached. The server keeps those
+// requests open when it adopts the start, and closes the start's other open requests as "client
+// restarted". A request that the keeper asks or closes after the attach reaches the server as a
+// report behind this inventory. Runner.mu guards the lead.
+func (l *lead) keptRequests() []uint64 {
+	if !l.kept || l.keeper == nil {
+		return nil
+	}
+	open := l.keeper.attached.GetOpenRequests()
+	if len(open) > requestHeldLimit {
+		open = open[:requestHeldLimit]
+	}
+	return slices.Clone(open)
 }
 
 // KeptStart reports whether this process attached the keeper of a start in its recovery, and

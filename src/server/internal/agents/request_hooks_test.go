@@ -123,7 +123,8 @@ func TestRequestAgentAndHooks(t *testing.T) {
 }
 
 // TestStallSkipsWaitingWorker checks that the sweep does not call a worker stalled while it waits
-// for a request, and does once the worker no longer waits.
+// for a request, and does once the worker no longer waits. The sweep asks about a wait within the
+// stall, so that a request answered within it counts as a wait too.
 func TestStallSkipsWaitingWorker(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
@@ -136,9 +137,11 @@ func TestStallSkipsWaitingWorker(t *testing.T) {
 	})
 	waiting := true
 	var asked []string
+	var since []time.Time
 	f.service.RegisterRequestHooks(RequestHooks{
-		Waiting: func(_ context.Context, _ *store.Tx, agentID string) (bool, error) {
+		Waiting: func(_ context.Context, _ *store.Tx, agentID string, from time.Time) (bool, error) {
 			asked = append(asked, agentID)
+			since = append(since, from)
 			return waiting, nil
 		},
 	})
@@ -150,6 +153,9 @@ func TestStallSkipsWaitingWorker(t *testing.T) {
 	}
 	if stalls != 0 || !slices.Contains(asked, worker.agent) {
 		t.Fatalf("The sweep called a waiting worker stalled %d times (asked about %v).", stalls, asked)
+	}
+	if want := now.Add(workerStallAfter + time.Minute - f.service.WorkerStall()); len(since) == 0 || !since[0].Equal(want) {
+		t.Fatalf("The sweep asked about a wait since %v, want the beginning of the stall, %v.", since, want)
 	}
 	waiting = false
 	if err := f.service.Sweep(t.Context(), now.Add(workerStallAfter+2*time.Minute)); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -28,9 +29,9 @@ type RequestHooks struct {
 	// numbers are the requests that still wait in its keeper. The hook keeps them open and closes
 	// the start's other open requests as "client restarted".
 	StartAdopted func(ctx context.Context, tx *store.Tx, agentID, startID string, open []uint64) error
-	// Waiting reports whether the agent has an open request. The stall sweep skips a worker that
-	// waits.
-	Waiting func(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+	// Waiting reports whether the agent has an open request, or one that closed after since. The
+	// stall sweep skips a worker that waits, and a worker whose wait ended within its stall.
+	Waiting func(ctx context.Context, tx *store.Tx, agentID string, since time.Time) (bool, error)
 	// WorkerLevel returns the worker level of the permission settings, which a worker gets when its
 	// lead names no level. The lead's effective level caps it.
 	WorkerLevel func(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel, error)
@@ -68,12 +69,13 @@ func (s *Service) keepAdoptedRequests(ctx context.Context, tx *store.Tx, agentID
 	return s.requests.StartAdopted(ctx, tx, agentID, startID, open)
 }
 
-// requestWaiting reports whether the agent waits for an open request.
-func (s *Service) requestWaiting(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+// requestWaiting reports whether the agent waits for an open request, or waited for one that
+// closed after since.
+func (s *Service) requestWaiting(ctx context.Context, tx *store.Tx, agentID string, since time.Time) (bool, error) {
 	if s.requests.Waiting == nil {
 		return false, nil
 	}
-	return s.requests.Waiting(ctx, tx, agentID)
+	return s.requests.Waiting(ctx, tx, agentID, since)
 }
 
 // defaultWorkerLevel returns the level of a worker whose lead names none: the settings' worker
