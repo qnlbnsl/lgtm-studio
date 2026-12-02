@@ -1,0 +1,253 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+func (f *fixture) leadMove(sprintID, to string, usersCannotSee bool) error {
+	f.t.Helper()
+	_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.MoveSprintResult, error) {
+		return f.board.MoveSprint(ctx, tx, lead, &linkv1.MoveSprintRequest{SprintId: sprintID, ToPhaseId: to, UsersCannotSee: usersCannotSee})
+	})
+	return err
+}
+
+func (f *fixture) lastTold() string {
+	f.t.Helper()
+	if len(f.told) == 0 {
+		f.t.Fatal("The lead was told nothing.")
+	}
+	return f.told[len(f.told)-1]
+}
+
+func (f *fixture) sprint(projectID, id string) *webv1.Sprint {
+	f.t.Helper()
+	for _, s := range f.sprints(projectID) {
+		if s.GetId() == id {
+			return s
+		}
+	}
+	f.t.Fatalf("The sprint %s was not found.", id)
+	return nil
+}
+
+func gateRefusal(err error) string {
+	var refusal *Refusal
+	if errors.As(err, &refusal) && refusal.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET {
+		return refusal.Sentence
+	}
+	return ""
+}
+
+// LB1 and LB2 on the server: the lead's move out of 4 Build waits for every task, and its move
+// from 7 Hand over to Done needs a fix sprint and the lead's statement. The owner moves past an
+// unmet gate only with the override, which the output records. Each phase that a sprint enters
+// sends the lead the steps of that phase.
+func TestGatedMoves(t *testing.T) {
+	f := newFixture(t)
+	sprint := f.plan(lead, "Gates").GetSprintId()
+	if told := f.lastTold(); !strings.Contains(told, "Sprint 1, Gates, was planned in 3 Plan.") ||
+		!strings.Contains(told, "Teams started -> Plan read: Read the plan") {
+		t.Errorf("The lead was told on planning:\n%s", told)
+	}
+	task := f.add(sprint, build("the gate", []string{"gate.go"}))[0].GetTaskId()
+	if err := f.leadMove(sprint, "build", false); err != nil {
+		t.Fatalf("The move to 4 Build failed: %v", err)
+	}
+	if told := f.lastTold(); !strings.Contains(told, "Sprint 1, Gates, entered 4 Build.") ||
+		!strings.Contains(told, "Block: Build subitems") || strings.Contains(told, "Teams started -> Plan read") {
+		t.Errorf("The lead was told on entering 4 Build:\n%s", told)
+	}
+
+	if _, err := f.claim(builder1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if sentence := gateRefusal(f.leadMove(sprint, "verify", false)); !strings.Contains(sentence, "1 task of the sprint is not done") {
+		t.Errorf("The move out of 4 Build with a claimed task was refused with %q, want \"gate not met\".", sentence)
+	}
+	var toVerify *webv1.GateState
+	for _, move := range f.sprint("p1", sprint).GetNextMoves() {
+		if move.GetToPhaseId() == "verify" {
+			toVerify = move
+		}
+	}
+	if toVerify.GetGate() != workflow.GateTasksDone || toVerify.GetMet() || toVerify.GetSentence() == "" {
+		t.Errorf("The next move to 5 Verify shows %v, want the unmet gate tasks_done with a sentence.", toVerify)
+	}
+	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built."})
+	for _, to := range []string{"verify", "review", "handover"} {
+		if err := f.leadMove(sprint, to, false); err != nil {
+			t.Fatalf("The lead's move to %s failed: %v", to, err)
+		}
+	}
+	if sentence := gateRefusal(f.leadMove(sprint, "done", true)); !strings.Contains(sentence, "not a fix sprint") {
+		t.Errorf("The lead's move to Done of a sprint that is not a fix sprint was refused with %q.", sentence)
+	}
+
+	// A fix sprint needs a reason, and its lead moves it to Done by stating that no person using the
+	// product would notice the change.
+	refused(f, "A fix sprint without a reason", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+			return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Fix", Goal: "Fix it.", Fix: true})
+		})
+	reason := "The label is off by one."
+	fix := must(f, "plan_sprint of a fix sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+		return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Fix", Goal: "Fix it.", Fix: true, FixReason: &reason})
+	}).GetSprintId()
+	if s := f.sprint("p1", fix); !s.GetFix() || s.GetFixReason() != reason {
+		t.Errorf("The fix sprint shows fix %t and reason %q.", s.GetFix(), s.GetFixReason())
+	}
+	for _, to := range []string{"build", "verify", "review", "handover"} {
+		if err := f.leadMove(fix, to, false); err != nil {
+			t.Fatalf("The fix sprint's move to %s failed: %v", to, err)
+		}
+	}
+	if sentence := gateRefusal(f.leadMove(fix, "done", false)); !strings.Contains(sentence, "must state") {
+		t.Errorf("The fix sprint's move to Done without the statement was refused with %q.", sentence)
+	}
+	if err := f.leadMove(fix, "done", true); err != nil {
+		t.Errorf("The fix sprint's move to Done with the statement failed: %v", err)
+	}
+
+	// The owner's move past an unmet gate needs the override, and the output records it.
+	owned := f.plan(lead, "Owned").GetSprintId()
+	f.add(owned, build("the owner's part", []string{"owned.go"}))
+	ownerMove := func(to string, override bool) error {
+		_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+			return f.board.ownerMoveSprint(ctx, tx, owned, to, override)
+		})
+		return err
+	}
+	if err := ownerMove("build", false); err != nil {
+		t.Fatalf("The owner's move to 4 Build failed: %v", err)
+	}
+	var refusal ownerError
+	if err := ownerMove("verify", false); !errors.As(err, &refusal) || refusal.code != connect.CodeFailedPrecondition ||
+		!strings.Contains(refusal.sentence, "not done or dropped") {
+		t.Errorf("The owner's move past an unmet gate without the override returned %v.", err)
+	}
+	if err := ownerMove("verify", true); err != nil {
+		t.Fatalf("The owner's move with the override failed: %v", err)
+	}
+	outputs := f.sprint("p1", owned).GetOutputs()
+	if len(outputs) != 1 || !outputs[0].GetGateOverridden() || !outputs[0].GetByOwner() || outputs[0].GetPhaseId() != "build" {
+		t.Errorf("The overridden move recorded the outputs %v.", outputs)
+	}
+	if told := f.lastTold(); !strings.Contains(told, "The owner moved sprint 3, Owned, from 4 Build to 5 Verify.") ||
+		!strings.Contains(told, "moved past a gate that was not met") || !strings.Contains(told, "Teams merged -> Tests on?") {
+		t.Errorf("The lead was told on the owner's override:\n%s", told)
+	}
+}
+
+// LB2: a sprint keeps the copy of the workflow of the moment it was planned. With a server file
+// whose build steps differ, a new sprint's lead receives those steps, and an older sprint keeps
+// the shipped steps.
+func TestStepsFollowTheSprintsCopy(t *testing.T) {
+	f := newFixture(t)
+	old := f.plan(lead, "Old").GetSprintId()
+
+	custom := proto.CloneOf(workflow.Shipped().Workflow)
+	workflow.Phase(custom, "build").Steps = "Build it the owner's way.\n"
+	body, err := protojson.Marshal(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, workflow.ServerFile), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.board = New(f.db, nil, workflow.NewService(f.db, workflow.New(folder, nil)))
+	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, _, leadID, text string) error {
+		f.told = append(f.told, leadID+": "+text)
+		return nil
+	})
+	fresh := f.plan(lead, "New").GetSprintId()
+
+	if err := f.leadMove(fresh, "build", false); err != nil {
+		t.Fatal(err)
+	}
+	if told := f.lastTold(); !strings.Contains(told, "Build it the owner's way.") || strings.Contains(told, "Block: Build subitems") {
+		t.Errorf("The new sprint's lead was told:\n%s", told)
+	}
+	if err := f.leadMove(old, "build", false); err != nil {
+		t.Fatal(err)
+	}
+	if told := f.lastTold(); strings.Contains(told, "Build it the owner's way.") || !strings.Contains(told, "Block: Build subitems") {
+		t.Errorf("The old sprint's lead was told:\n%s", told)
+	}
+}
+
+// The project moves between the project's phases: the owner's move out of 1 Define waits for the
+// agreed end result, the project lead makes the moves that the workflow gives the lead, and the
+// lead receives the steps of each phase that the project enters.
+func TestProjectMoves(t *testing.T) {
+	f := newFixture(t)
+	moveProject := func(callerID, to, out string) (*linkv1.MoveProjectResult, error) {
+		return call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.MoveProjectResult, error) {
+			return f.board.MoveProject(ctx, tx, callerID, &linkv1.MoveProjectRequest{ToPhaseId: to, Output: out})
+		})
+	}
+	ownerMove := func(to string) error {
+		_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+			return f.board.ownerMoveProject(ctx, tx, "p1", to)
+		})
+		return err
+	}
+	if _, err := moveProject(builder1, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD) {
+		t.Errorf("A builder's move_project returned %v, want \"not a lead\".", err)
+	}
+	if _, err := moveProject(lead, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER) {
+		t.Errorf("The lead's move out of 1 Define returned %v, want \"move by owner\".", err)
+	}
+	var refusal ownerError
+	if err := ownerMove("design"); !errors.As(err, &refusal) || refusal.code != connect.CodeFailedPrecondition ||
+		!strings.Contains(refusal.sentence, "not agreed the end result") {
+		t.Errorf("The owner's move out of 1 Define before the agreement returned %v.", err)
+	}
+	f.write("The end result could not be agreed", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed = true WHERE project_id = 'p1'")
+		return err
+	})
+	if err := ownerMove("design"); err != nil {
+		t.Fatalf("The owner's move after the agreement failed: %v", err)
+	}
+	if told := f.lastTold(); !strings.Contains(told, "The owner moved the project from 1 Define to 2 Design and teams.") ||
+		!strings.Contains(told, "Change approved -> Tests on?") {
+		t.Errorf("The lead was told on the owner's move:\n%s", told)
+	}
+	if _, err := moveProject(lead, "plan", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN) {
+		t.Errorf("A move to a sprint phase returned %v, want \"move unknown\".", err)
+	}
+	result, err := moveProject(lead, "running", "No more sprints.")
+	if err != nil || result.GetPhaseId() != "running" {
+		t.Fatalf("The lead's move to 8 Keep running returned %v (%v).", result, err)
+	}
+	if told := f.lastTold(); !strings.Contains(told, "The project entered 8 Keep running.") || !strings.Contains(told, "Nightly run done") {
+		t.Errorf("The lead was told on its own move:\n%s", told)
+	}
+	var stage *webv1.ProjectStage
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		stage, _, err = loadStage(ctx, tx, "p1")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stage.GetPhaseId() != "running" || len(stage.GetOutputs()) != 1 || stage.GetOutputs()[0].GetPhaseId() != "design" ||
+		stage.GetOutputs()[0].GetText() != "No more sprints." || stage.GetOutputs()[0].GetByOwner() {
+		t.Errorf("The project's stage is %v.", stage)
+	}
+}

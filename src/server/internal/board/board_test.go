@@ -383,10 +383,12 @@ func TestOwnerAndLeadMoves(t *testing.T) {
 	one := f.plan(lead, "One").GetSprintId()
 	two := f.plan(lead, "Two").GetSprintId()
 	three := f.plan(lead, "Three").GetSprintId()
+	// From sprint B each planned sprint sends the lead the steps of 3 Plan, which TestGatedMoves checks.
+	f.told = nil
 
 	moveByOwner := func(sprintID, to string) error {
 		_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
-			return f.board.ownerMoveSprint(ctx, tx, sprintID, to)
+			return f.board.ownerMoveSprint(ctx, tx, sprintID, to, false)
 		})
 		return err
 	}
@@ -438,6 +440,10 @@ func TestOwnerAndLeadMoves(t *testing.T) {
 		})
 		return err
 	}
+	// From sprint B the move out of 4 Build waits until every task is done or dropped.
+	must(f, "The drop of the owner's task", func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateTaskResult, error) {
+		return f.board.UpdateTask(ctx, tx, lead, &linkv1.UpdateTaskRequest{TaskId: id, Drop: true})
+	})
 	for _, to := range []string{"verify", "review", "handover"} {
 		if err := leadMove(one, to); err != nil {
 			t.Fatalf("The lead's move to %s failed: %v", to, err)

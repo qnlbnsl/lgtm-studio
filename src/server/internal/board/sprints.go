@@ -44,6 +44,7 @@ type sprintRow struct {
 	PhaseID   string
 	Lane      webv1.SprintLane
 	Workflow  []byte
+	Fix       bool
 }
 
 func (s sprintRow) label() string { return strconv.Itoa(s.Number) }
@@ -57,9 +58,9 @@ func readSprint(ctx context.Context, q querier, projectID, sprintID string) (spr
 	var s sprintRow
 	var lane int32
 	err := q.QueryRow(ctx, `
-SELECT id, project_id, number, name, phase_id, lane, workflow_sha256 FROM sprints
+SELECT id, project_id, number, name, phase_id, lane, workflow_sha256, fix FROM sprints
 WHERE id = $1 AND ($2 = '' OR project_id = $2)`, sprintID, projectID).
-		Scan(&s.ID, &s.ProjectID, &s.Number, &s.Name, &s.PhaseID, &lane, &s.Workflow)
+		Scan(&s.ID, &s.ProjectID, &s.Number, &s.Name, &s.PhaseID, &lane, &s.Workflow, &s.Fix)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, false, nil
 	}
@@ -68,7 +69,8 @@ WHERE id = $1 AND ($2 = '' OR project_id = $2)`, sprintID, projectID).
 }
 
 // PlanSprint is the lead's tool plan_sprint. The new sprint keeps a copy of the project's
-// effective workflow and starts in its first phase of a sprint, last in that phase's lane.
+// effective workflow and starts in its first phase of a sprint, last in that phase's lane. A fix
+// sprint names its reason. The lead receives the steps of the sprint's first phase.
 func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.PlanSprintRequest) (*linkv1.PlanSprintResult, error) {
 	_, p, err := b.callerLead(ctx, tx, callerID)
 	if err != nil {
@@ -80,6 +82,10 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 		dependsOn: req.GetDependsOnSprintIds(), setDepends: true,
 	}
 	if err := fields.check(ctx, tx, p.ID, ""); err != nil {
+		return nil, err
+	}
+	fixReason, err := checkFix(req.GetFix(), req.FixReason)
+	if err != nil {
 		return nil, err
 	}
 	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
@@ -101,19 +107,23 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	var number int
 	err = tx.QueryRow(ctx, `
 INSERT INTO sprints (id, project_id, repository_id, number, name, goal, epic, priority, phase_id, lane, rank,
-    depends_on, plan, plan_path, workflow_sha256)
+    depends_on, plan, plan_path, workflow_sha256, fix, fix_reason)
 SELECT $1, $2, $3, coalesce((SELECT max(number) FROM sprints WHERE project_id = $2), 0) + 1,
     $4, $5, $6, $7, $8, $9,
     coalesce((SELECT max(rank) FROM sprints WHERE project_id = $2 AND lane = $9), 0) + $10,
-    $11, $12, $13, $14
+    $11, $12, $13, $14, $15, $16
 RETURNING number`,
 		id, p.ID, p.RepositoryID, req.GetName(), req.GetGoal(), emptyNil(req.Epic), int32(priority(req.GetPriority())),
 		first.GetId(), int32(first.GetLane()), rankStep, nonNil(req.GetDependsOnSprintIds()), req.GetPlan(),
-		emptyNil(req.PlanPath), sum).Scan(&number)
+		emptyNil(req.PlanPath), sum, fixReason != nil, fixReason).Scan(&number)
 	if err != nil {
 		return nil, err
 	}
 	if err := recordSprint(tx, p, id); err != nil {
+		return nil, err
+	}
+	heading := "Sprint " + strconv.Itoa(number) + ", " + req.GetName() + ", was planned in " + first.GetName() + "."
+	if err := b.tellProjectLead(ctx, tx, p, workflow.StepsMessage(effective.Workflow, first.GetId(), heading)); err != nil {
 		return nil, err
 	}
 	return &linkv1.PlanSprintResult{SprintId: id, Label: strconv.Itoa(number), PhaseId: first.GetId()}, nil
@@ -142,6 +152,24 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	if err := fields.check(ctx, tx, p.ID, sprint.ID); err != nil {
 		return nil, err
 	}
+	// A present fix or reason replaces the stored one, and the pair must stay a valid fix sprint.
+	fixReason, err := sprintFixReason(ctx, tx, sprint.ID)
+	if err != nil {
+		return nil, err
+	}
+	fix := fixReason != nil
+	if req.Fix != nil {
+		fix = req.GetFix()
+	}
+	if req.FixReason != nil {
+		fixReason = req.FixReason
+	}
+	if !fix {
+		fixReason = nil
+	}
+	if fixReason, err = checkFix(fix, fixReason); err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE sprints SET
     name = coalesce($2, name), goal = coalesce($3, goal),
@@ -149,10 +177,12 @@ UPDATE sprints SET
     priority = CASE WHEN $6 THEN $7 ELSE priority END,
     plan = coalesce($8, plan),
     plan_path = CASE WHEN $9 THEN $10 ELSE plan_path END,
-    depends_on = CASE WHEN $11 THEN $12 ELSE depends_on END
+    depends_on = CASE WHEN $11 THEN $12 ELSE depends_on END,
+    fix = $13, fix_reason = $14
 WHERE id = $1`,
 		sprint.ID, req.Name, req.Goal, req.Epic != nil, emptyNil(req.Epic), fields.setPriority, int32(priority(fields.priority)),
-		req.Plan, req.PlanPath != nil, emptyNil(req.PlanPath), fields.setDepends, nonNil(fields.dependsOn))
+		req.Plan, req.PlanPath != nil, emptyNil(req.PlanPath), fields.setDepends, nonNil(fields.dependsOn),
+		fixReason != nil, fixReason)
 	if err != nil {
 		return nil, err
 	}
@@ -248,8 +278,44 @@ func nonNil(list []string) []string {
 	return list
 }
 
+// maxFixReasonBytes bounds the reason of a fix sprint.
+const maxFixReasonBytes = 1024
+
+// checkFix returns the stored reason of a fix sprint, or nil for another sprint. A fix sprint
+// needs a reason, and another sprint takes none.
+func checkFix(fix bool, reason *string) (*string, error) {
+	switch {
+	case !fix && reason != nil && *reason != "":
+		return nil, invalid("Only a fix sprint has a reason of a fix.")
+	case !fix:
+		return nil, nil
+	case reason == nil || !validText(*reason, maxFixReasonBytes) || blank(*reason):
+		return nil, invalid("A fix sprint needs a nonblank reason of at most 1,024 bytes.")
+	}
+	return reason, nil
+}
+
+// sprintFixReason reads the stored reason of a fix sprint, or nil for another sprint.
+func sprintFixReason(ctx context.Context, q querier, sprintID string) (*string, error) {
+	var reason *string
+	err := q.QueryRow(ctx, "SELECT fix_reason FROM sprints WHERE id = $1", sprintID).Scan(&reason)
+	return reason, err
+}
+
+// sprintFacts reads what the gates of a sprint's moves need: the counts of its open tasks and of
+// its tasks in review, and whether it is a fix sprint.
+func sprintFacts(ctx context.Context, q querier, sprint sprintRow, usersCannotSee bool) (workflow.Facts, error) {
+	facts := workflow.Facts{Fix: sprint.Fix, UsersCannotSee: usersCannotSee}
+	err := q.QueryRow(ctx, `
+SELECT count(*) FILTER (WHERE state NOT IN ('done', 'dropped')), count(*) FILTER (WHERE state = 'review')
+FROM tasks WHERE sprint_id = $1`, sprint.ID).Scan(&facts.OpenTasks, &facts.TasksInReview)
+	return facts, err
+}
+
 // MoveSprint is the lead's tool move_sprint. The lead makes the moves that the sprint's workflow
-// gives the lead. A move of the owner is refused as "move by owner".
+// gives the lead, when their gates are met. A move of the owner is refused as "move by owner", and
+// an unmet gate as "gate not met" with the server's sentence. The lead then receives the steps of
+// the phase that the sprint entered.
 func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.MoveSprintRequest) (*linkv1.MoveSprintResult, error) {
 	_, p, err := b.callerLead(ctx, tx, callerID)
 	if err != nil {
@@ -262,38 +328,28 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if !found {
 		return nil, errSprintUnkown
 	}
-	if !validText(req.GetOutput(), maxOutputBytes) {
-		return nil, invalid("A move's output must be text of at most 4,096 bytes.")
-	}
-	if req.OutputUrl != nil && !validOutputURL(req.GetOutputUrl()) {
-		return nil, invalid("A move's link must be an https link of at most 2,048 bytes.")
+	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
+		return nil, err
 	}
 	w, err := workflow.Kept(ctx, tx, sprint.Workflow)
 	if err != nil {
 		return nil, err
 	}
-	var byLead, byOwner bool
-	for _, move := range workflow.Moves(w, sprint.PhaseID, req.GetToPhaseId()) {
-		byLead = byLead || move.GetBy() == webv1.MoveActor_MOVE_ACTOR_LEAD
-		byOwner = byOwner || move.GetBy() == webv1.MoveActor_MOVE_ACTOR_OWNER
-	}
-	switch {
-	case !byLead && byOwner:
-		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER, "Only the owner makes this move.")
-	case !byLead:
-		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN, "The sprint's workflow has no move from its phase to that phase.")
-	}
-	phase := workflow.Phase(w, req.GetToPhaseId())
-	if err := moveSprint(ctx, tx, p, sprint, phase); err != nil {
+	move, err := leadMove(w, sprint.PhaseID, req.GetToPhaseId(), "sprint")
+	if err != nil {
 		return nil, err
 	}
-	if req.GetOutput() != "" || req.OutputUrl != nil {
-		if _, err := tx.Exec(ctx, `
-INSERT INTO sprint_outputs (sprint_id, number, phase_id, text, url, by_owner)
-SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, false FROM sprint_outputs WHERE sprint_id = $1`,
-			sprint.ID, sprint.PhaseID, req.GetOutput(), req.OutputUrl); err != nil {
-			return nil, err
-		}
+	facts, err := sprintFacts(ctx, tx, sprint, req.GetUsersCannotSee())
+	if err != nil {
+		return nil, err
+	}
+	if err := checkLeadGate(move, facts); err != nil {
+		return nil, err
+	}
+	phase := workflow.Phase(w, move.GetToPhaseId())
+	heading := "Sprint " + sprint.label() + ", " + sprint.Name + ", entered " + phase.GetName() + "."
+	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
+		return nil, err
 	}
 	return &linkv1.MoveSprintResult{PhaseId: phase.GetId(), Lane: linkv1.SprintLane(phase.GetLane())}, nil
 }
@@ -306,8 +362,12 @@ func validOutputURL(link string) bool {
 	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil
 }
 
-// moveSprint puts a sprint into a phase. A sprint that changes its lane goes last in the new lane.
-func moveSprint(ctx context.Context, tx *store.Tx, p project, sprint sprintRow, phase *webv1.WorkflowPhase) error {
+// moveSprint puts a sprint into a phase, records the move's output when it carries one, and sends
+// the lead the steps of the phase from the sprint's copy of its workflow. A sprint that changes its
+// lane goes last in the new lane.
+func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint sprintRow, w *webv1.Workflow,
+	phase *webv1.WorkflowPhase, out output, heading string,
+) error {
 	_, err := tx.Exec(ctx, `
 UPDATE sprints SET phase_id = $2, lane = $3, phase_entered_at = transaction_timestamp(),
     rank = CASE WHEN lane = $3 THEN rank
@@ -316,7 +376,18 @@ WHERE id = $1`, sprint.ID, phase.GetId(), int32(phase.GetLane()), p.ID, rankStep
 	if err != nil {
 		return err
 	}
-	return recordSprint(tx, p, sprint.ID)
+	if out.text != "" || out.url != nil || out.overridden {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO sprint_outputs (sprint_id, number, phase_id, text, url, by_owner, gate_overridden)
+SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs WHERE sprint_id = $1`,
+			sprint.ID, sprint.PhaseID, out.text, out.url, out.byOwner, out.overridden); err != nil {
+			return err
+		}
+	}
+	if err := recordSprint(tx, p, sprint.ID); err != nil {
+		return err
+	}
+	return b.tellProjectLead(ctx, tx, p, workflow.StepsMessage(w, phase.GetId(), heading))
 }
 
 // sprintSummary returns the link's summary of a sprint, with the counts of its tasks.
@@ -345,8 +416,10 @@ var (
 	errOwnerNoMove        = ownerError{code: codeFailedPrecondition, sentence: "The sprint's workflow has no move from its phase to that phase."}
 )
 
-// ownerMoveSprint moves a sprint by any move of its workflow, and tells the lead.
-func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toPhaseID string) (string, error) {
+// ownerMoveSprint moves a sprint by any move of its workflow whose gate is met, and sends the lead
+// the steps of the phase. With override, the owner moves past an unmet gate, and the sprint's
+// output records it. Without override, an unmet gate is refused with the server's sentence.
+func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toPhaseID string, override bool) (string, error) {
 	sprint, p, err := b.ownerSprint(ctx, tx, sprintID)
 	if err != nil {
 		return "", err
@@ -355,16 +428,26 @@ func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toP
 	if err != nil {
 		return "", err
 	}
-	if len(workflow.Moves(w, sprint.PhaseID, toPhaseID)) == 0 {
-		return "", errOwnerNoMove
-	}
-	from, to := workflow.Phase(w, sprint.PhaseID), workflow.Phase(w, toPhaseID)
-	if err := moveSprint(ctx, tx, p, sprint, to); err != nil {
+	facts, err := sprintFacts(ctx, tx, sprint, false)
+	if err != nil {
 		return "", err
 	}
-	text := "The owner moved sprint " + sprint.label() + ", " + sprint.Name + ", from " + phaseName(from, sprint.PhaseID) +
+	met, sentence, found := ownerMove(w, sprint.PhaseID, toPhaseID, facts)
+	switch {
+	case !found:
+		return "", errOwnerNoMove
+	case !met && !override:
+		return "", ownerError{code: codeFailedPrecondition, sentence: sentence}
+	}
+	from, to := workflow.Phase(w, sprint.PhaseID), workflow.Phase(w, toPhaseID)
+	heading := "The owner moved sprint " + sprint.label() + ", " + sprint.Name + ", from " + phaseName(from, sprint.PhaseID) +
 		" to " + to.GetName() + "."
-	if err := b.tellProjectLead(ctx, tx, p, text); err != nil {
+	out := output{byOwner: true}
+	if !met {
+		heading += " The owner moved past a gate that was not met: " + sentence
+		out.text, out.overridden = "The owner moved past a gate that was not met: "+sentence, true
+	}
+	if err := b.moveSprint(ctx, tx, p, sprint, w, to, out, heading); err != nil {
 		return "", err
 	}
 	return sprint.ID, nil
@@ -453,7 +536,7 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
-    s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at,
+    s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
@@ -473,7 +556,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var number, priority, lane int32
 		var created, entered time.Time
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
-			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered,
+			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
 			&counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
 			&s.PointsTotal, &s.PointsDone)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
@@ -497,10 +580,17 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			}
 			kept[key] = w
 		}
-		s.NextMoves = nextMoves(w, s.PhaseId)
+		counts := s.GetTaskCounts()
+		s.NextMoves = nextMoves(w, s.PhaseId, workflow.Facts{
+			OpenTasks:     int(counts.GetQueued() + counts.GetClaimed() + counts.GetReview() + counts.GetBlocked()),
+			TasksInReview: int(counts.GetReview()),
+			Fix:           s.GetFix(),
+			// The lead states it with the move, so a fix sprint shows the move as open.
+			UsersCannotSee: true,
+		})
 	}
 	rows, err = q.Query(ctx, `
-SELECT sprint_id, phase_id, text, url, at, by_owner FROM sprint_outputs WHERE sprint_id = ANY($1)
+SELECT sprint_id, phase_id, text, url, at, by_owner, gate_overridden FROM sprint_outputs WHERE sprint_id = ANY($1)
 ORDER BY sprint_id, number`, ids)
 	if err != nil {
 		return nil, err
@@ -510,7 +600,7 @@ ORDER BY sprint_id, number`, ids)
 		var sprintID string
 		var output webv1.PhaseOutput
 		var at time.Time
-		if err := rows.Scan(&sprintID, &output.PhaseId, &output.Text, &output.Url, &at, &output.ByOwner); err != nil {
+		if err := rows.Scan(&sprintID, &output.PhaseId, &output.Text, &output.Url, &at, &output.ByOwner, &output.GateOverridden); err != nil {
 			return nil, err
 		}
 		output.At = timestamppb.New(at)
@@ -519,14 +609,15 @@ ORDER BY sprint_id, number`, ids)
 	return sprints, rows.Err()
 }
 
-// nextMoves lists each move out of a phase. Sprint A has no gates, so every move is open to its
-// actor.
-func nextMoves(w *webv1.Workflow, phaseID string) []*webv1.GateState {
+// nextMoves lists each move out of a phase, with whether its gate is met and the server's
+// sentence.
+func nextMoves(w *webv1.Workflow, phaseID string, facts workflow.Facts) []*webv1.GateState {
 	var moves []*webv1.GateState
 	for _, move := range w.GetMoves() {
 		if move.GetFromPhaseId() == phaseID {
+			met, sentence := workflow.Evaluate(move.GetGate(), facts)
 			moves = append(moves, &webv1.GateState{
-				ToPhaseId: move.GetToPhaseId(), By: move.GetBy(), Gate: move.GetGate(), Met: move.GetGate() == "",
+				ToPhaseId: move.GetToPhaseId(), By: move.GetBy(), Gate: move.GetGate(), Met: met, Sentence: sentence,
 			})
 		}
 	}

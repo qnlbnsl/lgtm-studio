@@ -1,0 +1,212 @@
+package workflow
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+// The gate words of a move. A workflow file names only these words, and the server checks the
+// gate of a move when the lead or the owner makes it.
+const (
+	// GateEndResultAgreed is met when the owner agreed the project's end result.
+	GateEndResultAgreed = "end_result_agreed"
+	// GateTasksDone is met when every task of the sprint is done or dropped.
+	GateTasksDone = "tasks_done"
+	// GateReviewClosed is met when no task of the sprint is in review.
+	GateReviewClosed = "review_closed"
+	// GateFixUsersCannotSee is met when the sprint is a fix sprint and the lead states with the
+	// move that no person using the product would notice the change.
+	GateFixUsersCannotSee = "fix_users_cannot_see"
+)
+
+// MaxStepsMessageBytes is the largest message that brings a phase's steps to the lead.
+const MaxStepsMessageBytes = 32 << 10
+
+// gateScopes names the scope of the moves that each gate word may stand on.
+var gateScopes = map[string]webv1.PhaseScope{
+	GateEndResultAgreed:   webv1.PhaseScope_PHASE_SCOPE_PROJECT,
+	GateTasksDone:         webv1.PhaseScope_PHASE_SCOPE_SPRINT,
+	GateReviewClosed:      webv1.PhaseScope_PHASE_SCOPE_SPRINT,
+	GateFixUsersCannotSee: webv1.PhaseScope_PHASE_SCOPE_SPRINT,
+}
+
+// gateConditions describes the condition of each gate for the lead's message of a phase.
+var gateConditions = map[string]string{
+	GateEndResultAgreed:   "when the owner agreed the end result",
+	GateTasksDone:         "when every task of the sprint is done or dropped",
+	GateReviewClosed:      "when no task of the sprint is in review",
+	GateFixUsersCannotSee: "when the sprint is a fix sprint and the lead states with the move that no person using the product would notice the change",
+}
+
+// checkGate returns the reason why a move's gate is not valid in a scope, or nil.
+func checkGate(number int, gate string, scope webv1.PhaseScope) error {
+	if gate == "" {
+		return nil
+	}
+	own, known := gateScopes[gate]
+	if !known {
+		return fmt.Errorf("Move %d names a gate that the server does not know.", number)
+	}
+	if own != scope {
+		return fmt.Errorf("Move %d names a gate of %s on a move of %s.", number, scopeWords(own), scopeWords(scope))
+	}
+	return nil
+}
+
+// Facts are what the server knows when it checks a gate.
+type Facts struct {
+	// EndResultAgreed is true when the owner agreed the project's end result.
+	EndResultAgreed bool
+	// OpenTasks counts the sprint's tasks that are neither done nor dropped.
+	OpenTasks int
+	// TasksInReview counts the sprint's tasks in review.
+	TasksInReview int
+	// Fix is true for a fix sprint.
+	Fix bool
+	// UsersCannotSee is the lead's statement with the move that no person using the product would
+	// notice the change.
+	UsersCannotSee bool
+}
+
+// Evaluate reports whether a gate is met, and the server's sentence about it. A move without a
+// gate is always met, with no sentence. An unknown word is never met.
+func Evaluate(gate string, facts Facts) (bool, string) {
+	switch gate {
+	case "":
+		return true, ""
+	case GateEndResultAgreed:
+		if facts.EndResultAgreed {
+			return true, "The owner agreed the end result."
+		}
+		return false, "The owner has not agreed the end result."
+	case GateTasksDone:
+		if facts.OpenTasks == 0 {
+			return true, "Every task of the sprint is done or dropped."
+		}
+		return false, count(facts.OpenTasks, "task of the sprint is", "tasks of the sprint are") + " not done or dropped."
+	case GateReviewClosed:
+		if facts.TasksInReview == 0 {
+			return true, "No task of the sprint is in review."
+		}
+		return false, count(facts.TasksInReview, "task of the sprint is", "tasks of the sprint are") + " in review."
+	case GateFixUsersCannotSee:
+		switch {
+		case !facts.Fix:
+			return false, "The sprint is not a fix sprint."
+		case !facts.UsersCannotSee:
+			return false, "The lead must state with the move that no person using the product would notice the change."
+		}
+		return true, "The sprint is a fix sprint, and the lead states that no person using the product would notice the change."
+	}
+	return false, "The server does not know this gate."
+}
+
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// StepsMessage composes the message that brings a phase's steps to the lead: the heading, the
+// phase's steps, the settings that apply, and the moves out of the phase with their gates. The
+// message is cut to MaxStepsMessageBytes on a character boundary.
+func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
+	phase := Phase(w, phaseID)
+	var b strings.Builder
+	b.WriteString(heading)
+	name := phaseID
+	if phase != nil {
+		name = phase.GetName()
+	}
+	if steps := strings.TrimRight(phase.GetSteps(), "\n"); steps != "" {
+		b.WriteString("\n\nThe steps of " + name + ":\n" + steps)
+	} else {
+		b.WriteString("\n\n" + name + " has no steps.")
+	}
+	b.WriteString("\n\nThe settings: " + settingsWords(w.GetSettings()))
+	var moves []string
+	for _, move := range w.GetMoves() {
+		if move.GetFromPhaseId() != phaseID {
+			continue
+		}
+		line := "- To " + phaseName(w, move.GetToPhaseId()) + ", by " + actorWords(move.GetBy()) + " (" + move.GetLabel() + ")"
+		if condition := gateConditions[move.GetGate()]; condition != "" {
+			line += ", " + condition
+		}
+		moves = append(moves, line+".")
+	}
+	if len(moves) == 0 {
+		b.WriteString("\n\nNo move leaves " + name + ".")
+	} else {
+		b.WriteString("\n\nThe moves out of " + name + ":\n" + strings.Join(moves, "\n"))
+	}
+	return cutText(b.String(), MaxStepsMessageBytes)
+}
+
+func phaseName(w *webv1.Workflow, id string) string {
+	if phase := Phase(w, id); phase != nil {
+		return phase.GetName()
+	}
+	return id
+}
+
+func actorWords(by webv1.MoveActor) string {
+	if by == webv1.MoveActor_MOVE_ACTOR_OWNER {
+		return "the owner"
+	}
+	return "the lead"
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// settingsWords describes the settings of a workflow in sentences.
+func settingsWords(s *webv1.WorkflowSettings) string {
+	words := []string{
+		"Tests are " + onOff(s.GetTests()) + ".",
+		"Agent review is " + onOff(s.GetAgentReview()) + ".",
+		"Plan review is " + onOff(s.GetPlanReview()) + ".",
+	}
+	switch s.GetReviewVendor() {
+	case webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED:
+		words = append(words, "A reviewer of another vendor is preferred.")
+	case webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED:
+		words = append(words, "A reviewer of another vendor is required.")
+	default:
+		words = append(words, "A reviewer of any vendor is allowed.")
+	}
+	if s.GetTestsFirst() {
+		words = append(words, "Tests are written first.")
+	}
+	if s.GetLeadCapPoints() == 0 {
+		words = append(words, "There is no cap of points.")
+	} else {
+		words = append(words, fmt.Sprintf("A team holds at most %d points of claimed tasks.", s.GetLeadCapPoints()))
+	}
+	words = append(words,
+		fmt.Sprintf("A statement is stuck at %d points and %d%% of a round, or after a major or a blocker in %d rounds.",
+			s.GetStuckPoints(), s.GetStuckSharePercent(), s.GetStuckRounds()),
+		fmt.Sprintf("Rounds 1 to %d are full reviews, and from round %d each round waits for the owner's approval.",
+			s.GetFullRounds(), s.GetApprovalFromRound()))
+	return strings.Join(words, " ")
+}
+
+// cutText returns s cut to at most limit bytes on a character boundary.
+func cutText(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}

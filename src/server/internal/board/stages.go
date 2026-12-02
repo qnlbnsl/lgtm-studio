@@ -1,0 +1,315 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// The topics of the change feed for the stage of a project.
+const (
+	// topicProjectStages is scoped by the project.
+	topicProjectStages = "project_stages"
+	// topicEveryProjectStage has the empty scope, for the watch of every project's stage.
+	topicEveryProjectStage = "every_project_stage"
+)
+
+// stageRow is a project's phase as the Board's rules read it.
+type stageRow struct {
+	ProjectID string
+	PhaseID   string
+	Workflow  []byte
+	// Agreed is true while the owner's agreement of the end result holds.
+	Agreed bool
+}
+
+func (s stageRow) facts() workflow.Facts { return workflow.Facts{EndResultAgreed: s.Agreed} }
+
+func readStage(ctx context.Context, q querier, projectID string) (stageRow, bool, error) {
+	s := stageRow{ProjectID: projectID}
+	err := q.QueryRow(ctx, `
+SELECT phase_id, workflow_sha256, end_result_agreed FROM project_stages WHERE project_id = $1`, projectID).
+		Scan(&s.PhaseID, &s.Workflow, &s.Agreed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, false, nil
+	}
+	return s, err == nil, err
+}
+
+// ensureStage returns a project's stage. A project without one gets it now, in the first project
+// phase of its effective workflow, and keeps a copy of that workflow. It returns found false when
+// the workflow has no phase of the project. The write holds the lock of the project's machine.
+func (b *Board) ensureStage(ctx context.Context, tx *store.Tx, p project) (stageRow, bool, error) {
+	s, found, err := readStage(ctx, tx, p.ID)
+	if err != nil || found {
+		return s, found, err
+	}
+	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
+	if err != nil {
+		return s, false, err
+	}
+	first := workflow.FirstPhase(effective.Workflow, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
+	if first == nil {
+		return s, false, nil
+	}
+	sum, err := workflow.Keep(ctx, tx, effective)
+	if err != nil {
+		return s, false, err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256) VALUES ($1, $2, $3, $4)`,
+		p.ID, p.RepositoryID, first.GetId(), sum); err != nil {
+		return s, false, err
+	}
+	if err := recordStage(tx, p.ID); err != nil {
+		return s, false, err
+	}
+	return stageRow{ProjectID: p.ID, PhaseID: first.GetId(), Workflow: sum}, true, nil
+}
+
+// recordStage records a change of a project's stage for both watches of stages.
+func recordStage(tx *store.Tx, projectID string) error {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: topicProjectStages, Scope: projectID, Key: projectID, Change: store.Saved}); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: topicEveryProjectStage, Key: projectID, Change: store.Saved})
+}
+
+// leadMove returns the lead's move between two phases, or the refusal "move by owner" or "move
+// unknown". The subject names the record that moves, such as "sprint" or "project".
+func leadMove(w *webv1.Workflow, from, to, subject string) (*webv1.WorkflowMove, error) {
+	var byLead *webv1.WorkflowMove
+	byOwner := false
+	for _, move := range workflow.Moves(w, from, to) {
+		switch move.GetBy() {
+		case webv1.MoveActor_MOVE_ACTOR_LEAD:
+			byLead = move
+		case webv1.MoveActor_MOVE_ACTOR_OWNER:
+			byOwner = true
+		}
+	}
+	switch {
+	case byLead == nil && byOwner:
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER, "Only the owner makes this move.")
+	case byLead == nil:
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN,
+			"The "+subject+"'s workflow has no move from its phase to that phase.")
+	}
+	return byLead, nil
+}
+
+// checkLeadGate returns the refusal "gate not met" with the server's sentence when the lead's move
+// has a gate that is not met.
+func checkLeadGate(move *webv1.WorkflowMove, facts workflow.Facts) error {
+	if met, sentence := workflow.Evaluate(move.GetGate(), facts); !met {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, sentence)
+	}
+	return nil
+}
+
+// ownerMove checks the owner's move between two phases. The owner makes any move of the
+// workflow, by its own move or by the lead's. The move is allowed when one of them has its gate
+// met. Otherwise it returns the sentence of the unmet gate, of the owner's own move first, and
+// found true. It returns found false when the workflow has no such move.
+func ownerMove(w *webv1.Workflow, from, to string, facts workflow.Facts) (met bool, sentence string, found bool) {
+	moves := workflow.Moves(w, from, to)
+	for _, move := range moves {
+		found = true
+		ok, said := workflow.Evaluate(move.GetGate(), facts)
+		if ok {
+			return true, "", true
+		}
+		if sentence == "" || move.GetBy() == webv1.MoveActor_MOVE_ACTOR_OWNER {
+			sentence = said
+		}
+	}
+	return false, sentence, found
+}
+
+// output is what a move of a sprint or a project records.
+type output struct {
+	text       string
+	url        *string
+	byOwner    bool
+	overridden bool
+}
+
+// checkOutput returns a refusal when an agent's output of a move breaks its rule.
+func checkOutput(text string, link *string) error {
+	if !validText(text, maxOutputBytes) {
+		return invalid("A move's output must be text of at most 4,096 bytes.")
+	}
+	if link != nil && !validOutputURL(*link) {
+		return invalid("A move's link must be an https link of at most 2,048 bytes.")
+	}
+	return nil
+}
+
+// MoveProject is the project lead's tool move_project. The project lead moves the project between
+// the project's phases by the moves that the project's workflow gives the lead, when their gates
+// are met. The lead then receives the steps of the phase that the project entered.
+func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.MoveProjectRequest) (*linkv1.MoveProjectResult, error) {
+	caller, p, err := b.callerLead(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
+	}
+	if caller.ID != p.LeadID {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead moves the project.")
+	}
+	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
+		return nil, err
+	}
+	stage, found, err := b.ensureStage(ctx, tx, p)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN, "The project's workflow has no phases of the project.")
+	}
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return nil, err
+	}
+	move, err := leadMove(w, stage.PhaseID, req.GetToPhaseId(), "project")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkLeadGate(move, stage.facts()); err != nil {
+		return nil, err
+	}
+	to := workflow.Phase(w, move.GetToPhaseId())
+	heading := "The project entered " + to.GetName() + "."
+	if err := b.moveProject(ctx, tx, p, stage, w, to, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
+		return nil, err
+	}
+	return &linkv1.MoveProjectResult{PhaseId: to.GetId()}, nil
+}
+
+// moveProject puts a project into a phase, records the move's output when it carries one, and
+// sends the project lead the steps of the phase. The write holds the lock of the project's
+// machine.
+func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
+	to *webv1.WorkflowPhase, out output, heading string,
+) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp() WHERE project_id = $1`,
+		p.ID, to.GetId()); err != nil {
+		return err
+	}
+	if out.text != "" || out.url != nil || out.overridden {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO project_outputs (project_id, number, phase_id, text, url, by_owner, gate_overridden)
+SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM project_outputs WHERE project_id = $1`,
+			p.ID, stage.PhaseID, out.text, out.url, out.byOwner, out.overridden); err != nil {
+			return err
+		}
+	}
+	if err := recordStage(tx, p.ID); err != nil {
+		return err
+	}
+	return b.tellProjectLead(ctx, tx, p, workflow.StepsMessage(w, to.GetId(), heading))
+}
+
+// ownerMoveProject moves a project by any move of its workflow whose gate is met, and sends the
+// lead the steps of the phase. MoveProject has no override of a gate, so an unmet gate is refused.
+func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, toPhaseID string) (string, error) {
+	notFound := ownerError{code: codeNotFound, sentence: "The project was not found."}
+	if !validID(projectID) {
+		return "", notFound
+	}
+	p, found, err := b.lockProject(ctx, tx, projectID, false)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", notFound
+	}
+	stage, found, err := b.ensureStage(ctx, tx, p)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no phases of the project."}
+	}
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return "", err
+	}
+	met, sentence, found := ownerMove(w, stage.PhaseID, toPhaseID, stage.facts())
+	switch {
+	case !found:
+		return "", ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no move from its phase to that phase."}
+	case !met:
+		return "", ownerError{code: codeFailedPrecondition, sentence: sentence}
+	}
+	from, to := workflow.Phase(w, stage.PhaseID), workflow.Phase(w, toPhaseID)
+	heading := "The owner moved the project from " + phaseName(from, stage.PhaseID) + " to " + to.GetName() + "."
+	if err := b.moveProject(ctx, tx, p, stage, w, to, output{byOwner: true}, heading); err != nil {
+		return "", err
+	}
+	return p.ID, nil
+}
+
+// loadStage reads a project's stage with its outputs. The end result belongs to its own item, so
+// the record carries none here.
+func loadStage(ctx context.Context, q querier, projectID string) (*webv1.ProjectStage, bool, error) {
+	stage := &webv1.ProjectStage{Id: projectID}
+	var entered time.Time
+	err := q.QueryRow(ctx, "SELECT phase_id, phase_entered_at FROM project_stages WHERE project_id = $1", projectID).
+		Scan(&stage.PhaseId, &entered)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	stage.PhaseEnteredAt = timestamppb.New(entered)
+	rows, err := q.Query(ctx, `
+SELECT phase_id, text, url, at, by_owner, gate_overridden FROM project_outputs WHERE project_id = $1 ORDER BY number`, projectID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var out webv1.PhaseOutput
+		var at time.Time
+		if err := rows.Scan(&out.PhaseId, &out.Text, &out.Url, &at, &out.ByOwner, &out.GateOverridden); err != nil {
+			return nil, false, err
+		}
+		out.At = timestamppb.New(at)
+		stage.Outputs = append(stage.Outputs, &out)
+	}
+	return stage, true, rows.Err()
+}
+
+// MoveProject moves a project between the project's phases by a move of its workflow.
+func (s *Service) MoveProject(ctx context.Context, req *connect.Request[webv1.MoveProjectRequest]) (*connect.Response[webv1.MoveProjectResponse], error) {
+	if !validID(req.Msg.GetProjectId()) {
+		return nil, errInvalidID
+	}
+	if to := req.Msg.GetToPhaseId(); to == "" || len(to) > workflow.MaxIDBytes {
+		return nil, publicError(connect.CodeInvalidArgument, "The phase is not valid.")
+	}
+	id, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceMoveProjectProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) (string, error) {
+			return s.board.ownerMoveProject(ctx, tx, req.Msg.GetProjectId(), req.Msg.GetToPhaseId())
+		})
+	if err != nil {
+		return nil, err
+	}
+	stage, err := readRecord(ctx, s, id, loadStage)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.MoveProjectResponse{Stage: stage}), nil
+}

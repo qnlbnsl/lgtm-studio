@@ -13,7 +13,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// The shipped file holds the phases, moves, steps and settings of the build loop, without gates.
+// The shipped file holds the phases, moves, steps and settings of the build loop. TestShippedGates
+// checks its gates.
 func TestShippedBuildLoop(t *testing.T) {
 	shipped := workflow.Shipped()
 	w := shipped.Workflow
@@ -87,9 +88,6 @@ func TestShippedBuildLoop(t *testing.T) {
 	)
 	var moves []move
 	for _, m := range w.GetMoves() {
-		if m.GetGate() != "" {
-			t.Errorf("The shipped move %s to %s has the gate %q in sprint A.", m.GetFromPhaseId(), m.GetToPhaseId(), m.GetGate())
-		}
 		moves = append(moves, move{m.GetFromPhaseId(), m.GetToPhaseId(), m.GetBy()})
 	}
 	for _, m := range []move{
@@ -158,7 +156,7 @@ func TestInvalidFiles(t *testing.T) {
 		"a move to the same phase":   func(w *webv1.Workflow) { w.Moves[0].ToPhaseId = w.Moves[0].FromPhaseId },
 		"a move between scopes":      func(w *webv1.Workflow) { w.Moves[0].ToPhaseId = "plan" },
 		"a move without an actor":    func(w *webv1.Workflow) { w.Moves[0].By = 0 },
-		"a gate the server lacks":    func(w *webv1.Workflow) { w.Moves[0].Gate = "tasks_done" },
+		"a gate the server lacks":    func(w *webv1.Workflow) { w.Moves[0].Gate = "tests_green" },
 		"a move without a label":     func(w *webv1.Workflow) { w.Moves[0].Label = "" },
 		"a repeated move":            func(w *webv1.Workflow) { w.Moves = append(w.Moves, proto.CloneOf(w.Moves[0])) },
 		"no settings":                func(w *webv1.Workflow) { w.Settings = nil },

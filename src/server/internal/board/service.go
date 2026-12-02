@@ -149,8 +149,8 @@ func readRecord[T any](ctx context.Context, s *Service, id string, load func(con
 	return record, nil
 }
 
-// MoveSprint moves a sprint by any move of its workflow, and tells the lead. Sprint A has no
-// gates, so override_gate changes nothing.
+// MoveSprint moves a sprint by any move of its workflow, and tells the lead. An unmet gate is
+// refused with failed_precondition and the server's sentence, unless override_gate is set.
 func (s *Service) MoveSprint(ctx context.Context, req *connect.Request[webv1.MoveSprintRequest]) (*connect.Response[webv1.MoveSprintResponse], error) {
 	if !validID(req.Msg.GetSprintId()) {
 		return nil, errInvalidID
@@ -160,7 +160,7 @@ func (s *Service) MoveSprint(ctx context.Context, req *connect.Request[webv1.Mov
 	}
 	id, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceMoveSprintProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) (string, error) {
-			return s.board.ownerMoveSprint(ctx, tx, req.Msg.GetSprintId(), req.Msg.GetToPhaseId())
+			return s.board.ownerMoveSprint(ctx, tx, req.Msg.GetSprintId(), req.Msg.GetToPhaseId(), req.Msg.GetOverrideGate())
 		})
 	if err != nil {
 		return nil, err

@@ -73,6 +73,7 @@
       "from_phase_id": "define",
       "to_phase_id": "design",
       "by": "MOVE_ACTOR_OWNER",
+      "gate": "end_result_agreed",
       "label": "End result agreed"
     },
     {
@@ -115,6 +116,7 @@
       "from_phase_id": "build",
       "to_phase_id": "verify",
       "by": "MOVE_ACTOR_LEAD",
+      "gate": "tasks_done",
       "label": "All teams merged"
     },
     {
@@ -145,6 +147,7 @@
       "from_phase_id": "review",
       "to_phase_id": "handover",
       "by": "MOVE_ACTOR_LEAD",
+      "gate": "review_closed",
       "label": "Review closed"
     },
     {
@@ -157,6 +160,7 @@
       "from_phase_id": "handover",
       "to_phase_id": "done",
       "by": "MOVE_ACTOR_LEAD",
+      "gate": "fix_users_cannot_see",
       "label": "Fix users cannot see"
     },
     {

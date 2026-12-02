@@ -49,10 +49,6 @@ const (
 // phaseID is the form of a phase's identifier: lowercase letters, digits, "_" and "-".
 var phaseID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-// knownGates is the server's fixed list of gate words. Sprint A has no gates, so the list is
-// empty, and a file that names a gate is not valid. Sprint B defines the words.
-var knownGates = map[string]bool{}
-
 //go:embed build-loop.json
 var shippedFile []byte
 
@@ -95,9 +91,9 @@ func shortReason(reason string) string {
 // them of a sprint. Each phase has a unique identifier, a name, a scope, a lane, and steps of at
 // most 24 kibibytes. Each scope that has phases has exactly one first phase. Each move leaves and
 // enters known phases of one scope, is made by the lead or the owner, names a gate from the
-// server's list or none, and has a label. No two moves share their phases and their actor. The
-// settings are present, name a rule for the vendor of a reviewer, and hold a share of at most
-// 100 percent.
+// server's list that applies to its scope, or none, and has a label. No two moves share their
+// phases and their actor. The settings are present, name a rule for the vendor of a reviewer, and
+// hold a share of at most 100 percent.
 func Check(w *webv1.Workflow) error {
 	if w == nil {
 		return errors.New("The workflow is empty.")
@@ -184,8 +180,8 @@ func Check(w *webv1.Workflow) error {
 		default:
 			return fmt.Errorf("Move %d names neither the lead nor the owner.", number)
 		}
-		if move.GetGate() != "" && !knownGates[move.GetGate()] {
-			return fmt.Errorf("Move %d names a gate that the server does not know.", number)
+		if err := checkGate(number, move.GetGate(), from); err != nil {
+			return err
 		}
 		if !validLine(move.GetLabel(), maxLabelBytes) {
 			return fmt.Errorf("Move %d has a label that is missing or not valid.", number)
