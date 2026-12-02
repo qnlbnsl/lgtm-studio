@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -233,9 +234,19 @@ func TestSharedStreamSurvivesAPanickingWatch(t *testing.T) {
 	if err := b.start(id, 2, webrpc.ProjectServiceWatchProjectsProcedure, &webv1.WatchProjectsRequest{}); err != nil {
 		t.Errorf("The shared stream refused a watch after another watch panicked: %v", err)
 	}
-	if log := logged.String(); !strings.Contains(log, "the probe's watch broke") ||
-		!strings.Contains(log, "WatchRepositories") || !strings.Contains(log, `"level":"ERROR"`) {
-		t.Errorf("The server's log after the panic is %q, want an error with the panic's value and its stack.", log)
+	// The procedure attribute also names WatchRepositories, so only a frame of the stack, which
+	// names the method with its receiver type, proves that the stack was logged.
+	var found bool
+	for line := range strings.Lines(logged.String()) {
+		var record struct{ Level, Panic, Stack string }
+		if json.Unmarshal([]byte(line), &record) == nil && record.Level == "ERROR" &&
+			strings.Contains(record.Panic, "the probe's watch broke") &&
+			strings.Contains(record.Stack, "panickingProjects.WatchRepositories") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("The server's log after the panic is %q, want an error with the panic's value and its stack.", logged.String())
 	}
 }
 
