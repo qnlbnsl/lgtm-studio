@@ -254,6 +254,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if result.StartWorker.TaskLabel != nil {
 			fields["task_label"] = result.StartWorker.GetTaskLabel()
 		}
+		// A review that runs on its subject's vendor says so, because no other vendor was available.
+		if result.StartWorker.GetSameVendor() {
+			fields["same_vendor"] = true
+		}
 		value = fields
 	case *linkv1.CallToolResponse_MessageWorker:
 		value = map[string]any{
@@ -321,6 +325,7 @@ var workerRoles = map[string]linkv1.WorkerRole{
 	"builder":     linkv1.WorkerRole_WORKER_ROLE_BUILDER,
 	"test_writer": linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER,
 	"reviewer":    linkv1.WorkerRole_WORKER_ROLE_REVIEWER,
+	"team_lead":   linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD,
 }
 
 var workerComplexities = map[string]linkv1.WorkerComplexity{
@@ -368,6 +373,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		WorkerID        *string `json:"worker_id"`
 		Text            *string `json:"text"`
 		TaskID          *string `json:"task_id"`
+		SprintID        *string `json:"sprint_id"`
 
 		// FallbackHarnesses is the only argument that is a list.
 		FallbackHarnesses []string `json:"fallback_harnesses"`
@@ -392,13 +398,14 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	case "start_worker":
 		role, known := workerRoles[text(arguments.Role)]
 		if !known {
-			return nil, "The argument role must be builder, test_writer or reviewer."
+			return nil, "The argument role must be builder, test_writer, reviewer or team_lead."
 		}
 		start := &linkv1.StartWorkerRequest{
 			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
 			ModelId: optional(arguments.ModelID), EffortId: optional(arguments.EffortID),
 			Branch: optional(arguments.Branch), InLeadCheckout: arguments.InLeadCheckout != nil && *arguments.InLeadCheckout,
 			FallbackHarnesses: arguments.FallbackHarnesses, TaskId: optional(arguments.TaskID),
+			SprintId: optional(arguments.SprintID),
 		}
 		if level := optional(arguments.PermissionLevel); level != nil {
 			value, known := permissionLevels[*level]
@@ -430,7 +437,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		return nil, fmt.Sprintf("The tool %q does not exist.", strings.ToValidUTF8(truncateUTF8(name, 128), ""))
 	}
 	for _, value := range []*string{arguments.Task, arguments.Harness, arguments.ModelID, arguments.EffortID,
-		arguments.Branch, arguments.WorkerID, arguments.Text, arguments.TaskID} {
+		arguments.Branch, arguments.WorkerID, arguments.Text, arguments.TaskID, arguments.SprintID} {
 		if value != nil && strings.ContainsRune(*value, 0) {
 			return nil, "An argument holds a zero byte."
 		}
@@ -476,13 +483,19 @@ func toolDefinitions() []map[string]any {
 	}{
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
-			"model and effort it starts with; an empty model_id or effort_id is the harness's default.", map[string]any{
-			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer"}, "description": "The worker's role."},
+			"model and effort it starts with; an empty model_id or effort_id is the harness's default. same_vendor is true "+
+			"when a review runs on the vendor of the work it reviews, because no other vendor was available.", map[string]any{
+			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "team_lead"},
+				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
+					"the workers of its sprints."},
+			"sprint_id": str("The sprint of a team lead. Absent for another role."),
 			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
 				"Absent for a worker without a task."),
-			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own."},
+			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own. " +
+				"Absent for LGTM Studio's choice: for a review task, a harness of another vendor than the reviewed work's, " +
+				"and your own harness otherwise."},
 			"fallback_harnesses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 8,
 				"description": "The harnesses to try in order when every choice of harness is close to a usage limit. " +
 					"Absent for harness only. Not with model_id or effort_id."},
@@ -496,7 +509,7 @@ func toolDefinitions() []map[string]any {
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
-		}, "role", "harness")},
+		}, "role")},
 		{"message_worker", object("Send a message to one of your workers. It steers a running turn or begins a turn.", map[string]any{
 			"worker_id": worker["worker_id"],
 			"text":      map[string]any{"type": "string", "maxLength": 32768, "description": "The message."},
@@ -592,26 +605,27 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
 }
 
-// The tools of each set (items s1-loop-A-C1 and s1-repo-C3). A lead has its workers' tools and
-// every tool of the board except claim_task and finish_task. A worker has the tools of its tasks and
-// the posts. The agent of a repository has the set of a lead and the ten tools of projects and of
-// the plan.
+// The tools of each set (items s1-loop-A-C1, s1-repo-C3 and s1-loop-B-C1). A lead has its workers'
+// tools and every tool of the board except claim_task and finish_task, with write_end_result and
+// move_project of sprint B. A team lead lists the same tools, and the server refuses it the tools
+// of a project lead. A worker has the tools of its tasks and the posts. The agent of a repository
+// has the set of a lead and the ten tools of projects and of the plan.
 var (
 	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-		"list_tasks", "read_task", "post", "read_posts"}
+		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project"}
 	workerToolNames     = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
 	repositoryToolNames = append(slices.Clone(leadToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal")
 )
 
-// boardTools are the twelve tools of the board. Their requests and results are written field by
-// field under the contract's names.
+// boardTools are the twelve tools of the board of sprint A and the two tools of sprint B. Their
+// requests and results are written field by field under the contract's names.
 var boardTools = map[string]bool{
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
-	"post": true, "read_posts": true,
+	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
 }
 
 // projectTools are the ten tools of the agent of a repository (item s1-repo-C3). Their requests
@@ -648,8 +662,9 @@ type toolSchema struct {
 	schema map[string]any
 }
 
-// boardToolDefinitions returns the schemas of the twelve tools of the board. str and object are
-// the helpers of toolDefinitions.
+// boardToolDefinitions returns the schemas of the twelve tools of the board and of the two tools
+// of sprint B, with the fields of sprint B (item s1-loop-B-C1). str and object are the helpers of
+// toolDefinitions.
 func boardToolDefinitions(str func(string) map[string]any,
 	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
 	text := func(limit int, description string) map[string]any {
@@ -668,6 +683,10 @@ func boardToolDefinitions(str func(string) map[string]any,
 		return map[string]any{"type": "boolean", "description": description}
 	}
 	path := map[string]any{"type": "string"}
+	statementNumber := map[string]any{"type": "integer", "minimum": 1}
+	statements := func(description string) map[string]any {
+		return list(128, statementNumber, description)
+	}
 	sprint := str("The identifier of a sprint of your project.")
 	task := str("The identifier of a task of your project.")
 	priority := words("The sprint's priority. Absent for normal.", "low", "normal", "high")
@@ -687,6 +706,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"points":       whole(0, 100, "The task's points."),
 			"complexity":   complexity,
 			"plan_section": text(256, "The section of the sprint's plan that the task builds."),
+			"tests_task_id": str("For a build task, the tests task of the same item: a task identifier, or #n for the n-th " +
+				"task of this call. The build task then depends on it, and the worker that wrote those tests never builds it."),
 		}}
 	return []toolSchema{
 		{"plan_sprint", object("Plan a sprint of your project on the board. It enters the first sprint phase of the "+
@@ -698,6 +719,9 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"depends_on_sprint_ids": list(32, path, "The sprints of the same project that this sprint depends on."),
 			"plan":                  text(32768, "The sprint's plan. May be empty."),
 			"plan_path":             text(1024, "The path of a longer plan in the repository."),
+			"statements":            statements("The numbers of the end result's statements that the sprint delivers."),
+			"fix":                   flag("True for a fix sprint."),
+			"fix_reason":            text(1024, "Why the fix sprint is needed. Absent for another sprint."),
 		}, "name", "goal")},
 		{"update_sprint", object("Change a sprint. Only the arguments that are present change. Returns the sprint as it is now.", map[string]any{
 			"sprint_id":  sprint,
@@ -708,28 +732,36 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"plan":       text(32768, "The sprint's new plan."),
 			"plan_path":  text(1024, "The path of the sprint's plan in the repository."),
 			"depends_on": list(32, path, "The sprints that this sprint depends on. It replaces the whole list."),
+			"statements": statements("The numbers of the end result's statements that the sprint delivers. It replaces " +
+				"the whole list."),
+			"fix":        flag("Whether the sprint is a fix sprint."),
+			"fix_reason": text(1024, "The new reason of the fix sprint."),
 		}, "sprint_id")},
-		{"move_sprint", object("Move a sprint to another phase of its workflow. Returns the phase and the lane of the board.", map[string]any{
+		{"move_sprint", object("Move a sprint to another phase of its workflow. A move whose gate is not met is refused. "+
+			"Returns the phase and the lane of the board.", map[string]any{
 			"sprint_id":   sprint,
 			"to_phase_id": text(64, "The identifier of the phase to enter."),
 			"output":      text(4096, "What the sprint's work in the phase it leaves produced. May be empty."),
 			"output_url":  text(2048, "An https link to that output."),
+			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
+				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
 		}, "sprint_id", "to_phase_id")},
 		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. Returns each task's identifier and label.", map[string]any{
 			"sprint_id": sprint,
 			"tasks":     list(16, spec, "The tasks."),
 		}, "sprint_id", "tasks")},
 		{"update_task", object("Change or drop a task. Only the arguments that are present change. Returns the task as it is now.", map[string]any{
-			"task_id":      task,
-			"title":        text(256, "The task's new title."),
-			"brief":        text(16384, "The task's new brief."),
-			"done_when":    text(4096, "The task's new checks."),
-			"points":       whole(0, 100, "The task's new points."),
-			"complexity":   complexity,
-			"plan_section": text(256, "The section of the plan that the task builds."),
-			"files":        list(64, path, "The files that the task may edit. It replaces the whole list."),
-			"depends_on":   list(32, path, "The tasks that must be done first. It replaces the whole list."),
-			"drop":         flag("True drops a queued or blocked task. A dropped task stays visible."),
+			"task_id":       task,
+			"title":         text(256, "The task's new title."),
+			"brief":         text(16384, "The task's new brief."),
+			"done_when":     text(4096, "The task's new checks."),
+			"points":        whole(0, 100, "The task's new points."),
+			"complexity":    complexity,
+			"plan_section":  text(256, "The section of the plan that the task builds."),
+			"files":         list(64, path, "The files that the task may edit. It replaces the whole list."),
+			"depends_on":    list(32, path, "The tasks that must be done first. It replaces the whole list."),
+			"drop":          flag("True drops a queued or blocked task. A dropped task stays visible."),
+			"tests_task_id": str("For a build task, the tests task of the same item. Empty removes it."),
 		}, "task_id")},
 		{"assign_task", object("Give a task to one of your living workers that holds no task. The worker receives the task's "+
 			"brief as a message. Returns whether it steered a turn or began one, and the turn.", map[string]any{
@@ -759,6 +791,11 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
 				"description": "The commit that holds your work: 40 or 64 lowercase hexadecimal characters."},
 			"files_changed": list(256, path, "The files that you changed, at most 8,192 bytes together."),
+			"verdict": words("For a review task: pass makes the reviewed task done, and changes returns it to its builder "+
+				"with your summary. Absent for another task.", "pass", "changes"),
+			"grade": whole(0, 10, "For a review task: your grade of the work, from 0 to 10."),
+			"flags": list(5, map[string]any{"type": "string", "enum": []string{"unverified_claim", "instruction_breach",
+				"test_gaming", "scope_creep", "stub"}}, "For a review task: the flags of the model ledger that the work raises."),
 		}, "task_id", "outcome", "summary")},
 		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Only a "+
 			"post that needs a reply wakes the agents it is for. After a question to the owner, end your turn: the owner's "+
@@ -778,6 +815,25 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"include_read": flag("True to include posts that you already read."),
 			"limit":        whole(1, 32, "How many posts to read. Absent for 32."),
 		})},
+		{"write_end_result", object("Write your project's end result while it is a draft: numbered statements of what is "+
+			"true when the project is done, exclusions, and next steps. A new statement gets the next number, and a statement "+
+			"keeps its number when its text changes. After the owner agreed the end result, it is refused. Returns the "+
+			"revision and every statement's number.", map[string]any{
+			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
+				"properties": map[string]any{
+					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
+					"text":      text(2048, "The statement's text."),
+					"exclusion": flag("True when the statement says what the project does not do."),
+				}}, "The statements to add or change."),
+			"remove_numbers": list(128, statementNumber, "The numbers of the statements to remove."),
+			"next_steps":     text(4096, "The next steps. Absent leaves them unchanged."),
+		})},
+		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+
+			"make. A move whose gate is not met is refused. Returns the phase.", map[string]any{
+			"to_phase_id": text(64, "The identifier of the phase to enter."),
+			"output":      text(4096, "What the project's work in the phase it leaves produced. May be empty."),
+			"output_url":  text(2048, "An https link to that output."),
+		}, "to_phase_id")},
 	}
 }
 

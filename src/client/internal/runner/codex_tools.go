@@ -31,14 +31,15 @@ package runner
 const codexCallLimit = 64
 
 // lgtmTools are the tools of the server lgtm, of every set: the five tools of a lead's workers,
-// the twelve tools of the board, and the ten tools of the agent of a repository. A start's tool
+// the twelve tools of the board, the two tools of sprint B, and the ten tools of the agent of a
+// repository. A start's tool
 // server lists only the tools of its set, and the server refuses a tool of another set, so the
 // approval does not depend on the set.
 var lgtmTools = map[string]bool{
 	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
-	"post": true, "read_posts": true,
+	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
 }
