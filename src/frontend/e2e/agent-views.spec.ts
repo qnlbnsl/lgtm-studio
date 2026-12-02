@@ -1009,3 +1009,55 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
     await noRpcYet(page, failedPeer, () => failedPeer.stop.calls.length + failedPeer.send.calls.length + failedPeer.cancel.calls.length, 0);
   });
 });
+
+// Issues 1752 and 1737: a project keeps its errored lead after the server removed its machine.
+viewTest('a lead errored by the removal of its machine opens, while open and on a fresh visit', async ({ page, rig }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.name + ': ' + error.message));
+  const removed = {
+    ...lead, state: AgentState.FAILED, holdsFolder: false, threadRevision: 2n,
+    failure: { reason: AgentFailureReason.MACHINE_REMOVED, beforeStart: false },
+  };
+  const projectRow = () => page.getByRole('row').filter({ has: page.getByRole('link', { name: project.name, ...exact }) });
+  await page.goto(rig.web);
+
+  await test.step('The open project keeps its lead and the name of the removed machine', async () => {
+    const peer = await rig.freshPeer();
+    await openProject(page, peer, idle(2n));
+    await threadSnapshot(peer, 0, 2n, firstThread);
+    await expect(region(page).getByText(immediateAnswer, exact)).toBeVisible();
+    peer.clients.attempts[0]!.send({ change: { case: 'removedId', value: machine.id } });
+    peer.repositories.attempts[0]!.send({ change: { case: 'saved', value: { ...repository, folders: [] } } });
+    saveAgent(peer, removed);
+    await expect.poll(() => page.evaluate(() => window.lgtm.store.state.machines.length)).toBe(0);
+    await expect(region(page).getByText('The machine was removed.', exact)).toBeVisible();
+    await expect(region(page).getByText(immediateAnswer, exact)).toBeVisible();
+    await address(page, endResult);
+    await navigate(page, '/projects');
+    await expect(projectRow()).toBeVisible();
+    await expect(projectRow().getByRole('cell', { name: machine.name, ...exact })).toHaveClass(/\bmuted\b/);
+    expect(errors, 'The project of the errored lead raises no page error.').toEqual([]);
+  });
+
+  await test.step('A fresh visit after the removal opens the project of the errored lead', async () => {
+    const peer = await rig.freshPeer();
+    await page.goto(peer.bookmark);
+    await expect.poll(() => page.evaluate(() => Boolean(window.lgtm))).toBe(true);
+    await waitForCollections(peer);
+    peer.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [] } } });
+    peer.repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [{ ...repository, folders: [] }] } } });
+    peer.projects.attempts[0]!.send({ change: { case: 'all', value: { projects: [project] } } });
+    saveAgent(peer, removed, 0, true);
+    await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
+    await showLead(page);
+    await threadSnapshot(peer, 0, 2n, firstThread);
+    await expect(region(page).getByText('The machine was removed.', exact)).toBeVisible();
+    await expect(region(page).getByText(immediateAnswer, exact)).toBeVisible();
+    await expectGoal(page);
+    await address(page, endResult);
+    await navigate(page, '/projects');
+    await expect(projectRow()).toBeVisible();
+    expect(errors, 'The fresh visit raises no page error.').toEqual([]);
+  });
+});

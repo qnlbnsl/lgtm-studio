@@ -95,7 +95,9 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
   const now = useNow();
-  const [openId, setOpenId] = useState<Id | null>(null);
+  // Each request opens and closes on its own, by the owner's rule of 2026-11-20 for every collapsible thing (issue 1549).
+  const [openIds, setOpenIds] = useState<ReadonlySet<Id>>(() => new Set());
+  const toggle = (id: Id) => { const next = new Set(openIds); if (next.has(id)) next.delete(id); else { next.add(id); void loadRequest(id); } setOpenIds(next); };
   const [q, setQ] = useState('');
   const [sort, setSort] = useState({ col: 'waiting', dir: 'desc' });
   const [f, setF] = useState<{ repo: Id | null; project: Id | null }>({ repo: null, project: null });
@@ -177,7 +179,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => <RequestRow key={r.id} s={s} r={r} now={now} ex={openId === r.id} onToggle={() => { if (openId !== r.id) void loadRequest(r.id); setOpenId(openId === r.id ? null : r.id); }} />)}
+          {rows.map((r) => <RequestRow key={r.id} s={s} r={r} now={now} ex={openIds.has(r.id)} onToggle={() => toggle(r.id)} />)}
           {rows.length === 0 && <tr class="rq-none">
             <td colspan={COLS.length} data-empty>
               {anyFilter ? <>
@@ -194,7 +196,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
               <span class="count">{done.length}</span>
             </td>
           </tr>}
-          {done.map((r) => <RequestRow key={r.id} s={s} r={r} now={now} ex={openId === r.id} onToggle={() => { if (openId !== r.id) void loadRequest(r.id); setOpenId(openId === r.id ? null : r.id); }} />)}
+          {done.map((r) => <RequestRow key={r.id} s={s} r={r} now={now} ex={openIds.has(r.id)} onToggle={() => toggle(r.id)} />)}
         </tbody>
       </table>
     </div>
@@ -288,7 +290,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
         <td><StateWord status={st} /></td>
         <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
         <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
-        <td class="muted">{machineOf(s, p.machine)?.name}</td>
+        <td class="muted">{machineOf(s, p.machine)?.name ?? server.removedMachineName(p.machine)}</td>
         <td class="mono muted">{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
           onClick={(e) => { e.stopPropagation(); act.openDialog({ type: 'project-code', project: p.id }); }}>{p.branch}</button> : p.branch}</td>
         <td style="text-align:right">

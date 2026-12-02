@@ -296,6 +296,39 @@ cardTest('Questions, Needs attention, the Command center and the Waiting dock an
   await expect.poll(() => answerBodies(rig).at(-1)).toEqual({ requestId: command.id, answer: 'decision', value: RequestDecision.DENY, ruleOption: undefined });
 });
 
+// Issue 1549: each request on Needs attention opens and closes on its own, so opening a second one keeps the first open.
+cardTest('Needs attention opens and closes each request on its own', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The rows are the same on a phone; the desktop run covers the toggles.');
+  await open(page, rig, '/home', [command, edit]);
+  const tests = page.getByRole('region', { name: 'Approval: Run the tests', ...exact });
+  const parser = page.getByRole('region', { name: 'Approval: Change the parser', ...exact });
+  await page.getByRole('button', { name: 'Show Run the tests', ...exact }).click();
+  await expect(tests).toBeVisible();
+  await page.getByRole('button', { name: 'Show Change the parser', ...exact }).click();
+  await expect(parser).toBeVisible();
+  await expect(tests).toBeVisible();
+  await page.getByRole('button', { name: 'Hide Run the tests', ...exact }).click();
+  await expect(tests).toHaveCount(0);
+  await expect(parser).toBeVisible();
+});
+
+// Issue 1567: an answered row of the Questions list does not put the answer beside the asking agent's picture, and it
+// gives the answer's time as the question's page gives it.
+cardTest('an answered row of the Questions list marks the answer and gives the page time', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'A phone shows the list or the page, not both; the desktop run compares them.');
+  await open(page, rig, `/p/${project.id}/questions/${refused.id}`, [command, refused]);
+  const row = page.locator('nav.qv-list .qv-row').filter({ hasText: 'Remove the cache' });
+  await expect(row).toBeVisible();
+  await expect(row.locator('.avatar')).toHaveCount(0);
+  await expect(row.locator('.qv-done')).toBeVisible();
+  const waiting = page.locator('nav.qv-list .qv-row').filter({ hasText: 'Run the tests' });
+  await expect(waiting.locator('.avatar')).toHaveCount(1);
+  const fact = page.locator('article.qd .qd-meta span').filter({ hasText: /^Answered/ });
+  await expect(fact).toHaveText(/^Answered\d{2}:\d{2}$/);
+  const shown = (await fact.textContent())!.replace(/^Answered/, '');
+  await expect(row.locator('time')).toHaveText(shown);
+});
+
 cardTest('a request of the repository agent opens on the repository page, and its Command center lists it', async ({ page, rig }, info) => {
   test.skip(info.project.name === 'phone', 'The places are the same on a phone; the desktop run covers the addresses.');
   await open(page, rig, '/home', [pull]);

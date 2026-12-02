@@ -14757,6 +14757,15 @@ The same test passed immediately when run alone.
 This change does not modify the command-line shutdown code or its test.
 
 
+## 1335. Signing out left composer drafts in the browser.
+
+Triage (2026-11-23): reported fixed, not verified (medium confidence); kept here until someone checks. Signing out left unsent drafts in the browser. Basis: Entry text: sign-out, expiry and unconfirmed logout now clear memory and storage.
+
+The first startup change preserved drafts across every session transition.
+Sign-out, expiry, and an unconfirmed logout now clear both memory and per-tab storage.
+An outage preserves the drafts.
+State: closed on 2026-12-02 as stale (s1-fix-web1): the website of the Go server keeps composer drafts in memory only (`emptyState` in `src/frontend/src/data.ts` gives a workspace of the server a plain object, not the per-tab store), and `clearRepositorySession` in `src/frontend/src/server/sync.ts` replaces them at sign-out and expiry; the case 'a worst-case reload still shows only watched records with in-memory drafts' of `src/frontend/e2e/repository-discovery.spec.ts` finds no draft in the per-tab store, and `src/frontend/e2e/repository-session.spec.ts` finds none after a sign-out.
+
 ## 1353. The round-two report overstated unsupported checks and omitted visible behavior.
 
 Triage (2026-11-23): a record, not a fault to fix. A review-round report misstated what unsupported checks did; the report was corrected. Basis: Entry text: the corrected report acknowledges the error.
@@ -16484,6 +16493,20 @@ The input trims the submitted path.
 It releases the submitted draft so a refusal restores the saved value while focus remains in the field.
 The renderer and browser regressions cover that behavior.
 
+## 1549. Home opens one request at a time, against the owner's newer rule
+
+Triage (2026-11-23): waits for the owner's decision, P3, website. Home lets only one request be open at a time, against the owner's newer rule that each item opens on its own. Basis: Entry state: needs the owner's decision; design/DESIGN.md still records the one-at-a-time rule. It lives only in a screen that is being rebuilt.
+
+Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
+
+Found: 2026-11-20, by the screen reference research.
+State: closed.
+
+`design/DESIGN.md` records "Only one request expands at a time" for Home.
+The owner said on 2026-11-20, about the Project view, that each collapsible thing opens and closes on its own.
+Home still closes an open request when another one is opened.
+Closed on 2026-12-02: each request on Needs attention now opens and closes on its own, a set of open rows in place of one (`Home` in `src/frontend/src/screens/home.tsx`), and `design/DESIGN.md` says so. The check is the browser test "Needs attention opens and closes each request on its own" in `src/frontend/e2e/permission-screens.spec.ts`.
+
 ## 1557. The split diff in Git was drawn sideways
 
 Found: 2026-11-21, while giving the "Unified" and "Split" switch its words in `design/mock/`.
@@ -16942,6 +16965,16 @@ The cause of the missed startup bound has not been established.
 No wait or deadline was widened.
 The orchestrator should retain this observation when assessing the full check.
 
+## 1659. The website shows an empty page after sign-in while the watch of machines fails
+
+Found on 2026-11-26, when the website of the built stack was opened in a browser after the sign-in checks of sprint 2 passed. The sign-in page loads, a wrong password is refused with a sentence, and the right password signs in. After that the page stays empty.
+
+1. The Go server of sprint 2 answers `WatchClients` with `unimplemented`, because the calls of machines are wired in sprint 3. This part ends when work item 7 of the plan `go-s3-server-machines` is built.
+2. The website asks again and again and shows nothing meanwhile. Its main element stays marked busy and holds no text. A person sees an empty page with no sentence that says what failed. The same would happen whenever the first watch fails for another reason. A change to what the page shows needs the owner's approval.
+
+Update of 2026-11-26: part 1 has ended. Work item 7 was built in commit `aa633e16`, and the page renders after sign-in. Part 2 stays open.
+State: closed on 2026-12-02 as fixed (s1-fix-web1): part 2 is fixed. A watch of the server's workspace that errors before the first records arrive keeps its reason in the connection state, and the page after sign-in shows the statement "The server's records did not arrive." with that reason instead of an empty busy page; the statement leaves when the records arrive (`src/frontend/src/server/sync.ts`, `src/frontend/src/app.tsx`). The case 'issue 1659: a first watch that errors says so until the records arrive' of `src/frontend/e2e/repository-watch.spec.ts` fails before the fix and passes after it.
+
 ## 1668. Three small gaps in how the server starts and stops the machine stream
 
 Found on 2026-11-27, in the review by another vendor of the built server stream (`.plans/plans/go-s3-server-stream/attack/post-build-c.md`, verdict SHIP, grade 8 out of 10).
@@ -17012,6 +17045,18 @@ When `HEAD` is a link whose target is a branch name followed by white space, the
 Where: the reading of a linked `HEAD` in `src/client/internal/folders/checkout.go`. The test writer of item 5 adds the test, and the builder of item 5 repairs it.
 
 Closed on 2026-11-27. Discovery checks the exact target of a linked `HEAD` as a branch reference before it writes the private view, and refuses the checkout otherwise. The test is `TestInspectFolderRefusesWhitespaceInLinkedHead`.
+
+## 1689. Four minor findings on the website's session handling
+
+Found on 2026-11-27, in the review of item 2 of the plan `go-s4-web-repositories` (post-2c 1 to post-2c 4). The review's verdict was to ship.
+
+1. No test completes an approval while its own dialog is still open and then checks that the machine rows are exactly what the machine watch last sent. A change that let the approval write a row itself would pass.
+2. After an approval, the machine's row is expanded only when the watch delivered the row before the approval answered. The same action gives two different screens.
+3. A map or preview request that the server refuses as not signed in shows an error and retries. Only a machine request or the machine watch ends the session. Items 3 and 6 of the plan must send their requests through the same path.
+4. A sign-out request that fails or times out is dropped. The page shows Login, and the server may still hold the session. A message for this case is a visible change, and needs the owner's approval.
+
+Where: `src/frontend/src/actions.ts` and `src/frontend/src/server/sync.ts`. The test writer of item 3 adds the tests of points 1 and 2 and the case of point 3 that falls on item 3.
+State: closed on 2026-12-02 as fixed (s1-fix-web1): points 1 to 3 have their tests in `src/frontend/e2e/repository-watch.spec.ts` ('issue 1689 point 1', 'issue 1689 point 2' and the case 'repository watch expiry (issue 1689 point 3)'), and they pass. Point 4 is fixed: a sign-out that the server refuses or does not answer now ends on Login with the existing statement that the revocation was not confirmed and that the service may still accept the session (`src/frontend/src/server/sync.ts`, `src/frontend/src/actions.ts`); the sentence that asked to try again shows only in the retired live path (`src/frontend/src/screens/auth.tsx`). The case 'issue 1689 point 4: a sign-out that the server refused is said on Login' of `src/frontend/e2e/repository-session.spec.ts` fails before the fix and passes after it.
 
 ## 1695. Three weaknesses in the tests of the server's recovery warning
 
@@ -17147,6 +17192,15 @@ Where: `src/client/internal/runner/output.go`; `.plans/plans/go-s5-client-runner
 It does not block the build.
 State: closed on 2026-12-02. An append that the source of the secrets refuses for the moment (`ErrScreeningUnavailable` in `src/client/internal/runner/output.go`, which the link's `ErrCredentialScreening` now is) holds the report and tries it again, both in the turn's sender (`emit` in `output.go`) and in the client's reading of a keeper's reports (`emitTaken` in `keeper_client.go`). An append ends the agent only when no later attempt can succeed: a refusal of the report itself, a stale screening that yields the same text again, or a fault of the event buffer, which ends the client's run. The rule is written beside `emit`. The checks are `TestReadingUnavailableScreeningHoldsOutput` and `TestReadingKeeperReportWaitsForScreening`.
 
+## 1752. The project of an errored lead opens as a blank page in a workspace of the server
+
+Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. Item 2 keeps an errored lead and shows links to its project on the Machines screen and in the All projects table. The project screen still follows the path of the sample data for an errored lead and reads the name of a machine that a workspace of the server does not hold. Following the link throws in the browser and shows no project. The same happens when the error arrives while the project is open. The plan gives the project route and the composer of a real workspace to item 7.
+
+What must hold: item 7 reads the watched phase of the error and treats the machine as optional. Its tests open the project of a lead that errored after its start, once while the project is open and once on a fresh visit after the machine was removed, and require a rendered view and no page error.
+Where: `src/frontend/src/ui.tsx`; `src/frontend/src/server/agent-records.ts`; item 7 of `.plans/plans/go-s5-web-agents/plan.md`.
+It does not block the build. Item 7 of the plan carries it, and no real workspace is usable before item 7.
+State: closed on 2026-12-02 as stale (s1-fix-web1): item 7 of the plan `go-s5-web-agents` made the project route read the watched lead and treat the machine as optional. The case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` opens the project of a lead that errored with the removal of its machine, once while the project is open and once on a fresh visit, and requires the lead's column, its failure sentence, the end result and no page error. Both visits pass on the code before this fix.
+
 ## 1778. Two valid frame shapes from an adapter end the agent or its setup
 
 Found on 2026-11-29 by the same review. A frame whose top-level key straddles the 4,096-byte buffer of the header read ends the session as an invalid frame, although the frame is valid. A blank line between frames does the same. A setup or configuration reply larger than 32,768 bytes ends setup with the general failure, so a long list of choices cannot be cut as the plan describes.
@@ -17164,6 +17218,15 @@ What must hold: the reader never waits on the prompt write; its replies have a b
 Where: `src/client/internal/runner/acp_wire.go`.
 It does not block the build.
 State: closed on 2026-12-02. The reader writes its answers to the adapter (the refusal of an unknown method, a permission answer, a declined form and the cancel of a withdrawn request) at once when the writer is free. Otherwise the answer waits in a queue of 16 with a writer of its own, and the reader goes on draining the adapter's output (`readerWrite` in `src/client/internal/runner/acp_wire.go`). The cancel that a failed proof writes keeps its deadline of 10 seconds. The check is `TestReadingReplyBesideParkedPrompt`, with an input that nothing reads and a pending request.
+
+## 1784. The latches of the lead actions on the website have three loose ends
+
+Found on 2026-11-29 by the review of item 6 of the plan `go-s5-web-agents`. The send latch is released when the thread shows the accepted turn, although the agent record can still be idle, so Send is enabled for one gap and a second send is refused by the server. The latches of an accepted send and of an acknowledged stop are released only by watched evidence, so after a restore to a state without that turn or stop they stay set for the session and Send, or Stop agent, stays off with no sentence. The readiness function releases the latches while it is read during rendering.
+
+What must hold: the send latch is held until the shown agent leaves idle or shows the accepted turn; each latch is released when the agent's revision falls below the revision at which it was set, or when the thread attempt is replaced; and the release happens in the watch notification path.
+Where: `src/frontend/src/server/agent-actions.ts`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-web1): the first loose end is no longer a fault, because since sprint 6 the server joins a message to a working lead's active turn (`SendMessage` in `src/server/internal/agents/actions.go`), so a send in that gap is accepted. The second and third are fixed in `src/frontend/src/server/agent-actions.ts`: the latches of an accepted send and of an acknowledged stop keep the lead's thread revision and the thread's snapshot attempt where they were set, and they end when the lead falls below that revision or a new thread snapshot replaces that one, besides their watched evidence; the latches end in the watch notification path and when a reply sets them, and reading the actions writes nothing. The thread view names its snapshot attempt (`src/frontend/src/server/agent-thread.ts`), and the composer hook reads the thread itself (`src/frontend/src/ui.tsx`). The case 'lead latches end after a restore without their evidence' of `src/frontend/e2e/agent-actions.test.ts` fails in both of its steps before the fix and passes after it.
 
 ## 1787. A marked handoff is rewritten on every retry, and a live seam sits in a file named as a stub
 
@@ -21647,6 +21710,20 @@ A rebuild should start from a written design: one record per worktree with a nam
 The branch's test file `packages/studio/test/git-refresh.test.ts` is a usable acceptance suite for that rebuild.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The Git screen scheduler is the retired engine's page, and the work stayed on an old branch.
 
+## 1034. The chat shows a markdown link to a local file as raw text.
+
+Triage (2026-11-23): open, P2, website, medium confidence. The chat shows a link to a local file as raw brackets and a full path instead of its label. Basis: Entry states open; grep of design/mock/js and packages/studio/src finds no local file link handling; no later entry mentions it. It lives only in a screen that is being rebuilt.
+
+Found: 2026-11-15, on the real service after pull request 63 was merged.
+Status: open.
+
+The project lead wrote a link to a file in its worktree, with a line number after the path.
+The chat shows the square brackets, the round brackets and the full path as plain text.
+The message is hard to read, because each such link takes three lines.
+The chat should show the link's label only, or the label with a short path.
+A local file path must not become a clickable address in the browser.
+State: closed on 2026-12-02 as fixed (s1-fix-web2): the shared text renderer `Rich` in `src/frontend/src/ui.tsx` draws a Markdown link whose target is a path as its label, with the file's name when the label does not hold it, and with the full path as its title only; it opens nothing, and a link of the web keeps its source text. The case `1034` of `src/frontend/e2e/thread-text.spec.ts` fails without the fix.
+
 ## 1066. The unchanged engine concurrency tests missed their startup markers under load.
 
 Triage (2026-11-23): open, P2, tests, medium confidence. Two engine Git concurrency tests miss a five-second startup marker when the computer is heavily loaded, and pass alone. Basis: Status: open with isolated rechecks passing; repeated in issue 1079 for packages/engine/test/project/main-review.test.ts.
@@ -23678,6 +23755,15 @@ Decision of 2026-11-29: the stack gains an HTTPS listener with HTTP/2 on loopbac
 Found on 2026-11-29 by the test writer of item 10c: on the plain listener, a call that waits in the browser for a free connection is dropped when the network of the computer changes. Chromium fails it with `net::ERR_NETWORK_CHANGED`, and the website then shows that the server did not answer. A container network that appears or disappears on the same computer is such a change. Over the HTTPS listener a call does not wait for a connection, so it is not dropped in this way.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The decision was carried out: deploy/Caddyfile at HEAD serves https://127.0.0.1:8443 and https://localhost:8443 with tls internal and the protocols h1, h2 and h2c.
 
+## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
+
+Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
+
+What must hold: the plan says whether the sidebar follows the same presentation barrier as the column; if it does, the avatar takes its state from the thread's eligible agent.
+Where: `src/frontend/src/app.tsx`; `src/frontend/src/screens/mission.tsx`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-web2): the plan of `go-s5-web-agents` presents only the thread's eligible Agent, and it forbids a second thread watch in the sidebar. The sidebar's lead row now reads the eligible Agent of the open thread through `openThreadView` in `src/frontend/src/server/agent-thread.ts` and `leadAsShown` in `src/frontend/src/screens/mission.tsx`, and it shows the record while no column shows the thread. The case `1789` of `src/frontend/e2e/thread-text.spec.ts` fails without the fix.
+
 ## 1791. The file screened for the sign-in secret can differ from the file the agent reads
 
 Found on 2026-11-29 by the review of item 9 of the plan `go-s5-client-runner`. The client takes the folder of the sign-in file from one environment variable and falls back to the home folder. The environment that the agent receives does not carry that variable, so the agent always reads the file in the home folder. When the service environment names another folder, the filter screens a different file, or none.
@@ -23697,6 +23783,15 @@ Where: `configureRunner` in `src/client/internal/app/client.go`; `openStart` in 
 It is carried by the adapter pin together with issue 1777. It blocks check A1 on a signed-in machine, and it does not block the joint cutover, whose checks use the scripted agent.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The normal client has a launch at HEAD: configureRunner sets AdapterCacheDir to the pinned adapter cache in src/client/internal/app/client.go:250-251.
 
+## 1796. The lead transcript drops text that follows a fence marker on its line
+
+Found on 2026-11-29 by the same review. The renderer takes the rest of an opening fence line as a language word and does not show it. A closing fence line with text after the marker does not close the block. An agent that writes text on a fence line therefore loses that text on the screen, or sees later prose shown as code.
+
+What must hold: every character of a stored message is visible in the transcript. Only a single language word is taken as the label of a block, and any other opening line is shown.
+Where: `LeadText` in `src/frontend/src/screens/mission.tsx`.
+It does not block the build.
+State: closed on 2026-12-02 as fixed (s1-fix-web2): `Rich` in `src/frontend/src/ui.tsx` (where `LeadText` moved) takes only a single word after an opening fence as the block's label and shows any other rest of the line above the block; a closing marker followed by more than a word ends the block, and its rest is shown as text. The case `1796` of `src/frontend/e2e/thread-text.spec.ts` fails without the fix.
+
 ## 1797. Two display choices of the lead transcript wait for the owner
 
 Found on 2026-11-29 by the same review. The transcript of a real lead shows message text as typed: lists, bold and inline code are not formatted, and only fenced blocks get a code box. This keeps every reference and address inert. A transcript whose watch omitted older items also shows no sign that it begins in the middle; the plan proposes a line for it that the owner has not approved.
@@ -23707,6 +23802,15 @@ It does not block the build. Both points are on the page of screen texts for the
 
 Decision of 2026-11-29: lists, bold text and inline code in a message of a real lead are formatted as in the sample workspace, with no link and no action. A thread whose earlier messages are not loaded starts with the line that says that earlier messages are outside this view.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): Both decisions are built at HEAD: thread.tsx:583 renders agent text with Rich in inert mode (lists, bold and code), and the line "Earlier messages are outside this view." is in src/frontend/src/texts/en.json:1718.
+
+## 1798. Three smaller gaps of the lead transcript
+
+Found on 2026-11-29 by the same review. A note kind or a tool status that the contract adds later renders as no row or as an empty word, so a stored effect can be missing from the screen with no sign. The transcript shows direction-changing and control characters as they are stored; the filter belongs to the client, and the renderer is the second line. Every row is parsed again on each growth step of the last answer.
+
+What must hold: an unknown note kind shows a fixed neutral sentence, and a case lists every kind of the contract. The frozen case for inert text also carries a string with direction marks. The parse of a row is kept between renders, or a measurement with a long thread shows that it is fast enough.
+Where: `leadNoteText`, `leadToolStatus` and `LeadText` in `src/frontend/src/screens/mission.tsx`; the outgoing filter of the client.
+It does not block the build. The second point is also on the security list.
+State: closed on 2026-12-02 as fixed (s1-fix-web2): `threadNoteText` and `threadToolStatus` in `src/frontend/src/server/agent-copy.ts` hold a full record over the contract's kinds, which the type check enforces, and give a kind that the page does not know a neutral sentence; both thread screens use them, and the four notes of a permission level, which the server already wrote, now show. `Rich` draws direction and control characters as visible marks, and it keeps its parse between renders; a growth step of a thread of 400 rich rows took a median of 29 ms with the kept parse and 37 ms without it. Two cases `1798` of `src/frontend/e2e/thread-text.spec.ts` fail without the fix.
 
 ## 1807. A network change of the browser's computer reopens every watch over HTTP/2 and closes an open agent menu
 

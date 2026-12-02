@@ -125,6 +125,7 @@ function stopWatching(): void {
   stopRequestRecords = undefined;
   stopWorkRecords();
   projectRecords = new Map();
+  removedMachines = new Map();
   projectKeys.clear();
   controller?.abort();
   controller = null;
@@ -183,8 +184,19 @@ function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
   });
 }
 
+// The names of the machines that left the machine watch in this session. A project keeps its machine after the
+// removal, and its row shows the name muted (owner, 2026-11-28). A fresh visit has no name for a removed machine,
+// because no record of the server keeps it.
+let removedMachines = new Map<string, string>();
+
+/** The name of a machine that the server removed while this session watched it. */
+export function removedMachineName(id: string): string | undefined {
+  return removedMachines.get(id);
+}
+
 function applyClientChange(s: State, frame: WatchClientsResponse): void {
   const { change } = frame;
+  const before = s.machines;
   if (change.case === 'all') {
     s.machines = change.value.clients.filter((c) => !waits(c)).map((c) => toMachine(c, s.server.repositoryMode));
     s.joining = change.value.clients.filter(waits).map(toJoining);
@@ -198,6 +210,10 @@ function applyClientChange(s: State, frame: WatchClientsResponse): void {
     s.machines = s.machines.filter((m) => m.id !== change.value);
     s.joining = s.joining.filter((j) => j.id !== change.value);
   }
+  for (const machine of before) {
+    if (!s.machines.some((m) => m.id === machine.id)) removedMachines.set(machine.id, machine.name);
+  }
+  for (const machine of s.machines) removedMachines.delete(machine.id);
   if (s.server.agentMode) applyAgentMachineChange(s, frame);
 }
 
@@ -211,7 +227,10 @@ export function workspaceWatchReady(scope: SessionScope): boolean {
 
 function updateWatchConnection(s: State): void {
   const live = session && workspaceWatchReady(session) && (!s.server.agentMode || agentRecordsReady(session));
-  if (live) s.server.synced = true;
+  if (live) {
+    s.server.synced = true;
+    delete s.conn.watchError;
+  }
   s.conn.status = live ? 'live' : 'reconnecting';
 }
 
@@ -276,6 +295,8 @@ export async function followWatch<T extends { change: { case: string | undefined
     } catch (e) {
       if (!ownsAttempt() || (current() && expireSession(scope, e))) return;
       if (!repositoryMode) update((s) => { s.conn.status = 'reconnecting'; });
+      // Before the first records arrive, the page has nothing else to show, so it says why the watch errored.
+      else if (current()) update((s) => { if (!s.server.synced) s.conn.watchError = reason(e); });
     }
     if (!ownsAttempt()) return;
     feed.attempt = undefined;
@@ -411,7 +432,8 @@ export async function signIn(password: string, apply: (status: SignInStatus) => 
   return status;
 }
 
-export async function signOut(apply: () => void): Promise<void> {
+/** Signs out. `apply` learns whether the server confirmed that it ended the session. */
+export async function signOut(apply: (confirmed: boolean) => void): Promise<void> {
   const server = selected;
   if (!server) return;
   const mine = ++authIntent;
@@ -420,12 +442,14 @@ export async function signOut(apply: () => void): Promise<void> {
     clearRepositorySession(s);
     s.session.status = 'out';
   });
+  // The page forgets the session either way. An unconfirmed sign-out is said on Login, because the server may keep it.
+  let confirmed = true;
   try {
     await writeCookie(server.url, () => server.clients.session.signOut({}, { timeoutMs: credentialTimeout }));
-  } catch { /* The page forgets the session either way. */ }
+  } catch { confirmed = false; }
   if (selected !== server || authIntent !== mine) return;
   update(clearMachines);
-  apply();
+  apply(confirmed);
 }
 
 // ---- the projects in worktrees ------------------------------------------------------

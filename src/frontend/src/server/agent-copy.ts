@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentFailureReason, ThreadNoteKind } from '@lgtm/api/agents';
+import { AgentFailureReason, ThreadNoteKind, ToolStatus } from '@lgtm/api/agents';
 import { t } from '../texts';
 
 // The sentences of full survival, part 1 of stage 1. An agent shows one of the two reasons while it waits for its
@@ -14,6 +14,52 @@ export const survivalNoteText: Partial<Record<ThreadNoteKind, string>> = {
   [ThreadNoteKind.MACHINE_RESTARTED]: t('survival.thread_note.machine_restarted'),
   [ThreadNoteKind.CLIENT_UPDATED]: t('survival.thread_note.client_updated'),
 };
+
+// The sentence of every note kind of the contract. The full record makes the type check name a kind that the
+// contract adds, and a kind that a newer server sends before this page knows it shows the neutral sentence.
+// A note with no kind holds nothing to say, so it draws no row.
+const unknownNote = t('mission.lead_note_text.unknown');
+const noteText: Record<ThreadNoteKind, string | undefined> = {
+  [ThreadNoteKind.UNSPECIFIED]: undefined,
+  [ThreadNoteKind.CANCELLED]: t('mission.lead_note_text.cancelled'),
+  [ThreadNoteKind.REFUSED]: t('mission.lead_note_text.refused'),
+  [ThreadNoteKind.NO_USAGE_LEFT]: t('mission.lead_note_text.no_usage_left'),
+  [ThreadNoteKind.SIGNED_OUT]: t('mission.lead_note_text.signed_out'),
+  [ThreadNoteKind.TURN_FAILED]: t('mission.lead_note_text.turn_failed'),
+  [ThreadNoteKind.PERMISSION_REFUSED]: t('mission.lead_note_text.permission_refused'),
+  [ThreadNoteKind.AGENT_STOPPED]: t('mission.lead_note_text.agent_stopped'),
+  [ThreadNoteKind.AGENT_STOPPED_DURING_TURN]: t('mission.lead_note_text.agent_stopped_during_turn'),
+  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: t('mission.lead_note_text.message_not_delivered'),
+  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: t('mission.lead_note_text.cancellation_not_delivered'),
+  [ThreadNoteKind.OUTPUT_MISSING]: t('mission.lead_note_text.output_missing'),
+  [ThreadNoteKind.CLIENT_RESTARTED]: t('mission.lead_note_text.client_restarted'),
+  [ThreadNoteKind.HISTORY_RESTORED]: t('mission.lead_note_text.history_restored'),
+  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: t('mission.lead_note_text.cancellation_unconfirmed'),
+  [ThreadNoteKind.AGENT_FAILED]: t('mission.lead_note_text.agent_failed'),
+  [ThreadNoteKind.AGENT_RESUMED]: t('mission.lead_note_text.agent_resumed'),
+  [ThreadNoteKind.MACHINE_RESTARTED]: survivalNoteText[ThreadNoteKind.MACHINE_RESTARTED]!,
+  [ThreadNoteKind.CLIENT_UPDATED]: survivalNoteText[ThreadNoteKind.CLIENT_UPDATED]!,
+  [ThreadNoteKind.LEVEL_CHANGED]: t('mission.lead_note_text.level_changed'),
+  [ThreadNoteKind.LEVEL_NOT_LOWERED]: t('mission.lead_note_text.level_not_lowered'),
+  [ThreadNoteKind.LEVEL_NOT_RAISED]: t('mission.lead_note_text.level_not_raised'),
+  [ThreadNoteKind.MODE_SET_BACK]: t('mission.lead_note_text.mode_set_back'),
+};
+/** The sentence of a note in a thread. A kind that this page does not know has a fixed neutral sentence. */
+export const threadNoteText = (kind: ThreadNoteKind): string | undefined =>
+  kind === ThreadNoteKind.UNSPECIFIED ? undefined : (noteText as Partial<Record<number, string>>)[kind] ?? unknownNote;
+
+// A tool call with no status shows no word, as before; a status that a newer contract adds shows the neutral word.
+const unknownStatus = t('mission.lead_tool_status.unknown');
+const toolStatusText: Record<ToolStatus, string | undefined> = {
+  [ToolStatus.UNSPECIFIED]: undefined,
+  [ToolStatus.PENDING]: t('mission.lead_tool_status.pending'),
+  [ToolStatus.IN_PROGRESS]: t('mission.lead_tool_status.in_progress'),
+  [ToolStatus.COMPLETED]: t('mission.lead_tool_status.completed'),
+  [ToolStatus.FAILED]: t('mission.lead_tool_status.failed'),
+};
+/** The word of a tool call's status. A status that this page does not know has a fixed neutral word. */
+export const threadToolStatus = (status: ToolStatus): string | undefined =>
+  status === ToolStatus.UNSPECIFIED ? undefined : (toolStatusText as Partial<Record<number, string>>)[status] ?? unknownStatus;
 
 const refused = t('server.agent_copy.refused');
 const noAnswer = t('server.agent_copy.no_answer');

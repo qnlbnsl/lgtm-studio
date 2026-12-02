@@ -228,6 +228,8 @@ export interface Connection {
   status: 'live' | 'reconnecting' | 'offline' | string; lastHeard: Ms;
   /** Live only: what the service said about the connection, and its start-up progress. */
   notice?: string; starting?: { recovered: number; total: number };
+  /** A server's workspace only: why the last watch errored before the first records arrived. */
+  watchError?: string;
   [more: string]: unknown;
 }
 export interface Notification {

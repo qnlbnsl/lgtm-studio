@@ -75,7 +75,7 @@ export function Login({ s }: ScreenProps) {
         <span>
           <b>{t('auth.login.session_revocation_was_not_confirmed')}</b>
           {t('auth.login.records_were_removed_from_this_browser')}
-          {!plain && t('auth.login.sign_in_and_try_logging_out')}
+          {live.on && t('auth.login.sign_in_and_try_logging_out')}
         </span>
       </div>}
       {status === 'expired' && !insecure && <div class="callout info" role="status">

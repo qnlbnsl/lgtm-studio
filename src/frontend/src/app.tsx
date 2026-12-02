@@ -23,7 +23,7 @@ import { Home, AllProjects } from './screens/home';
 import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage, ServerTeams, ServerTeamPage } from './screens/project';
 import { ChatTab, RealAgentThread } from './screens/chat';
 import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
-import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView } from './screens/mission';
+import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView, leadAsShown } from './screens/mission';
 import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
 import { FilesTab } from './screens/files';
@@ -120,7 +120,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
         {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">{tx('app.project_tree.no_projects')}</span></div>}
         {projects.map((p) => {
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
-          const ps = projectStatus(s, p); const lead = leadOf(s, p); const ls = agentStatus(s, lead);
+          const ps = projectStatus(s, p); const lead = leadAsShown(leadOf(s, p)); const ls = agentStatus(s, lead);
           const inProject = route.parts[0] === 'p' && route.parts[1] === p.id;
           const onLead = inProject && route.parts[2] === 'conversation' && (!route.parts[3] || route.parts[3] === lead.id);
           return <div key={p.id}>
@@ -809,7 +809,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A team lead chosen in the switch takes the project lead's place in the conversation's column.
     const talkTo = side && side.role === 'team-lead' ? side : lead;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && tab === 'message-board'} tabrow={<div class="tabrow" role="tablist"
+      <RealProjectShell s={s} lead={talkTo} path={route.path} home={home} flush={fill} list={!!realPage && (tab === 'message-board' || tab === 'questions')} tabrow={<div class="tabrow" role="tablist"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} />
         <TalkPick s={s} project={project} current={talkTo} />
@@ -914,7 +914,11 @@ function App() {
   useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
   // The website has no server until one answers at an address.
   if (!live.on && s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
-  if (!live.on && s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy="true" />;
+  if (!live.on && s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
+    {s.conn.watchError && <div class="auth-card" role="status">
+      <Empty icon="wifi-off" title={tx('app.app.records_did_not_arrive')}>{s.conn.watchError}</Empty>
+    </div>}
+  </main>;
   // The live website asks the engine whether this browser is signed in before it shows anything.
   if (s.session.status === 'checking') return <main class="auth" aria-busy="true" />;
   if (top === 'login' || (s.session.status !== 'in' && (top !== 'setup' || !compatibility))) return <><Login s={s} /><Toasts s={s} /></>;

@@ -12,7 +12,7 @@ import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { currentLead, currentMachine, retainedAgent } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
 import { requestActionFailure, type RequestAnswer } from './requests';
-import { expireSession, type SessionScope } from './sync';
+import { expireSession, observeWatchUpdates, type SessionScope } from './sync';
 
 const requestKeyHeader = 'Lgtm-Request-Key';
 
@@ -131,20 +131,27 @@ type LeadRequest =
   };
 type LeadIntent = LeadRequest & Retained & { pending: boolean };
 
+/** Where a latch was set: the lead's thread revision and the snapshot attempt of the shown thread. */
+interface Latch { readonly revision: bigint; readonly attempt: object | undefined }
+
 interface LeadActionState {
   draft: string;
   generation: number;
   send?: LeadIntent | undefined;
-  acceptedTurn?: bigint | undefined;
+  /** The turn of an accepted send, until the watches show it. */
+  acceptedTurn?: (Latch & { readonly turn: bigint }) | undefined;
   cancellations: Map<bigint, LeadIntent>;
   stop?: LeadIntent | undefined;
-  stopAcknowledged?: boolean;
+  /** An acknowledged stop, until the agents watch shows the lead stopping or final. */
+  stopAcknowledged?: Latch | undefined;
   resume?: LeadIntent | undefined;
   /**
    * The thread revision of the final record whose resume the server accepted. The resume stores a note, so a record
    * with a newer revision, or one out of its final state, shows the resume, and the latch ends.
    */
   resumeAcknowledged?: bigint | undefined;
+  /** The thread of the newest binding of the lead. The release of the latches reads it. */
+  thread?: (() => LeadThreadView) | undefined;
 }
 
 const leadActionsBySession = new WeakMap<SessionScope, Map<string, LeadActionState>>();
@@ -170,10 +177,40 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
   }
   let state = leads.get(agentId);
   if (!state) {
-    state = { draft: '', generation: 0, cancellations: new Map() };
-    leads.set(agentId, state);
+    const created: LeadActionState = { draft: '', generation: 0, cancellations: new Map() };
+    leads.set(agentId, created);
+    observeWatchUpdates(scope, () => releaseLatches(scope, agentId, created));
+    state = created;
   }
   return state;
+}
+
+/**
+ * Ends the latches of one lead. It runs when a watch delivers and when a reply sets a latch, never while a screen reads
+ * the actions. A latch ends on the watched evidence of its action. It also ends when the lead's thread revision falls
+ * below the revision at which it was set, or when a new snapshot of the thread replaces the one it was set on: after a
+ * restore, the evidence may never come.
+ */
+function releaseLatches(scope: SessionScope, agentId: string, state: LeadActionState): void {
+  const current = currentLead(scope, agentId);
+  const retained = retainedAgent(scope, agentId);
+  const view = state.thread?.();
+  const record = current ? current.agent : retained ? retained.agent : view?.eligibleAgent;
+  const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
+  const restored = (latch: Latch) => !!record && record.threadRevision < latch.revision ||
+    !!view?.ready && view.attempt !== latch.attempt;
+  if (state.stopAcknowledged && (record?.stopping || final || restored(state.stopAcknowledged))) {
+    state.stopAcknowledged = undefined;
+  }
+  if (record && state.resumeAcknowledged !== undefined && (!final || record.threadRevision !== state.resumeAcknowledged)) {
+    state.resumeAcknowledged = undefined;
+  }
+  // The accepted turn may already have finished by the time the unary reply arrives.
+  const accepted = state.acceptedTurn;
+  if (accepted && ((record?.activeTurn ?? 0n) >= accepted.turn ||
+      !!view?.ready && view.items.some((item) => item.turn >= accepted.turn) || restored(accepted))) {
+    state.acceptedTurn = undefined;
+  }
 }
 
 function replayable(intent: LeadIntent | undefined): intent is LeadIntent {
@@ -184,8 +221,13 @@ export function bindRealLeadActions(
   scope: SessionScope, agentId: string, thread: () => LeadThreadView, isVisible: () => boolean,
 ): () => LeadActions {
   const state = leadActionState(scope, agentId);
+  state.thread = thread;
   const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
   const visible = () => isCurrent() && isVisible();
+  const latchHere = (): Latch => ({
+    revision: (currentLead(scope, agentId)?.agent ?? retainedAgent(scope, agentId)?.agent)?.threadRevision ?? 0n,
+    attempt: thread().attempt,
+  });
 
   function readiness() {
     const view = thread();
@@ -200,17 +242,6 @@ export function bindRealLeadActions(
     const record = current ? agent : retained ? retained.agent : shown;
     const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
     const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
-    if (record?.stopping || final) state.stopAcknowledged = false;
-    if (record && state.resumeAcknowledged !== undefined && (!final || record.threadRevision > state.resumeAcknowledged)) {
-      state.resumeAcknowledged = undefined;
-    }
-    // The accepted turn may already have finished by the time the unary reply arrives.
-    if (view.ready && state.acceptedTurn !== undefined) {
-      const accepted = state.acceptedTurn;
-      if ((shown?.activeTurn ?? 0n) >= accepted || view.items.some((item) => item.turn >= accepted)) {
-        state.acceptedTurn = undefined;
-      }
-    }
     const active = visible();
     const exactTurnReady = active && view.ready && !!agent && shown === agent &&
       currentMachine(scope, agent.clientId)?.state === ClientState.ONLINE;
@@ -289,7 +320,8 @@ export function bindRealLeadActions(
       if (intent.kind === 'send') {
         const reply = await callAction(intent.key, attempt, (options) => agents.sendMessage(intent.body, options), options);
         if (!reply || !isCurrent()) return;
-        state.acceptedTurn = reply.turn;
+        state.acceptedTurn = { turn: reply.turn, ...latchHere() };
+        releaseLatches(scope, agentId, state);
         if (currentFeedback()) state.draft = '';
       } else if (intent.kind === 'cancel') {
         await callAction(intent.key, attempt, (options) => agents.cancelReply(intent.body, options), options);
@@ -304,7 +336,10 @@ export function bindRealLeadActions(
         if (currentFeedback()) state.draft = '';
       } else {
         await callAction(intent.key, attempt, (options) => agents.stopAgent(intent.body, options), options);
-        if (isCurrent()) state.stopAcknowledged = true;
+        if (isCurrent()) {
+          state.stopAcknowledged = latchHere();
+          releaseLatches(scope, agentId, state);
+        }
       }
       if (isCurrent()) forget();
     } catch (error) {

@@ -1042,6 +1042,7 @@ Status: open. Nothing was measured.
 The owner's first messages to a Claude Code lead took long enough that the owner thought the lead was stuck.
 The lead did reply in the end.
 The time from sending a message to the first visible sign of an answer should be measured, and the page should show more than dots while it waits.
+Measured on 2026-12-02 (s1-fix-web2), with a loopback server and a lead thread of 400 rich rows: the website showed the Working row 31 ms after the agent's record said Working, and each growth step of the answer 29 ms after it arrived. The page shows the state word Working, a Working row and each tool call while the lead works, so it shows more than dots. The rest of the delay lies in the client and the harness, and it needs one run with a real Claude Code lead on the host, which a sandboxed test may not start.
 
 ## 946. An agent inside LGTM Studio shares this machine's Claude Code memory and hooks.
 
@@ -1105,19 +1106,6 @@ A board-originated tool result can therefore only appear as lead speech if the h
 A real event export is still needed to confirm the message's tool correlation and turn boundaries.
 A real Claude Code question recording is also still needed.
 
-## 1034. The chat shows a markdown link to a local file as raw text.
-
-Triage (2026-11-23): open, P2, website, medium confidence. The chat shows a link to a local file as raw brackets and a full path instead of its label. Basis: Entry states open; grep of design/mock/js and packages/studio/src finds no local file link handling; no later entry mentions it. It lives only in a screen that is being rebuilt.
-
-Found: 2026-11-15, on the real service after pull request 63 was merged.
-Status: open.
-
-The project lead wrote a link to a file in its worktree, with a line number after the path.
-The chat shows the square brackets, the round brackets and the full path as plain text.
-The message is hard to read, because each such link takes three lines.
-The chat should show the link's label only, or the label with a short path.
-A local file path must not become a clickable address in the browser.
-
 ## 1171. Repository role overrides need an owner decision about trust.
 
 Triage (2026-11-23): waits for the owner's decision, P2, security. The owner must decide whether role instruction files inside a repository may be trusted to instruct agents. Basis: State open; overrides load only from the home's .lgtm/roles folder until the owner decides.
@@ -1176,14 +1164,6 @@ Read: its identity form does not register optional backslashes before slashes.
 Read: the percent form encodes the complete base64 value with `encodeURIComponent`.
 Read: partly escaping its reserved characters can therefore produce an unmatched spelling.
 Read: rule 6 now states those spelling limits.
-
-## 1335. Signing out left composer drafts in the browser.
-
-Triage (2026-11-23): reported fixed, not verified (medium confidence); kept here until someone checks. Signing out left unsent drafts in the browser. Basis: Entry text: sign-out, expiry and unconfirmed logout now clear memory and storage.
-
-The first startup change preserved drafts across every session transition.
-Sign-out, expiry, and an unconfirmed logout now clear both memory and per-tab storage.
-An outage preserves the drafts.
 
 ## 1537. A repository has no removal command
 
@@ -1262,19 +1242,6 @@ Each research file lists its own items under "What is planned and not built".
 - Machines: the record has "New project here", "Over limit", Disconnect, and a second placement table. The code has none of them.
 - Service settings: the record describes one scrolling page with no Save buttons. The code shows one section at a time, and several forms have Save buttons.
 - Notifications: the record says recent notifications are a four-column table. The code has a list.
-
-## 1549. Home opens one request at a time, against the owner's newer rule
-
-Triage (2026-11-23): waits for the owner's decision, P3, website. Home lets only one request be open at a time, against the owner's newer rule that each item opens on its own. Basis: Entry state: needs the owner's decision; design/DESIGN.md still records the one-at-a-time rule. It lives only in a screen that is being rebuilt.
-
-Owner ruling (2026-11-25): Leave it open. The rebuild of the website decides it, because it concerns a screen that is being redesigned.
-
-Found: 2026-11-20, by the screen reference research.
-State: Open. It needs the owner's decision.
-
-`design/DESIGN.md` records "Only one request expands at a time" for Home.
-The owner said on 2026-11-20, about the Project view, that each collapsible thing opens and closes on its own.
-Home still closes an open request when another one is opened.
 
 ## 1551. Small inconsistencies in the mock found by the screen research
 
@@ -1392,6 +1359,7 @@ What was done on 2026-11-22, by item:
 - **Item 12 is fixed in part.** The mock now sets `touch-action: manipulation`, a tap highlight colour and `text-wrap: balance` on headings. The first Tab stop is "Skip to content". The open tab of a sprint is in the address. Dates still use the fixed locale `en-GB`. Following the browser's language would change how every date on every screen reads, so it waits for the owner.
 - **Item 16 is fixed.** On a phone every button of a request block is 36 pixels tall.
 - **Item 19 is open.** The design document says a brief shows the question, the wait and one line. Naming the blocked task adds to it, so it waits for the owner. The Questions view of issue 1567 names the blocked task and links it, so approving that view may close this item.
+Checked on 2026-12-02 against the port (s1-fix-web3). Item 19 is closed: a question's or an approval's page in the Questions view names the task it blocks and links it (`QuestionDoc` in `src/frontend/src/screens/questions.tsx`), and a request of the server carries no task at all. Item 9 is still open: in `src/frontend/src/css/tokens.css` the edge of a button (`--color-line-strong`) has a contrast of 1.7 to 1 on a surface in light mode and 1.8 to 1 in dark mode, against the rule of 3 to 1 for the edge of a control, and the palette belongs to the design file. Item 2 is still open, because the owner said the phone is not the focus for now.
 
 ## 1567. The approved Questions view has open points
 
@@ -1429,6 +1397,7 @@ The blind review of 2026-11-22 added these points. Its table is in `design/build
 - A reference under "References" is plain text. It does not open the file.
 - At 1920 each "Choose" stands far from its answer, and the lower part of both panes is empty.
 - On a phone the question's page edge is 13 pixels and the list's is 17. The word "Questions" shows three times above the question.
+Checked on 2026-12-02 against the port (s1-fix-web3). Fixed: the live website had the question's page but hid the list of the project's questions, because only the Message board turned the list on (`ProjectView` in `src/frontend/src/app.tsx`); it now shows. An answered row of the list shows a check in the place of the asking agent's picture, and gives the answer's time as the page does, the clock time today and the day before that (`QuestionsTab` in `src/frontend/src/screens/questions.tsx`). The check is the browser test "an answered row of the Questions list marks the answer and gives the page time" in `src/frontend/e2e/permission-screens.spec.ts`. Stale: a long answer keeps to two lines in the list, a reference under References is a link to its file, and the answers are radio buttons with one "Send answer" button. Still open, each for the owner or the designer: Background and Impact have no field in the `Question` record of `src/contracts/proto/lgtm/v1/requests.proto`, because a question comes from the harness's own question tool, and giving agents a way to write them is a design decision; the name of the tab while it lists approvals; Home's two behaviours; the questions of Define; the order of the two groups; the place of the answers on a tall page; the height of a row; the colours; and the edges on a phone.
 
 ## 1569. The blind review of the row of views and the stage line found fifteen faults
 
@@ -1617,6 +1586,7 @@ The sprint page stacks its task rows at that width, and this page does not.
 A third point is about what a worker changed.
 A commit on the agent's page opens the Git view, not that commit.
 An agent that writes in its team's worktree shows only the changed files that its task names, so a file it changed outside its task is not shown.
+Checked on 2026-12-02 against the port (s1-fix-web3). Fixed: in a window under 1100 pixels the agent's page names the agent in its own heading (`AgentPage` in `src/frontend/src/screens/project.tsx`). Still open: points 1 to 6 each need a place in the design, which is a designer's addition, and the task table at 1440 pixels and the commit link were not measured again.
 
 ## 1594. Open points after the row of views was shortened
 
@@ -2274,15 +2244,6 @@ Found on 2026-11-26, by the review after the build of work item 4 of the plan `g
 1. A `Join` that stops on its own time limit or is cancelled is reported with the sentence of a database outage.
 2. The host name is decoded before the refusals and the replay are decided, although it is checked only after them.
 
-## 1659. The website shows an empty page after sign-in while the watch of machines fails
-
-Found on 2026-11-26, when the website of the built stack was opened in a browser after the sign-in checks of sprint 2 passed. The sign-in page loads, a wrong password is refused with a sentence, and the right password signs in. After that the page stays empty.
-
-1. The Go server of sprint 2 answers `WatchClients` with `unimplemented`, because the calls of machines are wired in sprint 3. This part ends when work item 7 of the plan `go-s3-server-machines` is built.
-2. The website asks again and again and shows nothing meanwhile. Its main element stays marked busy and holds no text. A person sees an empty page with no sentence that says what failed. The same would happen whenever the first watch fails for another reason. A change to what the page shows needs the owner's approval.
-
-Update of 2026-11-26: part 1 has ended. Work item 7 was built in commit `aa633e16`, and the page renders after sign-in. Part 2 stays open.
-
 ## 1660. A machine reports the full path of a workspace that lies outside the home folder
 
 Found on 2026-11-26 by the review of the built client reports (finding post-c 2 of the plan `go-s3-client-link`). The client shortens a workspace path that lies under the home folder. A workspace on another volume cannot be shortened, and the client then sends the full local path to the server as a fact of the machine. The contract permits the field, and the plan asks for the path, shortened when possible. The server belongs to the same single user, so this was ruled not a fault of the build. Whether such a path is left out or shown is a choice about what the Machines page shows.
@@ -2495,17 +2456,6 @@ The website now drops a discovery answer, a sign-in answer and a sample workflow
 
 Where: `src/frontend/src/screens/` and the shared toast and dialog actions. All of these screens show sample data only in sprint 4. Each must be bound to its workspace before its screen reads real data. Issue 1682 is the same kind of fault in the Files editor.
 
-## 1689. Four minor findings on the website's session handling
-
-Found on 2026-11-27, in the review of item 2 of the plan `go-s4-web-repositories` (post-2c 1 to post-2c 4). The review's verdict was to ship.
-
-1. No test completes an approval while its own dialog is still open and then checks that the machine rows are exactly what the machine watch last sent. A change that let the approval write a row itself would pass.
-2. After an approval, the machine's row is expanded only when the watch delivered the row before the approval answered. The same action gives two different screens.
-3. A map or preview request that the server refuses as not signed in shows an error and retries. Only a machine request or the machine watch ends the session. Items 3 and 6 of the plan must send their requests through the same path.
-4. A sign-out request that fails or times out is dropped. The page shows Login, and the server may still hold the session. A message for this case is a visible change, and needs the owner's approval.
-
-Where: `src/frontend/src/actions.ts` and `src/frontend/src/server/sync.ts`. The test writer of item 3 adds the tests of points 1 and 2 and the case of point 3 that falls on item 3.
-
 ## 1690. No test makes a report callback of a part fail
 
 Found on 2026-11-27, in the review of item 1 of the plan `go-s4-server-link` (post-1 1). The review's verdict was to ship, and the code is right.
@@ -2699,6 +2649,7 @@ It is a change of a visible screen and waits for the owner.
 
 Decision of the owner on 2026-11-28: the machine cell shows the name of the removed machine in muted text.
 What remains: the project record keeps the name of its machine after the removal, or the website keeps it, and the table shows it muted. Item 7 of the plan `go-s5-web-agents` carries this.
+Update of 2026-12-02 (s1-fix-web1): the website keeps the name of a machine that the machine watch removes during the session, and the machine cell of All projects shows it in its muted text (`removedMachineName` in `src/frontend/src/server/sync.ts`, `src/frontend/src/screens/home.tsx`); the case 'a lead errored by the removal of its machine opens, while open and on a fresh visit' of `src/frontend/e2e/agent-views.spec.ts` checks it. What remains: a fresh visit after the removal has no name to show, because no record of the server keeps the name of a removed machine. That needs a field of the project record in `src/contracts/proto/lgtm/v1/projects.proto` that the server fills, which is outside the website.
 
 ## 1740. No test retries an open repository creation while its machine is offline
 
@@ -2723,14 +2674,6 @@ Found on 2026-11-28 by the review of item 3 of the plan `go-s5-server-agents`. T
 What must hold: the reducer checks the capacity before it reserves either number and returns its fixed error. The rollback assertions stay at both boundaries.
 Where: `src/server/internal/agents/output.go`; `src/server/internal/agents/output_test.go`.
 It does not block the build.
-
-## 1752. The project of an errored lead opens as a blank page in a workspace of the server
-
-Found on 2026-11-28 by the review of item 2 of the plan `go-s5-web-agents`. Item 2 keeps an errored lead and shows links to its project on the Machines screen and in the All projects table. The project screen still follows the path of the sample data for an errored lead and reads the name of a machine that a workspace of the server does not hold. Following the link throws in the browser and shows no project. The same happens when the error arrives while the project is open. The plan gives the project route and the composer of a real workspace to item 7.
-
-What must hold: item 7 reads the watched phase of the error and treats the machine as optional. Its tests open the project of a lead that errored after its start, once while the project is open and once on a fresh visit after the machine was removed, and require a rendered view and no page error.
-Where: `src/frontend/src/ui.tsx`; `src/frontend/src/server/agent-records.ts`; item 7 of `.plans/plans/go-s5-web-agents/plan.md`.
-It does not block the build. Item 7 of the plan carries it, and no real workspace is usable before item 7.
 
 ## 1754. A project without an assignment record shows the approval badge on its Settings tab
 
@@ -2869,14 +2812,6 @@ Where: `src/client/internal/folders/reserved.go`; `src/client/internal/folders/c
 It does not block the build. It is also on the security list.
 Note (2026-12-02, s1-fix-b8): fixed for a start and its release in the same runner. `OpenReserved` keeps the Git association of the start, and `FirstCommitAtRelease` requires the same `.git` entry, Git folder and common folder. `TestReservedCheckoutGitIdentityFromStartToRelease` in `src/client/internal/folders/reserved_identity_test.go` moves a different metadata folder onto the same path, swaps an in-tree `.git` folder and swaps two linked worktrees; each case fails without the comparison, and new commits are still allowed. Still open: a checkout that the runner builds again from its guard journal after a client restart, in `reopenCheckout` and `Runner.firstCommit`, has no saved identity, so its release reads the metadata afresh as before. The guard journal and the keeper's handoff would have to carry the identity.
 
-## 1784. The latches of the lead actions on the website have three loose ends
-
-Found on 2026-11-29 by the review of item 6 of the plan `go-s5-web-agents`. The send latch is released when the thread shows the accepted turn, although the agent record can still be idle, so Send is enabled for one gap and a second send is refused by the server. The latches of an accepted send and of an acknowledged stop are released only by watched evidence, so after a restore to a state without that turn or stop they stay set for the session and Send, or Stop agent, stays off with no sentence. The readiness function releases the latches while it is read during rendering.
-
-What must hold: the send latch is held until the shown agent leaves idle or shows the accepted turn; each latch is released when the agent's revision falls below the revision at which it was set, or when the thread attempt is replaced; and the release happens in the watch notification path.
-Where: `src/frontend/src/server/agent-actions.ts`.
-It does not block the build.
-
 ## 1785. Two guards of the lead actions on the website have no test
 
 Found on 2026-11-29 by the same review. Every test passes when the check that the thread shows the current agent record is removed, and when the 23-hour window of a deliberate replay is removed.
@@ -2891,14 +2826,6 @@ Found on 2026-11-29 by the review of item 6 of the plan `go-s5-server-link`. The
 
 What must hold: a case marks an ordinary row and a start on an earlier stream, admits a stream under a stored wait, and requires no claim and no transport write from both entry points, and again for the start before its inventory; three negative cases beside the positive controls of the first-frame test keep the wait set.
 Where: `src/server/internal/link/sprint_five_delivery_test.go`; `src/server/internal/link/outbox_send.go`; `src/server/internal/link/stream.go`.
-It does not block the build.
-
-## 1789. The sidebar shows the raw state of a lead while its column holds the ordered state
-
-Found on 2026-11-29 by the same review, by reading. The avatar in the sidebar reflects the raw agent record. During ordered delivery it can show Idle while the lead column still shows Working.
-
-What must hold: the plan says whether the sidebar follows the same presentation barrier as the column; if it does, the avatar takes its state from the thread's eligible agent.
-Where: `src/frontend/src/app.tsx`; `src/frontend/src/screens/mission.tsx`.
 It does not block the build.
 
 ## 1790. No test fixes the order of subscribing before a required report is appended
@@ -2924,22 +2851,6 @@ Found on 2026-11-29 by the review of item 8 of the plan `go-s5-web-agents`. The 
 What must hold: a case scrolls a few pixels above the end and requires the position to hold through growth; a case narrows the view at the end and requires the end to hold; a turn with two replies and a tool row has its cancellation note after the last of them; a change of lead opens the new transcript at its end; one case fixes the speaker header rule.
 Where: `src/frontend/e2e/agent-transcript.spec.ts`; `LeadRows` and `placeLeadNotes` in `src/frontend/src/screens/mission.tsx`; `.mc-lead-thread` in `src/frontend/src/css/mission.css`.
 It does not block the build.
-
-## 1796. The lead transcript drops text that follows a fence marker on its line
-
-Found on 2026-11-29 by the same review. The renderer takes the rest of an opening fence line as a language word and does not show it. A closing fence line with text after the marker does not close the block. An agent that writes text on a fence line therefore loses that text on the screen, or sees later prose shown as code.
-
-What must hold: every character of a stored message is visible in the transcript. Only a single language word is taken as the label of a block, and any other opening line is shown.
-Where: `LeadText` in `src/frontend/src/screens/mission.tsx`.
-It does not block the build.
-
-## 1798. Three smaller gaps of the lead transcript
-
-Found on 2026-11-29 by the same review. A note kind or a tool status that the contract adds later renders as no row or as an empty word, so a stored effect can be missing from the screen with no sign. The transcript shows direction-changing and control characters as they are stored; the filter belongs to the client, and the renderer is the second line. Every row is parsed again on each growth step of the last answer.
-
-What must hold: an unknown note kind shows a fixed neutral sentence, and a case lists every kind of the contract. The frozen case for inert text also carries a string with direction marks. The parse of a row is kept between renders, or a measurement with a long thread shows that it is fast enough.
-Where: `leadNoteText`, `leadToolStatus` and `LeadText` in `src/frontend/src/screens/mission.tsx`; the outgoing filter of the client.
-It does not block the build. The second point is also on the security list.
 
 ## 1799. The receipt of the cutover is visible before the run has finished
 

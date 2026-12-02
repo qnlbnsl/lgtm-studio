@@ -207,8 +207,8 @@ entries sort first, in the bell's order. Filters stay selected on return, and
 Clear filters appears while one is set.
 
 A single-line request row expands its details directly underneath. All rows
-start collapsed. Selecting the same row closes it. Only one request expands
-at a time. The owner can answer questions and
+start collapsed. Selecting the same row closes it. Each request expands and
+closes on its own (2026-12-02, issue 1549). The owner can answer questions and
 permissions without leaving Home. Merge approval uses the existing explicit
 review dialog and records its result in place. Source links open the precise
 conversation or project board. Discussion preserves any existing draft.

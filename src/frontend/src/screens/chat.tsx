@@ -14,7 +14,7 @@ import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions } from '../ui';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
-import { survivalFailureText, survivalNoteText } from '../server/agent-copy';
+import { survivalFailureText, threadNoteText, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { agentRunsLine } from '../harnesses';
 import type { Agent, Id, Project, Route, State } from '../types';
@@ -194,33 +194,6 @@ function stateWord(record: AgentRecord | undefined, agent: Agent): string | null
   return STATE_WORD[record.state] ?? null;
 }
 
-const threadNoteText: Partial<Record<ThreadNoteKind, string>> = {
-  [ThreadNoteKind.CANCELLED]: tx('mission.lead_note_text.cancelled'),
-  [ThreadNoteKind.REFUSED]: tx('mission.lead_note_text.refused'),
-  [ThreadNoteKind.NO_USAGE_LEFT]: tx('mission.lead_note_text.no_usage_left'),
-  [ThreadNoteKind.SIGNED_OUT]: tx('mission.lead_note_text.signed_out'),
-  [ThreadNoteKind.TURN_FAILED]: tx('mission.lead_note_text.turn_failed'),
-  [ThreadNoteKind.PERMISSION_REFUSED]: tx('mission.lead_note_text.permission_refused'),
-  [ThreadNoteKind.AGENT_STOPPED]: tx('mission.lead_note_text.agent_stopped'),
-  [ThreadNoteKind.AGENT_STOPPED_DURING_TURN]: tx('mission.lead_note_text.agent_stopped_during_turn'),
-  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: tx('mission.lead_note_text.message_not_delivered'),
-  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: tx('mission.lead_note_text.cancellation_not_delivered'),
-  [ThreadNoteKind.OUTPUT_MISSING]: tx('mission.lead_note_text.output_missing'),
-  [ThreadNoteKind.CLIENT_RESTARTED]: tx('mission.lead_note_text.client_restarted'),
-  [ThreadNoteKind.HISTORY_RESTORED]: tx('mission.lead_note_text.history_restored'),
-  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
-  [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
-  [ThreadNoteKind.AGENT_RESUMED]: tx('mission.lead_note_text.agent_resumed'),
-  ...survivalNoteText,
-};
-
-const threadToolStatus: Partial<Record<ToolStatus, string>> = {
-  [ToolStatus.PENDING]: tx('mission.lead_tool_status.pending'),
-  [ToolStatus.IN_PROGRESS]: tx('mission.lead_tool_status.in_progress'),
-  [ToolStatus.COMPLETED]: tx('mission.lead_tool_status.completed'),
-  [ToolStatus.FAILED]: tx('mission.lead_tool_status.failed'),
-};
-
 // The watch supplies item order. The two uncertain actions move next to their own
 // message or reply when it is present. A note without a visible target stays in order.
 function placeThreadNotes(items: readonly AgentItem[]): readonly AgentItem[] {
@@ -260,11 +233,11 @@ function realRows(s: State, view: LeadThreadView, agent: Agent, now: number): Th
     if (content.case === 'tool') {
       row = {
         kind: 'tool', key, order: Number(item.number), title: content.value.title,
-        status: threadToolStatus[content.value.status], errored: content.value.status === ToolStatus.FAILED,
+        status: threadToolStatus(content.value.status), errored: content.value.status === ToolStatus.FAILED,
         tool: { item: item.number, details: content.value },
       };
     } else if (content.case === 'note') {
-      const sentence = threadNoteText[content.value.kind];
+      const sentence = threadNoteText(content.value.kind);
       if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
     } else if (content.case === 'text') {
       const refs = messageRefs(agent.project, messageReferences(item));
@@ -312,7 +285,7 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   useEffect(() => () => thread.close(), [thread]);
   const view = thread.read();
   const now = useNow();
-  const actions = useRealLeadActions(scope, agent.id, view);
+  const actions = useRealLeadActions(scope, agent.id, thread);
   const shown = shownAgent(agent, view.eligibleAgent);
   const word = stateWord(view.eligibleAgent, agent);
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };

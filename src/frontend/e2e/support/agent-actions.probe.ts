@@ -47,7 +47,7 @@ const host = document.createElement('div');
 
 function Mounted({ scope, agentId }: { scope: SessionScope; agentId: string }) {
   useStore();
-  mounted = useRealLeadActions(scope, agentId, thread!.read());
+  mounted = useRealLeadActions(scope, agentId, thread!);
   return null;
 }
 

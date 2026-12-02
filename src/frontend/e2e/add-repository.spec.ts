@@ -480,6 +480,26 @@ folderTest.describe('inspection follows the latest input', () => {
     await page.clock.runFor(800);
     await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
   });
+
+  for (const entry of ['machine', 'repository'] as const) {
+    folderTest(`issue 1821: the form opened for a ${entry} shows the checkout's short current commit`, async ({ page, rig }) => {
+      const commit = '0123456789abcdef0123456789abcdef01234567';
+      await visit(page, rig, [first, second], [target]);
+      await openAdd(page, entry === 'machine' ? { machine: first.id } : { machine: first.id, repo: target.id });
+      await edit(page, typed);
+      await nextCall(page, 0, 'inspect', { clientId: first.id, path: typed });
+      await reply(page, 0, inspectReply({ currentCommit: commit }));
+      await expect(fact(page, 'Commit')).toHaveText(commit.slice(0, 7));
+      await expect(fact(page, 'Commit')).toHaveAttribute('title', commit);
+
+      const unborn = '/checkouts/unborn';
+      await edit(page, unborn);
+      await nextCall(page, 1, 'inspect', { clientId: first.id, path: unborn });
+      await reply(page, 1, inspectReply({ resolvedPath: unborn, name: 'unborn' }));
+      await expect(fact(page, 'Base branch')).toHaveText('trunk');
+      await expect(fact(page, 'Commit')).toHaveText('—');
+    });
+  }
 });
 
 folderTest.describe('add joins the watched identity in either order', () => {

@@ -11,8 +11,8 @@ import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadO
 import { pasteCommand } from './terminal';
 import { ThreadView, messageRefs, sampleRows, type ThreadRow } from '../thread';
 import * as act from '../actions';
-import { followLeadThread, messageReferences, type LeadThread, type LeadThreadView } from '../server/agent-thread';
-import { survivalFailureText, survivalNoteText } from '../server/agent-copy';
+import { followLeadThread, messageReferences, openThreadView, type LeadThread, type LeadThreadView } from '../server/agent-thread';
+import { survivalFailureText, threadNoteText, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
@@ -313,6 +313,14 @@ function shownLead(lead: Agent, record: LeadRecord | undefined): Agent {
     failure: failed ? { reason: leadFailure(record) } : null,
   };
 }
+/**
+ * The lead as the sidebar shows it. While a column shows the lead's thread, the sidebar takes the state of the
+ * thread's eligible Agent, as the column does, so the two never disagree on screen. Otherwise it shows the record.
+ */
+export function leadAsShown(lead: Agent): Agent {
+  const record = openThreadView(lead.id)?.eligibleAgent;
+  return record ? shownLead(lead, record) : lead;
+}
 function stateWord(record: LeadRecord | undefined): string | null {
   if (!record) return null;
   if (record.stopping && !isFinal(record)) return tx('mission.state_word.stopping');
@@ -325,33 +333,6 @@ function useLeadThread(scope: SessionScope, agentId: Id): LeadThread {
   useEffect(() => () => handle.close(), [handle]);
   return handle;
 }
-
-const leadNoteText: Partial<Record<ThreadNoteKind, string>> = {
-  [ThreadNoteKind.CANCELLED]: tx('mission.lead_note_text.cancelled'),
-  [ThreadNoteKind.REFUSED]: tx('mission.lead_note_text.refused'),
-  [ThreadNoteKind.NO_USAGE_LEFT]: tx('mission.lead_note_text.no_usage_left'),
-  [ThreadNoteKind.SIGNED_OUT]: tx('mission.lead_note_text.signed_out'),
-  [ThreadNoteKind.TURN_FAILED]: tx('mission.lead_note_text.turn_failed'),
-  [ThreadNoteKind.PERMISSION_REFUSED]: tx('mission.lead_note_text.permission_refused'),
-  [ThreadNoteKind.AGENT_STOPPED]: tx('mission.lead_note_text.agent_stopped'),
-  [ThreadNoteKind.AGENT_STOPPED_DURING_TURN]: tx('mission.lead_note_text.agent_stopped_during_turn'),
-  [ThreadNoteKind.MESSAGE_NOT_DELIVERED]: tx('mission.lead_note_text.message_not_delivered'),
-  [ThreadNoteKind.CANCELLATION_NOT_DELIVERED]: tx('mission.lead_note_text.cancellation_not_delivered'),
-  [ThreadNoteKind.OUTPUT_MISSING]: tx('mission.lead_note_text.output_missing'),
-  [ThreadNoteKind.CLIENT_RESTARTED]: tx('mission.lead_note_text.client_restarted'),
-  [ThreadNoteKind.HISTORY_RESTORED]: tx('mission.lead_note_text.history_restored'),
-  [ThreadNoteKind.CANCELLATION_UNCONFIRMED]: tx('mission.lead_note_text.cancellation_unconfirmed'),
-  [ThreadNoteKind.AGENT_FAILED]: tx('mission.lead_note_text.agent_failed'),
-  [ThreadNoteKind.AGENT_RESUMED]: tx('mission.lead_note_text.agent_resumed'),
-  ...survivalNoteText,
-};
-
-const leadToolStatus: Partial<Record<ToolStatus, string>> = {
-  [ToolStatus.PENDING]: tx('mission.lead_tool_status.pending'),
-  [ToolStatus.IN_PROGRESS]: tx('mission.lead_tool_status.in_progress'),
-  [ToolStatus.COMPLETED]: tx('mission.lead_tool_status.completed'),
-  [ToolStatus.FAILED]: tx('mission.lead_tool_status.failed'),
-};
 
 // The watch supplies item order. The two uncertain actions move next to their own
 // message or reply when it is present. A note without a visible target stays in order.
@@ -380,7 +361,7 @@ function placeLeadNotes(items: readonly LeadItem[]): readonly LeadItem[] {
   return rows.flatMap((item) => [item, ...(notesAfter.get(item.number) ?? [])]);
 }
 
-/** Maps the server's items of a real lead into rows. A note of an unknown kind draws nothing. */
+/** Maps the server's items of a real lead into rows. A note of a kind that this page does not know shows a neutral sentence; a note with no kind draws nothing. */
 function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
@@ -393,11 +374,11 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
     if (content.case === 'tool') {
       row = {
         kind: 'tool', key, order: Number(item.number), title: content.value.title,
-        status: leadToolStatus[content.value.status], errored: content.value.status === ToolStatus.FAILED,
+        status: threadToolStatus(content.value.status), errored: content.value.status === ToolStatus.FAILED,
         tool: { item: item.number, details: content.value },
       };
     } else if (content.case === 'note') {
-      const sentence = leadNoteText[content.value.kind];
+      const sentence = threadNoteText(content.value.kind);
       if (sentence) row = { kind: 'note', key, icon: 'dot', text: sentence, subject: content.value.subject || undefined };
     } else if (content.case === 'text') {
       const refs = messageRefs(lead.project, messageReferences(item));
@@ -419,7 +400,7 @@ function leadRows(view: LeadThreadView, lead: Agent, now: number): ThreadRow[] {
 
 function RealLeadColumn({ s, lead, scope }: { s: State; lead: Agent; scope: SessionScope }) {
   const thread = useLeadThread(scope, lead.id); const view = thread.read(); const now = useNow();
-  const actions = useRealLeadActions(scope, lead.id, view);
+  const actions = useRealLeadActions(scope, lead.id, thread);
   const record = view.eligibleAgent;
   const shown = shownLead(lead, record);
   const word = stateWord(record);

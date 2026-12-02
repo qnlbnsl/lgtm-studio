@@ -38,10 +38,12 @@ export interface LeadThreadView {
   olderFailed: boolean;
   eligibleAgent: Agent | undefined;
   ready: boolean;
+  /** The watch attempt whose snapshot the items come from. A new snapshot replaces it. */
+  attempt: object | undefined;
 }
 
 const emptyView: LeadThreadView = {
-  items: [], revision: 0n, hasOlderItems: false, olderFailed: false, eligibleAgent: undefined, ready: false,
+  items: [], revision: 0n, hasOlderItems: false, olderFailed: false, eligibleAgent: undefined, ready: false, attempt: undefined,
 };
 
 export interface LeadThread {
@@ -50,6 +52,18 @@ export interface LeadThread {
   loadOlder(beforePrepend: () => void): Promise<void>;
   getToolOutput(item: bigint, signal: AbortSignal): Promise<GetToolOutputResponse>;
   close(): void;
+}
+
+// The open threads by agent. A view that shows an agent's state, such as the sidebar, reads the state of the open
+// thread, so it waits for the same thread evidence as the column. It opens no watch of its own.
+const openThreads = new Map<string, Set<() => LeadThreadView>>();
+
+/** The view of an open thread of the agent, or undefined while no column shows that thread. */
+export function openThreadView(agentId: string): LeadThreadView | undefined {
+  const reads = openThreads.get(agentId);
+  if (!reads) return undefined;
+  for (const read of reads) return read();
+  return undefined;
 }
 
 export function followLeadThread(scope: SessionScope, agentId: string, deliver?: WatchDelivery): LeadThread {
@@ -107,7 +121,11 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
   }
 
   const unobserve = isOpen() ? observeWatchUpdates(scope, reconcileAgent) : () => {};
+  const readView = (): LeadThreadView => isOpen() ? view : emptyView;
   function close(): void {
+    const reads = openThreads.get(agentId);
+    reads?.delete(readView);
+    if (reads && !reads.size) openThreads.delete(agentId);
     unobserve();
     scope.signal.removeEventListener('abort', close);
     feed.controller.abort();
@@ -162,7 +180,7 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
       history.abort();
       history = new AbortController();
       view = {
-        ...view, revision: threadRevision, hasOlderItems, olderFailed: false,
+        ...view, revision: threadRevision, hasOlderItems, olderFailed: false, attempt: feed.attempt,
         items: [...items].sort((a, b) => a.number < b.number ? -1 : a.number > b.number ? 1 : 0),
       };
       windowFirst = hasOlderItems ? view.items[0]?.number : undefined;
@@ -200,8 +218,13 @@ export function followLeadThread(scope: SessionScope, agentId: string, deliver?:
     }
   }, deliver, ({ change }) => change.case === 'removedId');
 
+  if (isOpen()) {
+    const reads = openThreads.get(agentId) ?? new Set();
+    reads.add(readView);
+    openThreads.set(agentId, reads);
+  }
   return {
-    read: () => isOpen() ? view : emptyView,
+    read: readView,
     get historySignal() { return history.signal; },
     loadOlder,
     getToolOutput,

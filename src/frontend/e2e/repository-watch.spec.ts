@@ -236,6 +236,33 @@ watchTest.describe('workspace waits for both snapshots', () => {
   }
 });
 
+watchTest('issue 1659: a first watch that errors says so until the records arrive', async ({ page, rig }) => {
+  const trace = await visit(page, rig);
+  const site = rig.first;
+  await selectAndSignIn(page, site);
+  await expect(busy(page)).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+
+  site.machines.attempts[0]!.send(Code.Internal);
+  const status = page.getByRole('status');
+  await expect(status.getByText("The server's records did not arrive.", { exact: true })).toBeVisible();
+  await expect(status.getByText('The fixture ended the watch.', { exact: true })).toBeVisible();
+  await expect(busy(page)).toHaveCount(0);
+  expect(await workspace(page)).toMatchObject({ auth: 'in', synced: false });
+
+  await expect.poll(async () => {
+    await page.clock.runFor(1000);
+    return site.machines.attempts.length;
+  }, tries).toBe(2);
+  site.machines.attempts[1]!.send(allMachines([worker]));
+  await expect.poll(() => site.repositories.attempts.length, tries).toBe(1);
+  site.repositories.attempts[0]!.send(allRepositories([]));
+  await expect(liveBadge(page)).toBeVisible();
+  await expect(page.getByText("The server's records did not arrive.", { exact: true })).toHaveCount(0);
+  expect(await workspace(page)).toMatchObject({ synced: true, machines: [worker.id] });
+  expect(trace.errors).toEqual([]);
+});
+
 watchTest.describe('repository reconnect replaces and removal converges', () => {
   watchTest('saved replaces all facts and machine removal drops exactly the affected folders', async ({ page, rig }) => {
     await visit(page, rig);

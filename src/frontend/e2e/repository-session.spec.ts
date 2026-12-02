@@ -427,6 +427,21 @@ sessionTest.describe('session boundaries discard late replies', () => {
   }
 });
 
+sessionTest('issue 1689 point 4: a sign-out that the server refused is said on Login', async ({ page, rig }) => {
+  const { first } = rig;
+  const trace = await enter(page, rig);
+  await firstSession(page, first);
+  first.refuse('signOut', Code.Unavailable);
+  await signOut(page);
+  await ready(page, first, 'logout-unconfirmed');
+  const alert = page.getByRole('alert').filter({ hasText: 'Session revocation was not confirmed.' });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('The service may still accept this session.');
+  await expect(alert.getByText(/try logging out again/)).toHaveCount(0);
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  expect(trace.errors).toEqual([]);
+});
+
 sessionTest.describe('stale machine actions cannot replace a watch', () => {
   for (const ordering of ['watch first', 'approval first'] as const) {
     sessionTest(`the watch owns the row and approval cannot close a replacement dialog, ${ordering}`, async ({ page, rig }) => {

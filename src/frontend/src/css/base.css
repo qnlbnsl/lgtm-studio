@@ -213,6 +213,9 @@ kbd, .kbd {
 .disclosure[open] > summary > .icon:first-child { transform: rotate(90deg); }
 pre.code, .code-block { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; background: var(--color-sunken); border-radius: var(--radius-sm); padding: 8px 10px; overflow: auto; white-space: pre; font-feature-settings: 'liga' 0; margin: 0; }
 code { font-family: var(--font-mono); font-size: .92em; background: var(--color-raised); border-radius: 4px; padding: 1px 4px; font-feature-settings: 'liga' 0; }
+/* A link to a local file in a message, and the mark of a direction control. Neither opens anything. */
+.file-ref { font-family: var(--font-mono); font-size: .92em; overflow-wrap: anywhere; }
+.ctl { font-family: var(--font-mono); font-size: .75em; color: var(--color-faint); border: 1px solid currentColor; border-radius: 3px; padding: 0 2px; margin: 0 1px; unicode-bidi: isolate; }
 
 /* ---- overlays ----------------------------------------------------------- */
 .menu {

@@ -13,7 +13,7 @@ import {
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions } from './server/agent-actions';
-import type { LeadThreadView } from './server/agent-thread';
+import type { LeadThread } from './server/agent-thread';
 import type { SessionScope } from './server/sync';
 import * as work from './server/work-records';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
@@ -74,22 +74,60 @@ export function AgentLine({ s, agent, link = true }: AgentLineProps) {
 }
 
 // ---- text ---------------------------------------------------------------------
-// A safe Markdown subset: paragraphs, lists, fenced code, **bold**, `code`, and internal references.
+// Direction controls and other control characters are drawn as visible marks, so stored text cannot reorder or
+// hide what the page shows. A control character of C0 becomes its control picture; a direction control its name.
+const DIRECTION: Record<string, string> = {
+  '\u061C': 'ALM', '\u200E': 'LRM', '\u200F': 'RLM', '\u202A': 'LRE', '\u202B': 'RLE', '\u202C': 'PDF', '\u202D': 'LRO',
+  '\u202E': 'RLO', '\u2066': 'LRI', '\u2067': 'RLI', '\u2068': 'FSI', '\u2069': 'PDI',
+};
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+function marks(text: string): string | (string | VNode)[] {
+  if (!text.match(CONTROL)) return text;
+  const out: (string | VNode)[] = []; let at = 0;
+  for (const m of text.matchAll(CONTROL)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    const name = DIRECTION[m[0]];
+    const code = m[0].codePointAt(0)!;
+    out.push(name ? <span class="ctl" title={'U+' + code.toString(16).toUpperCase().padStart(4, '0')}>{name}</span>
+      : String.fromCodePoint(code === 0x7F ? 0x2421 : 0x2400 + code));
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+// A link target with no scheme, or with `file:`, names a file on a machine. It opens nothing in the browser.
+// A path with a line number, such as `keeper.go:228`, is local, so only a scheme with `//` or a known scheme is not.
+// A target with neither a slash nor a dot, as in `f[0](x)`, is not a path, and the text stays as written.
+const localTarget = (target: string) => /^file:/i.test(target)
+  || (/[./]/.test(target) && !/^([a-z][a-z0-9+.-]*:\/\/|\/\/|#|(mailto|tel|data|javascript|vbscript|about|blob):)/i.test(target));
+// A link to a local file shows its label, and the file's name when the label does not hold it. The full target is its title.
+function FileRef({ label, target }: { label: string; target: string }) {
+  const name = target.replace(/^file:\/*/i, '/').replace(/\/+$/, '').split('/').pop() || target;
+  return <span class="file-ref" title={target}>{marks(label)}{!label.includes(name) && <span class="faint"> ({marks(name)})</span>}</span>;
+}
+// A safe Markdown subset: paragraphs, lists, fenced code, **bold**, `code`, internal references and links to local files.
 // In the inert mode a reference keeps its source text exactly as written, so text that a model wrote opens nothing.
+// A link of the web keeps its source text in both modes.
 function inline(text: string, pid: Id | undefined, inert: boolean) {
   const out: (string | VNode)[] = []; let rest = text; let k = 0;
-  const re = /(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[\[(\w+):([\w-]+)\|([^\]]+)\]\])/;
+  const push = (value: string) => { const shown = marks(value); if (typeof shown === 'string') out.push(shown); else out.push(...shown); };
+  const re = /(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[\[(\w+):([\w-]+)\|([^\]]+)\]\])|(\[([^[\]\n]+)\]\(([^()\s]+)\))/;
   while (rest) {
     const m = re.exec(rest);
-    if (!m) { out.push(rest); break; }
-    if (m.index) out.push(rest.slice(0, m.index));
-    if (m[1]) out.push(<b key={k++} style="font-weight:var(--weight-strong)">{m[2]}</b>);
-    else if (m[3]) out.push(<code key={k++}>{m[4]}</code>);
-    else if (inert) out.push(m[0]);
+    if (!m) { push(rest); break; }
+    if (m.index) push(rest.slice(0, m.index));
+    if (m[9] && !localTarget(m[11]!)) {
+      // The bracket stays text, and the label and target are read again as plain text.
+      push('['); rest = rest.slice(m.index + 1); continue;
+    }
+    if (m[1]) out.push(<b key={k++} style="font-weight:var(--weight-strong)">{marks(m[2]!)}</b>);
+    else if (m[3]) out.push(<code key={k++}>{marks(m[4]!)}</code>);
+    else if (m[9]) out.push(<FileRef key={k++} label={m[10]!} target={m[11]!} />);
+    else if (inert) push(m[0]);
     else {
       const to = m[6] === 'task' ? taskPathById(pid!, m[7]!) : m[6] === 'sprint' ? `/p/${pid}/sprint/${m[7]}` : m[6] === 'tab' ? `/p/${pid}/${m[7]}`
         : m[6] === 'agent' ? `/p/${pid}/conversation/${m[7]}` : m[6] === 'post' ? `/p/${pid}/message-board/post/${m[7]}` : `/p/${pid}/board`;
-      out.push(<a key={k++} class="ref" href={href(to)}>{m[8]}</a>);
+      out.push(<a key={k++} class="ref" href={href(to)}>{marks(m[8]!)}</a>);
     }
     rest = rest.slice(m.index + m[0].length);
   }
@@ -107,6 +145,13 @@ export function Rich(props: RichProps) {
   const inert = props.mode === 'inert';
   const pid = props.mode === 'active' ? props.pid : undefined;
   const onCommand = props.mode === 'active' ? props.onCommand : undefined;
+  // The parse is kept between renders: a growing answer re-renders every row of the thread, and only its own text changes.
+  // The terminal action is read at the click, so a new function of the caller does not parse the text again.
+  const command = useRef(onCommand); command.current = onCommand;
+  return useMemo(() => richBlocks(text, inert, pid, onCommand ? (code: string) => command.current?.(code) : undefined),
+    [text, inert, pid, !!onCommand]);
+}
+function richBlocks(text: string | null | undefined, inert: boolean, pid: Id | undefined, onCommand: ((command: string) => void) | undefined): VNode[] {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const blocks: VNode[] = []; let i = 0;
   const list = (line: string) => /^(\s*)([-+*]|\d+[.)])\s+(.*)$/.exec(line);
@@ -116,21 +161,30 @@ export function Rich(props: RichProps) {
   // indentation of the opening marker and keeps its relative indentation. An unfinished fence runs to the end
   // of the text, or under an item to the first nonblank line that leaves the item, which the list reads again.
   // A line that leaves the item is never this fence's closing marker, so a fence of an enclosing item stays its own.
+  // Only a single word after the opening marker is the label of the block. Any other rest of the line is shown above it.
+  // A closing marker followed by more than a word ends the block, and its rest is read again as the next line of text.
+  // A marker with a single word inside an open block stays code, so a block that shows a fence keeps its lines.
+  const word = (info: string) => /^[\w.+#-]*$/.test(info.trim());
   const readFence = (opening: RegExpExecArray, item?: number): VNode => {
     const nested = item !== undefined;
     const margin = nested ? /^\s*/.exec(lines[i]!)![0].length : 0; const code: string[] = []; i++;
+    const info = opening[2]!.trim();
     const closes = (line: string) => {
       const marker = fence(line);
-      return !!marker && marker[1]![0] === opening[1]![0] && marker[1]!.length >= opening[1]!.length && !marker[2]!.trim();
+      return !!marker && marker[1]![0] === opening[1]![0] && marker[1]!.length >= opening[1]!.length && (!marker[2]!.trim() || !word(marker[2]!));
     };
     const leaves = (line: string) => nested && !!line.trim() && /^\s*/.exec(line)![0].length <= item;
     while (i < lines.length && !leaves(lines[i]!) && !closes(lines[i]!)) {
       const line = lines[i++]!;
       code.push(line.slice(Math.min(margin, /^\s*/.exec(line)![0].length)));
     }
-    if (i < lines.length && !leaves(lines[i]!) && closes(lines[i]!)) i++;
-    const pre = <pre class="code" tabindex={0}><code>{code.join('\n')}</code></pre>;
-    return onCommand && SHELLS.includes(opening[2]!.trim().toLowerCase())
+    if (i < lines.length && !leaves(lines[i]!) && closes(lines[i]!)) {
+      const after = fence(lines[i]!)![2]!.trim();
+      if (after) lines[i] = /^\s*/.exec(lines[i]!)![0] + after; else i++;
+    }
+    const pre = <pre class="code" tabindex={0}><code>{marks(code.join('\n'))}</code></pre>;
+    if (!word(info)) return <><p>{phrasing(info)}</p>{pre}</>;
+    return onCommand && SHELLS.includes(info.toLowerCase())
       ? <div class="cmd">
         {pre}
         <button type="button" class="btn sm" onClick={() => onCommand(code.join('\n'))}>
@@ -1246,14 +1300,13 @@ export function StateWord({ status }: { status: Status }) { return <span class={
 export { go };
 
 // ---- the real project lead ------------------------------------------------------
-export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThreadView): LeadActions {
-  const latestThread = useRef(thread);
-  latestThread.current = thread;
+export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread): LeadActions {
   const binding = useMemo(() => {
     const lifetime = { visible: true };
-    const read = bindRealLeadActions(scope, agentId, () => latestThread.current, () => lifetime.visible);
+    // The binding reads the thread itself, so a latch is released from the view that the watch has just changed.
+    const read = bindRealLeadActions(scope, agentId, () => thread.read(), () => lifetime.visible);
     return { lifetime, read };
-  }, [scope, agentId]);
+  }, [scope, agentId, thread]);
   useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);
   return binding.read();
 }

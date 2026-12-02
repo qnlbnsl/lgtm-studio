@@ -834,6 +834,8 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     <dl class="dl svc-detected">
       <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
+      <dt>{tx('service.watched_add_repository.commit')}</dt>
+      <dd class="mono" title={facts?.currentCommit}>{facts ? facts.currentCommit?.slice(0, 7) || '—' : pendingFact}</dd>
       <dt>{tx('service.watched_add_repository.remote')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.remoteOmitted ? '—' : facts.remote ?? 'No remote' : pendingFact}</dd>
       <dt>{tx('service.watched_add_repository.status')}</dt>

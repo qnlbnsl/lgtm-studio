@@ -23,6 +23,9 @@ const Points = ({ list }: { list: string | string[] | undefined }) => { const pt
   return <ul class={cx('qd-points qd-body', pts.length === 1 && 'one')}>{pts.map((t, i) => <li key={i}><Cited text={t} /></li>)}</ul>; };
 
 interface Choice { id: string; label: string; note?: string | undefined; rec: boolean }
+
+// When a question was answered, as both its page and its row in the list give it: the clock time today, else the day.
+const answeredWhen = (at: number, now: number): string => (dayLabel(at, now) === 'Today' ? clock(at) : dayLabel(at, now));
 const OWN = '__own'; const REC = '__rec';
 
 // One question as a report to skim. The question stands alone at the top, over a block of facts.
@@ -57,7 +60,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     if (only && only !== OWN && only !== REC) return act.answerRequest(r.id, only);
     act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '));
   };
-  const when = done && r.answeredAt != null ? (dayLabel(r.answeredAt, now) === 'Today' ? clock(r.answeredAt) : dayLabel(r.answeredAt, now)) : null;
+  const when = done && r.answeredAt != null ? answeredWhen(r.answeredAt, now) : null;
   const mine = <span class="qd-mine"><Icon name="check" size={13} />{t('questions.question_doc.answer')}</span>;
   const kind = multi ? 'checkbox' : 'radio';
   const row = (c: Choice) => { const struck = c.rec && declined && !done; const isMine = picked?.id === c.id;
@@ -152,12 +155,13 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
       <a class={cx('qv-row', r.status === 'cancelled' && 'off')} aria-current={cur?.id === r.id ? 'page' : undefined} href={href(questionRoute(r))}>
         <span class="qv-t" title={(r.brief || r.title).length > 60 ? r.brief || r.title : ''}>{r.brief || r.title}</span>
         <span class="qv-m">
-          <Avatar agent={a} s={s} size="sm" status={false} />
+          {/* An answered row marks the answer, so the answer does not read as the asking agent's words (issue 1567). */}
+          {done ? <Icon name={r.status === 'cancelled' ? 'x' : 'check'} size={13} class="qv-done" /> : <Avatar agent={a} s={s} size="sm" status={false} />}
           {done ? <span class="qv-said" title={r.status !== 'cancelled' && (r.answer?.length ?? 0) > 60 ? r.answer : ''}>
           {r.status === 'cancelled' ? t('questions.questions_tab.cancelled') : r.answer}
         </span> : <span class="truncate">{r.kind === 'approval' && t('questions.questions_tab.approval')}{agentLabel(s, a, { withTeam: true })}</span>}
           <time class={cx('num', !done && now - r.createdAt >= HOUR && 'long')}>
-            {ago(done ? r.answeredAt ?? r.createdAt : r.createdAt, now)}
+            {done ? answeredWhen(r.answeredAt ?? r.createdAt, now) : ago(r.createdAt, now)}
           </time>
         </span>
       </a>

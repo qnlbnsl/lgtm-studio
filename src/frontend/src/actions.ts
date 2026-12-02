@@ -462,7 +462,7 @@ export async function signOut(): Promise<void> {
     if (live.on && S() === workspace) go('/login');
     return;
   }
-  await server.signOut(() => { setSession('out'); go('/login'); });
+  await server.signOut((confirmed) => { setSession(confirmed ? 'out' : 'logout-unconfirmed'); go('/login'); });
 }
 export function resetMock(): void { try { for (const k of Object.keys(localStorage)) if (k.startsWith('lgtm-mock:')) localStorage.removeItem(k); } catch { /* storage is optional */ } location.hash = '#/home'; location.reload(); }
 export { MIN, teamName, tasksOfSprint, agentLabel, teamOf };

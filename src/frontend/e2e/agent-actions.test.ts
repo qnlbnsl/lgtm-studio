@@ -730,3 +730,52 @@ actionTest('reply handling preserves newer drafts', async ({ page, withPeer }) =
     });
   });
 });
+
+// Issue 1784: a latch also ends when the server's history goes back below the action it waits for.
+actionTest('lead latches end after a restore without their evidence', async ({ page, withPeer }) => {
+  await test.step('An accepted send ends its latch when a new thread snapshot replaces the one it was set on', async () => {
+    await withPeer(async (peer) => {
+      const window = snapshot(10n, [goal, firstAnswer]);
+      await sendAgent(page, peer, idle(10n), 800n, true);
+      await openThread(page, peer, window);
+      await bind(page);
+      await setDraft(page, 'Sent before the restore.');
+      await expect.poll(() => state(page)).toMatchObject({ canSend: true });
+      await act(page, 'send');
+      const call = await callAt(peer.send.calls, 0, 'SendMessage before the restore');
+      expect(call.reply({ turn: 3n })).toBe(true);
+      await replied(page, peer, sendMessage, 1);
+      await setDraft(page, 'Written after the acknowledgement.');
+      expect(await state(page), 'The latch holds until the watches show the accepted turn.').toMatchObject({ canSend: false });
+
+      // The restored server has no turn 3: its thread and its lead are as they were before the send.
+      const attempt = peer.threads.attempts.length - 1;
+      peer.threads.attempts[attempt]!.send(Code.Unavailable);
+      await expect.poll(() => view(page)).toMatchObject({ ready: false });
+      await page.clock.runFor(1000);
+      await expect.poll(() => peer.threads.attempts.length).toBe(attempt + 2);
+      peer.threads.attempts[attempt + 1]!.send(window);
+      await expect.poll(() => view(page)).toMatchObject({ ready: true, revision: 10n });
+      await expect.poll(() => state(page), { message: 'The replaced thread ends the latch of the send.' })
+        .toMatchObject({ draft: 'Written after the acknowledgement.', canSend: true });
+    });
+  });
+
+  await test.step('An acknowledged stop ends its latch when the lead falls below the revision of the stop', async () => {
+    await withPeer(async (peer) => {
+      await sendAgent(page, peer, working(3n, 12n), 800n, true);
+      await openThread(page, peer, snapshot(12n, [goal, firstAnswer, user(3n, 12n, 'A working turn.')]));
+      await bind(page);
+      await expect.poll(() => state(page)).toMatchObject({ canStop: true });
+      await act(page, 'stop');
+      const call = await callAt(peer.halt.calls, 0, 'StopAgent before the restore');
+      expect(call.reply({})).toBe(true);
+      await replied(page, peer, stopAgent, 1);
+      expect(await state(page), 'The acknowledged stop keeps its latch.').toMatchObject({ canStop: false });
+
+      await sendAgent(page, peer, idle(11n), 801n);
+      await expect.poll(() => state(page), { message: 'A lead below the revision of the stop ends its latch.' })
+        .toMatchObject({ showStop: true, canStop: true });
+    });
+  });
+});
