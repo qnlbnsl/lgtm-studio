@@ -32,7 +32,7 @@ func TestRevisionFourCommands(t *testing.T) {
 		start := &linkv1.StartAgent{
 			AgentId: revisionFourAgent, Harness: "claude", ResolvedPath: "/fixture/checkout",
 			Goal: "Continue the work.", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
-			ResumeSessionId: proto.String("saved-session"), OffersTools: true,
+			ResumeSessionId: proto.String("saved-session"), ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 			InstructionsSha256: bytes.Repeat([]byte{42}, sha256.Size),
 			SharedClaimAgentId: proto.String(revisionFourItem),
 		}

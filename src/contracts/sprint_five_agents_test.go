@@ -32,9 +32,9 @@ func TestSprintFiveAgentService(t *testing.T) {
 	}
 
 	t.Run("procedures and records", func(t *testing.T) {
-		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5.
-		if service.Methods().Len() != 9 {
-			t.Errorf("AgentService must declare nine procedures, found %d", service.Methods().Len())
+		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
+		if service.Methods().Len() != 10 {
+			t.Errorf("AgentService must declare ten procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)

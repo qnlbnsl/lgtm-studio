@@ -42,7 +42,7 @@ func TestStartWorker(t *testing.T) {
 	}
 	start := f.lastStart(t)
 	if start.GetAgentId() != builder.ID || start.GetGoal() != workerTestTask || start.GetOpeningTurn() != 1 ||
-		start.GetSharedClaimAgentId() != lead.agent || start.WorktreeBranch != nil || start.GetOffersTools() ||
+		start.GetSharedClaimAgentId() != lead.agent || start.WorktreeBranch != nil || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED ||
 		start.GetResolvedPath() != "/checkout/"+lead.folder ||
 		start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
 		t.Fatal("The builder's StartAgent did not share its lead's claim with the task as its first turn.")

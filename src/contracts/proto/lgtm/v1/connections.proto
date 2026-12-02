@@ -1,0 +1,112 @@
+// The owner's connections to hosting services. Stage 1, part 5.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// ConnectionService connects GitHub accounts and searches their repositories. Every call requires
+// a website session under the rules of AgentService. ConnectGitHub and DisconnectGitHub require
+// Lgtm-Request-Key under the rules of AgentService.
+//
+// The server checks a token with GitHub's application programming interface (API), names the
+// account after its login, and keeps the token in OpenBao. A token never reaches a client, an
+// agent, a log or a reply. A token is used only to list repositories. GetServer lists
+// lgtm.v1.ConnectionService when the server has it.
+service ConnectionService {
+  // ListGitHubAccounts returns the connected accounts.
+  rpc ListGitHubAccounts(ListGitHubAccountsRequest) returns (ListGitHubAccountsResponse);
+
+  // ConnectGitHub checks a personal access token and connects its account. A token that GitHub
+  // refuses returns `invalid_argument`.
+  rpc ConnectGitHub(ConnectGitHubRequest) returns (ConnectGitHubResponse);
+
+  // DisconnectGitHub removes an account and deletes its token.
+  rpc DisconnectGitHub(DisconnectGitHubRequest) returns (DisconnectGitHubResponse);
+
+  // SearchGitHubRepositories searches the repositories that the connected accounts can reach. The
+  // server asks GitHub at the moment of the search, and keeps no copy.
+  rpc SearchGitHubRepositories(SearchGitHubRepositoriesRequest) returns (SearchGitHubRepositoriesResponse);
+}
+
+// ListGitHubAccountsRequest asks for the connected accounts.
+message ListGitHubAccountsRequest {}
+
+// ListGitHubAccountsResponse holds the connected accounts.
+message ListGitHubAccountsResponse {
+  // Every connected account.
+  repeated GitHubAccount accounts = 1;
+}
+
+// GitHubAccount is one connected GitHub account.
+message GitHubAccount {
+  // The account's login.
+  string login = 1;
+  // The server time at which the account was connected.
+  google.protobuf.Timestamp connected_at = 2;
+  // True when GitHub refused the token at the last search.
+  bool refused = 3;
+}
+
+// ConnectGitHubRequest carries a personal access token.
+message ConnectGitHubRequest {
+  // The token, at most 1,024 bytes.
+  string token = 1;
+}
+
+// ConnectGitHubResponse names the connected account.
+message ConnectGitHubResponse {
+  // The account of the token.
+  GitHubAccount account = 1;
+}
+
+// DisconnectGitHubRequest names an account to remove.
+message DisconnectGitHubRequest {
+  // The account's login.
+  string login = 1;
+}
+
+// DisconnectGitHubResponse is the empty receipt of the removal.
+message DisconnectGitHubResponse {}
+
+// SearchGitHubRepositoriesRequest searches repositories.
+message SearchGitHubRepositoriesRequest {
+  // The account to search with. Absent for every connected account.
+  optional string login = 1;
+  // The search text, at most 256 bytes.
+  string query = 2;
+  // The token of the next page. Absent for the first page.
+  optional string page_token = 3;
+}
+
+// SearchGitHubRepositoriesResponse holds one page of repositories.
+message SearchGitHubRepositoriesResponse {
+  // The repositories of the page.
+  repeated GitHubRepository repositories = 1;
+  // The token of the next page. Absent on the last page.
+  optional string next_page_token = 2;
+}
+
+// GitHubRepository is one repository that a connected account can reach.
+message GitHubRepository {
+  // The login of the account that reaches it.
+  string login = 1;
+  // The owner and name, such as "owner/name".
+  string full_name = 2;
+  // True for a private repository.
+  bool private = 3;
+  // The description, at most 512 bytes.
+  string description = 4;
+  // The default branch.
+  string default_branch = 5;
+  // The HTTPS link.
+  string https_link = 6;
+  // The SSH link, which tracking from the list uses.
+  string ssh_link = 7;
+  // The time of the last push.
+  google.protobuf.Timestamp pushed_at = 8;
+  // The stored repository with an equal remote. Absent when none is stored.
+  optional string repository_id = 9;
+}

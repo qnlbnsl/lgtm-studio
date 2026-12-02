@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package lgtm.v1;
 
+import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 
@@ -79,6 +80,14 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // including presence of optional choices. A matching replay returns the stored reply
 // or durable operation before checking mutable preconditions. Conflicting reuse returns
 // already_exists. A fresh creation resolves its references before checking connectivity.
+//
+// From stage 1 a project is of the kind work or repository. The lead of a repository's own
+// project is the agent of the repository, and it works in the repository's main checkout. A work
+// project works in a worktree of its own, on a branch that the server chooses at creation, made
+// from the project's merge target. The calls TrackRepository, UntrackRepository, SetUpRepository,
+// UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge and ReadBaseBranch each require
+// Lgtm-Request-Key under the rules of the creation calls. Each refusal has one fixed sentence that
+// the server chooses.
 service ProjectService {
   // WatchRepositories requires a session throughout the watch.
   // The server sends a replacement snapshot first, then full saved repositories with all
@@ -177,6 +186,15 @@ service ProjectService {
   // and automatic review for permission. An explicitly unspecified permission is invalid.
   // An explicit model or effort must be in the current usable harness description for
   // that machine and the chosen or default model, as applicable.
+  // From stage 1, an omitted permission uses the lead level of the permission settings.
+  //
+  // From stage 1, a work project no longer reserves the folder. The server chooses its branch,
+  // lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
+  // the head of the merge target. The selected folder is the main checkout when the repository's
+  // own project works on the chosen machine. A repository project reserves its folder as before,
+  // and returns `already_exists` with "The repository already has an agent." while another
+  // repository project of the repository is not archived. From stage 1, the refusal of a folder
+  // that holds a lead applies only to a repository project.
   //
   // | Condition | Connect code | Display sentence |
   // | The machine is checking held starts or awaiting unknown-start cleanup | unavailable | The machine is checking its running agents. |
@@ -189,6 +207,44 @@ service ProjectService {
   // | The goal is blank, contains a zero byte or exceeds its byte limit | invalid_argument | The goal or message is invalid. |
   // | An identifier or supplied choice is malformed | invalid_argument | The identifier, turn, or agent choice is invalid. |
   rpc CreateProject(CreateProjectRequest) returns (CreateProjectResponse);
+
+  // TrackRepository tracks a repository by its HTTPS or SSH link. A stored repository with an
+  // equal remote is returned and marked tracked. Otherwise the server stores a new repository,
+  // named after the last part of the link without .git, with no folder. A link that is not an
+  // HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
+  rpc TrackRepository(TrackRepositoryRequest) returns (TrackRepositoryResponse);
+
+  // UntrackRepository removes a tracked repository. A repository with a folder or a project
+  // returns `failed_precondition`.
+  rpc UntrackRepository(UntrackRepositoryRequest) returns (UntrackRepositoryResponse);
+
+  // SetUpRepository clones a tracked repository on a machine and starts its agent there. It
+  // stores an operation and the command CloneRepository under the machine lock and returns at once.
+  // A repository with a folder on the machine, or with an agent, returns `already_exists`. A
+  // machine without a repository folder returns `failed_precondition`.
+  rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
+
+  // UpdateProject changes a project's merge target. An invalid branch name returns
+  // `invalid_argument`.
+  rpc UpdateProject(UpdateProjectRequest) returns (UpdateProjectResponse);
+
+  // ArchiveProject archives a work project whose agents are all final. An agent that is not final
+  // returns `failed_precondition`, and a repository project returns `invalid_argument`.
+  rpc ArchiveProject(ArchiveProjectRequest) returns (ArchiveProjectResponse);
+
+  // ApproveMerge approves the merge of a project into the base branch, and the server sends it.
+  // No merge that waits for the owner returns `failed_precondition`.
+  rpc ApproveMerge(ApproveMergeRequest) returns (ApproveMergeResponse);
+
+  // DeclineMerge declines the merge of a project into the base branch. No merge that waits for the
+  // owner returns `failed_precondition`, and a note longer than 1,024 bytes returns
+  // `invalid_argument`.
+  rpc DeclineMerge(DeclineMergeRequest) returns (DeclineMergeResponse);
+
+  // ReadBaseBranch asks the machine of the main checkout for the latest 20 commits of the base
+  // branch, as a folder operation that waits at most 25 seconds. A repository without a main
+  // checkout returns `failed_precondition`. The other refusals are those of a folder operation.
+  rpc ReadBaseBranch(ReadBaseBranchRequest) returns (ReadBaseBranchResponse);
 }
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
@@ -231,6 +287,82 @@ message Repository {
   repeated RepositoryFolder folders = 6;
   // True when the absent origin was withheld. A present origin requires false.
   bool remote_omitted = 7;
+  // True when the owner tracks the repository by its link. A tracked repository stays when its
+  // last folder is removed.
+  bool tracked = 8;
+  // The link that the owner tracked, with its user name and without a password. Absent otherwise.
+  optional string clone_link = 9;
+  // The set-up while it clones, or after it failed. Absent otherwise.
+  optional RepositorySetup setup = 10;
+  // The repository's plan, in its order, at most 100 lines.
+  repeated PlanGoal plan = 11;
+}
+
+// RepositorySetup is the state of a set-up of a tracked repository.
+message RepositorySetup {
+  // The machine that clones the repository.
+  string client_id = 1;
+  // Whether the clone runs or failed.
+  RepositorySetupState state = 2;
+  // The reason of a failed clone. Unspecified while it runs.
+  CloneFailureReason failure = 3;
+  // The server time at which the set-up started.
+  google.protobuf.Timestamp started_at = 4;
+}
+
+// RepositorySetupState is whether a set-up clones or failed.
+enum RepositorySetupState {
+  REPOSITORY_SETUP_STATE_UNSPECIFIED = 0;
+  // The machine clones the repository.
+  REPOSITORY_SETUP_STATE_CLONING = 1;
+  // The clone failed, and the repository stays tracked.
+  REPOSITORY_SETUP_STATE_FAILED = 2;
+}
+
+// CloneFailureReason is the reason of a failed clone. The website chooses the sentence.
+enum CloneFailureReason {
+  CLONE_FAILURE_REASON_UNSPECIFIED = 0;
+  // An entry with the repository's name already exists in the repository folder.
+  CLONE_FAILURE_REASON_NAME_EXISTS = 1;
+  // The path cannot be used.
+  CLONE_FAILURE_REASON_PATH_NOT_USABLE = 2;
+  // The repository folder cannot be read.
+  CLONE_FAILURE_REASON_NOT_READABLE = 3;
+  // Git could not clone the link.
+  CLONE_FAILURE_REASON_CLONE_FAILED = 4;
+  // The clone took longer than 30 minutes.
+  CLONE_FAILURE_REASON_TIMED_OUT = 5;
+  // The outcome of the clone is unknown.
+  CLONE_FAILURE_REASON_UNKNOWN = 6;
+  // The machine did not take the clone.
+  CLONE_FAILURE_REASON_NOT_TAKEN = 7;
+  // The machine was removed.
+  CLONE_FAILURE_REASON_MACHINE_REMOVED = 8;
+}
+
+// PlanGoal is one line of a repository's plan.
+message PlanGoal {
+  // The identifier of the line.
+  string id = 1;
+  // The line's title, at most 256 bytes.
+  string title = 2;
+  // Whether the line is open or done.
+  PlanGoalState state = 3;
+  // The project that carries the line. Absent without one.
+  optional string project_id = 4;
+  // A note, at most 512 bytes. Absent without one.
+  optional string note = 5;
+  // The server time of the last change of the line.
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+// PlanGoalState is whether a line of the plan is open or done.
+enum PlanGoalState {
+  PLAN_GOAL_STATE_UNSPECIFIED = 0;
+  // The line is open.
+  PLAN_GOAL_STATE_OPEN = 1;
+  // The line is done.
+  PLAN_GOAL_STATE_DONE = 2;
 }
 
 // RepositoryFolder identifies one saved checkout of a repository.
@@ -349,8 +481,103 @@ message Project {
   // The original goal as supplied by the owner.
   string goal = 7;
   // A valid AgentStarted supplies the checked-out branch. It is absent until reported
-  // or when the checkout is detached. A present branch is nonempty.
+  // or when the checkout is detached. A present branch is nonempty. From stage 1, the server sets
+  // the branch of a work project at its creation.
   optional string branch = 8;
+  // The kind of the project. Unspecified for a project from before stage 1, which is a work
+  // project in its folder.
+  ProjectKind kind = 9;
+  // The branch that the project merges into. Empty for a repository project.
+  string merge_target = 10;
+  // The project's merge. Absent until a merge is asked.
+  optional ProjectMerge merge = 11;
+  // True once the project is archived.
+  bool archived = 12;
+  // The agent of the repository that started the project. Absent when the owner started it.
+  optional string started_by_agent_id = 13;
+  // The line of the plan that the project carries. Absent without one.
+  optional string plan_goal_id = 14;
+}
+
+// ProjectKind is whether a project is ordinary work or the repository's own project.
+enum ProjectKind {
+  PROJECT_KIND_UNSPECIFIED = 0;
+  // A work project, in a worktree and on a branch of its own.
+  PROJECT_KIND_WORK = 1;
+  // The repository's own project, whose lead is the agent of the repository.
+  PROJECT_KIND_REPOSITORY = 2;
+}
+
+// ProjectMerge is the merge of a project's branch into its merge target.
+message ProjectMerge {
+  // The state of the merge.
+  ProjectMergeState state = 1;
+  // The branch that the project merges into.
+  string target = 2;
+  // True when the owner approved a merge into the base branch. An approval holds until the merge
+  // succeeds or the owner declines.
+  bool approved = 3;
+  // The server time at which the merge was asked.
+  google.protobuf.Timestamp requested_at = 4;
+  // The server time at which the owner approved or declined. Absent before.
+  optional google.protobuf.Timestamp decided_at = 5;
+  // The merge commit of a merged project. Absent otherwise.
+  optional string merge_commit = 6;
+  // The server time at which the merge was made. Absent otherwise.
+  optional google.protobuf.Timestamp merged_at = 7;
+  // The reason of a refused merge. Unspecified otherwise.
+  MergeRefusalReason refusal = 8;
+  // The conflicted files of a refused merge, at most 50.
+  repeated string conflicted_paths = 9;
+  // True when the list of conflicted files was cut.
+  bool conflicted_paths_cut = 10;
+  // The owner's note with a decline, at most 1,024 bytes. Absent otherwise.
+  optional string decline_note = 11;
+}
+
+// ProjectMergeState is the state of a project's merge.
+enum ProjectMergeState {
+  // No merge was asked.
+  PROJECT_MERGE_STATE_UNSPECIFIED = 0;
+  // The merge waits for the owner's approval.
+  PROJECT_MERGE_STATE_WAITING_FOR_OWNER = 1;
+  // The machine is merging.
+  PROJECT_MERGE_STATE_MERGING = 2;
+  // The project was merged.
+  PROJECT_MERGE_STATE_MERGED = 3;
+  // The merge was refused.
+  PROJECT_MERGE_STATE_REFUSED = 4;
+  // The owner declined the merge.
+  PROJECT_MERGE_STATE_DECLINED = 5;
+}
+
+// MergeRefusalReason is the reason of a refused merge. The website chooses the sentence.
+enum MergeRefusalReason {
+  MERGE_REFUSAL_REASON_UNSPECIFIED = 0;
+  // The main checkout is absent.
+  MERGE_REFUSAL_REASON_FOLDER_MISSING = 1;
+  // The main checkout failed its checks.
+  MERGE_REFUSAL_REASON_FOLDER_CHANGED = 2;
+  // The target branch does not exist.
+  MERGE_REFUSAL_REASON_TARGET_MISSING = 3;
+  // The project's branch does not exist.
+  MERGE_REFUSAL_REASON_BRANCH_MISSING = 4;
+  // The target is checked out in another worktree.
+  MERGE_REFUSAL_REASON_TARGET_BUSY = 5;
+  // The checkout that holds the target has a change.
+  MERGE_REFUSAL_REASON_NOT_CLEAN = 6;
+  // The merge conflicted and was undone.
+  MERGE_REFUSAL_REASON_CONFLICT = 7;
+  // The merge took longer than 60 seconds and was undone.
+  MERGE_REFUSAL_REASON_TIMED_OUT = 8;
+  // Git could not merge for another reason.
+  MERGE_REFUSAL_REASON_FAILED = 9;
+  // The outcome of the merge is unknown.
+  MERGE_REFUSAL_REASON_UNKNOWN = 10;
+  // The machine did not take the merge.
+  MERGE_REFUSAL_REASON_NOT_TAKEN = 11;
+  // The machine was removed.
+  MERGE_REFUSAL_REASON_MACHINE_REMOVED = 12;
 }
 
 // CreateRepositoryRequest identifies the machine and the repository to make there.
@@ -386,8 +613,16 @@ message CreateProjectRequest {
   optional string model_id = 5;
   // The requested effort, if supplied. A present identifier is one to 128 bytes.
   optional string effort_id = 6;
-  // The requested permission level, if supplied. Unspecified is invalid when present.
+  // The requested permission level, if supplied. Unspecified is invalid when present. An omitted
+  // level uses the lead level of the permission settings.
   optional PermissionLevel permission_level = 7;
+  // The kind of the project. Unspecified means work.
+  ProjectKind kind = 8;
+  // The branch that a work project merges into, at most 255 bytes. Absent for the repository's
+  // main branch.
+  optional string merge_target = 9;
+  // The line of the plan that the project carries. Absent without one.
+  optional string plan_goal_id = 10;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -396,4 +631,126 @@ message CreateProjectResponse {
   string project_id = 1;
   // The lead's identifier in WatchAgents.
   string lead_agent_id = 2;
+}
+
+// TrackRepositoryRequest names the link of a repository to track.
+message TrackRepositoryRequest {
+  // The HTTPS or SSH link, at most 2,048 bytes.
+  string link = 1;
+}
+
+// TrackRepositoryResponse returns the tracked repository.
+message TrackRepositoryResponse {
+  // The repository as it is now.
+  Repository repository = 1;
+}
+
+// UntrackRepositoryRequest names a tracked repository to remove.
+message UntrackRepositoryRequest {
+  // The identifier of the repository.
+  string repository_id = 1;
+}
+
+// UntrackRepositoryResponse is the empty receipt of the removal.
+message UntrackRepositoryResponse {}
+
+// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+message SetUpRepositoryRequest {
+  // The identifier of the repository.
+  string repository_id = 1;
+  // The Client.id of the machine that clones it.
+  string client_id = 2;
+  // The harness of the repository's agent, up to 32 bytes.
+  string harness = 3;
+  // The model of the repository's agent. Absent for the adapter's default.
+  optional string model_id = 4;
+  // The effort of the repository's agent. Absent for the adapter's default.
+  optional string effort_id = 5;
+  // The permission level of the repository's agent. Absent for the lead level of the permission
+  // settings.
+  optional PermissionLevel permission_level = 6;
+}
+
+// SetUpRepositoryResponse names the operation of the clone.
+message SetUpRepositoryResponse {
+  // The identifier of the folder operation.
+  string operation_id = 1;
+}
+
+// UpdateProjectRequest changes a project's merge target.
+message UpdateProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The new merge target, a branch name of at most 255 bytes.
+  string merge_target = 2;
+}
+
+// UpdateProjectResponse returns the project as it is now.
+message UpdateProjectResponse {
+  // The project after the change.
+  Project project = 1;
+}
+
+// ArchiveProjectRequest names a work project to archive.
+message ArchiveProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// ArchiveProjectResponse returns the archived project.
+message ArchiveProjectResponse {
+  // The project after the change.
+  Project project = 1;
+}
+
+// ApproveMergeRequest names the project whose merge the owner approves.
+message ApproveMergeRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// ApproveMergeResponse returns the project as it is now.
+message ApproveMergeResponse {
+  // The project after the approval.
+  Project project = 1;
+}
+
+// DeclineMergeRequest names the project whose merge the owner declines.
+message DeclineMergeRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The owner's note, at most 1,024 bytes. Absent without one.
+  optional string note = 2;
+}
+
+// DeclineMergeResponse returns the project as it is now.
+message DeclineMergeResponse {
+  // The project after the decline.
+  Project project = 1;
+}
+
+// ReadBaseBranchRequest names a repository whose base branch to read.
+message ReadBaseBranchRequest {
+  // The identifier of the repository.
+  string repository_id = 1;
+}
+
+// ReadBaseBranchResponse holds the latest commits of the base branch, newest first.
+message ReadBaseBranchResponse {
+  // The commits, at most 20.
+  repeated BaseBranchCommit commits = 1;
+  // True when the base branch does not exist in the main checkout.
+  bool branch_missing = 2;
+}
+
+// BaseBranchCommit is one commit of the base branch.
+message BaseBranchCommit {
+  // The commit's object identifier.
+  string commit = 1;
+  // The masked subject, at most 256 bytes.
+  string subject = 2;
+  // The masked author's name, at most 128 bytes.
+  string author = 3;
+  // The commit time.
+  google.protobuf.Timestamp committed_at = 4;
 }

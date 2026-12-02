@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // The frames below copy the pinned Codex adapter 2.12.1 (`dist/index.js` of the npm package):
@@ -65,7 +67,9 @@ func startCodexLead(t *testing.T, f *runnerFixture, dir string, script acpScript
 	f.mu.Unlock()
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
 	command.GetStartAgent().Harness = codexHarness
-	command.GetStartAgent().OffersTools = tools
+	if tools {
+		command.GetStartAgent().ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	}
 	f.admit(t, command, nil).require(t, runnerDone)
 }
 

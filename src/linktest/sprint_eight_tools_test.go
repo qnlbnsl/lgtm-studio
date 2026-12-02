@@ -51,7 +51,7 @@ func TestSprintEightCodexTools(t *testing.T) {
 		t.Fatal("The Codex lead's call did not start a builder with its task.")
 	}
 	_, leadAgentStart := f.startAgentOf(t, lead)
-	if leadAgentStart.GetHarness() != "codex" || !leadAgentStart.GetOffersTools() {
+	if leadAgentStart.GetHarness() != "codex" || leadAgentStart.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD {
 		t.Fatal("The Codex lead's start did not offer the tools.")
 	}
 

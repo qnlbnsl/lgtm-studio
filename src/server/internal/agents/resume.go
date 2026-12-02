@@ -132,7 +132,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	folderID, originalGoal = folder.id, folder.goal
 	// Only a lead has LGTM Studio's tools in sprint 7, also after a resume.
-	start.OffersTools = !folder.worker
+	if !folder.worker {
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	}
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
 	if err != nil {
 		return 0, err

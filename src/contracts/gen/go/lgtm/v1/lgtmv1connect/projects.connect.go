@@ -53,6 +53,30 @@ const (
 	// ProjectServiceCreateProjectProcedure is the fully-qualified name of the ProjectService's
 	// CreateProject RPC.
 	ProjectServiceCreateProjectProcedure = "/lgtm.v1.ProjectService/CreateProject"
+	// ProjectServiceTrackRepositoryProcedure is the fully-qualified name of the ProjectService's
+	// TrackRepository RPC.
+	ProjectServiceTrackRepositoryProcedure = "/lgtm.v1.ProjectService/TrackRepository"
+	// ProjectServiceUntrackRepositoryProcedure is the fully-qualified name of the ProjectService's
+	// UntrackRepository RPC.
+	ProjectServiceUntrackRepositoryProcedure = "/lgtm.v1.ProjectService/UntrackRepository"
+	// ProjectServiceSetUpRepositoryProcedure is the fully-qualified name of the ProjectService's
+	// SetUpRepository RPC.
+	ProjectServiceSetUpRepositoryProcedure = "/lgtm.v1.ProjectService/SetUpRepository"
+	// ProjectServiceUpdateProjectProcedure is the fully-qualified name of the ProjectService's
+	// UpdateProject RPC.
+	ProjectServiceUpdateProjectProcedure = "/lgtm.v1.ProjectService/UpdateProject"
+	// ProjectServiceArchiveProjectProcedure is the fully-qualified name of the ProjectService's
+	// ArchiveProject RPC.
+	ProjectServiceArchiveProjectProcedure = "/lgtm.v1.ProjectService/ArchiveProject"
+	// ProjectServiceApproveMergeProcedure is the fully-qualified name of the ProjectService's
+	// ApproveMerge RPC.
+	ProjectServiceApproveMergeProcedure = "/lgtm.v1.ProjectService/ApproveMerge"
+	// ProjectServiceDeclineMergeProcedure is the fully-qualified name of the ProjectService's
+	// DeclineMerge RPC.
+	ProjectServiceDeclineMergeProcedure = "/lgtm.v1.ProjectService/DeclineMerge"
+	// ProjectServiceReadBaseBranchProcedure is the fully-qualified name of the ProjectService's
+	// ReadBaseBranch RPC.
+	ProjectServiceReadBaseBranchProcedure = "/lgtm.v1.ProjectService/ReadBaseBranch"
 )
 
 // ProjectServiceClient is a client for the lgtm.v1.ProjectService service.
@@ -151,6 +175,15 @@ type ProjectServiceClient interface {
 	// and automatic review for permission. An explicitly unspecified permission is invalid.
 	// An explicit model or effort must be in the current usable harness description for
 	// that machine and the chosen or default model, as applicable.
+	// From stage 1, an omitted permission uses the lead level of the permission settings.
+	//
+	// From stage 1, a work project no longer reserves the folder. The server chooses its branch,
+	// lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
+	// the head of the merge target. The selected folder is the main checkout when the repository's
+	// own project works on the chosen machine. A repository project reserves its folder as before,
+	// and returns `already_exists` with "The repository already has an agent." while another
+	// repository project of the repository is not archived. From stage 1, the refusal of a folder
+	// that holds a lead applies only to a repository project.
 	//
 	// | Condition | Connect code | Display sentence |
 	// | The machine is checking held starts or awaiting unknown-start cleanup | unavailable | The machine is checking its running agents. |
@@ -163,6 +196,36 @@ type ProjectServiceClient interface {
 	// | The goal is blank, contains a zero byte or exceeds its byte limit | invalid_argument | The goal or message is invalid. |
 	// | An identifier or supplied choice is malformed | invalid_argument | The identifier, turn, or agent choice is invalid. |
 	CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.CreateProjectResponse], error)
+	// TrackRepository tracks a repository by its HTTPS or SSH link. A stored repository with an
+	// equal remote is returned and marked tracked. Otherwise the server stores a new repository,
+	// named after the last part of the link without .git, with no folder. A link that is not an
+	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
+	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
+	// UntrackRepository removes a tracked repository. A repository with a folder or a project
+	// returns `failed_precondition`.
+	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
+	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
+	// stores an operation and the command CloneRepository under the machine lock and returns at once.
+	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
+	// machine without a repository folder returns `failed_precondition`.
+	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
+	// UpdateProject changes a project's merge target. An invalid branch name returns
+	// `invalid_argument`.
+	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error)
+	// ArchiveProject archives a work project whose agents are all final. An agent that is not final
+	// returns `failed_precondition`, and a repository project returns `invalid_argument`.
+	ArchiveProject(context.Context, *connect.Request[v1.ArchiveProjectRequest]) (*connect.Response[v1.ArchiveProjectResponse], error)
+	// ApproveMerge approves the merge of a project into the base branch, and the server sends it.
+	// No merge that waits for the owner returns `failed_precondition`.
+	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
+	// DeclineMerge declines the merge of a project into the base branch. No merge that waits for the
+	// owner returns `failed_precondition`, and a note longer than 1,024 bytes returns
+	// `invalid_argument`.
+	DeclineMerge(context.Context, *connect.Request[v1.DeclineMergeRequest]) (*connect.Response[v1.DeclineMergeResponse], error)
+	// ReadBaseBranch asks the machine of the main checkout for the latest 20 commits of the base
+	// branch, as a folder operation that waits at most 25 seconds. A repository without a main
+	// checkout returns `failed_precondition`. The other refusals are those of a folder operation.
+	ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error)
 }
 
 // NewProjectServiceClient constructs a client for the lgtm.v1.ProjectService service. By default,
@@ -212,6 +275,54 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("CreateProject")),
 			connect.WithClientOptions(opts...),
 		),
+		trackRepository: connect.NewClient[v1.TrackRepositoryRequest, v1.TrackRepositoryResponse](
+			httpClient,
+			baseURL+ProjectServiceTrackRepositoryProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("TrackRepository")),
+			connect.WithClientOptions(opts...),
+		),
+		untrackRepository: connect.NewClient[v1.UntrackRepositoryRequest, v1.UntrackRepositoryResponse](
+			httpClient,
+			baseURL+ProjectServiceUntrackRepositoryProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("UntrackRepository")),
+			connect.WithClientOptions(opts...),
+		),
+		setUpRepository: connect.NewClient[v1.SetUpRepositoryRequest, v1.SetUpRepositoryResponse](
+			httpClient,
+			baseURL+ProjectServiceSetUpRepositoryProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("SetUpRepository")),
+			connect.WithClientOptions(opts...),
+		),
+		updateProject: connect.NewClient[v1.UpdateProjectRequest, v1.UpdateProjectResponse](
+			httpClient,
+			baseURL+ProjectServiceUpdateProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("UpdateProject")),
+			connect.WithClientOptions(opts...),
+		),
+		archiveProject: connect.NewClient[v1.ArchiveProjectRequest, v1.ArchiveProjectResponse](
+			httpClient,
+			baseURL+ProjectServiceArchiveProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ArchiveProject")),
+			connect.WithClientOptions(opts...),
+		),
+		approveMerge: connect.NewClient[v1.ApproveMergeRequest, v1.ApproveMergeResponse](
+			httpClient,
+			baseURL+ProjectServiceApproveMergeProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ApproveMerge")),
+			connect.WithClientOptions(opts...),
+		),
+		declineMerge: connect.NewClient[v1.DeclineMergeRequest, v1.DeclineMergeResponse](
+			httpClient,
+			baseURL+ProjectServiceDeclineMergeProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("DeclineMerge")),
+			connect.WithClientOptions(opts...),
+		),
+		readBaseBranch: connect.NewClient[v1.ReadBaseBranchRequest, v1.ReadBaseBranchResponse](
+			httpClient,
+			baseURL+ProjectServiceReadBaseBranchProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ReadBaseBranch")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -223,6 +334,14 @@ type projectServiceClient struct {
 	watchProjects     *connect.Client[v1.WatchProjectsRequest, v1.WatchProjectsResponse]
 	createRepository  *connect.Client[v1.CreateRepositoryRequest, v1.CreateRepositoryResponse]
 	createProject     *connect.Client[v1.CreateProjectRequest, v1.CreateProjectResponse]
+	trackRepository   *connect.Client[v1.TrackRepositoryRequest, v1.TrackRepositoryResponse]
+	untrackRepository *connect.Client[v1.UntrackRepositoryRequest, v1.UntrackRepositoryResponse]
+	setUpRepository   *connect.Client[v1.SetUpRepositoryRequest, v1.SetUpRepositoryResponse]
+	updateProject     *connect.Client[v1.UpdateProjectRequest, v1.UpdateProjectResponse]
+	archiveProject    *connect.Client[v1.ArchiveProjectRequest, v1.ArchiveProjectResponse]
+	approveMerge      *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
+	declineMerge      *connect.Client[v1.DeclineMergeRequest, v1.DeclineMergeResponse]
+	readBaseBranch    *connect.Client[v1.ReadBaseBranchRequest, v1.ReadBaseBranchResponse]
 }
 
 // WatchRepositories calls lgtm.v1.ProjectService.WatchRepositories.
@@ -253,6 +372,46 @@ func (c *projectServiceClient) CreateRepository(ctx context.Context, req *connec
 // CreateProject calls lgtm.v1.ProjectService.CreateProject.
 func (c *projectServiceClient) CreateProject(ctx context.Context, req *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.CreateProjectResponse], error) {
 	return c.createProject.CallUnary(ctx, req)
+}
+
+// TrackRepository calls lgtm.v1.ProjectService.TrackRepository.
+func (c *projectServiceClient) TrackRepository(ctx context.Context, req *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error) {
+	return c.trackRepository.CallUnary(ctx, req)
+}
+
+// UntrackRepository calls lgtm.v1.ProjectService.UntrackRepository.
+func (c *projectServiceClient) UntrackRepository(ctx context.Context, req *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error) {
+	return c.untrackRepository.CallUnary(ctx, req)
+}
+
+// SetUpRepository calls lgtm.v1.ProjectService.SetUpRepository.
+func (c *projectServiceClient) SetUpRepository(ctx context.Context, req *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error) {
+	return c.setUpRepository.CallUnary(ctx, req)
+}
+
+// UpdateProject calls lgtm.v1.ProjectService.UpdateProject.
+func (c *projectServiceClient) UpdateProject(ctx context.Context, req *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error) {
+	return c.updateProject.CallUnary(ctx, req)
+}
+
+// ArchiveProject calls lgtm.v1.ProjectService.ArchiveProject.
+func (c *projectServiceClient) ArchiveProject(ctx context.Context, req *connect.Request[v1.ArchiveProjectRequest]) (*connect.Response[v1.ArchiveProjectResponse], error) {
+	return c.archiveProject.CallUnary(ctx, req)
+}
+
+// ApproveMerge calls lgtm.v1.ProjectService.ApproveMerge.
+func (c *projectServiceClient) ApproveMerge(ctx context.Context, req *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
+	return c.approveMerge.CallUnary(ctx, req)
+}
+
+// DeclineMerge calls lgtm.v1.ProjectService.DeclineMerge.
+func (c *projectServiceClient) DeclineMerge(ctx context.Context, req *connect.Request[v1.DeclineMergeRequest]) (*connect.Response[v1.DeclineMergeResponse], error) {
+	return c.declineMerge.CallUnary(ctx, req)
+}
+
+// ReadBaseBranch calls lgtm.v1.ProjectService.ReadBaseBranch.
+func (c *projectServiceClient) ReadBaseBranch(ctx context.Context, req *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error) {
+	return c.readBaseBranch.CallUnary(ctx, req)
 }
 
 // ProjectServiceHandler is an implementation of the lgtm.v1.ProjectService service.
@@ -351,6 +510,15 @@ type ProjectServiceHandler interface {
 	// and automatic review for permission. An explicitly unspecified permission is invalid.
 	// An explicit model or effort must be in the current usable harness description for
 	// that machine and the chosen or default model, as applicable.
+	// From stage 1, an omitted permission uses the lead level of the permission settings.
+	//
+	// From stage 1, a work project no longer reserves the folder. The server chooses its branch,
+	// lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
+	// the head of the merge target. The selected folder is the main checkout when the repository's
+	// own project works on the chosen machine. A repository project reserves its folder as before,
+	// and returns `already_exists` with "The repository already has an agent." while another
+	// repository project of the repository is not archived. From stage 1, the refusal of a folder
+	// that holds a lead applies only to a repository project.
 	//
 	// | Condition | Connect code | Display sentence |
 	// | The machine is checking held starts or awaiting unknown-start cleanup | unavailable | The machine is checking its running agents. |
@@ -363,6 +531,36 @@ type ProjectServiceHandler interface {
 	// | The goal is blank, contains a zero byte or exceeds its byte limit | invalid_argument | The goal or message is invalid. |
 	// | An identifier or supplied choice is malformed | invalid_argument | The identifier, turn, or agent choice is invalid. |
 	CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.CreateProjectResponse], error)
+	// TrackRepository tracks a repository by its HTTPS or SSH link. A stored repository with an
+	// equal remote is returned and marked tracked. Otherwise the server stores a new repository,
+	// named after the last part of the link without .git, with no folder. A link that is not an
+	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
+	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
+	// UntrackRepository removes a tracked repository. A repository with a folder or a project
+	// returns `failed_precondition`.
+	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
+	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
+	// stores an operation and the command CloneRepository under the machine lock and returns at once.
+	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
+	// machine without a repository folder returns `failed_precondition`.
+	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
+	// UpdateProject changes a project's merge target. An invalid branch name returns
+	// `invalid_argument`.
+	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error)
+	// ArchiveProject archives a work project whose agents are all final. An agent that is not final
+	// returns `failed_precondition`, and a repository project returns `invalid_argument`.
+	ArchiveProject(context.Context, *connect.Request[v1.ArchiveProjectRequest]) (*connect.Response[v1.ArchiveProjectResponse], error)
+	// ApproveMerge approves the merge of a project into the base branch, and the server sends it.
+	// No merge that waits for the owner returns `failed_precondition`.
+	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
+	// DeclineMerge declines the merge of a project into the base branch. No merge that waits for the
+	// owner returns `failed_precondition`, and a note longer than 1,024 bytes returns
+	// `invalid_argument`.
+	DeclineMerge(context.Context, *connect.Request[v1.DeclineMergeRequest]) (*connect.Response[v1.DeclineMergeResponse], error)
+	// ReadBaseBranch asks the machine of the main checkout for the latest 20 commits of the base
+	// branch, as a folder operation that waits at most 25 seconds. A repository without a main
+	// checkout returns `failed_precondition`. The other refusals are those of a folder operation.
+	ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error)
 }
 
 // NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -408,6 +606,54 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("CreateProject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceTrackRepositoryHandler := connect.NewUnaryHandler(
+		ProjectServiceTrackRepositoryProcedure,
+		svc.TrackRepository,
+		connect.WithSchema(projectServiceMethods.ByName("TrackRepository")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceUntrackRepositoryHandler := connect.NewUnaryHandler(
+		ProjectServiceUntrackRepositoryProcedure,
+		svc.UntrackRepository,
+		connect.WithSchema(projectServiceMethods.ByName("UntrackRepository")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceSetUpRepositoryHandler := connect.NewUnaryHandler(
+		ProjectServiceSetUpRepositoryProcedure,
+		svc.SetUpRepository,
+		connect.WithSchema(projectServiceMethods.ByName("SetUpRepository")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceUpdateProjectHandler := connect.NewUnaryHandler(
+		ProjectServiceUpdateProjectProcedure,
+		svc.UpdateProject,
+		connect.WithSchema(projectServiceMethods.ByName("UpdateProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceArchiveProjectHandler := connect.NewUnaryHandler(
+		ProjectServiceArchiveProjectProcedure,
+		svc.ArchiveProject,
+		connect.WithSchema(projectServiceMethods.ByName("ArchiveProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceApproveMergeHandler := connect.NewUnaryHandler(
+		ProjectServiceApproveMergeProcedure,
+		svc.ApproveMerge,
+		connect.WithSchema(projectServiceMethods.ByName("ApproveMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceDeclineMergeHandler := connect.NewUnaryHandler(
+		ProjectServiceDeclineMergeProcedure,
+		svc.DeclineMerge,
+		connect.WithSchema(projectServiceMethods.ByName("DeclineMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceReadBaseBranchHandler := connect.NewUnaryHandler(
+		ProjectServiceReadBaseBranchProcedure,
+		svc.ReadBaseBranch,
+		connect.WithSchema(projectServiceMethods.ByName("ReadBaseBranch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProjectServiceWatchRepositoriesProcedure:
@@ -422,6 +668,22 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceCreateRepositoryHandler.ServeHTTP(w, r)
 		case ProjectServiceCreateProjectProcedure:
 			projectServiceCreateProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceTrackRepositoryProcedure:
+			projectServiceTrackRepositoryHandler.ServeHTTP(w, r)
+		case ProjectServiceUntrackRepositoryProcedure:
+			projectServiceUntrackRepositoryHandler.ServeHTTP(w, r)
+		case ProjectServiceSetUpRepositoryProcedure:
+			projectServiceSetUpRepositoryHandler.ServeHTTP(w, r)
+		case ProjectServiceUpdateProjectProcedure:
+			projectServiceUpdateProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceArchiveProjectProcedure:
+			projectServiceArchiveProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceApproveMergeProcedure:
+			projectServiceApproveMergeHandler.ServeHTTP(w, r)
+		case ProjectServiceDeclineMergeProcedure:
+			projectServiceDeclineMergeHandler.ServeHTTP(w, r)
+		case ProjectServiceReadBaseBranchProcedure:
+			projectServiceReadBaseBranchHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -453,4 +715,36 @@ func (UnimplementedProjectServiceHandler) CreateRepository(context.Context, *con
 
 func (UnimplementedProjectServiceHandler) CreateProject(context.Context, *connect.Request[v1.CreateProjectRequest]) (*connect.Response[v1.CreateProjectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.CreateProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.TrackRepository is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.UntrackRepository is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.SetUpRepository is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.UpdateProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ArchiveProject(context.Context, *connect.Request[v1.ArchiveProjectRequest]) (*connect.Response[v1.ArchiveProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ArchiveProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ApproveMerge is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) DeclineMerge(context.Context, *connect.Request[v1.DeclineMergeRequest]) (*connect.Response[v1.DeclineMergeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.DeclineMerge is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ReadBaseBranch(context.Context, *connect.Request[v1.ReadBaseBranchRequest]) (*connect.Response[v1.ReadBaseBranchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ReadBaseBranch is not implemented"))
 }

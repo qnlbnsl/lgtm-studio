@@ -1,0 +1,290 @@
+// The usage of each harness account, its token counts and estimated prices, and usage findings.
+// Stage 1, part 4.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// UsageService shows the limits of each account, the recorded token usage, and the findings about
+// it. Every call requires a website session under the rules of AgentService. Reads take no request
+// key. ActOnUsageFinding requires Lgtm-Request-Key under the rules of AgentService.
+//
+// In stage 1 an account is the active sign-in of one harness on one machine. The same
+// subscription on two machines shows as two rows, which the machine names tell apart.
+service UsageService {
+  // WatchAccountUsage sends every account row, then each change. The server sends a replacement
+  // snapshot after a relevant committed change. The rows carry their times, so that the website
+  // expires measured warnings on its own clock.
+  rpc WatchAccountUsage(WatchAccountUsageRequest) returns (stream WatchAccountUsageResponse);
+
+  // GetUsage returns the recorded tokens and estimated prices of a half-open period, grouped by
+  // one dimension. A period is at most 32 days, except for the drill-down of a finding. A missing
+  // period or an invalid filter returns `invalid_argument`. An unspecified grouping returns totals
+  // without groups. The page size defaults to 50 and is at most 100. A page token binds the query,
+  // the order and the cutoff of ingestion.
+  rpc GetUsage(GetUsageRequest) returns (GetUsageResponse);
+
+  // ListUsageFindings returns the open findings, or the handled ones.
+  rpc ListUsageFindings(ListUsageFindingsRequest) returns (ListUsageFindingsResponse);
+
+  // ActOnUsageFinding requires Lgtm-Request-Key. It applies a finding's guardrail to one
+  // repository or to all repositories, dismisses the finding, or reopens it. Only apply takes a
+  // scope. The server applies the stored proposal in the same write as the finding's change.
+  // Reapplying the same rule changes nothing.
+  rpc ActOnUsageFinding(ActOnUsageFindingRequest) returns (ActOnUsageFindingResponse);
+}
+
+// WatchAccountUsageRequest asks for every account row and its changes.
+message WatchAccountUsageRequest {}
+
+// WatchAccountUsageResponse carries a snapshot or one change to the account rows.
+message WatchAccountUsageResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message, and each replacement, replaces the caller's collection.
+    AccountUsageList all = 1;
+    // A complete account row that is new or changed.
+    AccountUsage saved = 2;
+    // The identifier of an account row that was removed, as when its machine was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// AccountUsageList holds the account rows of one snapshot.
+message AccountUsageList {
+  // One row for each machine and harness with a signed-in account.
+  repeated AccountUsage accounts = 1;
+}
+
+// AccountUsage is the limits of one account on one machine.
+message AccountUsage {
+  // The opaque account identifier. Empty for the active slot of a harness whose account identity
+  // is unknown.
+  string account_id = 1;
+  // The machine that reported the account.
+  string client_id = 2;
+  // The harness slug.
+  string harness = 3;
+  // True when the harness is signed in.
+  bool signed_in = 4;
+  // The machine's time of the newest reading. Absent when no reading arrived.
+  google.protobuf.Timestamp observed_at = 5;
+  // Whether the provider allows ordinary usage. Absent when it did not say so.
+  optional bool ordinary_usage_allowed = 6;
+  // The windows of the account's limits.
+  repeated AccountUsageLimit limits = 7;
+  // The server's stable identifier for the row, which names the machine and harness pair.
+  string id = 8;
+}
+
+// AccountUsageLimit is one window of one limit of an account.
+message AccountUsageLimit {
+  // The provider's bucket and slot.
+  string key = 1;
+  // The model that a model-specific bucket applies to. Absent for a bucket of the whole account.
+  optional string model_id = 2;
+  // The length of the window in minutes. Absent when unknown.
+  optional uint32 window_minutes = 3;
+  // The share of the window that is used, in basis points from 0 through 10,000. Absent when
+  // unknown.
+  optional uint32 used_basis_points = 4;
+  // The machine's time of the reading of this window.
+  google.protobuf.Timestamp observed_at = 5;
+  // When the window resets. Absent when unknown.
+  google.protobuf.Timestamp resets_at = 6;
+  // The provider's own signal for the window.
+  AccountLimitSignal signal = 7;
+}
+
+// AccountLimitSignal is the provider's own signal about a window.
+enum AccountLimitSignal {
+  ACCOUNT_LIMIT_SIGNAL_UNSPECIFIED = 0;
+  // The provider allows usage in the window.
+  ACCOUNT_LIMIT_SIGNAL_ALLOWED = 1;
+  // The provider warns that the window is close to its limit.
+  ACCOUNT_LIMIT_SIGNAL_WARNING = 2;
+  // The provider rejects usage in the window.
+  ACCOUNT_LIMIT_SIGNAL_REJECTED = 3;
+}
+
+// GetUsageRequest asks for the usage of a period.
+message GetUsageRequest {
+  // The start of the half-open period.
+  google.protobuf.Timestamp from = 1;
+  // The end of the half-open period.
+  google.protobuf.Timestamp until = 2;
+  // The dimension to group by. Unspecified returns totals without groups.
+  UsageDimension group_by = 3;
+  // The filters, one key for each dimension.
+  repeated UsageFilter filters = 4;
+  // The finding whose recorded turns the query is limited to. Absent for every turn.
+  optional string finding_id = 5;
+  // The number of groups of a page, at most 100. Zero means 50.
+  uint32 page_size = 6;
+  // The token of the next page. Empty for the first page.
+  string page_token = 7;
+}
+
+// UsageDimension is a dimension that usage is grouped or filtered by.
+enum UsageDimension {
+  USAGE_DIMENSION_UNSPECIFIED = 0;
+  // The project of the turn.
+  USAGE_DIMENSION_PROJECT = 1;
+  // The workflow stage when the turn began.
+  USAGE_DIMENSION_STAGE = 2;
+  // The account bound to the start.
+  USAGE_DIMENSION_ACCOUNT = 3;
+  // The agent of the turn.
+  USAGE_DIMENSION_AGENT = 4;
+}
+
+// UsageFilter limits usage to one key of one dimension.
+message UsageFilter {
+  // The dimension of the filter.
+  UsageDimension dimension = 1;
+  // The key within the dimension.
+  string key = 2;
+}
+
+// GetUsageResponse holds the totals and one page of groups.
+message GetUsageResponse {
+  // The total of the period.
+  UsageAmount period_total = 1;
+  // The total of the filtered parent that the groups divide.
+  UsageAmount parent_total = 2;
+  // One page of groups.
+  repeated UsageGroup groups = 3;
+  // The token of the next page. Empty on the last page.
+  string next_page_token = 4;
+}
+
+// UsageGroup is the usage of one key of the grouping dimension.
+message UsageGroup {
+  // The key within the dimension.
+  string key = 1;
+  // The display label of the key.
+  string label = 2;
+  // The usage of the group.
+  UsageAmount amount = 3;
+}
+
+// UsageAmount is a count of tokens and its estimated price.
+message UsageAmount {
+  // The recorded tokens.
+  uint64 tokens = 1;
+  // The tokens that the price table covers.
+  uint64 priced_tokens = 2;
+  // The estimated price at the providers' published standard rates, in millionths of a United
+  // States dollar. Absent when no token is priced.
+  optional uint64 estimated_usd_micros = 3;
+  // The number of turns whose harness reported no token counts.
+  uint64 turns_without_token_counts = 4;
+}
+
+// ListUsageFindingsRequest asks for one page of findings.
+message ListUsageFindingsRequest {
+  // True lists the handled findings, false the open ones.
+  bool handled = 1;
+  // The number of findings of a page, at most 100. Zero means 50.
+  uint32 page_size = 2;
+  // The token of the next page. Empty for the first page.
+  string page_token = 3;
+}
+
+// ListUsageFindingsResponse holds one page of findings.
+message ListUsageFindingsResponse {
+  // The findings of the page.
+  repeated UsageFinding findings = 1;
+  // The token of the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// UsageFinding is one finding about recorded usage, with its proposed guardrail.
+message UsageFinding {
+  // The server's identifier for the finding.
+  string id = 1;
+  // The repository the measured activity belongs to.
+  string repository_id = 2;
+  // The project the measured activity belongs to.
+  string project_id = 3;
+  // The workflow stage the measured activity belongs to.
+  string stage_key = 4;
+  // The finding's title.
+  string title = 5;
+  // The cause that the server found.
+  string cause = 6;
+  // The completed automated review rounds of one review step.
+  uint32 completed_review_rounds = 7;
+  // The recorded usage of the measured activity.
+  UsageAmount amount = 8;
+  // The start of the half-open interval of the evidence.
+  google.protobuf.Timestamp from = 9;
+  // The end of the half-open interval of the evidence.
+  google.protobuf.Timestamp until = 10;
+  // Whether the finding is open, dismissed or applied.
+  UsageFindingState state = 11;
+  // The proposed guardrail.
+  UsageGuardrail guardrail = 12;
+}
+
+// UsageFindingState is the state of a finding.
+enum UsageFindingState {
+  USAGE_FINDING_STATE_UNSPECIFIED = 0;
+  // The finding waits for the owner.
+  USAGE_FINDING_STATE_OPEN = 1;
+  // The owner dismissed the finding without a rule.
+  USAGE_FINDING_STATE_DISMISSED = 2;
+  // The owner applied the finding's guardrail.
+  USAGE_FINDING_STATE_APPLIED = 3;
+}
+
+// UsageGuardrail is a typed rule of the workflow's policy that a finding proposes.
+message UsageGuardrail {
+  // The workflow step the rule applies to.
+  string workflow_step_key = 1;
+  // The automated review rounds of that step before the loop waits for the lead.
+  uint32 max_automated_review_rounds = 2;
+}
+
+// ActOnUsageFindingRequest is the owner's action on a finding.
+message ActOnUsageFindingRequest {
+  // The finding to act on.
+  string finding_id = 1;
+  // The action to take.
+  UsageFindingAction action = 2;
+  // The scope of an applied guardrail. Unspecified for another action.
+  UsageGuardrailScope scope = 3;
+}
+
+// UsageFindingAction is the owner's action on a finding.
+enum UsageFindingAction {
+  USAGE_FINDING_ACTION_UNSPECIFIED = 0;
+  // Apply the finding's guardrail.
+  USAGE_FINDING_ACTION_APPLY = 1;
+  // Dismiss the finding without a rule.
+  USAGE_FINDING_ACTION_DISMISS = 2;
+  // Return a handled finding to the open list. An applied guardrail stays in force.
+  USAGE_FINDING_ACTION_REOPEN = 3;
+}
+
+// UsageGuardrailScope is where an applied guardrail holds. A repository's rule wins over the rule
+// of all repositories.
+enum UsageGuardrailScope {
+  USAGE_GUARDRAIL_SCOPE_UNSPECIFIED = 0;
+  // The finding's repository.
+  USAGE_GUARDRAIL_SCOPE_REPOSITORY = 1;
+  // Every repository of the server.
+  USAGE_GUARDRAIL_SCOPE_ALL_REPOSITORIES = 2;
+}
+
+// ActOnUsageFindingResponse returns the finding as it is now.
+message ActOnUsageFindingResponse {
+  // The finding after the action.
+  UsageFinding finding = 1;
+}

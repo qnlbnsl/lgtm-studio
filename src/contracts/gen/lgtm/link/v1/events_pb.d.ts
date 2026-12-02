@@ -59,8 +59,10 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { FolderSeen, RepositoryMade } from "./folders_pb.js";
+import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
 import type { AgentEnded, AgentStarted, AgentStartFailed, AgentStarts, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { RequestAsked, RequestClosed } from "./requests_pb.js";
+import type { AccountUsageObserved } from "./usage_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/events.proto.
@@ -191,6 +193,54 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: MessageDelivered;
     case: "messageDelivered";
+  } | {
+    /**
+     * A request that an agent waits on. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.RequestAsked request_asked = 40;
+     */
+    value: RequestAsked;
+    case: "requestAsked";
+  } | {
+    /**
+     * The adapter withdrew a waiting request. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.RequestClosed request_closed = 41;
+     */
+    value: RequestClosed;
+    case: "requestClosed";
+  } | {
+    /**
+     * The limits of an account, as the machine read them. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.AccountUsageObserved account_usage_observed = 42;
+     */
+    value: AccountUsageObserved;
+    case: "accountUsageObserved";
+  } | {
+    /**
+     * The clone of a tracked repository, or a fixed refusal. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.RepositoryCloned repository_cloned = 43;
+     */
+    value: RepositoryCloned;
+    case: "repositoryCloned";
+  } | {
+    /**
+     * The merge of a project's branch, or a fixed refusal. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.BranchMerged branch_merged = 44;
+     */
+    value: BranchMerged;
+    case: "branchMerged";
+  } | {
+    /**
+     * The latest commits of a branch, or a fixed refusal. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.BranchLogSeen branch_log_seen = 45;
+     */
+    value: BranchLogSeen;
+    case: "branchLogSeen";
   } | { case: undefined; value?: undefined };
 };
 

@@ -61,6 +61,9 @@ const (
 	// AgentServiceGetToolOutputProcedure is the fully-qualified name of the AgentService's
 	// GetToolOutput RPC.
 	AgentServiceGetToolOutputProcedure = "/lgtm.v1.AgentService/GetToolOutput"
+	// AgentServiceSetAgentLevelProcedure is the fully-qualified name of the AgentService's
+	// SetAgentLevel RPC.
+	AgentServiceSetAgentLevelProcedure = "/lgtm.v1.AgentService/SetAgentLevel"
 )
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
@@ -86,6 +89,9 @@ type AgentServiceClient interface {
 	// joins its active turn: the message belongs to that turn until the machine reports otherwise,
 	// and the agent stays working. An agent that already holds eight messages that have not reached
 	// it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
+	// From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
+	// part 3 statements of the project's end result. The server adds a fixed block with each one's
+	// label, title, state and holder, or number and text, to the delivered text.
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -119,6 +125,11 @@ type AgentServiceClient interface {
 	// `failed_precondition` with "Another agent holds the folder." A harness whose latest
 	// description on the machine does not say signed in returns `failed_precondition` with
 	// "The harness is not signed in on the machine."
+	// From stage 1, an agent of an archived project returns `failed_precondition`.
+	// From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
+	// its machine and after a new client program could not keep it. An agent that was working then
+	// resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
+	// without a turn and becomes idle again.
 	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
 	// ListThreadItems returns a page of the items before an item number, for the website to put
 	// above the watch's window. It reads only. Its items are the stored items: a later change of one
@@ -128,6 +139,14 @@ type AgentServiceClient interface {
 	// An item that is not a tool call of the agent returns `not_found` with
 	// "The tool call was not found."
 	GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error)
+	// SetAgentLevel requires Lgtm-Request-Key. It sets the permission level of an agent. A level
+	// above the lead's returns `failed_precondition` with "The level is above the lead's."
+	// A living agent gets the command SetLevel, and requested_level holds the level until the
+	// command is done. Lowering a lead lowers, in the same write, every living worker of that lead
+	// whose level is above the new level. A lowering that fails stops the agent with the note that
+	// the level could not be lowered. A raising that fails keeps the old level with its note.
+	// A stopped or failed agent stores the level for its next start.
+	SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the lgtm.v1.AgentService service. By default, it
@@ -195,6 +214,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("GetToolOutput")),
 			connect.WithClientOptions(opts...),
 		),
+		setAgentLevel: connect.NewClient[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse](
+			httpClient,
+			baseURL+AgentServiceSetAgentLevelProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SetAgentLevel")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -209,6 +234,7 @@ type agentServiceClient struct {
 	resumeAgent         *connect.Client[v1.ResumeAgentRequest, v1.ResumeAgentResponse]
 	listThreadItems     *connect.Client[v1.ListThreadItemsRequest, v1.ListThreadItemsResponse]
 	getToolOutput       *connect.Client[v1.GetToolOutputRequest, v1.GetToolOutputResponse]
+	setAgentLevel       *connect.Client[v1.SetAgentLevelRequest, v1.SetAgentLevelResponse]
 }
 
 // WatchAgents calls lgtm.v1.AgentService.WatchAgents.
@@ -256,6 +282,11 @@ func (c *agentServiceClient) GetToolOutput(ctx context.Context, req *connect.Req
 	return c.getToolOutput.CallUnary(ctx, req)
 }
 
+// SetAgentLevel calls lgtm.v1.AgentService.SetAgentLevel.
+func (c *agentServiceClient) SetAgentLevel(ctx context.Context, req *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error) {
+	return c.setAgentLevel.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
 type AgentServiceHandler interface {
 	// WatchAgents sends every agent, then each change. An agent is retained after its machine is
@@ -279,6 +310,9 @@ type AgentServiceHandler interface {
 	// joins its active turn: the message belongs to that turn until the machine reports otherwise,
 	// and the agent stays working. An agent that already holds eight messages that have not reached
 	// it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
+	// From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
+	// part 3 statements of the project's end result. The server adds a fixed block with each one's
+	// label, title, state and holder, or number and text, to the delivered text.
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	// CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
 	// before checking the turn. An offline machine returns `unavailable` with
@@ -312,6 +346,11 @@ type AgentServiceHandler interface {
 	// `failed_precondition` with "Another agent holds the folder." A harness whose latest
 	// description on the machine does not say signed in returns `failed_precondition` with
 	// "The harness is not signed in on the machine."
+	// From stage 1, an agent of an archived project returns `failed_precondition`.
+	// From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
+	// its machine and after a new client program could not keep it. An agent that was working then
+	// resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
+	// without a turn and becomes idle again.
 	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
 	// ListThreadItems returns a page of the items before an item number, for the website to put
 	// above the watch's window. It reads only. Its items are the stored items: a later change of one
@@ -321,6 +360,14 @@ type AgentServiceHandler interface {
 	// An item that is not a tool call of the agent returns `not_found` with
 	// "The tool call was not found."
 	GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error)
+	// SetAgentLevel requires Lgtm-Request-Key. It sets the permission level of an agent. A level
+	// above the lead's returns `failed_precondition` with "The level is above the lead's."
+	// A living agent gets the command SetLevel, and requested_level holds the level until the
+	// command is done. Lowering a lead lowers, in the same write, every living worker of that lead
+	// whose level is above the new level. A lowering that fails stops the agent with the note that
+	// the level could not be lowered. A raising that fails keeps the old level with its note.
+	// A stopped or failed agent stores the level for its next start.
+	SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -384,6 +431,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("GetToolOutput")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceSetAgentLevelHandler := connect.NewUnaryHandler(
+		AgentServiceSetAgentLevelProcedure,
+		svc.SetAgentLevel,
+		connect.WithSchema(agentServiceMethods.ByName("SetAgentLevel")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceWatchAgentsProcedure:
@@ -404,6 +457,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceListThreadItemsHandler.ServeHTTP(w, r)
 		case AgentServiceGetToolOutputProcedure:
 			agentServiceGetToolOutputHandler.ServeHTTP(w, r)
+		case AgentServiceSetAgentLevelProcedure:
+			agentServiceSetAgentLevelHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -447,4 +502,8 @@ func (UnimplementedAgentServiceHandler) ListThreadItems(context.Context, *connec
 
 func (UnimplementedAgentServiceHandler) GetToolOutput(context.Context, *connect.Request[v1.GetToolOutputRequest]) (*connect.Response[v1.GetToolOutputResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.GetToolOutput is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SetAgentLevel(context.Context, *connect.Request[v1.SetAgentLevelRequest]) (*connect.Response[v1.SetAgentLevelResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.SetAgentLevel is not implemented"))
 }

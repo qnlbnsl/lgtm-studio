@@ -1,0 +1,93 @@
+// The usage of a harness account, as a machine reads it. Stage 1, part 4.
+//
+// A client treats the active sign-in of each harness on its machine as one account. It derives an
+// opaque account identifier of 64 lowercase hexadecimal characters from the harness and a stable
+// local account subject with a local keyed hash. The source identity, paths, settings, credentials,
+// command text and provider error text stay on the machine.
+//
+// A window key is an allowlisted machine-readable bucket and slot of the provider, at most 64
+// bytes. A model identifier is at most 128 bytes and passes the outgoing filter. A report carries
+// at most 16 windows, and a turn carries at most 16 model rows. Basis points range from 0 through
+// 10,000. Zero is a known unused limit, or zero tokens, when the optional number is present.
+// Unsupported values are discarded at the client's normalization, and the link checks the bounds
+// again.
+//
+// A complete report replaces the account's windows. A sparse report changes only the windows that
+// it names, and cannot clear a denial by leaving it out. A complete report with no limits and no
+// ordinary_usage_allowed records an unknown read for the current sign-in. The server accepts a
+// report only for the current binding of the machine's harness, orders reports by the event
+// sequence, and never makes a replayed old sample fresh. A sample time too far in the future loses
+// its freshness.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// AccountUsageObserved reports the limits of one account, as the machine read them. The
+// authenticated stream supplies the machine. It travels as an event, and as the first complete
+// reading inside a harness description.
+message AccountUsageObserved {
+  // The harness slug, at most 32 bytes.
+  string harness = 1;
+  // The opaque account identifier, 64 lowercase hexadecimal characters.
+  string account_id = 2;
+  // True for a complete snapshot that replaces the account's windows, false for a sparse update.
+  bool complete = 3;
+  // The windows that the provider reported, at most 16.
+  repeated AccountLimitReading limits = 4;
+  // Whether the provider allows ordinary usage of the account. Absent when the provider did not
+  // say so for the verified active account.
+  optional bool ordinary_usage_allowed = 5;
+  // When the machine read the limits, by its own clock. It may come before the event's append.
+  google.protobuf.Timestamp observed_at = 6;
+}
+
+// AccountLimitReading is one window of one limit of an account.
+message AccountLimitReading {
+  // The provider's bucket and slot, from an allowlist, at most 64 bytes.
+  string key = 1;
+  // The model that a model-specific bucket applies to, at most 128 bytes. Absent for a bucket of
+  // the whole account.
+  optional string model_id = 2;
+  // The length of the window in minutes. Absent when the provider did not report it.
+  optional uint32 window_minutes = 3;
+  // The share of the window that is used, in basis points from 0 through 10,000. Absent when the
+  // provider reported no percentage.
+  optional uint32 used_basis_points = 4;
+  // When the window resets. Absent when the provider did not report it.
+  google.protobuf.Timestamp resets_at = 5;
+  // The provider's own signal for the window.
+  LimitSignal signal = 6;
+}
+
+// LimitSignal is the provider's own signal about a window.
+enum LimitSignal {
+  // The provider gave no signal.
+  LIMIT_SIGNAL_UNSPECIFIED = 0;
+  // The provider allows usage in the window.
+  LIMIT_SIGNAL_ALLOWED = 1;
+  // The provider warns that the window is close to its limit.
+  LIMIT_SIGNAL_WARNING = 2;
+  // The provider rejects usage in the window.
+  LIMIT_SIGNAL_REJECTED = 3;
+}
+
+// TurnModelUsage is the tokens of one model in one turn, in disjoint categories. Codex's cached
+// input is part of its input total, and reasoning output is part of its output total; the client
+// subtracts the cached input before it reports noncached input.
+message TurnModelUsage {
+  // The model that used the tokens, at most 128 bytes. Absent when the harness gave no model
+  // breakdown, and then the row is not priced.
+  optional string model_id = 1;
+  // The input tokens that were not read from a cache. Absent when unknown.
+  optional uint64 input_tokens = 2;
+  // The input tokens that were read from a cache. Absent when unknown.
+  optional uint64 cache_read_tokens = 3;
+  // The input tokens that were written to a cache. Absent when unknown.
+  optional uint64 cache_write_tokens = 4;
+  // The output tokens, including reasoning. Absent when unknown.
+  optional uint64 output_tokens = 5;
+}

@@ -11,6 +11,7 @@ package lgtmv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -22,6 +23,395 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// RepositorySetupState is whether a set-up clones or failed.
+type RepositorySetupState int32
+
+const (
+	RepositorySetupState_REPOSITORY_SETUP_STATE_UNSPECIFIED RepositorySetupState = 0
+	// The machine clones the repository.
+	RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING RepositorySetupState = 1
+	// The clone failed, and the repository stays tracked.
+	RepositorySetupState_REPOSITORY_SETUP_STATE_FAILED RepositorySetupState = 2
+)
+
+// Enum value maps for RepositorySetupState.
+var (
+	RepositorySetupState_name = map[int32]string{
+		0: "REPOSITORY_SETUP_STATE_UNSPECIFIED",
+		1: "REPOSITORY_SETUP_STATE_CLONING",
+		2: "REPOSITORY_SETUP_STATE_FAILED",
+	}
+	RepositorySetupState_value = map[string]int32{
+		"REPOSITORY_SETUP_STATE_UNSPECIFIED": 0,
+		"REPOSITORY_SETUP_STATE_CLONING":     1,
+		"REPOSITORY_SETUP_STATE_FAILED":      2,
+	}
+)
+
+func (x RepositorySetupState) Enum() *RepositorySetupState {
+	p := new(RepositorySetupState)
+	*p = x
+	return p
+}
+
+func (x RepositorySetupState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositorySetupState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[0].Descriptor()
+}
+
+func (RepositorySetupState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[0]
+}
+
+func (x RepositorySetupState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositorySetupState.Descriptor instead.
+func (RepositorySetupState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{0}
+}
+
+// CloneFailureReason is the reason of a failed clone. The website chooses the sentence.
+type CloneFailureReason int32
+
+const (
+	CloneFailureReason_CLONE_FAILURE_REASON_UNSPECIFIED CloneFailureReason = 0
+	// An entry with the repository's name already exists in the repository folder.
+	CloneFailureReason_CLONE_FAILURE_REASON_NAME_EXISTS CloneFailureReason = 1
+	// The path cannot be used.
+	CloneFailureReason_CLONE_FAILURE_REASON_PATH_NOT_USABLE CloneFailureReason = 2
+	// The repository folder cannot be read.
+	CloneFailureReason_CLONE_FAILURE_REASON_NOT_READABLE CloneFailureReason = 3
+	// Git could not clone the link.
+	CloneFailureReason_CLONE_FAILURE_REASON_CLONE_FAILED CloneFailureReason = 4
+	// The clone took longer than 30 minutes.
+	CloneFailureReason_CLONE_FAILURE_REASON_TIMED_OUT CloneFailureReason = 5
+	// The outcome of the clone is unknown.
+	CloneFailureReason_CLONE_FAILURE_REASON_UNKNOWN CloneFailureReason = 6
+	// The machine did not take the clone.
+	CloneFailureReason_CLONE_FAILURE_REASON_NOT_TAKEN CloneFailureReason = 7
+	// The machine was removed.
+	CloneFailureReason_CLONE_FAILURE_REASON_MACHINE_REMOVED CloneFailureReason = 8
+)
+
+// Enum value maps for CloneFailureReason.
+var (
+	CloneFailureReason_name = map[int32]string{
+		0: "CLONE_FAILURE_REASON_UNSPECIFIED",
+		1: "CLONE_FAILURE_REASON_NAME_EXISTS",
+		2: "CLONE_FAILURE_REASON_PATH_NOT_USABLE",
+		3: "CLONE_FAILURE_REASON_NOT_READABLE",
+		4: "CLONE_FAILURE_REASON_CLONE_FAILED",
+		5: "CLONE_FAILURE_REASON_TIMED_OUT",
+		6: "CLONE_FAILURE_REASON_UNKNOWN",
+		7: "CLONE_FAILURE_REASON_NOT_TAKEN",
+		8: "CLONE_FAILURE_REASON_MACHINE_REMOVED",
+	}
+	CloneFailureReason_value = map[string]int32{
+		"CLONE_FAILURE_REASON_UNSPECIFIED":     0,
+		"CLONE_FAILURE_REASON_NAME_EXISTS":     1,
+		"CLONE_FAILURE_REASON_PATH_NOT_USABLE": 2,
+		"CLONE_FAILURE_REASON_NOT_READABLE":    3,
+		"CLONE_FAILURE_REASON_CLONE_FAILED":    4,
+		"CLONE_FAILURE_REASON_TIMED_OUT":       5,
+		"CLONE_FAILURE_REASON_UNKNOWN":         6,
+		"CLONE_FAILURE_REASON_NOT_TAKEN":       7,
+		"CLONE_FAILURE_REASON_MACHINE_REMOVED": 8,
+	}
+)
+
+func (x CloneFailureReason) Enum() *CloneFailureReason {
+	p := new(CloneFailureReason)
+	*p = x
+	return p
+}
+
+func (x CloneFailureReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CloneFailureReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[1].Descriptor()
+}
+
+func (CloneFailureReason) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[1]
+}
+
+func (x CloneFailureReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CloneFailureReason.Descriptor instead.
+func (CloneFailureReason) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{1}
+}
+
+// PlanGoalState is whether a line of the plan is open or done.
+type PlanGoalState int32
+
+const (
+	PlanGoalState_PLAN_GOAL_STATE_UNSPECIFIED PlanGoalState = 0
+	// The line is open.
+	PlanGoalState_PLAN_GOAL_STATE_OPEN PlanGoalState = 1
+	// The line is done.
+	PlanGoalState_PLAN_GOAL_STATE_DONE PlanGoalState = 2
+)
+
+// Enum value maps for PlanGoalState.
+var (
+	PlanGoalState_name = map[int32]string{
+		0: "PLAN_GOAL_STATE_UNSPECIFIED",
+		1: "PLAN_GOAL_STATE_OPEN",
+		2: "PLAN_GOAL_STATE_DONE",
+	}
+	PlanGoalState_value = map[string]int32{
+		"PLAN_GOAL_STATE_UNSPECIFIED": 0,
+		"PLAN_GOAL_STATE_OPEN":        1,
+		"PLAN_GOAL_STATE_DONE":        2,
+	}
+)
+
+func (x PlanGoalState) Enum() *PlanGoalState {
+	p := new(PlanGoalState)
+	*p = x
+	return p
+}
+
+func (x PlanGoalState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PlanGoalState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[2].Descriptor()
+}
+
+func (PlanGoalState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[2]
+}
+
+func (x PlanGoalState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PlanGoalState.Descriptor instead.
+func (PlanGoalState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{2}
+}
+
+// ProjectKind is whether a project is ordinary work or the repository's own project.
+type ProjectKind int32
+
+const (
+	ProjectKind_PROJECT_KIND_UNSPECIFIED ProjectKind = 0
+	// A work project, in a worktree and on a branch of its own.
+	ProjectKind_PROJECT_KIND_WORK ProjectKind = 1
+	// The repository's own project, whose lead is the agent of the repository.
+	ProjectKind_PROJECT_KIND_REPOSITORY ProjectKind = 2
+)
+
+// Enum value maps for ProjectKind.
+var (
+	ProjectKind_name = map[int32]string{
+		0: "PROJECT_KIND_UNSPECIFIED",
+		1: "PROJECT_KIND_WORK",
+		2: "PROJECT_KIND_REPOSITORY",
+	}
+	ProjectKind_value = map[string]int32{
+		"PROJECT_KIND_UNSPECIFIED": 0,
+		"PROJECT_KIND_WORK":        1,
+		"PROJECT_KIND_REPOSITORY":  2,
+	}
+)
+
+func (x ProjectKind) Enum() *ProjectKind {
+	p := new(ProjectKind)
+	*p = x
+	return p
+}
+
+func (x ProjectKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProjectKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[3].Descriptor()
+}
+
+func (ProjectKind) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[3]
+}
+
+func (x ProjectKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProjectKind.Descriptor instead.
+func (ProjectKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{3}
+}
+
+// ProjectMergeState is the state of a project's merge.
+type ProjectMergeState int32
+
+const (
+	// No merge was asked.
+	ProjectMergeState_PROJECT_MERGE_STATE_UNSPECIFIED ProjectMergeState = 0
+	// The merge waits for the owner's approval.
+	ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER ProjectMergeState = 1
+	// The machine is merging.
+	ProjectMergeState_PROJECT_MERGE_STATE_MERGING ProjectMergeState = 2
+	// The project was merged.
+	ProjectMergeState_PROJECT_MERGE_STATE_MERGED ProjectMergeState = 3
+	// The merge was refused.
+	ProjectMergeState_PROJECT_MERGE_STATE_REFUSED ProjectMergeState = 4
+	// The owner declined the merge.
+	ProjectMergeState_PROJECT_MERGE_STATE_DECLINED ProjectMergeState = 5
+)
+
+// Enum value maps for ProjectMergeState.
+var (
+	ProjectMergeState_name = map[int32]string{
+		0: "PROJECT_MERGE_STATE_UNSPECIFIED",
+		1: "PROJECT_MERGE_STATE_WAITING_FOR_OWNER",
+		2: "PROJECT_MERGE_STATE_MERGING",
+		3: "PROJECT_MERGE_STATE_MERGED",
+		4: "PROJECT_MERGE_STATE_REFUSED",
+		5: "PROJECT_MERGE_STATE_DECLINED",
+	}
+	ProjectMergeState_value = map[string]int32{
+		"PROJECT_MERGE_STATE_UNSPECIFIED":       0,
+		"PROJECT_MERGE_STATE_WAITING_FOR_OWNER": 1,
+		"PROJECT_MERGE_STATE_MERGING":           2,
+		"PROJECT_MERGE_STATE_MERGED":            3,
+		"PROJECT_MERGE_STATE_REFUSED":           4,
+		"PROJECT_MERGE_STATE_DECLINED":          5,
+	}
+)
+
+func (x ProjectMergeState) Enum() *ProjectMergeState {
+	p := new(ProjectMergeState)
+	*p = x
+	return p
+}
+
+func (x ProjectMergeState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProjectMergeState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[4].Descriptor()
+}
+
+func (ProjectMergeState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[4]
+}
+
+func (x ProjectMergeState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProjectMergeState.Descriptor instead.
+func (ProjectMergeState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{4}
+}
+
+// MergeRefusalReason is the reason of a refused merge. The website chooses the sentence.
+type MergeRefusalReason int32
+
+const (
+	MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED MergeRefusalReason = 0
+	// The main checkout is absent.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING MergeRefusalReason = 1
+	// The main checkout failed its checks.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_CHANGED MergeRefusalReason = 2
+	// The target branch does not exist.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_MISSING MergeRefusalReason = 3
+	// The project's branch does not exist.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_BRANCH_MISSING MergeRefusalReason = 4
+	// The target is checked out in another worktree.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_BUSY MergeRefusalReason = 5
+	// The checkout that holds the target has a change.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_CLEAN MergeRefusalReason = 6
+	// The merge conflicted and was undone.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_CONFLICT MergeRefusalReason = 7
+	// The merge took longer than 60 seconds and was undone.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_TIMED_OUT MergeRefusalReason = 8
+	// Git could not merge for another reason.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_FAILED MergeRefusalReason = 9
+	// The outcome of the merge is unknown.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_UNKNOWN MergeRefusalReason = 10
+	// The machine did not take the merge.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_TAKEN MergeRefusalReason = 11
+	// The machine was removed.
+	MergeRefusalReason_MERGE_REFUSAL_REASON_MACHINE_REMOVED MergeRefusalReason = 12
+)
+
+// Enum value maps for MergeRefusalReason.
+var (
+	MergeRefusalReason_name = map[int32]string{
+		0:  "MERGE_REFUSAL_REASON_UNSPECIFIED",
+		1:  "MERGE_REFUSAL_REASON_FOLDER_MISSING",
+		2:  "MERGE_REFUSAL_REASON_FOLDER_CHANGED",
+		3:  "MERGE_REFUSAL_REASON_TARGET_MISSING",
+		4:  "MERGE_REFUSAL_REASON_BRANCH_MISSING",
+		5:  "MERGE_REFUSAL_REASON_TARGET_BUSY",
+		6:  "MERGE_REFUSAL_REASON_NOT_CLEAN",
+		7:  "MERGE_REFUSAL_REASON_CONFLICT",
+		8:  "MERGE_REFUSAL_REASON_TIMED_OUT",
+		9:  "MERGE_REFUSAL_REASON_FAILED",
+		10: "MERGE_REFUSAL_REASON_UNKNOWN",
+		11: "MERGE_REFUSAL_REASON_NOT_TAKEN",
+		12: "MERGE_REFUSAL_REASON_MACHINE_REMOVED",
+	}
+	MergeRefusalReason_value = map[string]int32{
+		"MERGE_REFUSAL_REASON_UNSPECIFIED":     0,
+		"MERGE_REFUSAL_REASON_FOLDER_MISSING":  1,
+		"MERGE_REFUSAL_REASON_FOLDER_CHANGED":  2,
+		"MERGE_REFUSAL_REASON_TARGET_MISSING":  3,
+		"MERGE_REFUSAL_REASON_BRANCH_MISSING":  4,
+		"MERGE_REFUSAL_REASON_TARGET_BUSY":     5,
+		"MERGE_REFUSAL_REASON_NOT_CLEAN":       6,
+		"MERGE_REFUSAL_REASON_CONFLICT":        7,
+		"MERGE_REFUSAL_REASON_TIMED_OUT":       8,
+		"MERGE_REFUSAL_REASON_FAILED":          9,
+		"MERGE_REFUSAL_REASON_UNKNOWN":         10,
+		"MERGE_REFUSAL_REASON_NOT_TAKEN":       11,
+		"MERGE_REFUSAL_REASON_MACHINE_REMOVED": 12,
+	}
+)
+
+func (x MergeRefusalReason) Enum() *MergeRefusalReason {
+	p := new(MergeRefusalReason)
+	*p = x
+	return p
+}
+
+func (x MergeRefusalReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MergeRefusalReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_projects_proto_enumTypes[5].Descriptor()
+}
+
+func (MergeRefusalReason) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_projects_proto_enumTypes[5]
+}
+
+func (x MergeRefusalReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MergeRefusalReason.Descriptor instead.
+func (MergeRefusalReason) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{5}
+}
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
 type WatchRepositoriesRequest struct {
@@ -236,6 +626,15 @@ type Repository struct {
 	Folders []*RepositoryFolder `protobuf:"bytes,6,rep,name=folders,proto3" json:"folders,omitempty"`
 	// True when the absent origin was withheld. A present origin requires false.
 	RemoteOmitted bool `protobuf:"varint,7,opt,name=remote_omitted,json=remoteOmitted,proto3" json:"remote_omitted,omitempty"`
+	// True when the owner tracks the repository by its link. A tracked repository stays when its
+	// last folder is removed.
+	Tracked bool `protobuf:"varint,8,opt,name=tracked,proto3" json:"tracked,omitempty"`
+	// The link that the owner tracked, with its user name and without a password. Absent otherwise.
+	CloneLink *string `protobuf:"bytes,9,opt,name=clone_link,json=cloneLink,proto3,oneof" json:"clone_link,omitempty"`
+	// The set-up while it clones, or after it failed. Absent otherwise.
+	Setup *RepositorySetup `protobuf:"bytes,10,opt,name=setup,proto3,oneof" json:"setup,omitempty"`
+	// The repository's plan, in its order, at most 100 lines.
+	Plan          []*PlanGoal `protobuf:"bytes,11,rep,name=plan,proto3" json:"plan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -319,6 +718,198 @@ func (x *Repository) GetRemoteOmitted() bool {
 	return false
 }
 
+func (x *Repository) GetTracked() bool {
+	if x != nil {
+		return x.Tracked
+	}
+	return false
+}
+
+func (x *Repository) GetCloneLink() string {
+	if x != nil && x.CloneLink != nil {
+		return *x.CloneLink
+	}
+	return ""
+}
+
+func (x *Repository) GetSetup() *RepositorySetup {
+	if x != nil {
+		return x.Setup
+	}
+	return nil
+}
+
+func (x *Repository) GetPlan() []*PlanGoal {
+	if x != nil {
+		return x.Plan
+	}
+	return nil
+}
+
+// RepositorySetup is the state of a set-up of a tracked repository.
+type RepositorySetup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The machine that clones the repository.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Whether the clone runs or failed.
+	State RepositorySetupState `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.v1.RepositorySetupState" json:"state,omitempty"`
+	// The reason of a failed clone. Unspecified while it runs.
+	Failure CloneFailureReason `protobuf:"varint,3,opt,name=failure,proto3,enum=lgtm.v1.CloneFailureReason" json:"failure,omitempty"`
+	// The server time at which the set-up started.
+	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositorySetup) Reset() {
+	*x = RepositorySetup{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositorySetup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositorySetup) ProtoMessage() {}
+
+func (x *RepositorySetup) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositorySetup.ProtoReflect.Descriptor instead.
+func (*RepositorySetup) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RepositorySetup) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *RepositorySetup) GetState() RepositorySetupState {
+	if x != nil {
+		return x.State
+	}
+	return RepositorySetupState_REPOSITORY_SETUP_STATE_UNSPECIFIED
+}
+
+func (x *RepositorySetup) GetFailure() CloneFailureReason {
+	if x != nil {
+		return x.Failure
+	}
+	return CloneFailureReason_CLONE_FAILURE_REASON_UNSPECIFIED
+}
+
+func (x *RepositorySetup) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+// PlanGoal is one line of a repository's plan.
+type PlanGoal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the line.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The line's title, at most 256 bytes.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Whether the line is open or done.
+	State PlanGoalState `protobuf:"varint,3,opt,name=state,proto3,enum=lgtm.v1.PlanGoalState" json:"state,omitempty"`
+	// The project that carries the line. Absent without one.
+	ProjectId *string `protobuf:"bytes,4,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
+	// A note, at most 512 bytes. Absent without one.
+	Note *string `protobuf:"bytes,5,opt,name=note,proto3,oneof" json:"note,omitempty"`
+	// The server time of the last change of the line.
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanGoal) Reset() {
+	*x = PlanGoal{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanGoal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanGoal) ProtoMessage() {}
+
+func (x *PlanGoal) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanGoal.ProtoReflect.Descriptor instead.
+func (*PlanGoal) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PlanGoal) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PlanGoal) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PlanGoal) GetState() PlanGoalState {
+	if x != nil {
+		return x.State
+	}
+	return PlanGoalState_PLAN_GOAL_STATE_UNSPECIFIED
+}
+
+func (x *PlanGoal) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
+func (x *PlanGoal) GetNote() string {
+	if x != nil && x.Note != nil {
+		return *x.Note
+	}
+	return ""
+}
+
+func (x *PlanGoal) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
 // RepositoryFolder identifies one saved checkout of a repository.
 type RepositoryFolder struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -334,7 +925,7 @@ type RepositoryFolder struct {
 
 func (x *RepositoryFolder) Reset() {
 	*x = RepositoryFolder{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[4]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +937,7 @@ func (x *RepositoryFolder) String() string {
 func (*RepositoryFolder) ProtoMessage() {}
 
 func (x *RepositoryFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[4]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +950,7 @@ func (x *RepositoryFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryFolder.ProtoReflect.Descriptor instead.
 func (*RepositoryFolder) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RepositoryFolder) GetId() string {
@@ -397,7 +988,7 @@ type InspectFolderRequest struct {
 
 func (x *InspectFolderRequest) Reset() {
 	*x = InspectFolderRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[5]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -409,7 +1000,7 @@ func (x *InspectFolderRequest) String() string {
 func (*InspectFolderRequest) ProtoMessage() {}
 
 func (x *InspectFolderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[5]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +1013,7 @@ func (x *InspectFolderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectFolderRequest.ProtoReflect.Descriptor instead.
 func (*InspectFolderRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InspectFolderRequest) GetClientId() string {
@@ -450,7 +1041,7 @@ type InspectFolderResponse struct {
 
 func (x *InspectFolderResponse) Reset() {
 	*x = InspectFolderResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[6]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +1053,7 @@ func (x *InspectFolderResponse) String() string {
 func (*InspectFolderResponse) ProtoMessage() {}
 
 func (x *InspectFolderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[6]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +1066,7 @@ func (x *InspectFolderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectFolderResponse.ProtoReflect.Descriptor instead.
 func (*InspectFolderResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *InspectFolderResponse) GetFacts() *FolderFacts {
@@ -511,7 +1102,7 @@ type FolderFacts struct {
 
 func (x *FolderFacts) Reset() {
 	*x = FolderFacts{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[7]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +1114,7 @@ func (x *FolderFacts) String() string {
 func (*FolderFacts) ProtoMessage() {}
 
 func (x *FolderFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[7]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +1127,7 @@ func (x *FolderFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FolderFacts.ProtoReflect.Descriptor instead.
 func (*FolderFacts) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FolderFacts) GetResolvedPath() string {
@@ -611,7 +1202,7 @@ type AddRepositoryRequest struct {
 
 func (x *AddRepositoryRequest) Reset() {
 	*x = AddRepositoryRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[8]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +1214,7 @@ func (x *AddRepositoryRequest) String() string {
 func (*AddRepositoryRequest) ProtoMessage() {}
 
 func (x *AddRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[8]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +1227,7 @@ func (x *AddRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*AddRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AddRepositoryRequest) GetClientId() string {
@@ -674,7 +1265,7 @@ type AddRepositoryResponse struct {
 
 func (x *AddRepositoryResponse) Reset() {
 	*x = AddRepositoryResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[9]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -686,7 +1277,7 @@ func (x *AddRepositoryResponse) String() string {
 func (*AddRepositoryResponse) ProtoMessage() {}
 
 func (x *AddRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[9]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -699,7 +1290,7 @@ func (x *AddRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*AddRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AddRepositoryResponse) GetRepository() *Repository {
@@ -725,7 +1316,7 @@ type WatchProjectsRequest struct {
 
 func (x *WatchProjectsRequest) Reset() {
 	*x = WatchProjectsRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[10]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +1328,7 @@ func (x *WatchProjectsRequest) String() string {
 func (*WatchProjectsRequest) ProtoMessage() {}
 
 func (x *WatchProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[10]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +1341,7 @@ func (x *WatchProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchProjectsRequest.ProtoReflect.Descriptor instead.
 func (*WatchProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{12}
 }
 
 // WatchProjectsResponse gives a full initial list or one subsequent change.
@@ -772,7 +1363,7 @@ type WatchProjectsResponse struct {
 
 func (x *WatchProjectsResponse) Reset() {
 	*x = WatchProjectsResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[11]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -784,7 +1375,7 @@ func (x *WatchProjectsResponse) String() string {
 func (*WatchProjectsResponse) ProtoMessage() {}
 
 func (x *WatchProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[11]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,7 +1388,7 @@ func (x *WatchProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchProjectsResponse.ProtoReflect.Descriptor instead.
 func (*WatchProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WatchProjectsResponse) GetChange() isWatchProjectsResponse_Change {
@@ -877,7 +1468,7 @@ type ProjectList struct {
 
 func (x *ProjectList) Reset() {
 	*x = ProjectList{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[12]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -889,7 +1480,7 @@ func (x *ProjectList) String() string {
 func (*ProjectList) ProtoMessage() {}
 
 func (x *ProjectList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[12]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -902,7 +1493,7 @@ func (x *ProjectList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectList.ProtoReflect.Descriptor instead.
 func (*ProjectList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ProjectList) GetProjects() []*Project {
@@ -939,15 +1530,29 @@ type Project struct {
 	// The original goal as supplied by the owner.
 	Goal string `protobuf:"bytes,7,opt,name=goal,proto3" json:"goal,omitempty"`
 	// A valid AgentStarted supplies the checked-out branch. It is absent until reported
-	// or when the checkout is detached. A present branch is nonempty.
-	Branch        *string `protobuf:"bytes,8,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	// or when the checkout is detached. A present branch is nonempty. From stage 1, the server sets
+	// the branch of a work project at its creation.
+	Branch *string `protobuf:"bytes,8,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	// The kind of the project. Unspecified for a project from before stage 1, which is a work
+	// project in its folder.
+	Kind ProjectKind `protobuf:"varint,9,opt,name=kind,proto3,enum=lgtm.v1.ProjectKind" json:"kind,omitempty"`
+	// The branch that the project merges into. Empty for a repository project.
+	MergeTarget string `protobuf:"bytes,10,opt,name=merge_target,json=mergeTarget,proto3" json:"merge_target,omitempty"`
+	// The project's merge. Absent until a merge is asked.
+	Merge *ProjectMerge `protobuf:"bytes,11,opt,name=merge,proto3,oneof" json:"merge,omitempty"`
+	// True once the project is archived.
+	Archived bool `protobuf:"varint,12,opt,name=archived,proto3" json:"archived,omitempty"`
+	// The agent of the repository that started the project. Absent when the owner started it.
+	StartedByAgentId *string `protobuf:"bytes,13,opt,name=started_by_agent_id,json=startedByAgentId,proto3,oneof" json:"started_by_agent_id,omitempty"`
+	// The line of the plan that the project carries. Absent without one.
+	PlanGoalId    *string `protobuf:"bytes,14,opt,name=plan_goal_id,json=planGoalId,proto3,oneof" json:"plan_goal_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[13]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -959,7 +1564,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[13]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -972,7 +1577,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Project) GetId() string {
@@ -1031,6 +1636,185 @@ func (x *Project) GetBranch() string {
 	return ""
 }
 
+func (x *Project) GetKind() ProjectKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ProjectKind_PROJECT_KIND_UNSPECIFIED
+}
+
+func (x *Project) GetMergeTarget() string {
+	if x != nil {
+		return x.MergeTarget
+	}
+	return ""
+}
+
+func (x *Project) GetMerge() *ProjectMerge {
+	if x != nil {
+		return x.Merge
+	}
+	return nil
+}
+
+func (x *Project) GetArchived() bool {
+	if x != nil {
+		return x.Archived
+	}
+	return false
+}
+
+func (x *Project) GetStartedByAgentId() string {
+	if x != nil && x.StartedByAgentId != nil {
+		return *x.StartedByAgentId
+	}
+	return ""
+}
+
+func (x *Project) GetPlanGoalId() string {
+	if x != nil && x.PlanGoalId != nil {
+		return *x.PlanGoalId
+	}
+	return ""
+}
+
+// ProjectMerge is the merge of a project's branch into its merge target.
+type ProjectMerge struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The state of the merge.
+	State ProjectMergeState `protobuf:"varint,1,opt,name=state,proto3,enum=lgtm.v1.ProjectMergeState" json:"state,omitempty"`
+	// The branch that the project merges into.
+	Target string `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	// True when the owner approved a merge into the base branch. An approval holds until the merge
+	// succeeds or the owner declines.
+	Approved bool `protobuf:"varint,3,opt,name=approved,proto3" json:"approved,omitempty"`
+	// The server time at which the merge was asked.
+	RequestedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	// The server time at which the owner approved or declined. Absent before.
+	DecidedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=decided_at,json=decidedAt,proto3,oneof" json:"decided_at,omitempty"`
+	// The merge commit of a merged project. Absent otherwise.
+	MergeCommit *string `protobuf:"bytes,6,opt,name=merge_commit,json=mergeCommit,proto3,oneof" json:"merge_commit,omitempty"`
+	// The server time at which the merge was made. Absent otherwise.
+	MergedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=merged_at,json=mergedAt,proto3,oneof" json:"merged_at,omitempty"`
+	// The reason of a refused merge. Unspecified otherwise.
+	Refusal MergeRefusalReason `protobuf:"varint,8,opt,name=refusal,proto3,enum=lgtm.v1.MergeRefusalReason" json:"refusal,omitempty"`
+	// The conflicted files of a refused merge, at most 50.
+	ConflictedPaths []string `protobuf:"bytes,9,rep,name=conflicted_paths,json=conflictedPaths,proto3" json:"conflicted_paths,omitempty"`
+	// True when the list of conflicted files was cut.
+	ConflictedPathsCut bool `protobuf:"varint,10,opt,name=conflicted_paths_cut,json=conflictedPathsCut,proto3" json:"conflicted_paths_cut,omitempty"`
+	// The owner's note with a decline, at most 1,024 bytes. Absent otherwise.
+	DeclineNote   *string `protobuf:"bytes,11,opt,name=decline_note,json=declineNote,proto3,oneof" json:"decline_note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectMerge) Reset() {
+	*x = ProjectMerge{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectMerge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectMerge) ProtoMessage() {}
+
+func (x *ProjectMerge) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectMerge.ProtoReflect.Descriptor instead.
+func (*ProjectMerge) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ProjectMerge) GetState() ProjectMergeState {
+	if x != nil {
+		return x.State
+	}
+	return ProjectMergeState_PROJECT_MERGE_STATE_UNSPECIFIED
+}
+
+func (x *ProjectMerge) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *ProjectMerge) GetApproved() bool {
+	if x != nil {
+		return x.Approved
+	}
+	return false
+}
+
+func (x *ProjectMerge) GetRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RequestedAt
+	}
+	return nil
+}
+
+func (x *ProjectMerge) GetDecidedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DecidedAt
+	}
+	return nil
+}
+
+func (x *ProjectMerge) GetMergeCommit() string {
+	if x != nil && x.MergeCommit != nil {
+		return *x.MergeCommit
+	}
+	return ""
+}
+
+func (x *ProjectMerge) GetMergedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.MergedAt
+	}
+	return nil
+}
+
+func (x *ProjectMerge) GetRefusal() MergeRefusalReason {
+	if x != nil {
+		return x.Refusal
+	}
+	return MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED
+}
+
+func (x *ProjectMerge) GetConflictedPaths() []string {
+	if x != nil {
+		return x.ConflictedPaths
+	}
+	return nil
+}
+
+func (x *ProjectMerge) GetConflictedPathsCut() bool {
+	if x != nil {
+		return x.ConflictedPathsCut
+	}
+	return false
+}
+
+func (x *ProjectMerge) GetDeclineNote() string {
+	if x != nil && x.DeclineNote != nil {
+		return *x.DeclineNote
+	}
+	return ""
+}
+
 // CreateRepositoryRequest identifies the machine and the repository to make there.
 type CreateRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1046,7 +1830,7 @@ type CreateRepositoryRequest struct {
 
 func (x *CreateRepositoryRequest) Reset() {
 	*x = CreateRepositoryRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[14]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1058,7 +1842,7 @@ func (x *CreateRepositoryRequest) String() string {
 func (*CreateRepositoryRequest) ProtoMessage() {}
 
 func (x *CreateRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[14]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1071,7 +1855,7 @@ func (x *CreateRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*CreateRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateRepositoryRequest) GetClientId() string {
@@ -1102,7 +1886,7 @@ type CreateRepositoryResponse struct {
 
 func (x *CreateRepositoryResponse) Reset() {
 	*x = CreateRepositoryResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[15]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1898,7 @@ func (x *CreateRepositoryResponse) String() string {
 func (*CreateRepositoryResponse) ProtoMessage() {}
 
 func (x *CreateRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[15]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1911,7 @@ func (x *CreateRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*CreateRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateRepositoryResponse) GetRepository() *Repository {
@@ -1159,15 +1943,23 @@ type CreateProjectRequest struct {
 	ModelId *string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
 	// The requested effort, if supplied. A present identifier is one to 128 bytes.
 	EffortId *string `protobuf:"bytes,6,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
-	// The requested permission level, if supplied. Unspecified is invalid when present.
+	// The requested permission level, if supplied. Unspecified is invalid when present. An omitted
+	// level uses the lead level of the permission settings.
 	PermissionLevel *PermissionLevel `protobuf:"varint,7,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The kind of the project. Unspecified means work.
+	Kind ProjectKind `protobuf:"varint,8,opt,name=kind,proto3,enum=lgtm.v1.ProjectKind" json:"kind,omitempty"`
+	// The branch that a work project merges into, at most 255 bytes. Absent for the repository's
+	// main branch.
+	MergeTarget *string `protobuf:"bytes,9,opt,name=merge_target,json=mergeTarget,proto3,oneof" json:"merge_target,omitempty"`
+	// The line of the plan that the project carries. Absent without one.
+	PlanGoalId    *string `protobuf:"bytes,10,opt,name=plan_goal_id,json=planGoalId,proto3,oneof" json:"plan_goal_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
 	*x = CreateProjectRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[16]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1179,7 +1971,7 @@ func (x *CreateProjectRequest) String() string {
 func (*CreateProjectRequest) ProtoMessage() {}
 
 func (x *CreateProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[16]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1192,7 +1984,7 @@ func (x *CreateProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProjectRequest.ProtoReflect.Descriptor instead.
 func (*CreateProjectRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateProjectRequest) GetClientId() string {
@@ -1244,6 +2036,27 @@ func (x *CreateProjectRequest) GetPermissionLevel() PermissionLevel {
 	return PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
 }
 
+func (x *CreateProjectRequest) GetKind() ProjectKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ProjectKind_PROJECT_KIND_UNSPECIFIED
+}
+
+func (x *CreateProjectRequest) GetMergeTarget() string {
+	if x != nil && x.MergeTarget != nil {
+		return *x.MergeTarget
+	}
+	return ""
+}
+
+func (x *CreateProjectRequest) GetPlanGoalId() string {
+	if x != nil && x.PlanGoalId != nil {
+		return *x.PlanGoalId
+	}
+	return ""
+}
+
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
 type CreateProjectResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1257,7 +2070,7 @@ type CreateProjectResponse struct {
 
 func (x *CreateProjectResponse) Reset() {
 	*x = CreateProjectResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[17]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1269,7 +2082,7 @@ func (x *CreateProjectResponse) String() string {
 func (*CreateProjectResponse) ProtoMessage() {}
 
 func (x *CreateProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[17]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1282,7 +2095,7 @@ func (x *CreateProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProjectResponse.ProtoReflect.Descriptor instead.
 func (*CreateProjectResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateProjectResponse) GetProjectId() string {
@@ -1299,11 +2112,884 @@ func (x *CreateProjectResponse) GetLeadAgentId() string {
 	return ""
 }
 
+// TrackRepositoryRequest names the link of a repository to track.
+type TrackRepositoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The HTTPS or SSH link, at most 2,048 bytes.
+	Link          string `protobuf:"bytes,1,opt,name=link,proto3" json:"link,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrackRepositoryRequest) Reset() {
+	*x = TrackRepositoryRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrackRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrackRepositoryRequest) ProtoMessage() {}
+
+func (x *TrackRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrackRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*TrackRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *TrackRepositoryRequest) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
+// TrackRepositoryResponse returns the tracked repository.
+type TrackRepositoryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository as it is now.
+	Repository    *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrackRepositoryResponse) Reset() {
+	*x = TrackRepositoryResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrackRepositoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrackRepositoryResponse) ProtoMessage() {}
+
+func (x *TrackRepositoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrackRepositoryResponse.ProtoReflect.Descriptor instead.
+func (*TrackRepositoryResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *TrackRepositoryResponse) GetRepository() *Repository {
+	if x != nil {
+		return x.Repository
+	}
+	return nil
+}
+
+// UntrackRepositoryRequest names a tracked repository to remove.
+type UntrackRepositoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the repository.
+	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UntrackRepositoryRequest) Reset() {
+	*x = UntrackRepositoryRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UntrackRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UntrackRepositoryRequest) ProtoMessage() {}
+
+func (x *UntrackRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UntrackRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*UntrackRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *UntrackRepositoryRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+// UntrackRepositoryResponse is the empty receipt of the removal.
+type UntrackRepositoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UntrackRepositoryResponse) Reset() {
+	*x = UntrackRepositoryResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UntrackRepositoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UntrackRepositoryResponse) ProtoMessage() {}
+
+func (x *UntrackRepositoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UntrackRepositoryResponse.ProtoReflect.Descriptor instead.
+func (*UntrackRepositoryResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{24}
+}
+
+// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+type SetUpRepositoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the repository.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The Client.id of the machine that clones it.
+	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// The harness of the repository's agent, up to 32 bytes.
+	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The model of the repository's agent. Absent for the adapter's default.
+	ModelId *string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
+	// The effort of the repository's agent. Absent for the adapter's default.
+	EffortId *string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
+	// The permission level of the repository's agent. Absent for the lead level of the permission
+	// settings.
+	PermissionLevel *PermissionLevel `protobuf:"varint,6,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetUpRepositoryRequest) Reset() {
+	*x = SetUpRepositoryRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetUpRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetUpRepositoryRequest) ProtoMessage() {}
+
+func (x *SetUpRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetUpRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*SetUpRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SetUpRepositoryRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *SetUpRepositoryRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *SetUpRepositoryRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *SetUpRepositoryRequest) GetModelId() string {
+	if x != nil && x.ModelId != nil {
+		return *x.ModelId
+	}
+	return ""
+}
+
+func (x *SetUpRepositoryRequest) GetEffortId() string {
+	if x != nil && x.EffortId != nil {
+		return *x.EffortId
+	}
+	return ""
+}
+
+func (x *SetUpRepositoryRequest) GetPermissionLevel() PermissionLevel {
+	if x != nil && x.PermissionLevel != nil {
+		return *x.PermissionLevel
+	}
+	return PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+}
+
+// SetUpRepositoryResponse names the operation of the clone.
+type SetUpRepositoryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the folder operation.
+	OperationId   string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetUpRepositoryResponse) Reset() {
+	*x = SetUpRepositoryResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetUpRepositoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetUpRepositoryResponse) ProtoMessage() {}
+
+func (x *SetUpRepositoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetUpRepositoryResponse.ProtoReflect.Descriptor instead.
+func (*SetUpRepositoryResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *SetUpRepositoryResponse) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+// UpdateProjectRequest changes a project's merge target.
+type UpdateProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The new merge target, a branch name of at most 255 bytes.
+	MergeTarget   string `protobuf:"bytes,2,opt,name=merge_target,json=mergeTarget,proto3" json:"merge_target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateProjectRequest) Reset() {
+	*x = UpdateProjectRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateProjectRequest) ProtoMessage() {}
+
+func (x *UpdateProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateProjectRequest.ProtoReflect.Descriptor instead.
+func (*UpdateProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UpdateProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *UpdateProjectRequest) GetMergeTarget() string {
+	if x != nil {
+		return x.MergeTarget
+	}
+	return ""
+}
+
+// UpdateProjectResponse returns the project as it is now.
+type UpdateProjectResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project after the change.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateProjectResponse) Reset() {
+	*x = UpdateProjectResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateProjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateProjectResponse) ProtoMessage() {}
+
+func (x *UpdateProjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateProjectResponse.ProtoReflect.Descriptor instead.
+func (*UpdateProjectResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *UpdateProjectResponse) GetProject() *Project {
+	if x != nil {
+		return x.Project
+	}
+	return nil
+}
+
+// ArchiveProjectRequest names a work project to archive.
+type ArchiveProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveProjectRequest) Reset() {
+	*x = ArchiveProjectRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveProjectRequest) ProtoMessage() {}
+
+func (x *ArchiveProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveProjectRequest.ProtoReflect.Descriptor instead.
+func (*ArchiveProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ArchiveProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// ArchiveProjectResponse returns the archived project.
+type ArchiveProjectResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project after the change.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveProjectResponse) Reset() {
+	*x = ArchiveProjectResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveProjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveProjectResponse) ProtoMessage() {}
+
+func (x *ArchiveProjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveProjectResponse.ProtoReflect.Descriptor instead.
+func (*ArchiveProjectResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ArchiveProjectResponse) GetProject() *Project {
+	if x != nil {
+		return x.Project
+	}
+	return nil
+}
+
+// ApproveMergeRequest names the project whose merge the owner approves.
+type ApproveMergeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveMergeRequest) Reset() {
+	*x = ApproveMergeRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveMergeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveMergeRequest) ProtoMessage() {}
+
+func (x *ApproveMergeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveMergeRequest.ProtoReflect.Descriptor instead.
+func (*ApproveMergeRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ApproveMergeRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// ApproveMergeResponse returns the project as it is now.
+type ApproveMergeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project after the approval.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveMergeResponse) Reset() {
+	*x = ApproveMergeResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveMergeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveMergeResponse) ProtoMessage() {}
+
+func (x *ApproveMergeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveMergeResponse.ProtoReflect.Descriptor instead.
+func (*ApproveMergeResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ApproveMergeResponse) GetProject() *Project {
+	if x != nil {
+		return x.Project
+	}
+	return nil
+}
+
+// DeclineMergeRequest names the project whose merge the owner declines.
+type DeclineMergeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The owner's note, at most 1,024 bytes. Absent without one.
+	Note          *string `protobuf:"bytes,2,opt,name=note,proto3,oneof" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeclineMergeRequest) Reset() {
+	*x = DeclineMergeRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeclineMergeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeclineMergeRequest) ProtoMessage() {}
+
+func (x *DeclineMergeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeclineMergeRequest.ProtoReflect.Descriptor instead.
+func (*DeclineMergeRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *DeclineMergeRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *DeclineMergeRequest) GetNote() string {
+	if x != nil && x.Note != nil {
+		return *x.Note
+	}
+	return ""
+}
+
+// DeclineMergeResponse returns the project as it is now.
+type DeclineMergeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project after the decline.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeclineMergeResponse) Reset() {
+	*x = DeclineMergeResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeclineMergeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeclineMergeResponse) ProtoMessage() {}
+
+func (x *DeclineMergeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeclineMergeResponse.ProtoReflect.Descriptor instead.
+func (*DeclineMergeResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *DeclineMergeResponse) GetProject() *Project {
+	if x != nil {
+		return x.Project
+	}
+	return nil
+}
+
+// ReadBaseBranchRequest names a repository whose base branch to read.
+type ReadBaseBranchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the repository.
+	RepositoryId  string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadBaseBranchRequest) Reset() {
+	*x = ReadBaseBranchRequest{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadBaseBranchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadBaseBranchRequest) ProtoMessage() {}
+
+func (x *ReadBaseBranchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadBaseBranchRequest.ProtoReflect.Descriptor instead.
+func (*ReadBaseBranchRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ReadBaseBranchRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+// ReadBaseBranchResponse holds the latest commits of the base branch, newest first.
+type ReadBaseBranchResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The commits, at most 20.
+	Commits []*BaseBranchCommit `protobuf:"bytes,1,rep,name=commits,proto3" json:"commits,omitempty"`
+	// True when the base branch does not exist in the main checkout.
+	BranchMissing bool `protobuf:"varint,2,opt,name=branch_missing,json=branchMissing,proto3" json:"branch_missing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadBaseBranchResponse) Reset() {
+	*x = ReadBaseBranchResponse{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadBaseBranchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadBaseBranchResponse) ProtoMessage() {}
+
+func (x *ReadBaseBranchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadBaseBranchResponse.ProtoReflect.Descriptor instead.
+func (*ReadBaseBranchResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ReadBaseBranchResponse) GetCommits() []*BaseBranchCommit {
+	if x != nil {
+		return x.Commits
+	}
+	return nil
+}
+
+func (x *ReadBaseBranchResponse) GetBranchMissing() bool {
+	if x != nil {
+		return x.BranchMissing
+	}
+	return false
+}
+
+// BaseBranchCommit is one commit of the base branch.
+type BaseBranchCommit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The commit's object identifier.
+	Commit string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	// The masked subject, at most 256 bytes.
+	Subject string `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	// The masked author's name, at most 128 bytes.
+	Author string `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	// The commit time.
+	CommittedAt   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=committed_at,json=committedAt,proto3" json:"committed_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BaseBranchCommit) Reset() {
+	*x = BaseBranchCommit{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BaseBranchCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BaseBranchCommit) ProtoMessage() {}
+
+func (x *BaseBranchCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BaseBranchCommit.ProtoReflect.Descriptor instead.
+func (*BaseBranchCommit) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *BaseBranchCommit) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *BaseBranchCommit) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *BaseBranchCommit) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *BaseBranchCommit) GetCommittedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CommittedAt
+	}
+	return nil
+}
+
 var File_lgtm_v1_projects_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\"\x1a\n" +
+	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\"\x1a\n" +
 	"\x18WatchRepositoriesRequest\"\xd3\x01\n" +
 	"\x19WatchRepositoriesResponse\x12+\n" +
 	"\x03all\x18\x01 \x01(\v2\x17.lgtm.v1.RepositoryListH\x00R\x03all\x12+\n" +
@@ -1313,7 +2999,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"I\n" +
 	"\x0eRepositoryList\x127\n" +
-	"\frepositories\x18\x01 \x03(\v2\x13.lgtm.v1.RepositoryR\frepositories\"\x8e\x02\n" +
+	"\frepositories\x18\x01 \x03(\v2\x13.lgtm.v1.RepositoryR\frepositories\"\xc1\x03\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -1323,9 +3009,34 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x06remote\x18\x04 \x01(\tH\x00R\x06remote\x88\x01\x01\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x01R\vfirstCommit\x88\x01\x01\x123\n" +
 	"\afolders\x18\x06 \x03(\v2\x19.lgtm.v1.RepositoryFolderR\afolders\x12%\n" +
-	"\x0eremote_omitted\x18\a \x01(\bR\rremoteOmittedB\t\n" +
+	"\x0eremote_omitted\x18\a \x01(\bR\rremoteOmitted\x12\x18\n" +
+	"\atracked\x18\b \x01(\bR\atracked\x12\"\n" +
+	"\n" +
+	"clone_link\x18\t \x01(\tH\x02R\tcloneLink\x88\x01\x01\x123\n" +
+	"\x05setup\x18\n" +
+	" \x01(\v2\x18.lgtm.v1.RepositorySetupH\x03R\x05setup\x88\x01\x01\x12%\n" +
+	"\x04plan\x18\v \x03(\v2\x11.lgtm.v1.PlanGoalR\x04planB\t\n" +
 	"\a_remoteB\x0f\n" +
-	"\r_first_commit\"d\n" +
+	"\r_first_commitB\r\n" +
+	"\v_clone_linkB\b\n" +
+	"\x06_setup\"\xd5\x01\n" +
+	"\x0fRepositorySetup\x12\x1b\n" +
+	"\tclient_id\x18\x01 \x01(\tR\bclientId\x123\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1d.lgtm.v1.RepositorySetupStateR\x05state\x125\n" +
+	"\afailure\x18\x03 \x01(\x0e2\x1b.lgtm.v1.CloneFailureReasonR\afailure\x129\n" +
+	"\n" +
+	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\xee\x01\n" +
+	"\bPlanGoal\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12,\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x16.lgtm.v1.PlanGoalStateR\x05state\x12\"\n" +
+	"\n" +
+	"project_id\x18\x04 \x01(\tH\x00R\tprojectId\x88\x01\x01\x12\x17\n" +
+	"\x04note\x18\x05 \x01(\tH\x01R\x04note\x88\x01\x01\x129\n" +
+	"\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAtB\r\n" +
+	"\v_project_idB\a\n" +
+	"\x05_note\"d\n" +
 	"\x10RepositoryFolder\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12#\n" +
@@ -1367,7 +3078,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xec\x01\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x95\x04\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -1376,8 +3087,38 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\rlead_agent_id\x18\x05 \x01(\tR\vleadAgentId\x12\x12\n" +
 	"\x04name\x18\x06 \x01(\tR\x04name\x12\x12\n" +
 	"\x04goal\x18\a \x01(\tR\x04goal\x12\x1b\n" +
-	"\x06branch\x18\b \x01(\tH\x00R\x06branch\x88\x01\x01B\t\n" +
-	"\a_branch\"J\n" +
+	"\x06branch\x18\b \x01(\tH\x00R\x06branch\x88\x01\x01\x12(\n" +
+	"\x04kind\x18\t \x01(\x0e2\x14.lgtm.v1.ProjectKindR\x04kind\x12!\n" +
+	"\fmerge_target\x18\n" +
+	" \x01(\tR\vmergeTarget\x120\n" +
+	"\x05merge\x18\v \x01(\v2\x15.lgtm.v1.ProjectMergeH\x01R\x05merge\x88\x01\x01\x12\x1a\n" +
+	"\barchived\x18\f \x01(\bR\barchived\x122\n" +
+	"\x13started_by_agent_id\x18\r \x01(\tH\x02R\x10startedByAgentId\x88\x01\x01\x12%\n" +
+	"\fplan_goal_id\x18\x0e \x01(\tH\x03R\n" +
+	"planGoalId\x88\x01\x01B\t\n" +
+	"\a_branchB\b\n" +
+	"\x06_mergeB\x16\n" +
+	"\x14_started_by_agent_idB\x0f\n" +
+	"\r_plan_goal_id\"\xd4\x04\n" +
+	"\fProjectMerge\x120\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +
+	"\bapproved\x18\x03 \x01(\bR\bapproved\x12=\n" +
+	"\frequested_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\x12>\n" +
+	"\n" +
+	"decided_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\tdecidedAt\x88\x01\x01\x12&\n" +
+	"\fmerge_commit\x18\x06 \x01(\tH\x01R\vmergeCommit\x88\x01\x01\x12<\n" +
+	"\tmerged_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x02R\bmergedAt\x88\x01\x01\x125\n" +
+	"\arefusal\x18\b \x01(\x0e2\x1b.lgtm.v1.MergeRefusalReasonR\arefusal\x12)\n" +
+	"\x10conflicted_paths\x18\t \x03(\tR\x0fconflictedPaths\x120\n" +
+	"\x14conflicted_paths_cut\x18\n" +
+	" \x01(\bR\x12conflictedPathsCut\x12&\n" +
+	"\fdecline_note\x18\v \x01(\tH\x03R\vdeclineNote\x88\x01\x01B\r\n" +
+	"\v_decided_atB\x0f\n" +
+	"\r_merge_commitB\f\n" +
+	"\n" +
+	"_merged_atB\x0f\n" +
+	"\r_decline_note\"J\n" +
 	"\x17CreateRepositoryRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x82\x01\n" +
@@ -1385,7 +3126,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xc2\x02\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xdd\x03\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -1393,22 +3134,136 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\aharness\x18\x04 \x01(\tR\aharness\x12\x1e\n" +
 	"\bmodel_id\x18\x05 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
 	"\teffort_id\x18\x06 \x01(\tH\x01R\beffortId\x88\x01\x01\x12H\n" +
-	"\x10permission_level\x18\a \x01(\x0e2\x18.lgtm.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01B\v\n" +
+	"\x10permission_level\x18\a \x01(\x0e2\x18.lgtm.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01\x12(\n" +
+	"\x04kind\x18\b \x01(\x0e2\x14.lgtm.v1.ProjectKindR\x04kind\x12&\n" +
+	"\fmerge_target\x18\t \x01(\tH\x03R\vmergeTarget\x88\x01\x01\x12%\n" +
+	"\fplan_goal_id\x18\n" +
+	" \x01(\tH\x04R\n" +
+	"planGoalId\x88\x01\x01B\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
-	"\x11_permission_level\"Z\n" +
+	"\x11_permission_levelB\x0f\n" +
+	"\r_merge_targetB\x0f\n" +
+	"\r_plan_goal_id\"Z\n" +
 	"\x15CreateProjectResponse\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\"\n" +
-	"\rlead_agent_id\x18\x02 \x01(\tR\vleadAgentId2\x89\x04\n" +
+	"\rlead_agent_id\x18\x02 \x01(\tR\vleadAgentId\",\n" +
+	"\x16TrackRepositoryRequest\x12\x12\n" +
+	"\x04link\x18\x01 \x01(\tR\x04link\"N\n" +
+	"\x17TrackRepositoryResponse\x123\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
+	"repository\"?\n" +
+	"\x18UntrackRepositoryRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\x1b\n" +
+	"\x19UntrackRepositoryResponse\"\xb0\x02\n" +
+	"\x16SetUpRepositoryRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1b\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12\x1e\n" +
+	"\bmodel_id\x18\x04 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
+	"\teffort_id\x18\x05 \x01(\tH\x01R\beffortId\x88\x01\x01\x12H\n" +
+	"\x10permission_level\x18\x06 \x01(\x0e2\x18.lgtm.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01B\v\n" +
+	"\t_model_idB\f\n" +
+	"\n" +
+	"_effort_idB\x13\n" +
+	"\x11_permission_level\"<\n" +
+	"\x17SetUpRepositoryResponse\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\"X\n" +
+	"\x14UpdateProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12!\n" +
+	"\fmerge_target\x18\x02 \x01(\tR\vmergeTarget\"C\n" +
+	"\x15UpdateProjectResponse\x12*\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"6\n" +
+	"\x15ArchiveProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"D\n" +
+	"\x16ArchiveProjectResponse\x12*\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"4\n" +
+	"\x13ApproveMergeRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
+	"\x14ApproveMergeResponse\x12*\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"V\n" +
+	"\x13DeclineMergeRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
+	"\x04note\x18\x02 \x01(\tH\x00R\x04note\x88\x01\x01B\a\n" +
+	"\x05_note\"B\n" +
+	"\x14DeclineMergeResponse\x12*\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"<\n" +
+	"\x15ReadBaseBranchRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"t\n" +
+	"\x16ReadBaseBranchResponse\x123\n" +
+	"\acommits\x18\x01 \x03(\v2\x19.lgtm.v1.BaseBranchCommitR\acommits\x12%\n" +
+	"\x0ebranch_missing\x18\x02 \x01(\bR\rbranchMissing\"\x9b\x01\n" +
+	"\x10BaseBranchCommit\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12=\n" +
+	"\fcommitted_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vcommittedAt*\x85\x01\n" +
+	"\x14RepositorySetupState\x12&\n" +
+	"\"REPOSITORY_SETUP_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eREPOSITORY_SETUP_STATE_CLONING\x10\x01\x12!\n" +
+	"\x1dREPOSITORY_SETUP_STATE_FAILED\x10\x02*\xec\x02\n" +
+	"\x12CloneFailureReason\x12$\n" +
+	" CLONE_FAILURE_REASON_UNSPECIFIED\x10\x00\x12$\n" +
+	" CLONE_FAILURE_REASON_NAME_EXISTS\x10\x01\x12(\n" +
+	"$CLONE_FAILURE_REASON_PATH_NOT_USABLE\x10\x02\x12%\n" +
+	"!CLONE_FAILURE_REASON_NOT_READABLE\x10\x03\x12%\n" +
+	"!CLONE_FAILURE_REASON_CLONE_FAILED\x10\x04\x12\"\n" +
+	"\x1eCLONE_FAILURE_REASON_TIMED_OUT\x10\x05\x12 \n" +
+	"\x1cCLONE_FAILURE_REASON_UNKNOWN\x10\x06\x12\"\n" +
+	"\x1eCLONE_FAILURE_REASON_NOT_TAKEN\x10\a\x12(\n" +
+	"$CLONE_FAILURE_REASON_MACHINE_REMOVED\x10\b*d\n" +
+	"\rPlanGoalState\x12\x1f\n" +
+	"\x1bPLAN_GOAL_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14PLAN_GOAL_STATE_OPEN\x10\x01\x12\x18\n" +
+	"\x14PLAN_GOAL_STATE_DONE\x10\x02*_\n" +
+	"\vProjectKind\x12\x1c\n" +
+	"\x18PROJECT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11PROJECT_KIND_WORK\x10\x01\x12\x1b\n" +
+	"\x17PROJECT_KIND_REPOSITORY\x10\x02*\xe7\x01\n" +
+	"\x11ProjectMergeState\x12#\n" +
+	"\x1fPROJECT_MERGE_STATE_UNSPECIFIED\x10\x00\x12)\n" +
+	"%PROJECT_MERGE_STATE_WAITING_FOR_OWNER\x10\x01\x12\x1f\n" +
+	"\x1bPROJECT_MERGE_STATE_MERGING\x10\x02\x12\x1e\n" +
+	"\x1aPROJECT_MERGE_STATE_MERGED\x10\x03\x12\x1f\n" +
+	"\x1bPROJECT_MERGE_STATE_REFUSED\x10\x04\x12 \n" +
+	"\x1cPROJECT_MERGE_STATE_DECLINED\x10\x05*\x80\x04\n" +
+	"\x12MergeRefusalReason\x12$\n" +
+	" MERGE_REFUSAL_REASON_UNSPECIFIED\x10\x00\x12'\n" +
+	"#MERGE_REFUSAL_REASON_FOLDER_MISSING\x10\x01\x12'\n" +
+	"#MERGE_REFUSAL_REASON_FOLDER_CHANGED\x10\x02\x12'\n" +
+	"#MERGE_REFUSAL_REASON_TARGET_MISSING\x10\x03\x12'\n" +
+	"#MERGE_REFUSAL_REASON_BRANCH_MISSING\x10\x04\x12$\n" +
+	" MERGE_REFUSAL_REASON_TARGET_BUSY\x10\x05\x12\"\n" +
+	"\x1eMERGE_REFUSAL_REASON_NOT_CLEAN\x10\x06\x12!\n" +
+	"\x1dMERGE_REFUSAL_REASON_CONFLICT\x10\a\x12\"\n" +
+	"\x1eMERGE_REFUSAL_REASON_TIMED_OUT\x10\b\x12\x1f\n" +
+	"\x1bMERGE_REFUSAL_REASON_FAILED\x10\t\x12 \n" +
+	"\x1cMERGE_REFUSAL_REASON_UNKNOWN\x10\n" +
+	"\x12\"\n" +
+	"\x1eMERGE_REFUSAL_REASON_NOT_TAKEN\x10\v\x12(\n" +
+	"$MERGE_REFUSAL_REASON_MACHINE_REMOVED\x10\f2\xa1\t\n" +
 	"\x0eProjectService\x12\\\n" +
 	"\x11WatchRepositories\x12!.lgtm.v1.WatchRepositoriesRequest\x1a\".lgtm.v1.WatchRepositoriesResponse0\x01\x12N\n" +
 	"\rInspectFolder\x12\x1d.lgtm.v1.InspectFolderRequest\x1a\x1e.lgtm.v1.InspectFolderResponse\x12N\n" +
 	"\rAddRepository\x12\x1d.lgtm.v1.AddRepositoryRequest\x1a\x1e.lgtm.v1.AddRepositoryResponse\x12P\n" +
 	"\rWatchProjects\x12\x1d.lgtm.v1.WatchProjectsRequest\x1a\x1e.lgtm.v1.WatchProjectsResponse0\x01\x12W\n" +
 	"\x10CreateRepository\x12 .lgtm.v1.CreateRepositoryRequest\x1a!.lgtm.v1.CreateRepositoryResponse\x12N\n" +
-	"\rCreateProject\x12\x1d.lgtm.v1.CreateProjectRequest\x1a\x1e.lgtm.v1.CreateProjectResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\rCreateProject\x12\x1d.lgtm.v1.CreateProjectRequest\x1a\x1e.lgtm.v1.CreateProjectResponse\x12T\n" +
+	"\x0fTrackRepository\x12\x1f.lgtm.v1.TrackRepositoryRequest\x1a .lgtm.v1.TrackRepositoryResponse\x12Z\n" +
+	"\x11UntrackRepository\x12!.lgtm.v1.UntrackRepositoryRequest\x1a\".lgtm.v1.UntrackRepositoryResponse\x12T\n" +
+	"\x0fSetUpRepository\x12\x1f.lgtm.v1.SetUpRepositoryRequest\x1a .lgtm.v1.SetUpRepositoryResponse\x12N\n" +
+	"\rUpdateProject\x12\x1d.lgtm.v1.UpdateProjectRequest\x1a\x1e.lgtm.v1.UpdateProjectResponse\x12Q\n" +
+	"\x0eArchiveProject\x12\x1e.lgtm.v1.ArchiveProjectRequest\x1a\x1f.lgtm.v1.ArchiveProjectResponse\x12K\n" +
+	"\fApproveMerge\x12\x1c.lgtm.v1.ApproveMergeRequest\x1a\x1d.lgtm.v1.ApproveMergeResponse\x12K\n" +
+	"\fDeclineMerge\x12\x1c.lgtm.v1.DeclineMergeRequest\x1a\x1d.lgtm.v1.DeclineMergeResponse\x12Q\n" +
+	"\x0eReadBaseBranch\x12\x1e.lgtm.v1.ReadBaseBranchRequest\x1a\x1f.lgtm.v1.ReadBaseBranchResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_projects_proto_rawDescOnce sync.Once
@@ -1422,62 +3277,129 @@ func file_lgtm_v1_projects_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_projects_proto_rawDescData
 }
 
-var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_lgtm_v1_projects_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_lgtm_v1_projects_proto_goTypes = []any{
-	(*WatchRepositoriesRequest)(nil),  // 0: lgtm.v1.WatchRepositoriesRequest
-	(*WatchRepositoriesResponse)(nil), // 1: lgtm.v1.WatchRepositoriesResponse
-	(*RepositoryList)(nil),            // 2: lgtm.v1.RepositoryList
-	(*Repository)(nil),                // 3: lgtm.v1.Repository
-	(*RepositoryFolder)(nil),          // 4: lgtm.v1.RepositoryFolder
-	(*InspectFolderRequest)(nil),      // 5: lgtm.v1.InspectFolderRequest
-	(*InspectFolderResponse)(nil),     // 6: lgtm.v1.InspectFolderResponse
-	(*FolderFacts)(nil),               // 7: lgtm.v1.FolderFacts
-	(*AddRepositoryRequest)(nil),      // 8: lgtm.v1.AddRepositoryRequest
-	(*AddRepositoryResponse)(nil),     // 9: lgtm.v1.AddRepositoryResponse
-	(*WatchProjectsRequest)(nil),      // 10: lgtm.v1.WatchProjectsRequest
-	(*WatchProjectsResponse)(nil),     // 11: lgtm.v1.WatchProjectsResponse
-	(*ProjectList)(nil),               // 12: lgtm.v1.ProjectList
-	(*Project)(nil),                   // 13: lgtm.v1.Project
-	(*CreateRepositoryRequest)(nil),   // 14: lgtm.v1.CreateRepositoryRequest
-	(*CreateRepositoryResponse)(nil),  // 15: lgtm.v1.CreateRepositoryResponse
-	(*CreateProjectRequest)(nil),      // 16: lgtm.v1.CreateProjectRequest
-	(*CreateProjectResponse)(nil),     // 17: lgtm.v1.CreateProjectResponse
-	(*FeedPosition)(nil),              // 18: lgtm.v1.FeedPosition
-	(PermissionLevel)(0),              // 19: lgtm.v1.PermissionLevel
+	(RepositorySetupState)(0),         // 0: lgtm.v1.RepositorySetupState
+	(CloneFailureReason)(0),           // 1: lgtm.v1.CloneFailureReason
+	(PlanGoalState)(0),                // 2: lgtm.v1.PlanGoalState
+	(ProjectKind)(0),                  // 3: lgtm.v1.ProjectKind
+	(ProjectMergeState)(0),            // 4: lgtm.v1.ProjectMergeState
+	(MergeRefusalReason)(0),           // 5: lgtm.v1.MergeRefusalReason
+	(*WatchRepositoriesRequest)(nil),  // 6: lgtm.v1.WatchRepositoriesRequest
+	(*WatchRepositoriesResponse)(nil), // 7: lgtm.v1.WatchRepositoriesResponse
+	(*RepositoryList)(nil),            // 8: lgtm.v1.RepositoryList
+	(*Repository)(nil),                // 9: lgtm.v1.Repository
+	(*RepositorySetup)(nil),           // 10: lgtm.v1.RepositorySetup
+	(*PlanGoal)(nil),                  // 11: lgtm.v1.PlanGoal
+	(*RepositoryFolder)(nil),          // 12: lgtm.v1.RepositoryFolder
+	(*InspectFolderRequest)(nil),      // 13: lgtm.v1.InspectFolderRequest
+	(*InspectFolderResponse)(nil),     // 14: lgtm.v1.InspectFolderResponse
+	(*FolderFacts)(nil),               // 15: lgtm.v1.FolderFacts
+	(*AddRepositoryRequest)(nil),      // 16: lgtm.v1.AddRepositoryRequest
+	(*AddRepositoryResponse)(nil),     // 17: lgtm.v1.AddRepositoryResponse
+	(*WatchProjectsRequest)(nil),      // 18: lgtm.v1.WatchProjectsRequest
+	(*WatchProjectsResponse)(nil),     // 19: lgtm.v1.WatchProjectsResponse
+	(*ProjectList)(nil),               // 20: lgtm.v1.ProjectList
+	(*Project)(nil),                   // 21: lgtm.v1.Project
+	(*ProjectMerge)(nil),              // 22: lgtm.v1.ProjectMerge
+	(*CreateRepositoryRequest)(nil),   // 23: lgtm.v1.CreateRepositoryRequest
+	(*CreateRepositoryResponse)(nil),  // 24: lgtm.v1.CreateRepositoryResponse
+	(*CreateProjectRequest)(nil),      // 25: lgtm.v1.CreateProjectRequest
+	(*CreateProjectResponse)(nil),     // 26: lgtm.v1.CreateProjectResponse
+	(*TrackRepositoryRequest)(nil),    // 27: lgtm.v1.TrackRepositoryRequest
+	(*TrackRepositoryResponse)(nil),   // 28: lgtm.v1.TrackRepositoryResponse
+	(*UntrackRepositoryRequest)(nil),  // 29: lgtm.v1.UntrackRepositoryRequest
+	(*UntrackRepositoryResponse)(nil), // 30: lgtm.v1.UntrackRepositoryResponse
+	(*SetUpRepositoryRequest)(nil),    // 31: lgtm.v1.SetUpRepositoryRequest
+	(*SetUpRepositoryResponse)(nil),   // 32: lgtm.v1.SetUpRepositoryResponse
+	(*UpdateProjectRequest)(nil),      // 33: lgtm.v1.UpdateProjectRequest
+	(*UpdateProjectResponse)(nil),     // 34: lgtm.v1.UpdateProjectResponse
+	(*ArchiveProjectRequest)(nil),     // 35: lgtm.v1.ArchiveProjectRequest
+	(*ArchiveProjectResponse)(nil),    // 36: lgtm.v1.ArchiveProjectResponse
+	(*ApproveMergeRequest)(nil),       // 37: lgtm.v1.ApproveMergeRequest
+	(*ApproveMergeResponse)(nil),      // 38: lgtm.v1.ApproveMergeResponse
+	(*DeclineMergeRequest)(nil),       // 39: lgtm.v1.DeclineMergeRequest
+	(*DeclineMergeResponse)(nil),      // 40: lgtm.v1.DeclineMergeResponse
+	(*ReadBaseBranchRequest)(nil),     // 41: lgtm.v1.ReadBaseBranchRequest
+	(*ReadBaseBranchResponse)(nil),    // 42: lgtm.v1.ReadBaseBranchResponse
+	(*BaseBranchCommit)(nil),          // 43: lgtm.v1.BaseBranchCommit
+	(*FeedPosition)(nil),              // 44: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),     // 45: google.protobuf.Timestamp
+	(PermissionLevel)(0),              // 46: lgtm.v1.PermissionLevel
 }
 var file_lgtm_v1_projects_proto_depIdxs = []int32{
-	2,  // 0: lgtm.v1.WatchRepositoriesResponse.all:type_name -> lgtm.v1.RepositoryList
-	3,  // 1: lgtm.v1.WatchRepositoriesResponse.saved:type_name -> lgtm.v1.Repository
-	18, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
-	3,  // 3: lgtm.v1.RepositoryList.repositories:type_name -> lgtm.v1.Repository
-	4,  // 4: lgtm.v1.Repository.folders:type_name -> lgtm.v1.RepositoryFolder
-	7,  // 5: lgtm.v1.InspectFolderResponse.facts:type_name -> lgtm.v1.FolderFacts
-	3,  // 6: lgtm.v1.AddRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	4,  // 7: lgtm.v1.AddRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
-	12, // 8: lgtm.v1.WatchProjectsResponse.all:type_name -> lgtm.v1.ProjectList
-	13, // 9: lgtm.v1.WatchProjectsResponse.saved:type_name -> lgtm.v1.Project
-	18, // 10: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
-	13, // 11: lgtm.v1.ProjectList.projects:type_name -> lgtm.v1.Project
-	3,  // 12: lgtm.v1.CreateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	4,  // 13: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
-	19, // 14: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
-	0,  // 15: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
-	5,  // 16: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
-	8,  // 17: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
-	10, // 18: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
-	14, // 19: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
-	16, // 20: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
-	1,  // 21: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
-	6,  // 22: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
-	9,  // 23: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
-	11, // 24: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
-	15, // 25: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
-	17, // 26: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
-	21, // [21:27] is the sub-list for method output_type
-	15, // [15:21] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	8,  // 0: lgtm.v1.WatchRepositoriesResponse.all:type_name -> lgtm.v1.RepositoryList
+	9,  // 1: lgtm.v1.WatchRepositoriesResponse.saved:type_name -> lgtm.v1.Repository
+	44, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
+	9,  // 3: lgtm.v1.RepositoryList.repositories:type_name -> lgtm.v1.Repository
+	12, // 4: lgtm.v1.Repository.folders:type_name -> lgtm.v1.RepositoryFolder
+	10, // 5: lgtm.v1.Repository.setup:type_name -> lgtm.v1.RepositorySetup
+	11, // 6: lgtm.v1.Repository.plan:type_name -> lgtm.v1.PlanGoal
+	0,  // 7: lgtm.v1.RepositorySetup.state:type_name -> lgtm.v1.RepositorySetupState
+	1,  // 8: lgtm.v1.RepositorySetup.failure:type_name -> lgtm.v1.CloneFailureReason
+	45, // 9: lgtm.v1.RepositorySetup.started_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: lgtm.v1.PlanGoal.state:type_name -> lgtm.v1.PlanGoalState
+	45, // 11: lgtm.v1.PlanGoal.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 12: lgtm.v1.InspectFolderResponse.facts:type_name -> lgtm.v1.FolderFacts
+	9,  // 13: lgtm.v1.AddRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	12, // 14: lgtm.v1.AddRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
+	20, // 15: lgtm.v1.WatchProjectsResponse.all:type_name -> lgtm.v1.ProjectList
+	21, // 16: lgtm.v1.WatchProjectsResponse.saved:type_name -> lgtm.v1.Project
+	44, // 17: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
+	21, // 18: lgtm.v1.ProjectList.projects:type_name -> lgtm.v1.Project
+	3,  // 19: lgtm.v1.Project.kind:type_name -> lgtm.v1.ProjectKind
+	22, // 20: lgtm.v1.Project.merge:type_name -> lgtm.v1.ProjectMerge
+	4,  // 21: lgtm.v1.ProjectMerge.state:type_name -> lgtm.v1.ProjectMergeState
+	45, // 22: lgtm.v1.ProjectMerge.requested_at:type_name -> google.protobuf.Timestamp
+	45, // 23: lgtm.v1.ProjectMerge.decided_at:type_name -> google.protobuf.Timestamp
+	45, // 24: lgtm.v1.ProjectMerge.merged_at:type_name -> google.protobuf.Timestamp
+	5,  // 25: lgtm.v1.ProjectMerge.refusal:type_name -> lgtm.v1.MergeRefusalReason
+	9,  // 26: lgtm.v1.CreateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	12, // 27: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
+	46, // 28: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	3,  // 29: lgtm.v1.CreateProjectRequest.kind:type_name -> lgtm.v1.ProjectKind
+	9,  // 30: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
+	46, // 31: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	21, // 32: lgtm.v1.UpdateProjectResponse.project:type_name -> lgtm.v1.Project
+	21, // 33: lgtm.v1.ArchiveProjectResponse.project:type_name -> lgtm.v1.Project
+	21, // 34: lgtm.v1.ApproveMergeResponse.project:type_name -> lgtm.v1.Project
+	21, // 35: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
+	43, // 36: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
+	45, // 37: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
+	6,  // 38: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
+	13, // 39: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
+	16, // 40: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
+	18, // 41: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
+	23, // 42: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
+	25, // 43: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
+	27, // 44: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
+	29, // 45: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
+	31, // 46: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
+	33, // 47: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
+	35, // 48: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
+	37, // 49: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
+	39, // 50: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
+	41, // 51: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
+	7,  // 52: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
+	14, // 53: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
+	17, // 54: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
+	19, // 55: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
+	24, // 56: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
+	26, // 57: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
+	28, // 58: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
+	30, // 59: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
+	32, // 60: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
+	34, // 61: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
+	36, // 62: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
+	38, // 63: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
+	40, // 64: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
+	42, // 65: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
+	52, // [52:66] is the sub-list for method output_type
+	38, // [38:52] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_projects_proto_init() }
@@ -1493,27 +3415,32 @@ func file_lgtm_v1_projects_proto_init() {
 		(*WatchRepositoriesResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_projects_proto_msgTypes[3].OneofWrappers = []any{}
-	file_lgtm_v1_projects_proto_msgTypes[7].OneofWrappers = []any{}
-	file_lgtm_v1_projects_proto_msgTypes[8].OneofWrappers = []any{}
-	file_lgtm_v1_projects_proto_msgTypes[11].OneofWrappers = []any{
+	file_lgtm_v1_projects_proto_msgTypes[5].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[9].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[10].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[13].OneofWrappers = []any{
 		(*WatchProjectsResponse_All)(nil),
 		(*WatchProjectsResponse_Saved)(nil),
 		(*WatchProjectsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_projects_proto_msgTypes[13].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[15].OneofWrappers = []any{}
 	file_lgtm_v1_projects_proto_msgTypes[16].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[19].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[25].OneofWrappers = []any{}
+	file_lgtm_v1_projects_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_projects_proto_rawDesc), len(file_lgtm_v1_projects_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   18,
+			NumEnums:      6,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_lgtm_v1_projects_proto_goTypes,
 		DependencyIndexes: file_lgtm_v1_projects_proto_depIdxs,
+		EnumInfos:         file_lgtm_v1_projects_proto_enumTypes,
 		MessageInfos:      file_lgtm_v1_projects_proto_msgTypes,
 	}.Build()
 	File_lgtm_v1_projects_proto = out.File

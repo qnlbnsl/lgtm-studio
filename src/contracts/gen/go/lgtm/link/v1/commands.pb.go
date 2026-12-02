@@ -249,6 +249,11 @@ type Command struct {
 	//	*Command_DescribeHarness
 	//	*Command_MakeRepository
 	//	*Command_Steer
+	//	*Command_AnswerRequest
+	//	*Command_SetLevel
+	//	*Command_CloneRepository
+	//	*Command_MergeBranch
+	//	*Command_ReadBranchLog
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -411,6 +416,51 @@ func (x *Command) GetSteer() *Steer {
 	return nil
 }
 
+func (x *Command) GetAnswerRequest() *AnswerRequest {
+	if x != nil {
+		if x, ok := x.Action.(*Command_AnswerRequest); ok {
+			return x.AnswerRequest
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetSetLevel() *SetLevel {
+	if x != nil {
+		if x, ok := x.Action.(*Command_SetLevel); ok {
+			return x.SetLevel
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetCloneRepository() *CloneRepository {
+	if x != nil {
+		if x, ok := x.Action.(*Command_CloneRepository); ok {
+			return x.CloneRepository
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetMergeBranch() *MergeBranch {
+	if x != nil {
+		if x, ok := x.Action.(*Command_MergeBranch); ok {
+			return x.MergeBranch
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetReadBranchLog() *ReadBranchLog {
+	if x != nil {
+		if x, ok := x.Action.(*Command_ReadBranchLog); ok {
+			return x.ReadBranchLog
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -470,6 +520,31 @@ type Command_Steer struct {
 	Steer *Steer `protobuf:"bytes,24,opt,name=steer,proto3,oneof"`
 }
 
+type Command_AnswerRequest struct {
+	// Answer a request that an agent waits on. Stage 1.
+	AnswerRequest *AnswerRequest `protobuf:"bytes,40,opt,name=answer_request,json=answerRequest,proto3,oneof"`
+}
+
+type Command_SetLevel struct {
+	// Set the mode of a living session to a new level. Stage 1.
+	SetLevel *SetLevel `protobuf:"bytes,41,opt,name=set_level,json=setLevel,proto3,oneof"`
+}
+
+type Command_CloneRepository struct {
+	// Clone a tracked repository into the repository folder. Stage 1.
+	CloneRepository *CloneRepository `protobuf:"bytes,42,opt,name=clone_repository,json=cloneRepository,proto3,oneof"`
+}
+
+type Command_MergeBranch struct {
+	// Merge a project's branch into its merge target. Stage 1.
+	MergeBranch *MergeBranch `protobuf:"bytes,43,opt,name=merge_branch,json=mergeBranch,proto3,oneof"`
+}
+
+type Command_ReadBranchLog struct {
+	// Read the latest commits of a branch. Stage 1.
+	ReadBranchLog *ReadBranchLog `protobuf:"bytes,44,opt,name=read_branch_log,json=readBranchLog,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -491,6 +566,16 @@ func (*Command_DescribeHarness) isCommand_Action() {}
 func (*Command_MakeRepository) isCommand_Action() {}
 
 func (*Command_Steer) isCommand_Action() {}
+
+func (*Command_AnswerRequest) isCommand_Action() {}
+
+func (*Command_SetLevel) isCommand_Action() {}
+
+func (*Command_CloneRepository) isCommand_Action() {}
+
+func (*Command_MergeBranch) isCommand_Action() {}
+
+func (*Command_ReadBranchLog) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -781,7 +866,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\x92\x06\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/requests.proto\"\xe2\b\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -801,7 +886,12 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"stop_agent\x18\x13 \x01(\v2\x17.lgtm.link.v1.StopAgentH\x00R\tstopAgent\x12J\n" +
 	"\x10describe_harness\x18\x14 \x01(\v2\x1d.lgtm.link.v1.DescribeHarnessH\x00R\x0fdescribeHarness\x12G\n" +
 	"\x0fmake_repository\x18\x15 \x01(\v2\x1c.lgtm.link.v1.MakeRepositoryH\x00R\x0emakeRepository\x12+\n" +
-	"\x05steer\x18\x18 \x01(\v2\x13.lgtm.link.v1.SteerH\x00R\x05steerB\b\n" +
+	"\x05steer\x18\x18 \x01(\v2\x13.lgtm.link.v1.SteerH\x00R\x05steer\x12D\n" +
+	"\x0eanswer_request\x18( \x01(\v2\x1b.lgtm.link.v1.AnswerRequestH\x00R\ranswerRequest\x125\n" +
+	"\tset_level\x18) \x01(\v2\x16.lgtm.link.v1.SetLevelH\x00R\bsetLevel\x12J\n" +
+	"\x10clone_repository\x18* \x01(\v2\x1d.lgtm.link.v1.CloneRepositoryH\x00R\x0fcloneRepository\x12>\n" +
+	"\fmerge_branch\x18+ \x01(\v2\x19.lgtm.link.v1.MergeBranchH\x00R\vmergeBranch\x12E\n" +
+	"\x0fread_branch_log\x18, \x01(\v2\x1b.lgtm.link.v1.ReadBranchLogH\x00R\rreadBranchLogB\b\n" +
 	"\x06action\"\xbb\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -862,6 +952,11 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*DescribeHarness)(nil),       // 14: lgtm.link.v1.DescribeHarness
 	(*MakeRepository)(nil),        // 15: lgtm.link.v1.MakeRepository
 	(*Steer)(nil),                 // 16: lgtm.link.v1.Steer
+	(*AnswerRequest)(nil),         // 17: lgtm.link.v1.AnswerRequest
+	(*SetLevel)(nil),              // 18: lgtm.link.v1.SetLevel
+	(*CloneRepository)(nil),       // 19: lgtm.link.v1.CloneRepository
+	(*MergeBranch)(nil),           // 20: lgtm.link.v1.MergeBranch
+	(*ReadBranchLog)(nil),         // 21: lgtm.link.v1.ReadBranchLog
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -876,14 +971,19 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	14, // 9: lgtm.link.v1.Command.describe_harness:type_name -> lgtm.link.v1.DescribeHarness
 	15, // 10: lgtm.link.v1.Command.make_repository:type_name -> lgtm.link.v1.MakeRepository
 	16, // 11: lgtm.link.v1.Command.steer:type_name -> lgtm.link.v1.Steer
-	0,  // 12: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	7,  // 13: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 14: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	17, // 12: lgtm.link.v1.Command.answer_request:type_name -> lgtm.link.v1.AnswerRequest
+	18, // 13: lgtm.link.v1.Command.set_level:type_name -> lgtm.link.v1.SetLevel
+	19, // 14: lgtm.link.v1.Command.clone_repository:type_name -> lgtm.link.v1.CloneRepository
+	20, // 15: lgtm.link.v1.Command.merge_branch:type_name -> lgtm.link.v1.MergeBranch
+	21, // 16: lgtm.link.v1.Command.read_branch_log:type_name -> lgtm.link.v1.ReadBranchLog
+	0,  // 17: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	7,  // 18: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 19: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -893,6 +993,7 @@ func file_lgtm_link_v1_commands_proto_init() {
 	}
 	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
+	file_lgtm_link_v1_requests_proto_init()
 	file_lgtm_link_v1_commands_proto_msgTypes[0].OneofWrappers = []any{
 		(*Command_ScanHarnesses)(nil),
 		(*Command_SetState)(nil),
@@ -905,6 +1006,11 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_DescribeHarness)(nil),
 		(*Command_MakeRepository)(nil),
 		(*Command_Steer)(nil),
+		(*Command_AnswerRequest)(nil),
+		(*Command_SetLevel)(nil),
+		(*Command_CloneRepository)(nil),
+		(*Command_MergeBranch)(nil),
+		(*Command_ReadBranchLog)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

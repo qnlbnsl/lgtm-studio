@@ -263,7 +263,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,
 		// A lead has LGTM Studio's tools, so the runner gives its session the tool server.
-		OffersTools: true,
+		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 	}
 	var instructions roles.Instructions
 	if s.roles != nil {

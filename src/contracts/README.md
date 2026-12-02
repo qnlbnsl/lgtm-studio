@@ -9,6 +9,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 
 - `proto/lgtm/v1/` holds the website's messages and calls.
 - `proto/lgtm/link/v1/` holds the messages and calls between a server and a client.
+- `proto/lgtm/keeper/v1/` holds the frames between a client and the keeper of one agent.
 - `gen/lgtm/` holds the generated JavaScript and TypeScript declarations. `gen/go/` holds the generated Go messages and Connect services. Commit the generated files and make changes in the Protocol Buffers source.
 - `testdata/` holds the contract descriptions and worked examples of a join token and the signed proofs.
 - `buf.yaml` and `buf.gen.yaml` set up the tool `buf`.
@@ -23,6 +24,10 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
+| `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
+| `work.proto` | `WorkService` | The board of a project: sprints, tasks, posts, the workflow, teams, the end result and reviews |
+| `usage.proto` | `UsageService` | The limits of each harness account, the recorded tokens with estimated prices, and usage findings |
+| `connections.proto` | `ConnectionService` | Connected GitHub accounts and a search of their repositories |
 
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
@@ -44,6 +49,15 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 | `folders.proto` | | Folder inspection and empty repository creation, with facts or fixed refusals |
 | `agents.proto` | | Agent and harness commands, held-start inventory, steering, and ordered output and cleanup reports |
 | `tools.proto` | | The requests, results and refusals of LGTM Studio's tools for an agent, carried by `CallTool` |
+| `requests.proto` | | The requests that an agent waits on, their answers, and a change of an agent's level |
+| `usage.proto` | | The limits of an account as a session observed them, and the token counts of a turn |
+
+### The keeper protocol in `lgtm.keeper.v1`
+
+The keeper is a process of the client program that holds one agent's session and outlives the
+client process. `keeper.proto` defines the frames that the two speak over a Unix socket. The
+protocol has a version of its own, which is 1. Its first frames, the version in their field 1,
+and the frame `EndNow` keep their numbers in every version.
 
 ## Rules
 
@@ -60,6 +74,7 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
 - For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.
 - For revision 4, set `LGTM_LINK_BASE` to the full Git commit identifier of the landed revision 3 freeze in every checkout that checks the candidate. Check that the record adds exactly one line and keeps the lines of revisions 1 to 3 byte for byte. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 4 commit only after the reviewed freeze lands and that check passes.
+- On 2026-12-01, stage 1 amended revision 4 in place, because nothing has shipped. It added `requests.proto` and `usage.proto` and changed the revision 4 line of the record. Run the gate with `LGTM_LINK_BASE` set to the full commit of the landed revision 3 freeze, which keeps the lines of revisions 1 to 3 byte for byte.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

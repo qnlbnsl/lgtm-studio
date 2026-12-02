@@ -328,7 +328,7 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		// From link revision 4 a new lead's start names turn 1 as the turn that opens it.
 		OpeningTurn: 1,
 		// From sprint 7 a lead's start offers LGTM Studio's tools.
-		OffersTools: true,
+		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")

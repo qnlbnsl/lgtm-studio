@@ -4,7 +4,21 @@
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
 // the client over a local socket. The client sends the call to the server beside the stream.
 //
-// In sprint 7 only a lead has these tools. The server checks every call against its records:
+// From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
+// the set of a worker, or the set of the agent of a repository. The tool server lists only the
+// tools of its set, and the server refuses a tool of another set with NOT_A_LEAD, NOT_A_WORKER or
+// NOT_A_REPOSITORY_AGENT. A team lead has the set of a lead, and the server refuses it the tools of
+// a project lead with NOT_PROJECT_LEAD.
+//
+// The agent of a repository is the lead of the repository's own project. It has the worker tools
+// of a lead for its own workers, and the tools of projects and of the plan: start_project,
+// list_projects, read_project, message_project, stop_project, merge_project, archive_project,
+// list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
+// agent of the repository, and that a project a call names is a work project of the same
+// repository. The project tools act on every work project of the repository. The tools that read
+// and list workers never return a project's lead.
+//
+// In sprint 7 only a lead had these tools. The server checks every call against its records:
 // - The caller is a lead, and it is working, because a tool is called inside a turn.
 // - A worker that a call names was started by the caller.
 // - A worker runs on the lead's machine, in the lead's repository. The machine's limit of agents
@@ -27,6 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -112,6 +127,214 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: ListWorkersRequest;
     case: "listWorkers";
+  } | {
+    /**
+     * Plan a sprint on the board. A project lead.
+     *
+     * @generated from field: lgtm.link.v1.PlanSprintRequest plan_sprint = 15;
+     */
+    value: PlanSprintRequest;
+    case: "planSprint";
+  } | {
+    /**
+     * Change a sprint. A lead.
+     *
+     * @generated from field: lgtm.link.v1.UpdateSprintRequest update_sprint = 16;
+     */
+    value: UpdateSprintRequest;
+    case: "updateSprint";
+  } | {
+    /**
+     * Move a sprint to another phase of its workflow. A lead.
+     *
+     * @generated from field: lgtm.link.v1.MoveSprintRequest move_sprint = 17;
+     */
+    value: MoveSprintRequest;
+    case: "moveSprint";
+  } | {
+    /**
+     * Add tasks to a sprint. A lead.
+     *
+     * @generated from field: lgtm.link.v1.AddTasksRequest add_tasks = 18;
+     */
+    value: AddTasksRequest;
+    case: "addTasks";
+  } | {
+    /**
+     * Change or drop a task. A lead.
+     *
+     * @generated from field: lgtm.link.v1.UpdateTaskRequest update_task = 19;
+     */
+    value: UpdateTaskRequest;
+    case: "updateTask";
+  } | {
+    /**
+     * Give a task to a living worker that holds none. A lead.
+     *
+     * @generated from field: lgtm.link.v1.AssignTaskRequest assign_task = 21;
+     */
+    value: AssignTaskRequest;
+    case: "assignTask";
+  } | {
+    /**
+     * List tasks. Every agent with tools.
+     *
+     * @generated from field: lgtm.link.v1.ListTasksRequest list_tasks = 22;
+     */
+    value: ListTasksRequest;
+    case: "listTasks";
+  } | {
+    /**
+     * Read one task. Every agent with tools.
+     *
+     * @generated from field: lgtm.link.v1.ReadTaskRequest read_task = 23;
+     */
+    value: ReadTaskRequest;
+    case: "readTask";
+  } | {
+    /**
+     * Take a task. A worker.
+     *
+     * @generated from field: lgtm.link.v1.ClaimTaskRequest claim_task = 24;
+     */
+    value: ClaimTaskRequest;
+    case: "claimTask";
+  } | {
+    /**
+     * Finish the caller's task with an outcome. A worker.
+     *
+     * @generated from field: lgtm.link.v1.FinishTaskRequest finish_task = 25;
+     */
+    value: FinishTaskRequest;
+    case: "finishTask";
+  } | {
+    /**
+     * Write a post on the project's Message board. Every agent with tools.
+     *
+     * @generated from field: lgtm.link.v1.PostRequest post = 26;
+     */
+    value: PostRequest;
+    case: "post";
+  } | {
+    /**
+     * Read the posts for the caller. Every agent with tools.
+     *
+     * @generated from field: lgtm.link.v1.ReadPostsRequest read_posts = 27;
+     */
+    value: ReadPostsRequest;
+    case: "readPosts";
+  } | {
+    /**
+     * Write the project's end result. A project lead.
+     *
+     * @generated from field: lgtm.link.v1.WriteEndResultRequest write_end_result = 28;
+     */
+    value: WriteEndResultRequest;
+    case: "writeEndResult";
+  } | {
+    /**
+     * Move the project to another project phase. A project lead.
+     *
+     * @generated from field: lgtm.link.v1.MoveProjectRequest move_project = 29;
+     */
+    value: MoveProjectRequest;
+    case: "moveProject";
+  } | {
+    /**
+     * Open a review round of a sprint. A lead.
+     *
+     * @generated from field: lgtm.link.v1.StartReviewRoundRequest start_review_round = 30;
+     */
+    value: StartReviewRoundRequest;
+    case: "startReviewRound";
+  } | {
+    /**
+     * Close a review round of a sprint. A lead.
+     *
+     * @generated from field: lgtm.link.v1.CloseReviewRoundRequest close_review_round = 31;
+     */
+    value: CloseReviewRoundRequest;
+    case: "closeReviewRound";
+  } | {
+    /**
+     * Start a work project with its own lead. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.StartProjectRequest start_project = 32;
+     */
+    value: StartProjectRequest;
+    case: "startProject";
+  } | {
+    /**
+     * List the repository's work projects. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.ListProjectsRequest list_projects = 33;
+     */
+    value: ListProjectsRequest;
+    case: "listProjects";
+  } | {
+    /**
+     * Read one work project. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.ReadProjectRequest read_project = 34;
+     */
+    value: ReadProjectRequest;
+    case: "readProject";
+  } | {
+    /**
+     * Send a message to a project's lead. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.MessageProjectRequest message_project = 35;
+     */
+    value: MessageProjectRequest;
+    case: "messageProject";
+  } | {
+    /**
+     * Stop a project's lead and its workers. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.StopProjectRequest stop_project = 36;
+     */
+    value: StopProjectRequest;
+    case: "stopProject";
+  } | {
+    /**
+     * Merge a project's branch into its merge target. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.MergeProjectRequest merge_project = 37;
+     */
+    value: MergeProjectRequest;
+    case: "mergeProject";
+  } | {
+    /**
+     * Archive a work project whose agents are final. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.ArchiveProjectRequest archive_project = 38;
+     */
+    value: ArchiveProjectRequest;
+    case: "archiveProject";
+  } | {
+    /**
+     * List the lines of the repository's plan. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.ListPlanRequest list_plan = 39;
+     */
+    value: ListPlanRequest;
+    case: "listPlan";
+  } | {
+    /**
+     * Add or change a line of the plan. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.SetPlanGoalRequest set_plan_goal = 40;
+     */
+    value: SetPlanGoalRequest;
+    case: "setPlanGoal";
+  } | {
+    /**
+     * Remove a line of the plan. The agent of a repository.
+     *
+     * @generated from field: lgtm.link.v1.RemovePlanGoalRequest remove_plan_goal = 41;
+     */
+    value: RemovePlanGoalRequest;
+    case: "removePlanGoal";
   } | { case: undefined; value?: undefined };
 };
 
@@ -174,6 +397,214 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "listWorkers";
   } | {
     /**
+     * The sprint that was planned.
+     *
+     * @generated from field: lgtm.link.v1.PlanSprintResult plan_sprint = 15;
+     */
+    value: PlanSprintResult;
+    case: "planSprint";
+  } | {
+    /**
+     * The sprint as it is now.
+     *
+     * @generated from field: lgtm.link.v1.UpdateSprintResult update_sprint = 16;
+     */
+    value: UpdateSprintResult;
+    case: "updateSprint";
+  } | {
+    /**
+     * The phase and lane the sprint entered.
+     *
+     * @generated from field: lgtm.link.v1.MoveSprintResult move_sprint = 17;
+     */
+    value: MoveSprintResult;
+    case: "moveSprint";
+  } | {
+    /**
+     * The tasks that were added.
+     *
+     * @generated from field: lgtm.link.v1.AddTasksResult add_tasks = 18;
+     */
+    value: AddTasksResult;
+    case: "addTasks";
+  } | {
+    /**
+     * The task as it is now.
+     *
+     * @generated from field: lgtm.link.v1.UpdateTaskResult update_task = 19;
+     */
+    value: UpdateTaskResult;
+    case: "updateTask";
+  } | {
+    /**
+     * How the task's brief was delivered.
+     *
+     * @generated from field: lgtm.link.v1.AssignTaskResult assign_task = 21;
+     */
+    value: AssignTaskResult;
+    case: "assignTask";
+  } | {
+    /**
+     * The tasks that were listed.
+     *
+     * @generated from field: lgtm.link.v1.ListTasksResult list_tasks = 22;
+     */
+    value: ListTasksResult;
+    case: "listTasks";
+  } | {
+    /**
+     * The whole task.
+     *
+     * @generated from field: lgtm.link.v1.ReadTaskResult read_task = 23;
+     */
+    value: ReadTaskResult;
+    case: "readTask";
+  } | {
+    /**
+     * The task the caller now holds.
+     *
+     * @generated from field: lgtm.link.v1.ClaimTaskResult claim_task = 24;
+     */
+    value: ClaimTaskResult;
+    case: "claimTask";
+  } | {
+    /**
+     * The task's new state.
+     *
+     * @generated from field: lgtm.link.v1.FinishTaskResult finish_task = 25;
+     */
+    value: FinishTaskResult;
+    case: "finishTask";
+  } | {
+    /**
+     * The post and the agents it woke.
+     *
+     * @generated from field: lgtm.link.v1.PostResult post = 26;
+     */
+    value: PostResult;
+    case: "post";
+  } | {
+    /**
+     * The posts for the caller.
+     *
+     * @generated from field: lgtm.link.v1.ReadPostsResult read_posts = 27;
+     */
+    value: ReadPostsResult;
+    case: "readPosts";
+  } | {
+    /**
+     * The revision and numbers of the end result.
+     *
+     * @generated from field: lgtm.link.v1.WriteEndResultResult write_end_result = 28;
+     */
+    value: WriteEndResultResult;
+    case: "writeEndResult";
+  } | {
+    /**
+     * The phase the project entered.
+     *
+     * @generated from field: lgtm.link.v1.MoveProjectResult move_project = 29;
+     */
+    value: MoveProjectResult;
+    case: "moveProject";
+  } | {
+    /**
+     * The round that was opened.
+     *
+     * @generated from field: lgtm.link.v1.StartReviewRoundResult start_review_round = 30;
+     */
+    value: StartReviewRoundResult;
+    case: "startReviewRound";
+  } | {
+    /**
+     * The state of the series and the scores of the round.
+     *
+     * @generated from field: lgtm.link.v1.CloseReviewRoundResult close_review_round = 31;
+     */
+    value: CloseReviewRoundResult;
+    case: "closeReviewRound";
+  } | {
+    /**
+     * The project that was started.
+     *
+     * @generated from field: lgtm.link.v1.StartProjectResult start_project = 32;
+     */
+    value: StartProjectResult;
+    case: "startProject";
+  } | {
+    /**
+     * The repository's work projects.
+     *
+     * @generated from field: lgtm.link.v1.ListProjectsResult list_projects = 33;
+     */
+    value: ListProjectsResult;
+    case: "listProjects";
+  } | {
+    /**
+     * The project's state.
+     *
+     * @generated from field: lgtm.link.v1.ReadProjectResult read_project = 34;
+     */
+    value: ReadProjectResult;
+    case: "readProject";
+  } | {
+    /**
+     * How the message reached the project's lead.
+     *
+     * @generated from field: lgtm.link.v1.MessageProjectResult message_project = 35;
+     */
+    value: MessageProjectResult;
+    case: "messageProject";
+  } | {
+    /**
+     * That the stop is asked.
+     *
+     * @generated from field: lgtm.link.v1.StopProjectResult stop_project = 36;
+     */
+    value: StopProjectResult;
+    case: "stopProject";
+  } | {
+    /**
+     * What happened to the merge.
+     *
+     * @generated from field: lgtm.link.v1.MergeProjectResult merge_project = 37;
+     */
+    value: MergeProjectResult;
+    case: "mergeProject";
+  } | {
+    /**
+     * That the project is archived.
+     *
+     * @generated from field: lgtm.link.v1.ArchiveProjectResult archive_project = 38;
+     */
+    value: ArchiveProjectResult;
+    case: "archiveProject";
+  } | {
+    /**
+     * The lines of the plan.
+     *
+     * @generated from field: lgtm.link.v1.ListPlanResult list_plan = 39;
+     */
+    value: ListPlanResult;
+    case: "listPlan";
+  } | {
+    /**
+     * The line that was added or changed.
+     *
+     * @generated from field: lgtm.link.v1.SetPlanGoalResult set_plan_goal = 40;
+     */
+    value: SetPlanGoalResult;
+    case: "setPlanGoal";
+  } | {
+    /**
+     * That the line is removed.
+     *
+     * @generated from field: lgtm.link.v1.RemovePlanGoalResult remove_plan_goal = 41;
+     */
+    value: RemovePlanGoalResult;
+    case: "removePlanGoal";
+  } | {
+    /**
      * The server refused the call.
      *
      * @generated from field: lgtm.link.v1.ToolRefusal refusal = 20;
@@ -203,14 +634,16 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   role: WorkerRole;
 
   /**
-   * The nonblank task, at most 32,768 bytes. It is the worker's first message.
+   * The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
+   * server composes the first message from the board's task, and this text may be empty.
    *
    * @generated from field: string task = 2;
    */
   task: string;
 
   /**
-   * The harness slug, at most 32 bytes. Sprint 7 uses claude.
+   * The harness slug, at most 32 bytes. From stage 1 it may be empty: the server then chooses, by
+   * the rule of reviews of the other vendor for a review task, and the lead's harness otherwise.
    *
    * @generated from field: string harness = 3;
    */
@@ -263,6 +696,29 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 9;
    */
   complexity: WorkerComplexity;
+
+  /**
+   * A task of the board that the worker holds from its start. Its brief becomes the first message.
+   *
+   * @generated from field: optional string task_id = 10;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The sprint of a team lead, which only the project lead starts. Absent for another role.
+   *
+   * @generated from field: optional string sprint_id = 11;
+   */
+  sprintId?: string | undefined;
+
+  /**
+   * The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
+   * a supported slug without repeats. Empty for the named harness only. A list together with
+   * model_id or effort_id is invalid, because those name a choice of one harness.
+   *
+   * @generated from field: repeated string fallback_harnesses = 12;
+   */
+  fallbackHarnesses: string[];
 };
 
 /**
@@ -313,6 +769,29 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: string effort_id = 5;
    */
   effortId: string;
+
+  /**
+   * The label of the task that the worker holds from its start, such as "3.2". Absent without one.
+   *
+   * @generated from field: optional string task_label = 6;
+   */
+  taskLabel?: string | undefined;
+
+  /**
+   * The harness that the worker starts on, whether the lead named it, a fallback was taken, or the
+   * server chose it.
+   *
+   * @generated from field: string harness = 7;
+   */
+  harness: string;
+
+  /**
+   * True when a review runs on the vendor of its subject's holder, because no other vendor was
+   * available.
+   *
+   * @generated from field: bool same_vendor = 8;
+   */
+  sameVendor: boolean;
 };
 
 /**
@@ -596,6 +1075,2500 @@ export declare type ToolRefusal = Message<"lgtm.link.v1.ToolRefusal"> & {
 export declare const ToolRefusalSchema: GenMessage<ToolRefusal>;
 
 /**
+ * PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
+ * the repository, or both. The sprint keeps a copy of the project's effective workflow.
+ *
+ * @generated from message lgtm.link.v1.PlanSprintRequest
+ */
+export declare type PlanSprintRequest = Message<"lgtm.link.v1.PlanSprintRequest"> & {
+  /**
+   * The nonblank name, at most 256 bytes.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The nonblank goal, at most 4,096 bytes.
+   *
+   * @generated from field: string goal = 2;
+   */
+  goal: string;
+
+  /**
+   * The name of the epic the sprint belongs to, at most 128 bytes. Absent without one.
+   *
+   * @generated from field: optional string epic = 3;
+   */
+  epic?: string | undefined;
+
+  /**
+   * The sprint's priority. Unspecified means normal.
+   *
+   * @generated from field: lgtm.link.v1.SprintPriority priority = 4;
+   */
+  priority: SprintPriority;
+
+  /**
+   * The sprints of the same project that this sprint depends on, at most 32.
+   *
+   * @generated from field: repeated string depends_on_sprint_ids = 5;
+   */
+  dependsOnSprintIds: string[];
+
+  /**
+   * The plan as text, at most 32,768 bytes. It may be empty.
+   *
+   * @generated from field: string plan = 6;
+   */
+  plan: string;
+
+  /**
+   * The path of the plan in the repository, at most 1,024 bytes. Absent without one.
+   *
+   * @generated from field: optional string plan_path = 7;
+   */
+  planPath?: string | undefined;
+
+  /**
+   * The numbers of the end result's statements that the sprint delivers, at most 128.
+   *
+   * @generated from field: repeated uint32 statements = 8;
+   */
+  statements: number[];
+
+  /**
+   * True for a fix sprint.
+   *
+   * @generated from field: bool fix = 9;
+   */
+  fix: boolean;
+
+  /**
+   * The reason of a fix sprint, at most 1,024 bytes. Absent for another sprint.
+   *
+   * @generated from field: optional string fix_reason = 10;
+   */
+  fixReason?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PlanSprintRequest.
+ * Use `create(PlanSprintRequestSchema)` to create a new message.
+ */
+export declare const PlanSprintRequestSchema: GenMessage<PlanSprintRequest>;
+
+/**
+ * PlanSprintResult names the planned sprint.
+ *
+ * @generated from message lgtm.link.v1.PlanSprintResult
+ */
+export declare type PlanSprintResult = Message<"lgtm.link.v1.PlanSprintResult"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The sprint's label, its number within the project.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The phase the sprint starts in, the first sprint phase of its workflow.
+   *
+   * @generated from field: string phase_id = 3;
+   */
+  phaseId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PlanSprintResult.
+ * Use `create(PlanSprintResultSchema)` to create a new message.
+ */
+export declare const PlanSprintResultSchema: GenMessage<PlanSprintResult>;
+
+/**
+ * UpdateSprintRequest changes the fields of a sprint that it names. An absent field is unchanged.
+ *
+ * @generated from message lgtm.link.v1.UpdateSprintRequest
+ */
+export declare type UpdateSprintRequest = Message<"lgtm.link.v1.UpdateSprintRequest"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The new name, at most 256 bytes.
+   *
+   * @generated from field: optional string name = 2;
+   */
+  name?: string | undefined;
+
+  /**
+   * The new goal, at most 4,096 bytes.
+   *
+   * @generated from field: optional string goal = 3;
+   */
+  goal?: string | undefined;
+
+  /**
+   * The new epic, at most 128 bytes. Empty removes it.
+   *
+   * @generated from field: optional string epic = 4;
+   */
+  epic?: string | undefined;
+
+  /**
+   * The new priority.
+   *
+   * @generated from field: optional lgtm.link.v1.SprintPriority priority = 5;
+   */
+  priority?: SprintPriority | undefined;
+
+  /**
+   * The new plan text, at most 32,768 bytes.
+   *
+   * @generated from field: optional string plan = 6;
+   */
+  plan?: string | undefined;
+
+  /**
+   * The new path of the plan, at most 1,024 bytes. Empty removes it.
+   *
+   * @generated from field: optional string plan_path = 7;
+   */
+  planPath?: string | undefined;
+
+  /**
+   * The new list of sprints that this sprint depends on. It replaces the whole list when present.
+   *
+   * @generated from field: optional lgtm.link.v1.SprintIds depends_on = 8;
+   */
+  dependsOn?: SprintIds | undefined;
+
+  /**
+   * The new list of statements that the sprint delivers. It replaces the whole list when present.
+   *
+   * @generated from field: optional lgtm.link.v1.StatementNumbers statements = 9;
+   */
+  statements?: StatementNumbers | undefined;
+
+  /**
+   * Whether the sprint is a fix sprint.
+   *
+   * @generated from field: optional bool fix = 10;
+   */
+  fix?: boolean | undefined;
+
+  /**
+   * The new reason of a fix sprint, at most 1,024 bytes.
+   *
+   * @generated from field: optional string fix_reason = 11;
+   */
+  fixReason?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UpdateSprintRequest.
+ * Use `create(UpdateSprintRequestSchema)` to create a new message.
+ */
+export declare const UpdateSprintRequestSchema: GenMessage<UpdateSprintRequest>;
+
+/**
+ * SprintIds is a list of sprint identifiers that replaces another list.
+ *
+ * @generated from message lgtm.link.v1.SprintIds
+ */
+export declare type SprintIds = Message<"lgtm.link.v1.SprintIds"> & {
+  /**
+   * The identifiers, at most 32.
+   *
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.SprintIds.
+ * Use `create(SprintIdsSchema)` to create a new message.
+ */
+export declare const SprintIdsSchema: GenMessage<SprintIds>;
+
+/**
+ * StatementNumbers is a list of statement numbers that replaces another list.
+ *
+ * @generated from message lgtm.link.v1.StatementNumbers
+ */
+export declare type StatementNumbers = Message<"lgtm.link.v1.StatementNumbers"> & {
+  /**
+   * The numbers, at most 128.
+   *
+   * @generated from field: repeated uint32 numbers = 1;
+   */
+  numbers: number[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementNumbers.
+ * Use `create(StatementNumbersSchema)` to create a new message.
+ */
+export declare const StatementNumbersSchema: GenMessage<StatementNumbers>;
+
+/**
+ * UpdateSprintResult is the sprint as it is now.
+ *
+ * @generated from message lgtm.link.v1.UpdateSprintResult
+ */
+export declare type UpdateSprintResult = Message<"lgtm.link.v1.UpdateSprintResult"> & {
+  /**
+   * The sprint after the change.
+   *
+   * @generated from field: lgtm.link.v1.SprintSummary sprint = 1;
+   */
+  sprint?: SprintSummary | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UpdateSprintResult.
+ * Use `create(UpdateSprintResultSchema)` to create a new message.
+ */
+export declare const UpdateSprintResultSchema: GenMessage<UpdateSprintResult>;
+
+/**
+ * SprintSummary is a short record of a sprint.
+ *
+ * @generated from message lgtm.link.v1.SprintSummary
+ */
+export declare type SprintSummary = Message<"lgtm.link.v1.SprintSummary"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The sprint's label.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The sprint's name.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The phase the sprint is in.
+   *
+   * @generated from field: string phase_id = 4;
+   */
+  phaseId: string;
+
+  /**
+   * The lane of the Board that the phase belongs to.
+   *
+   * @generated from field: lgtm.link.v1.SprintLane lane = 5;
+   */
+  lane: SprintLane;
+
+  /**
+   * The number of tasks queued.
+   *
+   * @generated from field: uint32 queued = 6;
+   */
+  queued: number;
+
+  /**
+   * The number of tasks claimed.
+   *
+   * @generated from field: uint32 claimed = 7;
+   */
+  claimed: number;
+
+  /**
+   * The number of tasks in review.
+   *
+   * @generated from field: uint32 review = 8;
+   */
+  review: number;
+
+  /**
+   * The number of tasks blocked.
+   *
+   * @generated from field: uint32 blocked = 9;
+   */
+  blocked: number;
+
+  /**
+   * The number of tasks done.
+   *
+   * @generated from field: uint32 done = 10;
+   */
+  done: number;
+
+  /**
+   * The number of tasks dropped.
+   *
+   * @generated from field: uint32 dropped = 11;
+   */
+  dropped: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SprintSummary.
+ * Use `create(SprintSummarySchema)` to create a new message.
+ */
+export declare const SprintSummarySchema: GenMessage<SprintSummary>;
+
+/**
+ * MoveSprintRequest moves a sprint by a move of its workflow that the workflow gives the lead.
+ *
+ * @generated from message lgtm.link.v1.MoveSprintRequest
+ */
+export declare type MoveSprintRequest = Message<"lgtm.link.v1.MoveSprintRequest"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The phase to enter, at most 64 bytes.
+   *
+   * @generated from field: string to_phase_id = 2;
+   */
+  toPhaseId: string;
+
+  /**
+   * The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+   *
+   * @generated from field: string output = 3;
+   */
+  output: string;
+
+  /**
+   * An https link that goes with the output, at most 2,048 bytes. Absent without one.
+   *
+   * @generated from field: optional string output_url = 4;
+   */
+  outputUrl?: string | undefined;
+
+  /**
+   * The lead's statement, for the gate fix_users_cannot_see, that no person using the product
+   * would notice the change.
+   *
+   * @generated from field: bool users_cannot_see = 5;
+   */
+  usersCannotSee: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MoveSprintRequest.
+ * Use `create(MoveSprintRequestSchema)` to create a new message.
+ */
+export declare const MoveSprintRequestSchema: GenMessage<MoveSprintRequest>;
+
+/**
+ * MoveSprintResult names the phase that the sprint entered.
+ *
+ * @generated from message lgtm.link.v1.MoveSprintResult
+ */
+export declare type MoveSprintResult = Message<"lgtm.link.v1.MoveSprintResult"> & {
+  /**
+   * The phase the sprint is in now.
+   *
+   * @generated from field: string phase_id = 1;
+   */
+  phaseId: string;
+
+  /**
+   * The lane of the Board that the phase belongs to.
+   *
+   * @generated from field: lgtm.link.v1.SprintLane lane = 2;
+   */
+  lane: SprintLane;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MoveSprintResult.
+ * Use `create(MoveSprintResultSchema)` to create a new message.
+ */
+export declare const MoveSprintResultSchema: GenMessage<MoveSprintResult>;
+
+/**
+ * TaskSpec describes one task to add.
+ *
+ * @generated from message lgtm.link.v1.TaskSpec
+ */
+export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
+  /**
+   * The nonblank title, at most 256 bytes.
+   *
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * The nonblank brief, at most 16,384 bytes.
+   *
+   * @generated from field: string brief = 2;
+   */
+  brief: string;
+
+  /**
+   * The task's kind, which decides the role that takes it.
+   *
+   * @generated from field: lgtm.link.v1.TaskKind kind = 3;
+   */
+  kind: TaskKind;
+
+  /**
+   * The files the task may edit, at most 64 paths and 8,192 bytes together.
+   *
+   * @generated from field: repeated string files = 4;
+   */
+  files: string[];
+
+  /**
+   * The tasks it depends on, at most 32: task identifiers, or "#n" for the n-th task of the same
+   * call.
+   *
+   * @generated from field: repeated string depends_on = 5;
+   */
+  dependsOn: string[];
+
+  /**
+   * The checks that say the task is done, at most 4,096 bytes.
+   *
+   * @generated from field: string done_when = 6;
+   */
+  doneWhen: string;
+
+  /**
+   * The task's points, at most 100.
+   *
+   * @generated from field: uint32 points = 7;
+   */
+  points: number;
+
+  /**
+   * How demanding the task is.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 8;
+   */
+  complexity: WorkerComplexity;
+
+  /**
+   * The section of the plan that the task builds, at most 256 bytes. Absent without one.
+   *
+   * @generated from field: optional string plan_section = 9;
+   */
+  planSection?: string | undefined;
+
+  /**
+   * The tests task of the same item, for a build task. The build task then depends on it. A task
+   * identifier, or "#n" for the n-th task of the same call.
+   *
+   * @generated from field: optional string tests_task_id = 10;
+   */
+  testsTaskId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TaskSpec.
+ * Use `create(TaskSpecSchema)` to create a new message.
+ */
+export declare const TaskSpecSchema: GenMessage<TaskSpec>;
+
+/**
+ * AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
+ *
+ * @generated from message lgtm.link.v1.AddTasksRequest
+ */
+export declare type AddTasksRequest = Message<"lgtm.link.v1.AddTasksRequest"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The tasks to add, in order.
+   *
+   * @generated from field: repeated lgtm.link.v1.TaskSpec tasks = 2;
+   */
+  tasks: TaskSpec[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddTasksRequest.
+ * Use `create(AddTasksRequestSchema)` to create a new message.
+ */
+export declare const AddTasksRequestSchema: GenMessage<AddTasksRequest>;
+
+/**
+ * AddTasksResult names the added tasks, in the order of the request.
+ *
+ * @generated from message lgtm.link.v1.AddTasksResult
+ */
+export declare type AddTasksResult = Message<"lgtm.link.v1.AddTasksResult"> & {
+  /**
+   * One reference for each added task.
+   *
+   * @generated from field: repeated lgtm.link.v1.TaskRef tasks = 1;
+   */
+  tasks: TaskRef[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddTasksResult.
+ * Use `create(AddTasksResultSchema)` to create a new message.
+ */
+export declare const AddTasksResultSchema: GenMessage<AddTasksResult>;
+
+/**
+ * TaskRef names one task.
+ *
+ * @generated from message lgtm.link.v1.TaskRef
+ */
+export declare type TaskRef = Message<"lgtm.link.v1.TaskRef"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The task's label, such as "3.2".
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TaskRef.
+ * Use `create(TaskRefSchema)` to create a new message.
+ */
+export declare const TaskRefSchema: GenMessage<TaskRef>;
+
+/**
+ * UpdateTaskRequest changes the fields of a task that it names, or drops it. An absent field is
+ * unchanged.
+ *
+ * @generated from message lgtm.link.v1.UpdateTaskRequest
+ */
+export declare type UpdateTaskRequest = Message<"lgtm.link.v1.UpdateTaskRequest"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The new title, at most 256 bytes.
+   *
+   * @generated from field: optional string title = 2;
+   */
+  title?: string | undefined;
+
+  /**
+   * The new brief, at most 16,384 bytes.
+   *
+   * @generated from field: optional string brief = 3;
+   */
+  brief?: string | undefined;
+
+  /**
+   * The new checks that say the task is done, at most 4,096 bytes.
+   *
+   * @generated from field: optional string done_when = 4;
+   */
+  doneWhen?: string | undefined;
+
+  /**
+   * The new points, at most 100.
+   *
+   * @generated from field: optional uint32 points = 5;
+   */
+  points?: number | undefined;
+
+  /**
+   * The new complexity.
+   *
+   * @generated from field: optional lgtm.link.v1.WorkerComplexity complexity = 6;
+   */
+  complexity?: WorkerComplexity | undefined;
+
+  /**
+   * The new section of the plan, at most 256 bytes. Empty removes it.
+   *
+   * @generated from field: optional string plan_section = 7;
+   */
+  planSection?: string | undefined;
+
+  /**
+   * The new list of files. It replaces the whole list when present.
+   *
+   * @generated from field: optional lgtm.link.v1.TaskPaths files = 8;
+   */
+  files?: TaskPaths | undefined;
+
+  /**
+   * The new list of tasks it depends on. It replaces the whole list when present.
+   *
+   * @generated from field: optional lgtm.link.v1.TaskIds depends_on = 9;
+   */
+  dependsOn?: TaskIds | undefined;
+
+  /**
+   * True drops a queued or blocked task.
+   *
+   * @generated from field: bool drop = 10;
+   */
+  drop: boolean;
+
+  /**
+   * The new tests task of a build task. Empty removes it.
+   *
+   * @generated from field: optional string tests_task_id = 11;
+   */
+  testsTaskId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UpdateTaskRequest.
+ * Use `create(UpdateTaskRequestSchema)` to create a new message.
+ */
+export declare const UpdateTaskRequestSchema: GenMessage<UpdateTaskRequest>;
+
+/**
+ * TaskPaths is a list of paths that replaces another list.
+ *
+ * @generated from message lgtm.link.v1.TaskPaths
+ */
+export declare type TaskPaths = Message<"lgtm.link.v1.TaskPaths"> & {
+  /**
+   * The paths, at most 64 and 8,192 bytes together.
+   *
+   * @generated from field: repeated string paths = 1;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.TaskPaths.
+ * Use `create(TaskPathsSchema)` to create a new message.
+ */
+export declare const TaskPathsSchema: GenMessage<TaskPaths>;
+
+/**
+ * TaskIds is a list of task identifiers that replaces another list.
+ *
+ * @generated from message lgtm.link.v1.TaskIds
+ */
+export declare type TaskIds = Message<"lgtm.link.v1.TaskIds"> & {
+  /**
+   * The identifiers, at most 32.
+   *
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.TaskIds.
+ * Use `create(TaskIdsSchema)` to create a new message.
+ */
+export declare const TaskIdsSchema: GenMessage<TaskIds>;
+
+/**
+ * UpdateTaskResult is the task as it is now.
+ *
+ * @generated from message lgtm.link.v1.UpdateTaskResult
+ */
+export declare type UpdateTaskResult = Message<"lgtm.link.v1.UpdateTaskResult"> & {
+  /**
+   * The task after the change.
+   *
+   * @generated from field: lgtm.link.v1.TaskSummary task = 1;
+   */
+  task?: TaskSummary | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UpdateTaskResult.
+ * Use `create(UpdateTaskResultSchema)` to create a new message.
+ */
+export declare const UpdateTaskResultSchema: GenMessage<UpdateTaskResult>;
+
+/**
+ * AssignTaskRequest gives a task to a living worker of the caller that holds no task. The server
+ * delivers the task's brief to the worker as a message.
+ *
+ * @generated from message lgtm.link.v1.AssignTaskRequest
+ */
+export declare type AssignTaskRequest = Message<"lgtm.link.v1.AssignTaskRequest"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The identifier of the worker.
+   *
+   * @generated from field: string worker_id = 2;
+   */
+  workerId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AssignTaskRequest.
+ * Use `create(AssignTaskRequestSchema)` to create a new message.
+ */
+export declare const AssignTaskRequestSchema: GenMessage<AssignTaskRequest>;
+
+/**
+ * AssignTaskResult says how the brief reached the worker.
+ *
+ * @generated from message lgtm.link.v1.AssignTaskResult
+ */
+export declare type AssignTaskResult = Message<"lgtm.link.v1.AssignTaskResult"> & {
+  /**
+   * How the server sent the brief.
+   *
+   * @generated from field: lgtm.link.v1.MessageWorkerDelivery delivery = 1;
+   */
+  delivery: MessageWorkerDelivery;
+
+  /**
+   * The turn the brief joined or began.
+   *
+   * @generated from field: uint64 turn = 2;
+   */
+  turn: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AssignTaskResult.
+ * Use `create(AssignTaskResultSchema)` to create a new message.
+ */
+export declare const AssignTaskResultSchema: GenMessage<AssignTaskResult>;
+
+/**
+ * ListTasksRequest asks for tasks of the caller's project.
+ *
+ * @generated from message lgtm.link.v1.ListTasksRequest
+ */
+export declare type ListTasksRequest = Message<"lgtm.link.v1.ListTasksRequest"> & {
+  /**
+   * The sprint whose tasks to list. Absent for the sprints of the caller's lead.
+   *
+   * @generated from field: optional string sprint_id = 1;
+   */
+  sprintId?: string | undefined;
+
+  /**
+   * The states to list. Empty for every state.
+   *
+   * @generated from field: repeated lgtm.link.v1.TaskState states = 2;
+   */
+  states: TaskState[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListTasksRequest.
+ * Use `create(ListTasksRequestSchema)` to create a new message.
+ */
+export declare const ListTasksRequestSchema: GenMessage<ListTasksRequest>;
+
+/**
+ * ListTasksResult lists tasks, at most 128 and 61,440 bytes.
+ *
+ * @generated from message lgtm.link.v1.ListTasksResult
+ */
+export declare type ListTasksResult = Message<"lgtm.link.v1.ListTasksResult"> & {
+  /**
+   * The tasks, in the order of their labels.
+   *
+   * @generated from field: repeated lgtm.link.v1.TaskSummary tasks = 1;
+   */
+  tasks: TaskSummary[];
+
+  /**
+   * True when more tasks match than the list holds.
+   *
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListTasksResult.
+ * Use `create(ListTasksResultSchema)` to create a new message.
+ */
+export declare const ListTasksResultSchema: GenMessage<ListTasksResult>;
+
+/**
+ * TaskSummary is a short record of a task.
+ *
+ * @generated from message lgtm.link.v1.TaskSummary
+ */
+export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The task's label, such as "3.2".
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The task's title.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * The task's kind.
+   *
+   * @generated from field: lgtm.link.v1.TaskKind kind = 4;
+   */
+  kind: TaskKind;
+
+  /**
+   * The task's state.
+   *
+   * @generated from field: lgtm.link.v1.TaskState state = 5;
+   */
+  state: TaskState;
+
+  /**
+   * The agent that holds the task. Absent when no agent holds it.
+   *
+   * @generated from field: optional string holder_agent_id = 6;
+   */
+  holderAgentId?: string | undefined;
+
+  /**
+   * The holder's name, such as "Builder 1". Empty when no agent holds it.
+   *
+   * @generated from field: string holder_name = 7;
+   */
+  holderName: string;
+
+  /**
+   * True when the holder stopped or failed and keeps its claim.
+   *
+   * @generated from field: bool holder_ended = 8;
+   */
+  holderEnded: boolean;
+
+  /**
+   * The task's points.
+   *
+   * @generated from field: uint32 points = 9;
+   */
+  points: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TaskSummary.
+ * Use `create(TaskSummarySchema)` to create a new message.
+ */
+export declare const TaskSummarySchema: GenMessage<TaskSummary>;
+
+/**
+ * ReadTaskRequest names one task of the caller's project.
+ *
+ * @generated from message lgtm.link.v1.ReadTaskRequest
+ */
+export declare type ReadTaskRequest = Message<"lgtm.link.v1.ReadTaskRequest"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadTaskRequest.
+ * Use `create(ReadTaskRequestSchema)` to create a new message.
+ */
+export declare const ReadTaskRequestSchema: GenMessage<ReadTaskRequest>;
+
+/**
+ * ReadTaskResult is the whole task.
+ *
+ * @generated from message lgtm.link.v1.ReadTaskResult
+ */
+export declare type ReadTaskResult = Message<"lgtm.link.v1.ReadTaskResult"> & {
+  /**
+   * The short record of the task.
+   *
+   * @generated from field: lgtm.link.v1.TaskSummary task = 1;
+   */
+  task?: TaskSummary | undefined;
+
+  /**
+   * The label of the task's sprint.
+   *
+   * @generated from field: string sprint_label = 2;
+   */
+  sprintLabel: string;
+
+  /**
+   * The task's brief.
+   *
+   * @generated from field: string brief = 3;
+   */
+  brief: string;
+
+  /**
+   * The files the task may edit.
+   *
+   * @generated from field: repeated string files = 4;
+   */
+  files: string[];
+
+  /**
+   * The tasks it depends on.
+   *
+   * @generated from field: repeated lgtm.link.v1.TaskRef depends_on = 5;
+   */
+  dependsOn: TaskRef[];
+
+  /**
+   * The checks that say the task is done.
+   *
+   * @generated from field: string done_when = 6;
+   */
+  doneWhen: string;
+
+  /**
+   * The section of the plan that the task builds. Absent without one.
+   *
+   * @generated from field: optional string plan_section = 7;
+   */
+  planSection?: string | undefined;
+
+  /**
+   * The last outcome. Absent before the task was first finished.
+   *
+   * @generated from field: optional lgtm.link.v1.TaskOutcome outcome = 8;
+   */
+  outcome?: TaskOutcome | undefined;
+
+  /**
+   * The last summary, at most 20,480 bytes.
+   *
+   * @generated from field: string summary = 9;
+   */
+  summary: string;
+
+  /**
+   * The last commit. Absent without one.
+   *
+   * @generated from field: optional string commit = 10;
+   */
+  commit?: string | undefined;
+
+  /**
+   * The summary of the last handoff, cut to 4,096 bytes.
+   *
+   * @generated from field: string handoff_note = 11;
+   */
+  handoffNote: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadTaskResult.
+ * Use `create(ReadTaskResultSchema)` to create a new message.
+ */
+export declare const ReadTaskResultSchema: GenMessage<ReadTaskResult>;
+
+/**
+ * ClaimTaskRequest takes a task for the calling worker.
+ *
+ * @generated from message lgtm.link.v1.ClaimTaskRequest
+ */
+export declare type ClaimTaskRequest = Message<"lgtm.link.v1.ClaimTaskRequest"> & {
+  /**
+   * The task to take. Absent for the oldest ready task of the lead's sprints whose kind matches
+   * the worker's role.
+   *
+   * @generated from field: optional string task_id = 1;
+   */
+  taskId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ClaimTaskRequest.
+ * Use `create(ClaimTaskRequestSchema)` to create a new message.
+ */
+export declare const ClaimTaskRequestSchema: GenMessage<ClaimTaskRequest>;
+
+/**
+ * ClaimTaskResult is the task the caller now holds.
+ *
+ * @generated from message lgtm.link.v1.ClaimTaskResult
+ */
+export declare type ClaimTaskResult = Message<"lgtm.link.v1.ClaimTaskResult"> & {
+  /**
+   * The whole task.
+   *
+   * @generated from field: lgtm.link.v1.ReadTaskResult task = 1;
+   */
+  task?: ReadTaskResult | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ClaimTaskResult.
+ * Use `create(ClaimTaskResultSchema)` to create a new message.
+ */
+export declare const ClaimTaskResultSchema: GenMessage<ClaimTaskResult>;
+
+/**
+ * FinishTaskRequest finishes the caller's task with an outcome.
+ *
+ * @generated from message lgtm.link.v1.FinishTaskRequest
+ */
+export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"> & {
+  /**
+   * The identifier of the task.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The outcome: complete, blocked or handoff.
+   *
+   * @generated from field: lgtm.link.v1.TaskOutcome outcome = 2;
+   */
+  outcome: TaskOutcome;
+
+  /**
+   * The nonblank summary, at most 20,480 bytes.
+   *
+   * @generated from field: string summary = 3;
+   */
+  summary: string;
+
+  /**
+   * The commit, 40 or 64 lowercase hexadecimal characters. Absent without one.
+   *
+   * @generated from field: optional string commit = 4;
+   */
+  commit?: string | undefined;
+
+  /**
+   * The changed files, at most 256 paths and 8,192 bytes together.
+   *
+   * @generated from field: repeated string files_changed = 5;
+   */
+  filesChanged: string[];
+
+  /**
+   * The verdict of a review task. Unspecified for another task.
+   *
+   * @generated from field: lgtm.link.v1.ReviewVerdict verdict = 6;
+   */
+  verdict: ReviewVerdict;
+
+  /**
+   * The grade of a review task, from 0 to 10. Absent for another task.
+   *
+   * @generated from field: optional uint32 grade = 7;
+   */
+  grade?: number | undefined;
+
+  /**
+   * The flags of the model ledger that a review task raises.
+   *
+   * @generated from field: repeated lgtm.link.v1.LedgerFlag flags = 8;
+   */
+  flags: LedgerFlag[];
+
+  /**
+   * The findings of a review task of a round, at most 48.
+   *
+   * @generated from field: repeated lgtm.link.v1.Finding findings = 9;
+   */
+  findings: Finding[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishTaskRequest.
+ * Use `create(FinishTaskRequestSchema)` to create a new message.
+ */
+export declare const FinishTaskRequestSchema: GenMessage<FinishTaskRequest>;
+
+/**
+ * FinishTaskResult is the task's new state.
+ *
+ * @generated from message lgtm.link.v1.FinishTaskResult
+ */
+export declare type FinishTaskResult = Message<"lgtm.link.v1.FinishTaskResult"> & {
+  /**
+   * The state of the task after the finish.
+   *
+   * @generated from field: lgtm.link.v1.TaskState state = 1;
+   */
+  state: TaskState;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishTaskResult.
+ * Use `create(FinishTaskResultSchema)` to create a new message.
+ */
+export declare const FinishTaskResultSchema: GenMessage<FinishTaskResult>;
+
+/**
+ * PostRequest writes a post. Only a post that needs a reply wakes its agent addressees.
+ *
+ * @generated from message lgtm.link.v1.PostRequest
+ */
+export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
+  /**
+   * The agents the post is for, at most 16.
+   *
+   * @generated from field: repeated string to_agent_ids = 1;
+   */
+  toAgentIds: string[];
+
+  /**
+   * True when the post is for the caller's lead.
+   *
+   * @generated from field: bool to_lead = 2;
+   */
+  toLead: boolean;
+
+  /**
+   * True when the post goes to the caller's team channel.
+   *
+   * @generated from field: bool to_team = 3;
+   */
+  toTeam: boolean;
+
+  /**
+   * True when the post is for the owner.
+   *
+   * @generated from field: bool to_owner = 4;
+   */
+  toOwner: boolean;
+
+  /**
+   * The kind of the post.
+   *
+   * @generated from field: lgtm.link.v1.PostKind kind = 5;
+   */
+  kind: PostKind;
+
+  /**
+   * The nonblank text, at most 8,192 bytes.
+   *
+   * @generated from field: string text = 6;
+   */
+  text: string;
+
+  /**
+   * True when the post needs a reply.
+   *
+   * @generated from field: bool needs_reply = 7;
+   */
+  needsReply: boolean;
+
+  /**
+   * The post that this post answers. Absent without one.
+   *
+   * @generated from field: optional string reply_to_post_id = 8;
+   */
+  replyToPostId?: string | undefined;
+
+  /**
+   * The task that the post names. Absent without one.
+   *
+   * @generated from field: optional string task_id = 9;
+   */
+  taskId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PostRequest.
+ * Use `create(PostRequestSchema)` to create a new message.
+ */
+export declare const PostRequestSchema: GenMessage<PostRequest>;
+
+/**
+ * PostResult names the post and the agents it woke.
+ *
+ * @generated from message lgtm.link.v1.PostResult
+ */
+export declare type PostResult = Message<"lgtm.link.v1.PostResult"> & {
+  /**
+   * The identifier of the post.
+   *
+   * @generated from field: string post_id = 1;
+   */
+  postId: string;
+
+  /**
+   * The agents that the post woke.
+   *
+   * @generated from field: repeated string woken_agent_ids = 2;
+   */
+  wokenAgentIds: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.PostResult.
+ * Use `create(PostResultSchema)` to create a new message.
+ */
+export declare const PostResultSchema: GenMessage<PostResult>;
+
+/**
+ * ReadPostsRequest reads the posts for the caller, oldest first, and marks them read.
+ *
+ * @generated from message lgtm.link.v1.ReadPostsRequest
+ */
+export declare type ReadPostsRequest = Message<"lgtm.link.v1.ReadPostsRequest"> & {
+  /**
+   * True includes posts that the caller already read.
+   *
+   * @generated from field: bool include_read = 1;
+   */
+  includeRead: boolean;
+
+  /**
+   * The number of posts, from 1 to 32. Zero means 32.
+   *
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPostsRequest.
+ * Use `create(ReadPostsRequestSchema)` to create a new message.
+ */
+export declare const ReadPostsRequestSchema: GenMessage<ReadPostsRequest>;
+
+/**
+ * ReadPostsResult holds posts until the next would pass 61,440 bytes.
+ *
+ * @generated from message lgtm.link.v1.ReadPostsResult
+ */
+export declare type ReadPostsResult = Message<"lgtm.link.v1.ReadPostsResult"> & {
+  /**
+   * The posts, oldest first.
+   *
+   * @generated from field: repeated lgtm.link.v1.PostView posts = 1;
+   */
+  posts: PostView[];
+
+  /**
+   * True when more posts wait.
+   *
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPostsResult.
+ * Use `create(ReadPostsResultSchema)` to create a new message.
+ */
+export declare const ReadPostsResultSchema: GenMessage<ReadPostsResult>;
+
+/**
+ * PostView is a post as an agent reads it.
+ *
+ * @generated from message lgtm.link.v1.PostView
+ */
+export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
+  /**
+   * The identifier of the post.
+   *
+   * @generated from field: string post_id = 1;
+   */
+  postId: string;
+
+  /**
+   * The name of the post's channel.
+   *
+   * @generated from field: string channel_name = 2;
+   */
+  channelName: string;
+
+  /**
+   * The agent that wrote the post. Absent for the owner.
+   *
+   * @generated from field: optional string author_agent_id = 3;
+   */
+  authorAgentId?: string | undefined;
+
+  /**
+   * The author's name.
+   *
+   * @generated from field: string author_name = 4;
+   */
+  authorName: string;
+
+  /**
+   * True when the owner wrote the post.
+   *
+   * @generated from field: bool from_owner = 5;
+   */
+  fromOwner: boolean;
+
+  /**
+   * The kind of the post.
+   *
+   * @generated from field: lgtm.link.v1.PostKind kind = 6;
+   */
+  kind: PostKind;
+
+  /**
+   * The text of the post.
+   *
+   * @generated from field: string text = 7;
+   */
+  text: string;
+
+  /**
+   * True when the post needs a reply.
+   *
+   * @generated from field: bool needs_reply = 8;
+   */
+  needsReply: boolean;
+
+  /**
+   * The post that this post answers. Absent without one.
+   *
+   * @generated from field: optional string reply_to_post_id = 9;
+   */
+  replyToPostId?: string | undefined;
+
+  /**
+   * The task that the post names. Absent without one.
+   *
+   * @generated from field: optional string task_id = 10;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The server time at which the post was written.
+   *
+   * @generated from field: google.protobuf.Timestamp sent_at = 11;
+   */
+  sentAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PostView.
+ * Use `create(PostViewSchema)` to create a new message.
+ */
+export declare const PostViewSchema: GenMessage<PostView>;
+
+/**
+ * WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
+ * the next number, and a statement keeps its number when its text changes.
+ *
+ * @generated from message lgtm.link.v1.WriteEndResultRequest
+ */
+export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResultRequest"> & {
+  /**
+   * The statements to add or change, at most 128.
+   *
+   * @generated from field: repeated lgtm.link.v1.StatementSpec statements = 1;
+   */
+  statements: StatementSpec[];
+
+  /**
+   * The numbers of the statements to remove.
+   *
+   * @generated from field: repeated uint32 remove_numbers = 2;
+   */
+  removeNumbers: number[];
+
+  /**
+   * The next steps, at most 4,096 bytes. Absent leaves them unchanged.
+   *
+   * @generated from field: optional string next_steps = 3;
+   */
+  nextSteps?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.WriteEndResultRequest.
+ * Use `create(WriteEndResultRequestSchema)` to create a new message.
+ */
+export declare const WriteEndResultRequestSchema: GenMessage<WriteEndResultRequest>;
+
+/**
+ * StatementSpec is one statement to add or change.
+ *
+ * @generated from message lgtm.link.v1.StatementSpec
+ */
+export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
+  /**
+   * The number of the statement to change. Absent adds a statement.
+   *
+   * @generated from field: optional uint32 number = 1;
+   */
+  number?: number | undefined;
+
+  /**
+   * The statement's text, at most 2,048 bytes.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * True when the statement is an exclusion.
+   *
+   * @generated from field: bool exclusion = 3;
+   */
+  exclusion: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementSpec.
+ * Use `create(StatementSpecSchema)` to create a new message.
+ */
+export declare const StatementSpecSchema: GenMessage<StatementSpec>;
+
+/**
+ * WriteEndResultResult names the new revision and every statement's number.
+ *
+ * @generated from message lgtm.link.v1.WriteEndResultResult
+ */
+export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultResult"> & {
+  /**
+   * The revision of the end result after the write.
+   *
+   * @generated from field: uint32 revision = 1;
+   */
+  revision: number;
+
+  /**
+   * The number of every statement, in order.
+   *
+   * @generated from field: repeated uint32 numbers = 2;
+   */
+  numbers: number[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.WriteEndResultResult.
+ * Use `create(WriteEndResultResultSchema)` to create a new message.
+ */
+export declare const WriteEndResultResultSchema: GenMessage<WriteEndResultResult>;
+
+/**
+ * MoveProjectRequest moves the project between project phases by a move that the workflow gives
+ * the lead.
+ *
+ * @generated from message lgtm.link.v1.MoveProjectRequest
+ */
+export declare type MoveProjectRequest = Message<"lgtm.link.v1.MoveProjectRequest"> & {
+  /**
+   * The phase to enter, at most 64 bytes.
+   *
+   * @generated from field: string to_phase_id = 1;
+   */
+  toPhaseId: string;
+
+  /**
+   * The output of the phase that the project leaves, at most 4,096 bytes.
+   *
+   * @generated from field: string output = 2;
+   */
+  output: string;
+
+  /**
+   * An https link that goes with the output, at most 2,048 bytes. Absent without one.
+   *
+   * @generated from field: optional string output_url = 3;
+   */
+  outputUrl?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MoveProjectRequest.
+ * Use `create(MoveProjectRequestSchema)` to create a new message.
+ */
+export declare const MoveProjectRequestSchema: GenMessage<MoveProjectRequest>;
+
+/**
+ * MoveProjectResult names the phase that the project entered.
+ *
+ * @generated from message lgtm.link.v1.MoveProjectResult
+ */
+export declare type MoveProjectResult = Message<"lgtm.link.v1.MoveProjectResult"> & {
+  /**
+   * The phase the project is in now.
+   *
+   * @generated from field: string phase_id = 1;
+   */
+  phaseId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MoveProjectResult.
+ * Use `create(MoveProjectResultSchema)` to create a new message.
+ */
+export declare const MoveProjectResultSchema: GenMessage<MoveProjectResult>;
+
+/**
+ * StartReviewRoundRequest opens the next round of a sprint's plan review or product review.
+ *
+ * @generated from message lgtm.link.v1.StartReviewRoundRequest
+ */
+export declare type StartReviewRoundRequest = Message<"lgtm.link.v1.StartReviewRoundRequest"> & {
+  /**
+   * The identifier of the sprint.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * Whether the series reviews the plan or the product.
+   *
+   * @generated from field: lgtm.link.v1.ReviewSeriesKind kind = 2;
+   */
+  kind: ReviewSeriesKind;
+
+  /**
+   * The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
+   * the changed part, and the round is a full review. Absent without one.
+   *
+   * @generated from field: optional string scope_change = 3;
+   */
+  scopeChange?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartReviewRoundRequest.
+ * Use `create(StartReviewRoundRequestSchema)` to create a new message.
+ */
+export declare const StartReviewRoundRequestSchema: GenMessage<StartReviewRoundRequest>;
+
+/**
+ * StartReviewRoundResult names the series and the round.
+ *
+ * @generated from message lgtm.link.v1.StartReviewRoundResult
+ */
+export declare type StartReviewRoundResult = Message<"lgtm.link.v1.StartReviewRoundResult"> & {
+  /**
+   * The identifier of the review series.
+   *
+   * @generated from field: string series_id = 1;
+   */
+  seriesId: string;
+
+  /**
+   * The number of the round, from 1.
+   *
+   * @generated from field: uint32 round = 2;
+   */
+  round: number;
+
+  /**
+   * Whether the round is a full review or looks only for blockers and majors.
+   *
+   * @generated from field: lgtm.link.v1.ReviewRoundMode mode = 3;
+   */
+  mode: ReviewRoundMode;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartReviewRoundResult.
+ * Use `create(StartReviewRoundResultSchema)` to create a new message.
+ */
+export declare const StartReviewRoundResultSchema: GenMessage<StartReviewRoundResult>;
+
+/**
+ * CloseReviewRoundRequest closes a round, naming the findings that repeat another.
+ *
+ * @generated from message lgtm.link.v1.CloseReviewRoundRequest
+ */
+export declare type CloseReviewRoundRequest = Message<"lgtm.link.v1.CloseReviewRoundRequest"> & {
+  /**
+   * The identifier of the review series.
+   *
+   * @generated from field: string series_id = 1;
+   */
+  seriesId: string;
+
+  /**
+   * The number of the round.
+   *
+   * @generated from field: uint32 round = 2;
+   */
+  round: number;
+
+  /**
+   * The groups of findings that repeat each other.
+   *
+   * @generated from field: repeated lgtm.link.v1.FindingGroup repeats = 3;
+   */
+  repeats: FindingGroup[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CloseReviewRoundRequest.
+ * Use `create(CloseReviewRoundRequestSchema)` to create a new message.
+ */
+export declare const CloseReviewRoundRequestSchema: GenMessage<CloseReviewRoundRequest>;
+
+/**
+ * FindingGroup is a group of findings of which the first is kept and the others repeat it.
+ *
+ * @generated from message lgtm.link.v1.FindingGroup
+ */
+export declare type FindingGroup = Message<"lgtm.link.v1.FindingGroup"> & {
+  /**
+   * The identifiers of the findings, the kept one first.
+   *
+   * @generated from field: repeated string finding_ids = 1;
+   */
+  findingIds: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.FindingGroup.
+ * Use `create(FindingGroupSchema)` to create a new message.
+ */
+export declare const FindingGroupSchema: GenMessage<FindingGroup>;
+
+/**
+ * CloseReviewRoundResult is the state of the series and the scores of the round.
+ *
+ * @generated from message lgtm.link.v1.CloseReviewRoundResult
+ */
+export declare type CloseReviewRoundResult = Message<"lgtm.link.v1.CloseReviewRoundResult"> & {
+  /**
+   * The state of the series after the round.
+   *
+   * @generated from field: lgtm.link.v1.ReviewSeriesState state = 1;
+   */
+  state: ReviewSeriesState;
+
+  /**
+   * The points of each statement in the round.
+   *
+   * @generated from field: repeated lgtm.link.v1.StatementScore scores = 2;
+   */
+  scores: StatementScore[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CloseReviewRoundResult.
+ * Use `create(CloseReviewRoundResultSchema)` to create a new message.
+ */
+export declare const CloseReviewRoundResultSchema: GenMessage<CloseReviewRoundResult>;
+
+/**
+ * Finding is one finding of a review task of a round.
+ *
+ * @generated from message lgtm.link.v1.Finding
+ */
+export declare type Finding = Message<"lgtm.link.v1.Finding"> & {
+  /**
+   * The statement the finding names, such as E3, P12 or O1, at most 16 bytes. Empty for none, and
+   * then the finding counts no points.
+   *
+   * @generated from field: string statement = 1;
+   */
+  statement: string;
+
+  /**
+   * The severity of a finding of a plan review.
+   *
+   * @generated from field: lgtm.link.v1.FindingSeverity severity = 2;
+   */
+  severity: FindingSeverity;
+
+  /**
+   * The risk score of a finding of a product review. Absent for a plan review.
+   *
+   * @generated from field: optional uint32 risk_score = 3;
+   */
+  riskScore?: number | undefined;
+
+  /**
+   * The nonblank text, at most 384 bytes.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.Finding.
+ * Use `create(FindingSchema)` to create a new message.
+ */
+export declare const FindingSchema: GenMessage<Finding>;
+
+/**
+ * StatementScore is the points of one statement in one round.
+ *
+ * @generated from message lgtm.link.v1.StatementScore
+ */
+export declare type StatementScore = Message<"lgtm.link.v1.StatementScore"> & {
+  /**
+   * The statement, such as E3.
+   *
+   * @generated from field: string statement = 1;
+   */
+  statement: string;
+
+  /**
+   * The points of the statement in the round.
+   *
+   * @generated from field: uint32 points = 2;
+   */
+  points: number;
+
+  /**
+   * The statement's share of the round's points, in percent.
+   *
+   * @generated from field: uint32 share_percent = 3;
+   */
+  sharePercent: number;
+
+  /**
+   * True when the statement is stuck.
+   *
+   * @generated from field: bool stuck = 4;
+   */
+  stuck: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementScore.
+ * Use `create(StatementScoreSchema)` to create a new message.
+ */
+export declare const StatementScoreSchema: GenMessage<StatementScore>;
+
+/**
+ * StartProjectRequest starts a work project of the caller's repository, on the caller's machine,
+ * with a worktree made from the main checkout.
+ *
+ * @generated from message lgtm.link.v1.StartProjectRequest
+ */
+export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequest"> & {
+  /**
+   * The nonblank goal, at most 32,768 bytes. It is the lead's first message.
+   *
+   * @generated from field: string goal = 1;
+   */
+  goal: string;
+
+  /**
+   * The harness slug of the lead, at most 32 bytes.
+   *
+   * @generated from field: string harness = 2;
+   */
+  harness: string;
+
+  /**
+   * The model identifier, at most 128 bytes. Absent for the registry's choice.
+   *
+   * @generated from field: optional string model_id = 3;
+   */
+  modelId?: string | undefined;
+
+  /**
+   * The effort identifier, at most 128 bytes. Absent for the registry's choice.
+   *
+   * @generated from field: optional string effort_id = 4;
+   */
+  effortId?: string | undefined;
+
+  /**
+   * The lead's permission level, at most the caller's. Absent for automatic review, or for the
+   * caller's level when that is narrower.
+   *
+   * @generated from field: optional lgtm.link.v1.PermissionLevel permission_level = 5;
+   */
+  permissionLevel?: PermissionLevel | undefined;
+
+  /**
+   * How demanding the project is, for the registry's choice of a lead.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 6;
+   */
+  complexity: WorkerComplexity;
+
+  /**
+   * The branch the project merges into, at most 255 bytes. Absent for the repository's main branch.
+   *
+   * @generated from field: optional string merge_target = 7;
+   */
+  mergeTarget?: string | undefined;
+
+  /**
+   * The line of the plan that the project carries. Absent without one.
+   *
+   * @generated from field: optional string plan_goal_id = 8;
+   */
+  planGoalId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartProjectRequest.
+ * Use `create(StartProjectRequestSchema)` to create a new message.
+ */
+export declare const StartProjectRequestSchema: GenMessage<StartProjectRequest>;
+
+/**
+ * StartProjectResult names the project and its lead.
+ *
+ * @generated from message lgtm.link.v1.StartProjectResult
+ */
+export declare type StartProjectResult = Message<"lgtm.link.v1.StartProjectResult"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The project's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The identifier of the project's lead.
+   *
+   * @generated from field: string lead_id = 3;
+   */
+  leadId: string;
+
+  /**
+   * The project's branch.
+   *
+   * @generated from field: string branch = 4;
+   */
+  branch: string;
+
+  /**
+   * The model the lead starts with. Empty for the adapter's default.
+   *
+   * @generated from field: string model_id = 5;
+   */
+  modelId: string;
+
+  /**
+   * The effort the lead starts with. Empty for the adapter's default.
+   *
+   * @generated from field: string effort_id = 6;
+   */
+  effortId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartProjectResult.
+ * Use `create(StartProjectResultSchema)` to create a new message.
+ */
+export declare const StartProjectResultSchema: GenMessage<StartProjectResult>;
+
+/**
+ * ListProjectsRequest asks for the repository's work projects that are not archived.
+ *
+ * @generated from message lgtm.link.v1.ListProjectsRequest
+ */
+export declare type ListProjectsRequest = Message<"lgtm.link.v1.ListProjectsRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListProjectsRequest.
+ * Use `create(ListProjectsRequestSchema)` to create a new message.
+ */
+export declare const ListProjectsRequestSchema: GenMessage<ListProjectsRequest>;
+
+/**
+ * ListProjectsResult lists the repository's work projects.
+ *
+ * @generated from message lgtm.link.v1.ListProjectsResult
+ */
+export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResult"> & {
+  /**
+   * Each work project of the repository that is not archived.
+   *
+   * @generated from field: repeated lgtm.link.v1.ProjectSummary projects = 1;
+   */
+  projects: ProjectSummary[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListProjectsResult.
+ * Use `create(ListProjectsResultSchema)` to create a new message.
+ */
+export declare const ListProjectsResultSchema: GenMessage<ListProjectsResult>;
+
+/**
+ * ProjectSummary is a short record of a work project.
+ *
+ * @generated from message lgtm.link.v1.ProjectSummary
+ */
+export declare type ProjectSummary = Message<"lgtm.link.v1.ProjectSummary"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The project's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The state of the project's lead.
+   *
+   * @generated from field: lgtm.link.v1.WorkerState lead_state = 3;
+   */
+  leadState: WorkerState;
+
+  /**
+   * The project's branch.
+   *
+   * @generated from field: string branch = 4;
+   */
+  branch: string;
+
+  /**
+   * The state of the project's merge.
+   *
+   * @generated from field: lgtm.link.v1.ProjectMergeState merge_state = 5;
+   */
+  mergeState: ProjectMergeState;
+
+  /**
+   * True when the caller started the project.
+   *
+   * @generated from field: bool started_by_caller = 6;
+   */
+  startedByCaller: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProjectSummary.
+ * Use `create(ProjectSummarySchema)` to create a new message.
+ */
+export declare const ProjectSummarySchema: GenMessage<ProjectSummary>;
+
+/**
+ * ReadProjectRequest names one work project of the caller's repository.
+ *
+ * @generated from message lgtm.link.v1.ReadProjectRequest
+ */
+export declare type ReadProjectRequest = Message<"lgtm.link.v1.ReadProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadProjectRequest.
+ * Use `create(ReadProjectRequestSchema)` to create a new message.
+ */
+export declare const ReadProjectRequestSchema: GenMessage<ReadProjectRequest>;
+
+/**
+ * ReadProjectResult is the state of a project and its lead.
+ *
+ * @generated from message lgtm.link.v1.ReadProjectResult
+ */
+export declare type ReadProjectResult = Message<"lgtm.link.v1.ReadProjectResult"> & {
+  /**
+   * The project's name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The state of the project's lead.
+   *
+   * @generated from field: lgtm.link.v1.WorkerState lead_state = 2;
+   */
+  leadState: WorkerState;
+
+  /**
+   * The lead's active turn, present only while that turn is active.
+   *
+   * @generated from field: optional uint64 active_turn = 3;
+   */
+  activeTurn?: bigint | undefined;
+
+  /**
+   * The server's sentence for the lead's failure, at most 1,024 bytes. Present only for a failed
+   * lead.
+   *
+   * @generated from field: optional string failure = 4;
+   */
+  failure?: string | undefined;
+
+  /**
+   * The project's branch.
+   *
+   * @generated from field: string branch = 5;
+   */
+  branch: string;
+
+  /**
+   * The folder the lead runs in, at most 8,192 bytes.
+   *
+   * @generated from field: string folder = 6;
+   */
+  folder: string;
+
+  /**
+   * The branch the project merges into.
+   *
+   * @generated from field: string merge_target = 7;
+   */
+  mergeTarget: string;
+
+  /**
+   * The state of the project's merge.
+   *
+   * @generated from field: lgtm.link.v1.ProjectMergeState merge_state = 8;
+   */
+  mergeState: ProjectMergeState;
+
+  /**
+   * The merge commit of a merged project. Absent otherwise.
+   *
+   * @generated from field: optional string merge_commit = 9;
+   */
+  mergeCommit?: string | undefined;
+
+  /**
+   * The conflicted files of a refused merge, at most 50.
+   *
+   * @generated from field: repeated string conflicted_paths = 10;
+   */
+  conflictedPaths: string[];
+
+  /**
+   * The text of the lead's last finished turn, at most 16,384 bytes.
+   *
+   * @generated from field: string last_answer = 11;
+   */
+  lastAnswer: string;
+
+  /**
+   * True when the last answer was cut.
+   *
+   * @generated from field: bool last_answer_cut = 12;
+   */
+  lastAnswerCut: boolean;
+
+  /**
+   * A short record of each worker of the project.
+   *
+   * @generated from field: repeated lgtm.link.v1.WorkerSummary workers = 13;
+   */
+  workers: WorkerSummary[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadProjectResult.
+ * Use `create(ReadProjectResultSchema)` to create a new message.
+ */
+export declare const ReadProjectResultSchema: GenMessage<ReadProjectResult>;
+
+/**
+ * MessageProjectRequest sends a message to a project's lead.
+ *
+ * @generated from message lgtm.link.v1.MessageProjectRequest
+ */
+export declare type MessageProjectRequest = Message<"lgtm.link.v1.MessageProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The nonblank message, at most 32,768 bytes.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MessageProjectRequest.
+ * Use `create(MessageProjectRequestSchema)` to create a new message.
+ */
+export declare const MessageProjectRequestSchema: GenMessage<MessageProjectRequest>;
+
+/**
+ * MessageProjectResult says how the message reached the lead.
+ *
+ * @generated from message lgtm.link.v1.MessageProjectResult
+ */
+export declare type MessageProjectResult = Message<"lgtm.link.v1.MessageProjectResult"> & {
+  /**
+   * Whether the message steered the lead's running turn or began a turn.
+   *
+   * @generated from field: lgtm.link.v1.MessageWorkerDelivery delivery = 1;
+   */
+  delivery: MessageWorkerDelivery;
+
+  /**
+   * The turn the message joined or began.
+   *
+   * @generated from field: uint64 turn = 2;
+   */
+  turn: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MessageProjectResult.
+ * Use `create(MessageProjectResultSchema)` to create a new message.
+ */
+export declare const MessageProjectResultSchema: GenMessage<MessageProjectResult>;
+
+/**
+ * StopProjectRequest asks the server to stop a project's lead and every living worker of it.
+ *
+ * @generated from message lgtm.link.v1.StopProjectRequest
+ */
+export declare type StopProjectRequest = Message<"lgtm.link.v1.StopProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StopProjectRequest.
+ * Use `create(StopProjectRequestSchema)` to create a new message.
+ */
+export declare const StopProjectRequestSchema: GenMessage<StopProjectRequest>;
+
+/**
+ * StopProjectResult says that the stop is asked.
+ *
+ * @generated from message lgtm.link.v1.StopProjectResult
+ */
+export declare type StopProjectResult = Message<"lgtm.link.v1.StopProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.StopProjectResult.
+ * Use `create(StopProjectResultSchema)` to create a new message.
+ */
+export declare const StopProjectResultSchema: GenMessage<StopProjectResult>;
+
+/**
+ * MergeProjectRequest merges a project's branch into its merge target. A merge into the base
+ * branch waits for the owner's approval.
+ *
+ * @generated from message lgtm.link.v1.MergeProjectRequest
+ */
+export declare type MergeProjectRequest = Message<"lgtm.link.v1.MergeProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The message of the merge commit, at most 4,096 bytes. Absent for a fixed message.
+   *
+   * @generated from field: optional string message = 2;
+   */
+  message?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MergeProjectRequest.
+ * Use `create(MergeProjectRequestSchema)` to create a new message.
+ */
+export declare const MergeProjectRequestSchema: GenMessage<MergeProjectRequest>;
+
+/**
+ * MergeProjectResult says what happened to the merge.
+ *
+ * @generated from message lgtm.link.v1.MergeProjectResult
+ */
+export declare type MergeProjectResult = Message<"lgtm.link.v1.MergeProjectResult"> & {
+  /**
+   * Whether the merge was sent, waits for the owner, or was done already.
+   *
+   * @generated from field: lgtm.link.v1.MergeProjectOutcome outcome = 1;
+   */
+  outcome: MergeProjectOutcome;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MergeProjectResult.
+ * Use `create(MergeProjectResultSchema)` to create a new message.
+ */
+export declare const MergeProjectResultSchema: GenMessage<MergeProjectResult>;
+
+/**
+ * ArchiveProjectRequest archives a work project whose agents are all final.
+ *
+ * @generated from message lgtm.link.v1.ArchiveProjectRequest
+ */
+export declare type ArchiveProjectRequest = Message<"lgtm.link.v1.ArchiveProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchiveProjectRequest.
+ * Use `create(ArchiveProjectRequestSchema)` to create a new message.
+ */
+export declare const ArchiveProjectRequestSchema: GenMessage<ArchiveProjectRequest>;
+
+/**
+ * ArchiveProjectResult says that the project is archived.
+ *
+ * @generated from message lgtm.link.v1.ArchiveProjectResult
+ */
+export declare type ArchiveProjectResult = Message<"lgtm.link.v1.ArchiveProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchiveProjectResult.
+ * Use `create(ArchiveProjectResultSchema)` to create a new message.
+ */
+export declare const ArchiveProjectResultSchema: GenMessage<ArchiveProjectResult>;
+
+/**
+ * ListPlanRequest asks for every line of the repository's plan.
+ *
+ * @generated from message lgtm.link.v1.ListPlanRequest
+ */
+export declare type ListPlanRequest = Message<"lgtm.link.v1.ListPlanRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListPlanRequest.
+ * Use `create(ListPlanRequestSchema)` to create a new message.
+ */
+export declare const ListPlanRequestSchema: GenMessage<ListPlanRequest>;
+
+/**
+ * ListPlanResult holds the lines of the plan, in their order.
+ *
+ * @generated from message lgtm.link.v1.ListPlanResult
+ */
+export declare type ListPlanResult = Message<"lgtm.link.v1.ListPlanResult"> & {
+  /**
+   * The lines, at most 100.
+   *
+   * @generated from field: repeated lgtm.link.v1.PlanLine lines = 1;
+   */
+  lines: PlanLine[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListPlanResult.
+ * Use `create(ListPlanResultSchema)` to create a new message.
+ */
+export declare const ListPlanResultSchema: GenMessage<ListPlanResult>;
+
+/**
+ * PlanLine is one line of a repository's plan.
+ *
+ * @generated from message lgtm.link.v1.PlanLine
+ */
+export declare type PlanLine = Message<"lgtm.link.v1.PlanLine"> & {
+  /**
+   * The identifier of the line.
+   *
+   * @generated from field: string goal_id = 1;
+   */
+  goalId: string;
+
+  /**
+   * The line's title, at most 256 bytes.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * Whether the line is open or done.
+   *
+   * @generated from field: lgtm.link.v1.PlanGoalState state = 3;
+   */
+  state: PlanGoalState;
+
+  /**
+   * The project that carries the line. Absent without one.
+   *
+   * @generated from field: optional string project_id = 4;
+   */
+  projectId?: string | undefined;
+
+  /**
+   * A note, at most 512 bytes. Absent without one.
+   *
+   * @generated from field: optional string note = 5;
+   */
+  note?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PlanLine.
+ * Use `create(PlanLineSchema)` to create a new message.
+ */
+export declare const PlanLineSchema: GenMessage<PlanLine>;
+
+/**
+ * SetPlanGoalRequest adds a line to the plan, or changes one.
+ *
+ * @generated from message lgtm.link.v1.SetPlanGoalRequest
+ */
+export declare type SetPlanGoalRequest = Message<"lgtm.link.v1.SetPlanGoalRequest"> & {
+  /**
+   * The line to change. Absent adds a line.
+   *
+   * @generated from field: optional string goal_id = 1;
+   */
+  goalId?: string | undefined;
+
+  /**
+   * The line's title, at most 256 bytes.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * Whether the line is open or done.
+   *
+   * @generated from field: lgtm.link.v1.PlanGoalState state = 3;
+   */
+  state: PlanGoalState;
+
+  /**
+   * A note, at most 512 bytes. Absent without one.
+   *
+   * @generated from field: optional string note = 4;
+   */
+  note?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetPlanGoalRequest.
+ * Use `create(SetPlanGoalRequestSchema)` to create a new message.
+ */
+export declare const SetPlanGoalRequestSchema: GenMessage<SetPlanGoalRequest>;
+
+/**
+ * SetPlanGoalResult names the line.
+ *
+ * @generated from message lgtm.link.v1.SetPlanGoalResult
+ */
+export declare type SetPlanGoalResult = Message<"lgtm.link.v1.SetPlanGoalResult"> & {
+  /**
+   * The identifier of the line.
+   *
+   * @generated from field: string goal_id = 1;
+   */
+  goalId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetPlanGoalResult.
+ * Use `create(SetPlanGoalResultSchema)` to create a new message.
+ */
+export declare const SetPlanGoalResultSchema: GenMessage<SetPlanGoalResult>;
+
+/**
+ * RemovePlanGoalRequest removes a line of the plan.
+ *
+ * @generated from message lgtm.link.v1.RemovePlanGoalRequest
+ */
+export declare type RemovePlanGoalRequest = Message<"lgtm.link.v1.RemovePlanGoalRequest"> & {
+  /**
+   * The identifier of the line.
+   *
+   * @generated from field: string goal_id = 1;
+   */
+  goalId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RemovePlanGoalRequest.
+ * Use `create(RemovePlanGoalRequestSchema)` to create a new message.
+ */
+export declare const RemovePlanGoalRequestSchema: GenMessage<RemovePlanGoalRequest>;
+
+/**
+ * RemovePlanGoalResult says that the line is removed.
+ *
+ * @generated from message lgtm.link.v1.RemovePlanGoalResult
+ */
+export declare type RemovePlanGoalResult = Message<"lgtm.link.v1.RemovePlanGoalResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.RemovePlanGoalResult.
+ * Use `create(RemovePlanGoalResultSchema)` to create a new message.
+ */
+export declare const RemovePlanGoalResultSchema: GenMessage<RemovePlanGoalResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -658,6 +3631,13 @@ export enum WorkerRole {
    * @generated from enum value: WORKER_ROLE_REVIEWER = 3;
    */
   REVIEWER = 3,
+
+  /**
+   * The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+   *
+   * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
+   */
+  TEAM_LEAD = 4,
 }
 
 /**
@@ -768,7 +3748,8 @@ export enum ToolRefusalKind {
   UNSPECIFIED = 0,
 
   /**
-   * The caller has no tools, because it is not a lead.
+   * The tool belongs to a lead, and the caller is not one. The agent of a repository counts as a
+   * lead.
    *
    * @generated from enum value: TOOL_REFUSAL_KIND_NOT_A_LEAD = 1;
    */
@@ -850,10 +3831,898 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_OTHER = 12;
    */
   OTHER = 12,
+
+  /**
+   * The tool belongs to a worker, and the caller is not one.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_A_WORKER = 13;
+   */
+  NOT_A_WORKER = 13,
+
+  /**
+   * The sprint does not exist, or it is not the caller's to act on.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_SPRINT_UNKNOWN = 14;
+   */
+  SPRINT_UNKNOWN = 14,
+
+  /**
+   * The task does not exist, or it is not the caller's to act on.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_UNKNOWN = 15;
+   */
+  TASK_UNKNOWN = 15,
+
+  /**
+   * A task that the task depends on is not done.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_NOT_READY = 16;
+   */
+  TASK_NOT_READY = 16,
+
+  /**
+   * A claimed task of the same sprint names one of the task's files.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_FILES_HELD = 17;
+   */
+  TASK_FILES_HELD = 17,
+
+  /**
+   * Another worker holds the task.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_HELD = 18;
+   */
+  TASK_HELD = 18,
+
+  /**
+   * The task's kind does not match the worker's role.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH = 19;
+   */
+  TASK_ROLE_MISMATCH = 19,
+
+  /**
+   * The caller already holds another task.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER = 20;
+   */
+  TASK_ALREADY_HELD_BY_CALLER = 20,
+
+  /**
+   * No task of the caller's lead's sprints is ready for the caller's role.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NO_TASK_READY = 21;
+   */
+  NO_TASK_READY = 21,
+
+  /**
+   * The change is not allowed in the task's state.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TASK_STATE = 22;
+   */
+  TASK_STATE = 22,
+
+  /**
+   * The workflow has no such move from the sprint's or the project's phase.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_MOVE_UNKNOWN = 23;
+   */
+  MOVE_UNKNOWN = 23,
+
+  /**
+   * The workflow gives the move to the owner.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_MOVE_BY_OWNER = 24;
+   */
+  MOVE_BY_OWNER = 24,
+
+  /**
+   * An addressee of the post cannot be reached from the caller.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_POST_UNREACHABLE = 25;
+   */
+  POST_UNREACHABLE = 25,
+
+  /**
+   * The caller has 16 open posts that need a reply.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS = 26;
+   */
+  TOO_MANY_OPEN_POSTS = 26,
+
+  /**
+   * The gate of the move is not met.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_GATE_NOT_MET = 27;
+   */
+  GATE_NOT_MET = 27,
+
+  /**
+   * The owner agreed the end result, so the lead cannot change it.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_END_RESULT_AGREED = 28;
+   */
+  END_RESULT_AGREED = 28,
+
+  /**
+   * The project is in 1 Define, so no sprint is planned yet.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE = 29;
+   */
+  PROJECT_IN_DEFINE = 29,
+
+  /**
+   * The tool belongs to the project lead, and the caller is a team lead.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD = 30;
+   */
+  NOT_PROJECT_LEAD = 30,
+
+  /**
+   * No harness of another vendor is available, and the workflow requires one.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NO_OTHER_VENDOR = 31;
+   */
+  NO_OTHER_VENDOR = 31,
+
+  /**
+   * The caller finished the tests task that the build task names, and tests are written first.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_TESTS_AUTHOR = 32;
+   */
+  TESTS_AUTHOR = 32,
+
+  /**
+   * The claim would put the team above the workflow's cap of points.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_POINTS_CAP = 33;
+   */
+  POINTS_CAP = 33,
+
+  /**
+   * The review series has no open blocker or major, so no further round opens.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_REVIEW_CLEAN = 34;
+   */
+  REVIEW_CLEAN = 34,
+
+  /**
+   * The next round waits for the owner's approval.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL = 35;
+   */
+  ROUND_NEEDS_APPROVAL = 35,
+
+  /**
+   * A stuck statement waits for the owner.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_STATEMENT_STUCK = 36;
+   */
+  STATEMENT_STUCK = 36,
+
+  /**
+   * The workflow's plan review is off.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF = 37;
+   */
+  PLAN_REVIEW_OFF = 37,
+
+  /**
+   * The review series or its round does not exist.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_SERIES_UNKNOWN = 38;
+   */
+  SERIES_UNKNOWN = 38,
+
+  /**
+   * Every permitted harness, model and effort is close to a usage limit.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT = 39;
+   */
+  ACCOUNT_USAGE_LIMIT = 39,
+
+  /**
+   * The tool belongs to the agent of a repository, and the caller is not one.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT = 40;
+   */
+  NOT_A_REPOSITORY_AGENT = 40,
+
+  /**
+   * The project does not exist, or it is not a work project of the caller's repository.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
+   */
+  UNKNOWN_PROJECT = 41,
+
+  /**
+   * An agent of the project is not final, so it cannot be archived.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_PROJECT_LIVING = 42;
+   */
+  PROJECT_LIVING = 42,
+
+  /**
+   * The project cannot be merged through LGTM Studio, because its worktree was not made from the
+   * main checkout.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE = 43;
+   */
+  MERGE_UNAVAILABLE = 43,
+
+  /**
+   * The plan holds 100 lines.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_PLAN_FULL = 44;
+   */
+  PLAN_FULL = 44,
+
+  /**
+   * The line of the plan does not exist.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL = 45;
+   */
+  UNKNOWN_PLAN_GOAL = 45,
 }
 
 /**
  * Describes the enum lgtm.link.v1.ToolRefusalKind.
  */
 export declare const ToolRefusalKindSchema: GenEnum<ToolRefusalKind>;
+
+/**
+ * TaskKind decides which role takes a task.
+ *
+ * @generated from enum lgtm.link.v1.TaskKind
+ */
+export enum TaskKind {
+  /**
+   * @generated from enum value: TASK_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A builder takes it.
+   *
+   * @generated from enum value: TASK_KIND_BUILD = 1;
+   */
+  BUILD = 1,
+
+  /**
+   * A test writer takes it.
+   *
+   * @generated from enum value: TASK_KIND_TESTS = 2;
+   */
+  TESTS = 2,
+
+  /**
+   * A reviewer takes it.
+   *
+   * @generated from enum value: TASK_KIND_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * Any worker takes it.
+   *
+   * @generated from enum value: TASK_KIND_OTHER = 4;
+   */
+  OTHER = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.TaskKind.
+ */
+export declare const TaskKindSchema: GenEnum<TaskKind>;
+
+/**
+ * TaskState is the state of a task on the board.
+ *
+ * @generated from enum lgtm.link.v1.TaskState
+ */
+export enum TaskState {
+  /**
+   * @generated from enum value: TASK_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The task waits for a holder.
+   *
+   * @generated from enum value: TASK_STATE_QUEUED = 1;
+   */
+  QUEUED = 1,
+
+  /**
+   * A worker holds the task.
+   *
+   * @generated from enum value: TASK_STATE_CLAIMED = 2;
+   */
+  CLAIMED = 2,
+
+  /**
+   * The task is finished and waits for its review.
+   *
+   * @generated from enum value: TASK_STATE_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * The holder finished the task as blocked.
+   *
+   * @generated from enum value: TASK_STATE_BLOCKED = 4;
+   */
+  BLOCKED = 4,
+
+  /**
+   * The task is done.
+   *
+   * @generated from enum value: TASK_STATE_DONE = 5;
+   */
+  DONE = 5,
+
+  /**
+   * The task was dropped and stays visible.
+   *
+   * @generated from enum value: TASK_STATE_DROPPED = 6;
+   */
+  DROPPED = 6,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.TaskState.
+ */
+export declare const TaskStateSchema: GenEnum<TaskState>;
+
+/**
+ * TaskOutcome is how a holder finished a task.
+ *
+ * @generated from enum lgtm.link.v1.TaskOutcome
+ */
+export enum TaskOutcome {
+  /**
+   * @generated from enum value: TASK_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The work is complete.
+   *
+   * @generated from enum value: TASK_OUTCOME_COMPLETE = 1;
+   */
+  COMPLETE = 1,
+
+  /**
+   * The work is blocked, and the lead decides.
+   *
+   * @generated from enum value: TASK_OUTCOME_BLOCKED = 2;
+   */
+  BLOCKED = 2,
+
+  /**
+   * The holder hands the task back with a note for the next holder.
+   *
+   * @generated from enum value: TASK_OUTCOME_HANDOFF = 3;
+   */
+  HANDOFF = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.TaskOutcome.
+ */
+export declare const TaskOutcomeSchema: GenEnum<TaskOutcome>;
+
+/**
+ * PostKind is the kind of a post.
+ *
+ * @generated from enum lgtm.link.v1.PostKind
+ */
+export enum PostKind {
+  /**
+   * @generated from enum value: POST_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A note that informs.
+   *
+   * @generated from enum value: POST_KIND_NOTE = 1;
+   */
+  NOTE = 1,
+
+  /**
+   * A question to the addressees.
+   *
+   * @generated from enum value: POST_KIND_QUESTION = 2;
+   */
+  QUESTION = 2,
+
+  /**
+   * A request to do something.
+   *
+   * @generated from enum value: POST_KIND_REQUEST = 3;
+   */
+  REQUEST = 3,
+
+  /**
+   * A handoff of work to the addressees.
+   *
+   * @generated from enum value: POST_KIND_HANDOFF = 4;
+   */
+  HANDOFF = 4,
+
+  /**
+   * A report that the author is blocked.
+   *
+   * @generated from enum value: POST_KIND_BLOCKED = 5;
+   */
+  BLOCKED = 5,
+
+  /**
+   * A report that the author is done.
+   *
+   * @generated from enum value: POST_KIND_DONE = 6;
+   */
+  DONE = 6,
+
+  /**
+   * A decision that the author took.
+   *
+   * @generated from enum value: POST_KIND_DECISION = 7;
+   */
+  DECISION = 7,
+
+  /**
+   * An answer to another post.
+   *
+   * @generated from enum value: POST_KIND_ANSWER = 8;
+   */
+  ANSWER = 8,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PostKind.
+ */
+export declare const PostKindSchema: GenEnum<PostKind>;
+
+/**
+ * SprintPriority is the priority of a sprint.
+ *
+ * @generated from enum lgtm.link.v1.SprintPriority
+ */
+export enum SprintPriority {
+  /**
+   * @generated from enum value: SPRINT_PRIORITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The sprint has a low priority.
+   *
+   * @generated from enum value: SPRINT_PRIORITY_LOW = 1;
+   */
+  LOW = 1,
+
+  /**
+   * The sprint has a normal priority.
+   *
+   * @generated from enum value: SPRINT_PRIORITY_NORMAL = 2;
+   */
+  NORMAL = 2,
+
+  /**
+   * The sprint has a high priority.
+   *
+   * @generated from enum value: SPRINT_PRIORITY_HIGH = 3;
+   */
+  HIGH = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.SprintPriority.
+ */
+export declare const SprintPrioritySchema: GenEnum<SprintPriority>;
+
+/**
+ * SprintLane is the lane of the Board that a phase belongs to.
+ *
+ * @generated from enum lgtm.link.v1.SprintLane
+ */
+export enum SprintLane {
+  /**
+   * @generated from enum value: SPRINT_LANE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The sprint is planned.
+   *
+   * @generated from enum value: SPRINT_LANE_PLANNED = 1;
+   */
+  PLANNED = 1,
+
+  /**
+   * The sprint is in progress.
+   *
+   * @generated from enum value: SPRINT_LANE_IN_PROGRESS = 2;
+   */
+  IN_PROGRESS = 2,
+
+  /**
+   * The sprint is in review.
+   *
+   * @generated from enum value: SPRINT_LANE_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * The sprint is done.
+   *
+   * @generated from enum value: SPRINT_LANE_DONE = 4;
+   */
+  DONE = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.SprintLane.
+ */
+export declare const SprintLaneSchema: GenEnum<SprintLane>;
+
+/**
+ * ReviewVerdict is the verdict of a review task.
+ *
+ * @generated from enum lgtm.link.v1.ReviewVerdict
+ */
+export enum ReviewVerdict {
+  /**
+   * @generated from enum value: REVIEW_VERDICT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The review passes, and the subject is done.
+   *
+   * @generated from enum value: REVIEW_VERDICT_PASS = 1;
+   */
+  PASS = 1,
+
+  /**
+   * The review asks for changes, and the subject returns to its last holder.
+   *
+   * @generated from enum value: REVIEW_VERDICT_CHANGES = 2;
+   */
+  CHANGES = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ReviewVerdict.
+ */
+export declare const ReviewVerdictSchema: GenEnum<ReviewVerdict>;
+
+/**
+ * LedgerFlag is a flag of the model ledger that a review raises.
+ *
+ * @generated from enum lgtm.link.v1.LedgerFlag
+ */
+export enum LedgerFlag {
+  /**
+   * @generated from enum value: LEDGER_FLAG_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A claim that the work does not prove.
+   *
+   * @generated from enum value: LEDGER_FLAG_UNVERIFIED_CLAIM = 1;
+   */
+  UNVERIFIED_CLAIM = 1,
+
+  /**
+   * A breach of the instructions.
+   *
+   * @generated from enum value: LEDGER_FLAG_INSTRUCTION_BREACH = 2;
+   */
+  INSTRUCTION_BREACH = 2,
+
+  /**
+   * A test that was made to pass instead of the code.
+   *
+   * @generated from enum value: LEDGER_FLAG_TEST_GAMING = 3;
+   */
+  TEST_GAMING = 3,
+
+  /**
+   * Work beyond the task.
+   *
+   * @generated from enum value: LEDGER_FLAG_SCOPE_CREEP = 4;
+   */
+  SCOPE_CREEP = 4,
+
+  /**
+   * A stub where real code was asked for.
+   *
+   * @generated from enum value: LEDGER_FLAG_STUB = 5;
+   */
+  STUB = 5,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.LedgerFlag.
+ */
+export declare const LedgerFlagSchema: GenEnum<LedgerFlag>;
+
+/**
+ * ReviewSeriesKind is what a review series reviews.
+ *
+ * @generated from enum lgtm.link.v1.ReviewSeriesKind
+ */
+export enum ReviewSeriesKind {
+  /**
+   * @generated from enum value: REVIEW_SERIES_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The sprint's plan, in 3 Plan.
+   *
+   * @generated from enum value: REVIEW_SERIES_KIND_PLAN = 1;
+   */
+  PLAN = 1,
+
+  /**
+   * The sprint's finished product, in 6 Review.
+   *
+   * @generated from enum value: REVIEW_SERIES_KIND_PRODUCT = 2;
+   */
+  PRODUCT = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ReviewSeriesKind.
+ */
+export declare const ReviewSeriesKindSchema: GenEnum<ReviewSeriesKind>;
+
+/**
+ * ReviewRoundMode is what a round looks for.
+ *
+ * @generated from enum lgtm.link.v1.ReviewRoundMode
+ */
+export enum ReviewRoundMode {
+  /**
+   * @generated from enum value: REVIEW_ROUND_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A full review of the subject.
+   *
+   * @generated from enum value: REVIEW_ROUND_MODE_FULL = 1;
+   */
+  FULL = 1,
+
+  /**
+   * Only the open blockers and majors.
+   *
+   * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+   */
+  BLOCKERS_AND_MAJORS = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ReviewRoundMode.
+ */
+export declare const ReviewRoundModeSchema: GenEnum<ReviewRoundMode>;
+
+/**
+ * ReviewSeriesState is the state of a review series.
+ *
+ * @generated from enum lgtm.link.v1.ReviewSeriesState
+ */
+export enum ReviewSeriesState {
+  /**
+   * @generated from enum value: REVIEW_SERIES_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The series goes on.
+   *
+   * @generated from enum value: REVIEW_SERIES_STATE_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * The series has no open blocker or major.
+   *
+   * @generated from enum value: REVIEW_SERIES_STATE_CLEAN = 2;
+   */
+  CLEAN = 2,
+
+  /**
+   * A statement is stuck and waits for the owner.
+   *
+   * @generated from enum value: REVIEW_SERIES_STATE_STUCK = 3;
+   */
+  STUCK = 3,
+
+  /**
+   * The next round waits for the owner's approval.
+   *
+   * @generated from enum value: REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL = 4;
+   */
+  WAITING_FOR_APPROVAL = 4,
+
+  /**
+   * The owner ended the series as accepted.
+   *
+   * @generated from enum value: REVIEW_SERIES_STATE_ACCEPTED = 5;
+   */
+  ACCEPTED = 5,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ReviewSeriesState.
+ */
+export declare const ReviewSeriesStateSchema: GenEnum<ReviewSeriesState>;
+
+/**
+ * FindingSeverity is the severity of a finding. A minor is 1 point, a major 3 and a blocker 9.
+ *
+ * @generated from enum lgtm.link.v1.FindingSeverity
+ */
+export enum FindingSeverity {
+  /**
+   * @generated from enum value: FINDING_SEVERITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A minor finding, worth 1 point.
+   *
+   * @generated from enum value: FINDING_SEVERITY_MINOR = 1;
+   */
+  MINOR = 1,
+
+  /**
+   * A major finding, worth 3 points.
+   *
+   * @generated from enum value: FINDING_SEVERITY_MAJOR = 2;
+   */
+  MAJOR = 2,
+
+  /**
+   * A blocker, worth 9 points.
+   *
+   * @generated from enum value: FINDING_SEVERITY_BLOCKER = 3;
+   */
+  BLOCKER = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.FindingSeverity.
+ */
+export declare const FindingSeveritySchema: GenEnum<FindingSeverity>;
+
+/**
+ * MergeProjectOutcome is what happened to a merge that the agent of a repository asked for.
+ *
+ * @generated from enum lgtm.link.v1.MergeProjectOutcome
+ */
+export enum MergeProjectOutcome {
+  /**
+   * @generated from enum value: MERGE_PROJECT_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The merge was sent to the machine.
+   *
+   * @generated from enum value: MERGE_PROJECT_OUTCOME_SENT = 1;
+   */
+  SENT = 1,
+
+  /**
+   * The merge into the base branch waits for the owner's approval.
+   *
+   * @generated from enum value: MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER = 2;
+   */
+  WAITING_FOR_OWNER = 2,
+
+  /**
+   * The project was merged already.
+   *
+   * @generated from enum value: MERGE_PROJECT_OUTCOME_ALREADY_MERGED = 3;
+   */
+  ALREADY_MERGED = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.MergeProjectOutcome.
+ */
+export declare const MergeProjectOutcomeSchema: GenEnum<MergeProjectOutcome>;
+
+/**
+ * ProjectMergeState is the state of a project's merge.
+ *
+ * @generated from enum lgtm.link.v1.ProjectMergeState
+ */
+export enum ProjectMergeState {
+  /**
+   * No merge was asked.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The merge waits for the owner's approval.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_WAITING_FOR_OWNER = 1;
+   */
+  WAITING_FOR_OWNER = 1,
+
+  /**
+   * The machine is merging.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_MERGING = 2;
+   */
+  MERGING = 2,
+
+  /**
+   * The project was merged.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_MERGED = 3;
+   */
+  MERGED = 3,
+
+  /**
+   * The merge was refused.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_REFUSED = 4;
+   */
+  REFUSED = 4,
+
+  /**
+   * The owner declined the merge.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_DECLINED = 5;
+   */
+  DECLINED = 5,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.ProjectMergeState.
+ */
+export declare const ProjectMergeStateSchema: GenEnum<ProjectMergeState>;
+
+/**
+ * PlanGoalState is whether a line of the plan is open or done.
+ *
+ * @generated from enum lgtm.link.v1.PlanGoalState
+ */
+export enum PlanGoalState {
+  /**
+   * @generated from enum value: PLAN_GOAL_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The line is open.
+   *
+   * @generated from enum value: PLAN_GOAL_STATE_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * The line is done.
+   *
+   * @generated from enum value: PLAN_GOAL_STATE_DONE = 2;
+   */
+  DONE = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PlanGoalState.
+ */
+export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
 

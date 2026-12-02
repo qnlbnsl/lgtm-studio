@@ -13,6 +13,11 @@ message lgtm.link.v1.Command
   20 describe_harness lgtm.link.v1.DescribeHarness oneof=action
   21 make_repository lgtm.link.v1.MakeRepository oneof=action
   24 steer lgtm.link.v1.Steer oneof=action
+  40 answer_request lgtm.link.v1.AnswerRequest oneof=action
+  41 set_level lgtm.link.v1.SetLevel oneof=action
+  42 clone_repository lgtm.link.v1.CloneRepository oneof=action
+  43 merge_branch lgtm.link.v1.MergeBranch oneof=action
+  44 read_branch_log lgtm.link.v1.ReadBranchLog oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32

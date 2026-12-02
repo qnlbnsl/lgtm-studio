@@ -112,7 +112,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 	}
 	workerStart, start := f.startAgentOf(t, worker.GetId())
 	_, leadAgentStart := f.startAgentOf(t, lead)
-	if !leadAgentStart.GetOffersTools() || start.GetOffersTools() {
+	if leadAgentStart.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 		t.Fatal("The lead's start did not offer the tools, or the worker's start offered them.")
 	}
 	if start.GetSharedClaimAgentId() != lead || start.WorktreeBranch != nil {
@@ -366,7 +366,7 @@ func testSprintSevenReceipts(t *testing.T) {
 
 	workerStart, start := f.startAgentOf(t, worker.GetId())
 	f.log.wait(t, sprintSixWait, "the worker to answer its task", worker.GetId(), sprintFiveIdle)
-	if start.GetOffersTools() || slices.Contains(sprintSevenServers(t, sprintSevenOpening(t, f.journal(t, workerStart))), "lgtm") {
+	if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || slices.Contains(sprintSevenServers(t, sprintSevenOpening(t, f.journal(t, workerStart))), "lgtm") {
 		t.Fatal("The worker's session was given the MCP server lgtm.")
 	}
 

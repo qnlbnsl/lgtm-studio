@@ -1,0 +1,150 @@
+rpc lgtm.v1.RequestService.WatchRequests lgtm.v1.WatchRequestsRequest stream lgtm.v1.WatchRequestsResponse
+rpc lgtm.v1.RequestService.AnswerRequest lgtm.v1.AnswerRequestRequest lgtm.v1.AnswerRequestResponse
+rpc lgtm.v1.RequestService.WatchPermissionSettings lgtm.v1.WatchPermissionSettingsRequest stream lgtm.v1.WatchPermissionSettingsResponse
+rpc lgtm.v1.RequestService.SetPermissionSettings lgtm.v1.SetPermissionSettingsRequest lgtm.v1.SetPermissionSettingsResponse
+message lgtm.v1.WatchRequestsRequest
+message lgtm.v1.WatchRequestsResponse
+  1 all lgtm.v1.RequestList oneof=change
+  2 saved lgtm.v1.Request oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.RequestList
+  1 requests lgtm.v1.Request repeated
+message lgtm.v1.Request
+  1 id string
+  2 agent_id string
+  3 project_id string
+  4 client_id string
+  5 thread_item uint64
+  6 turn uint64
+  7 asked_at google.protobuf.Timestamp
+  8 state lgtm.v1.RequestState
+  9 permission lgtm.v1.PermissionAsked oneof=body
+  10 question lgtm.v1.QuestionAsked oneof=body
+  11 rule_options lgtm.v1.RuleOption repeated
+  12 outcome lgtm.v1.RequestOutcome
+  13 closed_at google.protobuf.Timestamp optional
+  14 answer lgtm.v1.RequestAnswer optional
+  15 rule lgtm.v1.PermissionRule optional
+message lgtm.v1.RequestAnswer
+  1 by lgtm.v1.RequestAnswerer
+  2 decision lgtm.v1.RequestDecision oneof=answer
+  3 choice uint32 oneof=answer
+  4 answers lgtm.v1.QuestionAnswers oneof=answer
+message lgtm.v1.RuleOption
+  1 id uint32
+  2 match lgtm.v1.RuleMatch
+message lgtm.v1.RuleMatch
+  1 action lgtm.v1.RequestAction
+  2 command string oneof=match
+  3 command_prefix string oneof=match
+  4 folder string oneof=match
+  5 host string oneof=match
+  6 tool lgtm.v1.RequestTool oneof=match
+message lgtm.v1.PermissionRule
+  1 id string
+  2 project_id string
+  3 allow bool
+  4 match lgtm.v1.RuleMatch
+  5 created_at google.protobuf.Timestamp
+  6 from_request_id string
+message lgtm.v1.AnswerRequestRequest
+  1 request_id string
+  2 decision lgtm.v1.RequestDecision oneof=answer
+  3 choice uint32 oneof=answer
+  4 answers lgtm.v1.QuestionAnswers oneof=answer
+  5 rule_option uint32 optional
+message lgtm.v1.AnswerRequestResponse
+  1 request lgtm.v1.Request
+message lgtm.v1.PermissionSettings
+  1 lead_level lgtm.v1.PermissionLevel
+  2 worker_level lgtm.v1.PermissionLevel
+  3 rules_answer bool
+message lgtm.v1.WatchPermissionSettingsRequest
+message lgtm.v1.WatchPermissionSettingsResponse
+  1 all lgtm.v1.PermissionSettingsList oneof=change
+  2 saved lgtm.v1.PermissionSettings oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.PermissionSettingsList
+  1 settings lgtm.v1.PermissionSettings repeated
+message lgtm.v1.SetPermissionSettingsRequest
+  1 settings lgtm.v1.PermissionSettings
+message lgtm.v1.SetPermissionSettingsResponse
+  1 settings lgtm.v1.PermissionSettings
+message lgtm.v1.PermissionAsked
+  1 action lgtm.v1.RequestAction
+  2 title string
+  3 command string oneof=subject
+  4 files lgtm.v1.RequestFiles oneof=subject
+  5 host string oneof=subject
+  6 tool lgtm.v1.RequestTool oneof=subject
+  7 folder string optional
+  8 preview string
+  9 cut bool
+  10 choices lgtm.v1.RequestChoice repeated
+message lgtm.v1.RequestFiles
+  1 paths string repeated
+  2 unresolved bool
+message lgtm.v1.RequestTool
+  1 server string
+  2 name string
+message lgtm.v1.RequestChoice
+  1 id uint32
+  2 label string
+  3 allows bool
+  4 level lgtm.v1.PermissionLevel
+message lgtm.v1.QuestionAsked
+  1 message string
+  2 questions lgtm.v1.Question repeated
+message lgtm.v1.Question
+  1 header string
+  2 text string
+  3 options lgtm.v1.QuestionOption repeated
+  4 multiple bool
+  5 own_text bool
+message lgtm.v1.QuestionOption
+  1 label string
+  2 description string
+message lgtm.v1.QuestionAnswers
+  1 answers lgtm.v1.QuestionAnswer repeated
+message lgtm.v1.QuestionAnswer
+  1 options uint32 repeated
+  2 text string optional
+enum lgtm.v1.RequestState
+  0 REQUEST_STATE_UNSPECIFIED
+  1 REQUEST_STATE_OPEN
+  2 REQUEST_STATE_CLOSED
+enum lgtm.v1.RequestOutcome
+  0 REQUEST_OUTCOME_UNSPECIFIED
+  1 REQUEST_OUTCOME_ALLOWED
+  2 REQUEST_OUTCOME_DENIED
+  3 REQUEST_OUTCOME_ALLOWED_BY_RULE
+  4 REQUEST_OUTCOME_DENIED_BY_RULE
+  5 REQUEST_OUTCOME_REFUSED_BY_LEVEL
+  6 REQUEST_OUTCOME_CHOSEN
+  7 REQUEST_OUTCOME_ANSWERED
+  8 REQUEST_OUTCOME_WITHDRAWN
+  9 REQUEST_OUTCOME_TURN_ENDED
+  10 REQUEST_OUTCOME_AGENT_ENDED
+  11 REQUEST_OUTCOME_CLIENT_RESTARTED
+  12 REQUEST_OUTCOME_NOT_DELIVERED
+  13 REQUEST_OUTCOME_NO_ACTIVE_TURN
+enum lgtm.v1.RequestAnswerer
+  0 REQUEST_ANSWERER_UNSPECIFIED
+  1 REQUEST_ANSWERER_OWNER
+  2 REQUEST_ANSWERER_RULE
+  3 REQUEST_ANSWERER_LEVEL
+enum lgtm.v1.RequestDecision
+  0 REQUEST_DECISION_UNSPECIFIED
+  1 REQUEST_DECISION_ALLOW
+  2 REQUEST_DECISION_DENY
+enum lgtm.v1.RequestAction
+  0 REQUEST_ACTION_UNSPECIFIED
+  1 REQUEST_ACTION_READ
+  2 REQUEST_ACTION_EDIT
+  3 REQUEST_ACTION_EXECUTE
+  4 REQUEST_ACTION_FETCH
+  5 REQUEST_ACTION_TOOL
+  6 REQUEST_ACTION_MODE
+  7 REQUEST_ACTION_SANDBOX

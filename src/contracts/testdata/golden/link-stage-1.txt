@@ -1,0 +1,555 @@
+enum lgtm.link.v1.AgentToolSet
+  0 AGENT_TOOL_SET_UNSPECIFIED
+  1 AGENT_TOOL_SET_LEAD
+  2 AGENT_TOOL_SET_WORKER
+  3 AGENT_TOOL_SET_REPOSITORY
+message lgtm.link.v1.CloneRepository
+  1 operation_id string
+  2 clone_link string
+  3 name string
+  4 expected_root string
+message lgtm.link.v1.RepositoryCloned
+  1 operation_id string
+  2 command_id string
+  3 facts lgtm.link.v1.FolderFacts oneof=result
+  4 refusal lgtm.link.v1.CloneRefusal oneof=result
+message lgtm.link.v1.MergeBranch
+  1 operation_id string
+  2 resolved_path string
+  3 first_commit string optional
+  4 target string
+  5 branch string
+  6 message string
+message lgtm.link.v1.BranchMerged
+  1 operation_id string
+  2 command_id string
+  3 merged lgtm.link.v1.MergeDone oneof=result
+  4 refusal lgtm.link.v1.MergeRefusal oneof=result
+  5 conflicted_paths string repeated
+  6 conflicted_paths_cut bool
+message lgtm.link.v1.MergeDone
+  1 merge_commit string
+  2 branch_head string
+  3 already_merged bool
+message lgtm.link.v1.ReadBranchLog
+  1 operation_id string
+  2 resolved_path string
+  3 first_commit string optional
+  4 branch string
+  5 limit uint32
+message lgtm.link.v1.BranchLogSeen
+  1 operation_id string
+  2 command_id string
+  3 log lgtm.link.v1.BranchLog oneof=result
+  4 refusal lgtm.link.v1.FolderRefusal oneof=result
+message lgtm.link.v1.BranchLog
+  1 commits lgtm.link.v1.BranchCommit repeated
+  2 branch_missing bool
+message lgtm.link.v1.BranchCommit
+  1 commit string
+  2 subject string
+  3 author string
+  4 committed_unix int64
+enum lgtm.link.v1.CloneRefusal
+  0 CLONE_REFUSAL_UNSPECIFIED
+  1 CLONE_REFUSAL_NAME_EXISTS
+  2 CLONE_REFUSAL_PATH_NOT_USABLE
+  3 CLONE_REFUSAL_NOT_READABLE
+  4 CLONE_REFUSAL_CLONE_FAILED
+  5 CLONE_REFUSAL_TIMED_OUT
+enum lgtm.link.v1.MergeRefusal
+  0 MERGE_REFUSAL_UNSPECIFIED
+  1 MERGE_REFUSAL_FOLDER_MISSING
+  2 MERGE_REFUSAL_FOLDER_CHANGED
+  3 MERGE_REFUSAL_TARGET_MISSING
+  4 MERGE_REFUSAL_BRANCH_MISSING
+  5 MERGE_REFUSAL_TARGET_BUSY
+  6 MERGE_REFUSAL_NOT_CLEAN
+  7 MERGE_REFUSAL_CONFLICT
+  8 MERGE_REFUSAL_TIMED_OUT
+  9 MERGE_REFUSAL_FAILED
+message lgtm.link.v1.RequestAsked
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 turn uint64
+  5 request uint64
+  6 item_id string optional
+  7 permission lgtm.link.v1.PermissionAsked oneof=body
+  8 question lgtm.link.v1.QuestionAsked oneof=body
+message lgtm.link.v1.PermissionAsked
+  1 action lgtm.link.v1.RequestAction
+  2 title string
+  3 command string oneof=subject
+  4 files lgtm.link.v1.RequestFiles oneof=subject
+  5 host string oneof=subject
+  6 tool lgtm.link.v1.RequestTool oneof=subject
+  7 folder string optional
+  8 preview string
+  9 cut bool
+  10 choices lgtm.link.v1.RequestChoice repeated
+message lgtm.link.v1.RequestFiles
+  1 paths string repeated
+  2 unresolved bool
+message lgtm.link.v1.RequestTool
+  1 server string
+  2 name string
+message lgtm.link.v1.RequestChoice
+  1 id uint32
+  2 label string
+  3 allows bool
+  4 level lgtm.link.v1.PermissionLevel
+message lgtm.link.v1.QuestionAsked
+  1 message string
+  2 questions lgtm.link.v1.Question repeated
+message lgtm.link.v1.Question
+  1 header string
+  2 text string
+  3 options lgtm.link.v1.QuestionOption repeated
+  4 multiple bool
+  5 own_text bool
+message lgtm.link.v1.QuestionOption
+  1 label string
+  2 description string
+message lgtm.link.v1.RequestClosed
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 request uint64
+message lgtm.link.v1.AnswerRequest
+  1 agent_id string
+  2 start_id string
+  3 request uint64
+  4 decision lgtm.link.v1.RequestDecision oneof=answer
+  5 choice uint32 oneof=answer
+  6 answers lgtm.link.v1.QuestionAnswers oneof=answer
+message lgtm.link.v1.QuestionAnswers
+  1 answers lgtm.link.v1.QuestionAnswer repeated
+message lgtm.link.v1.QuestionAnswer
+  1 options uint32 repeated
+  2 text string optional
+message lgtm.link.v1.SetLevel
+  1 agent_id string
+  2 start_id string
+  3 level lgtm.link.v1.PermissionLevel
+enum lgtm.link.v1.RequestDecision
+  0 REQUEST_DECISION_UNSPECIFIED
+  1 REQUEST_DECISION_ALLOW
+  2 REQUEST_DECISION_DENY
+enum lgtm.link.v1.RequestAction
+  0 REQUEST_ACTION_UNSPECIFIED
+  1 REQUEST_ACTION_READ
+  2 REQUEST_ACTION_EDIT
+  3 REQUEST_ACTION_EXECUTE
+  4 REQUEST_ACTION_FETCH
+  5 REQUEST_ACTION_TOOL
+  6 REQUEST_ACTION_MODE
+  7 REQUEST_ACTION_SANDBOX
+message lgtm.link.v1.PlanSprintRequest
+  1 name string
+  2 goal string
+  3 epic string optional
+  4 priority lgtm.link.v1.SprintPriority
+  5 depends_on_sprint_ids string repeated
+  6 plan string
+  7 plan_path string optional
+  8 statements uint32 repeated
+  9 fix bool
+  10 fix_reason string optional
+message lgtm.link.v1.PlanSprintResult
+  1 sprint_id string
+  2 label string
+  3 phase_id string
+message lgtm.link.v1.UpdateSprintRequest
+  1 sprint_id string
+  2 name string optional
+  3 goal string optional
+  4 epic string optional
+  5 priority lgtm.link.v1.SprintPriority optional
+  6 plan string optional
+  7 plan_path string optional
+  8 depends_on lgtm.link.v1.SprintIds optional
+  9 statements lgtm.link.v1.StatementNumbers optional
+  10 fix bool optional
+  11 fix_reason string optional
+message lgtm.link.v1.SprintIds
+  1 ids string repeated
+message lgtm.link.v1.StatementNumbers
+  1 numbers uint32 repeated
+message lgtm.link.v1.UpdateSprintResult
+  1 sprint lgtm.link.v1.SprintSummary
+message lgtm.link.v1.SprintSummary
+  1 sprint_id string
+  2 label string
+  3 name string
+  4 phase_id string
+  5 lane lgtm.link.v1.SprintLane
+  6 queued uint32
+  7 claimed uint32
+  8 review uint32
+  9 blocked uint32
+  10 done uint32
+  11 dropped uint32
+message lgtm.link.v1.MoveSprintRequest
+  1 sprint_id string
+  2 to_phase_id string
+  3 output string
+  4 output_url string optional
+  5 users_cannot_see bool
+message lgtm.link.v1.MoveSprintResult
+  1 phase_id string
+  2 lane lgtm.link.v1.SprintLane
+message lgtm.link.v1.TaskSpec
+  1 title string
+  2 brief string
+  3 kind lgtm.link.v1.TaskKind
+  4 files string repeated
+  5 depends_on string repeated
+  6 done_when string
+  7 points uint32
+  8 complexity lgtm.link.v1.WorkerComplexity
+  9 plan_section string optional
+  10 tests_task_id string optional
+message lgtm.link.v1.AddTasksRequest
+  1 sprint_id string
+  2 tasks lgtm.link.v1.TaskSpec repeated
+message lgtm.link.v1.AddTasksResult
+  1 tasks lgtm.link.v1.TaskRef repeated
+message lgtm.link.v1.TaskRef
+  1 task_id string
+  2 label string
+message lgtm.link.v1.UpdateTaskRequest
+  1 task_id string
+  2 title string optional
+  3 brief string optional
+  4 done_when string optional
+  5 points uint32 optional
+  6 complexity lgtm.link.v1.WorkerComplexity optional
+  7 plan_section string optional
+  8 files lgtm.link.v1.TaskPaths optional
+  9 depends_on lgtm.link.v1.TaskIds optional
+  10 drop bool
+  11 tests_task_id string optional
+message lgtm.link.v1.TaskPaths
+  1 paths string repeated
+message lgtm.link.v1.TaskIds
+  1 ids string repeated
+message lgtm.link.v1.UpdateTaskResult
+  1 task lgtm.link.v1.TaskSummary
+message lgtm.link.v1.AssignTaskRequest
+  1 task_id string
+  2 worker_id string
+message lgtm.link.v1.AssignTaskResult
+  1 delivery lgtm.link.v1.MessageWorkerDelivery
+  2 turn uint64
+message lgtm.link.v1.ListTasksRequest
+  1 sprint_id string optional
+  2 states lgtm.link.v1.TaskState repeated
+message lgtm.link.v1.ListTasksResult
+  1 tasks lgtm.link.v1.TaskSummary repeated
+  2 more bool
+message lgtm.link.v1.TaskSummary
+  1 task_id string
+  2 label string
+  3 title string
+  4 kind lgtm.link.v1.TaskKind
+  5 state lgtm.link.v1.TaskState
+  6 holder_agent_id string optional
+  7 holder_name string
+  8 holder_ended bool
+  9 points uint32
+message lgtm.link.v1.ReadTaskRequest
+  1 task_id string
+message lgtm.link.v1.ReadTaskResult
+  1 task lgtm.link.v1.TaskSummary
+  2 sprint_label string
+  3 brief string
+  4 files string repeated
+  5 depends_on lgtm.link.v1.TaskRef repeated
+  6 done_when string
+  7 plan_section string optional
+  8 outcome lgtm.link.v1.TaskOutcome optional
+  9 summary string
+  10 commit string optional
+  11 handoff_note string
+message lgtm.link.v1.ClaimTaskRequest
+  1 task_id string optional
+message lgtm.link.v1.ClaimTaskResult
+  1 task lgtm.link.v1.ReadTaskResult
+message lgtm.link.v1.FinishTaskRequest
+  1 task_id string
+  2 outcome lgtm.link.v1.TaskOutcome
+  3 summary string
+  4 commit string optional
+  5 files_changed string repeated
+  6 verdict lgtm.link.v1.ReviewVerdict
+  7 grade uint32 optional
+  8 flags lgtm.link.v1.LedgerFlag repeated
+  9 findings lgtm.link.v1.Finding repeated
+message lgtm.link.v1.FinishTaskResult
+  1 state lgtm.link.v1.TaskState
+message lgtm.link.v1.PostRequest
+  1 to_agent_ids string repeated
+  2 to_lead bool
+  3 to_team bool
+  4 to_owner bool
+  5 kind lgtm.link.v1.PostKind
+  6 text string
+  7 needs_reply bool
+  8 reply_to_post_id string optional
+  9 task_id string optional
+message lgtm.link.v1.PostResult
+  1 post_id string
+  2 woken_agent_ids string repeated
+message lgtm.link.v1.ReadPostsRequest
+  1 include_read bool
+  2 limit uint32
+message lgtm.link.v1.ReadPostsResult
+  1 posts lgtm.link.v1.PostView repeated
+  2 more bool
+message lgtm.link.v1.PostView
+  1 post_id string
+  2 channel_name string
+  3 author_agent_id string optional
+  4 author_name string
+  5 from_owner bool
+  6 kind lgtm.link.v1.PostKind
+  7 text string
+  8 needs_reply bool
+  9 reply_to_post_id string optional
+  10 task_id string optional
+  11 sent_at google.protobuf.Timestamp
+message lgtm.link.v1.WriteEndResultRequest
+  1 statements lgtm.link.v1.StatementSpec repeated
+  2 remove_numbers uint32 repeated
+  3 next_steps string optional
+message lgtm.link.v1.StatementSpec
+  1 number uint32 optional
+  2 text string
+  3 exclusion bool
+message lgtm.link.v1.WriteEndResultResult
+  1 revision uint32
+  2 numbers uint32 repeated
+message lgtm.link.v1.MoveProjectRequest
+  1 to_phase_id string
+  2 output string
+  3 output_url string optional
+message lgtm.link.v1.MoveProjectResult
+  1 phase_id string
+message lgtm.link.v1.StartReviewRoundRequest
+  1 sprint_id string
+  2 kind lgtm.link.v1.ReviewSeriesKind
+  3 scope_change string optional
+message lgtm.link.v1.StartReviewRoundResult
+  1 series_id string
+  2 round uint32
+  3 mode lgtm.link.v1.ReviewRoundMode
+message lgtm.link.v1.CloseReviewRoundRequest
+  1 series_id string
+  2 round uint32
+  3 repeats lgtm.link.v1.FindingGroup repeated
+message lgtm.link.v1.FindingGroup
+  1 finding_ids string repeated
+message lgtm.link.v1.CloseReviewRoundResult
+  1 state lgtm.link.v1.ReviewSeriesState
+  2 scores lgtm.link.v1.StatementScore repeated
+message lgtm.link.v1.Finding
+  1 statement string
+  2 severity lgtm.link.v1.FindingSeverity
+  3 risk_score uint32 optional
+  4 text string
+message lgtm.link.v1.StatementScore
+  1 statement string
+  2 points uint32
+  3 share_percent uint32
+  4 stuck bool
+message lgtm.link.v1.StartProjectRequest
+  1 goal string
+  2 harness string
+  3 model_id string optional
+  4 effort_id string optional
+  5 permission_level lgtm.link.v1.PermissionLevel optional
+  6 complexity lgtm.link.v1.WorkerComplexity
+  7 merge_target string optional
+  8 plan_goal_id string optional
+message lgtm.link.v1.StartProjectResult
+  1 project_id string
+  2 name string
+  3 lead_id string
+  4 branch string
+  5 model_id string
+  6 effort_id string
+message lgtm.link.v1.ListProjectsRequest
+message lgtm.link.v1.ListProjectsResult
+  1 projects lgtm.link.v1.ProjectSummary repeated
+message lgtm.link.v1.ProjectSummary
+  1 project_id string
+  2 name string
+  3 lead_state lgtm.link.v1.WorkerState
+  4 branch string
+  5 merge_state lgtm.link.v1.ProjectMergeState
+  6 started_by_caller bool
+message lgtm.link.v1.ReadProjectRequest
+  1 project_id string
+message lgtm.link.v1.ReadProjectResult
+  1 name string
+  2 lead_state lgtm.link.v1.WorkerState
+  3 active_turn uint64 optional
+  4 failure string optional
+  5 branch string
+  6 folder string
+  7 merge_target string
+  8 merge_state lgtm.link.v1.ProjectMergeState
+  9 merge_commit string optional
+  10 conflicted_paths string repeated
+  11 last_answer string
+  12 last_answer_cut bool
+  13 workers lgtm.link.v1.WorkerSummary repeated
+message lgtm.link.v1.MessageProjectRequest
+  1 project_id string
+  2 text string
+message lgtm.link.v1.MessageProjectResult
+  1 delivery lgtm.link.v1.MessageWorkerDelivery
+  2 turn uint64
+message lgtm.link.v1.StopProjectRequest
+  1 project_id string
+message lgtm.link.v1.StopProjectResult
+message lgtm.link.v1.MergeProjectRequest
+  1 project_id string
+  2 message string optional
+message lgtm.link.v1.MergeProjectResult
+  1 outcome lgtm.link.v1.MergeProjectOutcome
+message lgtm.link.v1.ArchiveProjectRequest
+  1 project_id string
+message lgtm.link.v1.ArchiveProjectResult
+message lgtm.link.v1.ListPlanRequest
+message lgtm.link.v1.ListPlanResult
+  1 lines lgtm.link.v1.PlanLine repeated
+message lgtm.link.v1.PlanLine
+  1 goal_id string
+  2 title string
+  3 state lgtm.link.v1.PlanGoalState
+  4 project_id string optional
+  5 note string optional
+message lgtm.link.v1.SetPlanGoalRequest
+  1 goal_id string optional
+  2 title string
+  3 state lgtm.link.v1.PlanGoalState
+  4 note string optional
+message lgtm.link.v1.SetPlanGoalResult
+  1 goal_id string
+message lgtm.link.v1.RemovePlanGoalRequest
+  1 goal_id string
+message lgtm.link.v1.RemovePlanGoalResult
+enum lgtm.link.v1.TaskKind
+  0 TASK_KIND_UNSPECIFIED
+  1 TASK_KIND_BUILD
+  2 TASK_KIND_TESTS
+  3 TASK_KIND_REVIEW
+  4 TASK_KIND_OTHER
+enum lgtm.link.v1.TaskState
+  0 TASK_STATE_UNSPECIFIED
+  1 TASK_STATE_QUEUED
+  2 TASK_STATE_CLAIMED
+  3 TASK_STATE_REVIEW
+  4 TASK_STATE_BLOCKED
+  5 TASK_STATE_DONE
+  6 TASK_STATE_DROPPED
+enum lgtm.link.v1.TaskOutcome
+  0 TASK_OUTCOME_UNSPECIFIED
+  1 TASK_OUTCOME_COMPLETE
+  2 TASK_OUTCOME_BLOCKED
+  3 TASK_OUTCOME_HANDOFF
+enum lgtm.link.v1.PostKind
+  0 POST_KIND_UNSPECIFIED
+  1 POST_KIND_NOTE
+  2 POST_KIND_QUESTION
+  3 POST_KIND_REQUEST
+  4 POST_KIND_HANDOFF
+  5 POST_KIND_BLOCKED
+  6 POST_KIND_DONE
+  7 POST_KIND_DECISION
+  8 POST_KIND_ANSWER
+enum lgtm.link.v1.SprintPriority
+  0 SPRINT_PRIORITY_UNSPECIFIED
+  1 SPRINT_PRIORITY_LOW
+  2 SPRINT_PRIORITY_NORMAL
+  3 SPRINT_PRIORITY_HIGH
+enum lgtm.link.v1.SprintLane
+  0 SPRINT_LANE_UNSPECIFIED
+  1 SPRINT_LANE_PLANNED
+  2 SPRINT_LANE_IN_PROGRESS
+  3 SPRINT_LANE_REVIEW
+  4 SPRINT_LANE_DONE
+enum lgtm.link.v1.ReviewVerdict
+  0 REVIEW_VERDICT_UNSPECIFIED
+  1 REVIEW_VERDICT_PASS
+  2 REVIEW_VERDICT_CHANGES
+enum lgtm.link.v1.LedgerFlag
+  0 LEDGER_FLAG_UNSPECIFIED
+  1 LEDGER_FLAG_UNVERIFIED_CLAIM
+  2 LEDGER_FLAG_INSTRUCTION_BREACH
+  3 LEDGER_FLAG_TEST_GAMING
+  4 LEDGER_FLAG_SCOPE_CREEP
+  5 LEDGER_FLAG_STUB
+enum lgtm.link.v1.ReviewSeriesKind
+  0 REVIEW_SERIES_KIND_UNSPECIFIED
+  1 REVIEW_SERIES_KIND_PLAN
+  2 REVIEW_SERIES_KIND_PRODUCT
+enum lgtm.link.v1.ReviewRoundMode
+  0 REVIEW_ROUND_MODE_UNSPECIFIED
+  1 REVIEW_ROUND_MODE_FULL
+  2 REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS
+enum lgtm.link.v1.ReviewSeriesState
+  0 REVIEW_SERIES_STATE_UNSPECIFIED
+  1 REVIEW_SERIES_STATE_OPEN
+  2 REVIEW_SERIES_STATE_CLEAN
+  3 REVIEW_SERIES_STATE_STUCK
+  4 REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL
+  5 REVIEW_SERIES_STATE_ACCEPTED
+enum lgtm.link.v1.FindingSeverity
+  0 FINDING_SEVERITY_UNSPECIFIED
+  1 FINDING_SEVERITY_MINOR
+  2 FINDING_SEVERITY_MAJOR
+  3 FINDING_SEVERITY_BLOCKER
+enum lgtm.link.v1.MergeProjectOutcome
+  0 MERGE_PROJECT_OUTCOME_UNSPECIFIED
+  1 MERGE_PROJECT_OUTCOME_SENT
+  2 MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER
+  3 MERGE_PROJECT_OUTCOME_ALREADY_MERGED
+enum lgtm.link.v1.ProjectMergeState
+  0 PROJECT_MERGE_STATE_UNSPECIFIED
+  1 PROJECT_MERGE_STATE_WAITING_FOR_OWNER
+  2 PROJECT_MERGE_STATE_MERGING
+  3 PROJECT_MERGE_STATE_MERGED
+  4 PROJECT_MERGE_STATE_REFUSED
+  5 PROJECT_MERGE_STATE_DECLINED
+enum lgtm.link.v1.PlanGoalState
+  0 PLAN_GOAL_STATE_UNSPECIFIED
+  1 PLAN_GOAL_STATE_OPEN
+  2 PLAN_GOAL_STATE_DONE
+message lgtm.link.v1.AccountUsageObserved
+  1 harness string
+  2 account_id string
+  3 complete bool
+  4 limits lgtm.link.v1.AccountLimitReading repeated
+  5 ordinary_usage_allowed bool optional
+  6 observed_at google.protobuf.Timestamp
+message lgtm.link.v1.AccountLimitReading
+  1 key string
+  2 model_id string optional
+  3 window_minutes uint32 optional
+  4 used_basis_points uint32 optional
+  5 resets_at google.protobuf.Timestamp
+  6 signal lgtm.link.v1.LimitSignal
+message lgtm.link.v1.TurnModelUsage
+  1 model_id string optional
+  2 input_tokens uint64 optional
+  3 cache_read_tokens uint64 optional
+  4 cache_write_tokens uint64 optional
+  5 output_tokens uint64 optional
+enum lgtm.link.v1.LimitSignal
+  0 LIMIT_SIGNAL_UNSPECIFIED
+  1 LIMIT_SIGNAL_ALLOWED
+  2 LIMIT_SIGNAL_WARNING
+  3 LIMIT_SIGNAL_REJECTED

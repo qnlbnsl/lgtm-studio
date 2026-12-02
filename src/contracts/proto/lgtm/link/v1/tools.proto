@@ -4,7 +4,21 @@
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
 // the client over a local socket. The client sends the call to the server beside the stream.
 //
-// In sprint 7 only a lead has these tools. The server checks every call against its records:
+// From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
+// the set of a worker, or the set of the agent of a repository. The tool server lists only the
+// tools of its set, and the server refuses a tool of another set with NOT_A_LEAD, NOT_A_WORKER or
+// NOT_A_REPOSITORY_AGENT. A team lead has the set of a lead, and the server refuses it the tools of
+// a project lead with NOT_PROJECT_LEAD.
+//
+// The agent of a repository is the lead of the repository's own project. It has the worker tools
+// of a lead for its own workers, and the tools of projects and of the plan: start_project,
+// list_projects, read_project, message_project, stop_project, merge_project, archive_project,
+// list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
+// agent of the repository, and that a project a call names is a work project of the same
+// repository. The project tools act on every work project of the repository. The tools that read
+// and list workers never return a project's lead.
+//
+// In sprint 7 only a lead had these tools. The server checks every call against its records:
 // - The caller is a lead, and it is working, because a tool is called inside a turn.
 // - A worker that a call names was started by the caller.
 // - A worker runs on the lead's machine, in the lead's repository. The machine's limit of agents
@@ -23,6 +37,7 @@ syntax = "proto3";
 
 package lgtm.link.v1;
 
+import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -49,6 +64,60 @@ message CallToolRequest {
     StopWorkerRequest stop_worker = 13;
     // List the caller's workers.
     ListWorkersRequest list_workers = 14;
+    // Plan a sprint on the board. A project lead.
+    PlanSprintRequest plan_sprint = 15;
+    // Change a sprint. A lead.
+    UpdateSprintRequest update_sprint = 16;
+    // Move a sprint to another phase of its workflow. A lead.
+    MoveSprintRequest move_sprint = 17;
+    // Add tasks to a sprint. A lead.
+    AddTasksRequest add_tasks = 18;
+    // Change or drop a task. A lead.
+    UpdateTaskRequest update_task = 19;
+    // Give a task to a living worker that holds none. A lead.
+    AssignTaskRequest assign_task = 21;
+    // List tasks. Every agent with tools.
+    ListTasksRequest list_tasks = 22;
+    // Read one task. Every agent with tools.
+    ReadTaskRequest read_task = 23;
+    // Take a task. A worker.
+    ClaimTaskRequest claim_task = 24;
+    // Finish the caller's task with an outcome. A worker.
+    FinishTaskRequest finish_task = 25;
+    // Write a post on the project's Message board. Every agent with tools.
+    PostRequest post = 26;
+    // Read the posts for the caller. Every agent with tools.
+    ReadPostsRequest read_posts = 27;
+    // Write the project's end result. A project lead.
+    WriteEndResultRequest write_end_result = 28;
+    // Move the project to another project phase. A project lead.
+    MoveProjectRequest move_project = 29;
+    // Open a review round of a sprint. A lead.
+    StartReviewRoundRequest start_review_round = 30;
+    // Close a review round of a sprint. A lead.
+    CloseReviewRoundRequest close_review_round = 31;
+    // Start a work project with its own lead. The agent of a repository.
+    StartProjectRequest start_project = 32;
+    // List the repository's work projects. The agent of a repository.
+    ListProjectsRequest list_projects = 33;
+    // Read one work project. The agent of a repository.
+    ReadProjectRequest read_project = 34;
+    // Send a message to a project's lead. The agent of a repository.
+    MessageProjectRequest message_project = 35;
+    // Stop a project's lead and its workers. The agent of a repository.
+    StopProjectRequest stop_project = 36;
+    // Merge a project's branch into its merge target. The agent of a repository.
+    MergeProjectRequest merge_project = 37;
+    // Archive a work project whose agents are final. The agent of a repository.
+    ArchiveProjectRequest archive_project = 38;
+    // List the lines of the repository's plan. The agent of a repository.
+    ListPlanRequest list_plan = 39;
+    // Add or change a line of the plan. The agent of a repository.
+    SetPlanGoalRequest set_plan_goal = 40;
+    // Remove a line of the plan. The agent of a repository.
+    RemovePlanGoalRequest remove_plan_goal = 41;
+
+    // Leave 20 unassigned, because the result's refusal uses it.
   }
 }
 
@@ -66,6 +135,58 @@ message CallToolResponse {
     StopWorkerResult stop_worker = 13;
     // The caller's workers.
     ListWorkersResult list_workers = 14;
+    // The sprint that was planned.
+    PlanSprintResult plan_sprint = 15;
+    // The sprint as it is now.
+    UpdateSprintResult update_sprint = 16;
+    // The phase and lane the sprint entered.
+    MoveSprintResult move_sprint = 17;
+    // The tasks that were added.
+    AddTasksResult add_tasks = 18;
+    // The task as it is now.
+    UpdateTaskResult update_task = 19;
+    // How the task's brief was delivered.
+    AssignTaskResult assign_task = 21;
+    // The tasks that were listed.
+    ListTasksResult list_tasks = 22;
+    // The whole task.
+    ReadTaskResult read_task = 23;
+    // The task the caller now holds.
+    ClaimTaskResult claim_task = 24;
+    // The task's new state.
+    FinishTaskResult finish_task = 25;
+    // The post and the agents it woke.
+    PostResult post = 26;
+    // The posts for the caller.
+    ReadPostsResult read_posts = 27;
+    // The revision and numbers of the end result.
+    WriteEndResultResult write_end_result = 28;
+    // The phase the project entered.
+    MoveProjectResult move_project = 29;
+    // The round that was opened.
+    StartReviewRoundResult start_review_round = 30;
+    // The state of the series and the scores of the round.
+    CloseReviewRoundResult close_review_round = 31;
+    // The project that was started.
+    StartProjectResult start_project = 32;
+    // The repository's work projects.
+    ListProjectsResult list_projects = 33;
+    // The project's state.
+    ReadProjectResult read_project = 34;
+    // How the message reached the project's lead.
+    MessageProjectResult message_project = 35;
+    // That the stop is asked.
+    StopProjectResult stop_project = 36;
+    // What happened to the merge.
+    MergeProjectResult merge_project = 37;
+    // That the project is archived.
+    ArchiveProjectResult archive_project = 38;
+    // The lines of the plan.
+    ListPlanResult list_plan = 39;
+    // The line that was added or changed.
+    SetPlanGoalResult set_plan_goal = 40;
+    // That the line is removed.
+    RemovePlanGoalResult remove_plan_goal = 41;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -75,9 +196,11 @@ message CallToolResponse {
 message StartWorkerRequest {
   // The worker's role.
   WorkerRole role = 1;
-  // The nonblank task, at most 32,768 bytes. It is the worker's first message.
+  // The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
+  // server composes the first message from the board's task, and this text may be empty.
   string task = 2;
-  // The harness slug, at most 32 bytes. Sprint 7 uses claude.
+  // The harness slug, at most 32 bytes. From stage 1 it may be empty: the server then chooses, by
+  // the rule of reviews of the other vendor for a review task, and the lead's harness otherwise.
   string harness = 3;
   // The model identifier, at most 128 bytes. Absent for the adapter default.
   optional string model_id = 4;
@@ -97,6 +220,14 @@ message StartWorkerRequest {
   // choices of the machine's latest description. Unspecified means medium. A model_id or an
   // effort_id that the lead names overrides the registry's choice of that part.
   WorkerComplexity complexity = 9;
+  // A task of the board that the worker holds from its start. Its brief becomes the first message.
+  optional string task_id = 10;
+  // The sprint of a team lead, which only the project lead starts. Absent for another role.
+  optional string sprint_id = 11;
+  // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
+  // a supported slug without repeats. Empty for the named harness only. A list together with
+  // model_id or effort_id is invalid, because those name a choice of one harness.
+  repeated string fallback_harnesses = 12;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -113,6 +244,14 @@ message StartWorkerResult {
   string model_id = 4;
   // The effort the worker starts with. Empty for the adapter's default.
   string effort_id = 5;
+  // The label of the task that the worker holds from its start, such as "3.2". Absent without one.
+  optional string task_label = 6;
+  // The harness that the worker starts on, whether the lead named it, a fallback was taken, or the
+  // server chose it.
+  string harness = 7;
+  // True when a review runs on the vendor of its subject's holder, because no other vendor was
+  // available.
+  bool same_vendor = 8;
 }
 
 // MessageWorkerRequest sends a message to one of the caller's workers.
@@ -206,6 +345,8 @@ enum WorkerRole {
   WORKER_ROLE_TEST_WRITER = 2;
   // The worker reviews.
   WORKER_ROLE_REVIEWER = 3;
+  // The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+  WORKER_ROLE_TEAM_LEAD = 4;
 }
 
 // WorkerComplexity is how demanding a worker's task is. The server's selection registry turns it
@@ -246,7 +387,8 @@ message ToolRefusal {
 // ToolRefusalKind is the fixed reason the server refused a tool call.
 enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_UNSPECIFIED = 0;
-  // The caller has no tools, because it is not a lead.
+  // The tool belongs to a lead, and the caller is not one. The agent of a repository counts as a
+  // lead.
   TOOL_REFUSAL_KIND_NOT_A_LEAD = 1;
   // The caller is not working, so the call came from outside a turn.
   TOOL_REFUSAL_KIND_NOT_WORKING = 2;
@@ -270,4 +412,997 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_INVALID_REQUEST = 11;
   // No more specific fixed reason applies.
   TOOL_REFUSAL_KIND_OTHER = 12;
+  // The tool belongs to a worker, and the caller is not one.
+  TOOL_REFUSAL_KIND_NOT_A_WORKER = 13;
+  // The sprint does not exist, or it is not the caller's to act on.
+  TOOL_REFUSAL_KIND_SPRINT_UNKNOWN = 14;
+  // The task does not exist, or it is not the caller's to act on.
+  TOOL_REFUSAL_KIND_TASK_UNKNOWN = 15;
+  // A task that the task depends on is not done.
+  TOOL_REFUSAL_KIND_TASK_NOT_READY = 16;
+  // A claimed task of the same sprint names one of the task's files.
+  TOOL_REFUSAL_KIND_TASK_FILES_HELD = 17;
+  // Another worker holds the task.
+  TOOL_REFUSAL_KIND_TASK_HELD = 18;
+  // The task's kind does not match the worker's role.
+  TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH = 19;
+  // The caller already holds another task.
+  TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER = 20;
+  // No task of the caller's lead's sprints is ready for the caller's role.
+  TOOL_REFUSAL_KIND_NO_TASK_READY = 21;
+  // The change is not allowed in the task's state.
+  TOOL_REFUSAL_KIND_TASK_STATE = 22;
+  // The workflow has no such move from the sprint's or the project's phase.
+  TOOL_REFUSAL_KIND_MOVE_UNKNOWN = 23;
+  // The workflow gives the move to the owner.
+  TOOL_REFUSAL_KIND_MOVE_BY_OWNER = 24;
+  // An addressee of the post cannot be reached from the caller.
+  TOOL_REFUSAL_KIND_POST_UNREACHABLE = 25;
+  // The caller has 16 open posts that need a reply.
+  TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS = 26;
+  // The gate of the move is not met.
+  TOOL_REFUSAL_KIND_GATE_NOT_MET = 27;
+  // The owner agreed the end result, so the lead cannot change it.
+  TOOL_REFUSAL_KIND_END_RESULT_AGREED = 28;
+  // The project is in 1 Define, so no sprint is planned yet.
+  TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE = 29;
+  // The tool belongs to the project lead, and the caller is a team lead.
+  TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD = 30;
+  // No harness of another vendor is available, and the workflow requires one.
+  TOOL_REFUSAL_KIND_NO_OTHER_VENDOR = 31;
+  // The caller finished the tests task that the build task names, and tests are written first.
+  TOOL_REFUSAL_KIND_TESTS_AUTHOR = 32;
+  // The claim would put the team above the workflow's cap of points.
+  TOOL_REFUSAL_KIND_POINTS_CAP = 33;
+  // The review series has no open blocker or major, so no further round opens.
+  TOOL_REFUSAL_KIND_REVIEW_CLEAN = 34;
+  // The next round waits for the owner's approval.
+  TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL = 35;
+  // A stuck statement waits for the owner.
+  TOOL_REFUSAL_KIND_STATEMENT_STUCK = 36;
+  // The workflow's plan review is off.
+  TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF = 37;
+  // The review series or its round does not exist.
+  TOOL_REFUSAL_KIND_SERIES_UNKNOWN = 38;
+  // Every permitted harness, model and effort is close to a usage limit.
+  TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT = 39;
+  // The tool belongs to the agent of a repository, and the caller is not one.
+  TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT = 40;
+  // The project does not exist, or it is not a work project of the caller's repository.
+  TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
+  // An agent of the project is not final, so it cannot be archived.
+  TOOL_REFUSAL_KIND_PROJECT_LIVING = 42;
+  // The project cannot be merged through LGTM Studio, because its worktree was not made from the
+  // main checkout.
+  TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE = 43;
+  // The plan holds 100 lines.
+  TOOL_REFUSAL_KIND_PLAN_FULL = 44;
+  // The line of the plan does not exist.
+  TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL = 45;
 }
+
+// PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
+// the repository, or both. The sprint keeps a copy of the project's effective workflow.
+message PlanSprintRequest {
+  // The nonblank name, at most 256 bytes.
+  string name = 1;
+  // The nonblank goal, at most 4,096 bytes.
+  string goal = 2;
+  // The name of the epic the sprint belongs to, at most 128 bytes. Absent without one.
+  optional string epic = 3;
+  // The sprint's priority. Unspecified means normal.
+  SprintPriority priority = 4;
+  // The sprints of the same project that this sprint depends on, at most 32.
+  repeated string depends_on_sprint_ids = 5;
+  // The plan as text, at most 32,768 bytes. It may be empty.
+  string plan = 6;
+  // The path of the plan in the repository, at most 1,024 bytes. Absent without one.
+  optional string plan_path = 7;
+  // The numbers of the end result's statements that the sprint delivers, at most 128.
+  repeated uint32 statements = 8;
+  // True for a fix sprint.
+  bool fix = 9;
+  // The reason of a fix sprint, at most 1,024 bytes. Absent for another sprint.
+  optional string fix_reason = 10;
+}
+
+// PlanSprintResult names the planned sprint.
+message PlanSprintResult {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The sprint's label, its number within the project.
+  string label = 2;
+  // The phase the sprint starts in, the first sprint phase of its workflow.
+  string phase_id = 3;
+}
+
+// UpdateSprintRequest changes the fields of a sprint that it names. An absent field is unchanged.
+message UpdateSprintRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The new name, at most 256 bytes.
+  optional string name = 2;
+  // The new goal, at most 4,096 bytes.
+  optional string goal = 3;
+  // The new epic, at most 128 bytes. Empty removes it.
+  optional string epic = 4;
+  // The new priority.
+  optional SprintPriority priority = 5;
+  // The new plan text, at most 32,768 bytes.
+  optional string plan = 6;
+  // The new path of the plan, at most 1,024 bytes. Empty removes it.
+  optional string plan_path = 7;
+  // The new list of sprints that this sprint depends on. It replaces the whole list when present.
+  optional SprintIds depends_on = 8;
+  // The new list of statements that the sprint delivers. It replaces the whole list when present.
+  optional StatementNumbers statements = 9;
+  // Whether the sprint is a fix sprint.
+  optional bool fix = 10;
+  // The new reason of a fix sprint, at most 1,024 bytes.
+  optional string fix_reason = 11;
+}
+
+// SprintIds is a list of sprint identifiers that replaces another list.
+message SprintIds {
+  // The identifiers, at most 32.
+  repeated string ids = 1;
+}
+
+// StatementNumbers is a list of statement numbers that replaces another list.
+message StatementNumbers {
+  // The numbers, at most 128.
+  repeated uint32 numbers = 1;
+}
+
+// UpdateSprintResult is the sprint as it is now.
+message UpdateSprintResult {
+  // The sprint after the change.
+  SprintSummary sprint = 1;
+}
+
+// SprintSummary is a short record of a sprint.
+message SprintSummary {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The sprint's label.
+  string label = 2;
+  // The sprint's name.
+  string name = 3;
+  // The phase the sprint is in.
+  string phase_id = 4;
+  // The lane of the Board that the phase belongs to.
+  SprintLane lane = 5;
+  // The number of tasks queued.
+  uint32 queued = 6;
+  // The number of tasks claimed.
+  uint32 claimed = 7;
+  // The number of tasks in review.
+  uint32 review = 8;
+  // The number of tasks blocked.
+  uint32 blocked = 9;
+  // The number of tasks done.
+  uint32 done = 10;
+  // The number of tasks dropped.
+  uint32 dropped = 11;
+}
+
+// MoveSprintRequest moves a sprint by a move of its workflow that the workflow gives the lead.
+message MoveSprintRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The phase to enter, at most 64 bytes.
+  string to_phase_id = 2;
+  // The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+  string output = 3;
+  // An https link that goes with the output, at most 2,048 bytes. Absent without one.
+  optional string output_url = 4;
+  // The lead's statement, for the gate fix_users_cannot_see, that no person using the product
+  // would notice the change.
+  bool users_cannot_see = 5;
+}
+
+// MoveSprintResult names the phase that the sprint entered.
+message MoveSprintResult {
+  // The phase the sprint is in now.
+  string phase_id = 1;
+  // The lane of the Board that the phase belongs to.
+  SprintLane lane = 2;
+}
+
+// TaskSpec describes one task to add.
+message TaskSpec {
+  // The nonblank title, at most 256 bytes.
+  string title = 1;
+  // The nonblank brief, at most 16,384 bytes.
+  string brief = 2;
+  // The task's kind, which decides the role that takes it.
+  TaskKind kind = 3;
+  // The files the task may edit, at most 64 paths and 8,192 bytes together.
+  repeated string files = 4;
+  // The tasks it depends on, at most 32: task identifiers, or "#n" for the n-th task of the same
+  // call.
+  repeated string depends_on = 5;
+  // The checks that say the task is done, at most 4,096 bytes.
+  string done_when = 6;
+  // The task's points, at most 100.
+  uint32 points = 7;
+  // How demanding the task is.
+  WorkerComplexity complexity = 8;
+  // The section of the plan that the task builds, at most 256 bytes. Absent without one.
+  optional string plan_section = 9;
+  // The tests task of the same item, for a build task. The build task then depends on it. A task
+  // identifier, or "#n" for the n-th task of the same call.
+  optional string tests_task_id = 10;
+}
+
+// AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
+message AddTasksRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The tasks to add, in order.
+  repeated TaskSpec tasks = 2;
+}
+
+// AddTasksResult names the added tasks, in the order of the request.
+message AddTasksResult {
+  // One reference for each added task.
+  repeated TaskRef tasks = 1;
+}
+
+// TaskRef names one task.
+message TaskRef {
+  // The identifier of the task.
+  string task_id = 1;
+  // The task's label, such as "3.2".
+  string label = 2;
+}
+
+// UpdateTaskRequest changes the fields of a task that it names, or drops it. An absent field is
+// unchanged.
+message UpdateTaskRequest {
+  // The identifier of the task.
+  string task_id = 1;
+  // The new title, at most 256 bytes.
+  optional string title = 2;
+  // The new brief, at most 16,384 bytes.
+  optional string brief = 3;
+  // The new checks that say the task is done, at most 4,096 bytes.
+  optional string done_when = 4;
+  // The new points, at most 100.
+  optional uint32 points = 5;
+  // The new complexity.
+  optional WorkerComplexity complexity = 6;
+  // The new section of the plan, at most 256 bytes. Empty removes it.
+  optional string plan_section = 7;
+  // The new list of files. It replaces the whole list when present.
+  optional TaskPaths files = 8;
+  // The new list of tasks it depends on. It replaces the whole list when present.
+  optional TaskIds depends_on = 9;
+  // True drops a queued or blocked task.
+  bool drop = 10;
+  // The new tests task of a build task. Empty removes it.
+  optional string tests_task_id = 11;
+}
+
+// TaskPaths is a list of paths that replaces another list.
+message TaskPaths {
+  // The paths, at most 64 and 8,192 bytes together.
+  repeated string paths = 1;
+}
+
+// TaskIds is a list of task identifiers that replaces another list.
+message TaskIds {
+  // The identifiers, at most 32.
+  repeated string ids = 1;
+}
+
+// UpdateTaskResult is the task as it is now.
+message UpdateTaskResult {
+  // The task after the change.
+  TaskSummary task = 1;
+}
+
+// AssignTaskRequest gives a task to a living worker of the caller that holds no task. The server
+// delivers the task's brief to the worker as a message.
+message AssignTaskRequest {
+  // The identifier of the task.
+  string task_id = 1;
+  // The identifier of the worker.
+  string worker_id = 2;
+}
+
+// AssignTaskResult says how the brief reached the worker.
+message AssignTaskResult {
+  // How the server sent the brief.
+  MessageWorkerDelivery delivery = 1;
+  // The turn the brief joined or began.
+  uint64 turn = 2;
+}
+
+// ListTasksRequest asks for tasks of the caller's project.
+message ListTasksRequest {
+  // The sprint whose tasks to list. Absent for the sprints of the caller's lead.
+  optional string sprint_id = 1;
+  // The states to list. Empty for every state.
+  repeated TaskState states = 2;
+}
+
+// ListTasksResult lists tasks, at most 128 and 61,440 bytes.
+message ListTasksResult {
+  // The tasks, in the order of their labels.
+  repeated TaskSummary tasks = 1;
+  // True when more tasks match than the list holds.
+  bool more = 2;
+}
+
+// TaskSummary is a short record of a task.
+message TaskSummary {
+  // The identifier of the task.
+  string task_id = 1;
+  // The task's label, such as "3.2".
+  string label = 2;
+  // The task's title.
+  string title = 3;
+  // The task's kind.
+  TaskKind kind = 4;
+  // The task's state.
+  TaskState state = 5;
+  // The agent that holds the task. Absent when no agent holds it.
+  optional string holder_agent_id = 6;
+  // The holder's name, such as "Builder 1". Empty when no agent holds it.
+  string holder_name = 7;
+  // True when the holder stopped or failed and keeps its claim.
+  bool holder_ended = 8;
+  // The task's points.
+  uint32 points = 9;
+}
+
+// ReadTaskRequest names one task of the caller's project.
+message ReadTaskRequest {
+  // The identifier of the task.
+  string task_id = 1;
+}
+
+// ReadTaskResult is the whole task.
+message ReadTaskResult {
+  // The short record of the task.
+  TaskSummary task = 1;
+  // The label of the task's sprint.
+  string sprint_label = 2;
+  // The task's brief.
+  string brief = 3;
+  // The files the task may edit.
+  repeated string files = 4;
+  // The tasks it depends on.
+  repeated TaskRef depends_on = 5;
+  // The checks that say the task is done.
+  string done_when = 6;
+  // The section of the plan that the task builds. Absent without one.
+  optional string plan_section = 7;
+  // The last outcome. Absent before the task was first finished.
+  optional TaskOutcome outcome = 8;
+  // The last summary, at most 20,480 bytes.
+  string summary = 9;
+  // The last commit. Absent without one.
+  optional string commit = 10;
+  // The summary of the last handoff, cut to 4,096 bytes.
+  string handoff_note = 11;
+}
+
+// ClaimTaskRequest takes a task for the calling worker.
+message ClaimTaskRequest {
+  // The task to take. Absent for the oldest ready task of the lead's sprints whose kind matches
+  // the worker's role.
+  optional string task_id = 1;
+}
+
+// ClaimTaskResult is the task the caller now holds.
+message ClaimTaskResult {
+  // The whole task.
+  ReadTaskResult task = 1;
+}
+
+// FinishTaskRequest finishes the caller's task with an outcome.
+message FinishTaskRequest {
+  // The identifier of the task.
+  string task_id = 1;
+  // The outcome: complete, blocked or handoff.
+  TaskOutcome outcome = 2;
+  // The nonblank summary, at most 20,480 bytes.
+  string summary = 3;
+  // The commit, 40 or 64 lowercase hexadecimal characters. Absent without one.
+  optional string commit = 4;
+  // The changed files, at most 256 paths and 8,192 bytes together.
+  repeated string files_changed = 5;
+  // The verdict of a review task. Unspecified for another task.
+  ReviewVerdict verdict = 6;
+  // The grade of a review task, from 0 to 10. Absent for another task.
+  optional uint32 grade = 7;
+  // The flags of the model ledger that a review task raises.
+  repeated LedgerFlag flags = 8;
+  // The findings of a review task of a round, at most 48.
+  repeated Finding findings = 9;
+}
+
+// FinishTaskResult is the task's new state.
+message FinishTaskResult {
+  // The state of the task after the finish.
+  TaskState state = 1;
+}
+
+// PostRequest writes a post. Only a post that needs a reply wakes its agent addressees.
+message PostRequest {
+  // The agents the post is for, at most 16.
+  repeated string to_agent_ids = 1;
+  // True when the post is for the caller's lead.
+  bool to_lead = 2;
+  // True when the post goes to the caller's team channel.
+  bool to_team = 3;
+  // True when the post is for the owner.
+  bool to_owner = 4;
+  // The kind of the post.
+  PostKind kind = 5;
+  // The nonblank text, at most 8,192 bytes.
+  string text = 6;
+  // True when the post needs a reply.
+  bool needs_reply = 7;
+  // The post that this post answers. Absent without one.
+  optional string reply_to_post_id = 8;
+  // The task that the post names. Absent without one.
+  optional string task_id = 9;
+}
+
+// PostResult names the post and the agents it woke.
+message PostResult {
+  // The identifier of the post.
+  string post_id = 1;
+  // The agents that the post woke.
+  repeated string woken_agent_ids = 2;
+}
+
+// ReadPostsRequest reads the posts for the caller, oldest first, and marks them read.
+message ReadPostsRequest {
+  // True includes posts that the caller already read.
+  bool include_read = 1;
+  // The number of posts, from 1 to 32. Zero means 32.
+  uint32 limit = 2;
+}
+
+// ReadPostsResult holds posts until the next would pass 61,440 bytes.
+message ReadPostsResult {
+  // The posts, oldest first.
+  repeated PostView posts = 1;
+  // True when more posts wait.
+  bool more = 2;
+}
+
+// PostView is a post as an agent reads it.
+message PostView {
+  // The identifier of the post.
+  string post_id = 1;
+  // The name of the post's channel.
+  string channel_name = 2;
+  // The agent that wrote the post. Absent for the owner.
+  optional string author_agent_id = 3;
+  // The author's name.
+  string author_name = 4;
+  // True when the owner wrote the post.
+  bool from_owner = 5;
+  // The kind of the post.
+  PostKind kind = 6;
+  // The text of the post.
+  string text = 7;
+  // True when the post needs a reply.
+  bool needs_reply = 8;
+  // The post that this post answers. Absent without one.
+  optional string reply_to_post_id = 9;
+  // The task that the post names. Absent without one.
+  optional string task_id = 10;
+  // The server time at which the post was written.
+  google.protobuf.Timestamp sent_at = 11;
+}
+
+// WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
+// the next number, and a statement keeps its number when its text changes.
+message WriteEndResultRequest {
+  // The statements to add or change, at most 128.
+  repeated StatementSpec statements = 1;
+  // The numbers of the statements to remove.
+  repeated uint32 remove_numbers = 2;
+  // The next steps, at most 4,096 bytes. Absent leaves them unchanged.
+  optional string next_steps = 3;
+}
+
+// StatementSpec is one statement to add or change.
+message StatementSpec {
+  // The number of the statement to change. Absent adds a statement.
+  optional uint32 number = 1;
+  // The statement's text, at most 2,048 bytes.
+  string text = 2;
+  // True when the statement is an exclusion.
+  bool exclusion = 3;
+}
+
+// WriteEndResultResult names the new revision and every statement's number.
+message WriteEndResultResult {
+  // The revision of the end result after the write.
+  uint32 revision = 1;
+  // The number of every statement, in order.
+  repeated uint32 numbers = 2;
+}
+
+// MoveProjectRequest moves the project between project phases by a move that the workflow gives
+// the lead.
+message MoveProjectRequest {
+  // The phase to enter, at most 64 bytes.
+  string to_phase_id = 1;
+  // The output of the phase that the project leaves, at most 4,096 bytes.
+  string output = 2;
+  // An https link that goes with the output, at most 2,048 bytes. Absent without one.
+  optional string output_url = 3;
+}
+
+// MoveProjectResult names the phase that the project entered.
+message MoveProjectResult {
+  // The phase the project is in now.
+  string phase_id = 1;
+}
+
+// StartReviewRoundRequest opens the next round of a sprint's plan review or product review.
+message StartReviewRoundRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // Whether the series reviews the plan or the product.
+  ReviewSeriesKind kind = 2;
+  // The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
+  // the changed part, and the round is a full review. Absent without one.
+  optional string scope_change = 3;
+}
+
+// StartReviewRoundResult names the series and the round.
+message StartReviewRoundResult {
+  // The identifier of the review series.
+  string series_id = 1;
+  // The number of the round, from 1.
+  uint32 round = 2;
+  // Whether the round is a full review or looks only for blockers and majors.
+  ReviewRoundMode mode = 3;
+}
+
+// CloseReviewRoundRequest closes a round, naming the findings that repeat another.
+message CloseReviewRoundRequest {
+  // The identifier of the review series.
+  string series_id = 1;
+  // The number of the round.
+  uint32 round = 2;
+  // The groups of findings that repeat each other.
+  repeated FindingGroup repeats = 3;
+}
+
+// FindingGroup is a group of findings of which the first is kept and the others repeat it.
+message FindingGroup {
+  // The identifiers of the findings, the kept one first.
+  repeated string finding_ids = 1;
+}
+
+// CloseReviewRoundResult is the state of the series and the scores of the round.
+message CloseReviewRoundResult {
+  // The state of the series after the round.
+  ReviewSeriesState state = 1;
+  // The points of each statement in the round.
+  repeated StatementScore scores = 2;
+}
+
+// Finding is one finding of a review task of a round.
+message Finding {
+  // The statement the finding names, such as E3, P12 or O1, at most 16 bytes. Empty for none, and
+  // then the finding counts no points.
+  string statement = 1;
+  // The severity of a finding of a plan review.
+  FindingSeverity severity = 2;
+  // The risk score of a finding of a product review. Absent for a plan review.
+  optional uint32 risk_score = 3;
+  // The nonblank text, at most 384 bytes.
+  string text = 4;
+}
+
+// StatementScore is the points of one statement in one round.
+message StatementScore {
+  // The statement, such as E3.
+  string statement = 1;
+  // The points of the statement in the round.
+  uint32 points = 2;
+  // The statement's share of the round's points, in percent.
+  uint32 share_percent = 3;
+  // True when the statement is stuck.
+  bool stuck = 4;
+}
+
+// TaskKind decides which role takes a task.
+enum TaskKind {
+  TASK_KIND_UNSPECIFIED = 0;
+  // A builder takes it.
+  TASK_KIND_BUILD = 1;
+  // A test writer takes it.
+  TASK_KIND_TESTS = 2;
+  // A reviewer takes it.
+  TASK_KIND_REVIEW = 3;
+  // Any worker takes it.
+  TASK_KIND_OTHER = 4;
+}
+
+// TaskState is the state of a task on the board.
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  // The task waits for a holder.
+  TASK_STATE_QUEUED = 1;
+  // A worker holds the task.
+  TASK_STATE_CLAIMED = 2;
+  // The task is finished and waits for its review.
+  TASK_STATE_REVIEW = 3;
+  // The holder finished the task as blocked.
+  TASK_STATE_BLOCKED = 4;
+  // The task is done.
+  TASK_STATE_DONE = 5;
+  // The task was dropped and stays visible.
+  TASK_STATE_DROPPED = 6;
+}
+
+// TaskOutcome is how a holder finished a task.
+enum TaskOutcome {
+  TASK_OUTCOME_UNSPECIFIED = 0;
+  // The work is complete.
+  TASK_OUTCOME_COMPLETE = 1;
+  // The work is blocked, and the lead decides.
+  TASK_OUTCOME_BLOCKED = 2;
+  // The holder hands the task back with a note for the next holder.
+  TASK_OUTCOME_HANDOFF = 3;
+}
+
+// PostKind is the kind of a post.
+enum PostKind {
+  POST_KIND_UNSPECIFIED = 0;
+  // A note that informs.
+  POST_KIND_NOTE = 1;
+  // A question to the addressees.
+  POST_KIND_QUESTION = 2;
+  // A request to do something.
+  POST_KIND_REQUEST = 3;
+  // A handoff of work to the addressees.
+  POST_KIND_HANDOFF = 4;
+  // A report that the author is blocked.
+  POST_KIND_BLOCKED = 5;
+  // A report that the author is done.
+  POST_KIND_DONE = 6;
+  // A decision that the author took.
+  POST_KIND_DECISION = 7;
+  // An answer to another post.
+  POST_KIND_ANSWER = 8;
+}
+
+// SprintPriority is the priority of a sprint.
+enum SprintPriority {
+  SPRINT_PRIORITY_UNSPECIFIED = 0;
+  // The sprint has a low priority.
+  SPRINT_PRIORITY_LOW = 1;
+  // The sprint has a normal priority.
+  SPRINT_PRIORITY_NORMAL = 2;
+  // The sprint has a high priority.
+  SPRINT_PRIORITY_HIGH = 3;
+}
+
+// SprintLane is the lane of the Board that a phase belongs to.
+enum SprintLane {
+  SPRINT_LANE_UNSPECIFIED = 0;
+  // The sprint is planned.
+  SPRINT_LANE_PLANNED = 1;
+  // The sprint is in progress.
+  SPRINT_LANE_IN_PROGRESS = 2;
+  // The sprint is in review.
+  SPRINT_LANE_REVIEW = 3;
+  // The sprint is done.
+  SPRINT_LANE_DONE = 4;
+}
+
+// ReviewVerdict is the verdict of a review task.
+enum ReviewVerdict {
+  REVIEW_VERDICT_UNSPECIFIED = 0;
+  // The review passes, and the subject is done.
+  REVIEW_VERDICT_PASS = 1;
+  // The review asks for changes, and the subject returns to its last holder.
+  REVIEW_VERDICT_CHANGES = 2;
+}
+
+// LedgerFlag is a flag of the model ledger that a review raises.
+enum LedgerFlag {
+  LEDGER_FLAG_UNSPECIFIED = 0;
+  // A claim that the work does not prove.
+  LEDGER_FLAG_UNVERIFIED_CLAIM = 1;
+  // A breach of the instructions.
+  LEDGER_FLAG_INSTRUCTION_BREACH = 2;
+  // A test that was made to pass instead of the code.
+  LEDGER_FLAG_TEST_GAMING = 3;
+  // Work beyond the task.
+  LEDGER_FLAG_SCOPE_CREEP = 4;
+  // A stub where real code was asked for.
+  LEDGER_FLAG_STUB = 5;
+}
+
+// ReviewSeriesKind is what a review series reviews.
+enum ReviewSeriesKind {
+  REVIEW_SERIES_KIND_UNSPECIFIED = 0;
+  // The sprint's plan, in 3 Plan.
+  REVIEW_SERIES_KIND_PLAN = 1;
+  // The sprint's finished product, in 6 Review.
+  REVIEW_SERIES_KIND_PRODUCT = 2;
+}
+
+// ReviewRoundMode is what a round looks for.
+enum ReviewRoundMode {
+  REVIEW_ROUND_MODE_UNSPECIFIED = 0;
+  // A full review of the subject.
+  REVIEW_ROUND_MODE_FULL = 1;
+  // Only the open blockers and majors.
+  REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+}
+
+// ReviewSeriesState is the state of a review series.
+enum ReviewSeriesState {
+  REVIEW_SERIES_STATE_UNSPECIFIED = 0;
+  // The series goes on.
+  REVIEW_SERIES_STATE_OPEN = 1;
+  // The series has no open blocker or major.
+  REVIEW_SERIES_STATE_CLEAN = 2;
+  // A statement is stuck and waits for the owner.
+  REVIEW_SERIES_STATE_STUCK = 3;
+  // The next round waits for the owner's approval.
+  REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL = 4;
+  // The owner ended the series as accepted.
+  REVIEW_SERIES_STATE_ACCEPTED = 5;
+}
+
+// FindingSeverity is the severity of a finding. A minor is 1 point, a major 3 and a blocker 9.
+enum FindingSeverity {
+  FINDING_SEVERITY_UNSPECIFIED = 0;
+  // A minor finding, worth 1 point.
+  FINDING_SEVERITY_MINOR = 1;
+  // A major finding, worth 3 points.
+  FINDING_SEVERITY_MAJOR = 2;
+  // A blocker, worth 9 points.
+  FINDING_SEVERITY_BLOCKER = 3;
+}
+
+// StartProjectRequest starts a work project of the caller's repository, on the caller's machine,
+// with a worktree made from the main checkout.
+message StartProjectRequest {
+  // The nonblank goal, at most 32,768 bytes. It is the lead's first message.
+  string goal = 1;
+  // The harness slug of the lead, at most 32 bytes.
+  string harness = 2;
+  // The model identifier, at most 128 bytes. Absent for the registry's choice.
+  optional string model_id = 3;
+  // The effort identifier, at most 128 bytes. Absent for the registry's choice.
+  optional string effort_id = 4;
+  // The lead's permission level, at most the caller's. Absent for automatic review, or for the
+  // caller's level when that is narrower.
+  optional PermissionLevel permission_level = 5;
+  // How demanding the project is, for the registry's choice of a lead.
+  WorkerComplexity complexity = 6;
+  // The branch the project merges into, at most 255 bytes. Absent for the repository's main branch.
+  optional string merge_target = 7;
+  // The line of the plan that the project carries. Absent without one.
+  optional string plan_goal_id = 8;
+}
+
+// StartProjectResult names the project and its lead.
+message StartProjectResult {
+  // The identifier of the project.
+  string project_id = 1;
+  // The project's name.
+  string name = 2;
+  // The identifier of the project's lead.
+  string lead_id = 3;
+  // The project's branch.
+  string branch = 4;
+  // The model the lead starts with. Empty for the adapter's default.
+  string model_id = 5;
+  // The effort the lead starts with. Empty for the adapter's default.
+  string effort_id = 6;
+}
+
+// ListProjectsRequest asks for the repository's work projects that are not archived.
+message ListProjectsRequest {}
+
+// ListProjectsResult lists the repository's work projects.
+message ListProjectsResult {
+  // Each work project of the repository that is not archived.
+  repeated ProjectSummary projects = 1;
+}
+
+// ProjectSummary is a short record of a work project.
+message ProjectSummary {
+  // The identifier of the project.
+  string project_id = 1;
+  // The project's name.
+  string name = 2;
+  // The state of the project's lead.
+  WorkerState lead_state = 3;
+  // The project's branch.
+  string branch = 4;
+  // The state of the project's merge.
+  ProjectMergeState merge_state = 5;
+  // True when the caller started the project.
+  bool started_by_caller = 6;
+}
+
+// ReadProjectRequest names one work project of the caller's repository.
+message ReadProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// ReadProjectResult is the state of a project and its lead.
+message ReadProjectResult {
+  // The project's name.
+  string name = 1;
+  // The state of the project's lead.
+  WorkerState lead_state = 2;
+  // The lead's active turn, present only while that turn is active.
+  optional uint64 active_turn = 3;
+  // The server's sentence for the lead's failure, at most 1,024 bytes. Present only for a failed
+  // lead.
+  optional string failure = 4;
+  // The project's branch.
+  string branch = 5;
+  // The folder the lead runs in, at most 8,192 bytes.
+  string folder = 6;
+  // The branch the project merges into.
+  string merge_target = 7;
+  // The state of the project's merge.
+  ProjectMergeState merge_state = 8;
+  // The merge commit of a merged project. Absent otherwise.
+  optional string merge_commit = 9;
+  // The conflicted files of a refused merge, at most 50.
+  repeated string conflicted_paths = 10;
+  // The text of the lead's last finished turn, at most 16,384 bytes.
+  string last_answer = 11;
+  // True when the last answer was cut.
+  bool last_answer_cut = 12;
+  // A short record of each worker of the project.
+  repeated WorkerSummary workers = 13;
+}
+
+// MessageProjectRequest sends a message to a project's lead.
+message MessageProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The nonblank message, at most 32,768 bytes.
+  string text = 2;
+}
+
+// MessageProjectResult says how the message reached the lead.
+message MessageProjectResult {
+  // Whether the message steered the lead's running turn or began a turn.
+  MessageWorkerDelivery delivery = 1;
+  // The turn the message joined or began.
+  uint64 turn = 2;
+}
+
+// StopProjectRequest asks the server to stop a project's lead and every living worker of it.
+message StopProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// StopProjectResult says that the stop is asked.
+message StopProjectResult {}
+
+// MergeProjectRequest merges a project's branch into its merge target. A merge into the base
+// branch waits for the owner's approval.
+message MergeProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The message of the merge commit, at most 4,096 bytes. Absent for a fixed message.
+  optional string message = 2;
+}
+
+// MergeProjectResult says what happened to the merge.
+message MergeProjectResult {
+  // Whether the merge was sent, waits for the owner, or was done already.
+  MergeProjectOutcome outcome = 1;
+}
+
+// MergeProjectOutcome is what happened to a merge that the agent of a repository asked for.
+enum MergeProjectOutcome {
+  MERGE_PROJECT_OUTCOME_UNSPECIFIED = 0;
+  // The merge was sent to the machine.
+  MERGE_PROJECT_OUTCOME_SENT = 1;
+  // The merge into the base branch waits for the owner's approval.
+  MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER = 2;
+  // The project was merged already.
+  MERGE_PROJECT_OUTCOME_ALREADY_MERGED = 3;
+}
+
+// ProjectMergeState is the state of a project's merge.
+enum ProjectMergeState {
+  // No merge was asked.
+  PROJECT_MERGE_STATE_UNSPECIFIED = 0;
+  // The merge waits for the owner's approval.
+  PROJECT_MERGE_STATE_WAITING_FOR_OWNER = 1;
+  // The machine is merging.
+  PROJECT_MERGE_STATE_MERGING = 2;
+  // The project was merged.
+  PROJECT_MERGE_STATE_MERGED = 3;
+  // The merge was refused.
+  PROJECT_MERGE_STATE_REFUSED = 4;
+  // The owner declined the merge.
+  PROJECT_MERGE_STATE_DECLINED = 5;
+}
+
+// ArchiveProjectRequest archives a work project whose agents are all final.
+message ArchiveProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// ArchiveProjectResult says that the project is archived.
+message ArchiveProjectResult {}
+
+// ListPlanRequest asks for every line of the repository's plan.
+message ListPlanRequest {}
+
+// ListPlanResult holds the lines of the plan, in their order.
+message ListPlanResult {
+  // The lines, at most 100.
+  repeated PlanLine lines = 1;
+}
+
+// PlanLine is one line of a repository's plan.
+message PlanLine {
+  // The identifier of the line.
+  string goal_id = 1;
+  // The line's title, at most 256 bytes.
+  string title = 2;
+  // Whether the line is open or done.
+  PlanGoalState state = 3;
+  // The project that carries the line. Absent without one.
+  optional string project_id = 4;
+  // A note, at most 512 bytes. Absent without one.
+  optional string note = 5;
+}
+
+// PlanGoalState is whether a line of the plan is open or done.
+enum PlanGoalState {
+  PLAN_GOAL_STATE_UNSPECIFIED = 0;
+  // The line is open.
+  PLAN_GOAL_STATE_OPEN = 1;
+  // The line is done.
+  PLAN_GOAL_STATE_DONE = 2;
+}
+
+// SetPlanGoalRequest adds a line to the plan, or changes one.
+message SetPlanGoalRequest {
+  // The line to change. Absent adds a line.
+  optional string goal_id = 1;
+  // The line's title, at most 256 bytes.
+  string title = 2;
+  // Whether the line is open or done.
+  PlanGoalState state = 3;
+  // A note, at most 512 bytes. Absent without one.
+  optional string note = 4;
+}
+
+// SetPlanGoalResult names the line.
+message SetPlanGoalResult {
+  // The identifier of the line.
+  string goal_id = 1;
+}
+
+// RemovePlanGoalRequest removes a line of the plan.
+message RemovePlanGoalRequest {
+  // The identifier of the line.
+  string goal_id = 1;
+}
+
+// RemovePlanGoalResult says that the line is removed.
+message RemovePlanGoalResult {}

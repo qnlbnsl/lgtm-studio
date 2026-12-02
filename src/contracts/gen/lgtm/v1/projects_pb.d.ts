@@ -4,9 +4,10 @@
 // @generated from file lgtm/v1/projects.proto (package lgtm.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 
 /**
@@ -153,6 +154,35 @@ export declare type Repository = Message<"lgtm.v1.Repository"> & {
    * @generated from field: bool remote_omitted = 7;
    */
   remoteOmitted: boolean;
+
+  /**
+   * True when the owner tracks the repository by its link. A tracked repository stays when its
+   * last folder is removed.
+   *
+   * @generated from field: bool tracked = 8;
+   */
+  tracked: boolean;
+
+  /**
+   * The link that the owner tracked, with its user name and without a password. Absent otherwise.
+   *
+   * @generated from field: optional string clone_link = 9;
+   */
+  cloneLink?: string | undefined;
+
+  /**
+   * The set-up while it clones, or after it failed. Absent otherwise.
+   *
+   * @generated from field: optional lgtm.v1.RepositorySetup setup = 10;
+   */
+  setup?: RepositorySetup | undefined;
+
+  /**
+   * The repository's plan, in its order, at most 100 lines.
+   *
+   * @generated from field: repeated lgtm.v1.PlanGoal plan = 11;
+   */
+  plan: PlanGoal[];
 };
 
 /**
@@ -160,6 +190,102 @@ export declare type Repository = Message<"lgtm.v1.Repository"> & {
  * Use `create(RepositorySchema)` to create a new message.
  */
 export declare const RepositorySchema: GenMessage<Repository>;
+
+/**
+ * RepositorySetup is the state of a set-up of a tracked repository.
+ *
+ * @generated from message lgtm.v1.RepositorySetup
+ */
+export declare type RepositorySetup = Message<"lgtm.v1.RepositorySetup"> & {
+  /**
+   * The machine that clones the repository.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Whether the clone runs or failed.
+   *
+   * @generated from field: lgtm.v1.RepositorySetupState state = 2;
+   */
+  state: RepositorySetupState;
+
+  /**
+   * The reason of a failed clone. Unspecified while it runs.
+   *
+   * @generated from field: lgtm.v1.CloneFailureReason failure = 3;
+   */
+  failure: CloneFailureReason;
+
+  /**
+   * The server time at which the set-up started.
+   *
+   * @generated from field: google.protobuf.Timestamp started_at = 4;
+   */
+  startedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.RepositorySetup.
+ * Use `create(RepositorySetupSchema)` to create a new message.
+ */
+export declare const RepositorySetupSchema: GenMessage<RepositorySetup>;
+
+/**
+ * PlanGoal is one line of a repository's plan.
+ *
+ * @generated from message lgtm.v1.PlanGoal
+ */
+export declare type PlanGoal = Message<"lgtm.v1.PlanGoal"> & {
+  /**
+   * The identifier of the line.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The line's title, at most 256 bytes.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * Whether the line is open or done.
+   *
+   * @generated from field: lgtm.v1.PlanGoalState state = 3;
+   */
+  state: PlanGoalState;
+
+  /**
+   * The project that carries the line. Absent without one.
+   *
+   * @generated from field: optional string project_id = 4;
+   */
+  projectId?: string | undefined;
+
+  /**
+   * A note, at most 512 bytes. Absent without one.
+   *
+   * @generated from field: optional string note = 5;
+   */
+  note?: string | undefined;
+
+  /**
+   * The server time of the last change of the line.
+   *
+   * @generated from field: google.protobuf.Timestamp updated_at = 6;
+   */
+  updatedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PlanGoal.
+ * Use `create(PlanGoalSchema)` to create a new message.
+ */
+export declare const PlanGoalSchema: GenMessage<PlanGoal>;
 
 /**
  * RepositoryFolder identifies one saved checkout of a repository.
@@ -527,11 +653,55 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
 
   /**
    * A valid AgentStarted supplies the checked-out branch. It is absent until reported
-   * or when the checkout is detached. A present branch is nonempty.
+   * or when the checkout is detached. A present branch is nonempty. From stage 1, the server sets
+   * the branch of a work project at its creation.
    *
    * @generated from field: optional string branch = 8;
    */
   branch?: string | undefined;
+
+  /**
+   * The kind of the project. Unspecified for a project from before stage 1, which is a work
+   * project in its folder.
+   *
+   * @generated from field: lgtm.v1.ProjectKind kind = 9;
+   */
+  kind: ProjectKind;
+
+  /**
+   * The branch that the project merges into. Empty for a repository project.
+   *
+   * @generated from field: string merge_target = 10;
+   */
+  mergeTarget: string;
+
+  /**
+   * The project's merge. Absent until a merge is asked.
+   *
+   * @generated from field: optional lgtm.v1.ProjectMerge merge = 11;
+   */
+  merge?: ProjectMerge | undefined;
+
+  /**
+   * True once the project is archived.
+   *
+   * @generated from field: bool archived = 12;
+   */
+  archived: boolean;
+
+  /**
+   * The agent of the repository that started the project. Absent when the owner started it.
+   *
+   * @generated from field: optional string started_by_agent_id = 13;
+   */
+  startedByAgentId?: string | undefined;
+
+  /**
+   * The line of the plan that the project carries. Absent without one.
+   *
+   * @generated from field: optional string plan_goal_id = 14;
+   */
+  planGoalId?: string | undefined;
 };
 
 /**
@@ -539,6 +709,97 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ProjectMerge is the merge of a project's branch into its merge target.
+ *
+ * @generated from message lgtm.v1.ProjectMerge
+ */
+export declare type ProjectMerge = Message<"lgtm.v1.ProjectMerge"> & {
+  /**
+   * The state of the merge.
+   *
+   * @generated from field: lgtm.v1.ProjectMergeState state = 1;
+   */
+  state: ProjectMergeState;
+
+  /**
+   * The branch that the project merges into.
+   *
+   * @generated from field: string target = 2;
+   */
+  target: string;
+
+  /**
+   * True when the owner approved a merge into the base branch. An approval holds until the merge
+   * succeeds or the owner declines.
+   *
+   * @generated from field: bool approved = 3;
+   */
+  approved: boolean;
+
+  /**
+   * The server time at which the merge was asked.
+   *
+   * @generated from field: google.protobuf.Timestamp requested_at = 4;
+   */
+  requestedAt?: Timestamp | undefined;
+
+  /**
+   * The server time at which the owner approved or declined. Absent before.
+   *
+   * @generated from field: optional google.protobuf.Timestamp decided_at = 5;
+   */
+  decidedAt?: Timestamp | undefined;
+
+  /**
+   * The merge commit of a merged project. Absent otherwise.
+   *
+   * @generated from field: optional string merge_commit = 6;
+   */
+  mergeCommit?: string | undefined;
+
+  /**
+   * The server time at which the merge was made. Absent otherwise.
+   *
+   * @generated from field: optional google.protobuf.Timestamp merged_at = 7;
+   */
+  mergedAt?: Timestamp | undefined;
+
+  /**
+   * The reason of a refused merge. Unspecified otherwise.
+   *
+   * @generated from field: lgtm.v1.MergeRefusalReason refusal = 8;
+   */
+  refusal: MergeRefusalReason;
+
+  /**
+   * The conflicted files of a refused merge, at most 50.
+   *
+   * @generated from field: repeated string conflicted_paths = 9;
+   */
+  conflictedPaths: string[];
+
+  /**
+   * True when the list of conflicted files was cut.
+   *
+   * @generated from field: bool conflicted_paths_cut = 10;
+   */
+  conflictedPathsCut: boolean;
+
+  /**
+   * The owner's note with a decline, at most 1,024 bytes. Absent otherwise.
+   *
+   * @generated from field: optional string decline_note = 11;
+   */
+  declineNote?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectMerge.
+ * Use `create(ProjectMergeSchema)` to create a new message.
+ */
+export declare const ProjectMergeSchema: GenMessage<ProjectMerge>;
 
 /**
  * CreateRepositoryRequest identifies the machine and the repository to make there.
@@ -646,11 +907,34 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
   effortId?: string | undefined;
 
   /**
-   * The requested permission level, if supplied. Unspecified is invalid when present.
+   * The requested permission level, if supplied. Unspecified is invalid when present. An omitted
+   * level uses the lead level of the permission settings.
    *
    * @generated from field: optional lgtm.v1.PermissionLevel permission_level = 7;
    */
   permissionLevel?: PermissionLevel | undefined;
+
+  /**
+   * The kind of the project. Unspecified means work.
+   *
+   * @generated from field: lgtm.v1.ProjectKind kind = 8;
+   */
+  kind: ProjectKind;
+
+  /**
+   * The branch that a work project merges into, at most 255 bytes. Absent for the repository's
+   * main branch.
+   *
+   * @generated from field: optional string merge_target = 9;
+   */
+  mergeTarget?: string | undefined;
+
+  /**
+   * The line of the plan that the project carries. Absent without one.
+   *
+   * @generated from field: optional string plan_goal_id = 10;
+   */
+  planGoalId?: string | undefined;
 };
 
 /**
@@ -685,6 +969,739 @@ export declare type CreateProjectResponse = Message<"lgtm.v1.CreateProjectRespon
  * Use `create(CreateProjectResponseSchema)` to create a new message.
  */
 export declare const CreateProjectResponseSchema: GenMessage<CreateProjectResponse>;
+
+/**
+ * TrackRepositoryRequest names the link of a repository to track.
+ *
+ * @generated from message lgtm.v1.TrackRepositoryRequest
+ */
+export declare type TrackRepositoryRequest = Message<"lgtm.v1.TrackRepositoryRequest"> & {
+  /**
+   * The HTTPS or SSH link, at most 2,048 bytes.
+   *
+   * @generated from field: string link = 1;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message lgtm.v1.TrackRepositoryRequest.
+ * Use `create(TrackRepositoryRequestSchema)` to create a new message.
+ */
+export declare const TrackRepositoryRequestSchema: GenMessage<TrackRepositoryRequest>;
+
+/**
+ * TrackRepositoryResponse returns the tracked repository.
+ *
+ * @generated from message lgtm.v1.TrackRepositoryResponse
+ */
+export declare type TrackRepositoryResponse = Message<"lgtm.v1.TrackRepositoryResponse"> & {
+  /**
+   * The repository as it is now.
+   *
+   * @generated from field: lgtm.v1.Repository repository = 1;
+   */
+  repository?: Repository | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.TrackRepositoryResponse.
+ * Use `create(TrackRepositoryResponseSchema)` to create a new message.
+ */
+export declare const TrackRepositoryResponseSchema: GenMessage<TrackRepositoryResponse>;
+
+/**
+ * UntrackRepositoryRequest names a tracked repository to remove.
+ *
+ * @generated from message lgtm.v1.UntrackRepositoryRequest
+ */
+export declare type UntrackRepositoryRequest = Message<"lgtm.v1.UntrackRepositoryRequest"> & {
+  /**
+   * The identifier of the repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UntrackRepositoryRequest.
+ * Use `create(UntrackRepositoryRequestSchema)` to create a new message.
+ */
+export declare const UntrackRepositoryRequestSchema: GenMessage<UntrackRepositoryRequest>;
+
+/**
+ * UntrackRepositoryResponse is the empty receipt of the removal.
+ *
+ * @generated from message lgtm.v1.UntrackRepositoryResponse
+ */
+export declare type UntrackRepositoryResponse = Message<"lgtm.v1.UntrackRepositoryResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.UntrackRepositoryResponse.
+ * Use `create(UntrackRepositoryResponseSchema)` to create a new message.
+ */
+export declare const UntrackRepositoryResponseSchema: GenMessage<UntrackRepositoryResponse>;
+
+/**
+ * SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+ *
+ * @generated from message lgtm.v1.SetUpRepositoryRequest
+ */
+export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryRequest"> & {
+  /**
+   * The identifier of the repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The Client.id of the machine that clones it.
+   *
+   * @generated from field: string client_id = 2;
+   */
+  clientId: string;
+
+  /**
+   * The harness of the repository's agent, up to 32 bytes.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * The model of the repository's agent. Absent for the adapter's default.
+   *
+   * @generated from field: optional string model_id = 4;
+   */
+  modelId?: string | undefined;
+
+  /**
+   * The effort of the repository's agent. Absent for the adapter's default.
+   *
+   * @generated from field: optional string effort_id = 5;
+   */
+  effortId?: string | undefined;
+
+  /**
+   * The permission level of the repository's agent. Absent for the lead level of the permission
+   * settings.
+   *
+   * @generated from field: optional lgtm.v1.PermissionLevel permission_level = 6;
+   */
+  permissionLevel?: PermissionLevel | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetUpRepositoryRequest.
+ * Use `create(SetUpRepositoryRequestSchema)` to create a new message.
+ */
+export declare const SetUpRepositoryRequestSchema: GenMessage<SetUpRepositoryRequest>;
+
+/**
+ * SetUpRepositoryResponse names the operation of the clone.
+ *
+ * @generated from message lgtm.v1.SetUpRepositoryResponse
+ */
+export declare type SetUpRepositoryResponse = Message<"lgtm.v1.SetUpRepositoryResponse"> & {
+  /**
+   * The identifier of the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SetUpRepositoryResponse.
+ * Use `create(SetUpRepositoryResponseSchema)` to create a new message.
+ */
+export declare const SetUpRepositoryResponseSchema: GenMessage<SetUpRepositoryResponse>;
+
+/**
+ * UpdateProjectRequest changes a project's merge target.
+ *
+ * @generated from message lgtm.v1.UpdateProjectRequest
+ */
+export declare type UpdateProjectRequest = Message<"lgtm.v1.UpdateProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The new merge target, a branch name of at most 255 bytes.
+   *
+   * @generated from field: string merge_target = 2;
+   */
+  mergeTarget: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateProjectRequest.
+ * Use `create(UpdateProjectRequestSchema)` to create a new message.
+ */
+export declare const UpdateProjectRequestSchema: GenMessage<UpdateProjectRequest>;
+
+/**
+ * UpdateProjectResponse returns the project as it is now.
+ *
+ * @generated from message lgtm.v1.UpdateProjectResponse
+ */
+export declare type UpdateProjectResponse = Message<"lgtm.v1.UpdateProjectResponse"> & {
+  /**
+   * The project after the change.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateProjectResponse.
+ * Use `create(UpdateProjectResponseSchema)` to create a new message.
+ */
+export declare const UpdateProjectResponseSchema: GenMessage<UpdateProjectResponse>;
+
+/**
+ * ArchiveProjectRequest names a work project to archive.
+ *
+ * @generated from message lgtm.v1.ArchiveProjectRequest
+ */
+export declare type ArchiveProjectRequest = Message<"lgtm.v1.ArchiveProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchiveProjectRequest.
+ * Use `create(ArchiveProjectRequestSchema)` to create a new message.
+ */
+export declare const ArchiveProjectRequestSchema: GenMessage<ArchiveProjectRequest>;
+
+/**
+ * ArchiveProjectResponse returns the archived project.
+ *
+ * @generated from message lgtm.v1.ArchiveProjectResponse
+ */
+export declare type ArchiveProjectResponse = Message<"lgtm.v1.ArchiveProjectResponse"> & {
+  /**
+   * The project after the change.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchiveProjectResponse.
+ * Use `create(ArchiveProjectResponseSchema)` to create a new message.
+ */
+export declare const ArchiveProjectResponseSchema: GenMessage<ArchiveProjectResponse>;
+
+/**
+ * ApproveMergeRequest names the project whose merge the owner approves.
+ *
+ * @generated from message lgtm.v1.ApproveMergeRequest
+ */
+export declare type ApproveMergeRequest = Message<"lgtm.v1.ApproveMergeRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveMergeRequest.
+ * Use `create(ApproveMergeRequestSchema)` to create a new message.
+ */
+export declare const ApproveMergeRequestSchema: GenMessage<ApproveMergeRequest>;
+
+/**
+ * ApproveMergeResponse returns the project as it is now.
+ *
+ * @generated from message lgtm.v1.ApproveMergeResponse
+ */
+export declare type ApproveMergeResponse = Message<"lgtm.v1.ApproveMergeResponse"> & {
+  /**
+   * The project after the approval.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveMergeResponse.
+ * Use `create(ApproveMergeResponseSchema)` to create a new message.
+ */
+export declare const ApproveMergeResponseSchema: GenMessage<ApproveMergeResponse>;
+
+/**
+ * DeclineMergeRequest names the project whose merge the owner declines.
+ *
+ * @generated from message lgtm.v1.DeclineMergeRequest
+ */
+export declare type DeclineMergeRequest = Message<"lgtm.v1.DeclineMergeRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The owner's note, at most 1,024 bytes. Absent without one.
+   *
+   * @generated from field: optional string note = 2;
+   */
+  note?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.DeclineMergeRequest.
+ * Use `create(DeclineMergeRequestSchema)` to create a new message.
+ */
+export declare const DeclineMergeRequestSchema: GenMessage<DeclineMergeRequest>;
+
+/**
+ * DeclineMergeResponse returns the project as it is now.
+ *
+ * @generated from message lgtm.v1.DeclineMergeResponse
+ */
+export declare type DeclineMergeResponse = Message<"lgtm.v1.DeclineMergeResponse"> & {
+  /**
+   * The project after the decline.
+   *
+   * @generated from field: lgtm.v1.Project project = 1;
+   */
+  project?: Project | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.DeclineMergeResponse.
+ * Use `create(DeclineMergeResponseSchema)` to create a new message.
+ */
+export declare const DeclineMergeResponseSchema: GenMessage<DeclineMergeResponse>;
+
+/**
+ * ReadBaseBranchRequest names a repository whose base branch to read.
+ *
+ * @generated from message lgtm.v1.ReadBaseBranchRequest
+ */
+export declare type ReadBaseBranchRequest = Message<"lgtm.v1.ReadBaseBranchRequest"> & {
+  /**
+   * The identifier of the repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ReadBaseBranchRequest.
+ * Use `create(ReadBaseBranchRequestSchema)` to create a new message.
+ */
+export declare const ReadBaseBranchRequestSchema: GenMessage<ReadBaseBranchRequest>;
+
+/**
+ * ReadBaseBranchResponse holds the latest commits of the base branch, newest first.
+ *
+ * @generated from message lgtm.v1.ReadBaseBranchResponse
+ */
+export declare type ReadBaseBranchResponse = Message<"lgtm.v1.ReadBaseBranchResponse"> & {
+  /**
+   * The commits, at most 20.
+   *
+   * @generated from field: repeated lgtm.v1.BaseBranchCommit commits = 1;
+   */
+  commits: BaseBranchCommit[];
+
+  /**
+   * True when the base branch does not exist in the main checkout.
+   *
+   * @generated from field: bool branch_missing = 2;
+   */
+  branchMissing: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ReadBaseBranchResponse.
+ * Use `create(ReadBaseBranchResponseSchema)` to create a new message.
+ */
+export declare const ReadBaseBranchResponseSchema: GenMessage<ReadBaseBranchResponse>;
+
+/**
+ * BaseBranchCommit is one commit of the base branch.
+ *
+ * @generated from message lgtm.v1.BaseBranchCommit
+ */
+export declare type BaseBranchCommit = Message<"lgtm.v1.BaseBranchCommit"> & {
+  /**
+   * The commit's object identifier.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * The masked subject, at most 256 bytes.
+   *
+   * @generated from field: string subject = 2;
+   */
+  subject: string;
+
+  /**
+   * The masked author's name, at most 128 bytes.
+   *
+   * @generated from field: string author = 3;
+   */
+  author: string;
+
+  /**
+   * The commit time.
+   *
+   * @generated from field: google.protobuf.Timestamp committed_at = 4;
+   */
+  committedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.BaseBranchCommit.
+ * Use `create(BaseBranchCommitSchema)` to create a new message.
+ */
+export declare const BaseBranchCommitSchema: GenMessage<BaseBranchCommit>;
+
+/**
+ * RepositorySetupState is whether a set-up clones or failed.
+ *
+ * @generated from enum lgtm.v1.RepositorySetupState
+ */
+export enum RepositorySetupState {
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The machine clones the repository.
+   *
+   * @generated from enum value: REPOSITORY_SETUP_STATE_CLONING = 1;
+   */
+  CLONING = 1,
+
+  /**
+   * The clone failed, and the repository stays tracked.
+   *
+   * @generated from enum value: REPOSITORY_SETUP_STATE_FAILED = 2;
+   */
+  FAILED = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.RepositorySetupState.
+ */
+export declare const RepositorySetupStateSchema: GenEnum<RepositorySetupState>;
+
+/**
+ * CloneFailureReason is the reason of a failed clone. The website chooses the sentence.
+ *
+ * @generated from enum lgtm.v1.CloneFailureReason
+ */
+export enum CloneFailureReason {
+  /**
+   * @generated from enum value: CLONE_FAILURE_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * An entry with the repository's name already exists in the repository folder.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_NAME_EXISTS = 1;
+   */
+  NAME_EXISTS = 1,
+
+  /**
+   * The path cannot be used.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_PATH_NOT_USABLE = 2;
+   */
+  PATH_NOT_USABLE = 2,
+
+  /**
+   * The repository folder cannot be read.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_NOT_READABLE = 3;
+   */
+  NOT_READABLE = 3,
+
+  /**
+   * Git could not clone the link.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_CLONE_FAILED = 4;
+   */
+  CLONE_FAILED = 4,
+
+  /**
+   * The clone took longer than 30 minutes.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_TIMED_OUT = 5;
+   */
+  TIMED_OUT = 5,
+
+  /**
+   * The outcome of the clone is unknown.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_UNKNOWN = 6;
+   */
+  UNKNOWN = 6,
+
+  /**
+   * The machine did not take the clone.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_NOT_TAKEN = 7;
+   */
+  NOT_TAKEN = 7,
+
+  /**
+   * The machine was removed.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_MACHINE_REMOVED = 8;
+   */
+  MACHINE_REMOVED = 8,
+}
+
+/**
+ * Describes the enum lgtm.v1.CloneFailureReason.
+ */
+export declare const CloneFailureReasonSchema: GenEnum<CloneFailureReason>;
+
+/**
+ * PlanGoalState is whether a line of the plan is open or done.
+ *
+ * @generated from enum lgtm.v1.PlanGoalState
+ */
+export enum PlanGoalState {
+  /**
+   * @generated from enum value: PLAN_GOAL_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The line is open.
+   *
+   * @generated from enum value: PLAN_GOAL_STATE_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * The line is done.
+   *
+   * @generated from enum value: PLAN_GOAL_STATE_DONE = 2;
+   */
+  DONE = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.PlanGoalState.
+ */
+export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
+
+/**
+ * ProjectKind is whether a project is ordinary work or the repository's own project.
+ *
+ * @generated from enum lgtm.v1.ProjectKind
+ */
+export enum ProjectKind {
+  /**
+   * @generated from enum value: PROJECT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A work project, in a worktree and on a branch of its own.
+   *
+   * @generated from enum value: PROJECT_KIND_WORK = 1;
+   */
+  WORK = 1,
+
+  /**
+   * The repository's own project, whose lead is the agent of the repository.
+   *
+   * @generated from enum value: PROJECT_KIND_REPOSITORY = 2;
+   */
+  REPOSITORY = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.ProjectKind.
+ */
+export declare const ProjectKindSchema: GenEnum<ProjectKind>;
+
+/**
+ * ProjectMergeState is the state of a project's merge.
+ *
+ * @generated from enum lgtm.v1.ProjectMergeState
+ */
+export enum ProjectMergeState {
+  /**
+   * No merge was asked.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The merge waits for the owner's approval.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_WAITING_FOR_OWNER = 1;
+   */
+  WAITING_FOR_OWNER = 1,
+
+  /**
+   * The machine is merging.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_MERGING = 2;
+   */
+  MERGING = 2,
+
+  /**
+   * The project was merged.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_MERGED = 3;
+   */
+  MERGED = 3,
+
+  /**
+   * The merge was refused.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_REFUSED = 4;
+   */
+  REFUSED = 4,
+
+  /**
+   * The owner declined the merge.
+   *
+   * @generated from enum value: PROJECT_MERGE_STATE_DECLINED = 5;
+   */
+  DECLINED = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ProjectMergeState.
+ */
+export declare const ProjectMergeStateSchema: GenEnum<ProjectMergeState>;
+
+/**
+ * MergeRefusalReason is the reason of a refused merge. The website chooses the sentence.
+ *
+ * @generated from enum lgtm.v1.MergeRefusalReason
+ */
+export enum MergeRefusalReason {
+  /**
+   * @generated from enum value: MERGE_REFUSAL_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The main checkout is absent.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_FOLDER_MISSING = 1;
+   */
+  FOLDER_MISSING = 1,
+
+  /**
+   * The main checkout failed its checks.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_FOLDER_CHANGED = 2;
+   */
+  FOLDER_CHANGED = 2,
+
+  /**
+   * The target branch does not exist.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_TARGET_MISSING = 3;
+   */
+  TARGET_MISSING = 3,
+
+  /**
+   * The project's branch does not exist.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_BRANCH_MISSING = 4;
+   */
+  BRANCH_MISSING = 4,
+
+  /**
+   * The target is checked out in another worktree.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_TARGET_BUSY = 5;
+   */
+  TARGET_BUSY = 5,
+
+  /**
+   * The checkout that holds the target has a change.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_NOT_CLEAN = 6;
+   */
+  NOT_CLEAN = 6,
+
+  /**
+   * The merge conflicted and was undone.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_CONFLICT = 7;
+   */
+  CONFLICT = 7,
+
+  /**
+   * The merge took longer than 60 seconds and was undone.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_TIMED_OUT = 8;
+   */
+  TIMED_OUT = 8,
+
+  /**
+   * Git could not merge for another reason.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_FAILED = 9;
+   */
+  FAILED = 9,
+
+  /**
+   * The outcome of the merge is unknown.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_UNKNOWN = 10;
+   */
+  UNKNOWN = 10,
+
+  /**
+   * The machine did not take the merge.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_NOT_TAKEN = 11;
+   */
+  NOT_TAKEN = 11,
+
+  /**
+   * The machine was removed.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_MACHINE_REMOVED = 12;
+   */
+  MACHINE_REMOVED = 12,
+}
+
+/**
+ * Describes the enum lgtm.v1.MergeRefusalReason.
+ */
+export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
 
 /**
  * ProjectService follows stored projects and repositories, creates them and inspects folders.
@@ -758,6 +1775,14 @@ export declare const CreateProjectResponseSchema: GenMessage<CreateProjectRespon
  * including presence of optional choices. A matching replay returns the stored reply
  * or durable operation before checking mutable preconditions. Conflicting reuse returns
  * already_exists. A fresh creation resolves its references before checking connectivity.
+ *
+ * From stage 1 a project is of the kind work or repository. The lead of a repository's own
+ * project is the agent of the repository, and it works in the repository's main checkout. A work
+ * project works in a worktree of its own, on a branch that the server chooses at creation, made
+ * from the project's merge target. The calls TrackRepository, UntrackRepository, SetUpRepository,
+ * UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge and ReadBaseBranch each require
+ * Lgtm-Request-Key under the rules of the creation calls. Each refusal has one fixed sentence that
+ * the server chooses.
  *
  * @generated from service lgtm.v1.ProjectService
  */
@@ -897,6 +1922,15 @@ export declare const ProjectService: GenService<{
    * and automatic review for permission. An explicitly unspecified permission is invalid.
    * An explicit model or effort must be in the current usable harness description for
    * that machine and the chosen or default model, as applicable.
+   * From stage 1, an omitted permission uses the lead level of the permission settings.
+   *
+   * From stage 1, a work project no longer reserves the folder. The server chooses its branch,
+   * lgtm/<words>-<six characters>, and the lead starts in a new worktree on that branch, made from
+   * the head of the merge target. The selected folder is the main checkout when the repository's
+   * own project works on the chosen machine. A repository project reserves its folder as before,
+   * and returns `already_exists` with "The repository already has an agent." while another
+   * repository project of the repository is not archived. From stage 1, the refusal of a folder
+   * that holds a lead applies only to a repository project.
    *
    * | Condition | Connect code | Display sentence |
    * | The machine is checking held starts or awaiting unknown-start cleanup | unavailable | The machine is checking its running agents. |
@@ -915,6 +1949,100 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof CreateProjectRequestSchema;
     output: typeof CreateProjectResponseSchema;
+  },
+  /**
+   * TrackRepository tracks a repository by its HTTPS or SSH link. A stored repository with an
+   * equal remote is returned and marked tracked. Otherwise the server stores a new repository,
+   * named after the last part of the link without .git, with no folder. A link that is not an
+   * HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.TrackRepository
+   */
+  trackRepository: {
+    methodKind: "unary";
+    input: typeof TrackRepositoryRequestSchema;
+    output: typeof TrackRepositoryResponseSchema;
+  },
+  /**
+   * UntrackRepository removes a tracked repository. A repository with a folder or a project
+   * returns `failed_precondition`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.UntrackRepository
+   */
+  untrackRepository: {
+    methodKind: "unary";
+    input: typeof UntrackRepositoryRequestSchema;
+    output: typeof UntrackRepositoryResponseSchema;
+  },
+  /**
+   * SetUpRepository clones a tracked repository on a machine and starts its agent there. It
+   * stores an operation and the command CloneRepository under the machine lock and returns at once.
+   * A repository with a folder on the machine, or with an agent, returns `already_exists`. A
+   * machine without a repository folder returns `failed_precondition`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.SetUpRepository
+   */
+  setUpRepository: {
+    methodKind: "unary";
+    input: typeof SetUpRepositoryRequestSchema;
+    output: typeof SetUpRepositoryResponseSchema;
+  },
+  /**
+   * UpdateProject changes a project's merge target. An invalid branch name returns
+   * `invalid_argument`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.UpdateProject
+   */
+  updateProject: {
+    methodKind: "unary";
+    input: typeof UpdateProjectRequestSchema;
+    output: typeof UpdateProjectResponseSchema;
+  },
+  /**
+   * ArchiveProject archives a work project whose agents are all final. An agent that is not final
+   * returns `failed_precondition`, and a repository project returns `invalid_argument`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ArchiveProject
+   */
+  archiveProject: {
+    methodKind: "unary";
+    input: typeof ArchiveProjectRequestSchema;
+    output: typeof ArchiveProjectResponseSchema;
+  },
+  /**
+   * ApproveMerge approves the merge of a project into the base branch, and the server sends it.
+   * No merge that waits for the owner returns `failed_precondition`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ApproveMerge
+   */
+  approveMerge: {
+    methodKind: "unary";
+    input: typeof ApproveMergeRequestSchema;
+    output: typeof ApproveMergeResponseSchema;
+  },
+  /**
+   * DeclineMerge declines the merge of a project into the base branch. No merge that waits for the
+   * owner returns `failed_precondition`, and a note longer than 1,024 bytes returns
+   * `invalid_argument`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.DeclineMerge
+   */
+  declineMerge: {
+    methodKind: "unary";
+    input: typeof DeclineMergeRequestSchema;
+    output: typeof DeclineMergeResponseSchema;
+  },
+  /**
+   * ReadBaseBranch asks the machine of the main checkout for the latest 20 commits of the base
+   * branch, as a folder operation that waits at most 25 seconds. A repository without a main
+   * checkout returns `failed_precondition`. The other refusals are those of a folder operation.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ReadBaseBranch
+   */
+  readBaseBranch: {
+    methodKind: "unary";
+    input: typeof ReadBaseBranchRequestSchema;
+    output: typeof ReadBaseBranchResponseSchema;
   },
 }>;
 

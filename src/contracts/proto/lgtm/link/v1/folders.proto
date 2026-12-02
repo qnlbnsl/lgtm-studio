@@ -156,3 +156,190 @@ enum RepositoryRefusal {
   // The runner could not initialize the repository.
   REPOSITORY_REFUSAL_INITIALIZATION_FAILED = 4;
 }
+
+// CloneRepository clones a tracked repository into a folder named after it in the repository
+// folder, as MakeRepository uses that folder. Stage 1. It follows the clocks of a folder
+// operation, except that the client may run it for 30 minutes after it took it. Done means
+// RepositoryCloned was buffered.
+//
+// The client clones into a temporary folder beside the target and renames it into place when the
+// clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
+// at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
+// never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+// standard error output stays on the machine. The outcomes without a report are those of
+// MakeRepository.
+message CloneRepository {
+  // The server's version 7 UUID for the folder operation.
+  string operation_id = 1;
+  // The HTTPS or SSH link to clone, at most 2,048 bytes, with its user name and without a password.
+  string clone_link = 2;
+  // The folder name, under the rules of MakeRepository.name.
+  string name = 3;
+  // The canonical configured root that the server saved for this command.
+  string expected_root = 4;
+}
+
+// RepositoryCloned reports the result of one clone command. The server checks the machine,
+// operation and command as for RepositoryMade.
+message RepositoryCloned {
+  // The operation identifier from CloneRepository.
+  string operation_id = 1;
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 2;
+  // Exactly one arm gives the facts of the clone or the fixed refusal.
+  oneof result {
+    // The facts of the cloned repository.
+    FolderFacts facts = 3;
+    // The fixed reason the clone was refused.
+    CloneRefusal refusal = 4;
+  }
+}
+
+// CloneRefusal gives the server a reason to choose a fixed display sentence.
+enum CloneRefusal {
+  // An unspecified reason is invalid.
+  CLONE_REFUSAL_UNSPECIFIED = 0;
+  // An entry with the given name already exists.
+  CLONE_REFUSAL_NAME_EXISTS = 1;
+  // The root, path or resulting facts cannot be safely used or reported.
+  CLONE_REFUSAL_PATH_NOT_USABLE = 2;
+  // The runner could not read the repository root or folder.
+  CLONE_REFUSAL_NOT_READABLE = 3;
+  // Git could not clone the link.
+  CLONE_REFUSAL_CLONE_FAILED = 4;
+  // The clone took longer than 30 minutes and was stopped.
+  CLONE_REFUSAL_TIMED_OUT = 5;
+}
+
+// MergeBranch merges a project's branch into its merge target in the repository of the main
+// checkout. Stage 1. It is a folder operation that expires after 20 seconds. Done means
+// BranchMerged was buffered.
+//
+// The client opens the main checkout with the checks of StartAgent. When the target is checked out
+// there, it merges there and refuses when the checkout holds a change. When the target is checked
+// out in another worktree, it refuses. Otherwise it merges in a temporary worktree of the target in
+// the folder merges/<operation> of its workspace, which it removes in every case without force. It
+// runs Git's merge without fast-forward and without the repository's hooks. On a conflict it lists
+// the conflicted files and undoes the merge. A merge that takes longer than 60 seconds is undone
+// and refused. It never pushes.
+message MergeBranch {
+  // The server's version 7 UUID for the folder operation.
+  string operation_id = 1;
+  // The saved working-tree root of the main checkout, at most 8,192 bytes.
+  string resolved_path = 2;
+  // The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
+  optional string first_commit = 3;
+  // The branch to merge into, at most 255 bytes.
+  string target = 4;
+  // The project's branch to merge, at most 255 bytes.
+  string branch = 5;
+  // The message of the merge commit, at most 4,096 bytes. Empty for a fixed message that names
+  // the branch.
+  string message = 6;
+}
+
+// BranchMerged reports the result of one merge command. The server checks the machine, operation
+// and command as for RepositoryMade.
+message BranchMerged {
+  // The operation identifier from MergeBranch.
+  string operation_id = 1;
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 2;
+  // Exactly one arm gives the merge or the fixed refusal.
+  oneof result {
+    // The merge that was made, or that the branch was merged already.
+    MergeDone merged = 3;
+    // The fixed reason the merge was refused.
+    MergeRefusal refusal = 4;
+  }
+  // The conflicted paths of a refusal with MERGE_REFUSAL_CONFLICT, at most 50. A path that the
+  // filter finds unsafe is left out.
+  repeated string conflicted_paths = 5;
+  // True when the list of conflicted paths was cut.
+  bool conflicted_paths_cut = 6;
+}
+
+// MergeDone describes a merge that the client made, or found already made.
+message MergeDone {
+  // The merge commit, at most 128 bytes. Empty when the branch was merged already.
+  string merge_commit = 1;
+  // The head of the branch that was merged, at most 128 bytes.
+  string branch_head = 2;
+  // True when the branch's head was already in the target and nothing was merged.
+  bool already_merged = 3;
+}
+
+// MergeRefusal gives the server a reason to choose a fixed display sentence.
+enum MergeRefusal {
+  // An unspecified reason is invalid.
+  MERGE_REFUSAL_UNSPECIFIED = 0;
+  // The main checkout is absent.
+  MERGE_REFUSAL_FOLDER_MISSING = 1;
+  // The main checkout failed its checks.
+  MERGE_REFUSAL_FOLDER_CHANGED = 2;
+  // The target branch does not exist in the repository.
+  MERGE_REFUSAL_TARGET_MISSING = 3;
+  // The project's branch does not exist in the repository.
+  MERGE_REFUSAL_BRANCH_MISSING = 4;
+  // The target is checked out in another worktree.
+  MERGE_REFUSAL_TARGET_BUSY = 5;
+  // The checkout that holds the target has a change.
+  MERGE_REFUSAL_NOT_CLEAN = 6;
+  // The merge conflicted and was undone.
+  MERGE_REFUSAL_CONFLICT = 7;
+  // The merge took longer than 60 seconds and was undone.
+  MERGE_REFUSAL_TIMED_OUT = 8;
+  // Git could not merge for another reason.
+  MERGE_REFUSAL_FAILED = 9;
+}
+
+// ReadBranchLog reads the latest commits of one branch of the main checkout's repository. Stage 1.
+// It is a folder operation that expires after 20 seconds. Done means BranchLogSeen was buffered.
+message ReadBranchLog {
+  // The server's version 7 UUID for the folder operation.
+  string operation_id = 1;
+  // The saved working-tree root of the main checkout, at most 8,192 bytes.
+  string resolved_path = 2;
+  // The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
+  optional string first_commit = 3;
+  // The branch to read, at most 255 bytes.
+  string branch = 4;
+  // The number of commits to read, from 1 through 50.
+  uint32 limit = 5;
+}
+
+// BranchLogSeen reports the result of one branch log command. The server checks the machine,
+// operation and command as for FolderSeen.
+message BranchLogSeen {
+  // The operation identifier from ReadBranchLog.
+  string operation_id = 1;
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 2;
+  // Exactly one arm gives the log or the fixed refusal.
+  oneof result {
+    // The commits of the branch.
+    BranchLog log = 3;
+    // The fixed reason the folder could not be read.
+    FolderRefusal refusal = 4;
+  }
+}
+
+// BranchLog is the latest commits of a branch, newest first.
+message BranchLog {
+  // The commits, at most the requested limit.
+  repeated BranchCommit commits = 1;
+  // True when the branch does not exist in the repository.
+  bool branch_missing = 2;
+}
+
+// BranchCommit is one commit of a branch.
+message BranchCommit {
+  // The commit's object identifier, at most 128 bytes.
+  string commit = 1;
+  // The masked subject, at most 256 bytes.
+  string subject = 2;
+  // The masked author's name, at most 128 bytes.
+  string author = 3;
+  // The commit time in seconds since the Unix epoch.
+  int64 committed_unix = 4;
+}

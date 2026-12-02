@@ -4,6 +4,14 @@ rpc lgtm.v1.ProjectService.AddRepository lgtm.v1.AddRepositoryRequest lgtm.v1.Ad
 rpc lgtm.v1.ProjectService.WatchProjects lgtm.v1.WatchProjectsRequest stream lgtm.v1.WatchProjectsResponse
 rpc lgtm.v1.ProjectService.CreateRepository lgtm.v1.CreateRepositoryRequest lgtm.v1.CreateRepositoryResponse
 rpc lgtm.v1.ProjectService.CreateProject lgtm.v1.CreateProjectRequest lgtm.v1.CreateProjectResponse
+rpc lgtm.v1.ProjectService.TrackRepository lgtm.v1.TrackRepositoryRequest lgtm.v1.TrackRepositoryResponse
+rpc lgtm.v1.ProjectService.UntrackRepository lgtm.v1.UntrackRepositoryRequest lgtm.v1.UntrackRepositoryResponse
+rpc lgtm.v1.ProjectService.SetUpRepository lgtm.v1.SetUpRepositoryRequest lgtm.v1.SetUpRepositoryResponse
+rpc lgtm.v1.ProjectService.UpdateProject lgtm.v1.UpdateProjectRequest lgtm.v1.UpdateProjectResponse
+rpc lgtm.v1.ProjectService.ArchiveProject lgtm.v1.ArchiveProjectRequest lgtm.v1.ArchiveProjectResponse
+rpc lgtm.v1.ProjectService.ApproveMerge lgtm.v1.ApproveMergeRequest lgtm.v1.ApproveMergeResponse
+rpc lgtm.v1.ProjectService.DeclineMerge lgtm.v1.DeclineMergeRequest lgtm.v1.DeclineMergeResponse
+rpc lgtm.v1.ProjectService.ReadBaseBranch lgtm.v1.ReadBaseBranchRequest lgtm.v1.ReadBaseBranchResponse
 message lgtm.v1.WatchRepositoriesRequest
 message lgtm.v1.WatchRepositoriesResponse
   1 all lgtm.v1.RepositoryList oneof=change
@@ -20,6 +28,10 @@ message lgtm.v1.Repository
   5 first_commit string optional
   6 folders lgtm.v1.RepositoryFolder repeated
   7 remote_omitted bool
+  8 tracked bool
+  9 clone_link string optional
+  10 setup lgtm.v1.RepositorySetup optional
+  11 plan lgtm.v1.PlanGoal repeated
 message lgtm.v1.RepositoryFolder
   1 id string
   2 client_id string
@@ -62,6 +74,12 @@ message lgtm.v1.Project
   6 name string
   7 goal string
   8 branch string optional
+  9 kind lgtm.v1.ProjectKind
+  10 merge_target string
+  11 merge lgtm.v1.ProjectMerge optional
+  12 archived bool
+  13 started_by_agent_id string optional
+  14 plan_goal_id string optional
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -76,6 +94,120 @@ message lgtm.v1.CreateProjectRequest
   5 model_id string optional
   6 effort_id string optional
   7 permission_level lgtm.v1.PermissionLevel optional
+  8 kind lgtm.v1.ProjectKind
+  9 merge_target string optional
+  10 plan_goal_id string optional
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
+message lgtm.v1.RepositorySetup
+  1 client_id string
+  2 state lgtm.v1.RepositorySetupState
+  3 failure lgtm.v1.CloneFailureReason
+  4 started_at google.protobuf.Timestamp
+message lgtm.v1.PlanGoal
+  1 id string
+  2 title string
+  3 state lgtm.v1.PlanGoalState
+  4 project_id string optional
+  5 note string optional
+  6 updated_at google.protobuf.Timestamp
+message lgtm.v1.ProjectMerge
+  1 state lgtm.v1.ProjectMergeState
+  2 target string
+  3 approved bool
+  4 requested_at google.protobuf.Timestamp
+  5 decided_at google.protobuf.Timestamp optional
+  6 merge_commit string optional
+  7 merged_at google.protobuf.Timestamp optional
+  8 refusal lgtm.v1.MergeRefusalReason
+  9 conflicted_paths string repeated
+  10 conflicted_paths_cut bool
+  11 decline_note string optional
+message lgtm.v1.TrackRepositoryRequest
+  1 link string
+message lgtm.v1.TrackRepositoryResponse
+  1 repository lgtm.v1.Repository
+message lgtm.v1.UntrackRepositoryRequest
+  1 repository_id string
+message lgtm.v1.UntrackRepositoryResponse
+message lgtm.v1.SetUpRepositoryRequest
+  1 repository_id string
+  2 client_id string
+  3 harness string
+  4 model_id string optional
+  5 effort_id string optional
+  6 permission_level lgtm.v1.PermissionLevel optional
+message lgtm.v1.SetUpRepositoryResponse
+  1 operation_id string
+message lgtm.v1.UpdateProjectRequest
+  1 project_id string
+  2 merge_target string
+message lgtm.v1.UpdateProjectResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.ArchiveProjectRequest
+  1 project_id string
+message lgtm.v1.ArchiveProjectResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.ApproveMergeRequest
+  1 project_id string
+message lgtm.v1.ApproveMergeResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.DeclineMergeRequest
+  1 project_id string
+  2 note string optional
+message lgtm.v1.DeclineMergeResponse
+  1 project lgtm.v1.Project
+message lgtm.v1.ReadBaseBranchRequest
+  1 repository_id string
+message lgtm.v1.ReadBaseBranchResponse
+  1 commits lgtm.v1.BaseBranchCommit repeated
+  2 branch_missing bool
+message lgtm.v1.BaseBranchCommit
+  1 commit string
+  2 subject string
+  3 author string
+  4 committed_at google.protobuf.Timestamp
+enum lgtm.v1.RepositorySetupState
+  0 REPOSITORY_SETUP_STATE_UNSPECIFIED
+  1 REPOSITORY_SETUP_STATE_CLONING
+  2 REPOSITORY_SETUP_STATE_FAILED
+enum lgtm.v1.CloneFailureReason
+  0 CLONE_FAILURE_REASON_UNSPECIFIED
+  1 CLONE_FAILURE_REASON_NAME_EXISTS
+  2 CLONE_FAILURE_REASON_PATH_NOT_USABLE
+  3 CLONE_FAILURE_REASON_NOT_READABLE
+  4 CLONE_FAILURE_REASON_CLONE_FAILED
+  5 CLONE_FAILURE_REASON_TIMED_OUT
+  6 CLONE_FAILURE_REASON_UNKNOWN
+  7 CLONE_FAILURE_REASON_NOT_TAKEN
+  8 CLONE_FAILURE_REASON_MACHINE_REMOVED
+enum lgtm.v1.PlanGoalState
+  0 PLAN_GOAL_STATE_UNSPECIFIED
+  1 PLAN_GOAL_STATE_OPEN
+  2 PLAN_GOAL_STATE_DONE
+enum lgtm.v1.ProjectKind
+  0 PROJECT_KIND_UNSPECIFIED
+  1 PROJECT_KIND_WORK
+  2 PROJECT_KIND_REPOSITORY
+enum lgtm.v1.ProjectMergeState
+  0 PROJECT_MERGE_STATE_UNSPECIFIED
+  1 PROJECT_MERGE_STATE_WAITING_FOR_OWNER
+  2 PROJECT_MERGE_STATE_MERGING
+  3 PROJECT_MERGE_STATE_MERGED
+  4 PROJECT_MERGE_STATE_REFUSED
+  5 PROJECT_MERGE_STATE_DECLINED
+enum lgtm.v1.MergeRefusalReason
+  0 MERGE_REFUSAL_REASON_UNSPECIFIED
+  1 MERGE_REFUSAL_REASON_FOLDER_MISSING
+  2 MERGE_REFUSAL_REASON_FOLDER_CHANGED
+  3 MERGE_REFUSAL_REASON_TARGET_MISSING
+  4 MERGE_REFUSAL_REASON_BRANCH_MISSING
+  5 MERGE_REFUSAL_REASON_TARGET_BUSY
+  6 MERGE_REFUSAL_REASON_NOT_CLEAN
+  7 MERGE_REFUSAL_REASON_CONFLICT
+  8 MERGE_REFUSAL_REASON_TIMED_OUT
+  9 MERGE_REFUSAL_REASON_FAILED
+  10 MERGE_REFUSAL_REASON_UNKNOWN
+  11 MERGE_REFUSAL_REASON_NOT_TAKEN
+  12 MERGE_REFUSAL_REASON_MACHINE_REMOVED

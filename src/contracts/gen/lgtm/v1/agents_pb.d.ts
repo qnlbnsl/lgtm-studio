@@ -162,7 +162,8 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   effortId?: string | undefined;
 
   /**
-   * The permission level for the lead. An omitted choice at creation uses automatic review.
+   * The applied permission level of the agent. An omitted choice at creation uses the lead level
+   * of the permission settings.
    *
    * @generated from field: lgtm.v1.PermissionLevel permission_level = 9;
    */
@@ -271,12 +272,27 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   worktreePath?: string | undefined;
 
   /**
-   * The server time at which a restart of the client ended the agent. Absent otherwise. A resume
+   * The server time at which a restart of the client ended the agent. From stage 1 also set for
+   * machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
    * clears it.
    *
    * @generated from field: optional google.protobuf.Timestamp lost_at = 24;
    */
   lostAt?: Timestamp | undefined;
+
+  /**
+   * The level that a SetLevel command waits to apply. Absent otherwise.
+   *
+   * @generated from field: optional lgtm.v1.PermissionLevel requested_level = 25;
+   */
+  requestedLevel?: PermissionLevel | undefined;
+
+  /**
+   * The team that the agent belongs to. Absent before the agent has a team.
+   *
+   * @generated from field: optional string team_id = 26;
+   */
+  teamId?: string | undefined;
 };
 
 /**
@@ -507,12 +523,34 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
   delivery: MessageDelivery;
 
   /**
-   * The agent a message came from, for the origin agent, or the worker a notice is about, for
-   * the origin notice. Absent otherwise.
+   * The agent a message came from, for the origin agent, or the worker or the project's lead a
+   * notice is about, for the origin notice. Absent otherwise.
    *
    * @generated from field: optional string origin_agent_id = 11;
    */
   originAgentId?: string | undefined;
+
+  /**
+   * The request whose card this item shows, for the kind request. Its content comes from
+   * RequestService.WatchRequests. Absent otherwise.
+   *
+   * @generated from field: optional string request_id = 12;
+   */
+  requestId?: string | undefined;
+
+  /**
+   * The tasks and statements that a message names, at most 16.
+   *
+   * @generated from field: repeated lgtm.v1.MessageReference references = 13;
+   */
+  references: MessageReference[];
+
+  /**
+   * The post that a delivered message carries. Absent otherwise.
+   *
+   * @generated from field: optional string post_id = 14;
+   */
+  postId?: string | undefined;
 };
 
 /**
@@ -520,6 +558,42 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
  * Use `create(ThreadItemSchema)` to create a new message.
  */
 export declare const ThreadItemSchema: GenMessage<ThreadItem>;
+
+/**
+ * MessageReference names one thing of the agent's project that a message refers to.
+ *
+ * @generated from message lgtm.v1.MessageReference
+ */
+export declare type MessageReference = Message<"lgtm.v1.MessageReference"> & {
+  /**
+   * What the message refers to. Exactly one is present.
+   *
+   * @generated from oneof lgtm.v1.MessageReference.target
+   */
+  target: {
+    /**
+     * A task of the agent's project.
+     *
+     * @generated from field: string task_id = 1;
+     */
+    value: string;
+    case: "taskId";
+  } | {
+    /**
+     * A statement of the project's end result, by its number.
+     *
+     * @generated from field: uint32 statement_number = 2;
+     */
+    value: number;
+    case: "statementNumber";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.v1.MessageReference.
+ * Use `create(MessageReferenceSchema)` to create a new message.
+ */
+export declare const MessageReferenceSchema: GenMessage<MessageReference>;
 
 /**
  * ThreadTool is the display record for one tool call.
@@ -877,6 +951,13 @@ export declare type SendMessageRequest = Message<"lgtm.v1.SendMessageRequest"> &
    * @generated from field: string text = 2;
    */
   text: string;
+
+  /**
+   * The tasks and statements of the agent's project that the message names, at most 16.
+   *
+   * @generated from field: repeated lgtm.v1.MessageReference references = 3;
+   */
+  references: MessageReference[];
 };
 
 /**
@@ -1144,6 +1225,47 @@ export declare type GetToolOutputResponse = Message<"lgtm.v1.GetToolOutputRespon
 export declare const GetToolOutputResponseSchema: GenMessage<GetToolOutputResponse>;
 
 /**
+ * SetAgentLevelRequest names an agent and its new level.
+ *
+ * @generated from message lgtm.v1.SetAgentLevelRequest
+ */
+export declare type SetAgentLevelRequest = Message<"lgtm.v1.SetAgentLevelRequest"> & {
+  /**
+   * The agent whose level changes.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The new level. Unspecified is invalid.
+   *
+   * @generated from field: lgtm.v1.PermissionLevel level = 2;
+   */
+  level: PermissionLevel;
+};
+
+/**
+ * Describes the message lgtm.v1.SetAgentLevelRequest.
+ * Use `create(SetAgentLevelRequestSchema)` to create a new message.
+ */
+export declare const SetAgentLevelRequestSchema: GenMessage<SetAgentLevelRequest>;
+
+/**
+ * SetAgentLevelResponse is the empty receipt for the stored level.
+ *
+ * @generated from message lgtm.v1.SetAgentLevelResponse
+ */
+export declare type SetAgentLevelResponse = Message<"lgtm.v1.SetAgentLevelResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetAgentLevelResponse.
+ * Use `create(SetAgentLevelResponseSchema)` to create a new message.
+ */
+export declare const SetAgentLevelResponseSchema: GenMessage<SetAgentLevelResponse>;
+
+/**
  * AgentRole describes what an agent does for a project.
  *
  * @generated from enum lgtm.v1.AgentRole
@@ -1179,6 +1301,20 @@ export enum AgentRole {
    * @generated from enum value: AGENT_ROLE_REVIEWER = 4;
    */
   REVIEWER = 4,
+
+  /**
+   * A worker that leads a team for one sprint, started by a project lead.
+   *
+   * @generated from enum value: AGENT_ROLE_TEAM_LEAD = 5;
+   */
+  TEAM_LEAD = 5,
+
+  /**
+   * The lead of a repository's own project, which coordinates the repository's work projects.
+   *
+   * @generated from enum value: AGENT_ROLE_REPOSITORY_AGENT = 6;
+   */
+  REPOSITORY_AGENT = 6,
 }
 
 /**
@@ -1343,6 +1479,28 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_WORKTREE_REFUSED = 19;
    */
   WORKTREE_REFUSED = 19,
+
+  /**
+   * The machine restarted under the agent. Shown for the moment before the automatic resume, and
+   * for good when the resume was refused.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_MACHINE_RESTARTED = 20;
+   */
+  MACHINE_RESTARTED = 20,
+
+  /**
+   * A new client program could not keep the agent. Shown as machine restarted is shown.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
+   */
+  CLIENT_UPDATED = 21,
+
+  /**
+   * The account selected for the start could not be verified on the machine.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_CHANGED = 22;
+   */
+  ACCOUNT_CHANGED = 22,
 }
 
 /**
@@ -1383,9 +1541,9 @@ export enum MessageOrigin {
   AGENT = 3,
 
   /**
-   * The server's fixed notice about a worker. Its text begins with one line that names the
-   * worker and what happened. A worker's answer, when the notice carries one, follows after an
-   * empty line.
+   * The server's fixed notice about a worker, a project or a merge. Its text begins with one line
+   * that names the worker or the project and what happened. An answer, when the notice carries
+   * one, follows after an empty line.
    *
    * @generated from enum value: MESSAGE_ORIGIN_NOTICE = 4;
    */
@@ -1552,6 +1710,13 @@ export enum ThreadItemKind {
    * @generated from enum value: THREAD_ITEM_KIND_NOTE = 4;
    */
   NOTE = 4,
+
+  /**
+   * The card of a request that the agent waits on, at its place in the thread.
+   *
+   * @generated from enum value: THREAD_ITEM_KIND_REQUEST = 5;
+   */
+  REQUEST = 5,
 }
 
 /**
@@ -1663,6 +1828,48 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_AGENT_RESUMED = 16;
    */
   AGENT_RESUMED = 16,
+
+  /**
+   * The machine restarted, on the turn that the restart cut or after the last turn.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_MACHINE_RESTARTED = 17;
+   */
+  MACHINE_RESTARTED = 17,
+
+  /**
+   * A new client program could not keep the agent.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_CLIENT_UPDATED = 18;
+   */
+  CLIENT_UPDATED = 18,
+
+  /**
+   * The agent's permission level changed.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_LEVEL_CHANGED = 19;
+   */
+  LEVEL_CHANGED = 19,
+
+  /**
+   * The level could not be lowered, and the agent was stopped.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_LEVEL_NOT_LOWERED = 20;
+   */
+  LEVEL_NOT_LOWERED = 20,
+
+  /**
+   * The level could not be raised, and the old level stays.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_LEVEL_NOT_RAISED = 21;
+   */
+  LEVEL_NOT_RAISED = 21,
+
+  /**
+   * The machine set back a mode of the session that was above the agent's level.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_MODE_SET_BACK = 22;
+   */
+  MODE_SET_BACK = 22,
 }
 
 /**
@@ -1809,8 +2016,8 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * A malformed identifier, turn or choice returns `invalid_argument` with
  * "The identifier, turn, or agent choice is invalid."
  * An unknown agent returns `not_found` with "The agent was not found."
- * The actions are SendMessage, CancelReply, StopAgent and ResumeAgent. ListThreadItems and
- * GetToolOutput only read, and take no request key.
+ * The actions are SendMessage, CancelReply, StopAgent, ResumeAgent and SetAgentLevel.
+ * ListThreadItems and GetToolOutput only read, and take no request key.
  * From sprint 7 every call works for a worker as it does for a lead.
  *
  * @generated from service lgtm.v1.AgentService
@@ -1862,6 +2069,9 @@ export declare const AgentService: GenService<{
    * joins its active turn: the message belongs to that turn until the machine reports otherwise,
    * and the agent stays working. An agent that already holds eight messages that have not reached
    * it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
+   * From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
+   * part 3 statements of the project's end result. The server adds a fixed block with each one's
+   * label, title, state and holder, or number and text, to the delivered text.
    *
    * @generated from rpc lgtm.v1.AgentService.SendMessage
    */
@@ -1919,6 +2129,11 @@ export declare const AgentService: GenService<{
    * `failed_precondition` with "Another agent holds the folder." A harness whose latest
    * description on the machine does not say signed in returns `failed_precondition` with
    * "The harness is not signed in on the machine."
+   * From stage 1, an agent of an archived project returns `failed_precondition`.
+   * From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
+   * its machine and after a new client program could not keep it. An agent that was working then
+   * resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
+   * without a turn and becomes idle again.
    *
    * @generated from rpc lgtm.v1.AgentService.ResumeAgent
    */
@@ -1950,6 +2165,22 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof GetToolOutputRequestSchema;
     output: typeof GetToolOutputResponseSchema;
+  },
+  /**
+   * SetAgentLevel requires Lgtm-Request-Key. It sets the permission level of an agent. A level
+   * above the lead's returns `failed_precondition` with "The level is above the lead's."
+   * A living agent gets the command SetLevel, and requested_level holds the level until the
+   * command is done. Lowering a lead lowers, in the same write, every living worker of that lead
+   * whose level is above the new level. A lowering that fails stops the agent with the note that
+   * the level could not be lowered. A raising that fails keeps the old level with its note.
+   * A stopped or failed agent stores the level for its next start.
+   *
+   * @generated from rpc lgtm.v1.AgentService.SetAgentLevel
+   */
+  setAgentLevel: {
+    methodKind: "unary";
+    input: typeof SetAgentLevelRequestSchema;
+    output: typeof SetAgentLevelResponseSchema;
   },
 }>;
 

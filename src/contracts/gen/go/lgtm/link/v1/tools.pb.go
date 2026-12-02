@@ -4,7 +4,21 @@
 // harness speaks the Model Context Protocol (MCP) to that tool server, which relays each call to
 // the client over a local socket. The client sends the call to the server beside the stream.
 //
-// In sprint 7 only a lead has these tools. The server checks every call against its records:
+// From stage 1 each start offers one set of tools, named by StartAgent.tool_set: the set of a lead,
+// the set of a worker, or the set of the agent of a repository. The tool server lists only the
+// tools of its set, and the server refuses a tool of another set with NOT_A_LEAD, NOT_A_WORKER or
+// NOT_A_REPOSITORY_AGENT. A team lead has the set of a lead, and the server refuses it the tools of
+// a project lead with NOT_PROJECT_LEAD.
+//
+// The agent of a repository is the lead of the repository's own project. It has the worker tools
+// of a lead for its own workers, and the tools of projects and of the plan: start_project,
+// list_projects, read_project, message_project, stop_project, merge_project, archive_project,
+// list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
+// agent of the repository, and that a project a call names is a work project of the same
+// repository. The project tools act on every work project of the repository. The tools that read
+// and list workers never return a project's lead.
+//
+// In sprint 7 only a lead had these tools. The server checks every call against its records:
 // - The caller is a lead, and it is working, because a tool is called inside a turn.
 // - A worker that a call names was started by the caller.
 // - A worker runs on the lead's machine, in the lead's repository. The machine's limit of agents
@@ -31,6 +45,7 @@ package linkv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -107,6 +122,8 @@ const (
 	WorkerRole_WORKER_ROLE_TEST_WRITER WorkerRole = 2
 	// The worker reviews.
 	WorkerRole_WORKER_ROLE_REVIEWER WorkerRole = 3
+	// The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+	WorkerRole_WORKER_ROLE_TEAM_LEAD WorkerRole = 4
 )
 
 // Enum value maps for WorkerRole.
@@ -116,12 +133,14 @@ var (
 		1: "WORKER_ROLE_BUILDER",
 		2: "WORKER_ROLE_TEST_WRITER",
 		3: "WORKER_ROLE_REVIEWER",
+		4: "WORKER_ROLE_TEAM_LEAD",
 	}
 	WorkerRole_value = map[string]int32{
 		"WORKER_ROLE_UNSPECIFIED": 0,
 		"WORKER_ROLE_BUILDER":     1,
 		"WORKER_ROLE_TEST_WRITER": 2,
 		"WORKER_ROLE_REVIEWER":    3,
+		"WORKER_ROLE_TEAM_LEAD":   4,
 	}
 )
 
@@ -278,7 +297,8 @@ type ToolRefusalKind int32
 
 const (
 	ToolRefusalKind_TOOL_REFUSAL_KIND_UNSPECIFIED ToolRefusalKind = 0
-	// The caller has no tools, because it is not a lead.
+	// The tool belongs to a lead, and the caller is not one. The agent of a repository counts as a
+	// lead.
 	ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD ToolRefusalKind = 1
 	// The caller is not working, so the call came from outside a turn.
 	ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING ToolRefusalKind = 2
@@ -302,6 +322,73 @@ const (
 	ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST ToolRefusalKind = 11
 	// No more specific fixed reason applies.
 	ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER ToolRefusalKind = 12
+	// The tool belongs to a worker, and the caller is not one.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER ToolRefusalKind = 13
+	// The sprint does not exist, or it is not the caller's to act on.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_SPRINT_UNKNOWN ToolRefusalKind = 14
+	// The task does not exist, or it is not the caller's to act on.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_UNKNOWN ToolRefusalKind = 15
+	// A task that the task depends on is not done.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_NOT_READY ToolRefusalKind = 16
+	// A claimed task of the same sprint names one of the task's files.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_FILES_HELD ToolRefusalKind = 17
+	// Another worker holds the task.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD ToolRefusalKind = 18
+	// The task's kind does not match the worker's role.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH ToolRefusalKind = 19
+	// The caller already holds another task.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER ToolRefusalKind = 20
+	// No task of the caller's lead's sprints is ready for the caller's role.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY ToolRefusalKind = 21
+	// The change is not allowed in the task's state.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE ToolRefusalKind = 22
+	// The workflow has no such move from the sprint's or the project's phase.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN ToolRefusalKind = 23
+	// The workflow gives the move to the owner.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER ToolRefusalKind = 24
+	// An addressee of the post cannot be reached from the caller.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_POST_UNREACHABLE ToolRefusalKind = 25
+	// The caller has 16 open posts that need a reply.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS ToolRefusalKind = 26
+	// The gate of the move is not met.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET ToolRefusalKind = 27
+	// The owner agreed the end result, so the lead cannot change it.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_END_RESULT_AGREED ToolRefusalKind = 28
+	// The project is in 1 Define, so no sprint is planned yet.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE ToolRefusalKind = 29
+	// The tool belongs to the project lead, and the caller is a team lead.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD ToolRefusalKind = 30
+	// No harness of another vendor is available, and the workflow requires one.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR ToolRefusalKind = 31
+	// The caller finished the tests task that the build task names, and tests are written first.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_AUTHOR ToolRefusalKind = 32
+	// The claim would put the team above the workflow's cap of points.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP ToolRefusalKind = 33
+	// The review series has no open blocker or major, so no further round opens.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN ToolRefusalKind = 34
+	// The next round waits for the owner's approval.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL ToolRefusalKind = 35
+	// A stuck statement waits for the owner.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_STATEMENT_STUCK ToolRefusalKind = 36
+	// The workflow's plan review is off.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF ToolRefusalKind = 37
+	// The review series or its round does not exist.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_SERIES_UNKNOWN ToolRefusalKind = 38
+	// Every permitted harness, model and effort is close to a usage limit.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT ToolRefusalKind = 39
+	// The tool belongs to the agent of a repository, and the caller is not one.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT ToolRefusalKind = 40
+	// The project does not exist, or it is not a work project of the caller's repository.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT ToolRefusalKind = 41
+	// An agent of the project is not final, so it cannot be archived.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_LIVING ToolRefusalKind = 42
+	// The project cannot be merged through LGTM Studio, because its worktree was not made from the
+	// main checkout.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE ToolRefusalKind = 43
+	// The plan holds 100 lines.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL ToolRefusalKind = 44
+	// The line of the plan does not exist.
+	ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL ToolRefusalKind = 45
 )
 
 // Enum value maps for ToolRefusalKind.
@@ -320,21 +407,87 @@ var (
 		10: "TOOL_REFUSAL_KIND_WORKER_BUSY",
 		11: "TOOL_REFUSAL_KIND_INVALID_REQUEST",
 		12: "TOOL_REFUSAL_KIND_OTHER",
+		13: "TOOL_REFUSAL_KIND_NOT_A_WORKER",
+		14: "TOOL_REFUSAL_KIND_SPRINT_UNKNOWN",
+		15: "TOOL_REFUSAL_KIND_TASK_UNKNOWN",
+		16: "TOOL_REFUSAL_KIND_TASK_NOT_READY",
+		17: "TOOL_REFUSAL_KIND_TASK_FILES_HELD",
+		18: "TOOL_REFUSAL_KIND_TASK_HELD",
+		19: "TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH",
+		20: "TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER",
+		21: "TOOL_REFUSAL_KIND_NO_TASK_READY",
+		22: "TOOL_REFUSAL_KIND_TASK_STATE",
+		23: "TOOL_REFUSAL_KIND_MOVE_UNKNOWN",
+		24: "TOOL_REFUSAL_KIND_MOVE_BY_OWNER",
+		25: "TOOL_REFUSAL_KIND_POST_UNREACHABLE",
+		26: "TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS",
+		27: "TOOL_REFUSAL_KIND_GATE_NOT_MET",
+		28: "TOOL_REFUSAL_KIND_END_RESULT_AGREED",
+		29: "TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE",
+		30: "TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD",
+		31: "TOOL_REFUSAL_KIND_NO_OTHER_VENDOR",
+		32: "TOOL_REFUSAL_KIND_TESTS_AUTHOR",
+		33: "TOOL_REFUSAL_KIND_POINTS_CAP",
+		34: "TOOL_REFUSAL_KIND_REVIEW_CLEAN",
+		35: "TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL",
+		36: "TOOL_REFUSAL_KIND_STATEMENT_STUCK",
+		37: "TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF",
+		38: "TOOL_REFUSAL_KIND_SERIES_UNKNOWN",
+		39: "TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT",
+		40: "TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT",
+		41: "TOOL_REFUSAL_KIND_UNKNOWN_PROJECT",
+		42: "TOOL_REFUSAL_KIND_PROJECT_LIVING",
+		43: "TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE",
+		44: "TOOL_REFUSAL_KIND_PLAN_FULL",
+		45: "TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL",
 	}
 	ToolRefusalKind_value = map[string]int32{
-		"TOOL_REFUSAL_KIND_UNSPECIFIED":        0,
-		"TOOL_REFUSAL_KIND_NOT_A_LEAD":         1,
-		"TOOL_REFUSAL_KIND_NOT_WORKING":        2,
-		"TOOL_REFUSAL_KIND_UNKNOWN_WORKER":     3,
-		"TOOL_REFUSAL_KIND_MACHINE_FULL":       4,
-		"TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH":     5,
-		"TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE": 6,
-		"TOOL_REFUSAL_KIND_BRANCH_INVALID":     7,
-		"TOOL_REFUSAL_KIND_BRANCH_HELD":        8,
-		"TOOL_REFUSAL_KIND_WORKER_ENDED":       9,
-		"TOOL_REFUSAL_KIND_WORKER_BUSY":        10,
-		"TOOL_REFUSAL_KIND_INVALID_REQUEST":    11,
-		"TOOL_REFUSAL_KIND_OTHER":              12,
+		"TOOL_REFUSAL_KIND_UNSPECIFIED":                 0,
+		"TOOL_REFUSAL_KIND_NOT_A_LEAD":                  1,
+		"TOOL_REFUSAL_KIND_NOT_WORKING":                 2,
+		"TOOL_REFUSAL_KIND_UNKNOWN_WORKER":              3,
+		"TOOL_REFUSAL_KIND_MACHINE_FULL":                4,
+		"TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH":              5,
+		"TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE":          6,
+		"TOOL_REFUSAL_KIND_BRANCH_INVALID":              7,
+		"TOOL_REFUSAL_KIND_BRANCH_HELD":                 8,
+		"TOOL_REFUSAL_KIND_WORKER_ENDED":                9,
+		"TOOL_REFUSAL_KIND_WORKER_BUSY":                 10,
+		"TOOL_REFUSAL_KIND_INVALID_REQUEST":             11,
+		"TOOL_REFUSAL_KIND_OTHER":                       12,
+		"TOOL_REFUSAL_KIND_NOT_A_WORKER":                13,
+		"TOOL_REFUSAL_KIND_SPRINT_UNKNOWN":              14,
+		"TOOL_REFUSAL_KIND_TASK_UNKNOWN":                15,
+		"TOOL_REFUSAL_KIND_TASK_NOT_READY":              16,
+		"TOOL_REFUSAL_KIND_TASK_FILES_HELD":             17,
+		"TOOL_REFUSAL_KIND_TASK_HELD":                   18,
+		"TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH":          19,
+		"TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER": 20,
+		"TOOL_REFUSAL_KIND_NO_TASK_READY":               21,
+		"TOOL_REFUSAL_KIND_TASK_STATE":                  22,
+		"TOOL_REFUSAL_KIND_MOVE_UNKNOWN":                23,
+		"TOOL_REFUSAL_KIND_MOVE_BY_OWNER":               24,
+		"TOOL_REFUSAL_KIND_POST_UNREACHABLE":            25,
+		"TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS":         26,
+		"TOOL_REFUSAL_KIND_GATE_NOT_MET":                27,
+		"TOOL_REFUSAL_KIND_END_RESULT_AGREED":           28,
+		"TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE":           29,
+		"TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD":            30,
+		"TOOL_REFUSAL_KIND_NO_OTHER_VENDOR":             31,
+		"TOOL_REFUSAL_KIND_TESTS_AUTHOR":                32,
+		"TOOL_REFUSAL_KIND_POINTS_CAP":                  33,
+		"TOOL_REFUSAL_KIND_REVIEW_CLEAN":                34,
+		"TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL":        35,
+		"TOOL_REFUSAL_KIND_STATEMENT_STUCK":             36,
+		"TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF":             37,
+		"TOOL_REFUSAL_KIND_SERIES_UNKNOWN":              38,
+		"TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT":         39,
+		"TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT":      40,
+		"TOOL_REFUSAL_KIND_UNKNOWN_PROJECT":             41,
+		"TOOL_REFUSAL_KIND_PROJECT_LIVING":              42,
+		"TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE":           43,
+		"TOOL_REFUSAL_KIND_PLAN_FULL":                   44,
+		"TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL":           45,
 	}
 )
 
@@ -365,6 +518,895 @@ func (ToolRefusalKind) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{4}
 }
 
+// TaskKind decides which role takes a task.
+type TaskKind int32
+
+const (
+	TaskKind_TASK_KIND_UNSPECIFIED TaskKind = 0
+	// A builder takes it.
+	TaskKind_TASK_KIND_BUILD TaskKind = 1
+	// A test writer takes it.
+	TaskKind_TASK_KIND_TESTS TaskKind = 2
+	// A reviewer takes it.
+	TaskKind_TASK_KIND_REVIEW TaskKind = 3
+	// Any worker takes it.
+	TaskKind_TASK_KIND_OTHER TaskKind = 4
+)
+
+// Enum value maps for TaskKind.
+var (
+	TaskKind_name = map[int32]string{
+		0: "TASK_KIND_UNSPECIFIED",
+		1: "TASK_KIND_BUILD",
+		2: "TASK_KIND_TESTS",
+		3: "TASK_KIND_REVIEW",
+		4: "TASK_KIND_OTHER",
+	}
+	TaskKind_value = map[string]int32{
+		"TASK_KIND_UNSPECIFIED": 0,
+		"TASK_KIND_BUILD":       1,
+		"TASK_KIND_TESTS":       2,
+		"TASK_KIND_REVIEW":      3,
+		"TASK_KIND_OTHER":       4,
+	}
+)
+
+func (x TaskKind) Enum() *TaskKind {
+	p := new(TaskKind)
+	*p = x
+	return p
+}
+
+func (x TaskKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TaskKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[5].Descriptor()
+}
+
+func (TaskKind) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[5]
+}
+
+func (x TaskKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TaskKind.Descriptor instead.
+func (TaskKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{5}
+}
+
+// TaskState is the state of a task on the board.
+type TaskState int32
+
+const (
+	TaskState_TASK_STATE_UNSPECIFIED TaskState = 0
+	// The task waits for a holder.
+	TaskState_TASK_STATE_QUEUED TaskState = 1
+	// A worker holds the task.
+	TaskState_TASK_STATE_CLAIMED TaskState = 2
+	// The task is finished and waits for its review.
+	TaskState_TASK_STATE_REVIEW TaskState = 3
+	// The holder finished the task as blocked.
+	TaskState_TASK_STATE_BLOCKED TaskState = 4
+	// The task is done.
+	TaskState_TASK_STATE_DONE TaskState = 5
+	// The task was dropped and stays visible.
+	TaskState_TASK_STATE_DROPPED TaskState = 6
+)
+
+// Enum value maps for TaskState.
+var (
+	TaskState_name = map[int32]string{
+		0: "TASK_STATE_UNSPECIFIED",
+		1: "TASK_STATE_QUEUED",
+		2: "TASK_STATE_CLAIMED",
+		3: "TASK_STATE_REVIEW",
+		4: "TASK_STATE_BLOCKED",
+		5: "TASK_STATE_DONE",
+		6: "TASK_STATE_DROPPED",
+	}
+	TaskState_value = map[string]int32{
+		"TASK_STATE_UNSPECIFIED": 0,
+		"TASK_STATE_QUEUED":      1,
+		"TASK_STATE_CLAIMED":     2,
+		"TASK_STATE_REVIEW":      3,
+		"TASK_STATE_BLOCKED":     4,
+		"TASK_STATE_DONE":        5,
+		"TASK_STATE_DROPPED":     6,
+	}
+)
+
+func (x TaskState) Enum() *TaskState {
+	p := new(TaskState)
+	*p = x
+	return p
+}
+
+func (x TaskState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TaskState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[6].Descriptor()
+}
+
+func (TaskState) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[6]
+}
+
+func (x TaskState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TaskState.Descriptor instead.
+func (TaskState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{6}
+}
+
+// TaskOutcome is how a holder finished a task.
+type TaskOutcome int32
+
+const (
+	TaskOutcome_TASK_OUTCOME_UNSPECIFIED TaskOutcome = 0
+	// The work is complete.
+	TaskOutcome_TASK_OUTCOME_COMPLETE TaskOutcome = 1
+	// The work is blocked, and the lead decides.
+	TaskOutcome_TASK_OUTCOME_BLOCKED TaskOutcome = 2
+	// The holder hands the task back with a note for the next holder.
+	TaskOutcome_TASK_OUTCOME_HANDOFF TaskOutcome = 3
+)
+
+// Enum value maps for TaskOutcome.
+var (
+	TaskOutcome_name = map[int32]string{
+		0: "TASK_OUTCOME_UNSPECIFIED",
+		1: "TASK_OUTCOME_COMPLETE",
+		2: "TASK_OUTCOME_BLOCKED",
+		3: "TASK_OUTCOME_HANDOFF",
+	}
+	TaskOutcome_value = map[string]int32{
+		"TASK_OUTCOME_UNSPECIFIED": 0,
+		"TASK_OUTCOME_COMPLETE":    1,
+		"TASK_OUTCOME_BLOCKED":     2,
+		"TASK_OUTCOME_HANDOFF":     3,
+	}
+)
+
+func (x TaskOutcome) Enum() *TaskOutcome {
+	p := new(TaskOutcome)
+	*p = x
+	return p
+}
+
+func (x TaskOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TaskOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[7].Descriptor()
+}
+
+func (TaskOutcome) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[7]
+}
+
+func (x TaskOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TaskOutcome.Descriptor instead.
+func (TaskOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{7}
+}
+
+// PostKind is the kind of a post.
+type PostKind int32
+
+const (
+	PostKind_POST_KIND_UNSPECIFIED PostKind = 0
+	// A note that informs.
+	PostKind_POST_KIND_NOTE PostKind = 1
+	// A question to the addressees.
+	PostKind_POST_KIND_QUESTION PostKind = 2
+	// A request to do something.
+	PostKind_POST_KIND_REQUEST PostKind = 3
+	// A handoff of work to the addressees.
+	PostKind_POST_KIND_HANDOFF PostKind = 4
+	// A report that the author is blocked.
+	PostKind_POST_KIND_BLOCKED PostKind = 5
+	// A report that the author is done.
+	PostKind_POST_KIND_DONE PostKind = 6
+	// A decision that the author took.
+	PostKind_POST_KIND_DECISION PostKind = 7
+	// An answer to another post.
+	PostKind_POST_KIND_ANSWER PostKind = 8
+)
+
+// Enum value maps for PostKind.
+var (
+	PostKind_name = map[int32]string{
+		0: "POST_KIND_UNSPECIFIED",
+		1: "POST_KIND_NOTE",
+		2: "POST_KIND_QUESTION",
+		3: "POST_KIND_REQUEST",
+		4: "POST_KIND_HANDOFF",
+		5: "POST_KIND_BLOCKED",
+		6: "POST_KIND_DONE",
+		7: "POST_KIND_DECISION",
+		8: "POST_KIND_ANSWER",
+	}
+	PostKind_value = map[string]int32{
+		"POST_KIND_UNSPECIFIED": 0,
+		"POST_KIND_NOTE":        1,
+		"POST_KIND_QUESTION":    2,
+		"POST_KIND_REQUEST":     3,
+		"POST_KIND_HANDOFF":     4,
+		"POST_KIND_BLOCKED":     5,
+		"POST_KIND_DONE":        6,
+		"POST_KIND_DECISION":    7,
+		"POST_KIND_ANSWER":      8,
+	}
+)
+
+func (x PostKind) Enum() *PostKind {
+	p := new(PostKind)
+	*p = x
+	return p
+}
+
+func (x PostKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PostKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[8].Descriptor()
+}
+
+func (PostKind) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[8]
+}
+
+func (x PostKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PostKind.Descriptor instead.
+func (PostKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{8}
+}
+
+// SprintPriority is the priority of a sprint.
+type SprintPriority int32
+
+const (
+	SprintPriority_SPRINT_PRIORITY_UNSPECIFIED SprintPriority = 0
+	// The sprint has a low priority.
+	SprintPriority_SPRINT_PRIORITY_LOW SprintPriority = 1
+	// The sprint has a normal priority.
+	SprintPriority_SPRINT_PRIORITY_NORMAL SprintPriority = 2
+	// The sprint has a high priority.
+	SprintPriority_SPRINT_PRIORITY_HIGH SprintPriority = 3
+)
+
+// Enum value maps for SprintPriority.
+var (
+	SprintPriority_name = map[int32]string{
+		0: "SPRINT_PRIORITY_UNSPECIFIED",
+		1: "SPRINT_PRIORITY_LOW",
+		2: "SPRINT_PRIORITY_NORMAL",
+		3: "SPRINT_PRIORITY_HIGH",
+	}
+	SprintPriority_value = map[string]int32{
+		"SPRINT_PRIORITY_UNSPECIFIED": 0,
+		"SPRINT_PRIORITY_LOW":         1,
+		"SPRINT_PRIORITY_NORMAL":      2,
+		"SPRINT_PRIORITY_HIGH":        3,
+	}
+)
+
+func (x SprintPriority) Enum() *SprintPriority {
+	p := new(SprintPriority)
+	*p = x
+	return p
+}
+
+func (x SprintPriority) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SprintPriority) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[9].Descriptor()
+}
+
+func (SprintPriority) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[9]
+}
+
+func (x SprintPriority) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SprintPriority.Descriptor instead.
+func (SprintPriority) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{9}
+}
+
+// SprintLane is the lane of the Board that a phase belongs to.
+type SprintLane int32
+
+const (
+	SprintLane_SPRINT_LANE_UNSPECIFIED SprintLane = 0
+	// The sprint is planned.
+	SprintLane_SPRINT_LANE_PLANNED SprintLane = 1
+	// The sprint is in progress.
+	SprintLane_SPRINT_LANE_IN_PROGRESS SprintLane = 2
+	// The sprint is in review.
+	SprintLane_SPRINT_LANE_REVIEW SprintLane = 3
+	// The sprint is done.
+	SprintLane_SPRINT_LANE_DONE SprintLane = 4
+)
+
+// Enum value maps for SprintLane.
+var (
+	SprintLane_name = map[int32]string{
+		0: "SPRINT_LANE_UNSPECIFIED",
+		1: "SPRINT_LANE_PLANNED",
+		2: "SPRINT_LANE_IN_PROGRESS",
+		3: "SPRINT_LANE_REVIEW",
+		4: "SPRINT_LANE_DONE",
+	}
+	SprintLane_value = map[string]int32{
+		"SPRINT_LANE_UNSPECIFIED": 0,
+		"SPRINT_LANE_PLANNED":     1,
+		"SPRINT_LANE_IN_PROGRESS": 2,
+		"SPRINT_LANE_REVIEW":      3,
+		"SPRINT_LANE_DONE":        4,
+	}
+)
+
+func (x SprintLane) Enum() *SprintLane {
+	p := new(SprintLane)
+	*p = x
+	return p
+}
+
+func (x SprintLane) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SprintLane) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[10].Descriptor()
+}
+
+func (SprintLane) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[10]
+}
+
+func (x SprintLane) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SprintLane.Descriptor instead.
+func (SprintLane) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{10}
+}
+
+// ReviewVerdict is the verdict of a review task.
+type ReviewVerdict int32
+
+const (
+	ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED ReviewVerdict = 0
+	// The review passes, and the subject is done.
+	ReviewVerdict_REVIEW_VERDICT_PASS ReviewVerdict = 1
+	// The review asks for changes, and the subject returns to its last holder.
+	ReviewVerdict_REVIEW_VERDICT_CHANGES ReviewVerdict = 2
+)
+
+// Enum value maps for ReviewVerdict.
+var (
+	ReviewVerdict_name = map[int32]string{
+		0: "REVIEW_VERDICT_UNSPECIFIED",
+		1: "REVIEW_VERDICT_PASS",
+		2: "REVIEW_VERDICT_CHANGES",
+	}
+	ReviewVerdict_value = map[string]int32{
+		"REVIEW_VERDICT_UNSPECIFIED": 0,
+		"REVIEW_VERDICT_PASS":        1,
+		"REVIEW_VERDICT_CHANGES":     2,
+	}
+)
+
+func (x ReviewVerdict) Enum() *ReviewVerdict {
+	p := new(ReviewVerdict)
+	*p = x
+	return p
+}
+
+func (x ReviewVerdict) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReviewVerdict) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[11].Descriptor()
+}
+
+func (ReviewVerdict) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[11]
+}
+
+func (x ReviewVerdict) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReviewVerdict.Descriptor instead.
+func (ReviewVerdict) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{11}
+}
+
+// LedgerFlag is a flag of the model ledger that a review raises.
+type LedgerFlag int32
+
+const (
+	LedgerFlag_LEDGER_FLAG_UNSPECIFIED LedgerFlag = 0
+	// A claim that the work does not prove.
+	LedgerFlag_LEDGER_FLAG_UNVERIFIED_CLAIM LedgerFlag = 1
+	// A breach of the instructions.
+	LedgerFlag_LEDGER_FLAG_INSTRUCTION_BREACH LedgerFlag = 2
+	// A test that was made to pass instead of the code.
+	LedgerFlag_LEDGER_FLAG_TEST_GAMING LedgerFlag = 3
+	// Work beyond the task.
+	LedgerFlag_LEDGER_FLAG_SCOPE_CREEP LedgerFlag = 4
+	// A stub where real code was asked for.
+	LedgerFlag_LEDGER_FLAG_STUB LedgerFlag = 5
+)
+
+// Enum value maps for LedgerFlag.
+var (
+	LedgerFlag_name = map[int32]string{
+		0: "LEDGER_FLAG_UNSPECIFIED",
+		1: "LEDGER_FLAG_UNVERIFIED_CLAIM",
+		2: "LEDGER_FLAG_INSTRUCTION_BREACH",
+		3: "LEDGER_FLAG_TEST_GAMING",
+		4: "LEDGER_FLAG_SCOPE_CREEP",
+		5: "LEDGER_FLAG_STUB",
+	}
+	LedgerFlag_value = map[string]int32{
+		"LEDGER_FLAG_UNSPECIFIED":        0,
+		"LEDGER_FLAG_UNVERIFIED_CLAIM":   1,
+		"LEDGER_FLAG_INSTRUCTION_BREACH": 2,
+		"LEDGER_FLAG_TEST_GAMING":        3,
+		"LEDGER_FLAG_SCOPE_CREEP":        4,
+		"LEDGER_FLAG_STUB":               5,
+	}
+)
+
+func (x LedgerFlag) Enum() *LedgerFlag {
+	p := new(LedgerFlag)
+	*p = x
+	return p
+}
+
+func (x LedgerFlag) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LedgerFlag) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[12].Descriptor()
+}
+
+func (LedgerFlag) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[12]
+}
+
+func (x LedgerFlag) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LedgerFlag.Descriptor instead.
+func (LedgerFlag) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{12}
+}
+
+// ReviewSeriesKind is what a review series reviews.
+type ReviewSeriesKind int32
+
+const (
+	ReviewSeriesKind_REVIEW_SERIES_KIND_UNSPECIFIED ReviewSeriesKind = 0
+	// The sprint's plan, in 3 Plan.
+	ReviewSeriesKind_REVIEW_SERIES_KIND_PLAN ReviewSeriesKind = 1
+	// The sprint's finished product, in 6 Review.
+	ReviewSeriesKind_REVIEW_SERIES_KIND_PRODUCT ReviewSeriesKind = 2
+)
+
+// Enum value maps for ReviewSeriesKind.
+var (
+	ReviewSeriesKind_name = map[int32]string{
+		0: "REVIEW_SERIES_KIND_UNSPECIFIED",
+		1: "REVIEW_SERIES_KIND_PLAN",
+		2: "REVIEW_SERIES_KIND_PRODUCT",
+	}
+	ReviewSeriesKind_value = map[string]int32{
+		"REVIEW_SERIES_KIND_UNSPECIFIED": 0,
+		"REVIEW_SERIES_KIND_PLAN":        1,
+		"REVIEW_SERIES_KIND_PRODUCT":     2,
+	}
+)
+
+func (x ReviewSeriesKind) Enum() *ReviewSeriesKind {
+	p := new(ReviewSeriesKind)
+	*p = x
+	return p
+}
+
+func (x ReviewSeriesKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReviewSeriesKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[13].Descriptor()
+}
+
+func (ReviewSeriesKind) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[13]
+}
+
+func (x ReviewSeriesKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReviewSeriesKind.Descriptor instead.
+func (ReviewSeriesKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{13}
+}
+
+// ReviewRoundMode is what a round looks for.
+type ReviewRoundMode int32
+
+const (
+	ReviewRoundMode_REVIEW_ROUND_MODE_UNSPECIFIED ReviewRoundMode = 0
+	// A full review of the subject.
+	ReviewRoundMode_REVIEW_ROUND_MODE_FULL ReviewRoundMode = 1
+	// Only the open blockers and majors.
+	ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS ReviewRoundMode = 2
+)
+
+// Enum value maps for ReviewRoundMode.
+var (
+	ReviewRoundMode_name = map[int32]string{
+		0: "REVIEW_ROUND_MODE_UNSPECIFIED",
+		1: "REVIEW_ROUND_MODE_FULL",
+		2: "REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS",
+	}
+	ReviewRoundMode_value = map[string]int32{
+		"REVIEW_ROUND_MODE_UNSPECIFIED":         0,
+		"REVIEW_ROUND_MODE_FULL":                1,
+		"REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS": 2,
+	}
+)
+
+func (x ReviewRoundMode) Enum() *ReviewRoundMode {
+	p := new(ReviewRoundMode)
+	*p = x
+	return p
+}
+
+func (x ReviewRoundMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReviewRoundMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[14].Descriptor()
+}
+
+func (ReviewRoundMode) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[14]
+}
+
+func (x ReviewRoundMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReviewRoundMode.Descriptor instead.
+func (ReviewRoundMode) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{14}
+}
+
+// ReviewSeriesState is the state of a review series.
+type ReviewSeriesState int32
+
+const (
+	ReviewSeriesState_REVIEW_SERIES_STATE_UNSPECIFIED ReviewSeriesState = 0
+	// The series goes on.
+	ReviewSeriesState_REVIEW_SERIES_STATE_OPEN ReviewSeriesState = 1
+	// The series has no open blocker or major.
+	ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN ReviewSeriesState = 2
+	// A statement is stuck and waits for the owner.
+	ReviewSeriesState_REVIEW_SERIES_STATE_STUCK ReviewSeriesState = 3
+	// The next round waits for the owner's approval.
+	ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL ReviewSeriesState = 4
+	// The owner ended the series as accepted.
+	ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED ReviewSeriesState = 5
+)
+
+// Enum value maps for ReviewSeriesState.
+var (
+	ReviewSeriesState_name = map[int32]string{
+		0: "REVIEW_SERIES_STATE_UNSPECIFIED",
+		1: "REVIEW_SERIES_STATE_OPEN",
+		2: "REVIEW_SERIES_STATE_CLEAN",
+		3: "REVIEW_SERIES_STATE_STUCK",
+		4: "REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL",
+		5: "REVIEW_SERIES_STATE_ACCEPTED",
+	}
+	ReviewSeriesState_value = map[string]int32{
+		"REVIEW_SERIES_STATE_UNSPECIFIED":          0,
+		"REVIEW_SERIES_STATE_OPEN":                 1,
+		"REVIEW_SERIES_STATE_CLEAN":                2,
+		"REVIEW_SERIES_STATE_STUCK":                3,
+		"REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL": 4,
+		"REVIEW_SERIES_STATE_ACCEPTED":             5,
+	}
+)
+
+func (x ReviewSeriesState) Enum() *ReviewSeriesState {
+	p := new(ReviewSeriesState)
+	*p = x
+	return p
+}
+
+func (x ReviewSeriesState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReviewSeriesState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[15].Descriptor()
+}
+
+func (ReviewSeriesState) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[15]
+}
+
+func (x ReviewSeriesState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReviewSeriesState.Descriptor instead.
+func (ReviewSeriesState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{15}
+}
+
+// FindingSeverity is the severity of a finding. A minor is 1 point, a major 3 and a blocker 9.
+type FindingSeverity int32
+
+const (
+	FindingSeverity_FINDING_SEVERITY_UNSPECIFIED FindingSeverity = 0
+	// A minor finding, worth 1 point.
+	FindingSeverity_FINDING_SEVERITY_MINOR FindingSeverity = 1
+	// A major finding, worth 3 points.
+	FindingSeverity_FINDING_SEVERITY_MAJOR FindingSeverity = 2
+	// A blocker, worth 9 points.
+	FindingSeverity_FINDING_SEVERITY_BLOCKER FindingSeverity = 3
+)
+
+// Enum value maps for FindingSeverity.
+var (
+	FindingSeverity_name = map[int32]string{
+		0: "FINDING_SEVERITY_UNSPECIFIED",
+		1: "FINDING_SEVERITY_MINOR",
+		2: "FINDING_SEVERITY_MAJOR",
+		3: "FINDING_SEVERITY_BLOCKER",
+	}
+	FindingSeverity_value = map[string]int32{
+		"FINDING_SEVERITY_UNSPECIFIED": 0,
+		"FINDING_SEVERITY_MINOR":       1,
+		"FINDING_SEVERITY_MAJOR":       2,
+		"FINDING_SEVERITY_BLOCKER":     3,
+	}
+)
+
+func (x FindingSeverity) Enum() *FindingSeverity {
+	p := new(FindingSeverity)
+	*p = x
+	return p
+}
+
+func (x FindingSeverity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FindingSeverity) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[16].Descriptor()
+}
+
+func (FindingSeverity) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[16]
+}
+
+func (x FindingSeverity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FindingSeverity.Descriptor instead.
+func (FindingSeverity) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{16}
+}
+
+// MergeProjectOutcome is what happened to a merge that the agent of a repository asked for.
+type MergeProjectOutcome int32
+
+const (
+	MergeProjectOutcome_MERGE_PROJECT_OUTCOME_UNSPECIFIED MergeProjectOutcome = 0
+	// The merge was sent to the machine.
+	MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT MergeProjectOutcome = 1
+	// The merge into the base branch waits for the owner's approval.
+	MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER MergeProjectOutcome = 2
+	// The project was merged already.
+	MergeProjectOutcome_MERGE_PROJECT_OUTCOME_ALREADY_MERGED MergeProjectOutcome = 3
+)
+
+// Enum value maps for MergeProjectOutcome.
+var (
+	MergeProjectOutcome_name = map[int32]string{
+		0: "MERGE_PROJECT_OUTCOME_UNSPECIFIED",
+		1: "MERGE_PROJECT_OUTCOME_SENT",
+		2: "MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER",
+		3: "MERGE_PROJECT_OUTCOME_ALREADY_MERGED",
+	}
+	MergeProjectOutcome_value = map[string]int32{
+		"MERGE_PROJECT_OUTCOME_UNSPECIFIED":       0,
+		"MERGE_PROJECT_OUTCOME_SENT":              1,
+		"MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER": 2,
+		"MERGE_PROJECT_OUTCOME_ALREADY_MERGED":    3,
+	}
+)
+
+func (x MergeProjectOutcome) Enum() *MergeProjectOutcome {
+	p := new(MergeProjectOutcome)
+	*p = x
+	return p
+}
+
+func (x MergeProjectOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MergeProjectOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[17].Descriptor()
+}
+
+func (MergeProjectOutcome) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[17]
+}
+
+func (x MergeProjectOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MergeProjectOutcome.Descriptor instead.
+func (MergeProjectOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{17}
+}
+
+// ProjectMergeState is the state of a project's merge.
+type ProjectMergeState int32
+
+const (
+	// No merge was asked.
+	ProjectMergeState_PROJECT_MERGE_STATE_UNSPECIFIED ProjectMergeState = 0
+	// The merge waits for the owner's approval.
+	ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER ProjectMergeState = 1
+	// The machine is merging.
+	ProjectMergeState_PROJECT_MERGE_STATE_MERGING ProjectMergeState = 2
+	// The project was merged.
+	ProjectMergeState_PROJECT_MERGE_STATE_MERGED ProjectMergeState = 3
+	// The merge was refused.
+	ProjectMergeState_PROJECT_MERGE_STATE_REFUSED ProjectMergeState = 4
+	// The owner declined the merge.
+	ProjectMergeState_PROJECT_MERGE_STATE_DECLINED ProjectMergeState = 5
+)
+
+// Enum value maps for ProjectMergeState.
+var (
+	ProjectMergeState_name = map[int32]string{
+		0: "PROJECT_MERGE_STATE_UNSPECIFIED",
+		1: "PROJECT_MERGE_STATE_WAITING_FOR_OWNER",
+		2: "PROJECT_MERGE_STATE_MERGING",
+		3: "PROJECT_MERGE_STATE_MERGED",
+		4: "PROJECT_MERGE_STATE_REFUSED",
+		5: "PROJECT_MERGE_STATE_DECLINED",
+	}
+	ProjectMergeState_value = map[string]int32{
+		"PROJECT_MERGE_STATE_UNSPECIFIED":       0,
+		"PROJECT_MERGE_STATE_WAITING_FOR_OWNER": 1,
+		"PROJECT_MERGE_STATE_MERGING":           2,
+		"PROJECT_MERGE_STATE_MERGED":            3,
+		"PROJECT_MERGE_STATE_REFUSED":           4,
+		"PROJECT_MERGE_STATE_DECLINED":          5,
+	}
+)
+
+func (x ProjectMergeState) Enum() *ProjectMergeState {
+	p := new(ProjectMergeState)
+	*p = x
+	return p
+}
+
+func (x ProjectMergeState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProjectMergeState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[18].Descriptor()
+}
+
+func (ProjectMergeState) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[18]
+}
+
+func (x ProjectMergeState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProjectMergeState.Descriptor instead.
+func (ProjectMergeState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{18}
+}
+
+// PlanGoalState is whether a line of the plan is open or done.
+type PlanGoalState int32
+
+const (
+	PlanGoalState_PLAN_GOAL_STATE_UNSPECIFIED PlanGoalState = 0
+	// The line is open.
+	PlanGoalState_PLAN_GOAL_STATE_OPEN PlanGoalState = 1
+	// The line is done.
+	PlanGoalState_PLAN_GOAL_STATE_DONE PlanGoalState = 2
+)
+
+// Enum value maps for PlanGoalState.
+var (
+	PlanGoalState_name = map[int32]string{
+		0: "PLAN_GOAL_STATE_UNSPECIFIED",
+		1: "PLAN_GOAL_STATE_OPEN",
+		2: "PLAN_GOAL_STATE_DONE",
+	}
+	PlanGoalState_value = map[string]int32{
+		"PLAN_GOAL_STATE_UNSPECIFIED": 0,
+		"PLAN_GOAL_STATE_OPEN":        1,
+		"PLAN_GOAL_STATE_DONE":        2,
+	}
+)
+
+func (x PlanGoalState) Enum() *PlanGoalState {
+	p := new(PlanGoalState)
+	*p = x
+	return p
+}
+
+func (x PlanGoalState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PlanGoalState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_tools_proto_enumTypes[19].Descriptor()
+}
+
+func (PlanGoalState) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_tools_proto_enumTypes[19]
+}
+
+func (x PlanGoalState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PlanGoalState.Descriptor instead.
+func (PlanGoalState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{19}
+}
+
 // CallToolRequest is one call of one tool by one agent.
 type CallToolRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -385,6 +1427,32 @@ type CallToolRequest struct {
 	//	*CallToolRequest_ReadWorker
 	//	*CallToolRequest_StopWorker
 	//	*CallToolRequest_ListWorkers
+	//	*CallToolRequest_PlanSprint
+	//	*CallToolRequest_UpdateSprint
+	//	*CallToolRequest_MoveSprint
+	//	*CallToolRequest_AddTasks
+	//	*CallToolRequest_UpdateTask
+	//	*CallToolRequest_AssignTask
+	//	*CallToolRequest_ListTasks
+	//	*CallToolRequest_ReadTask
+	//	*CallToolRequest_ClaimTask
+	//	*CallToolRequest_FinishTask
+	//	*CallToolRequest_Post
+	//	*CallToolRequest_ReadPosts
+	//	*CallToolRequest_WriteEndResult
+	//	*CallToolRequest_MoveProject
+	//	*CallToolRequest_StartReviewRound
+	//	*CallToolRequest_CloseReviewRound
+	//	*CallToolRequest_StartProject
+	//	*CallToolRequest_ListProjects
+	//	*CallToolRequest_ReadProject
+	//	*CallToolRequest_MessageProject
+	//	*CallToolRequest_StopProject
+	//	*CallToolRequest_MergeProject
+	//	*CallToolRequest_ArchiveProject
+	//	*CallToolRequest_ListPlan
+	//	*CallToolRequest_SetPlanGoal
+	//	*CallToolRequest_RemovePlanGoal
 	Tool          isCallToolRequest_Tool `protobuf_oneof:"tool"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -500,6 +1568,240 @@ func (x *CallToolRequest) GetListWorkers() *ListWorkersRequest {
 	return nil
 }
 
+func (x *CallToolRequest) GetPlanSprint() *PlanSprintRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_PlanSprint); ok {
+			return x.PlanSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetUpdateSprint() *UpdateSprintRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_UpdateSprint); ok {
+			return x.UpdateSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetMoveSprint() *MoveSprintRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_MoveSprint); ok {
+			return x.MoveSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetAddTasks() *AddTasksRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_AddTasks); ok {
+			return x.AddTasks
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetUpdateTask() *UpdateTaskRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_UpdateTask); ok {
+			return x.UpdateTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetAssignTask() *AssignTaskRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_AssignTask); ok {
+			return x.AssignTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetListTasks() *ListTasksRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ListTasks); ok {
+			return x.ListTasks
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetReadTask() *ReadTaskRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ReadTask); ok {
+			return x.ReadTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetClaimTask() *ClaimTaskRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ClaimTask); ok {
+			return x.ClaimTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetFinishTask() *FinishTaskRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_FinishTask); ok {
+			return x.FinishTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetPost() *PostRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_Post); ok {
+			return x.Post
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetReadPosts() *ReadPostsRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ReadPosts); ok {
+			return x.ReadPosts
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetWriteEndResult() *WriteEndResultRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_WriteEndResult); ok {
+			return x.WriteEndResult
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetMoveProject() *MoveProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_MoveProject); ok {
+			return x.MoveProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetStartReviewRound() *StartReviewRoundRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_StartReviewRound); ok {
+			return x.StartReviewRound
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetCloseReviewRound() *CloseReviewRoundRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_CloseReviewRound); ok {
+			return x.CloseReviewRound
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetStartProject() *StartProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_StartProject); ok {
+			return x.StartProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetListProjects() *ListProjectsRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ListProjects); ok {
+			return x.ListProjects
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetReadProject() *ReadProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ReadProject); ok {
+			return x.ReadProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetMessageProject() *MessageProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_MessageProject); ok {
+			return x.MessageProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetStopProject() *StopProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_StopProject); ok {
+			return x.StopProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetMergeProject() *MergeProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_MergeProject); ok {
+			return x.MergeProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetArchiveProject() *ArchiveProjectRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ArchiveProject); ok {
+			return x.ArchiveProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetListPlan() *ListPlanRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_ListPlan); ok {
+			return x.ListPlan
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetSetPlanGoal() *SetPlanGoalRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_SetPlanGoal); ok {
+			return x.SetPlanGoal
+		}
+	}
+	return nil
+}
+
+func (x *CallToolRequest) GetRemovePlanGoal() *RemovePlanGoalRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*CallToolRequest_RemovePlanGoal); ok {
+			return x.RemovePlanGoal
+		}
+	}
+	return nil
+}
+
 type isCallToolRequest_Tool interface {
 	isCallToolRequest_Tool()
 }
@@ -529,6 +1831,136 @@ type CallToolRequest_ListWorkers struct {
 	ListWorkers *ListWorkersRequest `protobuf:"bytes,14,opt,name=list_workers,json=listWorkers,proto3,oneof"`
 }
 
+type CallToolRequest_PlanSprint struct {
+	// Plan a sprint on the board. A project lead.
+	PlanSprint *PlanSprintRequest `protobuf:"bytes,15,opt,name=plan_sprint,json=planSprint,proto3,oneof"`
+}
+
+type CallToolRequest_UpdateSprint struct {
+	// Change a sprint. A lead.
+	UpdateSprint *UpdateSprintRequest `protobuf:"bytes,16,opt,name=update_sprint,json=updateSprint,proto3,oneof"`
+}
+
+type CallToolRequest_MoveSprint struct {
+	// Move a sprint to another phase of its workflow. A lead.
+	MoveSprint *MoveSprintRequest `protobuf:"bytes,17,opt,name=move_sprint,json=moveSprint,proto3,oneof"`
+}
+
+type CallToolRequest_AddTasks struct {
+	// Add tasks to a sprint. A lead.
+	AddTasks *AddTasksRequest `protobuf:"bytes,18,opt,name=add_tasks,json=addTasks,proto3,oneof"`
+}
+
+type CallToolRequest_UpdateTask struct {
+	// Change or drop a task. A lead.
+	UpdateTask *UpdateTaskRequest `protobuf:"bytes,19,opt,name=update_task,json=updateTask,proto3,oneof"`
+}
+
+type CallToolRequest_AssignTask struct {
+	// Give a task to a living worker that holds none. A lead.
+	AssignTask *AssignTaskRequest `protobuf:"bytes,21,opt,name=assign_task,json=assignTask,proto3,oneof"`
+}
+
+type CallToolRequest_ListTasks struct {
+	// List tasks. Every agent with tools.
+	ListTasks *ListTasksRequest `protobuf:"bytes,22,opt,name=list_tasks,json=listTasks,proto3,oneof"`
+}
+
+type CallToolRequest_ReadTask struct {
+	// Read one task. Every agent with tools.
+	ReadTask *ReadTaskRequest `protobuf:"bytes,23,opt,name=read_task,json=readTask,proto3,oneof"`
+}
+
+type CallToolRequest_ClaimTask struct {
+	// Take a task. A worker.
+	ClaimTask *ClaimTaskRequest `protobuf:"bytes,24,opt,name=claim_task,json=claimTask,proto3,oneof"`
+}
+
+type CallToolRequest_FinishTask struct {
+	// Finish the caller's task with an outcome. A worker.
+	FinishTask *FinishTaskRequest `protobuf:"bytes,25,opt,name=finish_task,json=finishTask,proto3,oneof"`
+}
+
+type CallToolRequest_Post struct {
+	// Write a post on the project's Message board. Every agent with tools.
+	Post *PostRequest `protobuf:"bytes,26,opt,name=post,proto3,oneof"`
+}
+
+type CallToolRequest_ReadPosts struct {
+	// Read the posts for the caller. Every agent with tools.
+	ReadPosts *ReadPostsRequest `protobuf:"bytes,27,opt,name=read_posts,json=readPosts,proto3,oneof"`
+}
+
+type CallToolRequest_WriteEndResult struct {
+	// Write the project's end result. A project lead.
+	WriteEndResult *WriteEndResultRequest `protobuf:"bytes,28,opt,name=write_end_result,json=writeEndResult,proto3,oneof"`
+}
+
+type CallToolRequest_MoveProject struct {
+	// Move the project to another project phase. A project lead.
+	MoveProject *MoveProjectRequest `protobuf:"bytes,29,opt,name=move_project,json=moveProject,proto3,oneof"`
+}
+
+type CallToolRequest_StartReviewRound struct {
+	// Open a review round of a sprint. A lead.
+	StartReviewRound *StartReviewRoundRequest `protobuf:"bytes,30,opt,name=start_review_round,json=startReviewRound,proto3,oneof"`
+}
+
+type CallToolRequest_CloseReviewRound struct {
+	// Close a review round of a sprint. A lead.
+	CloseReviewRound *CloseReviewRoundRequest `protobuf:"bytes,31,opt,name=close_review_round,json=closeReviewRound,proto3,oneof"`
+}
+
+type CallToolRequest_StartProject struct {
+	// Start a work project with its own lead. The agent of a repository.
+	StartProject *StartProjectRequest `protobuf:"bytes,32,opt,name=start_project,json=startProject,proto3,oneof"`
+}
+
+type CallToolRequest_ListProjects struct {
+	// List the repository's work projects. The agent of a repository.
+	ListProjects *ListProjectsRequest `protobuf:"bytes,33,opt,name=list_projects,json=listProjects,proto3,oneof"`
+}
+
+type CallToolRequest_ReadProject struct {
+	// Read one work project. The agent of a repository.
+	ReadProject *ReadProjectRequest `protobuf:"bytes,34,opt,name=read_project,json=readProject,proto3,oneof"`
+}
+
+type CallToolRequest_MessageProject struct {
+	// Send a message to a project's lead. The agent of a repository.
+	MessageProject *MessageProjectRequest `protobuf:"bytes,35,opt,name=message_project,json=messageProject,proto3,oneof"`
+}
+
+type CallToolRequest_StopProject struct {
+	// Stop a project's lead and its workers. The agent of a repository.
+	StopProject *StopProjectRequest `protobuf:"bytes,36,opt,name=stop_project,json=stopProject,proto3,oneof"`
+}
+
+type CallToolRequest_MergeProject struct {
+	// Merge a project's branch into its merge target. The agent of a repository.
+	MergeProject *MergeProjectRequest `protobuf:"bytes,37,opt,name=merge_project,json=mergeProject,proto3,oneof"`
+}
+
+type CallToolRequest_ArchiveProject struct {
+	// Archive a work project whose agents are final. The agent of a repository.
+	ArchiveProject *ArchiveProjectRequest `protobuf:"bytes,38,opt,name=archive_project,json=archiveProject,proto3,oneof"`
+}
+
+type CallToolRequest_ListPlan struct {
+	// List the lines of the repository's plan. The agent of a repository.
+	ListPlan *ListPlanRequest `protobuf:"bytes,39,opt,name=list_plan,json=listPlan,proto3,oneof"`
+}
+
+type CallToolRequest_SetPlanGoal struct {
+	// Add or change a line of the plan. The agent of a repository.
+	SetPlanGoal *SetPlanGoalRequest `protobuf:"bytes,40,opt,name=set_plan_goal,json=setPlanGoal,proto3,oneof"`
+}
+
+type CallToolRequest_RemovePlanGoal struct {
+	// Remove a line of the plan. The agent of a repository.
+	RemovePlanGoal *RemovePlanGoalRequest `protobuf:"bytes,41,opt,name=remove_plan_goal,json=removePlanGoal,proto3,oneof"`
+}
+
 func (*CallToolRequest_StartWorker) isCallToolRequest_Tool() {}
 
 func (*CallToolRequest_MessageWorker) isCallToolRequest_Tool() {}
@@ -538,6 +1970,58 @@ func (*CallToolRequest_ReadWorker) isCallToolRequest_Tool() {}
 func (*CallToolRequest_StopWorker) isCallToolRequest_Tool() {}
 
 func (*CallToolRequest_ListWorkers) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_PlanSprint) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_UpdateSprint) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_MoveSprint) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_AddTasks) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_UpdateTask) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_AssignTask) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ListTasks) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ReadTask) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ClaimTask) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_FinishTask) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_Post) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ReadPosts) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_WriteEndResult) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_MoveProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_StartReviewRound) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_CloseReviewRound) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_StartProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ListProjects) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ReadProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_MessageProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_StopProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_MergeProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ArchiveProject) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_ListPlan) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_SetPlanGoal) isCallToolRequest_Tool() {}
+
+func (*CallToolRequest_RemovePlanGoal) isCallToolRequest_Tool() {}
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
 type CallToolResponse struct {
@@ -551,6 +2035,32 @@ type CallToolResponse struct {
 	//	*CallToolResponse_ReadWorker
 	//	*CallToolResponse_StopWorker
 	//	*CallToolResponse_ListWorkers
+	//	*CallToolResponse_PlanSprint
+	//	*CallToolResponse_UpdateSprint
+	//	*CallToolResponse_MoveSprint
+	//	*CallToolResponse_AddTasks
+	//	*CallToolResponse_UpdateTask
+	//	*CallToolResponse_AssignTask
+	//	*CallToolResponse_ListTasks
+	//	*CallToolResponse_ReadTask
+	//	*CallToolResponse_ClaimTask
+	//	*CallToolResponse_FinishTask
+	//	*CallToolResponse_Post
+	//	*CallToolResponse_ReadPosts
+	//	*CallToolResponse_WriteEndResult
+	//	*CallToolResponse_MoveProject
+	//	*CallToolResponse_StartReviewRound
+	//	*CallToolResponse_CloseReviewRound
+	//	*CallToolResponse_StartProject
+	//	*CallToolResponse_ListProjects
+	//	*CallToolResponse_ReadProject
+	//	*CallToolResponse_MessageProject
+	//	*CallToolResponse_StopProject
+	//	*CallToolResponse_MergeProject
+	//	*CallToolResponse_ArchiveProject
+	//	*CallToolResponse_ListPlan
+	//	*CallToolResponse_SetPlanGoal
+	//	*CallToolResponse_RemovePlanGoal
 	//	*CallToolResponse_Refusal
 	Result        isCallToolResponse_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
@@ -639,6 +2149,240 @@ func (x *CallToolResponse) GetListWorkers() *ListWorkersResult {
 	return nil
 }
 
+func (x *CallToolResponse) GetPlanSprint() *PlanSprintResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_PlanSprint); ok {
+			return x.PlanSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetUpdateSprint() *UpdateSprintResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_UpdateSprint); ok {
+			return x.UpdateSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetMoveSprint() *MoveSprintResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_MoveSprint); ok {
+			return x.MoveSprint
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetAddTasks() *AddTasksResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_AddTasks); ok {
+			return x.AddTasks
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetUpdateTask() *UpdateTaskResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_UpdateTask); ok {
+			return x.UpdateTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetAssignTask() *AssignTaskResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_AssignTask); ok {
+			return x.AssignTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetListTasks() *ListTasksResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ListTasks); ok {
+			return x.ListTasks
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetReadTask() *ReadTaskResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ReadTask); ok {
+			return x.ReadTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetClaimTask() *ClaimTaskResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ClaimTask); ok {
+			return x.ClaimTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetFinishTask() *FinishTaskResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_FinishTask); ok {
+			return x.FinishTask
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetPost() *PostResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_Post); ok {
+			return x.Post
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetReadPosts() *ReadPostsResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ReadPosts); ok {
+			return x.ReadPosts
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetWriteEndResult() *WriteEndResultResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_WriteEndResult); ok {
+			return x.WriteEndResult
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetMoveProject() *MoveProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_MoveProject); ok {
+			return x.MoveProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetStartReviewRound() *StartReviewRoundResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_StartReviewRound); ok {
+			return x.StartReviewRound
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetCloseReviewRound() *CloseReviewRoundResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_CloseReviewRound); ok {
+			return x.CloseReviewRound
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetStartProject() *StartProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_StartProject); ok {
+			return x.StartProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetListProjects() *ListProjectsResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ListProjects); ok {
+			return x.ListProjects
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetReadProject() *ReadProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ReadProject); ok {
+			return x.ReadProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetMessageProject() *MessageProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_MessageProject); ok {
+			return x.MessageProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetStopProject() *StopProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_StopProject); ok {
+			return x.StopProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetMergeProject() *MergeProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_MergeProject); ok {
+			return x.MergeProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetArchiveProject() *ArchiveProjectResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ArchiveProject); ok {
+			return x.ArchiveProject
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetListPlan() *ListPlanResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_ListPlan); ok {
+			return x.ListPlan
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetSetPlanGoal() *SetPlanGoalResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_SetPlanGoal); ok {
+			return x.SetPlanGoal
+		}
+	}
+	return nil
+}
+
+func (x *CallToolResponse) GetRemovePlanGoal() *RemovePlanGoalResult {
+	if x != nil {
+		if x, ok := x.Result.(*CallToolResponse_RemovePlanGoal); ok {
+			return x.RemovePlanGoal
+		}
+	}
+	return nil
+}
+
 func (x *CallToolResponse) GetRefusal() *ToolRefusal {
 	if x != nil {
 		if x, ok := x.Result.(*CallToolResponse_Refusal); ok {
@@ -677,6 +2421,136 @@ type CallToolResponse_ListWorkers struct {
 	ListWorkers *ListWorkersResult `protobuf:"bytes,14,opt,name=list_workers,json=listWorkers,proto3,oneof"`
 }
 
+type CallToolResponse_PlanSprint struct {
+	// The sprint that was planned.
+	PlanSprint *PlanSprintResult `protobuf:"bytes,15,opt,name=plan_sprint,json=planSprint,proto3,oneof"`
+}
+
+type CallToolResponse_UpdateSprint struct {
+	// The sprint as it is now.
+	UpdateSprint *UpdateSprintResult `protobuf:"bytes,16,opt,name=update_sprint,json=updateSprint,proto3,oneof"`
+}
+
+type CallToolResponse_MoveSprint struct {
+	// The phase and lane the sprint entered.
+	MoveSprint *MoveSprintResult `protobuf:"bytes,17,opt,name=move_sprint,json=moveSprint,proto3,oneof"`
+}
+
+type CallToolResponse_AddTasks struct {
+	// The tasks that were added.
+	AddTasks *AddTasksResult `protobuf:"bytes,18,opt,name=add_tasks,json=addTasks,proto3,oneof"`
+}
+
+type CallToolResponse_UpdateTask struct {
+	// The task as it is now.
+	UpdateTask *UpdateTaskResult `protobuf:"bytes,19,opt,name=update_task,json=updateTask,proto3,oneof"`
+}
+
+type CallToolResponse_AssignTask struct {
+	// How the task's brief was delivered.
+	AssignTask *AssignTaskResult `protobuf:"bytes,21,opt,name=assign_task,json=assignTask,proto3,oneof"`
+}
+
+type CallToolResponse_ListTasks struct {
+	// The tasks that were listed.
+	ListTasks *ListTasksResult `protobuf:"bytes,22,opt,name=list_tasks,json=listTasks,proto3,oneof"`
+}
+
+type CallToolResponse_ReadTask struct {
+	// The whole task.
+	ReadTask *ReadTaskResult `protobuf:"bytes,23,opt,name=read_task,json=readTask,proto3,oneof"`
+}
+
+type CallToolResponse_ClaimTask struct {
+	// The task the caller now holds.
+	ClaimTask *ClaimTaskResult `protobuf:"bytes,24,opt,name=claim_task,json=claimTask,proto3,oneof"`
+}
+
+type CallToolResponse_FinishTask struct {
+	// The task's new state.
+	FinishTask *FinishTaskResult `protobuf:"bytes,25,opt,name=finish_task,json=finishTask,proto3,oneof"`
+}
+
+type CallToolResponse_Post struct {
+	// The post and the agents it woke.
+	Post *PostResult `protobuf:"bytes,26,opt,name=post,proto3,oneof"`
+}
+
+type CallToolResponse_ReadPosts struct {
+	// The posts for the caller.
+	ReadPosts *ReadPostsResult `protobuf:"bytes,27,opt,name=read_posts,json=readPosts,proto3,oneof"`
+}
+
+type CallToolResponse_WriteEndResult struct {
+	// The revision and numbers of the end result.
+	WriteEndResult *WriteEndResultResult `protobuf:"bytes,28,opt,name=write_end_result,json=writeEndResult,proto3,oneof"`
+}
+
+type CallToolResponse_MoveProject struct {
+	// The phase the project entered.
+	MoveProject *MoveProjectResult `protobuf:"bytes,29,opt,name=move_project,json=moveProject,proto3,oneof"`
+}
+
+type CallToolResponse_StartReviewRound struct {
+	// The round that was opened.
+	StartReviewRound *StartReviewRoundResult `protobuf:"bytes,30,opt,name=start_review_round,json=startReviewRound,proto3,oneof"`
+}
+
+type CallToolResponse_CloseReviewRound struct {
+	// The state of the series and the scores of the round.
+	CloseReviewRound *CloseReviewRoundResult `protobuf:"bytes,31,opt,name=close_review_round,json=closeReviewRound,proto3,oneof"`
+}
+
+type CallToolResponse_StartProject struct {
+	// The project that was started.
+	StartProject *StartProjectResult `protobuf:"bytes,32,opt,name=start_project,json=startProject,proto3,oneof"`
+}
+
+type CallToolResponse_ListProjects struct {
+	// The repository's work projects.
+	ListProjects *ListProjectsResult `protobuf:"bytes,33,opt,name=list_projects,json=listProjects,proto3,oneof"`
+}
+
+type CallToolResponse_ReadProject struct {
+	// The project's state.
+	ReadProject *ReadProjectResult `protobuf:"bytes,34,opt,name=read_project,json=readProject,proto3,oneof"`
+}
+
+type CallToolResponse_MessageProject struct {
+	// How the message reached the project's lead.
+	MessageProject *MessageProjectResult `protobuf:"bytes,35,opt,name=message_project,json=messageProject,proto3,oneof"`
+}
+
+type CallToolResponse_StopProject struct {
+	// That the stop is asked.
+	StopProject *StopProjectResult `protobuf:"bytes,36,opt,name=stop_project,json=stopProject,proto3,oneof"`
+}
+
+type CallToolResponse_MergeProject struct {
+	// What happened to the merge.
+	MergeProject *MergeProjectResult `protobuf:"bytes,37,opt,name=merge_project,json=mergeProject,proto3,oneof"`
+}
+
+type CallToolResponse_ArchiveProject struct {
+	// That the project is archived.
+	ArchiveProject *ArchiveProjectResult `protobuf:"bytes,38,opt,name=archive_project,json=archiveProject,proto3,oneof"`
+}
+
+type CallToolResponse_ListPlan struct {
+	// The lines of the plan.
+	ListPlan *ListPlanResult `protobuf:"bytes,39,opt,name=list_plan,json=listPlan,proto3,oneof"`
+}
+
+type CallToolResponse_SetPlanGoal struct {
+	// The line that was added or changed.
+	SetPlanGoal *SetPlanGoalResult `protobuf:"bytes,40,opt,name=set_plan_goal,json=setPlanGoal,proto3,oneof"`
+}
+
+type CallToolResponse_RemovePlanGoal struct {
+	// That the line is removed.
+	RemovePlanGoal *RemovePlanGoalResult `protobuf:"bytes,41,opt,name=remove_plan_goal,json=removePlanGoal,proto3,oneof"`
+}
+
 type CallToolResponse_Refusal struct {
 	// The server refused the call.
 	Refusal *ToolRefusal `protobuf:"bytes,20,opt,name=refusal,proto3,oneof"`
@@ -692,6 +2566,58 @@ func (*CallToolResponse_StopWorker) isCallToolResponse_Result() {}
 
 func (*CallToolResponse_ListWorkers) isCallToolResponse_Result() {}
 
+func (*CallToolResponse_PlanSprint) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_UpdateSprint) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_MoveSprint) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_AddTasks) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_UpdateTask) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_AssignTask) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ListTasks) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ReadTask) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ClaimTask) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_FinishTask) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_Post) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ReadPosts) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_WriteEndResult) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_MoveProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_StartReviewRound) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_CloseReviewRound) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_StartProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ListProjects) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ReadProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_MessageProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_StopProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_MergeProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ArchiveProject) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_ListPlan) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_SetPlanGoal) isCallToolResponse_Result() {}
+
+func (*CallToolResponse_RemovePlanGoal) isCallToolResponse_Result() {}
+
 func (*CallToolResponse_Refusal) isCallToolResponse_Result() {}
 
 // StartWorkerRequest asks the server to start a worker on the lead's machine and repository.
@@ -699,9 +2625,11 @@ type StartWorkerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The worker's role.
 	Role WorkerRole `protobuf:"varint,1,opt,name=role,proto3,enum=lgtm.link.v1.WorkerRole" json:"role,omitempty"`
-	// The nonblank task, at most 32,768 bytes. It is the worker's first message.
+	// The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
+	// server composes the first message from the board's task, and this text may be empty.
 	Task string `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
-	// The harness slug, at most 32 bytes. Sprint 7 uses claude.
+	// The harness slug, at most 32 bytes. From stage 1 it may be empty: the server then chooses, by
+	// the rule of reviews of the other vendor for a review task, and the lead's harness otherwise.
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The model identifier, at most 128 bytes. Absent for the adapter default.
 	ModelId *string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
@@ -720,9 +2648,17 @@ type StartWorkerRequest struct {
 	// effort from its selection registry for the harness, the role and this complexity, among the
 	// choices of the machine's latest description. Unspecified means medium. A model_id or an
 	// effort_id that the lead names overrides the registry's choice of that part.
-	Complexity    WorkerComplexity `protobuf:"varint,9,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Complexity WorkerComplexity `protobuf:"varint,9,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
+	// A task of the board that the worker holds from its start. Its brief becomes the first message.
+	TaskId *string `protobuf:"bytes,10,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	// The sprint of a team lead, which only the project lead starts. Absent for another role.
+	SprintId *string `protobuf:"bytes,11,opt,name=sprint_id,json=sprintId,proto3,oneof" json:"sprint_id,omitempty"`
+	// The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
+	// a supported slug without repeats. Empty for the named harness only. A list together with
+	// model_id or effort_id is invalid, because those name a choice of one harness.
+	FallbackHarnesses []string `protobuf:"bytes,12,rep,name=fallback_harnesses,json=fallbackHarnesses,proto3" json:"fallback_harnesses,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *StartWorkerRequest) Reset() {
@@ -818,6 +2754,27 @@ func (x *StartWorkerRequest) GetComplexity() WorkerComplexity {
 	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
 }
 
+func (x *StartWorkerRequest) GetTaskId() string {
+	if x != nil && x.TaskId != nil {
+		return *x.TaskId
+	}
+	return ""
+}
+
+func (x *StartWorkerRequest) GetSprintId() string {
+	if x != nil && x.SprintId != nil {
+		return *x.SprintId
+	}
+	return ""
+}
+
+func (x *StartWorkerRequest) GetFallbackHarnesses() []string {
+	if x != nil {
+		return x.FallbackHarnesses
+	}
+	return nil
+}
+
 // StartWorkerResult names the worker that the server stored and is starting.
 type StartWorkerResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -832,7 +2789,15 @@ type StartWorkerResult struct {
 	// for the adapter's default.
 	ModelId string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
 	// The effort the worker starts with. Empty for the adapter's default.
-	EffortId      string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	EffortId string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	// The label of the task that the worker holds from its start, such as "3.2". Absent without one.
+	TaskLabel *string `protobuf:"bytes,6,opt,name=task_label,json=taskLabel,proto3,oneof" json:"task_label,omitempty"`
+	// The harness that the worker starts on, whether the lead named it, a fallback was taken, or the
+	// server chose it.
+	Harness string `protobuf:"bytes,7,opt,name=harness,proto3" json:"harness,omitempty"`
+	// True when a review runs on the vendor of its subject's holder, because no other vendor was
+	// available.
+	SameVendor    bool `protobuf:"varint,8,opt,name=same_vendor,json=sameVendor,proto3" json:"same_vendor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -900,6 +2865,27 @@ func (x *StartWorkerResult) GetEffortId() string {
 		return x.EffortId
 	}
 	return ""
+}
+
+func (x *StartWorkerResult) GetTaskLabel() string {
+	if x != nil && x.TaskLabel != nil {
+		return *x.TaskLabel
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetSameVendor() bool {
+	if x != nil {
+		return x.SameVendor
+	}
+	return false
 }
 
 // MessageWorkerRequest sends a message to one of the caller's workers.
@@ -1454,11 +3440,4566 @@ func (x *ToolRefusal) GetSentence() string {
 	return ""
 }
 
+// PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
+// the repository, or both. The sprint keeps a copy of the project's effective workflow.
+type PlanSprintRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The nonblank name, at most 256 bytes.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The nonblank goal, at most 4,096 bytes.
+	Goal string `protobuf:"bytes,2,opt,name=goal,proto3" json:"goal,omitempty"`
+	// The name of the epic the sprint belongs to, at most 128 bytes. Absent without one.
+	Epic *string `protobuf:"bytes,3,opt,name=epic,proto3,oneof" json:"epic,omitempty"`
+	// The sprint's priority. Unspecified means normal.
+	Priority SprintPriority `protobuf:"varint,4,opt,name=priority,proto3,enum=lgtm.link.v1.SprintPriority" json:"priority,omitempty"`
+	// The sprints of the same project that this sprint depends on, at most 32.
+	DependsOnSprintIds []string `protobuf:"bytes,5,rep,name=depends_on_sprint_ids,json=dependsOnSprintIds,proto3" json:"depends_on_sprint_ids,omitempty"`
+	// The plan as text, at most 32,768 bytes. It may be empty.
+	Plan string `protobuf:"bytes,6,opt,name=plan,proto3" json:"plan,omitempty"`
+	// The path of the plan in the repository, at most 1,024 bytes. Absent without one.
+	PlanPath *string `protobuf:"bytes,7,opt,name=plan_path,json=planPath,proto3,oneof" json:"plan_path,omitempty"`
+	// The numbers of the end result's statements that the sprint delivers, at most 128.
+	Statements []uint32 `protobuf:"varint,8,rep,packed,name=statements,proto3" json:"statements,omitempty"`
+	// True for a fix sprint.
+	Fix bool `protobuf:"varint,9,opt,name=fix,proto3" json:"fix,omitempty"`
+	// The reason of a fix sprint, at most 1,024 bytes. Absent for another sprint.
+	FixReason     *string `protobuf:"bytes,10,opt,name=fix_reason,json=fixReason,proto3,oneof" json:"fix_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanSprintRequest) Reset() {
+	*x = PlanSprintRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanSprintRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanSprintRequest) ProtoMessage() {}
+
+func (x *PlanSprintRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanSprintRequest.ProtoReflect.Descriptor instead.
+func (*PlanSprintRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PlanSprintRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PlanSprintRequest) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *PlanSprintRequest) GetEpic() string {
+	if x != nil && x.Epic != nil {
+		return *x.Epic
+	}
+	return ""
+}
+
+func (x *PlanSprintRequest) GetPriority() SprintPriority {
+	if x != nil {
+		return x.Priority
+	}
+	return SprintPriority_SPRINT_PRIORITY_UNSPECIFIED
+}
+
+func (x *PlanSprintRequest) GetDependsOnSprintIds() []string {
+	if x != nil {
+		return x.DependsOnSprintIds
+	}
+	return nil
+}
+
+func (x *PlanSprintRequest) GetPlan() string {
+	if x != nil {
+		return x.Plan
+	}
+	return ""
+}
+
+func (x *PlanSprintRequest) GetPlanPath() string {
+	if x != nil && x.PlanPath != nil {
+		return *x.PlanPath
+	}
+	return ""
+}
+
+func (x *PlanSprintRequest) GetStatements() []uint32 {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
+}
+
+func (x *PlanSprintRequest) GetFix() bool {
+	if x != nil {
+		return x.Fix
+	}
+	return false
+}
+
+func (x *PlanSprintRequest) GetFixReason() string {
+	if x != nil && x.FixReason != nil {
+		return *x.FixReason
+	}
+	return ""
+}
+
+// PlanSprintResult names the planned sprint.
+type PlanSprintResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The sprint's label, its number within the project.
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// The phase the sprint starts in, the first sprint phase of its workflow.
+	PhaseId       string `protobuf:"bytes,3,opt,name=phase_id,json=phaseId,proto3" json:"phase_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanSprintResult) Reset() {
+	*x = PlanSprintResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanSprintResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanSprintResult) ProtoMessage() {}
+
+func (x *PlanSprintResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanSprintResult.ProtoReflect.Descriptor instead.
+func (*PlanSprintResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PlanSprintResult) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *PlanSprintResult) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *PlanSprintResult) GetPhaseId() string {
+	if x != nil {
+		return x.PhaseId
+	}
+	return ""
+}
+
+// UpdateSprintRequest changes the fields of a sprint that it names. An absent field is unchanged.
+type UpdateSprintRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The new name, at most 256 bytes.
+	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// The new goal, at most 4,096 bytes.
+	Goal *string `protobuf:"bytes,3,opt,name=goal,proto3,oneof" json:"goal,omitempty"`
+	// The new epic, at most 128 bytes. Empty removes it.
+	Epic *string `protobuf:"bytes,4,opt,name=epic,proto3,oneof" json:"epic,omitempty"`
+	// The new priority.
+	Priority *SprintPriority `protobuf:"varint,5,opt,name=priority,proto3,enum=lgtm.link.v1.SprintPriority,oneof" json:"priority,omitempty"`
+	// The new plan text, at most 32,768 bytes.
+	Plan *string `protobuf:"bytes,6,opt,name=plan,proto3,oneof" json:"plan,omitempty"`
+	// The new path of the plan, at most 1,024 bytes. Empty removes it.
+	PlanPath *string `protobuf:"bytes,7,opt,name=plan_path,json=planPath,proto3,oneof" json:"plan_path,omitempty"`
+	// The new list of sprints that this sprint depends on. It replaces the whole list when present.
+	DependsOn *SprintIds `protobuf:"bytes,8,opt,name=depends_on,json=dependsOn,proto3,oneof" json:"depends_on,omitempty"`
+	// The new list of statements that the sprint delivers. It replaces the whole list when present.
+	Statements *StatementNumbers `protobuf:"bytes,9,opt,name=statements,proto3,oneof" json:"statements,omitempty"`
+	// Whether the sprint is a fix sprint.
+	Fix *bool `protobuf:"varint,10,opt,name=fix,proto3,oneof" json:"fix,omitempty"`
+	// The new reason of a fix sprint, at most 1,024 bytes.
+	FixReason     *string `protobuf:"bytes,11,opt,name=fix_reason,json=fixReason,proto3,oneof" json:"fix_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSprintRequest) Reset() {
+	*x = UpdateSprintRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSprintRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSprintRequest) ProtoMessage() {}
+
+func (x *UpdateSprintRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSprintRequest.ProtoReflect.Descriptor instead.
+func (*UpdateSprintRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *UpdateSprintRequest) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetGoal() string {
+	if x != nil && x.Goal != nil {
+		return *x.Goal
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetEpic() string {
+	if x != nil && x.Epic != nil {
+		return *x.Epic
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetPriority() SprintPriority {
+	if x != nil && x.Priority != nil {
+		return *x.Priority
+	}
+	return SprintPriority_SPRINT_PRIORITY_UNSPECIFIED
+}
+
+func (x *UpdateSprintRequest) GetPlan() string {
+	if x != nil && x.Plan != nil {
+		return *x.Plan
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetPlanPath() string {
+	if x != nil && x.PlanPath != nil {
+		return *x.PlanPath
+	}
+	return ""
+}
+
+func (x *UpdateSprintRequest) GetDependsOn() *SprintIds {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *UpdateSprintRequest) GetStatements() *StatementNumbers {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
+}
+
+func (x *UpdateSprintRequest) GetFix() bool {
+	if x != nil && x.Fix != nil {
+		return *x.Fix
+	}
+	return false
+}
+
+func (x *UpdateSprintRequest) GetFixReason() string {
+	if x != nil && x.FixReason != nil {
+		return *x.FixReason
+	}
+	return ""
+}
+
+// SprintIds is a list of sprint identifiers that replaces another list.
+type SprintIds struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifiers, at most 32.
+	Ids           []string `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SprintIds) Reset() {
+	*x = SprintIds{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SprintIds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SprintIds) ProtoMessage() {}
+
+func (x *SprintIds) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SprintIds.ProtoReflect.Descriptor instead.
+func (*SprintIds) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SprintIds) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+// StatementNumbers is a list of statement numbers that replaces another list.
+type StatementNumbers struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The numbers, at most 128.
+	Numbers       []uint32 `protobuf:"varint,1,rep,packed,name=numbers,proto3" json:"numbers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatementNumbers) Reset() {
+	*x = StatementNumbers{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatementNumbers) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatementNumbers) ProtoMessage() {}
+
+func (x *StatementNumbers) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatementNumbers.ProtoReflect.Descriptor instead.
+func (*StatementNumbers) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *StatementNumbers) GetNumbers() []uint32 {
+	if x != nil {
+		return x.Numbers
+	}
+	return nil
+}
+
+// UpdateSprintResult is the sprint as it is now.
+type UpdateSprintResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The sprint after the change.
+	Sprint        *SprintSummary `protobuf:"bytes,1,opt,name=sprint,proto3" json:"sprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSprintResult) Reset() {
+	*x = UpdateSprintResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSprintResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSprintResult) ProtoMessage() {}
+
+func (x *UpdateSprintResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSprintResult.ProtoReflect.Descriptor instead.
+func (*UpdateSprintResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *UpdateSprintResult) GetSprint() *SprintSummary {
+	if x != nil {
+		return x.Sprint
+	}
+	return nil
+}
+
+// SprintSummary is a short record of a sprint.
+type SprintSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The sprint's label.
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// The sprint's name.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// The phase the sprint is in.
+	PhaseId string `protobuf:"bytes,4,opt,name=phase_id,json=phaseId,proto3" json:"phase_id,omitempty"`
+	// The lane of the Board that the phase belongs to.
+	Lane SprintLane `protobuf:"varint,5,opt,name=lane,proto3,enum=lgtm.link.v1.SprintLane" json:"lane,omitempty"`
+	// The number of tasks queued.
+	Queued uint32 `protobuf:"varint,6,opt,name=queued,proto3" json:"queued,omitempty"`
+	// The number of tasks claimed.
+	Claimed uint32 `protobuf:"varint,7,opt,name=claimed,proto3" json:"claimed,omitempty"`
+	// The number of tasks in review.
+	Review uint32 `protobuf:"varint,8,opt,name=review,proto3" json:"review,omitempty"`
+	// The number of tasks blocked.
+	Blocked uint32 `protobuf:"varint,9,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	// The number of tasks done.
+	Done uint32 `protobuf:"varint,10,opt,name=done,proto3" json:"done,omitempty"`
+	// The number of tasks dropped.
+	Dropped       uint32 `protobuf:"varint,11,opt,name=dropped,proto3" json:"dropped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SprintSummary) Reset() {
+	*x = SprintSummary{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SprintSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SprintSummary) ProtoMessage() {}
+
+func (x *SprintSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SprintSummary.ProtoReflect.Descriptor instead.
+func (*SprintSummary) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SprintSummary) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *SprintSummary) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SprintSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SprintSummary) GetPhaseId() string {
+	if x != nil {
+		return x.PhaseId
+	}
+	return ""
+}
+
+func (x *SprintSummary) GetLane() SprintLane {
+	if x != nil {
+		return x.Lane
+	}
+	return SprintLane_SPRINT_LANE_UNSPECIFIED
+}
+
+func (x *SprintSummary) GetQueued() uint32 {
+	if x != nil {
+		return x.Queued
+	}
+	return 0
+}
+
+func (x *SprintSummary) GetClaimed() uint32 {
+	if x != nil {
+		return x.Claimed
+	}
+	return 0
+}
+
+func (x *SprintSummary) GetReview() uint32 {
+	if x != nil {
+		return x.Review
+	}
+	return 0
+}
+
+func (x *SprintSummary) GetBlocked() uint32 {
+	if x != nil {
+		return x.Blocked
+	}
+	return 0
+}
+
+func (x *SprintSummary) GetDone() uint32 {
+	if x != nil {
+		return x.Done
+	}
+	return 0
+}
+
+func (x *SprintSummary) GetDropped() uint32 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
+// MoveSprintRequest moves a sprint by a move of its workflow that the workflow gives the lead.
+type MoveSprintRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The phase to enter, at most 64 bytes.
+	ToPhaseId string `protobuf:"bytes,2,opt,name=to_phase_id,json=toPhaseId,proto3" json:"to_phase_id,omitempty"`
+	// The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+	Output string `protobuf:"bytes,3,opt,name=output,proto3" json:"output,omitempty"`
+	// An https link that goes with the output, at most 2,048 bytes. Absent without one.
+	OutputUrl *string `protobuf:"bytes,4,opt,name=output_url,json=outputUrl,proto3,oneof" json:"output_url,omitempty"`
+	// The lead's statement, for the gate fix_users_cannot_see, that no person using the product
+	// would notice the change.
+	UsersCannotSee bool `protobuf:"varint,5,opt,name=users_cannot_see,json=usersCannotSee,proto3" json:"users_cannot_see,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MoveSprintRequest) Reset() {
+	*x = MoveSprintRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveSprintRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveSprintRequest) ProtoMessage() {}
+
+func (x *MoveSprintRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveSprintRequest.ProtoReflect.Descriptor instead.
+func (*MoveSprintRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *MoveSprintRequest) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *MoveSprintRequest) GetToPhaseId() string {
+	if x != nil {
+		return x.ToPhaseId
+	}
+	return ""
+}
+
+func (x *MoveSprintRequest) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *MoveSprintRequest) GetOutputUrl() string {
+	if x != nil && x.OutputUrl != nil {
+		return *x.OutputUrl
+	}
+	return ""
+}
+
+func (x *MoveSprintRequest) GetUsersCannotSee() bool {
+	if x != nil {
+		return x.UsersCannotSee
+	}
+	return false
+}
+
+// MoveSprintResult names the phase that the sprint entered.
+type MoveSprintResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The phase the sprint is in now.
+	PhaseId string `protobuf:"bytes,1,opt,name=phase_id,json=phaseId,proto3" json:"phase_id,omitempty"`
+	// The lane of the Board that the phase belongs to.
+	Lane          SprintLane `protobuf:"varint,2,opt,name=lane,proto3,enum=lgtm.link.v1.SprintLane" json:"lane,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveSprintResult) Reset() {
+	*x = MoveSprintResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveSprintResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveSprintResult) ProtoMessage() {}
+
+func (x *MoveSprintResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveSprintResult.ProtoReflect.Descriptor instead.
+func (*MoveSprintResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *MoveSprintResult) GetPhaseId() string {
+	if x != nil {
+		return x.PhaseId
+	}
+	return ""
+}
+
+func (x *MoveSprintResult) GetLane() SprintLane {
+	if x != nil {
+		return x.Lane
+	}
+	return SprintLane_SPRINT_LANE_UNSPECIFIED
+}
+
+// TaskSpec describes one task to add.
+type TaskSpec struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The nonblank title, at most 256 bytes.
+	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	// The nonblank brief, at most 16,384 bytes.
+	Brief string `protobuf:"bytes,2,opt,name=brief,proto3" json:"brief,omitempty"`
+	// The task's kind, which decides the role that takes it.
+	Kind TaskKind `protobuf:"varint,3,opt,name=kind,proto3,enum=lgtm.link.v1.TaskKind" json:"kind,omitempty"`
+	// The files the task may edit, at most 64 paths and 8,192 bytes together.
+	Files []string `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`
+	// The tasks it depends on, at most 32: task identifiers, or "#n" for the n-th task of the same
+	// call.
+	DependsOn []string `protobuf:"bytes,5,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
+	// The checks that say the task is done, at most 4,096 bytes.
+	DoneWhen string `protobuf:"bytes,6,opt,name=done_when,json=doneWhen,proto3" json:"done_when,omitempty"`
+	// The task's points, at most 100.
+	Points uint32 `protobuf:"varint,7,opt,name=points,proto3" json:"points,omitempty"`
+	// How demanding the task is.
+	Complexity WorkerComplexity `protobuf:"varint,8,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
+	// The section of the plan that the task builds, at most 256 bytes. Absent without one.
+	PlanSection *string `protobuf:"bytes,9,opt,name=plan_section,json=planSection,proto3,oneof" json:"plan_section,omitempty"`
+	// The tests task of the same item, for a build task. The build task then depends on it. A task
+	// identifier, or "#n" for the n-th task of the same call.
+	TestsTaskId   *string `protobuf:"bytes,10,opt,name=tests_task_id,json=testsTaskId,proto3,oneof" json:"tests_task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskSpec) Reset() {
+	*x = TaskSpec{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskSpec) ProtoMessage() {}
+
+func (x *TaskSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskSpec.ProtoReflect.Descriptor instead.
+func (*TaskSpec) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *TaskSpec) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetBrief() string {
+	if x != nil {
+		return x.Brief
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetKind() TaskKind {
+	if x != nil {
+		return x.Kind
+	}
+	return TaskKind_TASK_KIND_UNSPECIFIED
+}
+
+func (x *TaskSpec) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *TaskSpec) GetDependsOn() []string {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *TaskSpec) GetDoneWhen() string {
+	if x != nil {
+		return x.DoneWhen
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetPoints() uint32 {
+	if x != nil {
+		return x.Points
+	}
+	return 0
+}
+
+func (x *TaskSpec) GetComplexity() WorkerComplexity {
+	if x != nil {
+		return x.Complexity
+	}
+	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+}
+
+func (x *TaskSpec) GetPlanSection() string {
+	if x != nil && x.PlanSection != nil {
+		return *x.PlanSection
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetTestsTaskId() string {
+	if x != nil && x.TestsTaskId != nil {
+		return *x.TestsTaskId
+	}
+	return ""
+}
+
+// AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
+type AddTasksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The tasks to add, in order.
+	Tasks         []*TaskSpec `protobuf:"bytes,2,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddTasksRequest) Reset() {
+	*x = AddTasksRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddTasksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddTasksRequest) ProtoMessage() {}
+
+func (x *AddTasksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddTasksRequest.ProtoReflect.Descriptor instead.
+func (*AddTasksRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *AddTasksRequest) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *AddTasksRequest) GetTasks() []*TaskSpec {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+// AddTasksResult names the added tasks, in the order of the request.
+type AddTasksResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One reference for each added task.
+	Tasks         []*TaskRef `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddTasksResult) Reset() {
+	*x = AddTasksResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddTasksResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddTasksResult) ProtoMessage() {}
+
+func (x *AddTasksResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddTasksResult.ProtoReflect.Descriptor instead.
+func (*AddTasksResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *AddTasksResult) GetTasks() []*TaskRef {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+// TaskRef names one task.
+type TaskRef struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The task's label, such as "3.2".
+	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskRef) Reset() {
+	*x = TaskRef{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskRef) ProtoMessage() {}
+
+func (x *TaskRef) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskRef.ProtoReflect.Descriptor instead.
+func (*TaskRef) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *TaskRef) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *TaskRef) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+// UpdateTaskRequest changes the fields of a task that it names, or drops it. An absent field is
+// unchanged.
+type UpdateTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The new title, at most 256 bytes.
+	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	// The new brief, at most 16,384 bytes.
+	Brief *string `protobuf:"bytes,3,opt,name=brief,proto3,oneof" json:"brief,omitempty"`
+	// The new checks that say the task is done, at most 4,096 bytes.
+	DoneWhen *string `protobuf:"bytes,4,opt,name=done_when,json=doneWhen,proto3,oneof" json:"done_when,omitempty"`
+	// The new points, at most 100.
+	Points *uint32 `protobuf:"varint,5,opt,name=points,proto3,oneof" json:"points,omitempty"`
+	// The new complexity.
+	Complexity *WorkerComplexity `protobuf:"varint,6,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity,oneof" json:"complexity,omitempty"`
+	// The new section of the plan, at most 256 bytes. Empty removes it.
+	PlanSection *string `protobuf:"bytes,7,opt,name=plan_section,json=planSection,proto3,oneof" json:"plan_section,omitempty"`
+	// The new list of files. It replaces the whole list when present.
+	Files *TaskPaths `protobuf:"bytes,8,opt,name=files,proto3,oneof" json:"files,omitempty"`
+	// The new list of tasks it depends on. It replaces the whole list when present.
+	DependsOn *TaskIds `protobuf:"bytes,9,opt,name=depends_on,json=dependsOn,proto3,oneof" json:"depends_on,omitempty"`
+	// True drops a queued or blocked task.
+	Drop bool `protobuf:"varint,10,opt,name=drop,proto3" json:"drop,omitempty"`
+	// The new tests task of a build task. Empty removes it.
+	TestsTaskId   *string `protobuf:"bytes,11,opt,name=tests_task_id,json=testsTaskId,proto3,oneof" json:"tests_task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTaskRequest) Reset() {
+	*x = UpdateTaskRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTaskRequest) ProtoMessage() {}
+
+func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTaskRequest.ProtoReflect.Descriptor instead.
+func (*UpdateTaskRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UpdateTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetBrief() string {
+	if x != nil && x.Brief != nil {
+		return *x.Brief
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetDoneWhen() string {
+	if x != nil && x.DoneWhen != nil {
+		return *x.DoneWhen
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetPoints() uint32 {
+	if x != nil && x.Points != nil {
+		return *x.Points
+	}
+	return 0
+}
+
+func (x *UpdateTaskRequest) GetComplexity() WorkerComplexity {
+	if x != nil && x.Complexity != nil {
+		return *x.Complexity
+	}
+	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+}
+
+func (x *UpdateTaskRequest) GetPlanSection() string {
+	if x != nil && x.PlanSection != nil {
+		return *x.PlanSection
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetFiles() *TaskPaths {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *UpdateTaskRequest) GetDependsOn() *TaskIds {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *UpdateTaskRequest) GetDrop() bool {
+	if x != nil {
+		return x.Drop
+	}
+	return false
+}
+
+func (x *UpdateTaskRequest) GetTestsTaskId() string {
+	if x != nil && x.TestsTaskId != nil {
+		return *x.TestsTaskId
+	}
+	return ""
+}
+
+// TaskPaths is a list of paths that replaces another list.
+type TaskPaths struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The paths, at most 64 and 8,192 bytes together.
+	Paths         []string `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskPaths) Reset() {
+	*x = TaskPaths{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskPaths) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskPaths) ProtoMessage() {}
+
+func (x *TaskPaths) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskPaths.ProtoReflect.Descriptor instead.
+func (*TaskPaths) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *TaskPaths) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+// TaskIds is a list of task identifiers that replaces another list.
+type TaskIds struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifiers, at most 32.
+	Ids           []string `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskIds) Reset() {
+	*x = TaskIds{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskIds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskIds) ProtoMessage() {}
+
+func (x *TaskIds) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskIds.ProtoReflect.Descriptor instead.
+func (*TaskIds) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *TaskIds) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+// UpdateTaskResult is the task as it is now.
+type UpdateTaskResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the change.
+	Task          *TaskSummary `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTaskResult) Reset() {
+	*x = UpdateTaskResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTaskResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTaskResult) ProtoMessage() {}
+
+func (x *UpdateTaskResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTaskResult.ProtoReflect.Descriptor instead.
+func (*UpdateTaskResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *UpdateTaskResult) GetTask() *TaskSummary {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+// AssignTaskRequest gives a task to a living worker of the caller that holds no task. The server
+// delivers the task's brief to the worker as a message.
+type AssignTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The identifier of the worker.
+	WorkerId      string `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssignTaskRequest) Reset() {
+	*x = AssignTaskRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssignTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssignTaskRequest) ProtoMessage() {}
+
+func (x *AssignTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssignTaskRequest.ProtoReflect.Descriptor instead.
+func (*AssignTaskRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *AssignTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *AssignTaskRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+// AssignTaskResult says how the brief reached the worker.
+type AssignTaskResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How the server sent the brief.
+	Delivery MessageWorkerDelivery `protobuf:"varint,1,opt,name=delivery,proto3,enum=lgtm.link.v1.MessageWorkerDelivery" json:"delivery,omitempty"`
+	// The turn the brief joined or began.
+	Turn          uint64 `protobuf:"varint,2,opt,name=turn,proto3" json:"turn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssignTaskResult) Reset() {
+	*x = AssignTaskResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssignTaskResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssignTaskResult) ProtoMessage() {}
+
+func (x *AssignTaskResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssignTaskResult.ProtoReflect.Descriptor instead.
+func (*AssignTaskResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *AssignTaskResult) GetDelivery() MessageWorkerDelivery {
+	if x != nil {
+		return x.Delivery
+	}
+	return MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_UNSPECIFIED
+}
+
+func (x *AssignTaskResult) GetTurn() uint64 {
+	if x != nil {
+		return x.Turn
+	}
+	return 0
+}
+
+// ListTasksRequest asks for tasks of the caller's project.
+type ListTasksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The sprint whose tasks to list. Absent for the sprints of the caller's lead.
+	SprintId *string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3,oneof" json:"sprint_id,omitempty"`
+	// The states to list. Empty for every state.
+	States        []TaskState `protobuf:"varint,2,rep,packed,name=states,proto3,enum=lgtm.link.v1.TaskState" json:"states,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTasksRequest) Reset() {
+	*x = ListTasksRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTasksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTasksRequest) ProtoMessage() {}
+
+func (x *ListTasksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTasksRequest.ProtoReflect.Descriptor instead.
+func (*ListTasksRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListTasksRequest) GetSprintId() string {
+	if x != nil && x.SprintId != nil {
+		return *x.SprintId
+	}
+	return ""
+}
+
+func (x *ListTasksRequest) GetStates() []TaskState {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
+
+// ListTasksResult lists tasks, at most 128 and 61,440 bytes.
+type ListTasksResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The tasks, in the order of their labels.
+	Tasks []*TaskSummary `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	// True when more tasks match than the list holds.
+	More          bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTasksResult) Reset() {
+	*x = ListTasksResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTasksResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTasksResult) ProtoMessage() {}
+
+func (x *ListTasksResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTasksResult.ProtoReflect.Descriptor instead.
+func (*ListTasksResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ListTasksResult) GetTasks() []*TaskSummary {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+func (x *ListTasksResult) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+// TaskSummary is a short record of a task.
+type TaskSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The task's label, such as "3.2".
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// The task's title.
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	// The task's kind.
+	Kind TaskKind `protobuf:"varint,4,opt,name=kind,proto3,enum=lgtm.link.v1.TaskKind" json:"kind,omitempty"`
+	// The task's state.
+	State TaskState `protobuf:"varint,5,opt,name=state,proto3,enum=lgtm.link.v1.TaskState" json:"state,omitempty"`
+	// The agent that holds the task. Absent when no agent holds it.
+	HolderAgentId *string `protobuf:"bytes,6,opt,name=holder_agent_id,json=holderAgentId,proto3,oneof" json:"holder_agent_id,omitempty"`
+	// The holder's name, such as "Builder 1". Empty when no agent holds it.
+	HolderName string `protobuf:"bytes,7,opt,name=holder_name,json=holderName,proto3" json:"holder_name,omitempty"`
+	// True when the holder stopped or failed and keeps its claim.
+	HolderEnded bool `protobuf:"varint,8,opt,name=holder_ended,json=holderEnded,proto3" json:"holder_ended,omitempty"`
+	// The task's points.
+	Points        uint32 `protobuf:"varint,9,opt,name=points,proto3" json:"points,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskSummary) Reset() {
+	*x = TaskSummary{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskSummary) ProtoMessage() {}
+
+func (x *TaskSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskSummary.ProtoReflect.Descriptor instead.
+func (*TaskSummary) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *TaskSummary) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *TaskSummary) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *TaskSummary) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TaskSummary) GetKind() TaskKind {
+	if x != nil {
+		return x.Kind
+	}
+	return TaskKind_TASK_KIND_UNSPECIFIED
+}
+
+func (x *TaskSummary) GetState() TaskState {
+	if x != nil {
+		return x.State
+	}
+	return TaskState_TASK_STATE_UNSPECIFIED
+}
+
+func (x *TaskSummary) GetHolderAgentId() string {
+	if x != nil && x.HolderAgentId != nil {
+		return *x.HolderAgentId
+	}
+	return ""
+}
+
+func (x *TaskSummary) GetHolderName() string {
+	if x != nil {
+		return x.HolderName
+	}
+	return ""
+}
+
+func (x *TaskSummary) GetHolderEnded() bool {
+	if x != nil {
+		return x.HolderEnded
+	}
+	return false
+}
+
+func (x *TaskSummary) GetPoints() uint32 {
+	if x != nil {
+		return x.Points
+	}
+	return 0
+}
+
+// ReadTaskRequest names one task of the caller's project.
+type ReadTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId        string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadTaskRequest) Reset() {
+	*x = ReadTaskRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadTaskRequest) ProtoMessage() {}
+
+func (x *ReadTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadTaskRequest.ProtoReflect.Descriptor instead.
+func (*ReadTaskRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ReadTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// ReadTaskResult is the whole task.
+type ReadTaskResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The short record of the task.
+	Task *TaskSummary `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// The label of the task's sprint.
+	SprintLabel string `protobuf:"bytes,2,opt,name=sprint_label,json=sprintLabel,proto3" json:"sprint_label,omitempty"`
+	// The task's brief.
+	Brief string `protobuf:"bytes,3,opt,name=brief,proto3" json:"brief,omitempty"`
+	// The files the task may edit.
+	Files []string `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`
+	// The tasks it depends on.
+	DependsOn []*TaskRef `protobuf:"bytes,5,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
+	// The checks that say the task is done.
+	DoneWhen string `protobuf:"bytes,6,opt,name=done_when,json=doneWhen,proto3" json:"done_when,omitempty"`
+	// The section of the plan that the task builds. Absent without one.
+	PlanSection *string `protobuf:"bytes,7,opt,name=plan_section,json=planSection,proto3,oneof" json:"plan_section,omitempty"`
+	// The last outcome. Absent before the task was first finished.
+	Outcome *TaskOutcome `protobuf:"varint,8,opt,name=outcome,proto3,enum=lgtm.link.v1.TaskOutcome,oneof" json:"outcome,omitempty"`
+	// The last summary, at most 20,480 bytes.
+	Summary string `protobuf:"bytes,9,opt,name=summary,proto3" json:"summary,omitempty"`
+	// The last commit. Absent without one.
+	Commit *string `protobuf:"bytes,10,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
+	// The summary of the last handoff, cut to 4,096 bytes.
+	HandoffNote   string `protobuf:"bytes,11,opt,name=handoff_note,json=handoffNote,proto3" json:"handoff_note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadTaskResult) Reset() {
+	*x = ReadTaskResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadTaskResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadTaskResult) ProtoMessage() {}
+
+func (x *ReadTaskResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadTaskResult.ProtoReflect.Descriptor instead.
+func (*ReadTaskResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ReadTaskResult) GetTask() *TaskSummary {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *ReadTaskResult) GetSprintLabel() string {
+	if x != nil {
+		return x.SprintLabel
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetBrief() string {
+	if x != nil {
+		return x.Brief
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ReadTaskResult) GetDependsOn() []*TaskRef {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *ReadTaskResult) GetDoneWhen() string {
+	if x != nil {
+		return x.DoneWhen
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetPlanSection() string {
+	if x != nil && x.PlanSection != nil {
+		return *x.PlanSection
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetOutcome() TaskOutcome {
+	if x != nil && x.Outcome != nil {
+		return *x.Outcome
+	}
+	return TaskOutcome_TASK_OUTCOME_UNSPECIFIED
+}
+
+func (x *ReadTaskResult) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetCommit() string {
+	if x != nil && x.Commit != nil {
+		return *x.Commit
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetHandoffNote() string {
+	if x != nil {
+		return x.HandoffNote
+	}
+	return ""
+}
+
+// ClaimTaskRequest takes a task for the calling worker.
+type ClaimTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task to take. Absent for the oldest ready task of the lead's sprints whose kind matches
+	// the worker's role.
+	TaskId        *string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClaimTaskRequest) Reset() {
+	*x = ClaimTaskRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClaimTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClaimTaskRequest) ProtoMessage() {}
+
+func (x *ClaimTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClaimTaskRequest.ProtoReflect.Descriptor instead.
+func (*ClaimTaskRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *ClaimTaskRequest) GetTaskId() string {
+	if x != nil && x.TaskId != nil {
+		return *x.TaskId
+	}
+	return ""
+}
+
+// ClaimTaskResult is the task the caller now holds.
+type ClaimTaskResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The whole task.
+	Task          *ReadTaskResult `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClaimTaskResult) Reset() {
+	*x = ClaimTaskResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClaimTaskResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClaimTaskResult) ProtoMessage() {}
+
+func (x *ClaimTaskResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClaimTaskResult.ProtoReflect.Descriptor instead.
+func (*ClaimTaskResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *ClaimTaskResult) GetTask() *ReadTaskResult {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+// FinishTaskRequest finishes the caller's task with an outcome.
+type FinishTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the task.
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The outcome: complete, blocked or handoff.
+	Outcome TaskOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=lgtm.link.v1.TaskOutcome" json:"outcome,omitempty"`
+	// The nonblank summary, at most 20,480 bytes.
+	Summary string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	// The commit, 40 or 64 lowercase hexadecimal characters. Absent without one.
+	Commit *string `protobuf:"bytes,4,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
+	// The changed files, at most 256 paths and 8,192 bytes together.
+	FilesChanged []string `protobuf:"bytes,5,rep,name=files_changed,json=filesChanged,proto3" json:"files_changed,omitempty"`
+	// The verdict of a review task. Unspecified for another task.
+	Verdict ReviewVerdict `protobuf:"varint,6,opt,name=verdict,proto3,enum=lgtm.link.v1.ReviewVerdict" json:"verdict,omitempty"`
+	// The grade of a review task, from 0 to 10. Absent for another task.
+	Grade *uint32 `protobuf:"varint,7,opt,name=grade,proto3,oneof" json:"grade,omitempty"`
+	// The flags of the model ledger that a review task raises.
+	Flags []LedgerFlag `protobuf:"varint,8,rep,packed,name=flags,proto3,enum=lgtm.link.v1.LedgerFlag" json:"flags,omitempty"`
+	// The findings of a review task of a round, at most 48.
+	Findings      []*Finding `protobuf:"bytes,9,rep,name=findings,proto3" json:"findings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishTaskRequest) Reset() {
+	*x = FinishTaskRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishTaskRequest) ProtoMessage() {}
+
+func (x *FinishTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishTaskRequest.ProtoReflect.Descriptor instead.
+func (*FinishTaskRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *FinishTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *FinishTaskRequest) GetOutcome() TaskOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return TaskOutcome_TASK_OUTCOME_UNSPECIFIED
+}
+
+func (x *FinishTaskRequest) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *FinishTaskRequest) GetCommit() string {
+	if x != nil && x.Commit != nil {
+		return *x.Commit
+	}
+	return ""
+}
+
+func (x *FinishTaskRequest) GetFilesChanged() []string {
+	if x != nil {
+		return x.FilesChanged
+	}
+	return nil
+}
+
+func (x *FinishTaskRequest) GetVerdict() ReviewVerdict {
+	if x != nil {
+		return x.Verdict
+	}
+	return ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED
+}
+
+func (x *FinishTaskRequest) GetGrade() uint32 {
+	if x != nil && x.Grade != nil {
+		return *x.Grade
+	}
+	return 0
+}
+
+func (x *FinishTaskRequest) GetFlags() []LedgerFlag {
+	if x != nil {
+		return x.Flags
+	}
+	return nil
+}
+
+func (x *FinishTaskRequest) GetFindings() []*Finding {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+// FinishTaskResult is the task's new state.
+type FinishTaskResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The state of the task after the finish.
+	State         TaskState `protobuf:"varint,1,opt,name=state,proto3,enum=lgtm.link.v1.TaskState" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishTaskResult) Reset() {
+	*x = FinishTaskResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishTaskResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishTaskResult) ProtoMessage() {}
+
+func (x *FinishTaskResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishTaskResult.ProtoReflect.Descriptor instead.
+func (*FinishTaskResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *FinishTaskResult) GetState() TaskState {
+	if x != nil {
+		return x.State
+	}
+	return TaskState_TASK_STATE_UNSPECIFIED
+}
+
+// PostRequest writes a post. Only a post that needs a reply wakes its agent addressees.
+type PostRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agents the post is for, at most 16.
+	ToAgentIds []string `protobuf:"bytes,1,rep,name=to_agent_ids,json=toAgentIds,proto3" json:"to_agent_ids,omitempty"`
+	// True when the post is for the caller's lead.
+	ToLead bool `protobuf:"varint,2,opt,name=to_lead,json=toLead,proto3" json:"to_lead,omitempty"`
+	// True when the post goes to the caller's team channel.
+	ToTeam bool `protobuf:"varint,3,opt,name=to_team,json=toTeam,proto3" json:"to_team,omitempty"`
+	// True when the post is for the owner.
+	ToOwner bool `protobuf:"varint,4,opt,name=to_owner,json=toOwner,proto3" json:"to_owner,omitempty"`
+	// The kind of the post.
+	Kind PostKind `protobuf:"varint,5,opt,name=kind,proto3,enum=lgtm.link.v1.PostKind" json:"kind,omitempty"`
+	// The nonblank text, at most 8,192 bytes.
+	Text string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
+	// True when the post needs a reply.
+	NeedsReply bool `protobuf:"varint,7,opt,name=needs_reply,json=needsReply,proto3" json:"needs_reply,omitempty"`
+	// The post that this post answers. Absent without one.
+	ReplyToPostId *string `protobuf:"bytes,8,opt,name=reply_to_post_id,json=replyToPostId,proto3,oneof" json:"reply_to_post_id,omitempty"`
+	// The task that the post names. Absent without one.
+	TaskId        *string `protobuf:"bytes,9,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostRequest) Reset() {
+	*x = PostRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostRequest) ProtoMessage() {}
+
+func (x *PostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostRequest.ProtoReflect.Descriptor instead.
+func (*PostRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *PostRequest) GetToAgentIds() []string {
+	if x != nil {
+		return x.ToAgentIds
+	}
+	return nil
+}
+
+func (x *PostRequest) GetToLead() bool {
+	if x != nil {
+		return x.ToLead
+	}
+	return false
+}
+
+func (x *PostRequest) GetToTeam() bool {
+	if x != nil {
+		return x.ToTeam
+	}
+	return false
+}
+
+func (x *PostRequest) GetToOwner() bool {
+	if x != nil {
+		return x.ToOwner
+	}
+	return false
+}
+
+func (x *PostRequest) GetKind() PostKind {
+	if x != nil {
+		return x.Kind
+	}
+	return PostKind_POST_KIND_UNSPECIFIED
+}
+
+func (x *PostRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *PostRequest) GetNeedsReply() bool {
+	if x != nil {
+		return x.NeedsReply
+	}
+	return false
+}
+
+func (x *PostRequest) GetReplyToPostId() string {
+	if x != nil && x.ReplyToPostId != nil {
+		return *x.ReplyToPostId
+	}
+	return ""
+}
+
+func (x *PostRequest) GetTaskId() string {
+	if x != nil && x.TaskId != nil {
+		return *x.TaskId
+	}
+	return ""
+}
+
+// PostResult names the post and the agents it woke.
+type PostResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the post.
+	PostId string `protobuf:"bytes,1,opt,name=post_id,json=postId,proto3" json:"post_id,omitempty"`
+	// The agents that the post woke.
+	WokenAgentIds []string `protobuf:"bytes,2,rep,name=woken_agent_ids,json=wokenAgentIds,proto3" json:"woken_agent_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostResult) Reset() {
+	*x = PostResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostResult) ProtoMessage() {}
+
+func (x *PostResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostResult.ProtoReflect.Descriptor instead.
+func (*PostResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *PostResult) GetPostId() string {
+	if x != nil {
+		return x.PostId
+	}
+	return ""
+}
+
+func (x *PostResult) GetWokenAgentIds() []string {
+	if x != nil {
+		return x.WokenAgentIds
+	}
+	return nil
+}
+
+// ReadPostsRequest reads the posts for the caller, oldest first, and marks them read.
+type ReadPostsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True includes posts that the caller already read.
+	IncludeRead bool `protobuf:"varint,1,opt,name=include_read,json=includeRead,proto3" json:"include_read,omitempty"`
+	// The number of posts, from 1 to 32. Zero means 32.
+	Limit         uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadPostsRequest) Reset() {
+	*x = ReadPostsRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadPostsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadPostsRequest) ProtoMessage() {}
+
+func (x *ReadPostsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadPostsRequest.ProtoReflect.Descriptor instead.
+func (*ReadPostsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ReadPostsRequest) GetIncludeRead() bool {
+	if x != nil {
+		return x.IncludeRead
+	}
+	return false
+}
+
+func (x *ReadPostsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// ReadPostsResult holds posts until the next would pass 61,440 bytes.
+type ReadPostsResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The posts, oldest first.
+	Posts []*PostView `protobuf:"bytes,1,rep,name=posts,proto3" json:"posts,omitempty"`
+	// True when more posts wait.
+	More          bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadPostsResult) Reset() {
+	*x = ReadPostsResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadPostsResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadPostsResult) ProtoMessage() {}
+
+func (x *ReadPostsResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadPostsResult.ProtoReflect.Descriptor instead.
+func (*ReadPostsResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ReadPostsResult) GetPosts() []*PostView {
+	if x != nil {
+		return x.Posts
+	}
+	return nil
+}
+
+func (x *ReadPostsResult) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+// PostView is a post as an agent reads it.
+type PostView struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the post.
+	PostId string `protobuf:"bytes,1,opt,name=post_id,json=postId,proto3" json:"post_id,omitempty"`
+	// The name of the post's channel.
+	ChannelName string `protobuf:"bytes,2,opt,name=channel_name,json=channelName,proto3" json:"channel_name,omitempty"`
+	// The agent that wrote the post. Absent for the owner.
+	AuthorAgentId *string `protobuf:"bytes,3,opt,name=author_agent_id,json=authorAgentId,proto3,oneof" json:"author_agent_id,omitempty"`
+	// The author's name.
+	AuthorName string `protobuf:"bytes,4,opt,name=author_name,json=authorName,proto3" json:"author_name,omitempty"`
+	// True when the owner wrote the post.
+	FromOwner bool `protobuf:"varint,5,opt,name=from_owner,json=fromOwner,proto3" json:"from_owner,omitempty"`
+	// The kind of the post.
+	Kind PostKind `protobuf:"varint,6,opt,name=kind,proto3,enum=lgtm.link.v1.PostKind" json:"kind,omitempty"`
+	// The text of the post.
+	Text string `protobuf:"bytes,7,opt,name=text,proto3" json:"text,omitempty"`
+	// True when the post needs a reply.
+	NeedsReply bool `protobuf:"varint,8,opt,name=needs_reply,json=needsReply,proto3" json:"needs_reply,omitempty"`
+	// The post that this post answers. Absent without one.
+	ReplyToPostId *string `protobuf:"bytes,9,opt,name=reply_to_post_id,json=replyToPostId,proto3,oneof" json:"reply_to_post_id,omitempty"`
+	// The task that the post names. Absent without one.
+	TaskId *string `protobuf:"bytes,10,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	// The server time at which the post was written.
+	SentAt        *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostView) Reset() {
+	*x = PostView{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostView) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostView) ProtoMessage() {}
+
+func (x *PostView) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostView.ProtoReflect.Descriptor instead.
+func (*PostView) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *PostView) GetPostId() string {
+	if x != nil {
+		return x.PostId
+	}
+	return ""
+}
+
+func (x *PostView) GetChannelName() string {
+	if x != nil {
+		return x.ChannelName
+	}
+	return ""
+}
+
+func (x *PostView) GetAuthorAgentId() string {
+	if x != nil && x.AuthorAgentId != nil {
+		return *x.AuthorAgentId
+	}
+	return ""
+}
+
+func (x *PostView) GetAuthorName() string {
+	if x != nil {
+		return x.AuthorName
+	}
+	return ""
+}
+
+func (x *PostView) GetFromOwner() bool {
+	if x != nil {
+		return x.FromOwner
+	}
+	return false
+}
+
+func (x *PostView) GetKind() PostKind {
+	if x != nil {
+		return x.Kind
+	}
+	return PostKind_POST_KIND_UNSPECIFIED
+}
+
+func (x *PostView) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *PostView) GetNeedsReply() bool {
+	if x != nil {
+		return x.NeedsReply
+	}
+	return false
+}
+
+func (x *PostView) GetReplyToPostId() string {
+	if x != nil && x.ReplyToPostId != nil {
+		return *x.ReplyToPostId
+	}
+	return ""
+}
+
+func (x *PostView) GetTaskId() string {
+	if x != nil && x.TaskId != nil {
+		return *x.TaskId
+	}
+	return ""
+}
+
+func (x *PostView) GetSentAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SentAt
+	}
+	return nil
+}
+
+// WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
+// the next number, and a statement keeps its number when its text changes.
+type WriteEndResultRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The statements to add or change, at most 128.
+	Statements []*StatementSpec `protobuf:"bytes,1,rep,name=statements,proto3" json:"statements,omitempty"`
+	// The numbers of the statements to remove.
+	RemoveNumbers []uint32 `protobuf:"varint,2,rep,packed,name=remove_numbers,json=removeNumbers,proto3" json:"remove_numbers,omitempty"`
+	// The next steps, at most 4,096 bytes. Absent leaves them unchanged.
+	NextSteps     *string `protobuf:"bytes,3,opt,name=next_steps,json=nextSteps,proto3,oneof" json:"next_steps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteEndResultRequest) Reset() {
+	*x = WriteEndResultRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteEndResultRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteEndResultRequest) ProtoMessage() {}
+
+func (x *WriteEndResultRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteEndResultRequest.ProtoReflect.Descriptor instead.
+func (*WriteEndResultRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *WriteEndResultRequest) GetStatements() []*StatementSpec {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
+}
+
+func (x *WriteEndResultRequest) GetRemoveNumbers() []uint32 {
+	if x != nil {
+		return x.RemoveNumbers
+	}
+	return nil
+}
+
+func (x *WriteEndResultRequest) GetNextSteps() string {
+	if x != nil && x.NextSteps != nil {
+		return *x.NextSteps
+	}
+	return ""
+}
+
+// StatementSpec is one statement to add or change.
+type StatementSpec struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The number of the statement to change. Absent adds a statement.
+	Number *uint32 `protobuf:"varint,1,opt,name=number,proto3,oneof" json:"number,omitempty"`
+	// The statement's text, at most 2,048 bytes.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// True when the statement is an exclusion.
+	Exclusion     bool `protobuf:"varint,3,opt,name=exclusion,proto3" json:"exclusion,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatementSpec) Reset() {
+	*x = StatementSpec{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatementSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatementSpec) ProtoMessage() {}
+
+func (x *StatementSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatementSpec.ProtoReflect.Descriptor instead.
+func (*StatementSpec) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *StatementSpec) GetNumber() uint32 {
+	if x != nil && x.Number != nil {
+		return *x.Number
+	}
+	return 0
+}
+
+func (x *StatementSpec) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *StatementSpec) GetExclusion() bool {
+	if x != nil {
+		return x.Exclusion
+	}
+	return false
+}
+
+// WriteEndResultResult names the new revision and every statement's number.
+type WriteEndResultResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The revision of the end result after the write.
+	Revision uint32 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The number of every statement, in order.
+	Numbers       []uint32 `protobuf:"varint,2,rep,packed,name=numbers,proto3" json:"numbers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteEndResultResult) Reset() {
+	*x = WriteEndResultResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteEndResultResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteEndResultResult) ProtoMessage() {}
+
+func (x *WriteEndResultResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteEndResultResult.ProtoReflect.Descriptor instead.
+func (*WriteEndResultResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *WriteEndResultResult) GetRevision() uint32 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *WriteEndResultResult) GetNumbers() []uint32 {
+	if x != nil {
+		return x.Numbers
+	}
+	return nil
+}
+
+// MoveProjectRequest moves the project between project phases by a move that the workflow gives
+// the lead.
+type MoveProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The phase to enter, at most 64 bytes.
+	ToPhaseId string `protobuf:"bytes,1,opt,name=to_phase_id,json=toPhaseId,proto3" json:"to_phase_id,omitempty"`
+	// The output of the phase that the project leaves, at most 4,096 bytes.
+	Output string `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	// An https link that goes with the output, at most 2,048 bytes. Absent without one.
+	OutputUrl     *string `protobuf:"bytes,3,opt,name=output_url,json=outputUrl,proto3,oneof" json:"output_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveProjectRequest) Reset() {
+	*x = MoveProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveProjectRequest) ProtoMessage() {}
+
+func (x *MoveProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveProjectRequest.ProtoReflect.Descriptor instead.
+func (*MoveProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *MoveProjectRequest) GetToPhaseId() string {
+	if x != nil {
+		return x.ToPhaseId
+	}
+	return ""
+}
+
+func (x *MoveProjectRequest) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *MoveProjectRequest) GetOutputUrl() string {
+	if x != nil && x.OutputUrl != nil {
+		return *x.OutputUrl
+	}
+	return ""
+}
+
+// MoveProjectResult names the phase that the project entered.
+type MoveProjectResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The phase the project is in now.
+	PhaseId       string `protobuf:"bytes,1,opt,name=phase_id,json=phaseId,proto3" json:"phase_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveProjectResult) Reset() {
+	*x = MoveProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveProjectResult) ProtoMessage() {}
+
+func (x *MoveProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveProjectResult.ProtoReflect.Descriptor instead.
+func (*MoveProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *MoveProjectResult) GetPhaseId() string {
+	if x != nil {
+		return x.PhaseId
+	}
+	return ""
+}
+
+// StartReviewRoundRequest opens the next round of a sprint's plan review or product review.
+type StartReviewRoundRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the sprint.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// Whether the series reviews the plan or the product.
+	Kind ReviewSeriesKind `protobuf:"varint,2,opt,name=kind,proto3,enum=lgtm.link.v1.ReviewSeriesKind" json:"kind,omitempty"`
+	// The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
+	// the changed part, and the round is a full review. Absent without one.
+	ScopeChange   *string `protobuf:"bytes,3,opt,name=scope_change,json=scopeChange,proto3,oneof" json:"scope_change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartReviewRoundRequest) Reset() {
+	*x = StartReviewRoundRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartReviewRoundRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartReviewRoundRequest) ProtoMessage() {}
+
+func (x *StartReviewRoundRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartReviewRoundRequest.ProtoReflect.Descriptor instead.
+func (*StartReviewRoundRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *StartReviewRoundRequest) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
+func (x *StartReviewRoundRequest) GetKind() ReviewSeriesKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ReviewSeriesKind_REVIEW_SERIES_KIND_UNSPECIFIED
+}
+
+func (x *StartReviewRoundRequest) GetScopeChange() string {
+	if x != nil && x.ScopeChange != nil {
+		return *x.ScopeChange
+	}
+	return ""
+}
+
+// StartReviewRoundResult names the series and the round.
+type StartReviewRoundResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the review series.
+	SeriesId string `protobuf:"bytes,1,opt,name=series_id,json=seriesId,proto3" json:"series_id,omitempty"`
+	// The number of the round, from 1.
+	Round uint32 `protobuf:"varint,2,opt,name=round,proto3" json:"round,omitempty"`
+	// Whether the round is a full review or looks only for blockers and majors.
+	Mode          ReviewRoundMode `protobuf:"varint,3,opt,name=mode,proto3,enum=lgtm.link.v1.ReviewRoundMode" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartReviewRoundResult) Reset() {
+	*x = StartReviewRoundResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartReviewRoundResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartReviewRoundResult) ProtoMessage() {}
+
+func (x *StartReviewRoundResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartReviewRoundResult.ProtoReflect.Descriptor instead.
+func (*StartReviewRoundResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *StartReviewRoundResult) GetSeriesId() string {
+	if x != nil {
+		return x.SeriesId
+	}
+	return ""
+}
+
+func (x *StartReviewRoundResult) GetRound() uint32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *StartReviewRoundResult) GetMode() ReviewRoundMode {
+	if x != nil {
+		return x.Mode
+	}
+	return ReviewRoundMode_REVIEW_ROUND_MODE_UNSPECIFIED
+}
+
+// CloseReviewRoundRequest closes a round, naming the findings that repeat another.
+type CloseReviewRoundRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the review series.
+	SeriesId string `protobuf:"bytes,1,opt,name=series_id,json=seriesId,proto3" json:"series_id,omitempty"`
+	// The number of the round.
+	Round uint32 `protobuf:"varint,2,opt,name=round,proto3" json:"round,omitempty"`
+	// The groups of findings that repeat each other.
+	Repeats       []*FindingGroup `protobuf:"bytes,3,rep,name=repeats,proto3" json:"repeats,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CloseReviewRoundRequest) Reset() {
+	*x = CloseReviewRoundRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseReviewRoundRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseReviewRoundRequest) ProtoMessage() {}
+
+func (x *CloseReviewRoundRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseReviewRoundRequest.ProtoReflect.Descriptor instead.
+func (*CloseReviewRoundRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *CloseReviewRoundRequest) GetSeriesId() string {
+	if x != nil {
+		return x.SeriesId
+	}
+	return ""
+}
+
+func (x *CloseReviewRoundRequest) GetRound() uint32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *CloseReviewRoundRequest) GetRepeats() []*FindingGroup {
+	if x != nil {
+		return x.Repeats
+	}
+	return nil
+}
+
+// FindingGroup is a group of findings of which the first is kept and the others repeat it.
+type FindingGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifiers of the findings, the kept one first.
+	FindingIds    []string `protobuf:"bytes,1,rep,name=finding_ids,json=findingIds,proto3" json:"finding_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindingGroup) Reset() {
+	*x = FindingGroup{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindingGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindingGroup) ProtoMessage() {}
+
+func (x *FindingGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindingGroup.ProtoReflect.Descriptor instead.
+func (*FindingGroup) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *FindingGroup) GetFindingIds() []string {
+	if x != nil {
+		return x.FindingIds
+	}
+	return nil
+}
+
+// CloseReviewRoundResult is the state of the series and the scores of the round.
+type CloseReviewRoundResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The state of the series after the round.
+	State ReviewSeriesState `protobuf:"varint,1,opt,name=state,proto3,enum=lgtm.link.v1.ReviewSeriesState" json:"state,omitempty"`
+	// The points of each statement in the round.
+	Scores        []*StatementScore `protobuf:"bytes,2,rep,name=scores,proto3" json:"scores,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CloseReviewRoundResult) Reset() {
+	*x = CloseReviewRoundResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseReviewRoundResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseReviewRoundResult) ProtoMessage() {}
+
+func (x *CloseReviewRoundResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseReviewRoundResult.ProtoReflect.Descriptor instead.
+func (*CloseReviewRoundResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *CloseReviewRoundResult) GetState() ReviewSeriesState {
+	if x != nil {
+		return x.State
+	}
+	return ReviewSeriesState_REVIEW_SERIES_STATE_UNSPECIFIED
+}
+
+func (x *CloseReviewRoundResult) GetScores() []*StatementScore {
+	if x != nil {
+		return x.Scores
+	}
+	return nil
+}
+
+// Finding is one finding of a review task of a round.
+type Finding struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The statement the finding names, such as E3, P12 or O1, at most 16 bytes. Empty for none, and
+	// then the finding counts no points.
+	Statement string `protobuf:"bytes,1,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The severity of a finding of a plan review.
+	Severity FindingSeverity `protobuf:"varint,2,opt,name=severity,proto3,enum=lgtm.link.v1.FindingSeverity" json:"severity,omitempty"`
+	// The risk score of a finding of a product review. Absent for a plan review.
+	RiskScore *uint32 `protobuf:"varint,3,opt,name=risk_score,json=riskScore,proto3,oneof" json:"risk_score,omitempty"`
+	// The nonblank text, at most 384 bytes.
+	Text          string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Finding) Reset() {
+	*x = Finding{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Finding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Finding) ProtoMessage() {}
+
+func (x *Finding) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Finding.ProtoReflect.Descriptor instead.
+func (*Finding) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *Finding) GetStatement() string {
+	if x != nil {
+		return x.Statement
+	}
+	return ""
+}
+
+func (x *Finding) GetSeverity() FindingSeverity {
+	if x != nil {
+		return x.Severity
+	}
+	return FindingSeverity_FINDING_SEVERITY_UNSPECIFIED
+}
+
+func (x *Finding) GetRiskScore() uint32 {
+	if x != nil && x.RiskScore != nil {
+		return *x.RiskScore
+	}
+	return 0
+}
+
+func (x *Finding) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// StatementScore is the points of one statement in one round.
+type StatementScore struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The statement, such as E3.
+	Statement string `protobuf:"bytes,1,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The points of the statement in the round.
+	Points uint32 `protobuf:"varint,2,opt,name=points,proto3" json:"points,omitempty"`
+	// The statement's share of the round's points, in percent.
+	SharePercent uint32 `protobuf:"varint,3,opt,name=share_percent,json=sharePercent,proto3" json:"share_percent,omitempty"`
+	// True when the statement is stuck.
+	Stuck         bool `protobuf:"varint,4,opt,name=stuck,proto3" json:"stuck,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatementScore) Reset() {
+	*x = StatementScore{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatementScore) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatementScore) ProtoMessage() {}
+
+func (x *StatementScore) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatementScore.ProtoReflect.Descriptor instead.
+func (*StatementScore) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *StatementScore) GetStatement() string {
+	if x != nil {
+		return x.Statement
+	}
+	return ""
+}
+
+func (x *StatementScore) GetPoints() uint32 {
+	if x != nil {
+		return x.Points
+	}
+	return 0
+}
+
+func (x *StatementScore) GetSharePercent() uint32 {
+	if x != nil {
+		return x.SharePercent
+	}
+	return 0
+}
+
+func (x *StatementScore) GetStuck() bool {
+	if x != nil {
+		return x.Stuck
+	}
+	return false
+}
+
+// StartProjectRequest starts a work project of the caller's repository, on the caller's machine,
+// with a worktree made from the main checkout.
+type StartProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The nonblank goal, at most 32,768 bytes. It is the lead's first message.
+	Goal string `protobuf:"bytes,1,opt,name=goal,proto3" json:"goal,omitempty"`
+	// The harness slug of the lead, at most 32 bytes.
+	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The model identifier, at most 128 bytes. Absent for the registry's choice.
+	ModelId *string `protobuf:"bytes,3,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
+	// The effort identifier, at most 128 bytes. Absent for the registry's choice.
+	EffortId *string `protobuf:"bytes,4,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
+	// The lead's permission level, at most the caller's. Absent for automatic review, or for the
+	// caller's level when that is narrower.
+	PermissionLevel *PermissionLevel `protobuf:"varint,5,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
+	// How demanding the project is, for the registry's choice of a lead.
+	Complexity WorkerComplexity `protobuf:"varint,6,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
+	// The branch the project merges into, at most 255 bytes. Absent for the repository's main branch.
+	MergeTarget *string `protobuf:"bytes,7,opt,name=merge_target,json=mergeTarget,proto3,oneof" json:"merge_target,omitempty"`
+	// The line of the plan that the project carries. Absent without one.
+	PlanGoalId    *string `protobuf:"bytes,8,opt,name=plan_goal_id,json=planGoalId,proto3,oneof" json:"plan_goal_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartProjectRequest) Reset() {
+	*x = StartProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartProjectRequest) ProtoMessage() {}
+
+func (x *StartProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartProjectRequest.ProtoReflect.Descriptor instead.
+func (*StartProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *StartProjectRequest) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetModelId() string {
+	if x != nil && x.ModelId != nil {
+		return *x.ModelId
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetEffortId() string {
+	if x != nil && x.EffortId != nil {
+		return *x.EffortId
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetPermissionLevel() PermissionLevel {
+	if x != nil && x.PermissionLevel != nil {
+		return *x.PermissionLevel
+	}
+	return PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+}
+
+func (x *StartProjectRequest) GetComplexity() WorkerComplexity {
+	if x != nil {
+		return x.Complexity
+	}
+	return WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+}
+
+func (x *StartProjectRequest) GetMergeTarget() string {
+	if x != nil && x.MergeTarget != nil {
+		return *x.MergeTarget
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetPlanGoalId() string {
+	if x != nil && x.PlanGoalId != nil {
+		return *x.PlanGoalId
+	}
+	return ""
+}
+
+// StartProjectResult names the project and its lead.
+type StartProjectResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The project's name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The identifier of the project's lead.
+	LeadId string `protobuf:"bytes,3,opt,name=lead_id,json=leadId,proto3" json:"lead_id,omitempty"`
+	// The project's branch.
+	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The model the lead starts with. Empty for the adapter's default.
+	ModelId string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// The effort the lead starts with. Empty for the adapter's default.
+	EffortId      string `protobuf:"bytes,6,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartProjectResult) Reset() {
+	*x = StartProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartProjectResult) ProtoMessage() {}
+
+func (x *StartProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartProjectResult.ProtoReflect.Descriptor instead.
+func (*StartProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *StartProjectResult) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *StartProjectResult) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *StartProjectResult) GetLeadId() string {
+	if x != nil {
+		return x.LeadId
+	}
+	return ""
+}
+
+func (x *StartProjectResult) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *StartProjectResult) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *StartProjectResult) GetEffortId() string {
+	if x != nil {
+		return x.EffortId
+	}
+	return ""
+}
+
+// ListProjectsRequest asks for the repository's work projects that are not archived.
+type ListProjectsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectsRequest) Reset() {
+	*x = ListProjectsRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectsRequest) ProtoMessage() {}
+
+func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{61}
+}
+
+// ListProjectsResult lists the repository's work projects.
+type ListProjectsResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each work project of the repository that is not archived.
+	Projects      []*ProjectSummary `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectsResult) Reset() {
+	*x = ListProjectsResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectsResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectsResult) ProtoMessage() {}
+
+func (x *ListProjectsResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectsResult.ProtoReflect.Descriptor instead.
+func (*ListProjectsResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ListProjectsResult) GetProjects() []*ProjectSummary {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
+
+// ProjectSummary is a short record of a work project.
+type ProjectSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The project's name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The state of the project's lead.
+	LeadState WorkerState `protobuf:"varint,3,opt,name=lead_state,json=leadState,proto3,enum=lgtm.link.v1.WorkerState" json:"lead_state,omitempty"`
+	// The project's branch.
+	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The state of the project's merge.
+	MergeState ProjectMergeState `protobuf:"varint,5,opt,name=merge_state,json=mergeState,proto3,enum=lgtm.link.v1.ProjectMergeState" json:"merge_state,omitempty"`
+	// True when the caller started the project.
+	StartedByCaller bool `protobuf:"varint,6,opt,name=started_by_caller,json=startedByCaller,proto3" json:"started_by_caller,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ProjectSummary) Reset() {
+	*x = ProjectSummary{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectSummary) ProtoMessage() {}
+
+func (x *ProjectSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectSummary.ProtoReflect.Descriptor instead.
+func (*ProjectSummary) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *ProjectSummary) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ProjectSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProjectSummary) GetLeadState() WorkerState {
+	if x != nil {
+		return x.LeadState
+	}
+	return WorkerState_WORKER_STATE_UNSPECIFIED
+}
+
+func (x *ProjectSummary) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *ProjectSummary) GetMergeState() ProjectMergeState {
+	if x != nil {
+		return x.MergeState
+	}
+	return ProjectMergeState_PROJECT_MERGE_STATE_UNSPECIFIED
+}
+
+func (x *ProjectSummary) GetStartedByCaller() bool {
+	if x != nil {
+		return x.StartedByCaller
+	}
+	return false
+}
+
+// ReadProjectRequest names one work project of the caller's repository.
+type ReadProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadProjectRequest) Reset() {
+	*x = ReadProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadProjectRequest) ProtoMessage() {}
+
+func (x *ReadProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadProjectRequest.ProtoReflect.Descriptor instead.
+func (*ReadProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *ReadProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// ReadProjectResult is the state of a project and its lead.
+type ReadProjectResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project's name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The state of the project's lead.
+	LeadState WorkerState `protobuf:"varint,2,opt,name=lead_state,json=leadState,proto3,enum=lgtm.link.v1.WorkerState" json:"lead_state,omitempty"`
+	// The lead's active turn, present only while that turn is active.
+	ActiveTurn *uint64 `protobuf:"varint,3,opt,name=active_turn,json=activeTurn,proto3,oneof" json:"active_turn,omitempty"`
+	// The server's sentence for the lead's failure, at most 1,024 bytes. Present only for a failed
+	// lead.
+	Failure *string `protobuf:"bytes,4,opt,name=failure,proto3,oneof" json:"failure,omitempty"`
+	// The project's branch.
+	Branch string `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The folder the lead runs in, at most 8,192 bytes.
+	Folder string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
+	// The branch the project merges into.
+	MergeTarget string `protobuf:"bytes,7,opt,name=merge_target,json=mergeTarget,proto3" json:"merge_target,omitempty"`
+	// The state of the project's merge.
+	MergeState ProjectMergeState `protobuf:"varint,8,opt,name=merge_state,json=mergeState,proto3,enum=lgtm.link.v1.ProjectMergeState" json:"merge_state,omitempty"`
+	// The merge commit of a merged project. Absent otherwise.
+	MergeCommit *string `protobuf:"bytes,9,opt,name=merge_commit,json=mergeCommit,proto3,oneof" json:"merge_commit,omitempty"`
+	// The conflicted files of a refused merge, at most 50.
+	ConflictedPaths []string `protobuf:"bytes,10,rep,name=conflicted_paths,json=conflictedPaths,proto3" json:"conflicted_paths,omitempty"`
+	// The text of the lead's last finished turn, at most 16,384 bytes.
+	LastAnswer string `protobuf:"bytes,11,opt,name=last_answer,json=lastAnswer,proto3" json:"last_answer,omitempty"`
+	// True when the last answer was cut.
+	LastAnswerCut bool `protobuf:"varint,12,opt,name=last_answer_cut,json=lastAnswerCut,proto3" json:"last_answer_cut,omitempty"`
+	// A short record of each worker of the project.
+	Workers       []*WorkerSummary `protobuf:"bytes,13,rep,name=workers,proto3" json:"workers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadProjectResult) Reset() {
+	*x = ReadProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadProjectResult) ProtoMessage() {}
+
+func (x *ReadProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadProjectResult.ProtoReflect.Descriptor instead.
+func (*ReadProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *ReadProjectResult) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetLeadState() WorkerState {
+	if x != nil {
+		return x.LeadState
+	}
+	return WorkerState_WORKER_STATE_UNSPECIFIED
+}
+
+func (x *ReadProjectResult) GetActiveTurn() uint64 {
+	if x != nil && x.ActiveTurn != nil {
+		return *x.ActiveTurn
+	}
+	return 0
+}
+
+func (x *ReadProjectResult) GetFailure() string {
+	if x != nil && x.Failure != nil {
+		return *x.Failure
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetMergeTarget() string {
+	if x != nil {
+		return x.MergeTarget
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetMergeState() ProjectMergeState {
+	if x != nil {
+		return x.MergeState
+	}
+	return ProjectMergeState_PROJECT_MERGE_STATE_UNSPECIFIED
+}
+
+func (x *ReadProjectResult) GetMergeCommit() string {
+	if x != nil && x.MergeCommit != nil {
+		return *x.MergeCommit
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetConflictedPaths() []string {
+	if x != nil {
+		return x.ConflictedPaths
+	}
+	return nil
+}
+
+func (x *ReadProjectResult) GetLastAnswer() string {
+	if x != nil {
+		return x.LastAnswer
+	}
+	return ""
+}
+
+func (x *ReadProjectResult) GetLastAnswerCut() bool {
+	if x != nil {
+		return x.LastAnswerCut
+	}
+	return false
+}
+
+func (x *ReadProjectResult) GetWorkers() []*WorkerSummary {
+	if x != nil {
+		return x.Workers
+	}
+	return nil
+}
+
+// MessageProjectRequest sends a message to a project's lead.
+type MessageProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The nonblank message, at most 32,768 bytes.
+	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MessageProjectRequest) Reset() {
+	*x = MessageProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MessageProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MessageProjectRequest) ProtoMessage() {}
+
+func (x *MessageProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MessageProjectRequest.ProtoReflect.Descriptor instead.
+func (*MessageProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *MessageProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *MessageProjectRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// MessageProjectResult says how the message reached the lead.
+type MessageProjectResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the message steered the lead's running turn or began a turn.
+	Delivery MessageWorkerDelivery `protobuf:"varint,1,opt,name=delivery,proto3,enum=lgtm.link.v1.MessageWorkerDelivery" json:"delivery,omitempty"`
+	// The turn the message joined or began.
+	Turn          uint64 `protobuf:"varint,2,opt,name=turn,proto3" json:"turn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MessageProjectResult) Reset() {
+	*x = MessageProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MessageProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MessageProjectResult) ProtoMessage() {}
+
+func (x *MessageProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MessageProjectResult.ProtoReflect.Descriptor instead.
+func (*MessageProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *MessageProjectResult) GetDelivery() MessageWorkerDelivery {
+	if x != nil {
+		return x.Delivery
+	}
+	return MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_UNSPECIFIED
+}
+
+func (x *MessageProjectResult) GetTurn() uint64 {
+	if x != nil {
+		return x.Turn
+	}
+	return 0
+}
+
+// StopProjectRequest asks the server to stop a project's lead and every living worker of it.
+type StopProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopProjectRequest) Reset() {
+	*x = StopProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopProjectRequest) ProtoMessage() {}
+
+func (x *StopProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopProjectRequest.ProtoReflect.Descriptor instead.
+func (*StopProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *StopProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// StopProjectResult says that the stop is asked.
+type StopProjectResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopProjectResult) Reset() {
+	*x = StopProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopProjectResult) ProtoMessage() {}
+
+func (x *StopProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopProjectResult.ProtoReflect.Descriptor instead.
+func (*StopProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{69}
+}
+
+// MergeProjectRequest merges a project's branch into its merge target. A merge into the base
+// branch waits for the owner's approval.
+type MergeProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The message of the merge commit, at most 4,096 bytes. Absent for a fixed message.
+	Message       *string `protobuf:"bytes,2,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeProjectRequest) Reset() {
+	*x = MergeProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeProjectRequest) ProtoMessage() {}
+
+func (x *MergeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeProjectRequest.ProtoReflect.Descriptor instead.
+func (*MergeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *MergeProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *MergeProjectRequest) GetMessage() string {
+	if x != nil && x.Message != nil {
+		return *x.Message
+	}
+	return ""
+}
+
+// MergeProjectResult says what happened to the merge.
+type MergeProjectResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the merge was sent, waits for the owner, or was done already.
+	Outcome       MergeProjectOutcome `protobuf:"varint,1,opt,name=outcome,proto3,enum=lgtm.link.v1.MergeProjectOutcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeProjectResult) Reset() {
+	*x = MergeProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeProjectResult) ProtoMessage() {}
+
+func (x *MergeProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeProjectResult.ProtoReflect.Descriptor instead.
+func (*MergeProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *MergeProjectResult) GetOutcome() MergeProjectOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return MergeProjectOutcome_MERGE_PROJECT_OUTCOME_UNSPECIFIED
+}
+
+// ArchiveProjectRequest archives a work project whose agents are all final.
+type ArchiveProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveProjectRequest) Reset() {
+	*x = ArchiveProjectRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveProjectRequest) ProtoMessage() {}
+
+func (x *ArchiveProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveProjectRequest.ProtoReflect.Descriptor instead.
+func (*ArchiveProjectRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *ArchiveProjectRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// ArchiveProjectResult says that the project is archived.
+type ArchiveProjectResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveProjectResult) Reset() {
+	*x = ArchiveProjectResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveProjectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveProjectResult) ProtoMessage() {}
+
+func (x *ArchiveProjectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveProjectResult.ProtoReflect.Descriptor instead.
+func (*ArchiveProjectResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{73}
+}
+
+// ListPlanRequest asks for every line of the repository's plan.
+type ListPlanRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlanRequest) Reset() {
+	*x = ListPlanRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlanRequest) ProtoMessage() {}
+
+func (x *ListPlanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlanRequest.ProtoReflect.Descriptor instead.
+func (*ListPlanRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{74}
+}
+
+// ListPlanResult holds the lines of the plan, in their order.
+type ListPlanResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The lines, at most 100.
+	Lines         []*PlanLine `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlanResult) Reset() {
+	*x = ListPlanResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlanResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlanResult) ProtoMessage() {}
+
+func (x *ListPlanResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlanResult.ProtoReflect.Descriptor instead.
+func (*ListPlanResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *ListPlanResult) GetLines() []*PlanLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+// PlanLine is one line of a repository's plan.
+type PlanLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the line.
+	GoalId string `protobuf:"bytes,1,opt,name=goal_id,json=goalId,proto3" json:"goal_id,omitempty"`
+	// The line's title, at most 256 bytes.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Whether the line is open or done.
+	State PlanGoalState `protobuf:"varint,3,opt,name=state,proto3,enum=lgtm.link.v1.PlanGoalState" json:"state,omitempty"`
+	// The project that carries the line. Absent without one.
+	ProjectId *string `protobuf:"bytes,4,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
+	// A note, at most 512 bytes. Absent without one.
+	Note          *string `protobuf:"bytes,5,opt,name=note,proto3,oneof" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanLine) Reset() {
+	*x = PlanLine{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanLine) ProtoMessage() {}
+
+func (x *PlanLine) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanLine.ProtoReflect.Descriptor instead.
+func (*PlanLine) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *PlanLine) GetGoalId() string {
+	if x != nil {
+		return x.GoalId
+	}
+	return ""
+}
+
+func (x *PlanLine) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PlanLine) GetState() PlanGoalState {
+	if x != nil {
+		return x.State
+	}
+	return PlanGoalState_PLAN_GOAL_STATE_UNSPECIFIED
+}
+
+func (x *PlanLine) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
+func (x *PlanLine) GetNote() string {
+	if x != nil && x.Note != nil {
+		return *x.Note
+	}
+	return ""
+}
+
+// SetPlanGoalRequest adds a line to the plan, or changes one.
+type SetPlanGoalRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The line to change. Absent adds a line.
+	GoalId *string `protobuf:"bytes,1,opt,name=goal_id,json=goalId,proto3,oneof" json:"goal_id,omitempty"`
+	// The line's title, at most 256 bytes.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Whether the line is open or done.
+	State PlanGoalState `protobuf:"varint,3,opt,name=state,proto3,enum=lgtm.link.v1.PlanGoalState" json:"state,omitempty"`
+	// A note, at most 512 bytes. Absent without one.
+	Note          *string `protobuf:"bytes,4,opt,name=note,proto3,oneof" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPlanGoalRequest) Reset() {
+	*x = SetPlanGoalRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPlanGoalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPlanGoalRequest) ProtoMessage() {}
+
+func (x *SetPlanGoalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPlanGoalRequest.ProtoReflect.Descriptor instead.
+func (*SetPlanGoalRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *SetPlanGoalRequest) GetGoalId() string {
+	if x != nil && x.GoalId != nil {
+		return *x.GoalId
+	}
+	return ""
+}
+
+func (x *SetPlanGoalRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SetPlanGoalRequest) GetState() PlanGoalState {
+	if x != nil {
+		return x.State
+	}
+	return PlanGoalState_PLAN_GOAL_STATE_UNSPECIFIED
+}
+
+func (x *SetPlanGoalRequest) GetNote() string {
+	if x != nil && x.Note != nil {
+		return *x.Note
+	}
+	return ""
+}
+
+// SetPlanGoalResult names the line.
+type SetPlanGoalResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the line.
+	GoalId        string `protobuf:"bytes,1,opt,name=goal_id,json=goalId,proto3" json:"goal_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPlanGoalResult) Reset() {
+	*x = SetPlanGoalResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPlanGoalResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPlanGoalResult) ProtoMessage() {}
+
+func (x *SetPlanGoalResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPlanGoalResult.ProtoReflect.Descriptor instead.
+func (*SetPlanGoalResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *SetPlanGoalResult) GetGoalId() string {
+	if x != nil {
+		return x.GoalId
+	}
+	return ""
+}
+
+// RemovePlanGoalRequest removes a line of the plan.
+type RemovePlanGoalRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the line.
+	GoalId        string `protobuf:"bytes,1,opt,name=goal_id,json=goalId,proto3" json:"goal_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePlanGoalRequest) Reset() {
+	*x = RemovePlanGoalRequest{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePlanGoalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePlanGoalRequest) ProtoMessage() {}
+
+func (x *RemovePlanGoalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePlanGoalRequest.ProtoReflect.Descriptor instead.
+func (*RemovePlanGoalRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *RemovePlanGoalRequest) GetGoalId() string {
+	if x != nil {
+		return x.GoalId
+	}
+	return ""
+}
+
+// RemovePlanGoalResult says that the line is removed.
+type RemovePlanGoalResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePlanGoalResult) Reset() {
+	*x = RemovePlanGoalResult{}
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePlanGoalResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePlanGoalResult) ProtoMessage() {}
+
+func (x *RemovePlanGoalResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_tools_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePlanGoalResult.ProtoReflect.Descriptor instead.
+func (*RemovePlanGoalResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{80}
+}
+
 var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x19lgtm/link/v1/agents.proto\"\xe2\x03\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\"\x99\x12\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -1471,8 +8012,42 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"readWorker\x12B\n" +
 	"\vstop_worker\x18\r \x01(\v2\x1f.lgtm.link.v1.StopWorkerRequestH\x00R\n" +
 	"stopWorker\x12E\n" +
-	"\flist_workers\x18\x0e \x01(\v2 .lgtm.link.v1.ListWorkersRequestH\x00R\vlistWorkersB\x06\n" +
-	"\x04tool\"\xb1\x03\n" +
+	"\flist_workers\x18\x0e \x01(\v2 .lgtm.link.v1.ListWorkersRequestH\x00R\vlistWorkers\x12B\n" +
+	"\vplan_sprint\x18\x0f \x01(\v2\x1f.lgtm.link.v1.PlanSprintRequestH\x00R\n" +
+	"planSprint\x12H\n" +
+	"\rupdate_sprint\x18\x10 \x01(\v2!.lgtm.link.v1.UpdateSprintRequestH\x00R\fupdateSprint\x12B\n" +
+	"\vmove_sprint\x18\x11 \x01(\v2\x1f.lgtm.link.v1.MoveSprintRequestH\x00R\n" +
+	"moveSprint\x12<\n" +
+	"\tadd_tasks\x18\x12 \x01(\v2\x1d.lgtm.link.v1.AddTasksRequestH\x00R\baddTasks\x12B\n" +
+	"\vupdate_task\x18\x13 \x01(\v2\x1f.lgtm.link.v1.UpdateTaskRequestH\x00R\n" +
+	"updateTask\x12B\n" +
+	"\vassign_task\x18\x15 \x01(\v2\x1f.lgtm.link.v1.AssignTaskRequestH\x00R\n" +
+	"assignTask\x12?\n" +
+	"\n" +
+	"list_tasks\x18\x16 \x01(\v2\x1e.lgtm.link.v1.ListTasksRequestH\x00R\tlistTasks\x12<\n" +
+	"\tread_task\x18\x17 \x01(\v2\x1d.lgtm.link.v1.ReadTaskRequestH\x00R\breadTask\x12?\n" +
+	"\n" +
+	"claim_task\x18\x18 \x01(\v2\x1e.lgtm.link.v1.ClaimTaskRequestH\x00R\tclaimTask\x12B\n" +
+	"\vfinish_task\x18\x19 \x01(\v2\x1f.lgtm.link.v1.FinishTaskRequestH\x00R\n" +
+	"finishTask\x12/\n" +
+	"\x04post\x18\x1a \x01(\v2\x19.lgtm.link.v1.PostRequestH\x00R\x04post\x12?\n" +
+	"\n" +
+	"read_posts\x18\x1b \x01(\v2\x1e.lgtm.link.v1.ReadPostsRequestH\x00R\treadPosts\x12O\n" +
+	"\x10write_end_result\x18\x1c \x01(\v2#.lgtm.link.v1.WriteEndResultRequestH\x00R\x0ewriteEndResult\x12E\n" +
+	"\fmove_project\x18\x1d \x01(\v2 .lgtm.link.v1.MoveProjectRequestH\x00R\vmoveProject\x12U\n" +
+	"\x12start_review_round\x18\x1e \x01(\v2%.lgtm.link.v1.StartReviewRoundRequestH\x00R\x10startReviewRound\x12U\n" +
+	"\x12close_review_round\x18\x1f \x01(\v2%.lgtm.link.v1.CloseReviewRoundRequestH\x00R\x10closeReviewRound\x12H\n" +
+	"\rstart_project\x18  \x01(\v2!.lgtm.link.v1.StartProjectRequestH\x00R\fstartProject\x12H\n" +
+	"\rlist_projects\x18! \x01(\v2!.lgtm.link.v1.ListProjectsRequestH\x00R\flistProjects\x12E\n" +
+	"\fread_project\x18\" \x01(\v2 .lgtm.link.v1.ReadProjectRequestH\x00R\vreadProject\x12N\n" +
+	"\x0fmessage_project\x18# \x01(\v2#.lgtm.link.v1.MessageProjectRequestH\x00R\x0emessageProject\x12E\n" +
+	"\fstop_project\x18$ \x01(\v2 .lgtm.link.v1.StopProjectRequestH\x00R\vstopProject\x12H\n" +
+	"\rmerge_project\x18% \x01(\v2!.lgtm.link.v1.MergeProjectRequestH\x00R\fmergeProject\x12N\n" +
+	"\x0farchive_project\x18& \x01(\v2#.lgtm.link.v1.ArchiveProjectRequestH\x00R\x0earchiveProject\x12<\n" +
+	"\tlist_plan\x18' \x01(\v2\x1d.lgtm.link.v1.ListPlanRequestH\x00R\blistPlan\x12F\n" +
+	"\rset_plan_goal\x18( \x01(\v2 .lgtm.link.v1.SetPlanGoalRequestH\x00R\vsetPlanGoal\x12O\n" +
+	"\x10remove_plan_goal\x18) \x01(\v2#.lgtm.link.v1.RemovePlanGoalRequestH\x00R\x0eremovePlanGoalB\x06\n" +
+	"\x04tool\"\xce\x11\n" +
 	"\x10CallToolResponse\x12D\n" +
 	"\fstart_worker\x18\n" +
 	" \x01(\v2\x1f.lgtm.link.v1.StartWorkerResultH\x00R\vstartWorker\x12J\n" +
@@ -1481,9 +8056,43 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"readWorker\x12A\n" +
 	"\vstop_worker\x18\r \x01(\v2\x1e.lgtm.link.v1.StopWorkerResultH\x00R\n" +
 	"stopWorker\x12D\n" +
-	"\flist_workers\x18\x0e \x01(\v2\x1f.lgtm.link.v1.ListWorkersResultH\x00R\vlistWorkers\x125\n" +
+	"\flist_workers\x18\x0e \x01(\v2\x1f.lgtm.link.v1.ListWorkersResultH\x00R\vlistWorkers\x12A\n" +
+	"\vplan_sprint\x18\x0f \x01(\v2\x1e.lgtm.link.v1.PlanSprintResultH\x00R\n" +
+	"planSprint\x12G\n" +
+	"\rupdate_sprint\x18\x10 \x01(\v2 .lgtm.link.v1.UpdateSprintResultH\x00R\fupdateSprint\x12A\n" +
+	"\vmove_sprint\x18\x11 \x01(\v2\x1e.lgtm.link.v1.MoveSprintResultH\x00R\n" +
+	"moveSprint\x12;\n" +
+	"\tadd_tasks\x18\x12 \x01(\v2\x1c.lgtm.link.v1.AddTasksResultH\x00R\baddTasks\x12A\n" +
+	"\vupdate_task\x18\x13 \x01(\v2\x1e.lgtm.link.v1.UpdateTaskResultH\x00R\n" +
+	"updateTask\x12A\n" +
+	"\vassign_task\x18\x15 \x01(\v2\x1e.lgtm.link.v1.AssignTaskResultH\x00R\n" +
+	"assignTask\x12>\n" +
+	"\n" +
+	"list_tasks\x18\x16 \x01(\v2\x1d.lgtm.link.v1.ListTasksResultH\x00R\tlistTasks\x12;\n" +
+	"\tread_task\x18\x17 \x01(\v2\x1c.lgtm.link.v1.ReadTaskResultH\x00R\breadTask\x12>\n" +
+	"\n" +
+	"claim_task\x18\x18 \x01(\v2\x1d.lgtm.link.v1.ClaimTaskResultH\x00R\tclaimTask\x12A\n" +
+	"\vfinish_task\x18\x19 \x01(\v2\x1e.lgtm.link.v1.FinishTaskResultH\x00R\n" +
+	"finishTask\x12.\n" +
+	"\x04post\x18\x1a \x01(\v2\x18.lgtm.link.v1.PostResultH\x00R\x04post\x12>\n" +
+	"\n" +
+	"read_posts\x18\x1b \x01(\v2\x1d.lgtm.link.v1.ReadPostsResultH\x00R\treadPosts\x12N\n" +
+	"\x10write_end_result\x18\x1c \x01(\v2\".lgtm.link.v1.WriteEndResultResultH\x00R\x0ewriteEndResult\x12D\n" +
+	"\fmove_project\x18\x1d \x01(\v2\x1f.lgtm.link.v1.MoveProjectResultH\x00R\vmoveProject\x12T\n" +
+	"\x12start_review_round\x18\x1e \x01(\v2$.lgtm.link.v1.StartReviewRoundResultH\x00R\x10startReviewRound\x12T\n" +
+	"\x12close_review_round\x18\x1f \x01(\v2$.lgtm.link.v1.CloseReviewRoundResultH\x00R\x10closeReviewRound\x12G\n" +
+	"\rstart_project\x18  \x01(\v2 .lgtm.link.v1.StartProjectResultH\x00R\fstartProject\x12G\n" +
+	"\rlist_projects\x18! \x01(\v2 .lgtm.link.v1.ListProjectsResultH\x00R\flistProjects\x12D\n" +
+	"\fread_project\x18\" \x01(\v2\x1f.lgtm.link.v1.ReadProjectResultH\x00R\vreadProject\x12M\n" +
+	"\x0fmessage_project\x18# \x01(\v2\".lgtm.link.v1.MessageProjectResultH\x00R\x0emessageProject\x12D\n" +
+	"\fstop_project\x18$ \x01(\v2\x1f.lgtm.link.v1.StopProjectResultH\x00R\vstopProject\x12G\n" +
+	"\rmerge_project\x18% \x01(\v2 .lgtm.link.v1.MergeProjectResultH\x00R\fmergeProject\x12M\n" +
+	"\x0farchive_project\x18& \x01(\v2\".lgtm.link.v1.ArchiveProjectResultH\x00R\x0earchiveProject\x12;\n" +
+	"\tlist_plan\x18' \x01(\v2\x1c.lgtm.link.v1.ListPlanResultH\x00R\blistPlan\x12E\n" +
+	"\rset_plan_goal\x18( \x01(\v2\x1f.lgtm.link.v1.SetPlanGoalResultH\x00R\vsetPlanGoal\x12N\n" +
+	"\x10remove_plan_goal\x18) \x01(\v2\".lgtm.link.v1.RemovePlanGoalResultH\x00R\x0eremovePlanGoal\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xc3\x03\n" +
+	"\x06result\"\xcc\x04\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x18\n" +
@@ -1495,19 +8104,33 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x10in_lead_checkout\x18\b \x01(\bR\x0einLeadCheckout\x12>\n" +
 	"\n" +
 	"complexity\x18\t \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
-	"complexityB\v\n" +
+	"complexity\x12\x1c\n" +
+	"\atask_id\x18\n" +
+	" \x01(\tH\x04R\x06taskId\x88\x01\x01\x12 \n" +
+	"\tsprint_id\x18\v \x01(\tH\x05R\bsprintId\x88\x01\x01\x12-\n" +
+	"\x12fallback_harnesses\x18\f \x03(\tR\x11fallbackHarnessesB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
 	"\x11_permission_levelB\t\n" +
-	"\a_branch\"\xa4\x01\n" +
+	"\a_branchB\n" +
+	"\n" +
+	"\b_task_idB\f\n" +
+	"\n" +
+	"_sprint_id\"\x92\x02\n" +
 	"\x11StartWorkerResult\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x19\n" +
 	"\bmodel_id\x18\x04 \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\x05 \x01(\tR\beffortIdB\t\n" +
-	"\a_branch\"G\n" +
+	"\teffort_id\x18\x05 \x01(\tR\beffortId\x12\"\n" +
+	"\n" +
+	"task_label\x18\x06 \x01(\tH\x01R\ttaskLabel\x88\x01\x01\x12\x18\n" +
+	"\aharness\x18\a \x01(\tR\aharness\x12\x1f\n" +
+	"\vsame_vendor\x18\b \x01(\bR\n" +
+	"sameVendorB\t\n" +
+	"\a_branchB\r\n" +
+	"\v_task_label\"G\n" +
 	"\x14MessageWorkerRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"j\n" +
@@ -1543,17 +8166,435 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\x0e2\x19.lgtm.link.v1.WorkerStateR\x05state\"\\\n" +
 	"\vToolRefusal\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.lgtm.link.v1.ToolRefusalKindR\x04kind\x12\x1a\n" +
-	"\bsentence\x18\x02 \x01(\tR\bsentence*\x8d\x01\n" +
+	"\bsentence\x18\x02 \x01(\tR\bsentence\"\xf3\x02\n" +
+	"\x11PlanSprintRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\x12\x17\n" +
+	"\x04epic\x18\x03 \x01(\tH\x00R\x04epic\x88\x01\x01\x128\n" +
+	"\bpriority\x18\x04 \x01(\x0e2\x1c.lgtm.link.v1.SprintPriorityR\bpriority\x121\n" +
+	"\x15depends_on_sprint_ids\x18\x05 \x03(\tR\x12dependsOnSprintIds\x12\x12\n" +
+	"\x04plan\x18\x06 \x01(\tR\x04plan\x12 \n" +
+	"\tplan_path\x18\a \x01(\tH\x01R\bplanPath\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"statements\x18\b \x03(\rR\n" +
+	"statements\x12\x10\n" +
+	"\x03fix\x18\t \x01(\bR\x03fix\x12\"\n" +
+	"\n" +
+	"fix_reason\x18\n" +
+	" \x01(\tH\x02R\tfixReason\x88\x01\x01B\a\n" +
+	"\x05_epicB\f\n" +
+	"\n" +
+	"_plan_pathB\r\n" +
+	"\v_fix_reason\"`\n" +
+	"\x10PlanSprintResult\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x19\n" +
+	"\bphase_id\x18\x03 \x01(\tR\aphaseId\"\xa8\x04\n" +
+	"\x13UpdateSprintRequest\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x17\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
+	"\x04goal\x18\x03 \x01(\tH\x01R\x04goal\x88\x01\x01\x12\x17\n" +
+	"\x04epic\x18\x04 \x01(\tH\x02R\x04epic\x88\x01\x01\x12=\n" +
+	"\bpriority\x18\x05 \x01(\x0e2\x1c.lgtm.link.v1.SprintPriorityH\x03R\bpriority\x88\x01\x01\x12\x17\n" +
+	"\x04plan\x18\x06 \x01(\tH\x04R\x04plan\x88\x01\x01\x12 \n" +
+	"\tplan_path\x18\a \x01(\tH\x05R\bplanPath\x88\x01\x01\x12;\n" +
+	"\n" +
+	"depends_on\x18\b \x01(\v2\x17.lgtm.link.v1.SprintIdsH\x06R\tdependsOn\x88\x01\x01\x12C\n" +
+	"\n" +
+	"statements\x18\t \x01(\v2\x1e.lgtm.link.v1.StatementNumbersH\aR\n" +
+	"statements\x88\x01\x01\x12\x15\n" +
+	"\x03fix\x18\n" +
+	" \x01(\bH\bR\x03fix\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"fix_reason\x18\v \x01(\tH\tR\tfixReason\x88\x01\x01B\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_goalB\a\n" +
+	"\x05_epicB\v\n" +
+	"\t_priorityB\a\n" +
+	"\x05_planB\f\n" +
+	"\n" +
+	"_plan_pathB\r\n" +
+	"\v_depends_onB\r\n" +
+	"\v_statementsB\x06\n" +
+	"\x04_fixB\r\n" +
+	"\v_fix_reason\"\x1d\n" +
+	"\tSprintIds\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\",\n" +
+	"\x10StatementNumbers\x12\x18\n" +
+	"\anumbers\x18\x01 \x03(\rR\anumbers\"I\n" +
+	"\x12UpdateSprintResult\x123\n" +
+	"\x06sprint\x18\x01 \x01(\v2\x1b.lgtm.link.v1.SprintSummaryR\x06sprint\"\xb1\x02\n" +
+	"\rSprintSummary\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19\n" +
+	"\bphase_id\x18\x04 \x01(\tR\aphaseId\x12,\n" +
+	"\x04lane\x18\x05 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\x12\x16\n" +
+	"\x06queued\x18\x06 \x01(\rR\x06queued\x12\x18\n" +
+	"\aclaimed\x18\a \x01(\rR\aclaimed\x12\x16\n" +
+	"\x06review\x18\b \x01(\rR\x06review\x12\x18\n" +
+	"\ablocked\x18\t \x01(\rR\ablocked\x12\x12\n" +
+	"\x04done\x18\n" +
+	" \x01(\rR\x04done\x12\x18\n" +
+	"\adropped\x18\v \x01(\rR\adropped\"\xc5\x01\n" +
+	"\x11MoveSprintRequest\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x1e\n" +
+	"\vto_phase_id\x18\x02 \x01(\tR\ttoPhaseId\x12\x16\n" +
+	"\x06output\x18\x03 \x01(\tR\x06output\x12\"\n" +
+	"\n" +
+	"output_url\x18\x04 \x01(\tH\x00R\toutputUrl\x88\x01\x01\x12(\n" +
+	"\x10users_cannot_see\x18\x05 \x01(\bR\x0eusersCannotSeeB\r\n" +
+	"\v_output_url\"[\n" +
+	"\x10MoveSprintResult\x12\x19\n" +
+	"\bphase_id\x18\x01 \x01(\tR\aphaseId\x12,\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\"\x80\x03\n" +
+	"\bTaskSpec\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
+	"\x05brief\x18\x02 \x01(\tR\x05brief\x12*\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x16.lgtm.link.v1.TaskKindR\x04kind\x12\x14\n" +
+	"\x05files\x18\x04 \x03(\tR\x05files\x12\x1d\n" +
+	"\n" +
+	"depends_on\x18\x05 \x03(\tR\tdependsOn\x12\x1b\n" +
+	"\tdone_when\x18\x06 \x01(\tR\bdoneWhen\x12\x16\n" +
+	"\x06points\x18\a \x01(\rR\x06points\x12>\n" +
+	"\n" +
+	"complexity\x18\b \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
+	"complexity\x12&\n" +
+	"\fplan_section\x18\t \x01(\tH\x00R\vplanSection\x88\x01\x01\x12'\n" +
+	"\rtests_task_id\x18\n" +
+	" \x01(\tH\x01R\vtestsTaskId\x88\x01\x01B\x0f\n" +
+	"\r_plan_sectionB\x10\n" +
+	"\x0e_tests_task_id\"\\\n" +
+	"\x0fAddTasksRequest\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12,\n" +
+	"\x05tasks\x18\x02 \x03(\v2\x16.lgtm.link.v1.TaskSpecR\x05tasks\"=\n" +
+	"\x0eAddTasksResult\x12+\n" +
+	"\x05tasks\x18\x01 \x03(\v2\x15.lgtm.link.v1.TaskRefR\x05tasks\"8\n" +
+	"\aTaskRef\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xb2\x04\n" +
+	"\x11UpdateTaskRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x19\n" +
+	"\x05brief\x18\x03 \x01(\tH\x01R\x05brief\x88\x01\x01\x12 \n" +
+	"\tdone_when\x18\x04 \x01(\tH\x02R\bdoneWhen\x88\x01\x01\x12\x1b\n" +
+	"\x06points\x18\x05 \x01(\rH\x03R\x06points\x88\x01\x01\x12C\n" +
+	"\n" +
+	"complexity\x18\x06 \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityH\x04R\n" +
+	"complexity\x88\x01\x01\x12&\n" +
+	"\fplan_section\x18\a \x01(\tH\x05R\vplanSection\x88\x01\x01\x122\n" +
+	"\x05files\x18\b \x01(\v2\x17.lgtm.link.v1.TaskPathsH\x06R\x05files\x88\x01\x01\x129\n" +
+	"\n" +
+	"depends_on\x18\t \x01(\v2\x15.lgtm.link.v1.TaskIdsH\aR\tdependsOn\x88\x01\x01\x12\x12\n" +
+	"\x04drop\x18\n" +
+	" \x01(\bR\x04drop\x12'\n" +
+	"\rtests_task_id\x18\v \x01(\tH\bR\vtestsTaskId\x88\x01\x01B\b\n" +
+	"\x06_titleB\b\n" +
+	"\x06_briefB\f\n" +
+	"\n" +
+	"_done_whenB\t\n" +
+	"\a_pointsB\r\n" +
+	"\v_complexityB\x0f\n" +
+	"\r_plan_sectionB\b\n" +
+	"\x06_filesB\r\n" +
+	"\v_depends_onB\x10\n" +
+	"\x0e_tests_task_id\"!\n" +
+	"\tTaskPaths\x12\x14\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\"\x1b\n" +
+	"\aTaskIds\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"A\n" +
+	"\x10UpdateTaskResult\x12-\n" +
+	"\x04task\x18\x01 \x01(\v2\x19.lgtm.link.v1.TaskSummaryR\x04task\"I\n" +
+	"\x11AssignTaskRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1b\n" +
+	"\tworker_id\x18\x02 \x01(\tR\bworkerId\"g\n" +
+	"\x10AssignTaskResult\x12?\n" +
+	"\bdelivery\x18\x01 \x01(\x0e2#.lgtm.link.v1.MessageWorkerDeliveryR\bdelivery\x12\x12\n" +
+	"\x04turn\x18\x02 \x01(\x04R\x04turn\"s\n" +
+	"\x10ListTasksRequest\x12 \n" +
+	"\tsprint_id\x18\x01 \x01(\tH\x00R\bsprintId\x88\x01\x01\x12/\n" +
+	"\x06states\x18\x02 \x03(\x0e2\x17.lgtm.link.v1.TaskStateR\x06statesB\f\n" +
+	"\n" +
+	"_sprint_id\"V\n" +
+	"\x0fListTasksResult\x12/\n" +
+	"\x05tasks\x18\x01 \x03(\v2\x19.lgtm.link.v1.TaskSummaryR\x05tasks\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xca\x02\n" +
+	"\vTaskSummary\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12*\n" +
+	"\x04kind\x18\x04 \x01(\x0e2\x16.lgtm.link.v1.TaskKindR\x04kind\x12-\n" +
+	"\x05state\x18\x05 \x01(\x0e2\x17.lgtm.link.v1.TaskStateR\x05state\x12+\n" +
+	"\x0fholder_agent_id\x18\x06 \x01(\tH\x00R\rholderAgentId\x88\x01\x01\x12\x1f\n" +
+	"\vholder_name\x18\a \x01(\tR\n" +
+	"holderName\x12!\n" +
+	"\fholder_ended\x18\b \x01(\bR\vholderEnded\x12\x16\n" +
+	"\x06points\x18\t \x01(\rR\x06pointsB\x12\n" +
+	"\x10_holder_agent_id\"*\n" +
+	"\x0fReadTaskRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\"\xc5\x03\n" +
+	"\x0eReadTaskResult\x12-\n" +
+	"\x04task\x18\x01 \x01(\v2\x19.lgtm.link.v1.TaskSummaryR\x04task\x12!\n" +
+	"\fsprint_label\x18\x02 \x01(\tR\vsprintLabel\x12\x14\n" +
+	"\x05brief\x18\x03 \x01(\tR\x05brief\x12\x14\n" +
+	"\x05files\x18\x04 \x03(\tR\x05files\x124\n" +
+	"\n" +
+	"depends_on\x18\x05 \x03(\v2\x15.lgtm.link.v1.TaskRefR\tdependsOn\x12\x1b\n" +
+	"\tdone_when\x18\x06 \x01(\tR\bdoneWhen\x12&\n" +
+	"\fplan_section\x18\a \x01(\tH\x00R\vplanSection\x88\x01\x01\x128\n" +
+	"\aoutcome\x18\b \x01(\x0e2\x19.lgtm.link.v1.TaskOutcomeH\x01R\aoutcome\x88\x01\x01\x12\x18\n" +
+	"\asummary\x18\t \x01(\tR\asummary\x12\x1b\n" +
+	"\x06commit\x18\n" +
+	" \x01(\tH\x02R\x06commit\x88\x01\x01\x12!\n" +
+	"\fhandoff_note\x18\v \x01(\tR\vhandoffNoteB\x0f\n" +
+	"\r_plan_sectionB\n" +
+	"\n" +
+	"\b_outcomeB\t\n" +
+	"\a_commit\"<\n" +
+	"\x10ClaimTaskRequest\x12\x1c\n" +
+	"\atask_id\x18\x01 \x01(\tH\x00R\x06taskId\x88\x01\x01B\n" +
+	"\n" +
+	"\b_task_id\"C\n" +
+	"\x0fClaimTaskResult\x120\n" +
+	"\x04task\x18\x01 \x01(\v2\x1c.lgtm.link.v1.ReadTaskResultR\x04task\"\x87\x03\n" +
+	"\x11FinishTaskRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x123\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x19.lgtm.link.v1.TaskOutcomeR\aoutcome\x12\x18\n" +
+	"\asummary\x18\x03 \x01(\tR\asummary\x12\x1b\n" +
+	"\x06commit\x18\x04 \x01(\tH\x00R\x06commit\x88\x01\x01\x12#\n" +
+	"\rfiles_changed\x18\x05 \x03(\tR\ffilesChanged\x125\n" +
+	"\averdict\x18\x06 \x01(\x0e2\x1b.lgtm.link.v1.ReviewVerdictR\averdict\x12\x19\n" +
+	"\x05grade\x18\a \x01(\rH\x01R\x05grade\x88\x01\x01\x12.\n" +
+	"\x05flags\x18\b \x03(\x0e2\x18.lgtm.link.v1.LedgerFlagR\x05flags\x121\n" +
+	"\bfindings\x18\t \x03(\v2\x15.lgtm.link.v1.FindingR\bfindingsB\t\n" +
+	"\a_commitB\b\n" +
+	"\x06_grade\"A\n" +
+	"\x10FinishTaskResult\x12-\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x17.lgtm.link.v1.TaskStateR\x05state\"\xca\x02\n" +
+	"\vPostRequest\x12 \n" +
+	"\fto_agent_ids\x18\x01 \x03(\tR\n" +
+	"toAgentIds\x12\x17\n" +
+	"\ato_lead\x18\x02 \x01(\bR\x06toLead\x12\x17\n" +
+	"\ato_team\x18\x03 \x01(\bR\x06toTeam\x12\x19\n" +
+	"\bto_owner\x18\x04 \x01(\bR\atoOwner\x12*\n" +
+	"\x04kind\x18\x05 \x01(\x0e2\x16.lgtm.link.v1.PostKindR\x04kind\x12\x12\n" +
+	"\x04text\x18\x06 \x01(\tR\x04text\x12\x1f\n" +
+	"\vneeds_reply\x18\a \x01(\bR\n" +
+	"needsReply\x12,\n" +
+	"\x10reply_to_post_id\x18\b \x01(\tH\x00R\rreplyToPostId\x88\x01\x01\x12\x1c\n" +
+	"\atask_id\x18\t \x01(\tH\x01R\x06taskId\x88\x01\x01B\x13\n" +
+	"\x11_reply_to_post_idB\n" +
+	"\n" +
+	"\b_task_id\"M\n" +
+	"\n" +
+	"PostResult\x12\x17\n" +
+	"\apost_id\x18\x01 \x01(\tR\x06postId\x12&\n" +
+	"\x0fwoken_agent_ids\x18\x02 \x03(\tR\rwokenAgentIds\"K\n" +
+	"\x10ReadPostsRequest\x12!\n" +
+	"\finclude_read\x18\x01 \x01(\bR\vincludeRead\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\"S\n" +
+	"\x0fReadPostsResult\x12,\n" +
+	"\x05posts\x18\x01 \x03(\v2\x16.lgtm.link.v1.PostViewR\x05posts\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xca\x03\n" +
+	"\bPostView\x12\x17\n" +
+	"\apost_id\x18\x01 \x01(\tR\x06postId\x12!\n" +
+	"\fchannel_name\x18\x02 \x01(\tR\vchannelName\x12+\n" +
+	"\x0fauthor_agent_id\x18\x03 \x01(\tH\x00R\rauthorAgentId\x88\x01\x01\x12\x1f\n" +
+	"\vauthor_name\x18\x04 \x01(\tR\n" +
+	"authorName\x12\x1d\n" +
+	"\n" +
+	"from_owner\x18\x05 \x01(\bR\tfromOwner\x12*\n" +
+	"\x04kind\x18\x06 \x01(\x0e2\x16.lgtm.link.v1.PostKindR\x04kind\x12\x12\n" +
+	"\x04text\x18\a \x01(\tR\x04text\x12\x1f\n" +
+	"\vneeds_reply\x18\b \x01(\bR\n" +
+	"needsReply\x12,\n" +
+	"\x10reply_to_post_id\x18\t \x01(\tH\x01R\rreplyToPostId\x88\x01\x01\x12\x1c\n" +
+	"\atask_id\x18\n" +
+	" \x01(\tH\x02R\x06taskId\x88\x01\x01\x123\n" +
+	"\asent_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAtB\x12\n" +
+	"\x10_author_agent_idB\x13\n" +
+	"\x11_reply_to_post_idB\n" +
+	"\n" +
+	"\b_task_id\"\xae\x01\n" +
+	"\x15WriteEndResultRequest\x12;\n" +
+	"\n" +
+	"statements\x18\x01 \x03(\v2\x1b.lgtm.link.v1.StatementSpecR\n" +
+	"statements\x12%\n" +
+	"\x0eremove_numbers\x18\x02 \x03(\rR\rremoveNumbers\x12\"\n" +
+	"\n" +
+	"next_steps\x18\x03 \x01(\tH\x00R\tnextSteps\x88\x01\x01B\r\n" +
+	"\v_next_steps\"i\n" +
+	"\rStatementSpec\x12\x1b\n" +
+	"\x06number\x18\x01 \x01(\rH\x00R\x06number\x88\x01\x01\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
+	"\texclusion\x18\x03 \x01(\bR\texclusionB\t\n" +
+	"\a_number\"L\n" +
+	"\x14WriteEndResultResult\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\rR\brevision\x12\x18\n" +
+	"\anumbers\x18\x02 \x03(\rR\anumbers\"\x7f\n" +
+	"\x12MoveProjectRequest\x12\x1e\n" +
+	"\vto_phase_id\x18\x01 \x01(\tR\ttoPhaseId\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\tR\x06output\x12\"\n" +
+	"\n" +
+	"output_url\x18\x03 \x01(\tH\x00R\toutputUrl\x88\x01\x01B\r\n" +
+	"\v_output_url\".\n" +
+	"\x11MoveProjectResult\x12\x19\n" +
+	"\bphase_id\x18\x01 \x01(\tR\aphaseId\"\xa3\x01\n" +
+	"\x17StartReviewRoundRequest\x12\x1b\n" +
+	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x122\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1e.lgtm.link.v1.ReviewSeriesKindR\x04kind\x12&\n" +
+	"\fscope_change\x18\x03 \x01(\tH\x00R\vscopeChange\x88\x01\x01B\x0f\n" +
+	"\r_scope_change\"~\n" +
+	"\x16StartReviewRoundResult\x12\x1b\n" +
+	"\tseries_id\x18\x01 \x01(\tR\bseriesId\x12\x14\n" +
+	"\x05round\x18\x02 \x01(\rR\x05round\x121\n" +
+	"\x04mode\x18\x03 \x01(\x0e2\x1d.lgtm.link.v1.ReviewRoundModeR\x04mode\"\x82\x01\n" +
+	"\x17CloseReviewRoundRequest\x12\x1b\n" +
+	"\tseries_id\x18\x01 \x01(\tR\bseriesId\x12\x14\n" +
+	"\x05round\x18\x02 \x01(\rR\x05round\x124\n" +
+	"\arepeats\x18\x03 \x03(\v2\x1a.lgtm.link.v1.FindingGroupR\arepeats\"/\n" +
+	"\fFindingGroup\x12\x1f\n" +
+	"\vfinding_ids\x18\x01 \x03(\tR\n" +
+	"findingIds\"\x85\x01\n" +
+	"\x16CloseReviewRoundResult\x125\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1f.lgtm.link.v1.ReviewSeriesStateR\x05state\x124\n" +
+	"\x06scores\x18\x02 \x03(\v2\x1c.lgtm.link.v1.StatementScoreR\x06scores\"\xa9\x01\n" +
+	"\aFinding\x12\x1c\n" +
+	"\tstatement\x18\x01 \x01(\tR\tstatement\x129\n" +
+	"\bseverity\x18\x02 \x01(\x0e2\x1d.lgtm.link.v1.FindingSeverityR\bseverity\x12\"\n" +
+	"\n" +
+	"risk_score\x18\x03 \x01(\rH\x00R\triskScore\x88\x01\x01\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04textB\r\n" +
+	"\v_risk_score\"\x81\x01\n" +
+	"\x0eStatementScore\x12\x1c\n" +
+	"\tstatement\x18\x01 \x01(\tR\tstatement\x12\x16\n" +
+	"\x06points\x18\x02 \x01(\rR\x06points\x12#\n" +
+	"\rshare_percent\x18\x03 \x01(\rR\fsharePercent\x12\x14\n" +
+	"\x05stuck\x18\x04 \x01(\bR\x05stuck\"\xb5\x03\n" +
+	"\x13StartProjectRequest\x12\x12\n" +
+	"\x04goal\x18\x01 \x01(\tR\x04goal\x12\x18\n" +
+	"\aharness\x18\x02 \x01(\tR\aharness\x12\x1e\n" +
+	"\bmodel_id\x18\x03 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
+	"\teffort_id\x18\x04 \x01(\tH\x01R\beffortId\x88\x01\x01\x12M\n" +
+	"\x10permission_level\x18\x05 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01\x12>\n" +
+	"\n" +
+	"complexity\x18\x06 \x01(\x0e2\x1e.lgtm.link.v1.WorkerComplexityR\n" +
+	"complexity\x12&\n" +
+	"\fmerge_target\x18\a \x01(\tH\x03R\vmergeTarget\x88\x01\x01\x12%\n" +
+	"\fplan_goal_id\x18\b \x01(\tH\x04R\n" +
+	"planGoalId\x88\x01\x01B\v\n" +
+	"\t_model_idB\f\n" +
+	"\n" +
+	"_effort_idB\x13\n" +
+	"\x11_permission_levelB\x0f\n" +
+	"\r_merge_targetB\x0f\n" +
+	"\r_plan_goal_id\"\xb0\x01\n" +
+	"\x12StartProjectResult\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x17\n" +
+	"\alead_id\x18\x03 \x01(\tR\x06leadId\x12\x16\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x19\n" +
+	"\bmodel_id\x18\x05 \x01(\tR\amodelId\x12\x1b\n" +
+	"\teffort_id\x18\x06 \x01(\tR\beffortId\"\x15\n" +
+	"\x13ListProjectsRequest\"N\n" +
+	"\x12ListProjectsResult\x128\n" +
+	"\bprojects\x18\x01 \x03(\v2\x1c.lgtm.link.v1.ProjectSummaryR\bprojects\"\x83\x02\n" +
+	"\x0eProjectSummary\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x128\n" +
+	"\n" +
+	"lead_state\x18\x03 \x01(\x0e2\x19.lgtm.link.v1.WorkerStateR\tleadState\x12\x16\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12@\n" +
+	"\vmerge_state\x18\x05 \x01(\x0e2\x1f.lgtm.link.v1.ProjectMergeStateR\n" +
+	"mergeState\x12*\n" +
+	"\x11started_by_caller\x18\x06 \x01(\bR\x0fstartedByCaller\"3\n" +
+	"\x12ReadProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xbb\x04\n" +
+	"\x11ReadProjectResult\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x128\n" +
+	"\n" +
+	"lead_state\x18\x02 \x01(\x0e2\x19.lgtm.link.v1.WorkerStateR\tleadState\x12$\n" +
+	"\vactive_turn\x18\x03 \x01(\x04H\x00R\n" +
+	"activeTurn\x88\x01\x01\x12\x1d\n" +
+	"\afailure\x18\x04 \x01(\tH\x01R\afailure\x88\x01\x01\x12\x16\n" +
+	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x16\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\x12!\n" +
+	"\fmerge_target\x18\a \x01(\tR\vmergeTarget\x12@\n" +
+	"\vmerge_state\x18\b \x01(\x0e2\x1f.lgtm.link.v1.ProjectMergeStateR\n" +
+	"mergeState\x12&\n" +
+	"\fmerge_commit\x18\t \x01(\tH\x02R\vmergeCommit\x88\x01\x01\x12)\n" +
+	"\x10conflicted_paths\x18\n" +
+	" \x03(\tR\x0fconflictedPaths\x12\x1f\n" +
+	"\vlast_answer\x18\v \x01(\tR\n" +
+	"lastAnswer\x12&\n" +
+	"\x0flast_answer_cut\x18\f \x01(\bR\rlastAnswerCut\x125\n" +
+	"\aworkers\x18\r \x03(\v2\x1b.lgtm.link.v1.WorkerSummaryR\aworkersB\x0e\n" +
+	"\f_active_turnB\n" +
+	"\n" +
+	"\b_failureB\x0f\n" +
+	"\r_merge_commit\"J\n" +
+	"\x15MessageProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"k\n" +
+	"\x14MessageProjectResult\x12?\n" +
+	"\bdelivery\x18\x01 \x01(\x0e2#.lgtm.link.v1.MessageWorkerDeliveryR\bdelivery\x12\x12\n" +
+	"\x04turn\x18\x02 \x01(\x04R\x04turn\"3\n" +
+	"\x12StopProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\x13\n" +
+	"\x11StopProjectResult\"_\n" +
+	"\x13MergeProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\amessage\x18\x02 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
+	"\n" +
+	"\b_message\"Q\n" +
+	"\x12MergeProjectResult\x12;\n" +
+	"\aoutcome\x18\x01 \x01(\x0e2!.lgtm.link.v1.MergeProjectOutcomeR\aoutcome\"6\n" +
+	"\x15ArchiveProjectRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\x16\n" +
+	"\x14ArchiveProjectResult\"\x11\n" +
+	"\x0fListPlanRequest\">\n" +
+	"\x0eListPlanResult\x12,\n" +
+	"\x05lines\x18\x01 \x03(\v2\x16.lgtm.link.v1.PlanLineR\x05lines\"\xc1\x01\n" +
+	"\bPlanLine\x12\x17\n" +
+	"\agoal_id\x18\x01 \x01(\tR\x06goalId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x121\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1b.lgtm.link.v1.PlanGoalStateR\x05state\x12\"\n" +
+	"\n" +
+	"project_id\x18\x04 \x01(\tH\x00R\tprojectId\x88\x01\x01\x12\x17\n" +
+	"\x04note\x18\x05 \x01(\tH\x01R\x04note\x88\x01\x01B\r\n" +
+	"\v_project_idB\a\n" +
+	"\x05_note\"\xa9\x01\n" +
+	"\x12SetPlanGoalRequest\x12\x1c\n" +
+	"\agoal_id\x18\x01 \x01(\tH\x00R\x06goalId\x88\x01\x01\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x121\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1b.lgtm.link.v1.PlanGoalStateR\x05state\x12\x17\n" +
+	"\x04note\x18\x04 \x01(\tH\x01R\x04note\x88\x01\x01B\n" +
+	"\n" +
+	"\b_goal_idB\a\n" +
+	"\x05_note\",\n" +
+	"\x11SetPlanGoalResult\x12\x17\n" +
+	"\agoal_id\x18\x01 \x01(\tR\x06goalId\"0\n" +
+	"\x15RemovePlanGoalRequest\x12\x17\n" +
+	"\agoal_id\x18\x01 \x01(\tR\x06goalId\"\x16\n" +
+	"\x14RemovePlanGoalResult*\x8d\x01\n" +
 	"\x15MessageWorkerDelivery\x12'\n" +
 	"#MESSAGE_WORKER_DELIVERY_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fMESSAGE_WORKER_DELIVERY_STEERED\x10\x01\x12&\n" +
-	"\"MESSAGE_WORKER_DELIVERY_BEGAN_TURN\x10\x02*y\n" +
+	"\"MESSAGE_WORKER_DELIVERY_BEGAN_TURN\x10\x02*\x94\x01\n" +
 	"\n" +
 	"WorkerRole\x12\x1b\n" +
 	"\x17WORKER_ROLE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13WORKER_ROLE_BUILDER\x10\x01\x12\x1b\n" +
 	"\x17WORKER_ROLE_TEST_WRITER\x10\x02\x12\x18\n" +
-	"\x14WORKER_ROLE_REVIEWER\x10\x03*\x8a\x01\n" +
+	"\x14WORKER_ROLE_REVIEWER\x10\x03\x12\x19\n" +
+	"\x15WORKER_ROLE_TEAM_LEAD\x10\x04*\x8a\x01\n" +
 	"\x10WorkerComplexity\x12!\n" +
 	"\x1dWORKER_COMPLEXITY_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15WORKER_COMPLEXITY_LOW\x10\x01\x12\x1c\n" +
@@ -1565,7 +8606,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x14WORKER_STATE_WORKING\x10\x02\x12\x15\n" +
 	"\x11WORKER_STATE_IDLE\x10\x03\x12\x18\n" +
 	"\x14WORKER_STATE_STOPPED\x10\x04\x12\x17\n" +
-	"\x13WORKER_STATE_FAILED\x10\x05*\xe7\x03\n" +
+	"\x13WORKER_STATE_FAILED\x10\x05*\xeb\r\n" +
 	"\x0fToolRefusalKind\x12!\n" +
 	"\x1dTOOL_REFUSAL_KIND_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cTOOL_REFUSAL_KIND_NOT_A_LEAD\x10\x01\x12!\n" +
@@ -1580,7 +8621,129 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x1dTOOL_REFUSAL_KIND_WORKER_BUSY\x10\n" +
 	"\x12%\n" +
 	"!TOOL_REFUSAL_KIND_INVALID_REQUEST\x10\v\x12\x1b\n" +
-	"\x17TOOL_REFUSAL_KIND_OTHER\x10\fBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x17TOOL_REFUSAL_KIND_OTHER\x10\f\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_NOT_A_WORKER\x10\r\x12$\n" +
+	" TOOL_REFUSAL_KIND_SPRINT_UNKNOWN\x10\x0e\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_TASK_UNKNOWN\x10\x0f\x12$\n" +
+	" TOOL_REFUSAL_KIND_TASK_NOT_READY\x10\x10\x12%\n" +
+	"!TOOL_REFUSAL_KIND_TASK_FILES_HELD\x10\x11\x12\x1f\n" +
+	"\x1bTOOL_REFUSAL_KIND_TASK_HELD\x10\x12\x12(\n" +
+	"$TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH\x10\x13\x121\n" +
+	"-TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER\x10\x14\x12#\n" +
+	"\x1fTOOL_REFUSAL_KIND_NO_TASK_READY\x10\x15\x12 \n" +
+	"\x1cTOOL_REFUSAL_KIND_TASK_STATE\x10\x16\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_MOVE_UNKNOWN\x10\x17\x12#\n" +
+	"\x1fTOOL_REFUSAL_KIND_MOVE_BY_OWNER\x10\x18\x12&\n" +
+	"\"TOOL_REFUSAL_KIND_POST_UNREACHABLE\x10\x19\x12)\n" +
+	"%TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS\x10\x1a\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_GATE_NOT_MET\x10\x1b\x12'\n" +
+	"#TOOL_REFUSAL_KIND_END_RESULT_AGREED\x10\x1c\x12'\n" +
+	"#TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE\x10\x1d\x12&\n" +
+	"\"TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD\x10\x1e\x12%\n" +
+	"!TOOL_REFUSAL_KIND_NO_OTHER_VENDOR\x10\x1f\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_TESTS_AUTHOR\x10 \x12 \n" +
+	"\x1cTOOL_REFUSAL_KIND_POINTS_CAP\x10!\x12\"\n" +
+	"\x1eTOOL_REFUSAL_KIND_REVIEW_CLEAN\x10\"\x12*\n" +
+	"&TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL\x10#\x12%\n" +
+	"!TOOL_REFUSAL_KIND_STATEMENT_STUCK\x10$\x12%\n" +
+	"!TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF\x10%\x12$\n" +
+	" TOOL_REFUSAL_KIND_SERIES_UNKNOWN\x10&\x12)\n" +
+	"%TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT\x10'\x12,\n" +
+	"(TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT\x10(\x12%\n" +
+	"!TOOL_REFUSAL_KIND_UNKNOWN_PROJECT\x10)\x12$\n" +
+	" TOOL_REFUSAL_KIND_PROJECT_LIVING\x10*\x12'\n" +
+	"#TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE\x10+\x12\x1f\n" +
+	"\x1bTOOL_REFUSAL_KIND_PLAN_FULL\x10,\x12'\n" +
+	"#TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL\x10-*z\n" +
+	"\bTaskKind\x12\x19\n" +
+	"\x15TASK_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fTASK_KIND_BUILD\x10\x01\x12\x13\n" +
+	"\x0fTASK_KIND_TESTS\x10\x02\x12\x14\n" +
+	"\x10TASK_KIND_REVIEW\x10\x03\x12\x13\n" +
+	"\x0fTASK_KIND_OTHER\x10\x04*\xb2\x01\n" +
+	"\tTaskState\x12\x1a\n" +
+	"\x16TASK_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11TASK_STATE_QUEUED\x10\x01\x12\x16\n" +
+	"\x12TASK_STATE_CLAIMED\x10\x02\x12\x15\n" +
+	"\x11TASK_STATE_REVIEW\x10\x03\x12\x16\n" +
+	"\x12TASK_STATE_BLOCKED\x10\x04\x12\x13\n" +
+	"\x0fTASK_STATE_DONE\x10\x05\x12\x16\n" +
+	"\x12TASK_STATE_DROPPED\x10\x06*z\n" +
+	"\vTaskOutcome\x12\x1c\n" +
+	"\x18TASK_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15TASK_OUTCOME_COMPLETE\x10\x01\x12\x18\n" +
+	"\x14TASK_OUTCOME_BLOCKED\x10\x02\x12\x18\n" +
+	"\x14TASK_OUTCOME_HANDOFF\x10\x03*\xd8\x01\n" +
+	"\bPostKind\x12\x19\n" +
+	"\x15POST_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0ePOST_KIND_NOTE\x10\x01\x12\x16\n" +
+	"\x12POST_KIND_QUESTION\x10\x02\x12\x15\n" +
+	"\x11POST_KIND_REQUEST\x10\x03\x12\x15\n" +
+	"\x11POST_KIND_HANDOFF\x10\x04\x12\x15\n" +
+	"\x11POST_KIND_BLOCKED\x10\x05\x12\x12\n" +
+	"\x0ePOST_KIND_DONE\x10\x06\x12\x16\n" +
+	"\x12POST_KIND_DECISION\x10\a\x12\x14\n" +
+	"\x10POST_KIND_ANSWER\x10\b*\x80\x01\n" +
+	"\x0eSprintPriority\x12\x1f\n" +
+	"\x1bSPRINT_PRIORITY_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13SPRINT_PRIORITY_LOW\x10\x01\x12\x1a\n" +
+	"\x16SPRINT_PRIORITY_NORMAL\x10\x02\x12\x18\n" +
+	"\x14SPRINT_PRIORITY_HIGH\x10\x03*\x8d\x01\n" +
+	"\n" +
+	"SprintLane\x12\x1b\n" +
+	"\x17SPRINT_LANE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13SPRINT_LANE_PLANNED\x10\x01\x12\x1b\n" +
+	"\x17SPRINT_LANE_IN_PROGRESS\x10\x02\x12\x16\n" +
+	"\x12SPRINT_LANE_REVIEW\x10\x03\x12\x14\n" +
+	"\x10SPRINT_LANE_DONE\x10\x04*d\n" +
+	"\rReviewVerdict\x12\x1e\n" +
+	"\x1aREVIEW_VERDICT_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13REVIEW_VERDICT_PASS\x10\x01\x12\x1a\n" +
+	"\x16REVIEW_VERDICT_CHANGES\x10\x02*\xbf\x01\n" +
+	"\n" +
+	"LedgerFlag\x12\x1b\n" +
+	"\x17LEDGER_FLAG_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cLEDGER_FLAG_UNVERIFIED_CLAIM\x10\x01\x12\"\n" +
+	"\x1eLEDGER_FLAG_INSTRUCTION_BREACH\x10\x02\x12\x1b\n" +
+	"\x17LEDGER_FLAG_TEST_GAMING\x10\x03\x12\x1b\n" +
+	"\x17LEDGER_FLAG_SCOPE_CREEP\x10\x04\x12\x14\n" +
+	"\x10LEDGER_FLAG_STUB\x10\x05*s\n" +
+	"\x10ReviewSeriesKind\x12\"\n" +
+	"\x1eREVIEW_SERIES_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17REVIEW_SERIES_KIND_PLAN\x10\x01\x12\x1e\n" +
+	"\x1aREVIEW_SERIES_KIND_PRODUCT\x10\x02*{\n" +
+	"\x0fReviewRoundMode\x12!\n" +
+	"\x1dREVIEW_ROUND_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16REVIEW_ROUND_MODE_FULL\x10\x01\x12)\n" +
+	"%REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS\x10\x02*\xe4\x01\n" +
+	"\x11ReviewSeriesState\x12#\n" +
+	"\x1fREVIEW_SERIES_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18REVIEW_SERIES_STATE_OPEN\x10\x01\x12\x1d\n" +
+	"\x19REVIEW_SERIES_STATE_CLEAN\x10\x02\x12\x1d\n" +
+	"\x19REVIEW_SERIES_STATE_STUCK\x10\x03\x12,\n" +
+	"(REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL\x10\x04\x12 \n" +
+	"\x1cREVIEW_SERIES_STATE_ACCEPTED\x10\x05*\x89\x01\n" +
+	"\x0fFindingSeverity\x12 \n" +
+	"\x1cFINDING_SEVERITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16FINDING_SEVERITY_MINOR\x10\x01\x12\x1a\n" +
+	"\x16FINDING_SEVERITY_MAJOR\x10\x02\x12\x1c\n" +
+	"\x18FINDING_SEVERITY_BLOCKER\x10\x03*\xb3\x01\n" +
+	"\x13MergeProjectOutcome\x12%\n" +
+	"!MERGE_PROJECT_OUTCOME_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aMERGE_PROJECT_OUTCOME_SENT\x10\x01\x12+\n" +
+	"'MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER\x10\x02\x12(\n" +
+	"$MERGE_PROJECT_OUTCOME_ALREADY_MERGED\x10\x03*\xe7\x01\n" +
+	"\x11ProjectMergeState\x12#\n" +
+	"\x1fPROJECT_MERGE_STATE_UNSPECIFIED\x10\x00\x12)\n" +
+	"%PROJECT_MERGE_STATE_WAITING_FOR_OWNER\x10\x01\x12\x1f\n" +
+	"\x1bPROJECT_MERGE_STATE_MERGING\x10\x02\x12\x1e\n" +
+	"\x1aPROJECT_MERGE_STATE_MERGED\x10\x03\x12\x1f\n" +
+	"\x1bPROJECT_MERGE_STATE_REFUSED\x10\x04\x12 \n" +
+	"\x1cPROJECT_MERGE_STATE_DECLINED\x10\x05*d\n" +
+	"\rPlanGoalState\x12\x1f\n" +
+	"\x1bPLAN_GOAL_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14PLAN_GOAL_STATE_OPEN\x10\x01\x12\x18\n" +
+	"\x14PLAN_GOAL_STATE_DONE\x10\x02BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_tools_proto_rawDescOnce sync.Once
@@ -1594,56 +8757,244 @@ func file_lgtm_link_v1_tools_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_tools_proto_rawDescData
 }
 
-var file_lgtm_link_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_lgtm_link_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_lgtm_link_v1_tools_proto_enumTypes = make([]protoimpl.EnumInfo, 20)
+var file_lgtm_link_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 81)
 var file_lgtm_link_v1_tools_proto_goTypes = []any{
-	(MessageWorkerDelivery)(0),   // 0: lgtm.link.v1.MessageWorkerDelivery
-	(WorkerRole)(0),              // 1: lgtm.link.v1.WorkerRole
-	(WorkerComplexity)(0),        // 2: lgtm.link.v1.WorkerComplexity
-	(WorkerState)(0),             // 3: lgtm.link.v1.WorkerState
-	(ToolRefusalKind)(0),         // 4: lgtm.link.v1.ToolRefusalKind
-	(*CallToolRequest)(nil),      // 5: lgtm.link.v1.CallToolRequest
-	(*CallToolResponse)(nil),     // 6: lgtm.link.v1.CallToolResponse
-	(*StartWorkerRequest)(nil),   // 7: lgtm.link.v1.StartWorkerRequest
-	(*StartWorkerResult)(nil),    // 8: lgtm.link.v1.StartWorkerResult
-	(*MessageWorkerRequest)(nil), // 9: lgtm.link.v1.MessageWorkerRequest
-	(*MessageWorkerResult)(nil),  // 10: lgtm.link.v1.MessageWorkerResult
-	(*ReadWorkerRequest)(nil),    // 11: lgtm.link.v1.ReadWorkerRequest
-	(*ReadWorkerResult)(nil),     // 12: lgtm.link.v1.ReadWorkerResult
-	(*StopWorkerRequest)(nil),    // 13: lgtm.link.v1.StopWorkerRequest
-	(*StopWorkerResult)(nil),     // 14: lgtm.link.v1.StopWorkerResult
-	(*ListWorkersRequest)(nil),   // 15: lgtm.link.v1.ListWorkersRequest
-	(*ListWorkersResult)(nil),    // 16: lgtm.link.v1.ListWorkersResult
-	(*WorkerSummary)(nil),        // 17: lgtm.link.v1.WorkerSummary
-	(*ToolRefusal)(nil),          // 18: lgtm.link.v1.ToolRefusal
-	(PermissionLevel)(0),         // 19: lgtm.link.v1.PermissionLevel
+	(MessageWorkerDelivery)(0),      // 0: lgtm.link.v1.MessageWorkerDelivery
+	(WorkerRole)(0),                 // 1: lgtm.link.v1.WorkerRole
+	(WorkerComplexity)(0),           // 2: lgtm.link.v1.WorkerComplexity
+	(WorkerState)(0),                // 3: lgtm.link.v1.WorkerState
+	(ToolRefusalKind)(0),            // 4: lgtm.link.v1.ToolRefusalKind
+	(TaskKind)(0),                   // 5: lgtm.link.v1.TaskKind
+	(TaskState)(0),                  // 6: lgtm.link.v1.TaskState
+	(TaskOutcome)(0),                // 7: lgtm.link.v1.TaskOutcome
+	(PostKind)(0),                   // 8: lgtm.link.v1.PostKind
+	(SprintPriority)(0),             // 9: lgtm.link.v1.SprintPriority
+	(SprintLane)(0),                 // 10: lgtm.link.v1.SprintLane
+	(ReviewVerdict)(0),              // 11: lgtm.link.v1.ReviewVerdict
+	(LedgerFlag)(0),                 // 12: lgtm.link.v1.LedgerFlag
+	(ReviewSeriesKind)(0),           // 13: lgtm.link.v1.ReviewSeriesKind
+	(ReviewRoundMode)(0),            // 14: lgtm.link.v1.ReviewRoundMode
+	(ReviewSeriesState)(0),          // 15: lgtm.link.v1.ReviewSeriesState
+	(FindingSeverity)(0),            // 16: lgtm.link.v1.FindingSeverity
+	(MergeProjectOutcome)(0),        // 17: lgtm.link.v1.MergeProjectOutcome
+	(ProjectMergeState)(0),          // 18: lgtm.link.v1.ProjectMergeState
+	(PlanGoalState)(0),              // 19: lgtm.link.v1.PlanGoalState
+	(*CallToolRequest)(nil),         // 20: lgtm.link.v1.CallToolRequest
+	(*CallToolResponse)(nil),        // 21: lgtm.link.v1.CallToolResponse
+	(*StartWorkerRequest)(nil),      // 22: lgtm.link.v1.StartWorkerRequest
+	(*StartWorkerResult)(nil),       // 23: lgtm.link.v1.StartWorkerResult
+	(*MessageWorkerRequest)(nil),    // 24: lgtm.link.v1.MessageWorkerRequest
+	(*MessageWorkerResult)(nil),     // 25: lgtm.link.v1.MessageWorkerResult
+	(*ReadWorkerRequest)(nil),       // 26: lgtm.link.v1.ReadWorkerRequest
+	(*ReadWorkerResult)(nil),        // 27: lgtm.link.v1.ReadWorkerResult
+	(*StopWorkerRequest)(nil),       // 28: lgtm.link.v1.StopWorkerRequest
+	(*StopWorkerResult)(nil),        // 29: lgtm.link.v1.StopWorkerResult
+	(*ListWorkersRequest)(nil),      // 30: lgtm.link.v1.ListWorkersRequest
+	(*ListWorkersResult)(nil),       // 31: lgtm.link.v1.ListWorkersResult
+	(*WorkerSummary)(nil),           // 32: lgtm.link.v1.WorkerSummary
+	(*ToolRefusal)(nil),             // 33: lgtm.link.v1.ToolRefusal
+	(*PlanSprintRequest)(nil),       // 34: lgtm.link.v1.PlanSprintRequest
+	(*PlanSprintResult)(nil),        // 35: lgtm.link.v1.PlanSprintResult
+	(*UpdateSprintRequest)(nil),     // 36: lgtm.link.v1.UpdateSprintRequest
+	(*SprintIds)(nil),               // 37: lgtm.link.v1.SprintIds
+	(*StatementNumbers)(nil),        // 38: lgtm.link.v1.StatementNumbers
+	(*UpdateSprintResult)(nil),      // 39: lgtm.link.v1.UpdateSprintResult
+	(*SprintSummary)(nil),           // 40: lgtm.link.v1.SprintSummary
+	(*MoveSprintRequest)(nil),       // 41: lgtm.link.v1.MoveSprintRequest
+	(*MoveSprintResult)(nil),        // 42: lgtm.link.v1.MoveSprintResult
+	(*TaskSpec)(nil),                // 43: lgtm.link.v1.TaskSpec
+	(*AddTasksRequest)(nil),         // 44: lgtm.link.v1.AddTasksRequest
+	(*AddTasksResult)(nil),          // 45: lgtm.link.v1.AddTasksResult
+	(*TaskRef)(nil),                 // 46: lgtm.link.v1.TaskRef
+	(*UpdateTaskRequest)(nil),       // 47: lgtm.link.v1.UpdateTaskRequest
+	(*TaskPaths)(nil),               // 48: lgtm.link.v1.TaskPaths
+	(*TaskIds)(nil),                 // 49: lgtm.link.v1.TaskIds
+	(*UpdateTaskResult)(nil),        // 50: lgtm.link.v1.UpdateTaskResult
+	(*AssignTaskRequest)(nil),       // 51: lgtm.link.v1.AssignTaskRequest
+	(*AssignTaskResult)(nil),        // 52: lgtm.link.v1.AssignTaskResult
+	(*ListTasksRequest)(nil),        // 53: lgtm.link.v1.ListTasksRequest
+	(*ListTasksResult)(nil),         // 54: lgtm.link.v1.ListTasksResult
+	(*TaskSummary)(nil),             // 55: lgtm.link.v1.TaskSummary
+	(*ReadTaskRequest)(nil),         // 56: lgtm.link.v1.ReadTaskRequest
+	(*ReadTaskResult)(nil),          // 57: lgtm.link.v1.ReadTaskResult
+	(*ClaimTaskRequest)(nil),        // 58: lgtm.link.v1.ClaimTaskRequest
+	(*ClaimTaskResult)(nil),         // 59: lgtm.link.v1.ClaimTaskResult
+	(*FinishTaskRequest)(nil),       // 60: lgtm.link.v1.FinishTaskRequest
+	(*FinishTaskResult)(nil),        // 61: lgtm.link.v1.FinishTaskResult
+	(*PostRequest)(nil),             // 62: lgtm.link.v1.PostRequest
+	(*PostResult)(nil),              // 63: lgtm.link.v1.PostResult
+	(*ReadPostsRequest)(nil),        // 64: lgtm.link.v1.ReadPostsRequest
+	(*ReadPostsResult)(nil),         // 65: lgtm.link.v1.ReadPostsResult
+	(*PostView)(nil),                // 66: lgtm.link.v1.PostView
+	(*WriteEndResultRequest)(nil),   // 67: lgtm.link.v1.WriteEndResultRequest
+	(*StatementSpec)(nil),           // 68: lgtm.link.v1.StatementSpec
+	(*WriteEndResultResult)(nil),    // 69: lgtm.link.v1.WriteEndResultResult
+	(*MoveProjectRequest)(nil),      // 70: lgtm.link.v1.MoveProjectRequest
+	(*MoveProjectResult)(nil),       // 71: lgtm.link.v1.MoveProjectResult
+	(*StartReviewRoundRequest)(nil), // 72: lgtm.link.v1.StartReviewRoundRequest
+	(*StartReviewRoundResult)(nil),  // 73: lgtm.link.v1.StartReviewRoundResult
+	(*CloseReviewRoundRequest)(nil), // 74: lgtm.link.v1.CloseReviewRoundRequest
+	(*FindingGroup)(nil),            // 75: lgtm.link.v1.FindingGroup
+	(*CloseReviewRoundResult)(nil),  // 76: lgtm.link.v1.CloseReviewRoundResult
+	(*Finding)(nil),                 // 77: lgtm.link.v1.Finding
+	(*StatementScore)(nil),          // 78: lgtm.link.v1.StatementScore
+	(*StartProjectRequest)(nil),     // 79: lgtm.link.v1.StartProjectRequest
+	(*StartProjectResult)(nil),      // 80: lgtm.link.v1.StartProjectResult
+	(*ListProjectsRequest)(nil),     // 81: lgtm.link.v1.ListProjectsRequest
+	(*ListProjectsResult)(nil),      // 82: lgtm.link.v1.ListProjectsResult
+	(*ProjectSummary)(nil),          // 83: lgtm.link.v1.ProjectSummary
+	(*ReadProjectRequest)(nil),      // 84: lgtm.link.v1.ReadProjectRequest
+	(*ReadProjectResult)(nil),       // 85: lgtm.link.v1.ReadProjectResult
+	(*MessageProjectRequest)(nil),   // 86: lgtm.link.v1.MessageProjectRequest
+	(*MessageProjectResult)(nil),    // 87: lgtm.link.v1.MessageProjectResult
+	(*StopProjectRequest)(nil),      // 88: lgtm.link.v1.StopProjectRequest
+	(*StopProjectResult)(nil),       // 89: lgtm.link.v1.StopProjectResult
+	(*MergeProjectRequest)(nil),     // 90: lgtm.link.v1.MergeProjectRequest
+	(*MergeProjectResult)(nil),      // 91: lgtm.link.v1.MergeProjectResult
+	(*ArchiveProjectRequest)(nil),   // 92: lgtm.link.v1.ArchiveProjectRequest
+	(*ArchiveProjectResult)(nil),    // 93: lgtm.link.v1.ArchiveProjectResult
+	(*ListPlanRequest)(nil),         // 94: lgtm.link.v1.ListPlanRequest
+	(*ListPlanResult)(nil),          // 95: lgtm.link.v1.ListPlanResult
+	(*PlanLine)(nil),                // 96: lgtm.link.v1.PlanLine
+	(*SetPlanGoalRequest)(nil),      // 97: lgtm.link.v1.SetPlanGoalRequest
+	(*SetPlanGoalResult)(nil),       // 98: lgtm.link.v1.SetPlanGoalResult
+	(*RemovePlanGoalRequest)(nil),   // 99: lgtm.link.v1.RemovePlanGoalRequest
+	(*RemovePlanGoalResult)(nil),    // 100: lgtm.link.v1.RemovePlanGoalResult
+	(PermissionLevel)(0),            // 101: lgtm.link.v1.PermissionLevel
+	(*timestamppb.Timestamp)(nil),   // 102: google.protobuf.Timestamp
 }
 var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
-	7,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
-	9,  // 1: lgtm.link.v1.CallToolRequest.message_worker:type_name -> lgtm.link.v1.MessageWorkerRequest
-	11, // 2: lgtm.link.v1.CallToolRequest.read_worker:type_name -> lgtm.link.v1.ReadWorkerRequest
-	13, // 3: lgtm.link.v1.CallToolRequest.stop_worker:type_name -> lgtm.link.v1.StopWorkerRequest
-	15, // 4: lgtm.link.v1.CallToolRequest.list_workers:type_name -> lgtm.link.v1.ListWorkersRequest
-	8,  // 5: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
-	10, // 6: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
-	12, // 7: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
-	14, // 8: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
-	16, // 9: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
-	18, // 10: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
-	1,  // 11: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
-	19, // 12: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
-	2,  // 13: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	0,  // 14: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	3,  // 15: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
-	17, // 16: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
-	1,  // 17: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
-	3,  // 18: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
-	4,  // 19: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	22,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
+	24,  // 1: lgtm.link.v1.CallToolRequest.message_worker:type_name -> lgtm.link.v1.MessageWorkerRequest
+	26,  // 2: lgtm.link.v1.CallToolRequest.read_worker:type_name -> lgtm.link.v1.ReadWorkerRequest
+	28,  // 3: lgtm.link.v1.CallToolRequest.stop_worker:type_name -> lgtm.link.v1.StopWorkerRequest
+	30,  // 4: lgtm.link.v1.CallToolRequest.list_workers:type_name -> lgtm.link.v1.ListWorkersRequest
+	34,  // 5: lgtm.link.v1.CallToolRequest.plan_sprint:type_name -> lgtm.link.v1.PlanSprintRequest
+	36,  // 6: lgtm.link.v1.CallToolRequest.update_sprint:type_name -> lgtm.link.v1.UpdateSprintRequest
+	41,  // 7: lgtm.link.v1.CallToolRequest.move_sprint:type_name -> lgtm.link.v1.MoveSprintRequest
+	44,  // 8: lgtm.link.v1.CallToolRequest.add_tasks:type_name -> lgtm.link.v1.AddTasksRequest
+	47,  // 9: lgtm.link.v1.CallToolRequest.update_task:type_name -> lgtm.link.v1.UpdateTaskRequest
+	51,  // 10: lgtm.link.v1.CallToolRequest.assign_task:type_name -> lgtm.link.v1.AssignTaskRequest
+	53,  // 11: lgtm.link.v1.CallToolRequest.list_tasks:type_name -> lgtm.link.v1.ListTasksRequest
+	56,  // 12: lgtm.link.v1.CallToolRequest.read_task:type_name -> lgtm.link.v1.ReadTaskRequest
+	58,  // 13: lgtm.link.v1.CallToolRequest.claim_task:type_name -> lgtm.link.v1.ClaimTaskRequest
+	60,  // 14: lgtm.link.v1.CallToolRequest.finish_task:type_name -> lgtm.link.v1.FinishTaskRequest
+	62,  // 15: lgtm.link.v1.CallToolRequest.post:type_name -> lgtm.link.v1.PostRequest
+	64,  // 16: lgtm.link.v1.CallToolRequest.read_posts:type_name -> lgtm.link.v1.ReadPostsRequest
+	67,  // 17: lgtm.link.v1.CallToolRequest.write_end_result:type_name -> lgtm.link.v1.WriteEndResultRequest
+	70,  // 18: lgtm.link.v1.CallToolRequest.move_project:type_name -> lgtm.link.v1.MoveProjectRequest
+	72,  // 19: lgtm.link.v1.CallToolRequest.start_review_round:type_name -> lgtm.link.v1.StartReviewRoundRequest
+	74,  // 20: lgtm.link.v1.CallToolRequest.close_review_round:type_name -> lgtm.link.v1.CloseReviewRoundRequest
+	79,  // 21: lgtm.link.v1.CallToolRequest.start_project:type_name -> lgtm.link.v1.StartProjectRequest
+	81,  // 22: lgtm.link.v1.CallToolRequest.list_projects:type_name -> lgtm.link.v1.ListProjectsRequest
+	84,  // 23: lgtm.link.v1.CallToolRequest.read_project:type_name -> lgtm.link.v1.ReadProjectRequest
+	86,  // 24: lgtm.link.v1.CallToolRequest.message_project:type_name -> lgtm.link.v1.MessageProjectRequest
+	88,  // 25: lgtm.link.v1.CallToolRequest.stop_project:type_name -> lgtm.link.v1.StopProjectRequest
+	90,  // 26: lgtm.link.v1.CallToolRequest.merge_project:type_name -> lgtm.link.v1.MergeProjectRequest
+	92,  // 27: lgtm.link.v1.CallToolRequest.archive_project:type_name -> lgtm.link.v1.ArchiveProjectRequest
+	94,  // 28: lgtm.link.v1.CallToolRequest.list_plan:type_name -> lgtm.link.v1.ListPlanRequest
+	97,  // 29: lgtm.link.v1.CallToolRequest.set_plan_goal:type_name -> lgtm.link.v1.SetPlanGoalRequest
+	99,  // 30: lgtm.link.v1.CallToolRequest.remove_plan_goal:type_name -> lgtm.link.v1.RemovePlanGoalRequest
+	23,  // 31: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
+	25,  // 32: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
+	27,  // 33: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
+	29,  // 34: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
+	31,  // 35: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
+	35,  // 36: lgtm.link.v1.CallToolResponse.plan_sprint:type_name -> lgtm.link.v1.PlanSprintResult
+	39,  // 37: lgtm.link.v1.CallToolResponse.update_sprint:type_name -> lgtm.link.v1.UpdateSprintResult
+	42,  // 38: lgtm.link.v1.CallToolResponse.move_sprint:type_name -> lgtm.link.v1.MoveSprintResult
+	45,  // 39: lgtm.link.v1.CallToolResponse.add_tasks:type_name -> lgtm.link.v1.AddTasksResult
+	50,  // 40: lgtm.link.v1.CallToolResponse.update_task:type_name -> lgtm.link.v1.UpdateTaskResult
+	52,  // 41: lgtm.link.v1.CallToolResponse.assign_task:type_name -> lgtm.link.v1.AssignTaskResult
+	54,  // 42: lgtm.link.v1.CallToolResponse.list_tasks:type_name -> lgtm.link.v1.ListTasksResult
+	57,  // 43: lgtm.link.v1.CallToolResponse.read_task:type_name -> lgtm.link.v1.ReadTaskResult
+	59,  // 44: lgtm.link.v1.CallToolResponse.claim_task:type_name -> lgtm.link.v1.ClaimTaskResult
+	61,  // 45: lgtm.link.v1.CallToolResponse.finish_task:type_name -> lgtm.link.v1.FinishTaskResult
+	63,  // 46: lgtm.link.v1.CallToolResponse.post:type_name -> lgtm.link.v1.PostResult
+	65,  // 47: lgtm.link.v1.CallToolResponse.read_posts:type_name -> lgtm.link.v1.ReadPostsResult
+	69,  // 48: lgtm.link.v1.CallToolResponse.write_end_result:type_name -> lgtm.link.v1.WriteEndResultResult
+	71,  // 49: lgtm.link.v1.CallToolResponse.move_project:type_name -> lgtm.link.v1.MoveProjectResult
+	73,  // 50: lgtm.link.v1.CallToolResponse.start_review_round:type_name -> lgtm.link.v1.StartReviewRoundResult
+	76,  // 51: lgtm.link.v1.CallToolResponse.close_review_round:type_name -> lgtm.link.v1.CloseReviewRoundResult
+	80,  // 52: lgtm.link.v1.CallToolResponse.start_project:type_name -> lgtm.link.v1.StartProjectResult
+	82,  // 53: lgtm.link.v1.CallToolResponse.list_projects:type_name -> lgtm.link.v1.ListProjectsResult
+	85,  // 54: lgtm.link.v1.CallToolResponse.read_project:type_name -> lgtm.link.v1.ReadProjectResult
+	87,  // 55: lgtm.link.v1.CallToolResponse.message_project:type_name -> lgtm.link.v1.MessageProjectResult
+	89,  // 56: lgtm.link.v1.CallToolResponse.stop_project:type_name -> lgtm.link.v1.StopProjectResult
+	91,  // 57: lgtm.link.v1.CallToolResponse.merge_project:type_name -> lgtm.link.v1.MergeProjectResult
+	93,  // 58: lgtm.link.v1.CallToolResponse.archive_project:type_name -> lgtm.link.v1.ArchiveProjectResult
+	95,  // 59: lgtm.link.v1.CallToolResponse.list_plan:type_name -> lgtm.link.v1.ListPlanResult
+	98,  // 60: lgtm.link.v1.CallToolResponse.set_plan_goal:type_name -> lgtm.link.v1.SetPlanGoalResult
+	100, // 61: lgtm.link.v1.CallToolResponse.remove_plan_goal:type_name -> lgtm.link.v1.RemovePlanGoalResult
+	33,  // 62: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
+	1,   // 63: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
+	101, // 64: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	2,   // 65: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	0,   // 66: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	3,   // 67: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
+	32,  // 68: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	1,   // 69: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
+	3,   // 70: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
+	4,   // 71: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
+	9,   // 72: lgtm.link.v1.PlanSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
+	9,   // 73: lgtm.link.v1.UpdateSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
+	37,  // 74: lgtm.link.v1.UpdateSprintRequest.depends_on:type_name -> lgtm.link.v1.SprintIds
+	38,  // 75: lgtm.link.v1.UpdateSprintRequest.statements:type_name -> lgtm.link.v1.StatementNumbers
+	40,  // 76: lgtm.link.v1.UpdateSprintResult.sprint:type_name -> lgtm.link.v1.SprintSummary
+	10,  // 77: lgtm.link.v1.SprintSummary.lane:type_name -> lgtm.link.v1.SprintLane
+	10,  // 78: lgtm.link.v1.MoveSprintResult.lane:type_name -> lgtm.link.v1.SprintLane
+	5,   // 79: lgtm.link.v1.TaskSpec.kind:type_name -> lgtm.link.v1.TaskKind
+	2,   // 80: lgtm.link.v1.TaskSpec.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	43,  // 81: lgtm.link.v1.AddTasksRequest.tasks:type_name -> lgtm.link.v1.TaskSpec
+	46,  // 82: lgtm.link.v1.AddTasksResult.tasks:type_name -> lgtm.link.v1.TaskRef
+	2,   // 83: lgtm.link.v1.UpdateTaskRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	48,  // 84: lgtm.link.v1.UpdateTaskRequest.files:type_name -> lgtm.link.v1.TaskPaths
+	49,  // 85: lgtm.link.v1.UpdateTaskRequest.depends_on:type_name -> lgtm.link.v1.TaskIds
+	55,  // 86: lgtm.link.v1.UpdateTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
+	0,   // 87: lgtm.link.v1.AssignTaskResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	6,   // 88: lgtm.link.v1.ListTasksRequest.states:type_name -> lgtm.link.v1.TaskState
+	55,  // 89: lgtm.link.v1.ListTasksResult.tasks:type_name -> lgtm.link.v1.TaskSummary
+	5,   // 90: lgtm.link.v1.TaskSummary.kind:type_name -> lgtm.link.v1.TaskKind
+	6,   // 91: lgtm.link.v1.TaskSummary.state:type_name -> lgtm.link.v1.TaskState
+	55,  // 92: lgtm.link.v1.ReadTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
+	46,  // 93: lgtm.link.v1.ReadTaskResult.depends_on:type_name -> lgtm.link.v1.TaskRef
+	7,   // 94: lgtm.link.v1.ReadTaskResult.outcome:type_name -> lgtm.link.v1.TaskOutcome
+	57,  // 95: lgtm.link.v1.ClaimTaskResult.task:type_name -> lgtm.link.v1.ReadTaskResult
+	7,   // 96: lgtm.link.v1.FinishTaskRequest.outcome:type_name -> lgtm.link.v1.TaskOutcome
+	11,  // 97: lgtm.link.v1.FinishTaskRequest.verdict:type_name -> lgtm.link.v1.ReviewVerdict
+	12,  // 98: lgtm.link.v1.FinishTaskRequest.flags:type_name -> lgtm.link.v1.LedgerFlag
+	77,  // 99: lgtm.link.v1.FinishTaskRequest.findings:type_name -> lgtm.link.v1.Finding
+	6,   // 100: lgtm.link.v1.FinishTaskResult.state:type_name -> lgtm.link.v1.TaskState
+	8,   // 101: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
+	66,  // 102: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
+	8,   // 103: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
+	102, // 104: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
+	68,  // 105: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
+	13,  // 106: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
+	14,  // 107: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
+	75,  // 108: lgtm.link.v1.CloseReviewRoundRequest.repeats:type_name -> lgtm.link.v1.FindingGroup
+	15,  // 109: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
+	78,  // 110: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
+	16,  // 111: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
+	101, // 112: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	2,   // 113: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	83,  // 114: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
+	3,   // 115: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
+	18,  // 116: lgtm.link.v1.ProjectSummary.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	3,   // 117: lgtm.link.v1.ReadProjectResult.lead_state:type_name -> lgtm.link.v1.WorkerState
+	18,  // 118: lgtm.link.v1.ReadProjectResult.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	32,  // 119: lgtm.link.v1.ReadProjectResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	0,   // 120: lgtm.link.v1.MessageProjectResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	17,  // 121: lgtm.link.v1.MergeProjectResult.outcome:type_name -> lgtm.link.v1.MergeProjectOutcome
+	96,  // 122: lgtm.link.v1.ListPlanResult.lines:type_name -> lgtm.link.v1.PlanLine
+	19,  // 123: lgtm.link.v1.PlanLine.state:type_name -> lgtm.link.v1.PlanGoalState
+	19,  // 124: lgtm.link.v1.SetPlanGoalRequest.state:type_name -> lgtm.link.v1.PlanGoalState
+	125, // [125:125] is the sub-list for method output_type
+	125, // [125:125] is the sub-list for method input_type
+	125, // [125:125] is the sub-list for extension type_name
+	125, // [125:125] is the sub-list for extension extendee
+	0,   // [0:125] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }
@@ -1658,6 +9009,32 @@ func file_lgtm_link_v1_tools_proto_init() {
 		(*CallToolRequest_ReadWorker)(nil),
 		(*CallToolRequest_StopWorker)(nil),
 		(*CallToolRequest_ListWorkers)(nil),
+		(*CallToolRequest_PlanSprint)(nil),
+		(*CallToolRequest_UpdateSprint)(nil),
+		(*CallToolRequest_MoveSprint)(nil),
+		(*CallToolRequest_AddTasks)(nil),
+		(*CallToolRequest_UpdateTask)(nil),
+		(*CallToolRequest_AssignTask)(nil),
+		(*CallToolRequest_ListTasks)(nil),
+		(*CallToolRequest_ReadTask)(nil),
+		(*CallToolRequest_ClaimTask)(nil),
+		(*CallToolRequest_FinishTask)(nil),
+		(*CallToolRequest_Post)(nil),
+		(*CallToolRequest_ReadPosts)(nil),
+		(*CallToolRequest_WriteEndResult)(nil),
+		(*CallToolRequest_MoveProject)(nil),
+		(*CallToolRequest_StartReviewRound)(nil),
+		(*CallToolRequest_CloseReviewRound)(nil),
+		(*CallToolRequest_StartProject)(nil),
+		(*CallToolRequest_ListProjects)(nil),
+		(*CallToolRequest_ReadProject)(nil),
+		(*CallToolRequest_MessageProject)(nil),
+		(*CallToolRequest_StopProject)(nil),
+		(*CallToolRequest_MergeProject)(nil),
+		(*CallToolRequest_ArchiveProject)(nil),
+		(*CallToolRequest_ListPlan)(nil),
+		(*CallToolRequest_SetPlanGoal)(nil),
+		(*CallToolRequest_RemovePlanGoal)(nil),
 	}
 	file_lgtm_link_v1_tools_proto_msgTypes[1].OneofWrappers = []any{
 		(*CallToolResponse_StartWorker)(nil),
@@ -1665,18 +9042,66 @@ func file_lgtm_link_v1_tools_proto_init() {
 		(*CallToolResponse_ReadWorker)(nil),
 		(*CallToolResponse_StopWorker)(nil),
 		(*CallToolResponse_ListWorkers)(nil),
+		(*CallToolResponse_PlanSprint)(nil),
+		(*CallToolResponse_UpdateSprint)(nil),
+		(*CallToolResponse_MoveSprint)(nil),
+		(*CallToolResponse_AddTasks)(nil),
+		(*CallToolResponse_UpdateTask)(nil),
+		(*CallToolResponse_AssignTask)(nil),
+		(*CallToolResponse_ListTasks)(nil),
+		(*CallToolResponse_ReadTask)(nil),
+		(*CallToolResponse_ClaimTask)(nil),
+		(*CallToolResponse_FinishTask)(nil),
+		(*CallToolResponse_Post)(nil),
+		(*CallToolResponse_ReadPosts)(nil),
+		(*CallToolResponse_WriteEndResult)(nil),
+		(*CallToolResponse_MoveProject)(nil),
+		(*CallToolResponse_StartReviewRound)(nil),
+		(*CallToolResponse_CloseReviewRound)(nil),
+		(*CallToolResponse_StartProject)(nil),
+		(*CallToolResponse_ListProjects)(nil),
+		(*CallToolResponse_ReadProject)(nil),
+		(*CallToolResponse_MessageProject)(nil),
+		(*CallToolResponse_StopProject)(nil),
+		(*CallToolResponse_MergeProject)(nil),
+		(*CallToolResponse_ArchiveProject)(nil),
+		(*CallToolResponse_ListPlan)(nil),
+		(*CallToolResponse_SetPlanGoal)(nil),
+		(*CallToolResponse_RemovePlanGoal)(nil),
 		(*CallToolResponse_Refusal)(nil),
 	}
 	file_lgtm_link_v1_tools_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[3].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[14].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[16].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[21].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[23].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[27].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[33].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[35].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[37].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[38].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[40].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[42].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[46].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[47].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[48].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[50].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[52].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[57].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[59].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[65].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[70].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[76].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[77].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_tools_proto_rawDesc), len(file_lgtm_link_v1_tools_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   14,
+			NumEnums:      20,
+			NumMessages:   81,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

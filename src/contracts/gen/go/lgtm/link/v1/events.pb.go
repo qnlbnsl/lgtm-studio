@@ -102,6 +102,12 @@ type Event struct {
 	//	*Event_RepositoryMade
 	//	*Event_AgentStarts
 	//	*Event_MessageDelivered
+	//	*Event_RequestAsked
+	//	*Event_RequestClosed
+	//	*Event_AccountUsageObserved
+	//	*Event_RepositoryCloned
+	//	*Event_BranchMerged
+	//	*Event_BranchLogSeen
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -266,6 +272,60 @@ func (x *Event) GetMessageDelivered() *MessageDelivered {
 	return nil
 }
 
+func (x *Event) GetRequestAsked() *RequestAsked {
+	if x != nil {
+		if x, ok := x.Report.(*Event_RequestAsked); ok {
+			return x.RequestAsked
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetRequestClosed() *RequestClosed {
+	if x != nil {
+		if x, ok := x.Report.(*Event_RequestClosed); ok {
+			return x.RequestClosed
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetAccountUsageObserved() *AccountUsageObserved {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AccountUsageObserved); ok {
+			return x.AccountUsageObserved
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetRepositoryCloned() *RepositoryCloned {
+	if x != nil {
+		if x, ok := x.Report.(*Event_RepositoryCloned); ok {
+			return x.RepositoryCloned
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetBranchMerged() *BranchMerged {
+	if x != nil {
+		if x, ok := x.Report.(*Event_BranchMerged); ok {
+			return x.BranchMerged
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetBranchLogSeen() *BranchLogSeen {
+	if x != nil {
+		if x, ok := x.Report.(*Event_BranchLogSeen); ok {
+			return x.BranchLogSeen
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -330,6 +390,36 @@ type Event_MessageDelivered struct {
 	MessageDelivered *MessageDelivered `protobuf:"bytes,24,opt,name=message_delivered,json=messageDelivered,proto3,oneof"`
 }
 
+type Event_RequestAsked struct {
+	// A request that an agent waits on. Stage 1.
+	RequestAsked *RequestAsked `protobuf:"bytes,40,opt,name=request_asked,json=requestAsked,proto3,oneof"`
+}
+
+type Event_RequestClosed struct {
+	// The adapter withdrew a waiting request. Stage 1.
+	RequestClosed *RequestClosed `protobuf:"bytes,41,opt,name=request_closed,json=requestClosed,proto3,oneof"`
+}
+
+type Event_AccountUsageObserved struct {
+	// The limits of an account, as the machine read them. Stage 1.
+	AccountUsageObserved *AccountUsageObserved `protobuf:"bytes,42,opt,name=account_usage_observed,json=accountUsageObserved,proto3,oneof"`
+}
+
+type Event_RepositoryCloned struct {
+	// The clone of a tracked repository, or a fixed refusal. Stage 1.
+	RepositoryCloned *RepositoryCloned `protobuf:"bytes,43,opt,name=repository_cloned,json=repositoryCloned,proto3,oneof"`
+}
+
+type Event_BranchMerged struct {
+	// The merge of a project's branch, or a fixed refusal. Stage 1.
+	BranchMerged *BranchMerged `protobuf:"bytes,44,opt,name=branch_merged,json=branchMerged,proto3,oneof"`
+}
+
+type Event_BranchLogSeen struct {
+	// The latest commits of a branch, or a fixed refusal. Stage 1.
+	BranchLogSeen *BranchLogSeen `protobuf:"bytes,45,opt,name=branch_log_seen,json=branchLogSeen,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -353,6 +443,18 @@ func (*Event_RepositoryMade) isEvent_Report() {}
 func (*Event_AgentStarts) isEvent_Report() {}
 
 func (*Event_MessageDelivered) isEvent_Report() {}
+
+func (*Event_RequestAsked) isEvent_Report() {}
+
+func (*Event_RequestClosed) isEvent_Report() {}
+
+func (*Event_AccountUsageObserved) isEvent_Report() {}
+
+func (*Event_RepositoryCloned) isEvent_Report() {}
+
+func (*Event_BranchMerged) isEvent_Report() {}
+
+func (*Event_BranchLogSeen) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -711,7 +813,8 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\"\x8d\a\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/usage.proto\"\xcb\n" +
+	"\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -731,7 +834,13 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x11harness_described\x18\x15 \x01(\v2\x1e.lgtm.link.v1.HarnessDescribedH\x00R\x10harnessDescribed\x12G\n" +
 	"\x0frepository_made\x18\x16 \x01(\v2\x1c.lgtm.link.v1.RepositoryMadeH\x00R\x0erepositoryMade\x12>\n" +
 	"\fagent_starts\x18\x17 \x01(\v2\x19.lgtm.link.v1.AgentStartsH\x00R\vagentStarts\x12M\n" +
-	"\x11message_delivered\x18\x18 \x01(\v2\x1e.lgtm.link.v1.MessageDeliveredH\x00R\x10messageDeliveredB\b\n" +
+	"\x11message_delivered\x18\x18 \x01(\v2\x1e.lgtm.link.v1.MessageDeliveredH\x00R\x10messageDelivered\x12A\n" +
+	"\rrequest_asked\x18( \x01(\v2\x1a.lgtm.link.v1.RequestAskedH\x00R\frequestAsked\x12D\n" +
+	"\x0erequest_closed\x18) \x01(\v2\x1b.lgtm.link.v1.RequestClosedH\x00R\rrequestClosed\x12Z\n" +
+	"\x16account_usage_observed\x18* \x01(\v2\".lgtm.link.v1.AccountUsageObservedH\x00R\x14accountUsageObserved\x12M\n" +
+	"\x11repository_cloned\x18+ \x01(\v2\x1e.lgtm.link.v1.RepositoryClonedH\x00R\x10repositoryCloned\x12A\n" +
+	"\rbranch_merged\x18, \x01(\v2\x1a.lgtm.link.v1.BranchMergedH\x00R\fbranchMerged\x12E\n" +
+	"\x0fbranch_log_seen\x18- \x01(\v2\x1b.lgtm.link.v1.BranchLogSeenH\x00R\rbranchLogSeenB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\x04R\athrough\"\xf8\x01\n" +
@@ -792,6 +901,12 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*RepositoryMade)(nil),        // 15: lgtm.link.v1.RepositoryMade
 	(*AgentStarts)(nil),           // 16: lgtm.link.v1.AgentStarts
 	(*MessageDelivered)(nil),      // 17: lgtm.link.v1.MessageDelivered
+	(*RequestAsked)(nil),          // 18: lgtm.link.v1.RequestAsked
+	(*RequestClosed)(nil),         // 19: lgtm.link.v1.RequestClosed
+	(*AccountUsageObserved)(nil),  // 20: lgtm.link.v1.AccountUsageObserved
+	(*RepositoryCloned)(nil),      // 21: lgtm.link.v1.RepositoryCloned
+	(*BranchMerged)(nil),          // 22: lgtm.link.v1.BranchMerged
+	(*BranchLogSeen)(nil),         // 23: lgtm.link.v1.BranchLogSeen
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	7,  // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -807,12 +922,18 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	15, // 10: lgtm.link.v1.Event.repository_made:type_name -> lgtm.link.v1.RepositoryMade
 	16, // 11: lgtm.link.v1.Event.agent_starts:type_name -> lgtm.link.v1.AgentStarts
 	17, // 12: lgtm.link.v1.Event.message_delivered:type_name -> lgtm.link.v1.MessageDelivered
-	4,  // 13: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	18, // 13: lgtm.link.v1.Event.request_asked:type_name -> lgtm.link.v1.RequestAsked
+	19, // 14: lgtm.link.v1.Event.request_closed:type_name -> lgtm.link.v1.RequestClosed
+	20, // 15: lgtm.link.v1.Event.account_usage_observed:type_name -> lgtm.link.v1.AccountUsageObserved
+	21, // 16: lgtm.link.v1.Event.repository_cloned:type_name -> lgtm.link.v1.RepositoryCloned
+	22, // 17: lgtm.link.v1.Event.branch_merged:type_name -> lgtm.link.v1.BranchMerged
+	23, // 18: lgtm.link.v1.Event.branch_log_seen:type_name -> lgtm.link.v1.BranchLogSeen
+	4,  // 19: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -822,6 +943,8 @@ func file_lgtm_link_v1_events_proto_init() {
 	}
 	file_lgtm_link_v1_agents_proto_init()
 	file_lgtm_link_v1_folders_proto_init()
+	file_lgtm_link_v1_requests_proto_init()
+	file_lgtm_link_v1_usage_proto_init()
 	file_lgtm_link_v1_events_proto_msgTypes[0].OneofWrappers = []any{
 		(*Event_Facts)(nil),
 		(*Event_HarnessesFound)(nil),
@@ -835,6 +958,12 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_RepositoryMade)(nil),
 		(*Event_AgentStarts)(nil),
 		(*Event_MessageDelivered)(nil),
+		(*Event_RequestAsked)(nil),
+		(*Event_RequestClosed)(nil),
+		(*Event_AccountUsageObserved)(nil),
+		(*Event_RepositoryCloned)(nil),
+		(*Event_BranchMerged)(nil),
+		(*Event_BranchLogSeen)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[4].OneofWrappers = []any{}

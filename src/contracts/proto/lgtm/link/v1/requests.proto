@@ -1,0 +1,227 @@
+// Requests that an agent waits on, and their answers. Stage 1, part 2.
+//
+// A request travels as an event and its answer as a command. The runner holds the adapter's
+// request and reports it with RequestAsked, numbered with the agent's output, so that the card sits
+// after the tool call that it is about. The server decides the request in the write that applies
+// the event: it answers at once through the agent's level or a standing rule, or it stores the
+// request as open. An answer travels with the command AnswerRequest. The runner writes the answer
+// to the adapter, and the command is done.
+//
+// The runner answers a request without the server only for the tools of the MCP server lgtm, and
+// for a request that it cannot hold. It never selects an option of the kind allow_always or
+// reject_always, and never a Codex option that grants for the session.
+//
+// Every text of a request for display passes the client's filter and is masked. A path, a folder,
+// a host and a tool name are keys: they are never changed, and the runner leaves out a key that
+// holds a secret. The runner resolves each path against the session's folder and follows links.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "lgtm/link/v1/agents.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// RequestAsked reports one request that an agent waits on. It must match the agent, start and
+// producing run. The ordered sender numbers it after the ThreadOutput of the tool call it names.
+// At most 49,152 bytes when encoded, as every event.
+message RequestAsked {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to which the request belongs.
+  string start_id = 2;
+  // The producing run, including on replay.
+  string run_id = 3;
+  // The turn in which the agent asked.
+  uint64 turn = 4;
+  // The runner's number of the request within the start, from 1.
+  uint64 request = 5;
+  // The ThreadOutput item of the tool call that the request is about. Absent when it names none.
+  optional string item_id = 6;
+  // What the agent asks. Exactly one is present.
+  oneof body {
+    // A request for permission to act.
+    PermissionAsked permission = 7;
+    // A question of the harness to the owner.
+    QuestionAsked question = 8;
+  }
+}
+
+// PermissionAsked is a request for permission to act.
+message PermissionAsked {
+  // The one action of the request, which the runner reads from the adapter's request.
+  RequestAction action = 1;
+  // The masked title, at most 512 bytes.
+  string title = 2;
+  // What the request acts on. Absent for a Mode or Sandbox request.
+  oneof subject {
+    // The command text as the harness shows it, masked, at most 8,192 bytes.
+    string command = 3;
+    // The files that a Read or Edit request names.
+    RequestFiles files = 4;
+    // The network host of a Fetch request, at most 255 bytes.
+    string host = 5;
+    // The tool of a Tool request.
+    RequestTool tool = 6;
+  }
+  // A command's folder as the harness names it, at most 8,192 bytes. Absent when the harness names
+  // none.
+  optional string folder = 7;
+  // The masked preview, at most 4,096 bytes: the tool's input or the plan.
+  string preview = 8;
+  // True when a text or a list above was shortened.
+  bool cut = 9;
+  // The choices of a Mode request, at most 8, none above the agent's level. Empty for every other
+  // action.
+  repeated RequestChoice choices = 10;
+}
+
+// RequestFiles holds the files of a Read or Edit request.
+message RequestFiles {
+  // The resolved paths, at most 32, each at most 1,024 bytes.
+  repeated string paths = 1;
+  // True when a path could not be resolved and was left out.
+  bool unresolved = 2;
+}
+
+// RequestTool names a tool of the harness or of a tool server.
+message RequestTool {
+  // The tool server, at most 128 bytes. Empty for a tool of the harness itself.
+  string server = 1;
+  // The tool's name, at most 128 bytes.
+  string name = 2;
+}
+
+// RequestChoice is one option of a Mode request.
+message RequestChoice {
+  // The runner's number of the adapter's option.
+  uint32 id = 1;
+  // The masked label, at most 128 bytes.
+  string label = 2;
+  // True for a choice that allows the change.
+  bool allows = 3;
+  // The level of the mode that an allowing choice sets.
+  PermissionLevel level = 4;
+}
+
+// QuestionAsked is a form of questions that the harness asks the owner.
+message QuestionAsked {
+  // The masked message above the questions, at most 4,096 bytes.
+  string message = 1;
+  // The questions, from 1 to 4.
+  repeated Question questions = 2;
+}
+
+// Question is one question of a form.
+message Question {
+  // The masked short header, at most 128 bytes.
+  string header = 1;
+  // The masked question, at most 2,048 bytes.
+  string text = 2;
+  // The options to choose from, at most 8. Empty for a question of free text.
+  repeated QuestionOption options = 3;
+  // True when several options may be chosen.
+  bool multiple = 4;
+  // True when the owner may write an answer of their own.
+  bool own_text = 5;
+}
+
+// QuestionOption is one option of a question.
+message QuestionOption {
+  // The masked label, at most 256 bytes.
+  string label = 1;
+  // The masked description, at most 1,024 bytes.
+  string description = 2;
+}
+
+// RequestClosed reports that the adapter withdrew a waiting request. It must match the agent,
+// start and producing run, and name a request of that start.
+message RequestClosed {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to which the request belongs.
+  string start_id = 2;
+  // The producing run, including on replay.
+  string run_id = 3;
+  // The runner's number of the request within the start.
+  uint64 request = 4;
+}
+
+// AnswerRequest answers one waiting request. The command expires after 2 minutes.
+// Done means the runner wrote the answer to the adapter. Failed means the request no longer waits.
+// The server closes a request whose AnswerRequest fails, expires, is unsupported or times out as
+// not delivered, unless it closed already.
+message AnswerRequest {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start to which the request belongs.
+  string start_id = 2;
+  // The runner's number of the request within the start.
+  uint64 request = 3;
+  // The answer. Exactly one is present.
+  oneof answer {
+    // Allow or deny a permission request once.
+    RequestDecision decision = 4;
+    // A RequestChoice.id of a Mode request.
+    uint32 choice = 5;
+    // The answers of a question.
+    QuestionAnswers answers = 6;
+  }
+}
+
+// RequestDecision allows or denies a permission request once.
+enum RequestDecision {
+  REQUEST_DECISION_UNSPECIFIED = 0;
+  // Allow: the runner selects the first option of the kind allow_once, or on Codex's request for
+  // more sandbox permissions the option that grants them for this turn only.
+  REQUEST_DECISION_ALLOW = 1;
+  // Deny: the runner selects the option of the kind reject_once that lets the turn continue, which
+  // is Codex's decline before its cancel, or else the first option of the kind reject_once.
+  REQUEST_DECISION_DENY = 2;
+}
+
+// QuestionAnswers holds the answers of a form.
+message QuestionAnswers {
+  // One answer for each question, in order.
+  repeated QuestionAnswer answers = 1;
+}
+
+// QuestionAnswer is the answer of one question.
+message QuestionAnswer {
+  // The indexes of the chosen options in Question.options.
+  repeated uint32 options = 1;
+  // The owner's own text, at most 4,096 bytes. Absent when the owner wrote none.
+  optional string text = 2;
+}
+
+// SetLevel sets the mode of a living session to the level. The command expires after 2 minutes.
+// Done means the adapter confirmed the mode.
+message SetLevel {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The start whose session changes its mode.
+  string start_id = 2;
+  // The new level of the agent.
+  PermissionLevel level = 3;
+}
+
+// RequestAction is the one action of a permission request. The kind of the adapter's tool call
+// decides it: read and search are Read; edit, delete and move are Edit; execute is Execute; fetch
+// is Fetch; switch_mode is Mode; any other kind is Tool.
+enum RequestAction {
+  REQUEST_ACTION_UNSPECIFIED = 0;
+  // Reading or searching files.
+  REQUEST_ACTION_READ = 1;
+  // Changing, deleting or moving files.
+  REQUEST_ACTION_EDIT = 2;
+  // Running a shell command.
+  REQUEST_ACTION_EXECUTE = 3;
+  // Reaching a network host.
+  REQUEST_ACTION_FETCH = 4;
+  // Calling a named tool of the harness or of a tool server.
+  REQUEST_ACTION_TOOL = 5;
+  // Changing the session's mode, such as leaving plan mode.
+  REQUEST_ACTION_MODE = 6;
+  // Widening the harness's own sandbox, which Codex asks for.
+  REQUEST_ACTION_SANDBOX = 7;
+}

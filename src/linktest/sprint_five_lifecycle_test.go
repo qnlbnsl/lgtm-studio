@@ -222,7 +222,7 @@ func sprintFiveInstructions(digest []byte) string {
 // adapter receives the start's secret through the environment. A script without a session/new
 // expectation is unchanged.
 func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clienttest.Options) []byte {
-	if len(start.GetInstructionsSha256()) == 0 && !start.GetOffersTools() {
+	if len(start.GetInstructionsSha256()) == 0 && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 		return script
 	}
 	var scenario map[string]json.RawMessage
@@ -240,7 +240,7 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clientt
 			continue
 		}
 		want := sprintFiveSessionNew(params.CWD, start)
-		if start.GetOffersTools() {
+		if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 			var helper string
 			if opts.Runner != nil {
 				helper = opts.Runner.HelperExecutable

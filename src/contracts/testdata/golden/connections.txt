@@ -1,0 +1,35 @@
+rpc lgtm.v1.ConnectionService.ListGitHubAccounts lgtm.v1.ListGitHubAccountsRequest lgtm.v1.ListGitHubAccountsResponse
+rpc lgtm.v1.ConnectionService.ConnectGitHub lgtm.v1.ConnectGitHubRequest lgtm.v1.ConnectGitHubResponse
+rpc lgtm.v1.ConnectionService.DisconnectGitHub lgtm.v1.DisconnectGitHubRequest lgtm.v1.DisconnectGitHubResponse
+rpc lgtm.v1.ConnectionService.SearchGitHubRepositories lgtm.v1.SearchGitHubRepositoriesRequest lgtm.v1.SearchGitHubRepositoriesResponse
+message lgtm.v1.ListGitHubAccountsRequest
+message lgtm.v1.ListGitHubAccountsResponse
+  1 accounts lgtm.v1.GitHubAccount repeated
+message lgtm.v1.GitHubAccount
+  1 login string
+  2 connected_at google.protobuf.Timestamp
+  3 refused bool
+message lgtm.v1.ConnectGitHubRequest
+  1 token string
+message lgtm.v1.ConnectGitHubResponse
+  1 account lgtm.v1.GitHubAccount
+message lgtm.v1.DisconnectGitHubRequest
+  1 login string
+message lgtm.v1.DisconnectGitHubResponse
+message lgtm.v1.SearchGitHubRepositoriesRequest
+  1 login string optional
+  2 query string
+  3 page_token string optional
+message lgtm.v1.SearchGitHubRepositoriesResponse
+  1 repositories lgtm.v1.GitHubRepository repeated
+  2 next_page_token string optional
+message lgtm.v1.GitHubRepository
+  1 login string
+  2 full_name string
+  3 private bool
+  4 description string
+  5 default_branch string
+  6 https_link string
+  7 ssh_link string
+  8 pushed_at google.protobuf.Timestamp
+  9 repository_id string optional

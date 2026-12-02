@@ -4,6 +4,10 @@ rpc lgtm.v1.AgentService.WatchHarnessChoices lgtm.v1.WatchHarnessChoicesRequest 
 rpc lgtm.v1.AgentService.SendMessage lgtm.v1.SendMessageRequest lgtm.v1.SendMessageResponse
 rpc lgtm.v1.AgentService.CancelReply lgtm.v1.CancelReplyRequest lgtm.v1.CancelReplyResponse
 rpc lgtm.v1.AgentService.StopAgent lgtm.v1.StopAgentRequest lgtm.v1.StopAgentResponse
+rpc lgtm.v1.AgentService.ResumeAgent lgtm.v1.ResumeAgentRequest lgtm.v1.ResumeAgentResponse
+rpc lgtm.v1.AgentService.ListThreadItems lgtm.v1.ListThreadItemsRequest lgtm.v1.ListThreadItemsResponse
+rpc lgtm.v1.AgentService.GetToolOutput lgtm.v1.GetToolOutputRequest lgtm.v1.GetToolOutputResponse
+rpc lgtm.v1.AgentService.SetAgentLevel lgtm.v1.SetAgentLevelRequest lgtm.v1.SetAgentLevelResponse
 message lgtm.v1.WatchAgentsRequest
 message lgtm.v1.WatchAgentsResponse
   1 all lgtm.v1.AgentList oneof=change
@@ -37,12 +41,16 @@ message lgtm.v1.Agent
   22 branch string optional
   23 worktree_path string optional
   24 lost_at google.protobuf.Timestamp optional
+  25 requested_level lgtm.v1.PermissionLevel optional
+  26 team_id string optional
 enum lgtm.v1.AgentRole
   0 AGENT_ROLE_UNSPECIFIED
   1 AGENT_ROLE_PROJECT_LEAD
   2 AGENT_ROLE_BUILDER
   3 AGENT_ROLE_TEST_WRITER
   4 AGENT_ROLE_REVIEWER
+  5 AGENT_ROLE_TEAM_LEAD
+  6 AGENT_ROLE_REPOSITORY_AGENT
 enum lgtm.v1.AgentState
   0 AGENT_STATE_UNSPECIFIED
   1 AGENT_STATE_STARTING
@@ -74,6 +82,9 @@ enum lgtm.v1.AgentFailureReason
   17 AGENT_FAILURE_REASON_SESSION_MISSING
   18 AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING
   19 AGENT_FAILURE_REASON_WORKTREE_REFUSED
+  20 AGENT_FAILURE_REASON_MACHINE_RESTARTED
+  21 AGENT_FAILURE_REASON_CLIENT_UPDATED
+  22 AGENT_FAILURE_REASON_ACCOUNT_CHANGED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -97,6 +108,9 @@ message lgtm.v1.ThreadItem
   9 origin lgtm.v1.MessageOrigin
   10 delivery lgtm.v1.MessageDelivery
   11 origin_agent_id string optional
+  12 request_id string optional
+  13 references lgtm.v1.MessageReference repeated
+  14 post_id string optional
 message lgtm.v1.ThreadTool
   1 title string
   2 status lgtm.v1.ToolStatus
@@ -113,6 +127,7 @@ enum lgtm.v1.ThreadItemKind
   2 THREAD_ITEM_KIND_AGENT
   3 THREAD_ITEM_KIND_TOOLS
   4 THREAD_ITEM_KIND_NOTE
+  5 THREAD_ITEM_KIND_REQUEST
 enum lgtm.v1.ThreadNoteKind
   0 THREAD_NOTE_KIND_UNSPECIFIED
   1 THREAD_NOTE_KIND_CANCELLED
@@ -131,6 +146,12 @@ enum lgtm.v1.ThreadNoteKind
   14 THREAD_NOTE_KIND_AGENT_FAILED
   15 THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
   16 THREAD_NOTE_KIND_AGENT_RESUMED
+  17 THREAD_NOTE_KIND_MACHINE_RESTARTED
+  18 THREAD_NOTE_KIND_CLIENT_UPDATED
+  19 THREAD_NOTE_KIND_LEVEL_CHANGED
+  20 THREAD_NOTE_KIND_LEVEL_NOT_LOWERED
+  21 THREAD_NOTE_KIND_LEVEL_NOT_RAISED
+  22 THREAD_NOTE_KIND_MODE_SET_BACK
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change
@@ -167,6 +188,7 @@ enum lgtm.v1.HarnessDescriptionFailure
 message lgtm.v1.SendMessageRequest
   1 agent_id string
   2 text string
+  3 references lgtm.v1.MessageReference repeated
 message lgtm.v1.SendMessageResponse
   1 turn uint64
   2 item uint64
@@ -190,9 +212,6 @@ enum lgtm.v1.ToolStatus
   2 TOOL_STATUS_IN_PROGRESS
   3 TOOL_STATUS_COMPLETED
   4 TOOL_STATUS_FAILED
-rpc lgtm.v1.AgentService.ResumeAgent lgtm.v1.ResumeAgentRequest lgtm.v1.ResumeAgentResponse
-rpc lgtm.v1.AgentService.ListThreadItems lgtm.v1.ListThreadItemsRequest lgtm.v1.ListThreadItemsResponse
-rpc lgtm.v1.AgentService.GetToolOutput lgtm.v1.GetToolOutputRequest lgtm.v1.GetToolOutputResponse
 message lgtm.v1.ResumeAgentRequest
   1 agent_id string
   2 text string optional
@@ -233,6 +252,13 @@ enum lgtm.v1.ToolKind
   7 TOOL_KIND_THINK
   8 TOOL_KIND_FETCH
   9 TOOL_KIND_OTHER
+message lgtm.v1.MessageReference
+  1 task_id string oneof=target
+  2 statement_number uint32 oneof=target
+message lgtm.v1.SetAgentLevelRequest
+  1 agent_id string
+  2 level lgtm.v1.PermissionLevel
+message lgtm.v1.SetAgentLevelResponse
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
@@ -242,3 +268,4 @@ connect AgentServiceStopAgentProcedure /lgtm.v1.AgentService/StopAgent
 connect AgentServiceResumeAgentProcedure /lgtm.v1.AgentService/ResumeAgent
 connect AgentServiceListThreadItemsProcedure /lgtm.v1.AgentService/ListThreadItems
 connect AgentServiceGetToolOutputProcedure /lgtm.v1.AgentService/GetToolOutput
+connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel

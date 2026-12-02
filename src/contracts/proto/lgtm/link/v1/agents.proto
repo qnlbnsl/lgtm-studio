@@ -21,9 +21,24 @@
 // Withhold unsafe keys and refuse folders whose required name, path, branch or commit is unsafe.
 // Strip origin credentials before checking the origin. Keep harness standard error local.
 // Use fixed reason values so the server can choose the public sentence.
+//
+// From stage 1, a request that an agent waits on passes the same filter: its title, command,
+// preview, labels and question texts are masked display text, and a path, a folder, a host and a
+// tool name are keys. A key that holds a secret is left out, never changed. RequestAsked and
+// RequestClosed in requests.proto carry them.
+//
+// From stage 1, each agent runs in a keeper of its own that outlives the client process. A new
+// client process that finds a command of an agent that the older process began and did not finish
+// asks the agent's keeper first. A command that the keeper took is answered with the keeper's
+// outcome, and the client waits for it when the keeper has none yet. A command that the keeper
+// never took is handed to it then, because it never reached the agent. A command of an agent whose
+// keeper is gone is answered with COMMAND_OUTCOME_INTERRUPTED, as before. The keeper protocol is
+// lgtm.keeper.v1 in keeper.proto.
 syntax = "proto3";
 
 package lgtm.link.v1;
+
+import "lgtm/link/v1/usage.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -35,6 +50,11 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/li
 // the local slots. Send an empty list when there are no held starts and never exceed 64.
 // Order the entries by start identifier. Use canonical version 7 identifiers for each
 // correlation. Reject duplicate agents or starts.
+//
+// From stage 1, a start whose keeper outlived an earlier client process, and which the reporting
+// process has attached, is reported with kept set and with the reporting process's run. The new
+// process numbers its first AgentStarts before it takes the first report from any keeper, so every
+// report of a kept start arrives with a run that the server has already adopted.
 //
 // Apply only the first valid inventory on the current approved stream above both
 // Hello.last_event_number and Welcome.last_event_number.
@@ -67,6 +87,14 @@ message HeldAgentStart {
   string run_id = 3;
   // Whether any process in the managed group lives.
   bool process_alive = 4;
+  // True when the start's keeper outlived an earlier client process and the reporting process has
+  // attached it. run_id then names the reporting process's run, and the server adopts a living
+  // start of a working or idle agent into that run.
+  bool kept = 5;
+  // For a kept start, the numbers of the requests that still wait in its keeper, at most 16. The
+  // server keeps those requests open and closes the start's other open requests as client
+  // restarted. Empty for a start that is not kept.
+  repeated uint64 open_requests = 6;
 }
 
 // StartAgent runs the initial turn of a new start of an agent. The command expires after
@@ -79,22 +107,32 @@ message HeldAgentStart {
 // AGENT_REPORT_REASON_OTHER. An adapter that cannot find the session fails the start with
 // AGENT_REPORT_REASON_SESSION_MISSING. The runner then sets the mode, the model and the effort,
 // writes the goal field as the message that opens the first turn of this start, and reports
-// AgentStarted with the session's identifier.
+// AgentStarted with the session's identifier. From stage 1, a resume may carry an empty goal: the
+// runner then resumes the session, writes no message, and reports AgentStarted, and opening_turn
+// is 0. A start without resume_session_id still needs a nonblank goal.
 //
 // From revision 4, a start with a nonempty instructions_sha256 fetches its role instructions with
 // LinkService.GetStartInstructions and compares their SHA-256 before it writes the goal. A start
 // whose instructions cannot be fetched, or do not match, within the start's 120 seconds fails with
-// AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. With offers_tools, the runner gives the session one
-// MCP server named lgtm, the client program in the role tools, and the rule that allows its tools.
+// AGENT_REPORT_REASON_INSTRUCTIONS_MISSING. From stage 1, a start with a tool_set other than
+// AGENT_TOOL_SET_UNSPECIFIED gets one MCP server named lgtm, the client program in the role tools,
+// and the rule that allows its tools. The tool server lists only the tools of that set.
 //
 // From revision 4, a start with worktree_branch makes a new worktree in the client's workspace,
 // in a folder named after the agent, and runs there. resolved_path and first_commit then name the
 // lead's checkout, which the runner validates as below and reads without claiming it. When the
 // branch exists and no other worktree holds it, the worktree checks it out. When it does not
-// exist, the runner creates it from the commit that the lead's checkout holds at that moment.
-// A worktree that cannot be made fails the start with AGENT_REPORT_REASON_WORKTREE_REFUSED.
+// exist, the runner creates it from the commit that the lead's checkout holds at that moment, or,
+// from stage 1, from worktree_start_point when it is present. A worktree_start_point that names
+// nothing in the checkout fails the start with AGENT_REPORT_REASON_WORKTREE_REFUSED. A worktree
+// that cannot be made fails the start with AGENT_REPORT_REASON_WORKTREE_REFUSED.
 // A resume of a worker with a worktree names the stored worktree in resolved_path and carries no
-// worktree_branch.
+// worktree_branch. From stage 1, a project's lead may also work in a worktree of its own, and the
+// runner never removes a worktree that another start still claims.
+//
+// From stage 1, a start with account_id checks the account that the harness is signed in with
+// before it writes the first message. A different or unverifiable account fails the start with
+// AGENT_REPORT_REASON_ACCOUNT_CHANGED, and the client describes the harness again.
 //
 // Open the exact saved checkout. Check its working-tree root and first commit and launch in the
 // same opened directory. For an unborn checkout compare an absent commit to an absent commit.
@@ -118,13 +156,14 @@ message StartAgent {
   optional string model_id = 6;
   // The effort identifier, at most 128 bytes. Absent for the adapter default.
   optional string effort_id = 7;
-  // The nonblank goal for the initial turn, at most 32,768 bytes. On a resume it holds the
-  // message that opens the first turn of this start.
+  // The goal for the initial turn, at most 32,768 bytes. On a resume it holds the message that
+  // opens the first turn of this start. It is nonblank, except on a resume that writes no message.
   string goal = 8;
   // The session to resume, screened as a key and at most 256 bytes. Absent for a new session.
   optional string resume_session_id = 9;
-  // True when the server offers LGTM Studio's tools to this start.
-  bool offers_tools = 10;
+  // Field 10 was offers_tools. Stage 1 replaced it by tool_set.
+  reserved 10;
+  reserved "offers_tools";
   // The SHA-256 of the start's composed role instructions, exactly 32 bytes. Empty when the start
   // has no instructions, and then the runner fetches none.
   bytes instructions_sha256 = 11;
@@ -137,8 +176,30 @@ message StartAgent {
   // The thread item number that opens this start's first turn: 1 for a new agent, and on a
   // resume the number of the item that holds the opening message. The runner numbers this
   // start's first turn with it, so its output, turn end, cancellation and steering name the
-  // same turn as the server.
+  // same turn as the server. It is 0 on a resume that writes no message.
   uint64 opening_turn = 14;
+  // Which of LGTM Studio's tools the start offers. Unspecified means no tools.
+  AgentToolSet tool_set = 15;
+  // The commit or the local branch from which the runner creates worktree_branch when that branch
+  // does not exist, at most 255 bytes. Absent means the commit that the checkout holds at that
+  // moment. Ignored when the branch exists or the start has no worktree_branch.
+  optional string worktree_start_point = 16;
+  // The opaque account identifier that the server selected for this start, 64 lowercase
+  // hexadecimal characters. Absent when the account is unknown, and then nothing is checked.
+  optional string account_id = 17;
+}
+
+// AgentToolSet is the set of LGTM Studio's tools that a start offers.
+enum AgentToolSet {
+  // The start offers no tools.
+  AGENT_TOOL_SET_UNSPECIFIED = 0;
+  // The tools of a lead: its workers, and from stage 1 the board, the posts and the end result.
+  // A team lead gets this set too, and the server refuses it the tools of a project lead.
+  AGENT_TOOL_SET_LEAD = 1;
+  // The tools of a worker: its tasks and the posts.
+  AGENT_TOOL_SET_WORKER = 2;
+  // The tools of a lead and the tools of the agent of a repository: projects, merges and the plan.
+  AGENT_TOOL_SET_REPOSITORY = 3;
 }
 
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.
@@ -325,6 +386,13 @@ message HarnessDescription {
   repeated HarnessModel models = 5;
   // True when the encoded size limit omitted choices.
   bool cut = 6;
+  // The opaque identifier of the account that the harness is signed in with, 64 lowercase
+  // hexadecimal characters. The client derives it with a local keyed hash. Absent when the
+  // account's identity is unknown.
+  optional string account_id = 7;
+  // The first complete reading of the account's limits. Absent when none was read. When present,
+  // its harness and account_id match this description.
+  AccountUsageObserved account_usage = 8;
 }
 
 // HarnessOption is one permission mode or effort choice.
@@ -545,13 +613,19 @@ enum ThreadOutputKind {
 // OutputNoteKind identifies a note the runner can emit.
 enum OutputNoteKind {
   OUTPUT_NOTE_KIND_UNSPECIFIED = 0;
-  // The runner refused a tool permission request.
+  // The runner refused a permission request by itself, without asking the server: a request that
+  // offers no allow_once option, a request beyond the sixteenth that waits, a request of a shape
+  // that the runner does not know, or a Mode request whose allowing choices were all above the
+  // agent's level.
   OUTPUT_NOTE_KIND_PERMISSION_REFUSED = 1;
+  // The runner set back a mode of the session that was above the agent's level.
+  OUTPUT_NOTE_KIND_MODE_SET_BACK = 2;
 }
 
 // TurnEnded reports the terminal observation for one exact turn, after its accepted output.
 // For a first turn, the ordered sender numbers TurnEnded after AgentStarted,
 // even if the turn produced no output.
+// From stage 1, the server closes every open request of the turn in the write that applies it.
 message TurnEnded {
   // The identifier of the agent.
   string agent_id = 1;
@@ -563,6 +637,9 @@ message TurnEnded {
   uint64 turn = 4;
   // The fixed result of the turn.
   TurnOutcome outcome = 5;
+  // The tokens that the turn used, one row for each model, at most 16 rows. Empty when the harness
+  // reported no counts.
+  repeated TurnModelUsage usage = 6;
 }
 
 // TurnOutcome gives the observed end of a turn.
@@ -588,6 +665,9 @@ enum TurnOutcome {
 // A new run can confirm an earlier or unknown start after checking saved guards, excluding
 // in-flight launch and durably refusing use of that start. This is cleanup only and supplies
 // no producer binding or permission to revive the lead.
+// From stage 1, the server closes every open request of the start in the write that applies it.
+// After AGENT_REPORT_REASON_MACHINE_RESTARTED the runner keeps the worktree, because the agent
+// resumes in it, and worktree_removed is false.
 message AgentEnded {
   // The identifier of the agent.
   string agent_id = 1;
@@ -611,6 +691,8 @@ message AgentEnded {
 // or other. An end uses adapter missing, signed out, folder changed, process ended, cancel ignored,
 // client restarted, stopped or other. From revision 4, an end uses folder changed when the
 // agent's folder was replaced during a later turn, and adapter missing when its adapter is gone.
+// From stage 1, a start failure and an end may use machine restarted, an end may use client
+// updated, and a start failure may use account changed.
 enum AgentReportReason {
   AGENT_REPORT_REASON_UNSPECIFIED = 0;
   // The required adapter was unavailable.
@@ -641,6 +723,15 @@ enum AgentReportReason {
   AGENT_REPORT_REASON_INSTRUCTIONS_MISSING = 13;
   // The worktree of the start's branch could not be made.
   AGENT_REPORT_REASON_WORKTREE_REFUSED = 14;
+  // The client proved by the boot identity that the start's processes ended with a restart of the
+  // machine.
+  AGENT_REPORT_REASON_MACHINE_RESTARTED = 15;
+  // A new client program could not keep the agent: its handover failed, or its keeper speaks
+  // another version of the keeper protocol.
+  AGENT_REPORT_REASON_CLIENT_UPDATED = 16;
+  // The account that the harness is signed in with differs from the start's account_id, or could
+  // not be verified.
+  AGENT_REPORT_REASON_ACCOUNT_CHANGED = 17;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

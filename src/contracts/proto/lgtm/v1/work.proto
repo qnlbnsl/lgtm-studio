@@ -1,0 +1,1313 @@
+// The board of a project: sprints, tasks, posts, the workflow, teams, the end result and reviews.
+// Stage 1, part 3.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// WorkService follows the work of projects and lets the owner act on it. Every call requires a
+// website session under the rules of AgentService. Each call that changes something requires
+// Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
+// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject,
+// DecideStatement and ApproveReviewRound.
+//
+// The server ships one workflow, the build loop. A file of the server's settings may replace it
+// for the whole server or for the projects of one repository. The first valid file in the order
+// repository, server, shipped is a project's effective workflow, and a new sprint keeps a copy of
+// it. When the owner moves a sprint or adds a task, the server sends the lead a message that says
+// what changed.
+service WorkService {
+  // WatchSprints sends every sprint of a project, or of every project of a repository, then each
+  // change.
+  rpc WatchSprints(WatchSprintsRequest) returns (stream WatchSprintsResponse);
+
+  // WatchTasks sends every task of a project, then each change.
+  rpc WatchTasks(WatchTasksRequest) returns (stream WatchTasksResponse);
+
+  // WatchChannels sends every channel of a project, with the owner's unread count and the count of
+  // posts that wait for a reply, then each change.
+  rpc WatchChannels(WatchChannelsRequest) returns (stream WatchChannelsResponse);
+
+  // WatchPosts sends every open post that needs a reply and the newest 500 posts of a project,
+  // then each change.
+  rpc WatchPosts(WatchPostsRequest) returns (stream WatchPostsResponse);
+
+  // ListPosts returns older posts of a channel, at most 200 at a time. It reads only.
+  rpc ListPosts(ListPostsRequest) returns (ListPostsResponse);
+
+  // CreatePost writes a post of the owner. It wakes the agent addressees by the same rule as an
+  // agent's post: only a post that needs a reply wakes them.
+  rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
+
+  // SetPostAnswered marks a post answered, or reopens a post that the owner closed.
+  rpc SetPostAnswered(SetPostAnsweredRequest) returns (SetPostAnsweredResponse);
+
+  // MarkChannelRead sets the owner's read mark of a channel.
+  rpc MarkChannelRead(MarkChannelReadRequest) returns (MarkChannelReadResponse);
+
+  // MoveSprint moves a sprint by any move of its workflow. Without override_gate, an unmet gate
+  // returns `failed_precondition` with the server's sentence. With it, the sprint's output records
+  // that the owner overrode the gate.
+  rpc MoveSprint(MoveSprintRequest) returns (MoveSprintResponse);
+
+  // RankSprint orders a sprint's card within its lane.
+  rpc RankSprint(RankSprintRequest) returns (RankSprintResponse);
+
+  // AddTask adds a task of the owner to a sprint whose lane is not done.
+  rpc AddTask(AddTaskRequest) returns (AddTaskResponse);
+
+  // GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
+  // reason of each override that was not valid.
+  rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse);
+
+  // WatchTeams sends every team of a project, then each change.
+  rpc WatchTeams(WatchTeamsRequest) returns (stream WatchTeamsResponse);
+
+  // DeleteTeam deletes a team whose agents have ended and none of whose tasks is queued or
+  // claimed. The team's channel is archived, and its posts stay readable. Another team returns
+  // `failed_precondition`.
+  rpc DeleteTeam(DeleteTeamRequest) returns (DeleteTeamResponse);
+
+  // WatchProjectStages sends the phase and end result of one project, or of every project, then
+  // each change.
+  rpc WatchProjectStages(WatchProjectStagesRequest) returns (stream WatchProjectStagesResponse);
+
+  // AgreeEndResult agrees the end result and moves the project from 1 Define to 2 Design and
+  // teams. A revision that is not the newest returns `failed_precondition`.
+  rpc AgreeEndResult(AgreeEndResultRequest) returns (AgreeEndResultResponse);
+
+  // ReopenEndResult makes an agreed end result a draft again.
+  rpc ReopenEndResult(ReopenEndResultRequest) returns (ReopenEndResultResponse);
+
+  // MoveProject moves a project between the project's phases by a move of its workflow.
+  rpc MoveProject(MoveProjectRequest) returns (MoveProjectResponse);
+
+  // WatchReviews sends every review series of a project, with its rounds, findings, scores, stuck
+  // statements and the owner's decisions, then each change.
+  rpc WatchReviews(WatchReviewsRequest) returns (stream WatchReviewsResponse);
+
+  // DecideStatement keeps, changes or drops a stuck statement. A change of an end result statement
+  // keeps its earlier wording, and a drop makes it an exclusion. The server sends the lead the
+  // decision, and the statement's count starts again.
+  rpc DecideStatement(DecideStatementRequest) returns (DecideStatementResponse);
+
+  // ApproveReviewRound approves the next round of a series, or ends the series as accepted.
+  rpc ApproveReviewRound(ApproveReviewRoundRequest) returns (ApproveReviewRoundResponse);
+}
+
+// WatchSprintsRequest selects the sprints of a project or of a repository.
+message WatchSprintsRequest {
+  // The scope of the watch. Exactly one is present.
+  oneof scope {
+    // The sprints of one project.
+    string project_id = 1;
+    // The sprints of every project of one repository.
+    string repository_id = 2;
+  }
+}
+
+// WatchSprintsResponse carries a snapshot or one change to the collection of sprints.
+message WatchSprintsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    SprintList all = 1;
+    // A complete sprint that is new or changed.
+    Sprint saved = 2;
+    // The identifier of a sprint that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// SprintList holds the sprints of one snapshot.
+message SprintList {
+  // The sprints of the snapshot.
+  repeated Sprint sprints = 1;
+}
+
+// Sprint is one sprint of a project.
+message Sprint {
+  // The server's identifier for the sprint.
+  string id = 1;
+  // The project the sprint belongs to.
+  string project_id = 2;
+  // The sprint's number within its project.
+  uint32 number = 3;
+  // The sprint's label.
+  string label = 4;
+  // The sprint's name.
+  string name = 5;
+  // The sprint's goal.
+  string goal = 6;
+  // The epic the sprint belongs to. Absent without one.
+  optional string epic = 7;
+  // The sprint's priority.
+  SprintPriority priority = 8;
+  // The phase the sprint is in.
+  string phase_id = 9;
+  // The lane of the Board that the phase belongs to.
+  SprintLane lane = 10;
+  // The order of the card within its lane, lower first.
+  int64 rank = 11;
+  // The sprints that this sprint depends on.
+  repeated string depends_on_sprint_ids = 12;
+  // The plan as text.
+  string plan = 13;
+  // The path of the plan in the repository. Absent without one.
+  optional string plan_path = 14;
+  // One output for each move that carried one.
+  repeated PhaseOutput outputs = 15;
+  // The counts of the sprint's tasks by state.
+  TaskCounts task_counts = 16;
+  // The points of every task that is not dropped.
+  uint32 points_total = 17;
+  // The points of the tasks that are done.
+  uint32 points_done = 18;
+  // The server time at which the sprint was planned.
+  google.protobuf.Timestamp created_at = 19;
+  // The server time at which the sprint entered its phase.
+  google.protobuf.Timestamp phase_entered_at = 20;
+  // The SHA-256 of the copy of the workflow that the sprint keeps.
+  bytes workflow_sha256 = 21;
+  // The team the sprint belongs to.
+  string team_id = 22;
+  // The numbers of the end result's statements that the sprint delivers.
+  repeated uint32 statements = 23;
+  // True for a fix sprint.
+  bool fix = 24;
+  // The reason of a fix sprint. Absent for another sprint.
+  optional string fix_reason = 25;
+  // Each move out of the current phase, with whether its gate is met.
+  repeated GateState next_moves = 26;
+}
+
+// PhaseOutput is the output that a move carried.
+message PhaseOutput {
+  // The phase that the move left.
+  string phase_id = 1;
+  // The output's text.
+  string text = 2;
+  // An https link that goes with the output. Absent without one.
+  optional string url = 3;
+  // The server time of the move.
+  google.protobuf.Timestamp at = 4;
+  // True when the owner made the move.
+  bool by_owner = 5;
+  // True when the owner moved past an unmet gate.
+  bool gate_overridden = 6;
+}
+
+// TaskCounts is the count of a sprint's tasks in each state.
+message TaskCounts {
+  // The tasks queued.
+  uint32 queued = 1;
+  // The tasks claimed.
+  uint32 claimed = 2;
+  // The tasks in review.
+  uint32 review = 3;
+  // The tasks blocked.
+  uint32 blocked = 4;
+  // The tasks done.
+  uint32 done = 5;
+  // The tasks dropped.
+  uint32 dropped = 6;
+}
+
+// GateState is one move out of a phase, with whether its gate is met.
+message GateState {
+  // The phase that the move enters.
+  string to_phase_id = 1;
+  // Who makes the move.
+  MoveActor by = 2;
+  // The gate word of the move. Empty for a move without a gate.
+  string gate = 3;
+  // True when the gate is met.
+  bool met = 4;
+  // The server's sentence about the gate.
+  string sentence = 5;
+}
+
+// WatchTasksRequest selects the tasks of a project.
+message WatchTasksRequest {
+  // The project whose tasks the caller wants.
+  string project_id = 1;
+}
+
+// WatchTasksResponse carries a snapshot or one change to the collection of tasks.
+message WatchTasksResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    TaskList all = 1;
+    // A complete task that is new or changed.
+    Task saved = 2;
+    // The identifier of a task that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// TaskList holds the tasks of one snapshot.
+message TaskList {
+  // The tasks of the snapshot.
+  repeated Task tasks = 1;
+}
+
+// Task is one task of a sprint.
+message Task {
+  // The server's identifier for the task.
+  string id = 1;
+  // The project the task belongs to.
+  string project_id = 2;
+  // The sprint the task belongs to.
+  string sprint_id = 3;
+  // The task's number within its sprint.
+  uint32 number = 4;
+  // The task's label, such as "3.2".
+  string label = 5;
+  // The task's title.
+  string title = 6;
+  // The task's brief.
+  string brief = 7;
+  // The task's kind.
+  TaskKind kind = 8;
+  // The files the task may edit.
+  repeated string files = 9;
+  // The tasks it depends on.
+  repeated string depends_on_task_ids = 10;
+  // The checks that say the task is done.
+  string done_when = 11;
+  // The task's points.
+  uint32 points = 12;
+  // How demanding the task is.
+  WorkerComplexity complexity = 13;
+  // The section of the plan that the task builds. Absent without one.
+  optional string plan_section = 14;
+  // The task's state.
+  TaskState state = 15;
+  // The agent that holds the task. Absent when no agent holds it.
+  optional string holder_agent_id = 16;
+  // True when the holder stopped or failed and keeps its claim.
+  bool holder_ended = 17;
+  // The last outcome. Absent before the task was first finished.
+  optional TaskOutcome outcome = 18;
+  // The last summary.
+  string summary = 19;
+  // The last commit. Absent without one.
+  optional string commit = 20;
+  // The files that the last finish changed.
+  repeated string files_changed = 21;
+  // The summary of the last handoff.
+  string handoff_note = 22;
+  // The history of the task, at most 128 events. The oldest are dropped first.
+  repeated TaskEvent history = 23;
+  // True when the owner added the task.
+  bool added_by_owner = 24;
+  // The tests task of a build task. Absent otherwise.
+  optional string tests_task_id = 25;
+  // The task that a review task reviews. Absent otherwise.
+  optional string subject_task_id = 26;
+  // The review tasks of this task.
+  repeated string review_task_ids = 27;
+  // The verdict of a finished review task. Absent otherwise.
+  optional ReviewVerdict verdict = 28;
+  // The grade of a finished review task, from 0 to 10. Absent otherwise.
+  optional uint32 grade = 29;
+  // The flags of the model ledger that a review task raised.
+  repeated LedgerFlag flags = 30;
+  // True when a review task runs on the vendor of its subject's holder.
+  bool same_vendor = 31;
+  // The vendor of the task's holder, such as "anthropic". Empty without a holder.
+  string holder_vendor = 32;
+  // The review series of a review task of a round. Absent otherwise.
+  optional string series_id = 33;
+  // The round of a review task of a round. Absent otherwise.
+  optional uint32 round = 34;
+}
+
+// TaskEvent is one event in the history of a task.
+message TaskEvent {
+  // The server time of the event.
+  google.protobuf.Timestamp at = 1;
+  // What happened to the task.
+  TaskEventKind kind = 2;
+  // The agent the event is about. Absent for the owner.
+  optional string agent_id = 3;
+  // True when the owner acted.
+  bool by_owner = 4;
+  // The harness of the holder, at a claim.
+  string harness = 5;
+  // The model of the holder, at a claim.
+  string model_id = 6;
+  // The effort of the holder, at a claim.
+  string effort_id = 7;
+  // The outcome of a finish. Absent otherwise.
+  optional TaskOutcome outcome = 8;
+  // The commit of a finish. Absent otherwise.
+  optional string commit = 9;
+  // A note, at most 1,024 bytes.
+  string note = 10;
+}
+
+// TaskEventKind is what happened to a task.
+enum TaskEventKind {
+  TASK_EVENT_KIND_UNSPECIFIED = 0;
+  // The task was added.
+  TASK_EVENT_KIND_ADDED = 1;
+  // The task was changed.
+  TASK_EVENT_KIND_EDITED = 2;
+  // A worker took the task.
+  TASK_EVENT_KIND_CLAIMED = 3;
+  // A lead gave the task to a worker.
+  TASK_EVENT_KIND_ASSIGNED = 4;
+  // The holder finished the task.
+  TASK_EVENT_KIND_FINISHED = 5;
+  // The holder stopped or failed.
+  TASK_EVENT_KIND_HOLDER_ENDED = 6;
+  // The task was dropped.
+  TASK_EVENT_KIND_DROPPED = 7;
+  // A review of the task finished.
+  TASK_EVENT_KIND_REVIEWED = 8;
+}
+
+// WatchChannelsRequest selects the channels of a project.
+message WatchChannelsRequest {
+  // The project whose channels the caller wants.
+  string project_id = 1;
+}
+
+// WatchChannelsResponse carries a snapshot or one change to the collection of channels.
+message WatchChannelsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    ChannelList all = 1;
+    // A complete channel that is new or changed.
+    Channel saved = 2;
+    // The identifier of a channel that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ChannelList holds the channels of one snapshot.
+message ChannelList {
+  // The channels of the snapshot.
+  repeated Channel channels = 1;
+}
+
+// Channel is one channel of a project's Message board.
+message Channel {
+  // The server's identifier for the channel.
+  string id = 1;
+  // The project the channel belongs to.
+  string project_id = 2;
+  // The kind of the channel.
+  ChannelKind kind = 3;
+  // The channel's name.
+  string name = 4;
+  // The lead of a team channel. Absent otherwise.
+  optional string lead_agent_id = 5;
+  // The agents of the channel. The owner is a member of every channel.
+  repeated string member_agent_ids = 6;
+  // The posts that the owner has not read.
+  uint32 owner_unread = 7;
+  // The posts that wait for a reply.
+  uint32 waiting = 8;
+  // The server time of the last post. Absent without one.
+  optional google.protobuf.Timestamp last_post_at = 9;
+  // True when the channel's team was deleted. Its posts stay readable.
+  bool archived = 10;
+}
+
+// ChannelKind is the kind of a channel.
+enum ChannelKind {
+  CHANNEL_KIND_UNSPECIFIED = 0;
+  // The channel of a lead's team: the lead, its workers and the owner.
+  CHANNEL_KIND_TEAM = 1;
+  // A channel of two agents, or of one agent and the owner.
+  CHANNEL_KIND_DIRECT = 2;
+  // The channel of a project's leads.
+  CHANNEL_KIND_LEADS = 3;
+}
+
+// WatchPostsRequest selects the posts of a project.
+message WatchPostsRequest {
+  // The project whose posts the caller wants.
+  string project_id = 1;
+}
+
+// WatchPostsResponse carries a snapshot or one change to the collection of posts.
+message WatchPostsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    PostList all = 1;
+    // A complete post that is new or changed.
+    Post saved = 2;
+    // The identifier of a post that left the collection.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// PostList holds the posts of one snapshot.
+message PostList {
+  // Every open post that needs a reply, and the newest 500 posts.
+  repeated Post posts = 1;
+}
+
+// Post is one post on a project's Message board.
+message Post {
+  // The server's identifier for the post.
+  string id = 1;
+  // The project the post belongs to.
+  string project_id = 2;
+  // The channel the post belongs to.
+  string channel_id = 3;
+  // The post's number within its channel, from 1.
+  uint64 sequence = 4;
+  // The agent that wrote the post. Absent for the owner.
+  optional string author_agent_id = 5;
+  // True when the owner wrote the post.
+  bool from_owner = 6;
+  // The kind of the post.
+  PostKind kind = 7;
+  // The text of the post.
+  string text = 8;
+  // The agents the post is for.
+  repeated string to_agent_ids = 9;
+  // True when the post is for the owner.
+  bool to_owner = 10;
+  // True when the post needs a reply.
+  bool needs_reply = 11;
+  // Whether the post waits for a reply.
+  PostStatus status = 12;
+  // The post that this post answers. Absent without one.
+  optional string reply_to_post_id = 13;
+  // The task that the post names. Absent without one.
+  optional string task_id = 14;
+  // The server time at which the post was written.
+  google.protobuf.Timestamp sent_at = 15;
+  // The server time at which the post was answered. Absent otherwise.
+  optional google.protobuf.Timestamp answered_at = 16;
+}
+
+// PostStatus is whether a post waits for a reply.
+enum PostStatus {
+  POST_STATUS_UNSPECIFIED = 0;
+  // The post needs no reply.
+  POST_STATUS_NO_REPLY_NEEDED = 1;
+  // The post waits for a reply.
+  POST_STATUS_OPEN = 2;
+  // An addressee answered the post.
+  POST_STATUS_ANSWERED = 3;
+  // The owner marked the post answered.
+  POST_STATUS_CLOSED_BY_OWNER = 4;
+}
+
+// ListPostsRequest asks for older posts of a channel.
+message ListPostsRequest {
+  // The project of the channel.
+  string project_id = 1;
+  // The identifier of the channel.
+  string channel_id = 2;
+  // The sequence before which the page ends.
+  uint64 before_sequence = 3;
+  // The number of posts, at most 200. Zero means 200.
+  uint32 limit = 4;
+}
+
+// ListPostsResponse is one page of older posts, in ascending sequence.
+message ListPostsResponse {
+  // The posts of the page.
+  repeated Post posts = 1;
+  // True when still older posts exist.
+  bool has_older_posts = 2;
+}
+
+// CreatePostRequest is the owner's post.
+message CreatePostRequest {
+  // The project of the post.
+  string project_id = 1;
+  // The channel of the post. Absent when the post names its agents instead.
+  optional string channel_id = 2;
+  // The agents the post is for, at most 16, in a direct channel when no channel is named.
+  repeated string to_agent_ids = 3;
+  // The kind of the post.
+  PostKind kind = 4;
+  // The nonblank text, at most 8,192 bytes.
+  string text = 5;
+  // True when the post needs a reply.
+  bool needs_reply = 6;
+  // The post that this post answers. Absent without one.
+  optional string reply_to_post_id = 7;
+  // The task that the post names. Absent without one.
+  optional string task_id = 8;
+}
+
+// CreatePostResponse returns the stored post.
+message CreatePostResponse {
+  // The post as stored.
+  Post post = 1;
+}
+
+// SetPostAnsweredRequest marks a post answered or reopens it.
+message SetPostAnsweredRequest {
+  // The identifier of the post.
+  string post_id = 1;
+  // True marks the post answered, false reopens a post that the owner closed.
+  bool answered = 2;
+}
+
+// SetPostAnsweredResponse returns the post as it is now.
+message SetPostAnsweredResponse {
+  // The post after the change.
+  Post post = 1;
+}
+
+// MarkChannelReadRequest sets the owner's read mark of a channel.
+message MarkChannelReadRequest {
+  // The identifier of the channel.
+  string channel_id = 1;
+  // The sequence of the last post that the owner read.
+  uint64 sequence = 2;
+}
+
+// MarkChannelReadResponse is the empty receipt of the read mark.
+message MarkChannelReadResponse {}
+
+// MoveSprintRequest is the owner's move of a sprint.
+message MoveSprintRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The phase to enter.
+  string to_phase_id = 2;
+  // True moves past an unmet gate, after the owner confirmed it.
+  bool override_gate = 3;
+}
+
+// MoveSprintResponse returns the sprint as it is now.
+message MoveSprintResponse {
+  // The sprint after the move.
+  Sprint sprint = 1;
+}
+
+// RankSprintRequest orders a sprint's card within its lane.
+message RankSprintRequest {
+  // The sprint to order.
+  string sprint_id = 1;
+  // The sprint that it goes before. Absent puts it last.
+  optional string before_sprint_id = 2;
+}
+
+// RankSprintResponse returns the sprint as it is now.
+message RankSprintResponse {
+  // The sprint after the change.
+  Sprint sprint = 1;
+}
+
+// AddTaskRequest adds a task of the owner to a sprint.
+message AddTaskRequest {
+  // The identifier of the sprint.
+  string sprint_id = 1;
+  // The task to add.
+  TaskSpec task = 2;
+}
+
+// AddTaskResponse returns the added task.
+message AddTaskResponse {
+  // The task as stored.
+  Task task = 1;
+}
+
+// TaskSpec describes one task to add. It is a copy of the link's message of the same name.
+message TaskSpec {
+  // The nonblank title, at most 256 bytes.
+  string title = 1;
+  // The nonblank brief, at most 16,384 bytes.
+  string brief = 2;
+  // The task's kind.
+  TaskKind kind = 3;
+  // The files the task may edit, at most 64.
+  repeated string files = 4;
+  // The identifiers of the tasks it depends on, at most 32.
+  repeated string depends_on = 5;
+  // The checks that say the task is done, at most 4,096 bytes.
+  string done_when = 6;
+  // The task's points, at most 100.
+  uint32 points = 7;
+  // How demanding the task is.
+  WorkerComplexity complexity = 8;
+  // The section of the plan that the task builds. Absent without one.
+  optional string plan_section = 9;
+  // The tests task of a build task. Absent otherwise.
+  optional string tests_task_id = 10;
+}
+
+// GetWorkflowRequest names a project.
+message GetWorkflowRequest {
+  // The project whose workflow the caller wants.
+  string project_id = 1;
+}
+
+// GetWorkflowResponse is a project's effective workflow and where it came from.
+message GetWorkflowResponse {
+  // The effective workflow.
+  Workflow workflow = 1;
+  // Where the effective workflow came from.
+  WorkflowSource source = 2;
+  // The name of the file it came from, relative to the server's folder of workflow files. Empty
+  // for the shipped workflow.
+  string file = 3;
+  // The SHA-256 of the file.
+  bytes sha256 = 4;
+  // Each override that was not valid and was passed over.
+  repeated WorkflowProblem problems = 5;
+}
+
+// WorkflowProblem is an override that was not valid.
+message WorkflowProblem {
+  // Where the override is.
+  WorkflowSource source = 1;
+  // The name of its file.
+  string file = 2;
+  // The server's reason.
+  string reason = 3;
+}
+
+// Workflow is a workflow: its phases, moves and settings. The JSON file uses the same names.
+message Workflow {
+  // The version of the file format.
+  uint32 version = 1;
+  // The workflow's name.
+  string name = 2;
+  // The phases of the workflow.
+  repeated WorkflowPhase phases = 3;
+  // The moves between phases.
+  repeated WorkflowMove moves = 4;
+  // The settings of the workflow.
+  WorkflowSettings settings = 5;
+}
+
+// WorkflowPhase is one phase of a workflow.
+message WorkflowPhase {
+  // The phase's identifier, at most 64 bytes.
+  string id = 1;
+  // The phase's name.
+  string name = 2;
+  // Whether the phase belongs to the project or to a sprint.
+  PhaseScope scope = 3;
+  // The lane of the Board that the phase belongs to.
+  SprintLane lane = 4;
+  // The text of the phase's steps, which the lead receives when the phase is entered.
+  string steps = 5;
+  // True for the first phase of its scope.
+  bool first = 6;
+}
+
+// WorkflowMove is one move between phases.
+message WorkflowMove {
+  // The phase that the move leaves.
+  string from_phase_id = 1;
+  // The phase that the move enters.
+  string to_phase_id = 2;
+  // Who makes the move.
+  MoveActor by = 3;
+  // The gate word from the server's fixed list. Empty for a move without a gate.
+  string gate = 4;
+  // The move's label.
+  string label = 5;
+}
+
+// WorkflowSettings are the settings of a workflow.
+message WorkflowSettings {
+  // True when tests are written.
+  bool tests = 1;
+  // True when an agent reviews each finished build or tests task.
+  bool agent_review = 2;
+  // True when a sprint's plan is reviewed.
+  bool plan_review = 3;
+  // The rule for the vendor of a reviewer.
+  ReviewVendorRule review_vendor = 4;
+  // True when tests are written first.
+  bool tests_first = 5;
+  // The cap of a team's claimed points. Zero for no cap.
+  uint32 lead_cap_points = 6;
+  // The points in one round at which a statement is stuck.
+  uint32 stuck_points = 7;
+  // The share of a round's points, in percent, at which a statement is stuck.
+  uint32 stuck_share_percent = 8;
+  // The rounds with a major or a blocker after which a statement is stuck.
+  uint32 stuck_rounds = 9;
+  // The rounds that are full reviews.
+  uint32 full_rounds = 10;
+  // The round from which each round waits for the owner's approval.
+  uint32 approval_from_round = 11;
+}
+
+// PhaseScope is whether a phase belongs to the project or to a sprint.
+enum PhaseScope {
+  PHASE_SCOPE_UNSPECIFIED = 0;
+  // A phase of the project.
+  PHASE_SCOPE_PROJECT = 1;
+  // A phase of a sprint.
+  PHASE_SCOPE_SPRINT = 2;
+}
+
+// MoveActor is who makes a move.
+enum MoveActor {
+  MOVE_ACTOR_UNSPECIFIED = 0;
+  // The lead makes the move.
+  MOVE_ACTOR_LEAD = 1;
+  // The owner makes the move.
+  MOVE_ACTOR_OWNER = 2;
+}
+
+// ReviewVendorRule decides the vendor of a reviewer.
+enum ReviewVendorRule {
+  REVIEW_VENDOR_RULE_UNSPECIFIED = 0;
+  // Another vendor when one is available, else the same vendor with a visible mark.
+  REVIEW_VENDOR_RULE_OTHER_PREFERRED = 1;
+  // Another vendor, or the call is refused.
+  REVIEW_VENDOR_RULE_OTHER_REQUIRED = 2;
+  // Any vendor: the lead's harness.
+  REVIEW_VENDOR_RULE_ANY = 3;
+}
+
+// WorkflowSource is where a workflow came from.
+enum WorkflowSource {
+  WORKFLOW_SOURCE_UNSPECIFIED = 0;
+  // The workflow that ships with LGTM Studio.
+  WORKFLOW_SOURCE_SHIPPED = 1;
+  // The server's file for the whole server.
+  WORKFLOW_SOURCE_SERVER = 2;
+  // The server's file for one repository.
+  WORKFLOW_SOURCE_REPOSITORY = 3;
+}
+
+// WatchTeamsRequest selects the teams of a project.
+message WatchTeamsRequest {
+  // The project whose teams the caller wants.
+  string project_id = 1;
+}
+
+// WatchTeamsResponse carries a snapshot or one change to the collection of teams.
+message WatchTeamsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    TeamList all = 1;
+    // A complete team that is new or changed.
+    Team saved = 2;
+    // The identifier of a team that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// TeamList holds the teams of one snapshot.
+message TeamList {
+  // The teams of the snapshot.
+  repeated Team teams = 1;
+}
+
+// Team is one lead's team.
+message Team {
+  // The server's identifier for the team.
+  string id = 1;
+  // The project the team belongs to.
+  string project_id = 2;
+  // The team's name.
+  string name = 3;
+  // The team's lead.
+  string lead_agent_id = 4;
+  // The branch of the team lead. Absent for the project lead's team.
+  optional string branch = 5;
+  // The sprints of the team.
+  repeated string sprint_ids = 6;
+  // True when the owner deleted the team.
+  bool deleted = 7;
+  // The server time at which the team was made.
+  google.protobuf.Timestamp created_at = 8;
+}
+
+// DeleteTeamRequest names a team to delete.
+message DeleteTeamRequest {
+  // The identifier of the team.
+  string team_id = 1;
+}
+
+// DeleteTeamResponse is the empty receipt of the deletion.
+message DeleteTeamResponse {}
+
+// WatchProjectStagesRequest selects one project, or every project.
+message WatchProjectStagesRequest {
+  // The project. Absent for every project.
+  optional string project_id = 1;
+}
+
+// WatchProjectStagesResponse carries a snapshot or one change to the collection of stages.
+message WatchProjectStagesResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    ProjectStageList all = 1;
+    // A complete stage that is new or changed.
+    ProjectStage saved = 2;
+    // The identifier of a project whose stage was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ProjectStageList holds the stages of one snapshot.
+message ProjectStageList {
+  // The stages of the snapshot.
+  repeated ProjectStage stages = 1;
+}
+
+// ProjectStage is a project's phase and end result.
+message ProjectStage {
+  // The project's identifier.
+  string id = 1;
+  // The project phase the project is in.
+  string phase_id = 2;
+  // The server time at which the project entered its phase.
+  google.protobuf.Timestamp phase_entered_at = 3;
+  // One output for each move of the project that carried one.
+  repeated PhaseOutput outputs = 4;
+  // The project's end result.
+  EndResult end_result = 5;
+}
+
+// EndResult is a project's end result.
+message EndResult {
+  // The project's goal.
+  string goal = 1;
+  // The revision of the end result.
+  uint32 revision = 2;
+  // True when the owner agreed it.
+  bool agreed = 3;
+  // The revision that the owner agreed. Absent before.
+  optional uint32 agreed_revision = 4;
+  // The server time at which the owner agreed it. Absent before.
+  optional google.protobuf.Timestamp agreed_at = 5;
+  // The numbered statements.
+  repeated Statement statements = 6;
+  // The next steps, at most 4,096 bytes.
+  string next_steps = 7;
+}
+
+// Statement is one numbered statement of an end result.
+message Statement {
+  // The statement's number.
+  uint32 number = 1;
+  // The statement's text.
+  string text = 2;
+  // True when the statement is an exclusion.
+  bool exclusion = 3;
+  // True when the statement was removed.
+  bool removed = 4;
+  // The earlier wordings, at most 16, newest first.
+  repeated EarlierWording earlier = 5;
+}
+
+// EarlierWording is an earlier text of a statement.
+message EarlierWording {
+  // The revision that the text belonged to.
+  uint32 revision = 1;
+  // The text of that revision.
+  string text = 2;
+  // The server time until which the text held.
+  google.protobuf.Timestamp until = 3;
+}
+
+// AgreeEndResultRequest agrees one revision of an end result.
+message AgreeEndResultRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The revision that the owner read. It must be the newest.
+  uint32 revision = 2;
+}
+
+// AgreeEndResultResponse returns the project's stage as it is now.
+message AgreeEndResultResponse {
+  // The stage after the agreement.
+  ProjectStage stage = 1;
+}
+
+// ReopenEndResultRequest reopens an agreed end result.
+message ReopenEndResultRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// ReopenEndResultResponse returns the project's stage as it is now.
+message ReopenEndResultResponse {
+  // The stage after the change.
+  ProjectStage stage = 1;
+}
+
+// MoveProjectRequest is the owner's move of a project between project phases.
+message MoveProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The project phase to enter.
+  string to_phase_id = 2;
+}
+
+// MoveProjectResponse returns the project's stage as it is now.
+message MoveProjectResponse {
+  // The stage after the move.
+  ProjectStage stage = 1;
+}
+
+// WatchReviewsRequest selects the review series of a project.
+message WatchReviewsRequest {
+  // The project whose reviews the caller wants.
+  string project_id = 1;
+}
+
+// WatchReviewsResponse carries a snapshot or one change to the collection of review series.
+message WatchReviewsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    ReviewSeriesList all = 1;
+    // A complete series that is new or changed.
+    ReviewSeries saved = 2;
+    // The identifier of a series that was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// ReviewSeriesList holds the review series of one snapshot.
+message ReviewSeriesList {
+  // The series of the snapshot.
+  repeated ReviewSeries series = 1;
+}
+
+// ReviewSeries is the plan review or the product review of one sprint.
+message ReviewSeries {
+  // The server's identifier for the series.
+  string id = 1;
+  // The project of the sprint.
+  string project_id = 2;
+  // The sprint the series reviews.
+  string sprint_id = 3;
+  // Whether the series reviews the plan or the product.
+  ReviewSeriesKind kind = 4;
+  // The state of the series.
+  ReviewSeriesState state = 5;
+  // The rounds, in order.
+  repeated ReviewRound rounds = 6;
+  // The statements that got stuck, with the owner's decisions.
+  repeated StuckStatement stuck = 7;
+}
+
+// ReviewRound is one round of a review series.
+message ReviewRound {
+  // The number of the round, from 1.
+  uint32 number = 1;
+  // Whether the round is a full review or looks only for blockers and majors.
+  ReviewRoundMode mode = 2;
+  // True when the owner approved the round.
+  bool approved_by_owner = 3;
+  // The reason of a change of the plan's scope. Absent without one.
+  optional string scope_change = 4;
+  // The findings of the round.
+  repeated FindingRecord findings = 5;
+  // The points of each statement in the round.
+  repeated StatementScore scores = 6;
+  // The server time at which the round opened.
+  google.protobuf.Timestamp opened_at = 7;
+  // The server time at which the round closed. Absent while it is open.
+  optional google.protobuf.Timestamp closed_at = 8;
+}
+
+// FindingRecord is one stored finding.
+message FindingRecord {
+  // The server's identifier for the finding.
+  string id = 1;
+  // The review task that found it.
+  string review_task_id = 2;
+  // The finding as the reviewer wrote it.
+  Finding finding = 3;
+  // The severity that counts, from the severity or from the risk score.
+  FindingSeverity settled = 4;
+  // The finding that this one repeats. Absent otherwise.
+  optional string repeats_finding_id = 5;
+}
+
+// Finding is one finding of a review task. It is a copy of the link's message of the same name.
+message Finding {
+  // The statement the finding names, such as E3, P12 or O1. Empty for none.
+  string statement = 1;
+  // The severity of a finding of a plan review.
+  FindingSeverity severity = 2;
+  // The risk score of a finding of a product review. Absent for a plan review.
+  optional uint32 risk_score = 3;
+  // The text, at most 384 bytes.
+  string text = 4;
+}
+
+// StatementScore is the points of one statement in one round.
+message StatementScore {
+  // The statement, such as E3.
+  string statement = 1;
+  // The points of the statement in the round.
+  uint32 points = 2;
+  // The statement's share of the round's points, in percent.
+  uint32 share_percent = 3;
+  // True when the statement is stuck.
+  bool stuck = 4;
+}
+
+// StuckStatement is a statement that got stuck, and the owner's decision.
+message StuckStatement {
+  // The statement, such as E3.
+  string statement = 1;
+  // The statement's text when it got stuck.
+  string text = 2;
+  // The round in which it got stuck.
+  uint32 round = 3;
+  // The server's reason, such as its points and share.
+  string reason = 4;
+  // The owner's decision. Absent while it waits.
+  optional StatementDecision decision = 5;
+  // The new text of a changed statement. Absent otherwise.
+  optional string new_text = 6;
+  // The owner's note.
+  string note = 7;
+  // The server time of the decision. Absent while it waits.
+  optional google.protobuf.Timestamp decided_at = 8;
+}
+
+// StatementDecision is the owner's decision about a stuck statement.
+enum StatementDecision {
+  STATEMENT_DECISION_UNSPECIFIED = 0;
+  // Keep the statement as it is.
+  STATEMENT_DECISION_KEEP = 1;
+  // Change the statement's text.
+  STATEMENT_DECISION_CHANGE = 2;
+  // Drop the statement.
+  STATEMENT_DECISION_DROP = 3;
+}
+
+// DecideStatementRequest is the owner's decision about a stuck statement.
+message DecideStatementRequest {
+  // The review series.
+  string series_id = 1;
+  // The statement, such as E3.
+  string statement = 2;
+  // Keep, change or drop.
+  StatementDecision decision = 3;
+  // The new text of a changed statement, at most 2,048 bytes. Absent otherwise.
+  optional string text = 4;
+  // The owner's note, at most 1,024 bytes.
+  string note = 5;
+}
+
+// DecideStatementResponse returns the series as it is now.
+message DecideStatementResponse {
+  // The series after the decision.
+  ReviewSeries series = 1;
+}
+
+// ApproveReviewRoundRequest approves the next round, or ends the series as accepted.
+message ApproveReviewRoundRequest {
+  // The review series.
+  string series_id = 1;
+  // The round that waits for approval.
+  uint32 round = 2;
+  // True approves the round. False tells the lead to stop reviewing and go on, and the series ends
+  // as accepted.
+  bool approve = 3;
+  // The owner's note, at most 1,024 bytes.
+  string note = 4;
+}
+
+// ApproveReviewRoundResponse returns the series as it is now.
+message ApproveReviewRoundResponse {
+  // The series after the approval.
+  ReviewSeries series = 1;
+}
+
+// TaskKind decides which role takes a task.
+enum TaskKind {
+  TASK_KIND_UNSPECIFIED = 0;
+  // A builder takes it.
+  TASK_KIND_BUILD = 1;
+  // A test writer takes it.
+  TASK_KIND_TESTS = 2;
+  // A reviewer takes it.
+  TASK_KIND_REVIEW = 3;
+  // Any worker takes it.
+  TASK_KIND_OTHER = 4;
+}
+
+// TaskState is the state of a task on the board.
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  // The task waits for a holder.
+  TASK_STATE_QUEUED = 1;
+  // A worker holds the task.
+  TASK_STATE_CLAIMED = 2;
+  // The task waits for its review.
+  TASK_STATE_REVIEW = 3;
+  // The holder finished the task as blocked.
+  TASK_STATE_BLOCKED = 4;
+  // The task is done.
+  TASK_STATE_DONE = 5;
+  // The task was dropped.
+  TASK_STATE_DROPPED = 6;
+}
+
+// TaskOutcome is how a holder finished a task.
+enum TaskOutcome {
+  TASK_OUTCOME_UNSPECIFIED = 0;
+  // The work is complete.
+  TASK_OUTCOME_COMPLETE = 1;
+  // The work is blocked.
+  TASK_OUTCOME_BLOCKED = 2;
+  // The holder handed the task back.
+  TASK_OUTCOME_HANDOFF = 3;
+}
+
+// PostKind is the kind of a post.
+enum PostKind {
+  POST_KIND_UNSPECIFIED = 0;
+  // A note that informs.
+  POST_KIND_NOTE = 1;
+  // A question to the addressees.
+  POST_KIND_QUESTION = 2;
+  // A request to do something.
+  POST_KIND_REQUEST = 3;
+  // A handoff of work to the addressees.
+  POST_KIND_HANDOFF = 4;
+  // A report that the author is blocked.
+  POST_KIND_BLOCKED = 5;
+  // A report that the author is done.
+  POST_KIND_DONE = 6;
+  // A decision that the author took.
+  POST_KIND_DECISION = 7;
+  // An answer to another post.
+  POST_KIND_ANSWER = 8;
+}
+
+// SprintPriority is the priority of a sprint.
+enum SprintPriority {
+  SPRINT_PRIORITY_UNSPECIFIED = 0;
+  // The sprint has a low priority.
+  SPRINT_PRIORITY_LOW = 1;
+  // The sprint has a normal priority.
+  SPRINT_PRIORITY_NORMAL = 2;
+  // The sprint has a high priority.
+  SPRINT_PRIORITY_HIGH = 3;
+}
+
+// SprintLane is the lane of the Board that a phase belongs to.
+enum SprintLane {
+  SPRINT_LANE_UNSPECIFIED = 0;
+  // The sprint is planned.
+  SPRINT_LANE_PLANNED = 1;
+  // The sprint is in progress.
+  SPRINT_LANE_IN_PROGRESS = 2;
+  // The sprint is in review.
+  SPRINT_LANE_REVIEW = 3;
+  // The sprint is done.
+  SPRINT_LANE_DONE = 4;
+}
+
+// WorkerComplexity is how demanding a task is.
+enum WorkerComplexity {
+  WORKER_COMPLEXITY_UNSPECIFIED = 0;
+  // A small, mechanical task.
+  WORKER_COMPLEXITY_LOW = 1;
+  // An ordinary task.
+  WORKER_COMPLEXITY_MEDIUM = 2;
+  // A hard task to do.
+  WORKER_COMPLEXITY_HIGH = 3;
+}
+
+// ReviewVerdict is the verdict of a review task.
+enum ReviewVerdict {
+  REVIEW_VERDICT_UNSPECIFIED = 0;
+  // The review passes.
+  REVIEW_VERDICT_PASS = 1;
+  // The review asks for changes.
+  REVIEW_VERDICT_CHANGES = 2;
+}
+
+// LedgerFlag is a flag of the model ledger that a review raises.
+enum LedgerFlag {
+  LEDGER_FLAG_UNSPECIFIED = 0;
+  // A claim that the work does not prove.
+  LEDGER_FLAG_UNVERIFIED_CLAIM = 1;
+  // A breach of the instructions.
+  LEDGER_FLAG_INSTRUCTION_BREACH = 2;
+  // A test that was made to pass instead of the code.
+  LEDGER_FLAG_TEST_GAMING = 3;
+  // Work beyond the task.
+  LEDGER_FLAG_SCOPE_CREEP = 4;
+  // A stub where real code was asked for.
+  LEDGER_FLAG_STUB = 5;
+}
+
+// ReviewSeriesKind is what a review series reviews.
+enum ReviewSeriesKind {
+  REVIEW_SERIES_KIND_UNSPECIFIED = 0;
+  // The sprint's plan.
+  REVIEW_SERIES_KIND_PLAN = 1;
+  // The sprint's finished product.
+  REVIEW_SERIES_KIND_PRODUCT = 2;
+}
+
+// ReviewRoundMode is what a round looks for.
+enum ReviewRoundMode {
+  REVIEW_ROUND_MODE_UNSPECIFIED = 0;
+  // A full review of the subject.
+  REVIEW_ROUND_MODE_FULL = 1;
+  // Only the open blockers and majors.
+  REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+}
+
+// ReviewSeriesState is the state of a review series.
+enum ReviewSeriesState {
+  REVIEW_SERIES_STATE_UNSPECIFIED = 0;
+  // The series goes on.
+  REVIEW_SERIES_STATE_OPEN = 1;
+  // The series has no open blocker or major.
+  REVIEW_SERIES_STATE_CLEAN = 2;
+  // A statement is stuck and waits for the owner.
+  REVIEW_SERIES_STATE_STUCK = 3;
+  // The next round waits for the owner's approval.
+  REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL = 4;
+  // The owner ended the series as accepted.
+  REVIEW_SERIES_STATE_ACCEPTED = 5;
+}
+
+// FindingSeverity is the severity of a finding.
+enum FindingSeverity {
+  FINDING_SEVERITY_UNSPECIFIED = 0;
+  // A minor finding, 1 point.
+  FINDING_SEVERITY_MINOR = 1;
+  // A major finding, 3 points.
+  FINDING_SEVERITY_MAJOR = 2;
+  // A blocker, worth 9 points.
+  FINDING_SEVERITY_BLOCKER = 3;
+}

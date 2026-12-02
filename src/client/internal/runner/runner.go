@@ -523,7 +523,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
 	r.mu.Unlock()
 	env := r.opts.Env
-	if request.GetOffersTools() {
+	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 		var granted []string
 		setup.Tools, granted, err = r.grantTools(l)
 		if err != nil {

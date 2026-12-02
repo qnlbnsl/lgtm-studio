@@ -41,9 +41,10 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 		if err := json.Unmarshal(raw, &revisions); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"agents.proto", "commands.proto", "events.proto", "folders.proto", "link.proto", "tools.proto"}
+		// Stage 1 amended revision 4 in place and added requests.proto and usage.proto, because nothing has shipped.
+		want := []string{"agents.proto", "commands.proto", "events.proto", "folders.proto", "link.proto", "requests.proto", "tools.proto", "usage.proto"}
 		if len(revisions) != 4 || revisions[3].Revision != 4 || len(revisions[3].Files) != len(want) {
-			t.Fatal("the final freeze record must be revision 4 and have six files")
+			t.Fatal("the final freeze record must be revision 4 and have eight files")
 		}
 		for _, name := range want {
 			if _, ok := revisions[3].Files[name]; !ok {
@@ -182,7 +183,7 @@ func TestRevisionFourLinkBudgets(t *testing.T) {
 		widest := fixtureMessage(t, linkV3Package+"StartAgent", examples[0].text)
 		before := measure(t, widest)
 		added := fixtureMessage(t, linkV3Package+"StartAgent", fmt.Sprintf(
-			"resume_session_id: %q offers_tools: true instructions_sha256: %q worktree_branch: %q shared_claim_agent_id: %q",
+			"resume_session_id: %q tool_set: AGENT_TOOL_SET_LEAD instructions_sha256: %q worktree_branch: %q shared_claim_agent_id: %q",
 			strings.Repeat("s", limits["resume_session_id_bytes"]), strings.Repeat("h", limits["instructions_sha256_bytes"]),
 			strings.Repeat("b", limits["worktree_branch_bytes"]), linkV3Agent))
 		proto.Merge(widest.Interface(), added.Interface())

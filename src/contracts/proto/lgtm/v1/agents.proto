@@ -25,8 +25,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // A malformed identifier, turn or choice returns `invalid_argument` with
 // "The identifier, turn, or agent choice is invalid."
 // An unknown agent returns `not_found` with "The agent was not found."
-// The actions are SendMessage, CancelReply, StopAgent and ResumeAgent. ListThreadItems and
-// GetToolOutput only read, and take no request key.
+// The actions are SendMessage, CancelReply, StopAgent, ResumeAgent and SetAgentLevel.
+// ListThreadItems and GetToolOutput only read, and take no request key.
 // From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
   // WatchAgents sends every agent, then each change. An agent is retained after its machine is
@@ -53,6 +53,9 @@ service AgentService {
   // joins its active turn: the message belongs to that turn until the machine reports otherwise,
   // and the agent stays working. An agent that already holds eight messages that have not reached
   // it returns `failed_precondition` with "Earlier messages have not reached the agent yet."
+  // From stage 1 a message may name up to 16 tasks of the agent's project, and from sprint B of
+  // part 3 statements of the project's end result. The server adds a fixed block with each one's
+  // label, title, state and holder, or number and text, to the delivered text.
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
 
   // CancelReply requires Lgtm-Request-Key. It resolves the agent and checks connectivity
@@ -89,6 +92,11 @@ service AgentService {
   // `failed_precondition` with "Another agent holds the folder." A harness whose latest
   // description on the machine does not say signed in returns `failed_precondition` with
   // "The harness is not signed in on the machine."
+  // From stage 1, an agent of an archived project returns `failed_precondition`.
+  // From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
+  // its machine and after a new client program could not keep it. An agent that was working then
+  // resumes with LGTM Studio's fixed message of a restart, and an agent that was idle resumes
+  // without a turn and becomes idle again.
   rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
 
   // ListThreadItems returns a page of the items before an item number, for the website to put
@@ -100,6 +108,15 @@ service AgentService {
   // An item that is not a tool call of the agent returns `not_found` with
   // "The tool call was not found."
   rpc GetToolOutput(GetToolOutputRequest) returns (GetToolOutputResponse);
+
+  // SetAgentLevel requires Lgtm-Request-Key. It sets the permission level of an agent. A level
+  // above the lead's returns `failed_precondition` with "The level is above the lead's."
+  // A living agent gets the command SetLevel, and requested_level holds the level until the
+  // command is done. Lowering a lead lowers, in the same write, every living worker of that lead
+  // whose level is above the new level. A lowering that fails stops the agent with the note that
+  // the level could not be lowered. A raising that fails keeps the old level with its note.
+  // A stopped or failed agent stores the level for its next start.
+  rpc SetAgentLevel(SetAgentLevelRequest) returns (SetAgentLevelResponse);
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -145,7 +162,8 @@ message Agent {
   // The effort reported by the session, or the requested effort before a report arrives.
   // An absent value leaves the adapter's effort default in effect.
   optional string effort_id = 8;
-  // The permission level for the lead. An omitted choice at creation uses automatic review.
+  // The applied permission level of the agent. An omitted choice at creation uses the lead level
+  // of the permission settings.
   PermissionLevel permission_level = 9;
   // The server's current state for the agent.
   AgentState state = 10;
@@ -179,9 +197,14 @@ message Agent {
   optional string branch = 22;
   // The resolved path of the worker's worktree, at most 8,192 bytes. Absent without one.
   optional string worktree_path = 23;
-  // The server time at which a restart of the client ended the agent. Absent otherwise. A resume
+  // The server time at which a restart of the client ended the agent. From stage 1 also set for
+  // machine restarted and client updated. Absent otherwise. A resume, also an automatic one,
   // clears it.
   optional google.protobuf.Timestamp lost_at = 24;
+  // The level that a SetLevel command waits to apply. Absent otherwise.
+  optional PermissionLevel requested_level = 25;
+  // The team that the agent belongs to. Absent before the agent has a team.
+  optional string team_id = 26;
 }
 
 // AgentRole describes what an agent does for a project.
@@ -194,6 +217,10 @@ enum AgentRole {
   AGENT_ROLE_TEST_WRITER = 3;
   // A worker that reviews, started by a lead.
   AGENT_ROLE_REVIEWER = 4;
+  // A worker that leads a team for one sprint, started by a project lead.
+  AGENT_ROLE_TEAM_LEAD = 5;
+  // The lead of a repository's own project, which coordinates the repository's work projects.
+  AGENT_ROLE_REPOSITORY_AGENT = 6;
 }
 
 // AgentState describes the lifecycle of an agent.
@@ -242,6 +269,13 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING = 18;
   // The machine could not make the worktree of the worker's branch.
   AGENT_FAILURE_REASON_WORKTREE_REFUSED = 19;
+  // The machine restarted under the agent. Shown for the moment before the automatic resume, and
+  // for good when the resume was refused.
+  AGENT_FAILURE_REASON_MACHINE_RESTARTED = 20;
+  // A new client program could not keep the agent. Shown as machine restarted is shown.
+  AGENT_FAILURE_REASON_CLIENT_UPDATED = 21;
+  // The account selected for the start could not be verified on the machine.
+  AGENT_FAILURE_REASON_ACCOUNT_CHANGED = 22;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -304,9 +338,27 @@ message ThreadItem {
   MessageOrigin origin = 9;
   // How a user item reached the agent. Unspecified for every other kind.
   MessageDelivery delivery = 10;
-  // The agent a message came from, for the origin agent, or the worker a notice is about, for
-  // the origin notice. Absent otherwise.
+  // The agent a message came from, for the origin agent, or the worker or the project's lead a
+  // notice is about, for the origin notice. Absent otherwise.
   optional string origin_agent_id = 11;
+  // The request whose card this item shows, for the kind request. Its content comes from
+  // RequestService.WatchRequests. Absent otherwise.
+  optional string request_id = 12;
+  // The tasks and statements that a message names, at most 16.
+  repeated MessageReference references = 13;
+  // The post that a delivered message carries. Absent otherwise.
+  optional string post_id = 14;
+}
+
+// MessageReference names one thing of the agent's project that a message refers to.
+message MessageReference {
+  // What the message refers to. Exactly one is present.
+  oneof target {
+    // A task of the agent's project.
+    string task_id = 1;
+    // A statement of the project's end result, by its number.
+    uint32 statement_number = 2;
+  }
 }
 
 // MessageOrigin says who sent a user item.
@@ -318,9 +370,9 @@ enum MessageOrigin {
   MESSAGE_ORIGIN_LGTM_STUDIO = 2;
   // Another agent wrote the message with LGTM Studio's tools.
   MESSAGE_ORIGIN_AGENT = 3;
-  // The server's fixed notice about a worker. Its text begins with one line that names the
-  // worker and what happened. A worker's answer, when the notice carries one, follows after an
-  // empty line.
+  // The server's fixed notice about a worker, a project or a merge. Its text begins with one line
+  // that names the worker or the project and what happened. An answer, when the notice carries
+  // one, follows after an empty line.
   MESSAGE_ORIGIN_NOTICE = 4;
 }
 
@@ -391,6 +443,8 @@ enum ThreadItemKind {
   THREAD_ITEM_KIND_AGENT = 2;
   THREAD_ITEM_KIND_TOOLS = 3;
   THREAD_ITEM_KIND_NOTE = 4;
+  // The card of a request that the agent waits on, at its place in the thread.
+  THREAD_ITEM_KIND_REQUEST = 5;
 }
 
 // ThreadNoteKind identifies a fixed sentence that the website renders.
@@ -419,6 +473,18 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN = 15;
   // The owner resumed the agent.
   THREAD_NOTE_KIND_AGENT_RESUMED = 16;
+  // The machine restarted, on the turn that the restart cut or after the last turn.
+  THREAD_NOTE_KIND_MACHINE_RESTARTED = 17;
+  // A new client program could not keep the agent.
+  THREAD_NOTE_KIND_CLIENT_UPDATED = 18;
+  // The agent's permission level changed.
+  THREAD_NOTE_KIND_LEVEL_CHANGED = 19;
+  // The level could not be lowered, and the agent was stopped.
+  THREAD_NOTE_KIND_LEVEL_NOT_LOWERED = 20;
+  // The level could not be raised, and the old level stays.
+  THREAD_NOTE_KIND_LEVEL_NOT_RAISED = 21;
+  // The machine set back a mode of the session that was above the agent's level.
+  THREAD_NOTE_KIND_MODE_SET_BACK = 22;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.
@@ -509,6 +575,8 @@ message SendMessageRequest {
   string agent_id = 1;
   // The owner's message.
   string text = 2;
+  // The tasks and statements of the agent's project that the message names, at most 16.
+  repeated MessageReference references = 3;
 }
 
 // SendMessageResponse identifies the accepted turn.
@@ -585,6 +653,17 @@ message GetToolOutputResponse {
   // True when the whole output was longer than 1,048,576 bytes and was cut.
   bool cut = 2;
 }
+
+// SetAgentLevelRequest names an agent and its new level.
+message SetAgentLevelRequest {
+  // The agent whose level changes.
+  string agent_id = 1;
+  // The new level. Unspecified is invalid.
+  PermissionLevel level = 2;
+}
+
+// SetAgentLevelResponse is the empty receipt for the stored level.
+message SetAgentLevelResponse {}
 
 // PermissionLevel describes the review and approval policy for an agent.
 enum PermissionLevel {

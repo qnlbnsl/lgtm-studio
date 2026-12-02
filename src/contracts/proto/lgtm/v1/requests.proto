@@ -1,0 +1,413 @@
+// Requests that agents wait on, their answers, standing rules and the permission settings.
+// Stage 1, part 2.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/agents.proto";
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// RequestService follows the requests that agents wait on and lets the owner answer them.
+// The session rules of AgentService apply to every call, and its rules of Lgtm-Request-Key apply
+// to AnswerRequest and SetPermissionSettings.
+//
+// The server judges a permission request by the agent's effective level: the lowest of the
+// agent's level, a lowered level that waits to be applied, and, for a worker, the same two of its
+// lead. At Read only, Edit, Execute, Sandbox and a Mode above Read only are refused by the level
+// without asking. At every level, a Mode above the agent's level is refused by the level. A
+// standing rule belongs to one project, allows or denies, and never answers a Mode or Sandbox
+// request or a question. A denying rule wins over an allowing rule.
+service RequestService {
+  // WatchRequests sends every open request and the newest 500 closed ones, then each change.
+  rpc WatchRequests(WatchRequestsRequest) returns (stream WatchRequestsResponse);
+
+  // AnswerRequest requires Lgtm-Request-Key. In one write it stores the answer, the command
+  // AnswerRequest and, with a rule option, the rule, and answers the project's other open
+  // requests that the new rule matches.
+  // A closed request returns `failed_precondition` with "The request is no longer waiting."
+  // An offline machine returns `unavailable` with "The machine is not connected."
+  // An answer that the request does not offer, a choice above the agent's level, or a rule option
+  // on a Mode, Sandbox or question request returns `invalid_argument` with
+  // "The answer is not one the request offers."
+  rpc AnswerRequest(AnswerRequestRequest) returns (AnswerRequestResponse);
+
+  // WatchPermissionSettings sends the permission settings, then each change.
+  rpc WatchPermissionSettings(WatchPermissionSettingsRequest) returns (stream WatchPermissionSettingsResponse);
+
+  // SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
+  rpc SetPermissionSettings(SetPermissionSettingsRequest) returns (SetPermissionSettingsResponse);
+}
+
+// WatchRequestsRequest asks for the requests and their changes.
+message WatchRequestsRequest {}
+
+// WatchRequestsResponse carries a snapshot or one change to the collection of requests.
+message WatchRequestsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    RequestList all = 1;
+    // A complete request that is new or changed.
+    Request saved = 2;
+    // The identifier of a request that left the collection.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// RequestList holds the requests visible in one snapshot.
+message RequestList {
+  // Every open request and the newest 500 closed ones.
+  repeated Request requests = 1;
+}
+
+// Request is one request that an agent waited or waits on.
+message Request {
+  // The server's identifier for the request.
+  string id = 1;
+  // The agent that asked.
+  string agent_id = 2;
+  // The agent's project.
+  string project_id = 3;
+  // The machine that runs the agent.
+  string client_id = 4;
+  // The thread item that shows the card.
+  uint64 thread_item = 5;
+  // The turn in which the agent asked.
+  uint64 turn = 6;
+  // The server time at which the request was applied.
+  google.protobuf.Timestamp asked_at = 7;
+  // Whether the request is open or closed.
+  RequestState state = 8;
+  // What the agent asks. Exactly one is present.
+  oneof body {
+    // A request for permission to act.
+    PermissionAsked permission = 9;
+    // A question of the harness to the owner.
+    QuestionAsked question = 10;
+  }
+  // The choices of "always for this project". Empty for Mode, Sandbox and questions.
+  repeated RuleOption rule_options = 11;
+  // How the request closed. Unspecified while it is open.
+  RequestOutcome outcome = 12;
+  // The server time at which the request closed. Absent while it is open.
+  optional google.protobuf.Timestamp closed_at = 13;
+  // What the owner, a rule or the level answered. Absent while open and for a request that closed
+  // without an answer.
+  optional RequestAnswer answer = 14;
+  // The rule that answered the request, or that its answer made. Absent otherwise.
+  optional PermissionRule rule = 15;
+}
+
+// RequestState is whether a request waits.
+enum RequestState {
+  REQUEST_STATE_UNSPECIFIED = 0;
+  // The request waits for an answer.
+  REQUEST_STATE_OPEN = 1;
+  // The request no longer waits.
+  REQUEST_STATE_CLOSED = 2;
+}
+
+// RequestOutcome is how a request closed.
+enum RequestOutcome {
+  REQUEST_OUTCOME_UNSPECIFIED = 0;
+  // The owner allowed it once.
+  REQUEST_OUTCOME_ALLOWED = 1;
+  // The owner denied it once.
+  REQUEST_OUTCOME_DENIED = 2;
+  // A standing rule allowed it.
+  REQUEST_OUTCOME_ALLOWED_BY_RULE = 3;
+  // A standing rule denied it.
+  REQUEST_OUTCOME_DENIED_BY_RULE = 4;
+  // The agent's effective level refused it without asking.
+  REQUEST_OUTCOME_REFUSED_BY_LEVEL = 5;
+  // The owner chose a choice of a Mode request.
+  REQUEST_OUTCOME_CHOSEN = 6;
+  // The owner answered a question.
+  REQUEST_OUTCOME_ANSWERED = 7;
+  // The adapter withdrew the request.
+  REQUEST_OUTCOME_WITHDRAWN = 8;
+  // The request's turn ended.
+  REQUEST_OUTCOME_TURN_ENDED = 9;
+  // The request's start ended, or its machine was removed.
+  REQUEST_OUTCOME_AGENT_ENDED = 10;
+  // The client restarted and its keeper did not keep the request.
+  REQUEST_OUTCOME_CLIENT_RESTARTED = 11;
+  // The answer could not be delivered to the machine.
+  REQUEST_OUTCOME_NOT_DELIVERED = 12;
+  // The request named no active turn of its start, and the server denied it at once.
+  REQUEST_OUTCOME_NO_ACTIVE_TURN = 13;
+}
+
+// RequestAnswer is what answered a request, and who.
+message RequestAnswer {
+  // Who gave the answer.
+  RequestAnswerer by = 1;
+  // The answer. Exactly one is present.
+  oneof answer {
+    // Allow or deny once.
+    RequestDecision decision = 2;
+    // A RequestChoice.id of a Mode request.
+    uint32 choice = 3;
+    // The answers of a question.
+    QuestionAnswers answers = 4;
+  }
+}
+
+// RequestAnswerer is who answered a request.
+enum RequestAnswerer {
+  REQUEST_ANSWERER_UNSPECIFIED = 0;
+  // The owner answered.
+  REQUEST_ANSWERER_OWNER = 1;
+  // A standing rule answered.
+  REQUEST_ANSWERER_RULE = 2;
+  // The agent's effective level answered.
+  REQUEST_ANSWERER_LEVEL = 3;
+}
+
+// RuleOption is one choice of "always for this project" that a request offers.
+message RuleOption {
+  // The server's number of the option within the request.
+  uint32 id = 1;
+  // What a rule made from the option matches.
+  RuleMatch match = 2;
+}
+
+// RuleMatch is what a standing rule matches.
+message RuleMatch {
+  // The action of the requests that the rule matches.
+  RequestAction action = 1;
+  // The subject. Exactly one is present.
+  oneof match {
+    // The exact command text.
+    string command = 2;
+    // The first two words of a simple command, joined by one space. It never matches a command
+    // with shell operators.
+    string command_prefix = 3;
+    // A folder relative to the agent's folder. Empty is the whole folder.
+    string folder = 4;
+    // The network host of a Fetch request.
+    string host = 5;
+    // A tool of a tool server.
+    RequestTool tool = 6;
+  }
+}
+
+// PermissionRule is one standing rule of a project.
+message PermissionRule {
+  // The server's identifier for the rule.
+  string id = 1;
+  // The project the rule belongs to.
+  string project_id = 2;
+  // True for a rule that allows, false for one that denies.
+  bool allow = 3;
+  // What the rule matches.
+  RuleMatch match = 4;
+  // The server time at which the rule was made.
+  google.protobuf.Timestamp created_at = 5;
+  // The request whose answer made the rule.
+  string from_request_id = 6;
+}
+
+// AnswerRequestRequest answers one open request.
+message AnswerRequestRequest {
+  // The request to answer.
+  string request_id = 1;
+  // The answer. Exactly one is present.
+  oneof answer {
+    // Allow or deny a permission request.
+    RequestDecision decision = 2;
+    // A RequestChoice.id of a Mode request.
+    uint32 choice = 3;
+    // The answers of a question.
+    QuestionAnswers answers = 4;
+  }
+  // With a decision only: also store a rule from this RuleOption.id. The rule allows or denies as
+  // the decision does.
+  optional uint32 rule_option = 5;
+}
+
+// AnswerRequestResponse returns the answered request.
+message AnswerRequestResponse {
+  // The request after the answer.
+  Request request = 1;
+}
+
+// PermissionSettings are the owner's defaults for permissions. Their defaults are automatic
+// review, automatic review, and standing rules on.
+message PermissionSettings {
+  // The level preselected in New project, and used when CreateProject names none.
+  PermissionLevel lead_level = 1;
+  // The level of a worker whose lead names none, capped by the lead's level.
+  PermissionLevel worker_level = 2;
+  // True when standing rules answer requests. When false the rules are kept and answer nothing.
+  bool rules_answer = 3;
+}
+
+// WatchPermissionSettingsRequest asks for the permission settings and their changes.
+message WatchPermissionSettingsRequest {}
+
+// WatchPermissionSettingsResponse carries the settings or a change to them.
+message WatchPermissionSettingsResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds the one record of the settings.
+    PermissionSettingsList all = 1;
+    // The settings after a change.
+    PermissionSettings saved = 2;
+    // The shared removal field. The settings are never removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// PermissionSettingsList holds the settings in one snapshot.
+message PermissionSettingsList {
+  // The one record of the settings.
+  repeated PermissionSettings settings = 1;
+}
+
+// SetPermissionSettingsRequest replaces the permission settings.
+message SetPermissionSettingsRequest {
+  // The new settings. An unspecified level is invalid.
+  PermissionSettings settings = 1;
+}
+
+// SetPermissionSettingsResponse returns the settings as they are now.
+message SetPermissionSettingsResponse {
+  // The settings after the change.
+  PermissionSettings settings = 1;
+}
+
+// PermissionAsked is a request for permission to act, as the website shows it. It is a copy of
+// the link's message of the same name.
+message PermissionAsked {
+  // The one action of the request.
+  RequestAction action = 1;
+  // The masked title, at most 512 bytes.
+  string title = 2;
+  // What the request acts on. Absent for a Mode or Sandbox request.
+  oneof subject {
+    // The command text as the harness shows it, masked, at most 8,192 bytes.
+    string command = 3;
+    // The files that a Read or Edit request names.
+    RequestFiles files = 4;
+    // The network host of a Fetch request, at most 255 bytes.
+    string host = 5;
+    // The tool of a Tool request.
+    RequestTool tool = 6;
+  }
+  // A command's folder as the harness names it. Absent when the harness names none.
+  optional string folder = 7;
+  // The masked preview, at most 4,096 bytes: the tool's input or the plan.
+  string preview = 8;
+  // True when a text or a list above was shortened.
+  bool cut = 9;
+  // The choices of a Mode request, none above the agent's level.
+  repeated RequestChoice choices = 10;
+}
+
+// RequestFiles holds the files of a Read or Edit request.
+message RequestFiles {
+  // The resolved paths, at most 32.
+  repeated string paths = 1;
+  // True when a path could not be resolved and was left out.
+  bool unresolved = 2;
+}
+
+// RequestTool names a tool of the harness or of a tool server.
+message RequestTool {
+  // The tool server. Empty for a tool of the harness itself.
+  string server = 1;
+  // The tool's name.
+  string name = 2;
+}
+
+// RequestChoice is one option of a Mode request.
+message RequestChoice {
+  // The runner's number of the adapter's option.
+  uint32 id = 1;
+  // The masked label.
+  string label = 2;
+  // True for a choice that allows the change.
+  bool allows = 3;
+  // The level of the mode that an allowing choice sets.
+  PermissionLevel level = 4;
+}
+
+// QuestionAsked is a form of questions that the harness asks the owner.
+message QuestionAsked {
+  // The masked message above the questions.
+  string message = 1;
+  // The questions, from 1 to 4.
+  repeated Question questions = 2;
+}
+
+// Question is one question of a form.
+message Question {
+  // The masked short header.
+  string header = 1;
+  // The masked question.
+  string text = 2;
+  // The options to choose from, at most 8. Empty for a question of free text.
+  repeated QuestionOption options = 3;
+  // True when several options may be chosen.
+  bool multiple = 4;
+  // True when the owner may write an answer of their own.
+  bool own_text = 5;
+}
+
+// QuestionOption is one option of a question.
+message QuestionOption {
+  // The masked label.
+  string label = 1;
+  // The masked description.
+  string description = 2;
+}
+
+// QuestionAnswers holds the answers of a form.
+message QuestionAnswers {
+  // One answer for each question, in order.
+  repeated QuestionAnswer answers = 1;
+}
+
+// QuestionAnswer is the answer of one question.
+message QuestionAnswer {
+  // The indexes of the chosen options in Question.options.
+  repeated uint32 options = 1;
+  // The owner's own text, at most 4,096 bytes. Absent when the owner wrote none.
+  optional string text = 2;
+}
+
+// RequestDecision allows or denies a permission request.
+enum RequestDecision {
+  REQUEST_DECISION_UNSPECIFIED = 0;
+  // Allow the request once.
+  REQUEST_DECISION_ALLOW = 1;
+  // Deny the request once.
+  REQUEST_DECISION_DENY = 2;
+}
+
+// RequestAction is the one action of a permission request.
+enum RequestAction {
+  REQUEST_ACTION_UNSPECIFIED = 0;
+  // Reading or searching files.
+  REQUEST_ACTION_READ = 1;
+  // Changing, deleting or moving files.
+  REQUEST_ACTION_EDIT = 2;
+  // Running a shell command.
+  REQUEST_ACTION_EXECUTE = 3;
+  // Reaching a network host.
+  REQUEST_ACTION_FETCH = 4;
+  // Calling a named tool of the harness or of a tool server.
+  REQUEST_ACTION_TOOL = 5;
+  // Changing the session's mode.
+  REQUEST_ACTION_MODE = 6;
+  // Widening the harness's own sandbox.
+  REQUEST_ACTION_SANDBOX = 7;
+}

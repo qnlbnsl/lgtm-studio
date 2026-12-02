@@ -4,7 +4,8 @@
 // @generated from file lgtm/v1/projects.proto (package lgtm.v1, syntax proto3)
 /* eslint-disable */
 
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc, tsEnum } from "@bufbuild/protobuf/codegenv2";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import { file_lgtm_v1_agents } from "./agents_pb.js";
 import { file_lgtm_v1_common } from "./common_pb.js";
 
@@ -12,7 +13,7 @@ import { file_lgtm_v1_common } from "./common_pb.js";
  * Describes the file lgtm/v1/projects.proto.
  */
 export const file_lgtm_v1_projects = /*@__PURE__*/
-  fileDesc("ChZsZ3RtL3YxL3Byb2plY3RzLnByb3RvEgdsZ3RtLnYxIhoKGFdhdGNoUmVwb3NpdG9yaWVzUmVxdWVzdCKyAQoZV2F0Y2hSZXBvc2l0b3JpZXNSZXNwb25zZRImCgNhbGwYASABKAsyFy5sZ3RtLnYxLlJlcG9zaXRvcnlMaXN0SAASJAoFc2F2ZWQYAiABKAsyEy5sZ3RtLnYxLlJlcG9zaXRvcnlIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiOwoOUmVwb3NpdG9yeUxpc3QSKQoMcmVwb3NpdG9yaWVzGAEgAygLMhMubGd0bS52MS5SZXBvc2l0b3J5IssBCgpSZXBvc2l0b3J5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLbWFpbl9icmFuY2gYAyABKAkSEwoGcmVtb3RlGAQgASgJSACIAQESGQoMZmlyc3RfY29tbWl0GAUgASgJSAGIAQESKgoHZm9sZGVycxgGIAMoCzIZLmxndG0udjEuUmVwb3NpdG9yeUZvbGRlchIWCg5yZW1vdGVfb21pdHRlZBgHIAEoCEIJCgdfcmVtb3RlQg8KDV9maXJzdF9jb21taXQiSAoQUmVwb3NpdG9yeUZvbGRlchIKCgJpZBgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkSFQoNcmVzb2x2ZWRfcGF0aBgDIAEoCSI3ChRJbnNwZWN0Rm9sZGVyUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDAoEcGF0aBgCIAEoCSI8ChVJbnNwZWN0Rm9sZGVyUmVzcG9uc2USIwoFZmFjdHMYASABKAsyFC5sZ3RtLnYxLkZvbGRlckZhY3RzIvIBCgtGb2xkZXJGYWN0cxIVCg1yZXNvbHZlZF9wYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLbWFpbl9icmFuY2gYAyABKAkSHwoSY2hlY2tlZF9vdXRfYnJhbmNoGAQgASgJSACIAQESEwoGcmVtb3RlGAUgASgJSAGIAQESGQoMZmlyc3RfY29tbWl0GAYgASgJSAKIAQESDQoFY2xlYW4YByABKAgSFgoOcmVtb3RlX29taXR0ZWQYCCABKAhCFQoTX2NoZWNrZWRfb3V0X2JyYW5jaEIJCgdfcmVtb3RlQg8KDV9maXJzdF9jb21taXQiZQoUQWRkUmVwb3NpdG9yeVJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGgoNcmVwb3NpdG9yeV9pZBgDIAEoCUgAiAEBQhAKDl9yZXBvc2l0b3J5X2lkImsKFUFkZFJlcG9zaXRvcnlSZXNwb25zZRInCgpyZXBvc2l0b3J5GAEgASgLMhMubGd0bS52MS5SZXBvc2l0b3J5EikKBmZvbGRlchgCIAEoCzIZLmxndG0udjEuUmVwb3NpdG9yeUZvbGRlciIWChRXYXRjaFByb2plY3RzUmVxdWVzdCKoAQoVV2F0Y2hQcm9qZWN0c1Jlc3BvbnNlEiMKA2FsbBgBIAEoCzIULmxndG0udjEuUHJvamVjdExpc3RIABIhCgVzYXZlZBgCIAEoCzIQLmxndG0udjEuUHJvamVjdEgAEhQKCnJlbW92ZWRfaWQYAyABKAlIABInCghwb3NpdGlvbhgEIAEoCzIVLmxndG0udjEuRmVlZFBvc2l0aW9uQggKBmNoYW5nZSIxCgtQcm9qZWN0TGlzdBIiCghwcm9qZWN0cxgBIAMoCzIQLmxndG0udjEuUHJvamVjdCKlAQoHUHJvamVjdBIKCgJpZBgBIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAIgASgJEhEKCWZvbGRlcl9pZBgDIAEoCRIRCgljbGllbnRfaWQYBCABKAkSFQoNbGVhZF9hZ2VudF9pZBgFIAEoCRIMCgRuYW1lGAYgASgJEgwKBGdvYWwYByABKAkSEwoGYnJhbmNoGAggASgJSACIAQFCCQoHX2JyYW5jaCI6ChdDcmVhdGVSZXBvc2l0b3J5UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCSJuChhDcmVhdGVSZXBvc2l0b3J5UmVzcG9uc2USJwoKcmVwb3NpdG9yeRgBIAEoCzITLmxndG0udjEuUmVwb3NpdG9yeRIpCgZmb2xkZXIYAiABKAsyGS5sZ3RtLnYxLlJlcG9zaXRvcnlGb2xkZXIi9wEKFENyZWF0ZVByb2plY3RSZXF1ZXN0EhEKCWNsaWVudF9pZBgBIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAIgASgJEgwKBGdvYWwYAyABKAkSDwoHaGFybmVzcxgEIAEoCRIVCghtb2RlbF9pZBgFIAEoCUgAiAEBEhYKCWVmZm9ydF9pZBgGIAEoCUgBiAEBEjcKEHBlcm1pc3Npb25fbGV2ZWwYByABKA4yGC5sZ3RtLnYxLlBlcm1pc3Npb25MZXZlbEgCiAEBQgsKCV9tb2RlbF9pZEIMCgpfZWZmb3J0X2lkQhMKEV9wZXJtaXNzaW9uX2xldmVsIkIKFUNyZWF0ZVByb2plY3RSZXNwb25zZRISCgpwcm9qZWN0X2lkGAEgASgJEhUKDWxlYWRfYWdlbnRfaWQYAiABKAkyiQQKDlByb2plY3RTZXJ2aWNlElwKEVdhdGNoUmVwb3NpdG9yaWVzEiEubGd0bS52MS5XYXRjaFJlcG9zaXRvcmllc1JlcXVlc3QaIi5sZ3RtLnYxLldhdGNoUmVwb3NpdG9yaWVzUmVzcG9uc2UwARJOCg1JbnNwZWN0Rm9sZGVyEh0ubGd0bS52MS5JbnNwZWN0Rm9sZGVyUmVxdWVzdBoeLmxndG0udjEuSW5zcGVjdEZvbGRlclJlc3BvbnNlEk4KDUFkZFJlcG9zaXRvcnkSHS5sZ3RtLnYxLkFkZFJlcG9zaXRvcnlSZXF1ZXN0Gh4ubGd0bS52MS5BZGRSZXBvc2l0b3J5UmVzcG9uc2USUAoNV2F0Y2hQcm9qZWN0cxIdLmxndG0udjEuV2F0Y2hQcm9qZWN0c1JlcXVlc3QaHi5sZ3RtLnYxLldhdGNoUHJvamVjdHNSZXNwb25zZTABElcKEENyZWF0ZVJlcG9zaXRvcnkSIC5sZ3RtLnYxLkNyZWF0ZVJlcG9zaXRvcnlSZXF1ZXN0GiEubGd0bS52MS5DcmVhdGVSZXBvc2l0b3J5UmVzcG9uc2USTgoNQ3JlYXRlUHJvamVjdBIdLmxndG0udjEuQ3JlYXRlUHJvamVjdFJlcXVlc3QaHi5sZ3RtLnYxLkNyZWF0ZVByb2plY3RSZXNwb25zZUJEWkJnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS92MTtsZ3RtdjFiBnByb3RvMw", [file_lgtm_v1_agents, file_lgtm_v1_common]);
+  fileDesc("ChZsZ3RtL3YxL3Byb2plY3RzLnByb3RvEgdsZ3RtLnYxIhoKGFdhdGNoUmVwb3NpdG9yaWVzUmVxdWVzdCKyAQoZV2F0Y2hSZXBvc2l0b3JpZXNSZXNwb25zZRImCgNhbGwYASABKAsyFy5sZ3RtLnYxLlJlcG9zaXRvcnlMaXN0SAASJAoFc2F2ZWQYAiABKAsyEy5sZ3RtLnYxLlJlcG9zaXRvcnlIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiOwoOUmVwb3NpdG9yeUxpc3QSKQoMcmVwb3NpdG9yaWVzGAEgAygLMhMubGd0bS52MS5SZXBvc2l0b3J5It0CCgpSZXBvc2l0b3J5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLbWFpbl9icmFuY2gYAyABKAkSEwoGcmVtb3RlGAQgASgJSACIAQESGQoMZmlyc3RfY29tbWl0GAUgASgJSAGIAQESKgoHZm9sZGVycxgGIAMoCzIZLmxndG0udjEuUmVwb3NpdG9yeUZvbGRlchIWCg5yZW1vdGVfb21pdHRlZBgHIAEoCBIPCgd0cmFja2VkGAggASgIEhcKCmNsb25lX2xpbmsYCSABKAlIAogBARIsCgVzZXR1cBgKIAEoCzIYLmxndG0udjEuUmVwb3NpdG9yeVNldHVwSAOIAQESHwoEcGxhbhgLIAMoCzIRLmxndG0udjEuUGxhbkdvYWxCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0Qg0KC19jbG9uZV9saW5rQggKBl9zZXR1cCKwAQoPUmVwb3NpdG9yeVNldHVwEhEKCWNsaWVudF9pZBgBIAEoCRIsCgVzdGF0ZRgCIAEoDjIdLmxndG0udjEuUmVwb3NpdG9yeVNldHVwU3RhdGUSLAoHZmFpbHVyZRgDIAEoDjIbLmxndG0udjEuQ2xvbmVGYWlsdXJlUmVhc29uEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIsABCghQbGFuR29hbBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIlCgVzdGF0ZRgDIAEoDjIWLmxndG0udjEuUGxhbkdvYWxTdGF0ZRIXCgpwcm9qZWN0X2lkGAQgASgJSACIAQESEQoEbm90ZRgFIAEoCUgBiAEBEi4KCnVwZGF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQg0KC19wcm9qZWN0X2lkQgcKBV9ub3RlIkgKEFJlcG9zaXRvcnlGb2xkZXISCgoCaWQYASABKAkSEQoJY2xpZW50X2lkGAIgASgJEhUKDXJlc29sdmVkX3BhdGgYAyABKAkiNwoUSW5zcGVjdEZvbGRlclJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJEgwKBHBhdGgYAiABKAkiPAoVSW5zcGVjdEZvbGRlclJlc3BvbnNlEiMKBWZhY3RzGAEgASgLMhQubGd0bS52MS5Gb2xkZXJGYWN0cyLyAQoLRm9sZGVyRmFjdHMSFQoNcmVzb2x2ZWRfcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC21haW5fYnJhbmNoGAMgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgEIAEoCUgAiAEBEhMKBnJlbW90ZRgFIAEoCUgBiAEBEhkKDGZpcnN0X2NvbW1pdBgGIAEoCUgCiAEBEg0KBWNsZWFuGAcgASgIEhYKDnJlbW90ZV9vbWl0dGVkGAggASgIQhUKE19jaGVja2VkX291dF9icmFuY2hCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0ImUKFEFkZFJlcG9zaXRvcnlSZXF1ZXN0EhEKCWNsaWVudF9pZBgBIAEoCRIMCgRwYXRoGAIgASgJEhoKDXJlcG9zaXRvcnlfaWQYAyABKAlIAIgBAUIQCg5fcmVwb3NpdG9yeV9pZCJrChVBZGRSZXBvc2l0b3J5UmVzcG9uc2USJwoKcmVwb3NpdG9yeRgBIAEoCzITLmxndG0udjEuUmVwb3NpdG9yeRIpCgZmb2xkZXIYAiABKAsyGS5sZ3RtLnYxLlJlcG9zaXRvcnlGb2xkZXIiFgoUV2F0Y2hQcm9qZWN0c1JlcXVlc3QiqAEKFVdhdGNoUHJvamVjdHNSZXNwb25zZRIjCgNhbGwYASABKAsyFC5sZ3RtLnYxLlByb2plY3RMaXN0SAASIQoFc2F2ZWQYAiABKAsyEC5sZ3RtLnYxLlByb2plY3RIABIUCgpyZW1vdmVkX2lkGAMgASgJSAASJwoIcG9zaXRpb24YBCABKAsyFS5sZ3RtLnYxLkZlZWRQb3NpdGlvbkIICgZjaGFuZ2UiMQoLUHJvamVjdExpc3QSIgoIcHJvamVjdHMYASADKAsyEC5sZ3RtLnYxLlByb2plY3QijAMKB1Byb2plY3QSCgoCaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCRIRCglmb2xkZXJfaWQYAyABKAkSEQoJY2xpZW50X2lkGAQgASgJEhUKDWxlYWRfYWdlbnRfaWQYBSABKAkSDAoEbmFtZRgGIAEoCRIMCgRnb2FsGAcgASgJEhMKBmJyYW5jaBgIIAEoCUgAiAEBEiIKBGtpbmQYCSABKA4yFC5sZ3RtLnYxLlByb2plY3RLaW5kEhQKDG1lcmdlX3RhcmdldBgKIAEoCRIpCgVtZXJnZRgLIAEoCzIVLmxndG0udjEuUHJvamVjdE1lcmdlSAGIAQESEAoIYXJjaGl2ZWQYDCABKAgSIAoTc3RhcnRlZF9ieV9hZ2VudF9pZBgNIAEoCUgCiAEBEhkKDHBsYW5fZ29hbF9pZBgOIAEoCUgDiAEBQgkKB19icmFuY2hCCAoGX21lcmdlQhYKFF9zdGFydGVkX2J5X2FnZW50X2lkQg8KDV9wbGFuX2dvYWxfaWQi0QMKDFByb2plY3RNZXJnZRIpCgVzdGF0ZRgBIAEoDjIaLmxndG0udjEuUHJvamVjdE1lcmdlU3RhdGUSDgoGdGFyZ2V0GAIgASgJEhAKCGFwcHJvdmVkGAMgASgIEjAKDHJlcXVlc3RlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoKZGVjaWRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARIZCgxtZXJnZV9jb21taXQYBiABKAlIAYgBARIyCgltZXJnZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAKIAQESLAoHcmVmdXNhbBgIIAEoDjIbLmxndG0udjEuTWVyZ2VSZWZ1c2FsUmVhc29uEhgKEGNvbmZsaWN0ZWRfcGF0aHMYCSADKAkSHAoUY29uZmxpY3RlZF9wYXRoc19jdXQYCiABKAgSGQoMZGVjbGluZV9ub3RlGAsgASgJSAOIAQFCDQoLX2RlY2lkZWRfYXRCDwoNX21lcmdlX2NvbW1pdEIMCgpfbWVyZ2VkX2F0Qg8KDV9kZWNsaW5lX25vdGUiOgoXQ3JlYXRlUmVwb3NpdG9yeVJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkibgoYQ3JlYXRlUmVwb3NpdG9yeVJlc3BvbnNlEicKCnJlcG9zaXRvcnkYASABKAsyEy5sZ3RtLnYxLlJlcG9zaXRvcnkSKQoGZm9sZGVyGAIgASgLMhkubGd0bS52MS5SZXBvc2l0b3J5Rm9sZGVyIvMCChRDcmVhdGVQcm9qZWN0UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCRIMCgRnb2FsGAMgASgJEg8KB2hhcm5lc3MYBCABKAkSFQoIbW9kZWxfaWQYBSABKAlIAIgBARIWCgllZmZvcnRfaWQYBiABKAlIAYgBARI3ChBwZXJtaXNzaW9uX2xldmVsGAcgASgOMhgubGd0bS52MS5QZXJtaXNzaW9uTGV2ZWxIAogBARIiCgRraW5kGAggASgOMhQubGd0bS52MS5Qcm9qZWN0S2luZBIZCgxtZXJnZV90YXJnZXQYCSABKAlIA4gBARIZCgxwbGFuX2dvYWxfaWQYCiABKAlIBIgBAUILCglfbW9kZWxfaWRCDAoKX2VmZm9ydF9pZEITChFfcGVybWlzc2lvbl9sZXZlbEIPCg1fbWVyZ2VfdGFyZ2V0Qg8KDV9wbGFuX2dvYWxfaWQiQgoVQ3JlYXRlUHJvamVjdFJlc3BvbnNlEhIKCnByb2plY3RfaWQYASABKAkSFQoNbGVhZF9hZ2VudF9pZBgCIAEoCSImChZUcmFja1JlcG9zaXRvcnlSZXF1ZXN0EgwKBGxpbmsYASABKAkiQgoXVHJhY2tSZXBvc2l0b3J5UmVzcG9uc2USJwoKcmVwb3NpdG9yeRgBIAEoCzITLmxndG0udjEuUmVwb3NpdG9yeSIxChhVbnRyYWNrUmVwb3NpdG9yeVJlcXVlc3QSFQoNcmVwb3NpdG9yeV9pZBgBIAEoCSIbChlVbnRyYWNrUmVwb3NpdG9yeVJlc3BvbnNlIusBChZTZXRVcFJlcG9zaXRvcnlSZXF1ZXN0EhUKDXJlcG9zaXRvcnlfaWQYASABKAkSEQoJY2xpZW50X2lkGAIgASgJEg8KB2hhcm5lc3MYAyABKAkSFQoIbW9kZWxfaWQYBCABKAlIAIgBARIWCgllZmZvcnRfaWQYBSABKAlIAYgBARI3ChBwZXJtaXNzaW9uX2xldmVsGAYgASgOMhgubGd0bS52MS5QZXJtaXNzaW9uTGV2ZWxIAogBAUILCglfbW9kZWxfaWRCDAoKX2VmZm9ydF9pZEITChFfcGVybWlzc2lvbl9sZXZlbCIvChdTZXRVcFJlcG9zaXRvcnlSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAkiQAoUVXBkYXRlUHJvamVjdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIUCgxtZXJnZV90YXJnZXQYAiABKAkiOgoVVXBkYXRlUHJvamVjdFJlc3BvbnNlEiEKB3Byb2plY3QYASABKAsyEC5sZ3RtLnYxLlByb2plY3QiKwoVQXJjaGl2ZVByb2plY3RSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiOwoWQXJjaGl2ZVByb2plY3RSZXNwb25zZRIhCgdwcm9qZWN0GAEgASgLMhAubGd0bS52MS5Qcm9qZWN0IikKE0FwcHJvdmVNZXJnZVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSI5ChRBcHByb3ZlTWVyZ2VSZXNwb25zZRIhCgdwcm9qZWN0GAEgASgLMhAubGd0bS52MS5Qcm9qZWN0IkUKE0RlY2xpbmVNZXJnZVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIRCgRub3RlGAIgASgJSACIAQFCBwoFX25vdGUiOQoURGVjbGluZU1lcmdlUmVzcG9uc2USIQoHcHJvamVjdBgBIAEoCzIQLmxndG0udjEuUHJvamVjdCIuChVSZWFkQmFzZUJyYW5jaFJlcXVlc3QSFQoNcmVwb3NpdG9yeV9pZBgBIAEoCSJcChZSZWFkQmFzZUJyYW5jaFJlc3BvbnNlEioKB2NvbW1pdHMYASADKAsyGS5sZ3RtLnYxLkJhc2VCcmFuY2hDb21taXQSFgoOYnJhbmNoX21pc3NpbmcYAiABKAgidQoQQmFzZUJyYW5jaENvbW1pdBIOCgZjb21taXQYASABKAkSDwoHc3ViamVjdBgCIAEoCRIOCgZhdXRob3IYAyABKAkSMAoMY29tbWl0dGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCqFAQoUUmVwb3NpdG9yeVNldHVwU3RhdGUSJgoiUkVQT1NJVE9SWV9TRVRVUF9TVEFURV9VTlNQRUNJRklFRBAAEiIKHlJFUE9TSVRPUllfU0VUVVBfU1RBVEVfQ0xPTklORxABEiEKHVJFUE9TSVRPUllfU0VUVVBfU1RBVEVfRkFJTEVEEAIq7AIKEkNsb25lRmFpbHVyZVJlYXNvbhIkCiBDTE9ORV9GQUlMVVJFX1JFQVNPTl9VTlNQRUNJRklFRBAAEiQKIENMT05FX0ZBSUxVUkVfUkVBU09OX05BTUVfRVhJU1RTEAESKAokQ0xPTkVfRkFJTFVSRV9SRUFTT05fUEFUSF9OT1RfVVNBQkxFEAISJQohQ0xPTkVfRkFJTFVSRV9SRUFTT05fTk9UX1JFQURBQkxFEAMSJQohQ0xPTkVfRkFJTFVSRV9SRUFTT05fQ0xPTkVfRkFJTEVEEAQSIgoeQ0xPTkVfRkFJTFVSRV9SRUFTT05fVElNRURfT1VUEAUSIAocQ0xPTkVfRkFJTFVSRV9SRUFTT05fVU5LTk9XThAGEiIKHkNMT05FX0ZBSUxVUkVfUkVBU09OX05PVF9UQUtFThAHEigKJENMT05FX0ZBSUxVUkVfUkVBU09OX01BQ0hJTkVfUkVNT1ZFRBAIKmQKDVBsYW5Hb2FsU3RhdGUSHwobUExBTl9HT0FMX1NUQVRFX1VOU1BFQ0lGSUVEEAASGAoUUExBTl9HT0FMX1NUQVRFX09QRU4QARIYChRQTEFOX0dPQUxfU1RBVEVfRE9ORRACKl8KC1Byb2plY3RLaW5kEhwKGFBST0pFQ1RfS0lORF9VTlNQRUNJRklFRBAAEhUKEVBST0pFQ1RfS0lORF9XT1JLEAESGwoXUFJPSkVDVF9LSU5EX1JFUE9TSVRPUlkQAirnAQoRUHJvamVjdE1lcmdlU3RhdGUSIwofUFJPSkVDVF9NRVJHRV9TVEFURV9VTlNQRUNJRklFRBAAEikKJVBST0pFQ1RfTUVSR0VfU1RBVEVfV0FJVElOR19GT1JfT1dORVIQARIfChtQUk9KRUNUX01FUkdFX1NUQVRFX01FUkdJTkcQAhIeChpQUk9KRUNUX01FUkdFX1NUQVRFX01FUkdFRBADEh8KG1BST0pFQ1RfTUVSR0VfU1RBVEVfUkVGVVNFRBAEEiAKHFBST0pFQ1RfTUVSR0VfU1RBVEVfREVDTElORUQQBSqABAoSTWVyZ2VSZWZ1c2FsUmVhc29uEiQKIE1FUkdFX1JFRlVTQUxfUkVBU09OX1VOU1BFQ0lGSUVEEAASJwojTUVSR0VfUkVGVVNBTF9SRUFTT05fRk9MREVSX01JU1NJTkcQARInCiNNRVJHRV9SRUZVU0FMX1JFQVNPTl9GT0xERVJfQ0hBTkdFRBACEicKI01FUkdFX1JFRlVTQUxfUkVBU09OX1RBUkdFVF9NSVNTSU5HEAMSJwojTUVSR0VfUkVGVVNBTF9SRUFTT05fQlJBTkNIX01JU1NJTkcQBBIkCiBNRVJHRV9SRUZVU0FMX1JFQVNPTl9UQVJHRVRfQlVTWRAFEiIKHk1FUkdFX1JFRlVTQUxfUkVBU09OX05PVF9DTEVBThAGEiEKHU1FUkdFX1JFRlVTQUxfUkVBU09OX0NPTkZMSUNUEAcSIgoeTUVSR0VfUkVGVVNBTF9SRUFTT05fVElNRURfT1VUEAgSHwobTUVSR0VfUkVGVVNBTF9SRUFTT05fRkFJTEVEEAkSIAocTUVSR0VfUkVGVVNBTF9SRUFTT05fVU5LTk9XThAKEiIKHk1FUkdFX1JFRlVTQUxfUkVBU09OX05PVF9UQUtFThALEigKJE1FUkdFX1JFRlVTQUxfUkVBU09OX01BQ0hJTkVfUkVNT1ZFRBAMMqEJCg5Qcm9qZWN0U2VydmljZRJcChFXYXRjaFJlcG9zaXRvcmllcxIhLmxndG0udjEuV2F0Y2hSZXBvc2l0b3JpZXNSZXF1ZXN0GiIubGd0bS52MS5XYXRjaFJlcG9zaXRvcmllc1Jlc3BvbnNlMAESTgoNSW5zcGVjdEZvbGRlchIdLmxndG0udjEuSW5zcGVjdEZvbGRlclJlcXVlc3QaHi5sZ3RtLnYxLkluc3BlY3RGb2xkZXJSZXNwb25zZRJOCg1BZGRSZXBvc2l0b3J5Eh0ubGd0bS52MS5BZGRSZXBvc2l0b3J5UmVxdWVzdBoeLmxndG0udjEuQWRkUmVwb3NpdG9yeVJlc3BvbnNlElAKDVdhdGNoUHJvamVjdHMSHS5sZ3RtLnYxLldhdGNoUHJvamVjdHNSZXF1ZXN0Gh4ubGd0bS52MS5XYXRjaFByb2plY3RzUmVzcG9uc2UwARJXChBDcmVhdGVSZXBvc2l0b3J5EiAubGd0bS52MS5DcmVhdGVSZXBvc2l0b3J5UmVxdWVzdBohLmxndG0udjEuQ3JlYXRlUmVwb3NpdG9yeVJlc3BvbnNlEk4KDUNyZWF0ZVByb2plY3QSHS5sZ3RtLnYxLkNyZWF0ZVByb2plY3RSZXF1ZXN0Gh4ubGd0bS52MS5DcmVhdGVQcm9qZWN0UmVzcG9uc2USVAoPVHJhY2tSZXBvc2l0b3J5Eh8ubGd0bS52MS5UcmFja1JlcG9zaXRvcnlSZXF1ZXN0GiAubGd0bS52MS5UcmFja1JlcG9zaXRvcnlSZXNwb25zZRJaChFVbnRyYWNrUmVwb3NpdG9yeRIhLmxndG0udjEuVW50cmFja1JlcG9zaXRvcnlSZXF1ZXN0GiIubGd0bS52MS5VbnRyYWNrUmVwb3NpdG9yeVJlc3BvbnNlElQKD1NldFVwUmVwb3NpdG9yeRIfLmxndG0udjEuU2V0VXBSZXBvc2l0b3J5UmVxdWVzdBogLmxndG0udjEuU2V0VXBSZXBvc2l0b3J5UmVzcG9uc2USTgoNVXBkYXRlUHJvamVjdBIdLmxndG0udjEuVXBkYXRlUHJvamVjdFJlcXVlc3QaHi5sZ3RtLnYxLlVwZGF0ZVByb2plY3RSZXNwb25zZRJRCg5BcmNoaXZlUHJvamVjdBIeLmxndG0udjEuQXJjaGl2ZVByb2plY3RSZXF1ZXN0Gh8ubGd0bS52MS5BcmNoaXZlUHJvamVjdFJlc3BvbnNlEksKDEFwcHJvdmVNZXJnZRIcLmxndG0udjEuQXBwcm92ZU1lcmdlUmVxdWVzdBodLmxndG0udjEuQXBwcm92ZU1lcmdlUmVzcG9uc2USSwoMRGVjbGluZU1lcmdlEhwubGd0bS52MS5EZWNsaW5lTWVyZ2VSZXF1ZXN0Gh0ubGd0bS52MS5EZWNsaW5lTWVyZ2VSZXNwb25zZRJRCg5SZWFkQmFzZUJyYW5jaBIeLmxndG0udjEuUmVhZEJhc2VCcmFuY2hSZXF1ZXN0Gh8ubGd0bS52MS5SZWFkQmFzZUJyYW5jaFJlc3BvbnNlQkRaQmdpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL3YxO2xndG12MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_lgtm_v1_agents, file_lgtm_v1_common]);
 
 /**
  * Describes the message lgtm.v1.WatchRepositoriesRequest.
@@ -43,102 +44,326 @@ export const RepositorySchema = /*@__PURE__*/
   messageDesc(file_lgtm_v1_projects, 3);
 
 /**
+ * Describes the message lgtm.v1.RepositorySetup.
+ * Use `create(RepositorySetupSchema)` to create a new message.
+ */
+export const RepositorySetupSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 4);
+
+/**
+ * Describes the message lgtm.v1.PlanGoal.
+ * Use `create(PlanGoalSchema)` to create a new message.
+ */
+export const PlanGoalSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 5);
+
+/**
  * Describes the message lgtm.v1.RepositoryFolder.
  * Use `create(RepositoryFolderSchema)` to create a new message.
  */
 export const RepositoryFolderSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 4);
+  messageDesc(file_lgtm_v1_projects, 6);
 
 /**
  * Describes the message lgtm.v1.InspectFolderRequest.
  * Use `create(InspectFolderRequestSchema)` to create a new message.
  */
 export const InspectFolderRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 5);
+  messageDesc(file_lgtm_v1_projects, 7);
 
 /**
  * Describes the message lgtm.v1.InspectFolderResponse.
  * Use `create(InspectFolderResponseSchema)` to create a new message.
  */
 export const InspectFolderResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 6);
+  messageDesc(file_lgtm_v1_projects, 8);
 
 /**
  * Describes the message lgtm.v1.FolderFacts.
  * Use `create(FolderFactsSchema)` to create a new message.
  */
 export const FolderFactsSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 7);
+  messageDesc(file_lgtm_v1_projects, 9);
 
 /**
  * Describes the message lgtm.v1.AddRepositoryRequest.
  * Use `create(AddRepositoryRequestSchema)` to create a new message.
  */
 export const AddRepositoryRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 8);
+  messageDesc(file_lgtm_v1_projects, 10);
 
 /**
  * Describes the message lgtm.v1.AddRepositoryResponse.
  * Use `create(AddRepositoryResponseSchema)` to create a new message.
  */
 export const AddRepositoryResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 9);
+  messageDesc(file_lgtm_v1_projects, 11);
 
 /**
  * Describes the message lgtm.v1.WatchProjectsRequest.
  * Use `create(WatchProjectsRequestSchema)` to create a new message.
  */
 export const WatchProjectsRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 10);
+  messageDesc(file_lgtm_v1_projects, 12);
 
 /**
  * Describes the message lgtm.v1.WatchProjectsResponse.
  * Use `create(WatchProjectsResponseSchema)` to create a new message.
  */
 export const WatchProjectsResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 11);
+  messageDesc(file_lgtm_v1_projects, 13);
 
 /**
  * Describes the message lgtm.v1.ProjectList.
  * Use `create(ProjectListSchema)` to create a new message.
  */
 export const ProjectListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 12);
+  messageDesc(file_lgtm_v1_projects, 14);
 
 /**
  * Describes the message lgtm.v1.Project.
  * Use `create(ProjectSchema)` to create a new message.
  */
 export const ProjectSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 13);
+  messageDesc(file_lgtm_v1_projects, 15);
+
+/**
+ * Describes the message lgtm.v1.ProjectMerge.
+ * Use `create(ProjectMergeSchema)` to create a new message.
+ */
+export const ProjectMergeSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 16);
 
 /**
  * Describes the message lgtm.v1.CreateRepositoryRequest.
  * Use `create(CreateRepositoryRequestSchema)` to create a new message.
  */
 export const CreateRepositoryRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 14);
+  messageDesc(file_lgtm_v1_projects, 17);
 
 /**
  * Describes the message lgtm.v1.CreateRepositoryResponse.
  * Use `create(CreateRepositoryResponseSchema)` to create a new message.
  */
 export const CreateRepositoryResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 15);
+  messageDesc(file_lgtm_v1_projects, 18);
 
 /**
  * Describes the message lgtm.v1.CreateProjectRequest.
  * Use `create(CreateProjectRequestSchema)` to create a new message.
  */
 export const CreateProjectRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 16);
+  messageDesc(file_lgtm_v1_projects, 19);
 
 /**
  * Describes the message lgtm.v1.CreateProjectResponse.
  * Use `create(CreateProjectResponseSchema)` to create a new message.
  */
 export const CreateProjectResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_projects, 17);
+  messageDesc(file_lgtm_v1_projects, 20);
+
+/**
+ * Describes the message lgtm.v1.TrackRepositoryRequest.
+ * Use `create(TrackRepositoryRequestSchema)` to create a new message.
+ */
+export const TrackRepositoryRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 21);
+
+/**
+ * Describes the message lgtm.v1.TrackRepositoryResponse.
+ * Use `create(TrackRepositoryResponseSchema)` to create a new message.
+ */
+export const TrackRepositoryResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 22);
+
+/**
+ * Describes the message lgtm.v1.UntrackRepositoryRequest.
+ * Use `create(UntrackRepositoryRequestSchema)` to create a new message.
+ */
+export const UntrackRepositoryRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 23);
+
+/**
+ * Describes the message lgtm.v1.UntrackRepositoryResponse.
+ * Use `create(UntrackRepositoryResponseSchema)` to create a new message.
+ */
+export const UntrackRepositoryResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 24);
+
+/**
+ * Describes the message lgtm.v1.SetUpRepositoryRequest.
+ * Use `create(SetUpRepositoryRequestSchema)` to create a new message.
+ */
+export const SetUpRepositoryRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 25);
+
+/**
+ * Describes the message lgtm.v1.SetUpRepositoryResponse.
+ * Use `create(SetUpRepositoryResponseSchema)` to create a new message.
+ */
+export const SetUpRepositoryResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 26);
+
+/**
+ * Describes the message lgtm.v1.UpdateProjectRequest.
+ * Use `create(UpdateProjectRequestSchema)` to create a new message.
+ */
+export const UpdateProjectRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 27);
+
+/**
+ * Describes the message lgtm.v1.UpdateProjectResponse.
+ * Use `create(UpdateProjectResponseSchema)` to create a new message.
+ */
+export const UpdateProjectResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 28);
+
+/**
+ * Describes the message lgtm.v1.ArchiveProjectRequest.
+ * Use `create(ArchiveProjectRequestSchema)` to create a new message.
+ */
+export const ArchiveProjectRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 29);
+
+/**
+ * Describes the message lgtm.v1.ArchiveProjectResponse.
+ * Use `create(ArchiveProjectResponseSchema)` to create a new message.
+ */
+export const ArchiveProjectResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 30);
+
+/**
+ * Describes the message lgtm.v1.ApproveMergeRequest.
+ * Use `create(ApproveMergeRequestSchema)` to create a new message.
+ */
+export const ApproveMergeRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 31);
+
+/**
+ * Describes the message lgtm.v1.ApproveMergeResponse.
+ * Use `create(ApproveMergeResponseSchema)` to create a new message.
+ */
+export const ApproveMergeResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 32);
+
+/**
+ * Describes the message lgtm.v1.DeclineMergeRequest.
+ * Use `create(DeclineMergeRequestSchema)` to create a new message.
+ */
+export const DeclineMergeRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 33);
+
+/**
+ * Describes the message lgtm.v1.DeclineMergeResponse.
+ * Use `create(DeclineMergeResponseSchema)` to create a new message.
+ */
+export const DeclineMergeResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 34);
+
+/**
+ * Describes the message lgtm.v1.ReadBaseBranchRequest.
+ * Use `create(ReadBaseBranchRequestSchema)` to create a new message.
+ */
+export const ReadBaseBranchRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 35);
+
+/**
+ * Describes the message lgtm.v1.ReadBaseBranchResponse.
+ * Use `create(ReadBaseBranchResponseSchema)` to create a new message.
+ */
+export const ReadBaseBranchResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 36);
+
+/**
+ * Describes the message lgtm.v1.BaseBranchCommit.
+ * Use `create(BaseBranchCommitSchema)` to create a new message.
+ */
+export const BaseBranchCommitSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_projects, 37);
+
+/**
+ * Describes the enum lgtm.v1.RepositorySetupState.
+ */
+export const RepositorySetupStateSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 0);
+
+/**
+ * RepositorySetupState is whether a set-up clones or failed.
+ *
+ * @generated from enum lgtm.v1.RepositorySetupState
+ */
+export const RepositorySetupState = /*@__PURE__*/
+  tsEnum(RepositorySetupStateSchema);
+
+/**
+ * Describes the enum lgtm.v1.CloneFailureReason.
+ */
+export const CloneFailureReasonSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 1);
+
+/**
+ * CloneFailureReason is the reason of a failed clone. The website chooses the sentence.
+ *
+ * @generated from enum lgtm.v1.CloneFailureReason
+ */
+export const CloneFailureReason = /*@__PURE__*/
+  tsEnum(CloneFailureReasonSchema);
+
+/**
+ * Describes the enum lgtm.v1.PlanGoalState.
+ */
+export const PlanGoalStateSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 2);
+
+/**
+ * PlanGoalState is whether a line of the plan is open or done.
+ *
+ * @generated from enum lgtm.v1.PlanGoalState
+ */
+export const PlanGoalState = /*@__PURE__*/
+  tsEnum(PlanGoalStateSchema);
+
+/**
+ * Describes the enum lgtm.v1.ProjectKind.
+ */
+export const ProjectKindSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 3);
+
+/**
+ * ProjectKind is whether a project is ordinary work or the repository's own project.
+ *
+ * @generated from enum lgtm.v1.ProjectKind
+ */
+export const ProjectKind = /*@__PURE__*/
+  tsEnum(ProjectKindSchema);
+
+/**
+ * Describes the enum lgtm.v1.ProjectMergeState.
+ */
+export const ProjectMergeStateSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 4);
+
+/**
+ * ProjectMergeState is the state of a project's merge.
+ *
+ * @generated from enum lgtm.v1.ProjectMergeState
+ */
+export const ProjectMergeState = /*@__PURE__*/
+  tsEnum(ProjectMergeStateSchema);
+
+/**
+ * Describes the enum lgtm.v1.MergeRefusalReason.
+ */
+export const MergeRefusalReasonSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_projects, 5);
+
+/**
+ * MergeRefusalReason is the reason of a refused merge. The website chooses the sentence.
+ *
+ * @generated from enum lgtm.v1.MergeRefusalReason
+ */
+export const MergeRefusalReason = /*@__PURE__*/
+  tsEnum(MergeRefusalReasonSchema);
 
 /**
  * ProjectService follows stored projects and repositories, creates them and inspects folders.
@@ -212,6 +437,14 @@ export const CreateProjectResponseSchema = /*@__PURE__*/
  * including presence of optional choices. A matching replay returns the stored reply
  * or durable operation before checking mutable preconditions. Conflicting reuse returns
  * already_exists. A fresh creation resolves its references before checking connectivity.
+ *
+ * From stage 1 a project is of the kind work or repository. The lead of a repository's own
+ * project is the agent of the repository, and it works in the repository's main checkout. A work
+ * project works in a worktree of its own, on a branch that the server chooses at creation, made
+ * from the project's merge target. The calls TrackRepository, UntrackRepository, SetUpRepository,
+ * UpdateProject, ArchiveProject, ApproveMerge, DeclineMerge and ReadBaseBranch each require
+ * Lgtm-Request-Key under the rules of the creation calls. Each refusal has one fixed sentence that
+ * the server chooses.
  *
  * @generated from service lgtm.v1.ProjectService
  */

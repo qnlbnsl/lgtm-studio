@@ -17,7 +17,7 @@ import { enumDesc, fileDesc, messageDesc, tsEnum } from "@bufbuild/protobuf/code
  * Describes the file lgtm/link/v1/folders.proto.
  */
 export const file_lgtm_link_v1_folders = /*@__PURE__*/
-  fileDesc("ChpsZ3RtL2xpbmsvdjEvZm9sZGVycy5wcm90bxIMbGd0bS5saW5rLnYxIjIKDExvb2tBdEZvbGRlchIUCgxvcGVyYXRpb25faWQYASABKAkSDAoEcGF0aBgCIAEoCSKcAQoKRm9sZGVyU2VlbhIUCgxvcGVyYXRpb25faWQYASABKAkSEgoKY29tbWFuZF9pZBgCIAEoCRIqCgVmYWN0cxgDIAEoCzIZLmxndG0ubGluay52MS5Gb2xkZXJGYWN0c0gAEi4KB3JlZnVzYWwYBCABKA4yGy5sZ3RtLmxpbmsudjEuRm9sZGVyUmVmdXNhbEgAQggKBnJlc3VsdCLyAQoLRm9sZGVyRmFjdHMSFQoNcmVzb2x2ZWRfcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC21haW5fYnJhbmNoGAMgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgEIAEoCUgAiAEBEhMKBnJlbW90ZRgFIAEoCUgBiAEBEhkKDGZpcnN0X2NvbW1pdBgGIAEoCUgCiAEBEg0KBWNsZWFuGAcgASgIEhYKDnJlbW90ZV9vbWl0dGVkGAggASgIQhUKE19jaGVja2VkX291dF9icmFuY2hCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0IksKDk1ha2VSZXBvc2l0b3J5EhQKDG9wZXJhdGlvbl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhUKDWV4cGVjdGVkX3Jvb3QYAyABKAkipAEKDlJlcG9zaXRvcnlNYWRlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgpjb21tYW5kX2lkGAIgASgJEioKBWZhY3RzGAMgASgLMhkubGd0bS5saW5rLnYxLkZvbGRlckZhY3RzSAASMgoHcmVmdXNhbBgEIAEoDjIfLmxndG0ubGluay52MS5SZXBvc2l0b3J5UmVmdXNhbEgAQggKBnJlc3VsdCq+AQoNRm9sZGVyUmVmdXNhbBIeChpGT0xERVJfUkVGVVNBTF9VTlNQRUNJRklFRBAAEh8KG0ZPTERFUl9SRUZVU0FMX05PVF9BX0ZPTERFUhABEicKI0ZPTERFUl9SRUZVU0FMX05PVF9BX0dJVF9SRVBPU0lUT1JZEAISHwobRk9MREVSX1JFRlVTQUxfTk9UX1JFQURBQkxFEAMSIgoeRk9MREVSX1JFRlVTQUxfUEFUSF9OT1RfVVNBQkxFEAQq1gEKEVJlcG9zaXRvcnlSZWZ1c2FsEiIKHlJFUE9TSVRPUllfUkVGVVNBTF9VTlNQRUNJRklFRBAAEiIKHlJFUE9TSVRPUllfUkVGVVNBTF9OQU1FX0VYSVNUUxABEiYKIlJFUE9TSVRPUllfUkVGVVNBTF9QQVRIX05PVF9VU0FCTEUQAhIjCh9SRVBPU0lUT1JZX1JFRlVTQUxfTk9UX1JFQURBQkxFEAMSLAooUkVQT1NJVE9SWV9SRUZVU0FMX0lOSVRJQUxJWkFUSU9OX0ZBSUxFRBAEQklaR2dpdGh1Yi5jb20vcW5sYm5zbC9sZ3RtLXN0dWRpby9zcmMvY29udHJhY3RzL2dlbi9nby9sZ3RtL2xpbmsvdjE7bGlua3YxYgZwcm90bzM");
+  fileDesc("ChpsZ3RtL2xpbmsvdjEvZm9sZGVycy5wcm90bxIMbGd0bS5saW5rLnYxIjIKDExvb2tBdEZvbGRlchIUCgxvcGVyYXRpb25faWQYASABKAkSDAoEcGF0aBgCIAEoCSKcAQoKRm9sZGVyU2VlbhIUCgxvcGVyYXRpb25faWQYASABKAkSEgoKY29tbWFuZF9pZBgCIAEoCRIqCgVmYWN0cxgDIAEoCzIZLmxndG0ubGluay52MS5Gb2xkZXJGYWN0c0gAEi4KB3JlZnVzYWwYBCABKA4yGy5sZ3RtLmxpbmsudjEuRm9sZGVyUmVmdXNhbEgAQggKBnJlc3VsdCLyAQoLRm9sZGVyRmFjdHMSFQoNcmVzb2x2ZWRfcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC21haW5fYnJhbmNoGAMgASgJEh8KEmNoZWNrZWRfb3V0X2JyYW5jaBgEIAEoCUgAiAEBEhMKBnJlbW90ZRgFIAEoCUgBiAEBEhkKDGZpcnN0X2NvbW1pdBgGIAEoCUgCiAEBEg0KBWNsZWFuGAcgASgIEhYKDnJlbW90ZV9vbWl0dGVkGAggASgIQhUKE19jaGVja2VkX291dF9icmFuY2hCCQoHX3JlbW90ZUIPCg1fZmlyc3RfY29tbWl0IksKDk1ha2VSZXBvc2l0b3J5EhQKDG9wZXJhdGlvbl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhUKDWV4cGVjdGVkX3Jvb3QYAyABKAkipAEKDlJlcG9zaXRvcnlNYWRlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgpjb21tYW5kX2lkGAIgASgJEioKBWZhY3RzGAMgASgLMhkubGd0bS5saW5rLnYxLkZvbGRlckZhY3RzSAASMgoHcmVmdXNhbBgEIAEoDjIfLmxndG0ubGluay52MS5SZXBvc2l0b3J5UmVmdXNhbEgAQggKBnJlc3VsdCJgCg9DbG9uZVJlcG9zaXRvcnkSFAoMb3BlcmF0aW9uX2lkGAEgASgJEhIKCmNsb25lX2xpbmsYAiABKAkSDAoEbmFtZRgDIAEoCRIVCg1leHBlY3RlZF9yb290GAQgASgJIqEBChBSZXBvc2l0b3J5Q2xvbmVkEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgpjb21tYW5kX2lkGAIgASgJEioKBWZhY3RzGAMgASgLMhkubGd0bS5saW5rLnYxLkZvbGRlckZhY3RzSAASLQoHcmVmdXNhbBgEIAEoDjIaLmxndG0ubGluay52MS5DbG9uZVJlZnVzYWxIAEIICgZyZXN1bHQilwEKC01lcmdlQnJhbmNoEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRIVCg1yZXNvbHZlZF9wYXRoGAIgASgJEhkKDGZpcnN0X2NvbW1pdBgDIAEoCUgAiAEBEg4KBnRhcmdldBgEIAEoCRIOCgZicmFuY2gYBSABKAkSDwoHbWVzc2FnZRgGIAEoCUIPCg1fZmlyc3RfY29tbWl0ItQBCgxCcmFuY2hNZXJnZWQSFAoMb3BlcmF0aW9uX2lkGAEgASgJEhIKCmNvbW1hbmRfaWQYAiABKAkSKQoGbWVyZ2VkGAMgASgLMhcubGd0bS5saW5rLnYxLk1lcmdlRG9uZUgAEi0KB3JlZnVzYWwYBCABKA4yGi5sZ3RtLmxpbmsudjEuTWVyZ2VSZWZ1c2FsSAASGAoQY29uZmxpY3RlZF9wYXRocxgFIAMoCRIcChRjb25mbGljdGVkX3BhdGhzX2N1dBgGIAEoCEIICgZyZXN1bHQiTgoJTWVyZ2VEb25lEhQKDG1lcmdlX2NvbW1pdBgBIAEoCRITCgticmFuY2hfaGVhZBgCIAEoCRIWCg5hbHJlYWR5X21lcmdlZBgDIAEoCCKHAQoNUmVhZEJyYW5jaExvZxIUCgxvcGVyYXRpb25faWQYASABKAkSFQoNcmVzb2x2ZWRfcGF0aBgCIAEoCRIZCgxmaXJzdF9jb21taXQYAyABKAlIAIgBARIOCgZicmFuY2gYBCABKAkSDQoFbGltaXQYBSABKA1CDwoNX2ZpcnN0X2NvbW1pdCKbAQoNQnJhbmNoTG9nU2VlbhIUCgxvcGVyYXRpb25faWQYASABKAkSEgoKY29tbWFuZF9pZBgCIAEoCRImCgNsb2cYAyABKAsyFy5sZ3RtLmxpbmsudjEuQnJhbmNoTG9nSAASLgoHcmVmdXNhbBgEIAEoDjIbLmxndG0ubGluay52MS5Gb2xkZXJSZWZ1c2FsSABCCAoGcmVzdWx0IlAKCUJyYW5jaExvZxIrCgdjb21taXRzGAEgAygLMhoubGd0bS5saW5rLnYxLkJyYW5jaENvbW1pdBIWCg5icmFuY2hfbWlzc2luZxgCIAEoCCJXCgxCcmFuY2hDb21taXQSDgoGY29tbWl0GAEgASgJEg8KB3N1YmplY3QYAiABKAkSDgoGYXV0aG9yGAMgASgJEhYKDmNvbW1pdHRlZF91bml4GAQgASgDKr4BCg1Gb2xkZXJSZWZ1c2FsEh4KGkZPTERFUl9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASHwobRk9MREVSX1JFRlVTQUxfTk9UX0FfRk9MREVSEAESJwojRk9MREVSX1JFRlVTQUxfTk9UX0FfR0lUX1JFUE9TSVRPUlkQAhIfChtGT0xERVJfUkVGVVNBTF9OT1RfUkVBREFCTEUQAxIiCh5GT0xERVJfUkVGVVNBTF9QQVRIX05PVF9VU0FCTEUQBCrWAQoRUmVwb3NpdG9yeVJlZnVzYWwSIgoeUkVQT1NJVE9SWV9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASIgoeUkVQT1NJVE9SWV9SRUZVU0FMX05BTUVfRVhJU1RTEAESJgoiUkVQT1NJVE9SWV9SRUZVU0FMX1BBVEhfTk9UX1VTQUJMRRACEiMKH1JFUE9TSVRPUllfUkVGVVNBTF9OT1RfUkVBREFCTEUQAxIsCihSRVBPU0lUT1JZX1JFRlVTQUxfSU5JVElBTElaQVRJT05fRkFJTEVEEAQqzAEKDENsb25lUmVmdXNhbBIdChlDTE9ORV9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASHQoZQ0xPTkVfUkVGVVNBTF9OQU1FX0VYSVNUUxABEiEKHUNMT05FX1JFRlVTQUxfUEFUSF9OT1RfVVNBQkxFEAISHgoaQ0xPTkVfUkVGVVNBTF9OT1RfUkVBREFCTEUQAxIeChpDTE9ORV9SRUZVU0FMX0NMT05FX0ZBSUxFRBAEEhsKF0NMT05FX1JFRlVTQUxfVElNRURfT1VUEAUqxAIKDE1lcmdlUmVmdXNhbBIdChlNRVJHRV9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASIAocTUVSR0VfUkVGVVNBTF9GT0xERVJfTUlTU0lORxABEiAKHE1FUkdFX1JFRlVTQUxfRk9MREVSX0NIQU5HRUQQAhIgChxNRVJHRV9SRUZVU0FMX1RBUkdFVF9NSVNTSU5HEAMSIAocTUVSR0VfUkVGVVNBTF9CUkFOQ0hfTUlTU0lORxAEEh0KGU1FUkdFX1JFRlVTQUxfVEFSR0VUX0JVU1kQBRIbChdNRVJHRV9SRUZVU0FMX05PVF9DTEVBThAGEhoKFk1FUkdFX1JFRlVTQUxfQ09ORkxJQ1QQBxIbChdNRVJHRV9SRUZVU0FMX1RJTUVEX09VVBAIEhgKFE1FUkdFX1JFRlVTQUxfRkFJTEVEEAlCSVpHZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vbGluay92MTtsaW5rdjFiBnByb3RvMw");
 
 /**
  * Describes the message lgtm.link.v1.LookAtFolder.
@@ -55,6 +55,69 @@ export const RepositoryMadeSchema = /*@__PURE__*/
   messageDesc(file_lgtm_link_v1_folders, 4);
 
 /**
+ * Describes the message lgtm.link.v1.CloneRepository.
+ * Use `create(CloneRepositorySchema)` to create a new message.
+ */
+export const CloneRepositorySchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 5);
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryCloned.
+ * Use `create(RepositoryClonedSchema)` to create a new message.
+ */
+export const RepositoryClonedSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 6);
+
+/**
+ * Describes the message lgtm.link.v1.MergeBranch.
+ * Use `create(MergeBranchSchema)` to create a new message.
+ */
+export const MergeBranchSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 7);
+
+/**
+ * Describes the message lgtm.link.v1.BranchMerged.
+ * Use `create(BranchMergedSchema)` to create a new message.
+ */
+export const BranchMergedSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 8);
+
+/**
+ * Describes the message lgtm.link.v1.MergeDone.
+ * Use `create(MergeDoneSchema)` to create a new message.
+ */
+export const MergeDoneSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 9);
+
+/**
+ * Describes the message lgtm.link.v1.ReadBranchLog.
+ * Use `create(ReadBranchLogSchema)` to create a new message.
+ */
+export const ReadBranchLogSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 10);
+
+/**
+ * Describes the message lgtm.link.v1.BranchLogSeen.
+ * Use `create(BranchLogSeenSchema)` to create a new message.
+ */
+export const BranchLogSeenSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 11);
+
+/**
+ * Describes the message lgtm.link.v1.BranchLog.
+ * Use `create(BranchLogSchema)` to create a new message.
+ */
+export const BranchLogSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 12);
+
+/**
+ * Describes the message lgtm.link.v1.BranchCommit.
+ * Use `create(BranchCommitSchema)` to create a new message.
+ */
+export const BranchCommitSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_link_v1_folders, 13);
+
+/**
  * Describes the enum lgtm.link.v1.FolderRefusal.
  */
 export const FolderRefusalSchema = /*@__PURE__*/
@@ -81,4 +144,32 @@ export const RepositoryRefusalSchema = /*@__PURE__*/
  */
 export const RepositoryRefusal = /*@__PURE__*/
   tsEnum(RepositoryRefusalSchema);
+
+/**
+ * Describes the enum lgtm.link.v1.CloneRefusal.
+ */
+export const CloneRefusalSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_link_v1_folders, 2);
+
+/**
+ * CloneRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.CloneRefusal
+ */
+export const CloneRefusal = /*@__PURE__*/
+  tsEnum(CloneRefusalSchema);
+
+/**
+ * Describes the enum lgtm.link.v1.MergeRefusal.
+ */
+export const MergeRefusalSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_link_v1_folders, 3);
+
+/**
+ * MergeRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.MergeRefusal
+ */
+export const MergeRefusal = /*@__PURE__*/
+  tsEnum(MergeRefusalSchema);
 

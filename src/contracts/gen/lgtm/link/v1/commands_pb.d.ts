@@ -78,8 +78,9 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { LookAtFolder, MakeRepository } from "./folders_pb.js";
+import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, ReadBranchLog } from "./folders_pb.js";
 import type { CancelTurn, DescribeHarness, Prompt, StartAgent, Steer, StopAgent } from "./agents_pb.js";
+import type { AnswerRequest, SetLevel } from "./requests_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/commands.proto.
@@ -207,6 +208,46 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: Steer;
     case: "steer";
+  } | {
+    /**
+     * Answer a request that an agent waits on. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.AnswerRequest answer_request = 40;
+     */
+    value: AnswerRequest;
+    case: "answerRequest";
+  } | {
+    /**
+     * Set the mode of a living session to a new level. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.SetLevel set_level = 41;
+     */
+    value: SetLevel;
+    case: "setLevel";
+  } | {
+    /**
+     * Clone a tracked repository into the repository folder. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.CloneRepository clone_repository = 42;
+     */
+    value: CloneRepository;
+    case: "cloneRepository";
+  } | {
+    /**
+     * Merge a project's branch into its merge target. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.MergeBranch merge_branch = 43;
+     */
+    value: MergeBranch;
+    case: "mergeBranch";
+  } | {
+    /**
+     * Read the latest commits of a branch. Stage 1.
+     *
+     * @generated from field: lgtm.link.v1.ReadBranchLog read_branch_log = 44;
+     */
+    value: ReadBranchLog;
+    case: "readBranchLog";
   } | { case: undefined; value?: undefined };
 };
 

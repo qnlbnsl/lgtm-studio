@@ -1,0 +1,108 @@
+rpc lgtm.v1.UsageService.WatchAccountUsage lgtm.v1.WatchAccountUsageRequest stream lgtm.v1.WatchAccountUsageResponse
+rpc lgtm.v1.UsageService.GetUsage lgtm.v1.GetUsageRequest lgtm.v1.GetUsageResponse
+rpc lgtm.v1.UsageService.ListUsageFindings lgtm.v1.ListUsageFindingsRequest lgtm.v1.ListUsageFindingsResponse
+rpc lgtm.v1.UsageService.ActOnUsageFinding lgtm.v1.ActOnUsageFindingRequest lgtm.v1.ActOnUsageFindingResponse
+message lgtm.v1.WatchAccountUsageRequest
+message lgtm.v1.WatchAccountUsageResponse
+  1 all lgtm.v1.AccountUsageList oneof=change
+  2 saved lgtm.v1.AccountUsage oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.AccountUsageList
+  1 accounts lgtm.v1.AccountUsage repeated
+message lgtm.v1.AccountUsage
+  1 account_id string
+  2 client_id string
+  3 harness string
+  4 signed_in bool
+  5 observed_at google.protobuf.Timestamp
+  6 ordinary_usage_allowed bool optional
+  7 limits lgtm.v1.AccountUsageLimit repeated
+  8 id string
+message lgtm.v1.AccountUsageLimit
+  1 key string
+  2 model_id string optional
+  3 window_minutes uint32 optional
+  4 used_basis_points uint32 optional
+  5 observed_at google.protobuf.Timestamp
+  6 resets_at google.protobuf.Timestamp
+  7 signal lgtm.v1.AccountLimitSignal
+message lgtm.v1.GetUsageRequest
+  1 from google.protobuf.Timestamp
+  2 until google.protobuf.Timestamp
+  3 group_by lgtm.v1.UsageDimension
+  4 filters lgtm.v1.UsageFilter repeated
+  5 finding_id string optional
+  6 page_size uint32
+  7 page_token string
+message lgtm.v1.UsageFilter
+  1 dimension lgtm.v1.UsageDimension
+  2 key string
+message lgtm.v1.GetUsageResponse
+  1 period_total lgtm.v1.UsageAmount
+  2 parent_total lgtm.v1.UsageAmount
+  3 groups lgtm.v1.UsageGroup repeated
+  4 next_page_token string
+message lgtm.v1.UsageGroup
+  1 key string
+  2 label string
+  3 amount lgtm.v1.UsageAmount
+message lgtm.v1.UsageAmount
+  1 tokens uint64
+  2 priced_tokens uint64
+  3 estimated_usd_micros uint64 optional
+  4 turns_without_token_counts uint64
+message lgtm.v1.ListUsageFindingsRequest
+  1 handled bool
+  2 page_size uint32
+  3 page_token string
+message lgtm.v1.ListUsageFindingsResponse
+  1 findings lgtm.v1.UsageFinding repeated
+  2 next_page_token string
+message lgtm.v1.UsageFinding
+  1 id string
+  2 repository_id string
+  3 project_id string
+  4 stage_key string
+  5 title string
+  6 cause string
+  7 completed_review_rounds uint32
+  8 amount lgtm.v1.UsageAmount
+  9 from google.protobuf.Timestamp
+  10 until google.protobuf.Timestamp
+  11 state lgtm.v1.UsageFindingState
+  12 guardrail lgtm.v1.UsageGuardrail
+message lgtm.v1.UsageGuardrail
+  1 workflow_step_key string
+  2 max_automated_review_rounds uint32
+message lgtm.v1.ActOnUsageFindingRequest
+  1 finding_id string
+  2 action lgtm.v1.UsageFindingAction
+  3 scope lgtm.v1.UsageGuardrailScope
+message lgtm.v1.ActOnUsageFindingResponse
+  1 finding lgtm.v1.UsageFinding
+enum lgtm.v1.AccountLimitSignal
+  0 ACCOUNT_LIMIT_SIGNAL_UNSPECIFIED
+  1 ACCOUNT_LIMIT_SIGNAL_ALLOWED
+  2 ACCOUNT_LIMIT_SIGNAL_WARNING
+  3 ACCOUNT_LIMIT_SIGNAL_REJECTED
+enum lgtm.v1.UsageDimension
+  0 USAGE_DIMENSION_UNSPECIFIED
+  1 USAGE_DIMENSION_PROJECT
+  2 USAGE_DIMENSION_STAGE
+  3 USAGE_DIMENSION_ACCOUNT
+  4 USAGE_DIMENSION_AGENT
+enum lgtm.v1.UsageFindingState
+  0 USAGE_FINDING_STATE_UNSPECIFIED
+  1 USAGE_FINDING_STATE_OPEN
+  2 USAGE_FINDING_STATE_DISMISSED
+  3 USAGE_FINDING_STATE_APPLIED
+enum lgtm.v1.UsageFindingAction
+  0 USAGE_FINDING_ACTION_UNSPECIFIED
+  1 USAGE_FINDING_ACTION_APPLY
+  2 USAGE_FINDING_ACTION_DISMISS
+  3 USAGE_FINDING_ACTION_REOPEN
+enum lgtm.v1.UsageGuardrailScope
+  0 USAGE_GUARDRAIL_SCOPE_UNSPECIFIED
+  1 USAGE_GUARDRAIL_SCOPE_REPOSITORY
+  2 USAGE_GUARDRAIL_SCOPE_ALL_REPOSITORIES

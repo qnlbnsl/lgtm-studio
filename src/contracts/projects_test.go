@@ -21,12 +21,12 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal("the repository service has no generated projects.proto descriptor")
 	}
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 18 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, eighteen messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 38 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, thirty-eight messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
-	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 6 {
-		t.Error("ProjectService must declare exactly six methods")
+	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 14 {
+		t.Error("ProjectService must declare exactly fourteen methods, of which stage 1 added eight")
 	}
 }
 

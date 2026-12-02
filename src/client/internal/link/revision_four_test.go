@@ -27,7 +27,7 @@ func revisionFourStart() *linkv1.Command {
 	start := sprint5Commands("/fixture/repo")[0]
 	agent := start.GetStartAgent()
 	agent.ResumeSessionId = proto.String("fixture-session")
-	agent.OffersTools = true
+	agent.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	agent.InstructionsSha256 = make([]byte, 32)
 	agent.WorktreeBranch = proto.String("feature/worker")
 	agent.SharedClaimAgentId = proto.String(sprint5ID(19))

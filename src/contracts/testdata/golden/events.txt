@@ -13,6 +13,12 @@ message lgtm.link.v1.Event
   22 repository_made lgtm.link.v1.RepositoryMade oneof=report
   23 agent_starts lgtm.link.v1.AgentStarts oneof=report
   24 message_delivered lgtm.link.v1.MessageDelivered oneof=report
+  40 request_asked lgtm.link.v1.RequestAsked oneof=report
+  41 request_closed lgtm.link.v1.RequestClosed oneof=report
+  42 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
+  43 repository_cloned lgtm.link.v1.RepositoryCloned oneof=report
+  44 branch_merged lgtm.link.v1.BranchMerged oneof=report
+  45 branch_log_seen lgtm.link.v1.BranchLogSeen oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts

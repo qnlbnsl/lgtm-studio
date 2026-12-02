@@ -1,0 +1,255 @@
+// The keeper protocol, between the client and the keeper of one agent. Stage 1, part 1.
+//
+// The keeper is a process of the client program that holds one agent's harness session and
+// outlives the client process. The two are processes of the same program, and they can be of
+// different builds after an update. This contract lives beside the link so that the Contract
+// team's rules on changes apply to it.
+//
+// The two speak over a Unix socket in the client's state folder, whose folder only the user can
+// read. Each frame is a 4-byte big-endian length followed by one encoded KeeperFrame, at most
+// 65,536 bytes, like every message of the link. The client sends Attach first, and the keeper
+// answers Attached first. The client proves itself with the secret that the keeper wrote into its
+// journal.
+//
+// The protocol has a version of its own, and its first version is 1. The Contract team raises it
+// when a frame changes, or when a link message that a keeper sends changes, in a way other than an
+// added field. Every version keeps three things unchanged: the length prefix of a frame, the
+// version in field 1 of the first frame of each side, and the frame EndNow at its number. A client
+// that finds a keeper of another version sends EndNow, and the keeper ends its agent at once, as a
+// stop does. The frames of the tools socket, which the harness's tools process speaks to the
+// keeper, are covered by the same version.
+//
+// The keeper numbers nothing. It keeps its reports in memory in order, each with a sequence of its
+// own, until a client says that it wrote them into its buffer, and it keeps at most 16 mebibytes of
+// them. The client numbers each report into its event buffer with its own run, and writes the
+// keeper's sequence of the last report it took in the same write of its history file. The keeper
+// sends a command's outcome after the reports that the command caused, on the same socket.
+syntax = "proto3";
+
+package lgtm.keeper.v1;
+
+import "lgtm/link/v1/agents.proto";
+import "lgtm/link/v1/commands.proto";
+import "lgtm/link/v1/link.proto";
+import "lgtm/link/v1/requests.proto";
+import "lgtm/link/v1/tools.proto";
+import "lgtm/link/v1/usage.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1;keeperv1";
+
+// KeeperFrame is one frame of the keeper protocol, in either direction.
+message KeeperFrame {
+  // The frame. Exactly one is present. The numbers of attach, attached and end_now never change.
+  oneof frame {
+    // The client attaches to the keeper. Always the client's first frame.
+    Attach attach = 1;
+    // The keeper answers the attach. Always the keeper's first frame.
+    Attached attached = 2;
+    // The client ends the agent at once.
+    EndNow end_now = 3;
+    // The client hands a command of the agent to the keeper.
+    AgentCommand agent_command = 10;
+    // The keeper gives the outcome of a command it took.
+    CommandDone command_done = 11;
+    // The keeper gives one report of the agent.
+    Report report = 12;
+    // The client says which reports it wrote into its buffer.
+    ReportsTaken reports_taken = 13;
+    // The keeper relays a call of LGTM Studio's tools.
+    ToolCall tool_call = 14;
+    // The client answers a relayed tool call.
+    ToolAnswer tool_answer = 15;
+    // The keeper asks for the start's role instructions.
+    GetInstructions get_instructions = 16;
+    // The client answers with the start's role instructions.
+    Instructions instructions = 17;
+    // The client gives the keeper the current secrets of the filter.
+    FilterSecrets filter_secrets = 18;
+    // The client asks the keeper to hand its agent over at the next idle moment.
+    HandOver hand_over = 19;
+    // The keeper says that it handed its agent over.
+    HandedOver handed_over = 20;
+    // The keeper says that the agent's process group is gone.
+    GroupGone group_gone = 21;
+  }
+}
+
+// Attach is the client's first frame. The keeper refuses a wrong secret by closing the socket.
+message Attach {
+  // The version of the keeper protocol that the client speaks. Field 1 is never renumbered.
+  uint32 protocol_version = 1;
+  // The secret that the keeper wrote into its journal.
+  bytes secret = 2;
+  // The run of the attaching client process.
+  string client_run_id = 3;
+  // The SHA-256 of the client's program, exactly 32 bytes.
+  bytes client_program_sha256 = 4;
+  // The keeper's sequence of the last report that this client's history file holds. The keeper
+  // forgets every report up to it.
+  uint64 reports_taken = 5;
+  // The current secrets of the filter.
+  FilterSecrets secrets = 6;
+}
+
+// Attached is the keeper's first frame.
+message Attached {
+  // The version of the keeper protocol that the keeper speaks. Field 1 is never renumbered.
+  uint32 protocol_version = 1;
+  // The SHA-256 of the keeper's program, exactly 32 bytes. The client compares it with its own.
+  bytes keeper_program_sha256 = 2;
+  // The identifier of the agent.
+  string agent_id = 3;
+  // The identifier of the start that the keeper holds.
+  string start_id = 4;
+  // The session's identifier. Absent before the session started.
+  optional string session_id = 5;
+  // True when no turn runs, no message waits, and no tool call and no request is open.
+  bool idle = 6;
+  // Every command that the keeper took during its life, with its outcome once it has one.
+  repeated TakenCommand commands = 7;
+  // The numbers of the requests that wait in the keeper, at most 16. The client names them in its
+  // inventory of held starts.
+  repeated uint64 open_requests = 8;
+}
+
+// TakenCommand is one command that the keeper took.
+message TakenCommand {
+  // The identifier of the command.
+  string command_id = 1;
+  // How the command ended. Absent while the command runs.
+  optional lgtm.link.v1.CommandOutcome outcome = 2;
+}
+
+// AgentCommand hands a command of the agent to the keeper. The client hands it over only after its
+// receipt says that the command began.
+message AgentCommand {
+  // The identifier of the command.
+  string command_id = 1;
+  // The command. Exactly one is present.
+  oneof command {
+    // Send a message to the idle agent.
+    lgtm.link.v1.Prompt prompt = 2;
+    // Put a message into the running turn.
+    lgtm.link.v1.Steer steer = 3;
+    // Cancel the running turn.
+    lgtm.link.v1.CancelTurn cancel_turn = 4;
+    // Stop the agent.
+    lgtm.link.v1.StopAgent stop_agent = 5;
+    // Answer a request that the agent waits on.
+    lgtm.link.v1.AnswerRequest answer_request = 6;
+    // Set the session's mode to a new level.
+    lgtm.link.v1.SetLevel set_level = 7;
+  }
+}
+
+// CommandDone gives the outcome of a command that the keeper took, after the reports that the
+// command caused.
+message CommandDone {
+  // The identifier of the command.
+  string command_id = 1;
+  // How the command ended.
+  lgtm.link.v1.CommandOutcome outcome = 2;
+}
+
+// Report is one report of the agent, which the client numbers into its event buffer.
+message Report {
+  // The keeper's own sequence of the report, from 1, without gaps.
+  uint64 sequence = 1;
+  // The report. Exactly one is present.
+  oneof report {
+    // The session started.
+    lgtm.link.v1.AgentStarted agent_started = 2;
+    // A text piece, tool revision or note.
+    lgtm.link.v1.ThreadOutput thread_output = 3;
+    // A turn of the agent ended.
+    lgtm.link.v1.TurnEnded turn_ended = 4;
+    // How a steered message reached the agent.
+    lgtm.link.v1.MessageDelivered message_delivered = 5;
+    // A request that the agent waits on.
+    lgtm.link.v1.RequestAsked request_asked = 6;
+    // The adapter withdrew a waiting request.
+    lgtm.link.v1.RequestClosed request_closed = 7;
+    // The limits of the account, as the session observed them.
+    lgtm.link.v1.AccountUsageObserved account_usage_observed = 8;
+  }
+}
+
+// ReportsTaken says that the client wrote every report through a sequence into its buffer.
+message ReportsTaken {
+  // The sequence of the last report that the client wrote.
+  uint64 through_sequence = 1;
+}
+
+// ToolCall relays one call of LGTM Studio's tools from the harness's tools process. The keeper
+// holds a call while no client is attached, and sends it once one attaches.
+message ToolCall {
+  // The identifier of the call, a version 7 UUID that the keeper makes. A repeated try keeps it.
+  string call_id = 1;
+  // The typed request. The keeper fills its tool. The client sets its agent, start, run and call
+  // identifier before it sends the call to the server.
+  lgtm.link.v1.CallToolRequest request = 2;
+}
+
+// ToolAnswer answers one relayed tool call.
+message ToolAnswer {
+  // The identifier of the call.
+  string call_id = 1;
+  // The answer. Exactly one is present.
+  oneof answer {
+    // The typed result or the server's refusal.
+    lgtm.link.v1.CallToolResponse response = 2;
+    // The client could not reach the server within the call's budget.
+    ToolUnavailable unavailable = 3;
+  }
+}
+
+// ToolUnavailable says that no answer of the server arrived within the call's budget of 10 minutes.
+message ToolUnavailable {}
+
+// GetInstructions asks the client for the start's role instructions, as
+// LinkService.GetStartInstructions returns them.
+message GetInstructions {}
+
+// Instructions answers GetInstructions.
+message Instructions {
+  // The answer. Exactly one is present.
+  oneof answer {
+    // The start's composed instructions.
+    lgtm.link.v1.GetStartInstructionsResponse response = 1;
+    // The client could not fetch them within the start's 120 seconds.
+    InstructionsUnavailable unavailable = 2;
+  }
+}
+
+// InstructionsUnavailable says that the client could not fetch the instructions.
+message InstructionsUnavailable {}
+
+// FilterSecrets gives the keeper the secrets of the filter. Text that the keeper takes while no
+// client is attached is filtered with the list it last received.
+message FilterSecrets {
+  // Every secret, in every form the client holds it.
+  repeated bytes secrets = 1;
+}
+
+// HandOver asks the keeper to end its agent at its next idle moment with the session saved: when no
+// turn runs, no message waits, and no tool call and no request is open.
+message HandOver {}
+
+// HandedOver says that the keeper closed the adapter's input, saw the agent's process group gone
+// and wrote the proof. The keeper exits after it.
+message HandedOver {
+  // The session's identifier, which the keeper of the new build resumes.
+  string session_id = 1;
+}
+
+// GroupGone says that the agent's process group is gone and the proof is written, for every end
+// except a handover. The client then writes AgentEnded or AgentStartFailed itself.
+message GroupGone {
+  // The fixed reason of the end.
+  lgtm.link.v1.AgentReportReason reason = 1;
+  // True when the group was gone before the session started.
+  bool before_started = 2;
+}
+
+// EndNow ends the agent at once, as a stop does, and the keeper writes the proof. It never changes.
+message EndNow {}

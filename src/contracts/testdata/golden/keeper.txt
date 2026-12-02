@@ -1,0 +1,79 @@
+message lgtm.keeper.v1.KeeperFrame
+  1 attach lgtm.keeper.v1.Attach oneof=frame
+  2 attached lgtm.keeper.v1.Attached oneof=frame
+  3 end_now lgtm.keeper.v1.EndNow oneof=frame
+  10 agent_command lgtm.keeper.v1.AgentCommand oneof=frame
+  11 command_done lgtm.keeper.v1.CommandDone oneof=frame
+  12 report lgtm.keeper.v1.Report oneof=frame
+  13 reports_taken lgtm.keeper.v1.ReportsTaken oneof=frame
+  14 tool_call lgtm.keeper.v1.ToolCall oneof=frame
+  15 tool_answer lgtm.keeper.v1.ToolAnswer oneof=frame
+  16 get_instructions lgtm.keeper.v1.GetInstructions oneof=frame
+  17 instructions lgtm.keeper.v1.Instructions oneof=frame
+  18 filter_secrets lgtm.keeper.v1.FilterSecrets oneof=frame
+  19 hand_over lgtm.keeper.v1.HandOver oneof=frame
+  20 handed_over lgtm.keeper.v1.HandedOver oneof=frame
+  21 group_gone lgtm.keeper.v1.GroupGone oneof=frame
+message lgtm.keeper.v1.Attach
+  1 protocol_version uint32
+  2 secret bytes
+  3 client_run_id string
+  4 client_program_sha256 bytes
+  5 reports_taken uint64
+  6 secrets lgtm.keeper.v1.FilterSecrets
+message lgtm.keeper.v1.Attached
+  1 protocol_version uint32
+  2 keeper_program_sha256 bytes
+  3 agent_id string
+  4 start_id string
+  5 session_id string optional
+  6 idle bool
+  7 commands lgtm.keeper.v1.TakenCommand repeated
+  8 open_requests uint64 repeated
+message lgtm.keeper.v1.TakenCommand
+  1 command_id string
+  2 outcome lgtm.link.v1.CommandOutcome optional
+message lgtm.keeper.v1.AgentCommand
+  1 command_id string
+  2 prompt lgtm.link.v1.Prompt oneof=command
+  3 steer lgtm.link.v1.Steer oneof=command
+  4 cancel_turn lgtm.link.v1.CancelTurn oneof=command
+  5 stop_agent lgtm.link.v1.StopAgent oneof=command
+  6 answer_request lgtm.link.v1.AnswerRequest oneof=command
+  7 set_level lgtm.link.v1.SetLevel oneof=command
+message lgtm.keeper.v1.CommandDone
+  1 command_id string
+  2 outcome lgtm.link.v1.CommandOutcome
+message lgtm.keeper.v1.Report
+  1 sequence uint64
+  2 agent_started lgtm.link.v1.AgentStarted oneof=report
+  3 thread_output lgtm.link.v1.ThreadOutput oneof=report
+  4 turn_ended lgtm.link.v1.TurnEnded oneof=report
+  5 message_delivered lgtm.link.v1.MessageDelivered oneof=report
+  6 request_asked lgtm.link.v1.RequestAsked oneof=report
+  7 request_closed lgtm.link.v1.RequestClosed oneof=report
+  8 account_usage_observed lgtm.link.v1.AccountUsageObserved oneof=report
+message lgtm.keeper.v1.ReportsTaken
+  1 through_sequence uint64
+message lgtm.keeper.v1.ToolCall
+  1 call_id string
+  2 request lgtm.link.v1.CallToolRequest
+message lgtm.keeper.v1.ToolAnswer
+  1 call_id string
+  2 response lgtm.link.v1.CallToolResponse oneof=answer
+  3 unavailable lgtm.keeper.v1.ToolUnavailable oneof=answer
+message lgtm.keeper.v1.ToolUnavailable
+message lgtm.keeper.v1.GetInstructions
+message lgtm.keeper.v1.Instructions
+  1 response lgtm.link.v1.GetStartInstructionsResponse oneof=answer
+  2 unavailable lgtm.keeper.v1.InstructionsUnavailable oneof=answer
+message lgtm.keeper.v1.InstructionsUnavailable
+message lgtm.keeper.v1.FilterSecrets
+  1 secrets bytes repeated
+message lgtm.keeper.v1.HandOver
+message lgtm.keeper.v1.HandedOver
+  1 session_id string
+message lgtm.keeper.v1.GroupGone
+  1 reason lgtm.link.v1.AgentReportReason
+  2 before_started bool
+message lgtm.keeper.v1.EndNow

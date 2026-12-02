@@ -33,7 +33,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				EffortId:           copyOptionalString(start.EffortId),
 				Goal:               start.Goal,
 				ResumeSessionId:    copyOptionalString(start.ResumeSessionId),
-				OffersTools:        start.OffersTools,
+				ToolSet:            start.ToolSet,
 				InstructionsSha256: bytes.Clone(start.InstructionsSha256),
 				WorktreeBranch:     copyOptionalString(start.WorktreeBranch),
 				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),

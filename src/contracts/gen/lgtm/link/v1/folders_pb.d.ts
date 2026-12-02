@@ -299,6 +299,442 @@ export declare type RepositoryMade = Message<"lgtm.link.v1.RepositoryMade"> & {
 export declare const RepositoryMadeSchema: GenMessage<RepositoryMade>;
 
 /**
+ * CloneRepository clones a tracked repository into a folder named after it in the repository
+ * folder, as MakeRepository uses that folder. Stage 1. It follows the clocks of a folder
+ * operation, except that the client may run it for 30 minutes after it took it. Done means
+ * RepositoryCloned was buffered.
+ *
+ * The client clones into a temporary folder beside the target and renames it into place when the
+ * clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
+ * at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
+ * never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+ * standard error output stays on the machine. The outcomes without a report are those of
+ * MakeRepository.
+ *
+ * @generated from message lgtm.link.v1.CloneRepository
+ */
+export declare type CloneRepository = Message<"lgtm.link.v1.CloneRepository"> & {
+  /**
+   * The server's version 7 UUID for the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The HTTPS or SSH link to clone, at most 2,048 bytes, with its user name and without a password.
+   *
+   * @generated from field: string clone_link = 2;
+   */
+  cloneLink: string;
+
+  /**
+   * The folder name, under the rules of MakeRepository.name.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The canonical configured root that the server saved for this command.
+   *
+   * @generated from field: string expected_root = 4;
+   */
+  expectedRoot: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CloneRepository.
+ * Use `create(CloneRepositorySchema)` to create a new message.
+ */
+export declare const CloneRepositorySchema: GenMessage<CloneRepository>;
+
+/**
+ * RepositoryCloned reports the result of one clone command. The server checks the machine,
+ * operation and command as for RepositoryMade.
+ *
+ * @generated from message lgtm.link.v1.RepositoryCloned
+ */
+export declare type RepositoryCloned = Message<"lgtm.link.v1.RepositoryCloned"> & {
+  /**
+   * The operation identifier from CloneRepository.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * Exactly one arm gives the facts of the clone or the fixed refusal.
+   *
+   * @generated from oneof lgtm.link.v1.RepositoryCloned.result
+   */
+  result: {
+    /**
+     * The facts of the cloned repository.
+     *
+     * @generated from field: lgtm.link.v1.FolderFacts facts = 3;
+     */
+    value: FolderFacts;
+    case: "facts";
+  } | {
+    /**
+     * The fixed reason the clone was refused.
+     *
+     * @generated from field: lgtm.link.v1.CloneRefusal refusal = 4;
+     */
+    value: CloneRefusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryCloned.
+ * Use `create(RepositoryClonedSchema)` to create a new message.
+ */
+export declare const RepositoryClonedSchema: GenMessage<RepositoryCloned>;
+
+/**
+ * MergeBranch merges a project's branch into its merge target in the repository of the main
+ * checkout. Stage 1. It is a folder operation that expires after 20 seconds. Done means
+ * BranchMerged was buffered.
+ *
+ * The client opens the main checkout with the checks of StartAgent. When the target is checked out
+ * there, it merges there and refuses when the checkout holds a change. When the target is checked
+ * out in another worktree, it refuses. Otherwise it merges in a temporary worktree of the target in
+ * the folder merges/<operation> of its workspace, which it removes in every case without force. It
+ * runs Git's merge without fast-forward and without the repository's hooks. On a conflict it lists
+ * the conflicted files and undoes the merge. A merge that takes longer than 60 seconds is undone
+ * and refused. It never pushes.
+ *
+ * @generated from message lgtm.link.v1.MergeBranch
+ */
+export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
+  /**
+   * The server's version 7 UUID for the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The saved working-tree root of the main checkout, at most 8,192 bytes.
+   *
+   * @generated from field: string resolved_path = 2;
+   */
+  resolvedPath: string;
+
+  /**
+   * The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
+   *
+   * @generated from field: optional string first_commit = 3;
+   */
+  firstCommit?: string | undefined;
+
+  /**
+   * The branch to merge into, at most 255 bytes.
+   *
+   * @generated from field: string target = 4;
+   */
+  target: string;
+
+  /**
+   * The project's branch to merge, at most 255 bytes.
+   *
+   * @generated from field: string branch = 5;
+   */
+  branch: string;
+
+  /**
+   * The message of the merge commit, at most 4,096 bytes. Empty for a fixed message that names
+   * the branch.
+   *
+   * @generated from field: string message = 6;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MergeBranch.
+ * Use `create(MergeBranchSchema)` to create a new message.
+ */
+export declare const MergeBranchSchema: GenMessage<MergeBranch>;
+
+/**
+ * BranchMerged reports the result of one merge command. The server checks the machine, operation
+ * and command as for RepositoryMade.
+ *
+ * @generated from message lgtm.link.v1.BranchMerged
+ */
+export declare type BranchMerged = Message<"lgtm.link.v1.BranchMerged"> & {
+  /**
+   * The operation identifier from MergeBranch.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * Exactly one arm gives the merge or the fixed refusal.
+   *
+   * @generated from oneof lgtm.link.v1.BranchMerged.result
+   */
+  result: {
+    /**
+     * The merge that was made, or that the branch was merged already.
+     *
+     * @generated from field: lgtm.link.v1.MergeDone merged = 3;
+     */
+    value: MergeDone;
+    case: "merged";
+  } | {
+    /**
+     * The fixed reason the merge was refused.
+     *
+     * @generated from field: lgtm.link.v1.MergeRefusal refusal = 4;
+     */
+    value: MergeRefusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * The conflicted paths of a refusal with MERGE_REFUSAL_CONFLICT, at most 50. A path that the
+   * filter finds unsafe is left out.
+   *
+   * @generated from field: repeated string conflicted_paths = 5;
+   */
+  conflictedPaths: string[];
+
+  /**
+   * True when the list of conflicted paths was cut.
+   *
+   * @generated from field: bool conflicted_paths_cut = 6;
+   */
+  conflictedPathsCut: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BranchMerged.
+ * Use `create(BranchMergedSchema)` to create a new message.
+ */
+export declare const BranchMergedSchema: GenMessage<BranchMerged>;
+
+/**
+ * MergeDone describes a merge that the client made, or found already made.
+ *
+ * @generated from message lgtm.link.v1.MergeDone
+ */
+export declare type MergeDone = Message<"lgtm.link.v1.MergeDone"> & {
+  /**
+   * The merge commit, at most 128 bytes. Empty when the branch was merged already.
+   *
+   * @generated from field: string merge_commit = 1;
+   */
+  mergeCommit: string;
+
+  /**
+   * The head of the branch that was merged, at most 128 bytes.
+   *
+   * @generated from field: string branch_head = 2;
+   */
+  branchHead: string;
+
+  /**
+   * True when the branch's head was already in the target and nothing was merged.
+   *
+   * @generated from field: bool already_merged = 3;
+   */
+  alreadyMerged: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MergeDone.
+ * Use `create(MergeDoneSchema)` to create a new message.
+ */
+export declare const MergeDoneSchema: GenMessage<MergeDone>;
+
+/**
+ * ReadBranchLog reads the latest commits of one branch of the main checkout's repository. Stage 1.
+ * It is a folder operation that expires after 20 seconds. Done means BranchLogSeen was buffered.
+ *
+ * @generated from message lgtm.link.v1.ReadBranchLog
+ */
+export declare type ReadBranchLog = Message<"lgtm.link.v1.ReadBranchLog"> & {
+  /**
+   * The server's version 7 UUID for the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The saved working-tree root of the main checkout, at most 8,192 bytes.
+   *
+   * @generated from field: string resolved_path = 2;
+   */
+  resolvedPath: string;
+
+  /**
+   * The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
+   *
+   * @generated from field: optional string first_commit = 3;
+   */
+  firstCommit?: string | undefined;
+
+  /**
+   * The branch to read, at most 255 bytes.
+   *
+   * @generated from field: string branch = 4;
+   */
+  branch: string;
+
+  /**
+   * The number of commits to read, from 1 through 50.
+   *
+   * @generated from field: uint32 limit = 5;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadBranchLog.
+ * Use `create(ReadBranchLogSchema)` to create a new message.
+ */
+export declare const ReadBranchLogSchema: GenMessage<ReadBranchLog>;
+
+/**
+ * BranchLogSeen reports the result of one branch log command. The server checks the machine,
+ * operation and command as for FolderSeen.
+ *
+ * @generated from message lgtm.link.v1.BranchLogSeen
+ */
+export declare type BranchLogSeen = Message<"lgtm.link.v1.BranchLogSeen"> & {
+  /**
+   * The operation identifier from ReadBranchLog.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * Exactly one arm gives the log or the fixed refusal.
+   *
+   * @generated from oneof lgtm.link.v1.BranchLogSeen.result
+   */
+  result: {
+    /**
+     * The commits of the branch.
+     *
+     * @generated from field: lgtm.link.v1.BranchLog log = 3;
+     */
+    value: BranchLog;
+    case: "log";
+  } | {
+    /**
+     * The fixed reason the folder could not be read.
+     *
+     * @generated from field: lgtm.link.v1.FolderRefusal refusal = 4;
+     */
+    value: FolderRefusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.BranchLogSeen.
+ * Use `create(BranchLogSeenSchema)` to create a new message.
+ */
+export declare const BranchLogSeenSchema: GenMessage<BranchLogSeen>;
+
+/**
+ * BranchLog is the latest commits of a branch, newest first.
+ *
+ * @generated from message lgtm.link.v1.BranchLog
+ */
+export declare type BranchLog = Message<"lgtm.link.v1.BranchLog"> & {
+  /**
+   * The commits, at most the requested limit.
+   *
+   * @generated from field: repeated lgtm.link.v1.BranchCommit commits = 1;
+   */
+  commits: BranchCommit[];
+
+  /**
+   * True when the branch does not exist in the repository.
+   *
+   * @generated from field: bool branch_missing = 2;
+   */
+  branchMissing: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BranchLog.
+ * Use `create(BranchLogSchema)` to create a new message.
+ */
+export declare const BranchLogSchema: GenMessage<BranchLog>;
+
+/**
+ * BranchCommit is one commit of a branch.
+ *
+ * @generated from message lgtm.link.v1.BranchCommit
+ */
+export declare type BranchCommit = Message<"lgtm.link.v1.BranchCommit"> & {
+  /**
+   * The commit's object identifier, at most 128 bytes.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * The masked subject, at most 256 bytes.
+   *
+   * @generated from field: string subject = 2;
+   */
+  subject: string;
+
+  /**
+   * The masked author's name, at most 128 bytes.
+   *
+   * @generated from field: string author = 3;
+   */
+  author: string;
+
+  /**
+   * The commit time in seconds since the Unix epoch.
+   *
+   * @generated from field: int64 committed_unix = 4;
+   */
+  committedUnix: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BranchCommit.
+ * Use `create(BranchCommitSchema)` to create a new message.
+ */
+export declare const BranchCommitSchema: GenMessage<BranchCommit>;
+
+/**
  * FolderRefusal gives the server a reason to choose a fixed display sentence.
  *
  * @generated from enum lgtm.link.v1.FolderRefusal
@@ -391,4 +827,140 @@ export enum RepositoryRefusal {
  * Describes the enum lgtm.link.v1.RepositoryRefusal.
  */
 export declare const RepositoryRefusalSchema: GenEnum<RepositoryRefusal>;
+
+/**
+ * CloneRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.CloneRefusal
+ */
+export enum CloneRefusal {
+  /**
+   * An unspecified reason is invalid.
+   *
+   * @generated from enum value: CLONE_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * An entry with the given name already exists.
+   *
+   * @generated from enum value: CLONE_REFUSAL_NAME_EXISTS = 1;
+   */
+  NAME_EXISTS = 1,
+
+  /**
+   * The root, path or resulting facts cannot be safely used or reported.
+   *
+   * @generated from enum value: CLONE_REFUSAL_PATH_NOT_USABLE = 2;
+   */
+  PATH_NOT_USABLE = 2,
+
+  /**
+   * The runner could not read the repository root or folder.
+   *
+   * @generated from enum value: CLONE_REFUSAL_NOT_READABLE = 3;
+   */
+  NOT_READABLE = 3,
+
+  /**
+   * Git could not clone the link.
+   *
+   * @generated from enum value: CLONE_REFUSAL_CLONE_FAILED = 4;
+   */
+  CLONE_FAILED = 4,
+
+  /**
+   * The clone took longer than 30 minutes and was stopped.
+   *
+   * @generated from enum value: CLONE_REFUSAL_TIMED_OUT = 5;
+   */
+  TIMED_OUT = 5,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.CloneRefusal.
+ */
+export declare const CloneRefusalSchema: GenEnum<CloneRefusal>;
+
+/**
+ * MergeRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.MergeRefusal
+ */
+export enum MergeRefusal {
+  /**
+   * An unspecified reason is invalid.
+   *
+   * @generated from enum value: MERGE_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The main checkout is absent.
+   *
+   * @generated from enum value: MERGE_REFUSAL_FOLDER_MISSING = 1;
+   */
+  FOLDER_MISSING = 1,
+
+  /**
+   * The main checkout failed its checks.
+   *
+   * @generated from enum value: MERGE_REFUSAL_FOLDER_CHANGED = 2;
+   */
+  FOLDER_CHANGED = 2,
+
+  /**
+   * The target branch does not exist in the repository.
+   *
+   * @generated from enum value: MERGE_REFUSAL_TARGET_MISSING = 3;
+   */
+  TARGET_MISSING = 3,
+
+  /**
+   * The project's branch does not exist in the repository.
+   *
+   * @generated from enum value: MERGE_REFUSAL_BRANCH_MISSING = 4;
+   */
+  BRANCH_MISSING = 4,
+
+  /**
+   * The target is checked out in another worktree.
+   *
+   * @generated from enum value: MERGE_REFUSAL_TARGET_BUSY = 5;
+   */
+  TARGET_BUSY = 5,
+
+  /**
+   * The checkout that holds the target has a change.
+   *
+   * @generated from enum value: MERGE_REFUSAL_NOT_CLEAN = 6;
+   */
+  NOT_CLEAN = 6,
+
+  /**
+   * The merge conflicted and was undone.
+   *
+   * @generated from enum value: MERGE_REFUSAL_CONFLICT = 7;
+   */
+  CONFLICT = 7,
+
+  /**
+   * The merge took longer than 60 seconds and was undone.
+   *
+   * @generated from enum value: MERGE_REFUSAL_TIMED_OUT = 8;
+   */
+  TIMED_OUT = 8,
+
+  /**
+   * Git could not merge for another reason.
+   *
+   * @generated from enum value: MERGE_REFUSAL_FAILED = 9;
+   */
+  FAILED = 9,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.MergeRefusal.
+ */
+export declare const MergeRefusalSchema: GenEnum<MergeRefusal>;
 

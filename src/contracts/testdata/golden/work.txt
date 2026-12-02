@@ -1,0 +1,531 @@
+rpc lgtm.v1.WorkService.WatchSprints lgtm.v1.WatchSprintsRequest stream lgtm.v1.WatchSprintsResponse
+rpc lgtm.v1.WorkService.WatchTasks lgtm.v1.WatchTasksRequest stream lgtm.v1.WatchTasksResponse
+rpc lgtm.v1.WorkService.WatchChannels lgtm.v1.WatchChannelsRequest stream lgtm.v1.WatchChannelsResponse
+rpc lgtm.v1.WorkService.WatchPosts lgtm.v1.WatchPostsRequest stream lgtm.v1.WatchPostsResponse
+rpc lgtm.v1.WorkService.ListPosts lgtm.v1.ListPostsRequest lgtm.v1.ListPostsResponse
+rpc lgtm.v1.WorkService.CreatePost lgtm.v1.CreatePostRequest lgtm.v1.CreatePostResponse
+rpc lgtm.v1.WorkService.SetPostAnswered lgtm.v1.SetPostAnsweredRequest lgtm.v1.SetPostAnsweredResponse
+rpc lgtm.v1.WorkService.MarkChannelRead lgtm.v1.MarkChannelReadRequest lgtm.v1.MarkChannelReadResponse
+rpc lgtm.v1.WorkService.MoveSprint lgtm.v1.MoveSprintRequest lgtm.v1.MoveSprintResponse
+rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintResponse
+rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
+rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
+rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
+rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
+rpc lgtm.v1.WorkService.WatchProjectStages lgtm.v1.WatchProjectStagesRequest stream lgtm.v1.WatchProjectStagesResponse
+rpc lgtm.v1.WorkService.AgreeEndResult lgtm.v1.AgreeEndResultRequest lgtm.v1.AgreeEndResultResponse
+rpc lgtm.v1.WorkService.ReopenEndResult lgtm.v1.ReopenEndResultRequest lgtm.v1.ReopenEndResultResponse
+rpc lgtm.v1.WorkService.MoveProject lgtm.v1.MoveProjectRequest lgtm.v1.MoveProjectResponse
+rpc lgtm.v1.WorkService.WatchReviews lgtm.v1.WatchReviewsRequest stream lgtm.v1.WatchReviewsResponse
+rpc lgtm.v1.WorkService.DecideStatement lgtm.v1.DecideStatementRequest lgtm.v1.DecideStatementResponse
+rpc lgtm.v1.WorkService.ApproveReviewRound lgtm.v1.ApproveReviewRoundRequest lgtm.v1.ApproveReviewRoundResponse
+message lgtm.v1.WatchSprintsRequest
+  1 project_id string oneof=scope
+  2 repository_id string oneof=scope
+message lgtm.v1.WatchSprintsResponse
+  1 all lgtm.v1.SprintList oneof=change
+  2 saved lgtm.v1.Sprint oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.SprintList
+  1 sprints lgtm.v1.Sprint repeated
+message lgtm.v1.Sprint
+  1 id string
+  2 project_id string
+  3 number uint32
+  4 label string
+  5 name string
+  6 goal string
+  7 epic string optional
+  8 priority lgtm.v1.SprintPriority
+  9 phase_id string
+  10 lane lgtm.v1.SprintLane
+  11 rank int64
+  12 depends_on_sprint_ids string repeated
+  13 plan string
+  14 plan_path string optional
+  15 outputs lgtm.v1.PhaseOutput repeated
+  16 task_counts lgtm.v1.TaskCounts
+  17 points_total uint32
+  18 points_done uint32
+  19 created_at google.protobuf.Timestamp
+  20 phase_entered_at google.protobuf.Timestamp
+  21 workflow_sha256 bytes
+  22 team_id string
+  23 statements uint32 repeated
+  24 fix bool
+  25 fix_reason string optional
+  26 next_moves lgtm.v1.GateState repeated
+message lgtm.v1.PhaseOutput
+  1 phase_id string
+  2 text string
+  3 url string optional
+  4 at google.protobuf.Timestamp
+  5 by_owner bool
+  6 gate_overridden bool
+message lgtm.v1.TaskCounts
+  1 queued uint32
+  2 claimed uint32
+  3 review uint32
+  4 blocked uint32
+  5 done uint32
+  6 dropped uint32
+message lgtm.v1.GateState
+  1 to_phase_id string
+  2 by lgtm.v1.MoveActor
+  3 gate string
+  4 met bool
+  5 sentence string
+message lgtm.v1.WatchTasksRequest
+  1 project_id string
+message lgtm.v1.WatchTasksResponse
+  1 all lgtm.v1.TaskList oneof=change
+  2 saved lgtm.v1.Task oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.TaskList
+  1 tasks lgtm.v1.Task repeated
+message lgtm.v1.Task
+  1 id string
+  2 project_id string
+  3 sprint_id string
+  4 number uint32
+  5 label string
+  6 title string
+  7 brief string
+  8 kind lgtm.v1.TaskKind
+  9 files string repeated
+  10 depends_on_task_ids string repeated
+  11 done_when string
+  12 points uint32
+  13 complexity lgtm.v1.WorkerComplexity
+  14 plan_section string optional
+  15 state lgtm.v1.TaskState
+  16 holder_agent_id string optional
+  17 holder_ended bool
+  18 outcome lgtm.v1.TaskOutcome optional
+  19 summary string
+  20 commit string optional
+  21 files_changed string repeated
+  22 handoff_note string
+  23 history lgtm.v1.TaskEvent repeated
+  24 added_by_owner bool
+  25 tests_task_id string optional
+  26 subject_task_id string optional
+  27 review_task_ids string repeated
+  28 verdict lgtm.v1.ReviewVerdict optional
+  29 grade uint32 optional
+  30 flags lgtm.v1.LedgerFlag repeated
+  31 same_vendor bool
+  32 holder_vendor string
+  33 series_id string optional
+  34 round uint32 optional
+message lgtm.v1.TaskEvent
+  1 at google.protobuf.Timestamp
+  2 kind lgtm.v1.TaskEventKind
+  3 agent_id string optional
+  4 by_owner bool
+  5 harness string
+  6 model_id string
+  7 effort_id string
+  8 outcome lgtm.v1.TaskOutcome optional
+  9 commit string optional
+  10 note string
+message lgtm.v1.WatchChannelsRequest
+  1 project_id string
+message lgtm.v1.WatchChannelsResponse
+  1 all lgtm.v1.ChannelList oneof=change
+  2 saved lgtm.v1.Channel oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.ChannelList
+  1 channels lgtm.v1.Channel repeated
+message lgtm.v1.Channel
+  1 id string
+  2 project_id string
+  3 kind lgtm.v1.ChannelKind
+  4 name string
+  5 lead_agent_id string optional
+  6 member_agent_ids string repeated
+  7 owner_unread uint32
+  8 waiting uint32
+  9 last_post_at google.protobuf.Timestamp optional
+  10 archived bool
+message lgtm.v1.WatchPostsRequest
+  1 project_id string
+message lgtm.v1.WatchPostsResponse
+  1 all lgtm.v1.PostList oneof=change
+  2 saved lgtm.v1.Post oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.PostList
+  1 posts lgtm.v1.Post repeated
+message lgtm.v1.Post
+  1 id string
+  2 project_id string
+  3 channel_id string
+  4 sequence uint64
+  5 author_agent_id string optional
+  6 from_owner bool
+  7 kind lgtm.v1.PostKind
+  8 text string
+  9 to_agent_ids string repeated
+  10 to_owner bool
+  11 needs_reply bool
+  12 status lgtm.v1.PostStatus
+  13 reply_to_post_id string optional
+  14 task_id string optional
+  15 sent_at google.protobuf.Timestamp
+  16 answered_at google.protobuf.Timestamp optional
+message lgtm.v1.ListPostsRequest
+  1 project_id string
+  2 channel_id string
+  3 before_sequence uint64
+  4 limit uint32
+message lgtm.v1.ListPostsResponse
+  1 posts lgtm.v1.Post repeated
+  2 has_older_posts bool
+message lgtm.v1.CreatePostRequest
+  1 project_id string
+  2 channel_id string optional
+  3 to_agent_ids string repeated
+  4 kind lgtm.v1.PostKind
+  5 text string
+  6 needs_reply bool
+  7 reply_to_post_id string optional
+  8 task_id string optional
+message lgtm.v1.CreatePostResponse
+  1 post lgtm.v1.Post
+message lgtm.v1.SetPostAnsweredRequest
+  1 post_id string
+  2 answered bool
+message lgtm.v1.SetPostAnsweredResponse
+  1 post lgtm.v1.Post
+message lgtm.v1.MarkChannelReadRequest
+  1 channel_id string
+  2 sequence uint64
+message lgtm.v1.MarkChannelReadResponse
+message lgtm.v1.MoveSprintRequest
+  1 sprint_id string
+  2 to_phase_id string
+  3 override_gate bool
+message lgtm.v1.MoveSprintResponse
+  1 sprint lgtm.v1.Sprint
+message lgtm.v1.RankSprintRequest
+  1 sprint_id string
+  2 before_sprint_id string optional
+message lgtm.v1.RankSprintResponse
+  1 sprint lgtm.v1.Sprint
+message lgtm.v1.AddTaskRequest
+  1 sprint_id string
+  2 task lgtm.v1.TaskSpec
+message lgtm.v1.AddTaskResponse
+  1 task lgtm.v1.Task
+message lgtm.v1.TaskSpec
+  1 title string
+  2 brief string
+  3 kind lgtm.v1.TaskKind
+  4 files string repeated
+  5 depends_on string repeated
+  6 done_when string
+  7 points uint32
+  8 complexity lgtm.v1.WorkerComplexity
+  9 plan_section string optional
+  10 tests_task_id string optional
+message lgtm.v1.GetWorkflowRequest
+  1 project_id string
+message lgtm.v1.GetWorkflowResponse
+  1 workflow lgtm.v1.Workflow
+  2 source lgtm.v1.WorkflowSource
+  3 file string
+  4 sha256 bytes
+  5 problems lgtm.v1.WorkflowProblem repeated
+message lgtm.v1.WorkflowProblem
+  1 source lgtm.v1.WorkflowSource
+  2 file string
+  3 reason string
+message lgtm.v1.Workflow
+  1 version uint32
+  2 name string
+  3 phases lgtm.v1.WorkflowPhase repeated
+  4 moves lgtm.v1.WorkflowMove repeated
+  5 settings lgtm.v1.WorkflowSettings
+message lgtm.v1.WorkflowPhase
+  1 id string
+  2 name string
+  3 scope lgtm.v1.PhaseScope
+  4 lane lgtm.v1.SprintLane
+  5 steps string
+  6 first bool
+message lgtm.v1.WorkflowMove
+  1 from_phase_id string
+  2 to_phase_id string
+  3 by lgtm.v1.MoveActor
+  4 gate string
+  5 label string
+message lgtm.v1.WorkflowSettings
+  1 tests bool
+  2 agent_review bool
+  3 plan_review bool
+  4 review_vendor lgtm.v1.ReviewVendorRule
+  5 tests_first bool
+  6 lead_cap_points uint32
+  7 stuck_points uint32
+  8 stuck_share_percent uint32
+  9 stuck_rounds uint32
+  10 full_rounds uint32
+  11 approval_from_round uint32
+message lgtm.v1.WatchTeamsRequest
+  1 project_id string
+message lgtm.v1.WatchTeamsResponse
+  1 all lgtm.v1.TeamList oneof=change
+  2 saved lgtm.v1.Team oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.TeamList
+  1 teams lgtm.v1.Team repeated
+message lgtm.v1.Team
+  1 id string
+  2 project_id string
+  3 name string
+  4 lead_agent_id string
+  5 branch string optional
+  6 sprint_ids string repeated
+  7 deleted bool
+  8 created_at google.protobuf.Timestamp
+message lgtm.v1.DeleteTeamRequest
+  1 team_id string
+message lgtm.v1.DeleteTeamResponse
+message lgtm.v1.WatchProjectStagesRequest
+  1 project_id string optional
+message lgtm.v1.WatchProjectStagesResponse
+  1 all lgtm.v1.ProjectStageList oneof=change
+  2 saved lgtm.v1.ProjectStage oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.ProjectStageList
+  1 stages lgtm.v1.ProjectStage repeated
+message lgtm.v1.ProjectStage
+  1 id string
+  2 phase_id string
+  3 phase_entered_at google.protobuf.Timestamp
+  4 outputs lgtm.v1.PhaseOutput repeated
+  5 end_result lgtm.v1.EndResult
+message lgtm.v1.EndResult
+  1 goal string
+  2 revision uint32
+  3 agreed bool
+  4 agreed_revision uint32 optional
+  5 agreed_at google.protobuf.Timestamp optional
+  6 statements lgtm.v1.Statement repeated
+  7 next_steps string
+message lgtm.v1.Statement
+  1 number uint32
+  2 text string
+  3 exclusion bool
+  4 removed bool
+  5 earlier lgtm.v1.EarlierWording repeated
+message lgtm.v1.EarlierWording
+  1 revision uint32
+  2 text string
+  3 until google.protobuf.Timestamp
+message lgtm.v1.AgreeEndResultRequest
+  1 project_id string
+  2 revision uint32
+message lgtm.v1.AgreeEndResultResponse
+  1 stage lgtm.v1.ProjectStage
+message lgtm.v1.ReopenEndResultRequest
+  1 project_id string
+message lgtm.v1.ReopenEndResultResponse
+  1 stage lgtm.v1.ProjectStage
+message lgtm.v1.MoveProjectRequest
+  1 project_id string
+  2 to_phase_id string
+message lgtm.v1.MoveProjectResponse
+  1 stage lgtm.v1.ProjectStage
+message lgtm.v1.WatchReviewsRequest
+  1 project_id string
+message lgtm.v1.WatchReviewsResponse
+  1 all lgtm.v1.ReviewSeriesList oneof=change
+  2 saved lgtm.v1.ReviewSeries oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.ReviewSeriesList
+  1 series lgtm.v1.ReviewSeries repeated
+message lgtm.v1.ReviewSeries
+  1 id string
+  2 project_id string
+  3 sprint_id string
+  4 kind lgtm.v1.ReviewSeriesKind
+  5 state lgtm.v1.ReviewSeriesState
+  6 rounds lgtm.v1.ReviewRound repeated
+  7 stuck lgtm.v1.StuckStatement repeated
+message lgtm.v1.ReviewRound
+  1 number uint32
+  2 mode lgtm.v1.ReviewRoundMode
+  3 approved_by_owner bool
+  4 scope_change string optional
+  5 findings lgtm.v1.FindingRecord repeated
+  6 scores lgtm.v1.StatementScore repeated
+  7 opened_at google.protobuf.Timestamp
+  8 closed_at google.protobuf.Timestamp optional
+message lgtm.v1.FindingRecord
+  1 id string
+  2 review_task_id string
+  3 finding lgtm.v1.Finding
+  4 settled lgtm.v1.FindingSeverity
+  5 repeats_finding_id string optional
+message lgtm.v1.Finding
+  1 statement string
+  2 severity lgtm.v1.FindingSeverity
+  3 risk_score uint32 optional
+  4 text string
+message lgtm.v1.StatementScore
+  1 statement string
+  2 points uint32
+  3 share_percent uint32
+  4 stuck bool
+message lgtm.v1.StuckStatement
+  1 statement string
+  2 text string
+  3 round uint32
+  4 reason string
+  5 decision lgtm.v1.StatementDecision optional
+  6 new_text string optional
+  7 note string
+  8 decided_at google.protobuf.Timestamp optional
+message lgtm.v1.DecideStatementRequest
+  1 series_id string
+  2 statement string
+  3 decision lgtm.v1.StatementDecision
+  4 text string optional
+  5 note string
+message lgtm.v1.DecideStatementResponse
+  1 series lgtm.v1.ReviewSeries
+message lgtm.v1.ApproveReviewRoundRequest
+  1 series_id string
+  2 round uint32
+  3 approve bool
+  4 note string
+message lgtm.v1.ApproveReviewRoundResponse
+  1 series lgtm.v1.ReviewSeries
+enum lgtm.v1.TaskEventKind
+  0 TASK_EVENT_KIND_UNSPECIFIED
+  1 TASK_EVENT_KIND_ADDED
+  2 TASK_EVENT_KIND_EDITED
+  3 TASK_EVENT_KIND_CLAIMED
+  4 TASK_EVENT_KIND_ASSIGNED
+  5 TASK_EVENT_KIND_FINISHED
+  6 TASK_EVENT_KIND_HOLDER_ENDED
+  7 TASK_EVENT_KIND_DROPPED
+  8 TASK_EVENT_KIND_REVIEWED
+enum lgtm.v1.ChannelKind
+  0 CHANNEL_KIND_UNSPECIFIED
+  1 CHANNEL_KIND_TEAM
+  2 CHANNEL_KIND_DIRECT
+  3 CHANNEL_KIND_LEADS
+enum lgtm.v1.PostStatus
+  0 POST_STATUS_UNSPECIFIED
+  1 POST_STATUS_NO_REPLY_NEEDED
+  2 POST_STATUS_OPEN
+  3 POST_STATUS_ANSWERED
+  4 POST_STATUS_CLOSED_BY_OWNER
+enum lgtm.v1.PhaseScope
+  0 PHASE_SCOPE_UNSPECIFIED
+  1 PHASE_SCOPE_PROJECT
+  2 PHASE_SCOPE_SPRINT
+enum lgtm.v1.MoveActor
+  0 MOVE_ACTOR_UNSPECIFIED
+  1 MOVE_ACTOR_LEAD
+  2 MOVE_ACTOR_OWNER
+enum lgtm.v1.ReviewVendorRule
+  0 REVIEW_VENDOR_RULE_UNSPECIFIED
+  1 REVIEW_VENDOR_RULE_OTHER_PREFERRED
+  2 REVIEW_VENDOR_RULE_OTHER_REQUIRED
+  3 REVIEW_VENDOR_RULE_ANY
+enum lgtm.v1.WorkflowSource
+  0 WORKFLOW_SOURCE_UNSPECIFIED
+  1 WORKFLOW_SOURCE_SHIPPED
+  2 WORKFLOW_SOURCE_SERVER
+  3 WORKFLOW_SOURCE_REPOSITORY
+enum lgtm.v1.StatementDecision
+  0 STATEMENT_DECISION_UNSPECIFIED
+  1 STATEMENT_DECISION_KEEP
+  2 STATEMENT_DECISION_CHANGE
+  3 STATEMENT_DECISION_DROP
+enum lgtm.v1.TaskKind
+  0 TASK_KIND_UNSPECIFIED
+  1 TASK_KIND_BUILD
+  2 TASK_KIND_TESTS
+  3 TASK_KIND_REVIEW
+  4 TASK_KIND_OTHER
+enum lgtm.v1.TaskState
+  0 TASK_STATE_UNSPECIFIED
+  1 TASK_STATE_QUEUED
+  2 TASK_STATE_CLAIMED
+  3 TASK_STATE_REVIEW
+  4 TASK_STATE_BLOCKED
+  5 TASK_STATE_DONE
+  6 TASK_STATE_DROPPED
+enum lgtm.v1.TaskOutcome
+  0 TASK_OUTCOME_UNSPECIFIED
+  1 TASK_OUTCOME_COMPLETE
+  2 TASK_OUTCOME_BLOCKED
+  3 TASK_OUTCOME_HANDOFF
+enum lgtm.v1.PostKind
+  0 POST_KIND_UNSPECIFIED
+  1 POST_KIND_NOTE
+  2 POST_KIND_QUESTION
+  3 POST_KIND_REQUEST
+  4 POST_KIND_HANDOFF
+  5 POST_KIND_BLOCKED
+  6 POST_KIND_DONE
+  7 POST_KIND_DECISION
+  8 POST_KIND_ANSWER
+enum lgtm.v1.SprintPriority
+  0 SPRINT_PRIORITY_UNSPECIFIED
+  1 SPRINT_PRIORITY_LOW
+  2 SPRINT_PRIORITY_NORMAL
+  3 SPRINT_PRIORITY_HIGH
+enum lgtm.v1.SprintLane
+  0 SPRINT_LANE_UNSPECIFIED
+  1 SPRINT_LANE_PLANNED
+  2 SPRINT_LANE_IN_PROGRESS
+  3 SPRINT_LANE_REVIEW
+  4 SPRINT_LANE_DONE
+enum lgtm.v1.WorkerComplexity
+  0 WORKER_COMPLEXITY_UNSPECIFIED
+  1 WORKER_COMPLEXITY_LOW
+  2 WORKER_COMPLEXITY_MEDIUM
+  3 WORKER_COMPLEXITY_HIGH
+enum lgtm.v1.ReviewVerdict
+  0 REVIEW_VERDICT_UNSPECIFIED
+  1 REVIEW_VERDICT_PASS
+  2 REVIEW_VERDICT_CHANGES
+enum lgtm.v1.LedgerFlag
+  0 LEDGER_FLAG_UNSPECIFIED
+  1 LEDGER_FLAG_UNVERIFIED_CLAIM
+  2 LEDGER_FLAG_INSTRUCTION_BREACH
+  3 LEDGER_FLAG_TEST_GAMING
+  4 LEDGER_FLAG_SCOPE_CREEP
+  5 LEDGER_FLAG_STUB
+enum lgtm.v1.ReviewSeriesKind
+  0 REVIEW_SERIES_KIND_UNSPECIFIED
+  1 REVIEW_SERIES_KIND_PLAN
+  2 REVIEW_SERIES_KIND_PRODUCT
+enum lgtm.v1.ReviewRoundMode
+  0 REVIEW_ROUND_MODE_UNSPECIFIED
+  1 REVIEW_ROUND_MODE_FULL
+  2 REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS
+enum lgtm.v1.ReviewSeriesState
+  0 REVIEW_SERIES_STATE_UNSPECIFIED
+  1 REVIEW_SERIES_STATE_OPEN
+  2 REVIEW_SERIES_STATE_CLEAN
+  3 REVIEW_SERIES_STATE_STUCK
+  4 REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL
+  5 REVIEW_SERIES_STATE_ACCEPTED
+enum lgtm.v1.FindingSeverity
+  0 FINDING_SEVERITY_UNSPECIFIED
+  1 FINDING_SEVERITY_MINOR
+  2 FINDING_SEVERITY_MAJOR
+  3 FINDING_SEVERITY_BLOCKER

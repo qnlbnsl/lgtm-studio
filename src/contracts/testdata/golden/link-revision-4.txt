@@ -46,12 +46,64 @@ message lgtm.link.v1.CallToolRequest
   12 read_worker lgtm.link.v1.ReadWorkerRequest oneof=tool
   13 stop_worker lgtm.link.v1.StopWorkerRequest oneof=tool
   14 list_workers lgtm.link.v1.ListWorkersRequest oneof=tool
+  15 plan_sprint lgtm.link.v1.PlanSprintRequest oneof=tool
+  16 update_sprint lgtm.link.v1.UpdateSprintRequest oneof=tool
+  17 move_sprint lgtm.link.v1.MoveSprintRequest oneof=tool
+  18 add_tasks lgtm.link.v1.AddTasksRequest oneof=tool
+  19 update_task lgtm.link.v1.UpdateTaskRequest oneof=tool
+  21 assign_task lgtm.link.v1.AssignTaskRequest oneof=tool
+  22 list_tasks lgtm.link.v1.ListTasksRequest oneof=tool
+  23 read_task lgtm.link.v1.ReadTaskRequest oneof=tool
+  24 claim_task lgtm.link.v1.ClaimTaskRequest oneof=tool
+  25 finish_task lgtm.link.v1.FinishTaskRequest oneof=tool
+  26 post lgtm.link.v1.PostRequest oneof=tool
+  27 read_posts lgtm.link.v1.ReadPostsRequest oneof=tool
+  28 write_end_result lgtm.link.v1.WriteEndResultRequest oneof=tool
+  29 move_project lgtm.link.v1.MoveProjectRequest oneof=tool
+  30 start_review_round lgtm.link.v1.StartReviewRoundRequest oneof=tool
+  31 close_review_round lgtm.link.v1.CloseReviewRoundRequest oneof=tool
+  32 start_project lgtm.link.v1.StartProjectRequest oneof=tool
+  33 list_projects lgtm.link.v1.ListProjectsRequest oneof=tool
+  34 read_project lgtm.link.v1.ReadProjectRequest oneof=tool
+  35 message_project lgtm.link.v1.MessageProjectRequest oneof=tool
+  36 stop_project lgtm.link.v1.StopProjectRequest oneof=tool
+  37 merge_project lgtm.link.v1.MergeProjectRequest oneof=tool
+  38 archive_project lgtm.link.v1.ArchiveProjectRequest oneof=tool
+  39 list_plan lgtm.link.v1.ListPlanRequest oneof=tool
+  40 set_plan_goal lgtm.link.v1.SetPlanGoalRequest oneof=tool
+  41 remove_plan_goal lgtm.link.v1.RemovePlanGoalRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
   12 read_worker lgtm.link.v1.ReadWorkerResult oneof=result
   13 stop_worker lgtm.link.v1.StopWorkerResult oneof=result
   14 list_workers lgtm.link.v1.ListWorkersResult oneof=result
+  15 plan_sprint lgtm.link.v1.PlanSprintResult oneof=result
+  16 update_sprint lgtm.link.v1.UpdateSprintResult oneof=result
+  17 move_sprint lgtm.link.v1.MoveSprintResult oneof=result
+  18 add_tasks lgtm.link.v1.AddTasksResult oneof=result
+  19 update_task lgtm.link.v1.UpdateTaskResult oneof=result
+  21 assign_task lgtm.link.v1.AssignTaskResult oneof=result
+  22 list_tasks lgtm.link.v1.ListTasksResult oneof=result
+  23 read_task lgtm.link.v1.ReadTaskResult oneof=result
+  24 claim_task lgtm.link.v1.ClaimTaskResult oneof=result
+  25 finish_task lgtm.link.v1.FinishTaskResult oneof=result
+  26 post lgtm.link.v1.PostResult oneof=result
+  27 read_posts lgtm.link.v1.ReadPostsResult oneof=result
+  28 write_end_result lgtm.link.v1.WriteEndResultResult oneof=result
+  29 move_project lgtm.link.v1.MoveProjectResult oneof=result
+  30 start_review_round lgtm.link.v1.StartReviewRoundResult oneof=result
+  31 close_review_round lgtm.link.v1.CloseReviewRoundResult oneof=result
+  32 start_project lgtm.link.v1.StartProjectResult oneof=result
+  33 list_projects lgtm.link.v1.ListProjectsResult oneof=result
+  34 read_project lgtm.link.v1.ReadProjectResult oneof=result
+  35 message_project lgtm.link.v1.MessageProjectResult oneof=result
+  36 stop_project lgtm.link.v1.StopProjectResult oneof=result
+  37 merge_project lgtm.link.v1.MergeProjectResult oneof=result
+  38 archive_project lgtm.link.v1.ArchiveProjectResult oneof=result
+  39 list_plan lgtm.link.v1.ListPlanResult oneof=result
+  40 set_plan_goal lgtm.link.v1.SetPlanGoalResult oneof=result
+  41 remove_plan_goal lgtm.link.v1.RemovePlanGoalResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -63,12 +115,18 @@ message lgtm.link.v1.StartWorkerRequest
   7 branch string optional
   8 in_lead_checkout bool
   9 complexity lgtm.link.v1.WorkerComplexity
+  10 task_id string optional
+  11 sprint_id string optional
+  12 fallback_harnesses string repeated
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
   3 branch string optional
   4 model_id string
   5 effort_id string
+  6 task_label string optional
+  7 harness string
+  8 same_vendor bool
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string
@@ -105,6 +163,7 @@ enum lgtm.link.v1.WorkerRole
   1 WORKER_ROLE_BUILDER
   2 WORKER_ROLE_TEST_WRITER
   3 WORKER_ROLE_REVIEWER
+  4 WORKER_ROLE_TEAM_LEAD
 enum lgtm.link.v1.WorkerComplexity
   0 WORKER_COMPLEXITY_UNSPECIFIED
   1 WORKER_COMPLEXITY_LOW
@@ -134,3 +193,36 @@ enum lgtm.link.v1.ToolRefusalKind
   10 TOOL_REFUSAL_KIND_WORKER_BUSY
   11 TOOL_REFUSAL_KIND_INVALID_REQUEST
   12 TOOL_REFUSAL_KIND_OTHER
+  13 TOOL_REFUSAL_KIND_NOT_A_WORKER
+  14 TOOL_REFUSAL_KIND_SPRINT_UNKNOWN
+  15 TOOL_REFUSAL_KIND_TASK_UNKNOWN
+  16 TOOL_REFUSAL_KIND_TASK_NOT_READY
+  17 TOOL_REFUSAL_KIND_TASK_FILES_HELD
+  18 TOOL_REFUSAL_KIND_TASK_HELD
+  19 TOOL_REFUSAL_KIND_TASK_ROLE_MISMATCH
+  20 TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER
+  21 TOOL_REFUSAL_KIND_NO_TASK_READY
+  22 TOOL_REFUSAL_KIND_TASK_STATE
+  23 TOOL_REFUSAL_KIND_MOVE_UNKNOWN
+  24 TOOL_REFUSAL_KIND_MOVE_BY_OWNER
+  25 TOOL_REFUSAL_KIND_POST_UNREACHABLE
+  26 TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS
+  27 TOOL_REFUSAL_KIND_GATE_NOT_MET
+  28 TOOL_REFUSAL_KIND_END_RESULT_AGREED
+  29 TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE
+  30 TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD
+  31 TOOL_REFUSAL_KIND_NO_OTHER_VENDOR
+  32 TOOL_REFUSAL_KIND_TESTS_AUTHOR
+  33 TOOL_REFUSAL_KIND_POINTS_CAP
+  34 TOOL_REFUSAL_KIND_REVIEW_CLEAN
+  35 TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL
+  36 TOOL_REFUSAL_KIND_STATEMENT_STUCK
+  37 TOOL_REFUSAL_KIND_PLAN_REVIEW_OFF
+  38 TOOL_REFUSAL_KIND_SERIES_UNKNOWN
+  39 TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT
+  40 TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT
+  41 TOOL_REFUSAL_KIND_UNKNOWN_PROJECT
+  42 TOOL_REFUSAL_KIND_PROJECT_LIVING
+  43 TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE
+  44 TOOL_REFUSAL_KIND_PLAN_FULL
+  45 TOOL_REFUSAL_KIND_UNKNOWN_PLAN_GOAL

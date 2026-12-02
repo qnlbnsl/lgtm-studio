@@ -5,6 +5,8 @@ message lgtm.link.v1.HeldAgentStart
   2 start_id string
   3 run_id string
   4 process_alive bool
+  5 kept bool
+  6 open_requests uint64 repeated
 message lgtm.link.v1.StartAgent
   1 agent_id string
   2 harness string
@@ -15,11 +17,15 @@ message lgtm.link.v1.StartAgent
   7 effort_id string optional
   8 goal string
   9 resume_session_id string optional
-  10 offers_tools bool
   11 instructions_sha256 bytes
   12 worktree_branch string optional
   13 shared_claim_agent_id string optional
   14 opening_turn uint64
+  15 tool_set lgtm.link.v1.AgentToolSet
+  16 worktree_start_point string optional
+  17 account_id string optional
+  reserved 10-10
+  reserved offers_tools
 message lgtm.link.v1.Prompt
   1 agent_id string
   2 start_id string
@@ -46,6 +52,8 @@ message lgtm.link.v1.HarnessDescription
   4 default_model_efforts lgtm.link.v1.HarnessOption repeated
   5 models lgtm.link.v1.HarnessModel repeated
   6 cut bool
+  7 account_id string optional
+  8 account_usage lgtm.link.v1.AccountUsageObserved
 message lgtm.link.v1.HarnessOption
   1 id string
   2 label string
@@ -109,12 +117,14 @@ enum lgtm.link.v1.ThreadOutputKind
 enum lgtm.link.v1.OutputNoteKind
   0 OUTPUT_NOTE_KIND_UNSPECIFIED
   1 OUTPUT_NOTE_KIND_PERMISSION_REFUSED
+  2 OUTPUT_NOTE_KIND_MODE_SET_BACK
 message lgtm.link.v1.TurnEnded
   1 agent_id string
   2 start_id string
   3 run_id string
   4 turn uint64
   5 outcome lgtm.link.v1.TurnOutcome
+  6 usage lgtm.link.v1.TurnModelUsage repeated
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED
@@ -146,6 +156,9 @@ enum lgtm.link.v1.AgentReportReason
   12 AGENT_REPORT_REASON_SESSION_MISSING
   13 AGENT_REPORT_REASON_INSTRUCTIONS_MISSING
   14 AGENT_REPORT_REASON_WORKTREE_REFUSED
+  15 AGENT_REPORT_REASON_MACHINE_RESTARTED
+  16 AGENT_REPORT_REASON_CLIENT_UPDATED
+  17 AGENT_REPORT_REASON_ACCOUNT_CHANGED
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY
