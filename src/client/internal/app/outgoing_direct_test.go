@@ -41,6 +41,7 @@ func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
 	if err := writeOutgoingProbe(bin, "codex", "codex-cli 2.3.4-before."+replacement+".after"); err != nil {
 		t.Fatal(err)
 	}
+	requireOutgoingProbeTrusted(t, bin, opts.Getenv("HOME"))
 
 	entered, release := make(chan struct{}), make(chan struct{})
 	markRead := sync.OnceFunc(func() { close(entered) })

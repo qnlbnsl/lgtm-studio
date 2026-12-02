@@ -9279,13 +9279,6 @@ What happens: empty folders named `.git`, `.codex` and `.agents` appeared in the
 What must hold: an agent's sandbox leaves no files outside the agent's own folders.
 Where: the bubblewrap of Codex agents (issue 1854, commit `7d69b609`) and the Codex sandbox settings in `src/client/internal/runner/harness_profile.go`. The tests of `src/linktest` no longer use the shared temporary folder.
 
-## 1858. Two app tests of outgoing screening fail on the inventory of harnesses
-
-Found on 2026-12-01 while item s1-surv-C1 ran the tests of `src/client/internal/app`. State: open.
-What happens: `TestOutgoingDirectScreeningWaitsAndResumes` fails with "the released read did not mask the new sign-in value in the inventory". `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` fails with "the unfiltered probe did not reach the real Claude Code version parser". Both fail in the same way on a clean copy of commit `e5416e40`, so the keeper did not cause them.
-What must hold: the version of a harness in `HarnessesFound` is masked with a sign-in value that a held read returned.
-Where: the test in `src/client/internal/app/outgoing_direct_test.go`, the harness scan in `src/client/internal/harness/`, and the outgoing filter in `src/client/internal/link/filter.go`.
-
 ## 1860. A frozen test of sprint 5 expects a restarted client to end an agent that it had not yet reported
 
 Found on 2026-12-01 by item s1-surv-C1. State: open.

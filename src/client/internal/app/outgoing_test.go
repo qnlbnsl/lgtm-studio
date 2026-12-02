@@ -71,6 +71,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 			writeOutgoingProbe(bin, "claude", outgoingPeerToken+" (Claude Code)") != nil {
 			t.Fatal("could not plant the initial credentials and harness version")
 		}
+		requireOutgoingProbeTrusted(t, bin, home)
 		control := harness.Scan(appContext(t), harness.ScanOptions{SearchPath: []string{bin}, Home: home})
 		if outgoingHarnessVersion(control) != outgoingPeerToken {
 			t.Fatal("the unfiltered probe did not reach the real Claude Code version parser")
@@ -424,6 +425,30 @@ func replaceOutgoingCredentials(path, access, refresh string) error {
 
 func writeOutgoingProbe(bin, name, versionLine string) error {
 	return os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nprintf '%s\\n' '"+versionLine+"'\n"), 0o700)
+}
+
+// requireOutgoingProbeTrusted stops a test whose probe folder the harness scan does not trust.
+// The scan runs nothing below a folder that holds a .git entry or that others can write, so a
+// stray .git above the temporary folder, such as an empty /tmp/.git, fails every probe of the
+// test with a misleading message (issue 1858). This check names the folder instead.
+func requireOutgoingProbeTrusted(t *testing.T, bin, home string) {
+	t.Helper()
+	for _, found := range harness.Scan(appContext(t), harness.ScanOptions{SearchPath: []string{bin}, Home: home}) {
+		if found.Problem != harness.ProblemUntrusted {
+			continue
+		}
+		var marked []string
+		for dir := bin; ; dir = filepath.Dir(dir) {
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+				marked = append(marked, dir)
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+		t.Fatalf("the harness scan does not trust the probe %s of this test; folders above it that hold a .git entry: %v",
+			found.Path, marked)
+	}
 }
 
 func stageOutgoingRotation(credentials, bin string) error {
