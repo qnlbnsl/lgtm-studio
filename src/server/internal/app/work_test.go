@@ -21,7 +21,7 @@ func TestWorkAppRegistration(t *testing.T) {
 		t.Fatalf("The assembled application did not advertise WorkService: %v.", err)
 	}
 	for _, part := range []string{"board", "workflow"} {
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = $1 AND version = 1)`, part) {
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = $1 AND version >= 1)`, part) {
 			t.Errorf("Startup did not apply the manifest of the %s part.", part)
 		}
 	}

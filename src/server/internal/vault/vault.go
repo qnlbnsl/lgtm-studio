@@ -1,4 +1,4 @@
-// Package vault reads the server's AppRole credential and loads the link signing key from OpenBao.
+// Package vault reads the server's AppRole credential, loads the link signing key and keeps named secrets in OpenBao.
 package vault
 
 import (

@@ -335,6 +335,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
 	workService := board.NewService(work, workflows, sessions, follower, st.life)
+	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
+	connectionService, err := connections.NewService(s, client, connections.Options{})
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := state.SealSprintFiveParts(); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -368,15 +373,16 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	handler := api.NewHandler(api.Options{
-		Sessions: sessions,
-		Origins:  origins,
-		Session:  api.NewSessionService(password, sessions),
-		Clients:  clients,
-		Link:     streamService,
-		Projects: projectService,
-		Agents:   agentService,
-		Usage:    usageService,
-		Work:     workService,
+		Sessions:    sessions,
+		Origins:     origins,
+		Session:     api.NewSessionService(password, sessions),
+		Clients:     clients,
+		Link:        streamService,
+		Projects:    projectService,
+		Agents:      agentService,
+		Usage:       usageService,
+		Work:        workService,
+		Connections: connectionService,
 	})
 
 	// The last probe comes immediately before the listener opens.

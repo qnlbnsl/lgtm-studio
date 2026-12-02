@@ -68,11 +68,20 @@ if check $V "the vault is up and uninitialized" vault_up; then
         | .secret_id_ttl == 0 and .secret_id_num_uses == 0 and .token_type == "batch" and .token_ttl == 900
           and .token_max_ttl == 900 and .token_no_default_policy == true and .token_policies == ["lgtm-server"]' "$WORK/role.json"
     bao_run "$tok" policy read lgtm-server >"$WORK/policy.hcl" 2>/dev/null
-    check $V "the policy names one path" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 1
-    check $V "the policy path is the signing key path" grep -Eq '^[[:space:]]*path[[:space:]]+"lgtm/data/server/link/signing-key"' "$WORK/policy.hcl"
-    check $V "the policy grants read, create and update only" bash -c '
-        c=$(grep -o "\"[a-z]*\"" "$1" | grep -v "signing-key" | tr -d "\"" | sort | tr "\n" " "); [[ $c == "create read update " ]]' _ "$WORK/policy.hcl"
-    check $V "the policy holds no wildcard" bash -c '! grep -Eq "[*+]|sudo|delete|list|deny" "$1"' _ "$WORK/policy.hcl"
+    # The policy is three blocks: the signing key, and the data and metadata of the named secrets
+    # under github/ that the Connections part keeps. caps <path> prints the sorted capabilities of one block.
+    caps() { awk -v p="\"$1\"" '$1 == "path" && $2 == p { inside = 1; next } inside && /^}/ { exit }
+        inside { while (match($0, /"[a-z]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }' \
+        "$WORK/policy.hcl" | sort | tr "\n" " "; }
+    check $V "the policy names three paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 3
+    check $V "the policy paths are the signing key and the named secrets" test \
+        "$(sed -n 's/^[[:space:]]*path[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/policy.hcl" | sort | tr "\n" " ")" = \
+        "lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/metadata/server/github/* "
+    check $V "the signing key grants read, create and update only" test "$(caps lgtm/data/server/link/signing-key)" = "create read update "
+    check $V "the named secrets grant read, create and update only" test "$(caps 'lgtm/data/server/github/*')" = "create read update "
+    check $V "the metadata of named secrets grants delete only" test "$(caps 'lgtm/metadata/server/github/*')" = "delete "
+    check $V "the policy holds no other wildcard" bash -c '
+        ! sed "s#server/github/\*\"#server/github/\"#" "$1" | grep -Eq "[*+]|sudo|list|deny"' _ "$WORK/policy.hcl"
     bao_run "$tok" secrets list -format=json >"$WORK/mounts.json" 2>/dev/null
     check $V "the engine at lgtm is key-value version 2" jq -e '.["lgtm/"].type == "kv" and .["lgtm/"].options.version == "2"' "$WORK/mounts.json"
     bao_run "$tok" auth list -format=json >"$WORK/auths.json" 2>/dev/null
@@ -96,6 +105,32 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "another server path cannot be read" denied 'bao read lgtm/data/server/other'
     check $V "the key metadata cannot be read" denied 'bao read lgtm/metadata/server/link/signing-key'
     check $V "the key cannot be deleted" denied 'bao delete lgtm/data/server/link/signing-key'
+
+    # The named secrets of the Connections part, and the denials around them.
+    SECRET_WRITE='printf "{\"data\":{\"value_b64\":\"%s\"}}" "$SEED" | bao write -format=json lgtm/data/server/github/probe -'
+    SECRET_READ='bao read -format=json lgtm/data/server/github/probe | tr -d "\n" | sed -n "s/.*\"value_b64\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"'
+    # forbidden requires the refusal of the policy, so that a missing entry does not count as a denial.
+    forbidden() { local out rc; out=$(as_server "$1" 2>&1); rc=$?; [[ $rc -ne 0 ]] && grep -qi "permission denied" <<<"$out"; }
+    secret_version() { SEED=$1 as_server "$SECRET_WRITE" | jq -e --argjson v "$2" '.data.version == $v'; }
+    secret_absent() { local out rc; out=$(as_server 'bao read lgtm/data/server/github/probe' 2>&1); rc=$?; [[ $rc -ne 0 ]] && ! grep -qi "permission denied" <<<"$out"; }
+    check $V "the server writes a named secret" secret_version c2VjcmV0LW9uZQ== 1
+    check $V "the server replaces a named secret" secret_version c2VjcmV0LXR3bw== 2
+    check $V "the server reads the named secret back" test "$(as_server "$SECRET_READ")" = "c2VjcmV0LXR3bw=="
+    check $V "the key metadata cannot be deleted" forbidden 'bao delete lgtm/metadata/server/link/signing-key'
+    check $V "the metadata of a named secret cannot be read" forbidden 'bao read lgtm/metadata/server/github/probe'
+    check $V "the named secrets cannot be listed" forbidden 'bao list lgtm/metadata/server/github'
+    check $V "a named secret cannot be soft-deleted" forbidden 'bao delete lgtm/data/server/github/probe'
+    check $V "a version of a named secret cannot be deleted" forbidden 'bao write lgtm/delete/server/github/probe versions=1'
+    check $V "a version of a named secret cannot be destroyed" forbidden 'bao write lgtm/destroy/server/github/probe versions=1'
+    check $V "a sibling of the github folder cannot be written" forbidden 'bao write lgtm/data/server/githubx/probe v=1'
+    check $V "a sibling of the github folder cannot be read" forbidden 'bao read lgtm/data/server/gitlab/probe'
+    check $V "the github folder itself cannot be written" forbidden 'bao write lgtm/data/server/github v=1'
+    check $V "the metadata of a sibling cannot be deleted" forbidden 'bao delete lgtm/metadata/server/githubx/probe'
+    check $V "the metadata of another server path cannot be deleted" forbidden 'bao delete lgtm/metadata/server/other'
+    check $V "the server deletes a named secret with every version" as_server 'bao delete lgtm/metadata/server/github/probe'
+    check $V "a deleted named secret reads as absent" secret_absent
+    check $V "the signing key survives the named secrets" test -n "$(as_server "$KEY_READ")"
+
     check $V "the policy cannot be read" denied 'bao read sys/policies/acl/lgtm-server'
     check $V "policies cannot be listed" denied 'bao list sys/policies/acl'
     check $V "the mounts cannot be listed" denied 'bao secrets list'

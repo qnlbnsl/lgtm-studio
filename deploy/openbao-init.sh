@@ -176,6 +176,8 @@ fi
 read_root_token || fail "$incomplete_message"
 wait_active
 if exists "$credential"; then
+    # A repeat run brings the server's policy up to date, so a new path of a later version applies.
+    quiet_root policy write lgtm-server "$policy" >/dev/null || fail "$incomplete_message"
     validate_login "$credential" || fail "$repair_message"
     exit 0
 fi
