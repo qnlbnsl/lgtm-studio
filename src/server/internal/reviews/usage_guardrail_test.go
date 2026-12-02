@@ -23,6 +23,16 @@ func TestUsageGuardrailAsksTheLead(t *testing.T) {
 	f.start(sprintID, planK)
 	f.close(seriesID, 2)
 
+	// Finding m1 of review s1-conform2-account-usage. The flag answers the guardrail's question, so
+	// a call that sets it before the guardrail asked is refused with the guardrail's sentence.
+	unasked := refused(f, "round 3 with the flag before the guardrail asked", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL,
+		func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
+			return f.reviews.StartRound(ctx, tx, lead, &linkv1.StartReviewRoundRequest{SprintId: sprintID, Kind: planK, OverUsageGuardrail: true})
+		})
+	if !strings.Contains(unasked, "usage guardrail") {
+		t.Errorf("The unasked flag was refused with %q, want the guardrail's sentence.", unasked)
+	}
+
 	sentence := f.startRefused(sprintID, planK, nil, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 3 above the guardrail")
 	if !strings.Contains(sentence, "usage guardrail") || !strings.Contains(sentence, "your decision") ||
 		!strings.Contains(sentence, "over_usage_guardrail") {

@@ -240,21 +240,26 @@ func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID str
 }
 
 // PrepareAgentStart sets the account that an agent start expects, unless its caller chose one. A
-// resume keeps the known binding of the agent's latest start. Any other start takes the slot's
-// current binding. An unknown account leaves the start without one, and nothing is checked.
+// resume of a session keeps the known binding of the agent's latest start, and the client checks
+// nothing for it. Any other start takes the slot's current binding, also a restart of an existing
+// agent that opens a new session: the client checks that start like a new one, so the earlier
+// binding would fail it after every sign-in change. An unknown account leaves the start without
+// one, and nothing is checked.
 func (s *Service) PrepareAgentStart(ctx context.Context, tx *store.Tx, machineID string, start *linkv1.StartAgent) error {
 	if start.AccountId != nil {
 		return nil
 	}
 	var accountID string
-	err := tx.QueryRow(ctx, `
+	if start.ResumeSessionId != nil {
+		err := tx.QueryRow(ctx, `
 SELECT account_id FROM usage_starts WHERE agent_id = $1 AND machine_id = $2 AND harness = $3
 ORDER BY bound_at DESC LIMIT 1`, start.GetAgentId(), machineID, start.GetHarness()).Scan(&accountID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 	}
 	if accountID == "" {
-		err = tx.QueryRow(ctx, "SELECT account_id FROM usage_accounts WHERE id = $1 AND signed_in",
+		err := tx.QueryRow(ctx, "SELECT account_id FROM usage_accounts WHERE id = $1 AND signed_in",
 			SlotID(machineID, start.GetHarness())).Scan(&accountID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err

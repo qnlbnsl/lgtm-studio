@@ -629,3 +629,31 @@ func TestTurnStage(t *testing.T) {
 		t.Fatalf("The drill-down into the stage build reads %v.", drilled)
 	}
 }
+
+// TestRestartBinding covers finding M1 of review s1-conform2-account-usage. The owner signs the
+// harness in with another account after the lead's start. A resume of the lead's session keeps the
+// start's account, because the client checks nothing for it. A restart that opens a new session is
+// checked like a new start, so it expects the slot's current account; with the earlier account, it
+// would fail with "account changed" on every restart.
+func TestRestartBinding(t *testing.T) {
+	f := newUsageFixture(t, "usage_restart_binding")
+	first, second := accountID(), accountID()
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &first})
+	lead := f.seedAgent(t, "claude", "Restarted")
+	f.bind(t, lead, "claude")
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &second})
+
+	prepare := func(start *linkv1.StartAgent) string {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.PrepareAgentStart(ctx, tx, f.machine, start)
+		})
+		return start.GetAccountId()
+	}
+	if got := prepare(&linkv1.StartAgent{AgentId: lead.agent, Harness: "claude", ResumeSessionId: proto.String("session")}); got != first {
+		t.Errorf("A resume of the session expected the account %q, want the start's account.", got)
+	}
+	if got := prepare(&linkv1.StartAgent{AgentId: lead.agent, Harness: "claude"}); got != second {
+		t.Errorf("A restart in a new session expected the account %q, want the slot's current account.", got)
+	}
+}

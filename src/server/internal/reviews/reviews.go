@@ -376,7 +376,10 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	// The usage guardrail of the sprint's repository holds the series at its limit of automated
 	// rounds and asks the lead to decide: the lead opens the next round with over_usage_guardrail,
 	// or stops reviewing. The owner's approval of the round also opens it. The guardrail approves
-	// nothing and ends no series (finding m4 of review s1-conform-account-usage).
+	// nothing and ends no series (finding m4 of review s1-conform-account-usage). The flag answers
+	// the guardrail's refusal of this round, which left the series waiting; set before that refusal,
+	// it opens nothing, so the lead always hears the guardrail's reason first (finding m1 of review
+	// s1-conform2-account-usage).
 	var guardLimit uint32
 	guarded := false
 	if r.roundLimit != nil {
@@ -401,7 +404,8 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 	}
-	held := guarded && !req.GetOverUsageGuardrail()
+	asked := found && s.State == stateWaiting
+	held := guarded && !(asked && req.GetOverUsageGuardrail())
 	if (held || needsApproval(settings, round)) && !ownerApproved {
 		// A refused tool call commits its write, so the owner now sees the round waiting.
 		if s.State != stateWaiting {

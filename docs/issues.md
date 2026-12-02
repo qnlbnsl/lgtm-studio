@@ -662,6 +662,7 @@ The paired checks P1 to P6 in `src/linktest/stage_one_permissions_test.go` alrea
 What must hold: one browser spec drives the website against the Go server, with a test PostgreSQL and the stand-in harness of `src/linktest/` that asks a permission.
 No browser spec starts the Go server today, so this needs a harness of its own: the server, PostgreSQL, a client with the stand-in, and the built website on one loopback address.
 Such a harness would also serve every other browser check that a design asks to run against a real server.
+One of them is check U3 of the account usage design: the bell's single entry for an account above its limit, its link to the account row and its clearing run only against a scripted server in `src/frontend/e2e/account-usage.spec.ts`, while `testAccountUsageReadings` in `src/linktest/` proves the account watch that the bell reads (noted on 2026-12-02 by s1-fix-conform2-account-usage).
 Until then, the owner's check P8 on the deployed stack covers the same ground by hand.
 It does not block the move.
 

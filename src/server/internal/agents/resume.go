@@ -258,7 +258,8 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if s.roles != nil {
 		start.InstructionsSha256 = instructions.Hash()
 	}
-	// A resume expects the account of the agent's latest start when it is known.
+	// A resume of the session expects the account of the agent's latest start when it is known. A
+	// start that opens a new session expects the slot's current account, which the client checks.
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
 		if err := binding.PrepareAgentStart(ctx, tx, machineID, start); err != nil {
