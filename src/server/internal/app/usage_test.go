@@ -22,7 +22,7 @@ func TestUsageAppRegistration(t *testing.T) {
 	if err != nil || !slices.Contains(discovery.Msg.GetServices(), lgtmv1connect.UsageServiceName) {
 		t.Fatalf("The assembled application did not advertise the Usage service: %v.", err)
 	}
-	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = 'usage' AND version = 1)`) {
+	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part = 'usage' AND version >= 1)`) {
 		t.Error("Startup did not apply the Usage manifest.")
 	}
 
