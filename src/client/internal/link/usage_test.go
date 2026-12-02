@@ -87,10 +87,16 @@ func TestDescriptionTurnAndStartUsageValidation(t *testing.T) {
 	if !isUnnumberedReport(described(func(d *linkv1.HarnessDescription) { d.AccountId, d.AccountUsage = nil, nil })) {
 		t.Fatal("A description without an account was refused.")
 	}
+	// Finding M1 of review s1-conform-account-usage: an empty identifier is a sign-in without a
+	// readable identity.
+	if !isUnnumberedReport(described(func(d *linkv1.HarnessDescription) { d.AccountId, d.AccountUsage = proto.String(""), nil })) {
+		t.Fatal("A description with an empty account identifier was refused.")
+	}
 	for name, change := range map[string]func(*linkv1.HarnessDescription){
 		"account":            func(d *linkv1.HarnessDescription) { d.AccountId = proto.String("short") },
 		"reading of another": func(d *linkv1.HarnessDescription) { d.AccountUsage.AccountId = strings.Repeat("cd", 32) },
 		"reading only":       func(d *linkv1.HarnessDescription) { d.AccountId = nil },
+		"reading of none":    func(d *linkv1.HarnessDescription) { d.AccountId = proto.String("") },
 		"sparse reading":     func(d *linkv1.HarnessDescription) { d.AccountUsage.Complete = false },
 		"other harness":      func(d *linkv1.HarnessDescription) { d.AccountUsage.Harness = "claude" },
 	} {

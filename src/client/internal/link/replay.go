@@ -804,10 +804,11 @@ func validAccountUsage(observed *linkv1.AccountUsageObserved) bool {
 	return true
 }
 
-// validDescribedAccount checks the account of a description. A reading needs the description's
-// account, and is complete.
+// validDescribedAccount checks the account of a description. An empty identifier says that the
+// harness is signed in without a readable identity. A reading needs the description's account, and
+// is complete.
 func validDescribedAccount(harness string, description *linkv1.HarnessDescription) bool {
-	if description.AccountId != nil && !validUsageAccountID(description.GetAccountId()) {
+	if description.AccountId != nil && description.GetAccountId() != "" && !validUsageAccountID(description.GetAccountId()) {
 		return false
 	}
 	usage := description.GetAccountUsage()

@@ -111,6 +111,9 @@ WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &
 	}, s.limits.Turn); err != nil {
 		return DeliveredMessage{}, err
 	}
+	if err := s.openedTurn(ctx, tx, lead.agentID, *lead.startID, turn); err != nil {
+		return DeliveredMessage{}, err
+	}
 	return DeliveredMessage{Turn: uint64(turn), Item: uint64(turn)}, recordLeadReference(tx, false, "agents", "", lead.agentID)
 }
 
@@ -208,7 +211,7 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		// The machine began a turn that the server did not expect: its report decides the active turn.
-		return beginMessageTurn(ctx, tx, report.AgentId, item)
+		return s.beginMessageTurn(ctx, tx, report.AgentId, report.StartId, item)
 	}
 	if lead.activeTurn != nil && *lead.activeTurn == item {
 		// The server expected this message to begin a turn, and no such turn will run.
@@ -324,11 +327,11 @@ ORDER BY item LIMIT 1`, agentID, startID, ended).Scan(&next)
 	if err != nil {
 		return err
 	}
-	return beginMessageTurn(ctx, tx, agentID, next)
+	return s.beginMessageTurn(ctx, tx, agentID, startID, next)
 }
 
 // beginMessageTurn moves a message into a turn of its own and makes that turn active.
-func beginMessageTurn(ctx context.Context, tx *store.Tx, agentID string, item int64) error {
+func (s *Service) beginMessageTurn(ctx context.Context, tx *store.Tx, agentID, startID string, item int64) error {
 	var revision int64
 	err := tx.QueryRow(ctx, `
 WITH next AS (
@@ -354,6 +357,9 @@ RETURNING revision`, agentID, item).Scan(&revision)
 UPDATE agents SET state = 'working', active_turn = $2, last_turn = $2, state_thread_revision = thread_revision
 WHERE id = $1`, agentID, item)
 	if err != nil {
+		return err
+	}
+	if err := s.openedTurn(ctx, tx, agentID, startID, item); err != nil {
 		return err
 	}
 	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)

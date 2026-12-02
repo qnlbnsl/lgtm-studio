@@ -499,6 +499,18 @@ func TestFailedAccountReadKeepsTheDenial(t *testing.T) {
 	if claude := f.account(t, "claude"); claude.AccountID != other || claude.Denied {
 		t.Errorf("A changed account inherited the earlier binding: %+v.", claude)
 	}
+
+	// Finding M1 of review s1-conform-account-usage. A read that succeeded and found no identity,
+	// as with an interface key, sends an empty identifier. It ends the binding, its readings and
+	// the provider's refusal, so a new start carries no account and the harness stays selectable.
+	f.describe(t, "codex", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: proto.String("")})
+	if codex := f.account(t, "codex"); codex.AccountID != "" || !codex.SignedIn || codex.OrdinaryUsageAllowed != nil ||
+		codex.Blocks(time.Now(), "") {
+		t.Errorf("A sign-in without an identity kept the earlier account's binding: %+v.", codex)
+	}
+	if start := f.bind(t, f.seedAgent(t, "codex", "Unknown"), "codex"); start.AccountId != nil {
+		t.Errorf("A new start after a sign-in without an identity expected the account %q.", start.GetAccountId())
+	}
 }
 
 // TestContinuedPageIgnoresTurnsCommittedOutOfOrder covers finding m3 of review
@@ -579,5 +591,41 @@ SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND locktype = 'relation' 
 	next := f.usage(t, byProject)
 	if !proto.Equal(next.GetPeriodTotal(), first.GetPeriodTotal()) {
 		t.Errorf("The continued page reads the period total %v, the first page read %v.", next.GetPeriodTotal(), first.GetPeriodTotal())
+	}
+}
+
+// TestTurnStage covers finding M2 of review s1-conform-account-usage. A turn counts under the
+// workflow stage that its opening reported, even when a later turn opens in another stage before
+// its end is recorded. A turn whose opening was not reported is unassigned, and the stage filter
+// drills into the stage's turns.
+func TestTurnStage(t *testing.T) {
+	f := newUsageFixture(t, "usage_turn_stage")
+	alpha, beta := f.seedAgent(t, "claude", "Alpha"), f.seedAgent(t, "codex", "Beta")
+	opened := func(a ledgerAgent, turn int64, stage string) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return TurnOpened(ctx, tx, a.agent, a.start, turn, stage)
+		})
+	}
+	opened(alpha, 1, "build")
+	// Beta's report names a turn that is not its active one, so beta's turn has no known stage.
+	opened(beta, 2, "plan")
+	f.endTurn(t, alpha, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{InputTokens: count(700)})
+	f.endTurn(t, beta, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, &linkv1.TurnModelUsage{InputTokens: count(300)})
+
+	byStage := &webv1.GetUsageRequest{
+		From: timestamppb.New(time.Now().Add(-time.Hour)), Until: timestamppb.New(time.Now().Add(time.Hour)),
+		GroupBy: webv1.UsageDimension_USAGE_DIMENSION_STAGE,
+	}
+	groups := f.usage(t, byStage).GetGroups()
+	if len(groups) != 2 || groups[0].GetKey() != "build" || groups[0].GetLabel() != "build" ||
+		groups[0].GetAmount().GetTokens() != 700 || groups[1].GetKey() != "" || groups[1].GetAmount().GetTokens() != 300 {
+		t.Fatalf("The breakdown by stage reads %v, want build with 700 tokens and the unassigned row with 300.", groups)
+	}
+	drill := proto.Clone(byStage).(*webv1.GetUsageRequest)
+	drill.GroupBy = webv1.UsageDimension_USAGE_DIMENSION_AGENT
+	drill.Filters = []*webv1.UsageFilter{{Dimension: webv1.UsageDimension_USAGE_DIMENSION_STAGE, Key: "build"}}
+	if drilled := f.usage(t, drill); drilled.GetParentTotal().GetTokens() != 700 || len(drilled.GetGroups()) != 1 ||
+		drilled.GetGroups()[0].GetKey() != alpha.agent {
+		t.Fatalf("The drill-down into the stage build reads %v.", drilled)
 	}
 }

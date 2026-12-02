@@ -176,3 +176,44 @@ func TestStartWorkerFallbackOnlyForUsage(t *testing.T) {
 		t.Fatalf("The start returned %v, want the refusal of the choice.", err)
 	}
 }
+
+// Finding m1 of review s1-conform-account-usage. A reviewer under "other required" whose only
+// harness of another vendor is close to its usage limit gets the usage refusal, not the refusal of
+// a vendor, and nothing is stored. This holds for a reviewer that the server places and for one
+// whose named harness was skipped for usage in favour of a fallback of the subject's vendor.
+// "Other preferred" still starts the reviewer on the subject's vendor with the mark.
+func TestStartReviewerUsageRefusal(t *testing.T) {
+	f := newUsageWorkersFixture(t)
+	review := func(rule webv1.ReviewVendorRule, harness string, fallbacks ...string) WorkerStart {
+		return WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask,
+			Harness: harness, FallbackHarnesses: fallbacks,
+			Review: &ReviewChoice{SubjectVendor: "anthropic", Rule: rule, StartPoint: strings.Repeat("c", 40)}}
+	}
+	required := webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED
+	refused := func(t *testing.T, request WorkerStart) {
+		t.Helper()
+		before := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agents")
+		_, err := f.start(t, request)
+		var refusal *WorkerRefusal
+		if !errors.As(err, &refusal) || refusal.Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT {
+			t.Fatalf("The start returned %v, want the usage refusal.", err)
+		}
+		if after := storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agents"); after != before {
+			t.Fatalf("A refused start stored %d agents.", after-before)
+		}
+	}
+
+	f.limit(t, "codex", "primary", "", 9500, time.Now().Add(2*time.Hour))
+	refused(t, review(required, ""))
+	refused(t, review(required, "codex", "claude"))
+	worker, err := f.start(t, review(webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED, ""))
+	if err != nil || worker.Harness != "claude" || !worker.SameVendor {
+		t.Fatalf("The reviewer under other preferred started %+v with %v, want claude with the mark.", worker, err)
+	}
+
+	// After the reset, the reviewer under "other required" runs on Codex.
+	f.limit(t, "codex", "primary", "", 9500, time.Now().Add(-time.Minute))
+	if worker, err := f.start(t, review(required, "")); err != nil || worker.Harness != "codex" || worker.SameVendor {
+		t.Fatalf("The reviewer after the reset started %+v with %v, want codex.", worker, err)
+	}
+}

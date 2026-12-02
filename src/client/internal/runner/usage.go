@@ -73,11 +73,18 @@ func usageHarness(harness string) string {
 type usageAccount struct {
 	// subject is the stable local subject of the account. Empty means that the identity is unknown.
 	subject string
+	// known says that the read succeeded, so that an empty subject is a sign-in without a readable
+	// identity, not a failed read.
+	known bool
 	// limits are the windows of a complete reading. ordinary is the provider's own decision about
 	// ordinary usage, or nil. read says that the provider answered the limits at all.
 	limits   []*linkv1.AccountLimitReading
 	ordinary *bool
 	read     bool
+	// sampledAt is when the limit request was sent. A live reading that arrives during the probe
+	// is newer, so the server keeps it over the probe's reading (finding m3 of review
+	// s1-conform-account-usage).
+	sampledAt time.Time
 }
 
 // loadUsageKey returns the machine's key of account identifiers. The first call makes it. The
@@ -494,12 +501,17 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 	return accountReads.do(ctx, d.stateDir+"\x00"+usageHarness(d.harness), read)
 }
 
-// attachUsage adds the account and its first complete reading to a signed-in description. An
-// unknown identity leaves both out.
+// attachUsage adds the account and its first complete reading to a signed-in description. A read
+// that succeeded without an identity sends an empty account identifier, so that the server ends
+// the slot's earlier binding. A failed read leaves the identifier out, and the server keeps it.
 func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, description *linkv1.HarnessDescription) error {
 	account, err := d.readAccount(ctx, launch, true)
-	if err != nil || account.subject == "" {
+	if err != nil || !account.known {
 		return err
+	}
+	if account.subject == "" {
+		description.AccountId = proto.String("")
+		return nil
 	}
 	key, err := loadUsageKey(d.stateDir)
 	if err != nil {
@@ -508,7 +520,7 @@ func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, descr
 	id := usageAccountID(key, d.harness, account.subject)
 	description.AccountId = proto.String(id)
 	if account.read {
-		description.AccountUsage = usageObservation(d.harness, id, true, account.limits, account.ordinary, time.Now(), d.filter.SafeKey)
+		description.AccountUsage = usageObservation(d.harness, id, true, account.limits, account.ordinary, account.sampledAt, d.filter.SafeKey)
 		if proto.Size(description) > harnessDescriptionLimit {
 			description.AccountUsage = nil
 		}
@@ -896,7 +908,7 @@ func (r *Runner) rereadUsage(binding usageBinding) {
 		if err != nil || usageAccountID(key, binding.harness, account.subject) != binding.account {
 			return
 		}
-		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, time.Now(), r.opts.Filter.SafeKey)
+		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, account.sampledAt, r.opts.Filter.SafeKey)
 		_, _ = r.emit(ctx, &linkv1.Event{
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
 		})

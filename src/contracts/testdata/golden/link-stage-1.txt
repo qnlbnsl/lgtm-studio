@@ -340,6 +340,7 @@ message lgtm.link.v1.StartReviewRoundRequest
   1 sprint_id string
   2 kind lgtm.link.v1.ReviewSeriesKind
   3 scope_change string optional
+  4 over_usage_guardrail bool
 message lgtm.link.v1.StartReviewRoundResult
   1 series_id string
   2 round uint32

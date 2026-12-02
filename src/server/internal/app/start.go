@@ -362,6 +362,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
 		return account.AccountID, account, found, err
 	})
+	// A turn's tokens count under the workflow stage that the Board names when the turn begins.
+	agentService.SetTurnOpened(func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
+		stage, err := board.TurnStage(ctx, tx, agentID)
+		if err != nil {
+			return err
+		}
+		return usage.TurnOpened(ctx, tx, agentID, startID, turn, stage)
+	})
 	// The Workflow part finds each project's workflow in the folder of workflow files that the
 	// settings name, in the order repository, server, shipped, and the Board part holds its sprints
 	// and tasks. The Board tells a lead what the owner changed with a notice.
@@ -382,7 +390,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	rounds := reviews.New(s, work)
 	tools.SetReviews(rounds)
 	// A closed round records the usage finding of its series in the same write, and a round above
-	// the usage guardrail of its repository waits for the owner.
+	// the usage guardrail of its repository waits for the lead's decision or the owner's approval.
 	rounds.SetRoundClosed(usage.RecordReviewRound)
 	rounds.SetRoundLimit(func(ctx context.Context, tx *store.Tx, repositoryID string, kind linkv1.ReviewSeriesKind) (uint32, bool, error) {
 		return usage.ReviewRoundLimit(ctx, tx, repositoryID, usage.ReviewStep(kind))

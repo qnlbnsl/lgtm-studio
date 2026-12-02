@@ -170,7 +170,7 @@ SELECT EXISTS (SELECT FROM harness_choices
 	description := report.GetDescription()
 	switch {
 	case description != nil && description.GetSignedIn():
-		if err := bindAccount(ctx, tx, machineID, harness, description.GetAccountId()); err != nil {
+		if err := bindAccount(ctx, tx, machineID, harness, description.AccountId); err != nil {
 			return err
 		}
 		// The description's reading counts only for the account that the same description names.
@@ -275,21 +275,29 @@ VALUES ($1, $2, $3, $4, $5) ON CONFLICT (start_id) DO NOTHING`,
 	return err
 }
 
-// bindAccount points the slot at the described account. A changed account, which always carries
-// its own identifier, starts with no reading, no provider decision and no denial; the same account
-// keeps them. A signed-in description without an identifier is a failed read of the account, so a
-// slot that is bound to a known account keeps its binding, its readings, the provider's decision
-// and its denial, as the design's rules for a failed read require.
-func bindAccount(ctx context.Context, tx *store.Tx, machineID, harness, accountID string) error {
+// bindAccount points the slot at the described account. A changed account starts with no reading,
+// no provider decision and no denial; the same account keeps them. An empty identifier says that
+// the read succeeded and found no identity, so the slot's earlier binding ends and the slot becomes
+// an unknown account. A signed-in description without an identifier is a failed read of the
+// account, so a slot that is bound to a known account keeps its binding, its readings, the
+// provider's decision and its denial, as the design's rules for a failed read require.
+func bindAccount(ctx context.Context, tx *store.Tx, machineID, harness string, described *string) error {
 	id := SlotID(machineID, harness)
 	var current string
 	var signedIn bool
 	err := tx.QueryRow(ctx, "SELECT account_id, signed_in FROM usage_accounts WHERE id = $1", id).Scan(&current, &signedIn)
 	switch {
-	case err == nil && signedIn && current != "" && (accountID == "" || current == accountID):
+	case err == nil && signedIn && current != "" && (described == nil || current == *described):
+		return nil
+	case err == nil && signedIn && current == "" && (described == nil || *described == ""):
+		// The slot is already an unknown account of a signed-in harness.
 		return nil
 	case err != nil && !errors.Is(err, pgx.ErrNoRows):
 		return err
+	}
+	accountID := ""
+	if described != nil {
+		accountID = *described
 	}
 	return resetAccount(ctx, tx, machineID, harness, accountID, true)
 }

@@ -123,7 +123,8 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
       <tbody>
         {harnesses.map((harness) => {
           const own = rows.filter((r) => r.harness === harness).sort((a, b) => machineName(s, a.clientId).localeCompare(machineName(s, b.clientId)));
-          const sum = own.reduce((n, r) => n + (r.accountId ? byAccount.get(r.accountId)?.tokens ?? 0n : 0n), 0n);
+          // The turns of an account whose identity is unknown are keyed by its row.
+          const sum = own.reduce((n, r) => n + (byAccount.get(r.accountId || r.id)?.tokens ?? 0n), 0n);
           return [<tr key={harness} class="usg-group">
             <td colspan={2}><b>{harnessName(harness)}</b></td>
             <td class="num">{formatTokens(sum)}</td>
@@ -131,7 +132,7 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
             <td />
           </tr>,
           ...own.map((a) => {
-            const amount = a.accountId ? byAccount.get(a.accountId) : undefined;
+            const amount = byAccount.get(a.accountId || a.id);
             const warns = !!accountWarning(a, now);
             return <tr key={a.id} id={'usg-acc-' + a.id} ref={a.id === target ? here : undefined} class={cx(a.id === target && 'usg-here', warns && 'usg-warns')}>
               <td class="wrap">

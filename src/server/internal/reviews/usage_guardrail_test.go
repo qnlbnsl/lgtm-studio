@@ -1,0 +1,40 @@
+package reviews
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// TestUsageGuardrailAsksTheLead covers finding m4 of review s1-conform-account-usage. Above the
+// usage guardrail of its repository, round 3 of a plan review waits for the lead's decision. The
+// lead opens it with over_usage_guardrail, and the round counts as automated, not approved.
+func TestUsageGuardrailAsksTheLead(t *testing.T) {
+	f := newFixture(t)
+	f.reviews.SetRoundLimit(func(context.Context, *store.Tx, string, linkv1.ReviewSeriesKind) (uint32, bool, error) {
+		return 2, true, nil
+	})
+	sprintID := f.plan()
+	seriesID := f.start(sprintID, planK).GetSeriesId()
+	f.close(seriesID, 1)
+	f.start(sprintID, planK)
+	f.close(seriesID, 2)
+
+	sentence := f.startRefused(sprintID, planK, nil, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 3 above the guardrail")
+	if !strings.Contains(sentence, "usage guardrail") || !strings.Contains(sentence, "your decision") ||
+		!strings.Contains(sentence, "over_usage_guardrail") {
+		t.Errorf("The refusal reads %q, want the guardrail and the lead's decision named.", sentence)
+	}
+	third := must(f, "start_review_round over the guardrail", func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
+		return f.reviews.StartRound(ctx, tx, lead, &linkv1.StartReviewRoundRequest{SprintId: sprintID, Kind: planK, OverUsageGuardrail: true})
+	})
+	if third.GetRound() != 3 {
+		t.Fatalf("The lead's decision opened round %d, want 3.", third.GetRound())
+	}
+	if rounds := f.series(seriesID).GetRounds(); len(rounds) != 3 || rounds[2].GetApprovedByOwner() {
+		t.Fatalf("Round 3 opened by the lead's decision reads %v, want an automated round.", rounds)
+	}
+}

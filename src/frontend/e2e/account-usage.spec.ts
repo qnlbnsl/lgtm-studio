@@ -118,7 +118,7 @@ async function peer(pageOrigin: string) {
             { key: 'other-project', label: 'Other project', amount: amount(1_000_000n, 1_000_000n, 9_000_000n) },
           ],
           [UsageDimension.STAGE]: [{ key: 'build', label: 'Build', amount: amount(750_000n, 750_000n, 6_000_000n) }, { key: '', label: 'Unassigned', amount: amount(250_000n, 250_000n, 3_000_000n) }],
-          [UsageDimension.ACCOUNT]: [{ key: claudeId, label: 'Claude Code on Build box', amount: amount(3_000_000n, 3_000_000n, 30_000_000n) }, { key: codexId, label: 'Codex on Build box', amount: amount(1_000_000n, 0n) }],
+          [UsageDimension.ACCOUNT]: [{ key: claudeId, label: 'Claude Code on Build box', amount: amount(3_000_000n, 3_000_000n, 30_000_000n) }, { key: codexId, label: 'Codex on Build box', amount: amount(600_000n, 0n) }, { key: unread.id, label: 'claude · Spare box', amount: amount(400_000n, 0n) }],
           [UsageDimension.AGENT]: [{ key: 'agent-1', label: 'Reviewer 1', amount: amount(1_200_000n, 1_200_000n, 18_000_000n) }],
         }[request.groupBy as UsageDimension.PROJECT] ?? [];
         return { periodTotal: total, parentTotal: parent, groups };
@@ -206,7 +206,7 @@ usageTest('accounts show their windows, and the bell warns once for an account n
 
 usageTest('the periods use the browser\'s days, and the breakdown drills from project to stage with each share of its parent', async ({ page, rig }) => {
   const watch = await enter(page, rig, '/usage');
-  watch.send({ change: { case: 'all', value: { accounts: [claude(3000), codex] } } });
+  watch.send({ change: { case: 'all', value: { accounts: [claude(3000), codex, unread] } } });
   await expect(page.getByRole('heading', { name: 'Usage', ...exact })).toBeVisible();
 
   // This week is the default and starts on Monday in Berlin.
@@ -218,10 +218,14 @@ usageTest('the periods use the browser\'s days, and the breakdown drills from pr
   await expect(page.locator('.usg-total')).toContainText('$30');
   await expect(page.locator('.usg-total')).toContainText('75% priced');
 
-  // The accounts show their share of the recorded tokens.
+  // The accounts show their share of the recorded tokens. An account of unknown identity has its
+  // turns under its row's key (finding m2 of review s1-conform-account-usage), and its harness sums them.
   const accounts = page.getByRole('region', { name: 'Accounts', ...exact });
   await expect(accounts.locator('#usg-acc-host\\/claude')).toContainText('75%');
-  await expect(accounts.locator('#usg-acc-host\\/codex')).toContainText('25%');
+  await expect(accounts.locator('#usg-acc-host\\/codex')).toContainText('15%');
+  await expect(accounts.locator('#usg-acc-spare\\/claude')).toContainText('400K');
+  await expect(accounts.locator('#usg-acc-spare\\/claude')).toContainText('10%');
+  await expect(accounts.locator('tr.usg-group').filter({ hasText: 'Claude Code' })).toContainText('85%');
 
   const before = rig.usage.length;
   await page.getByRole('button', { name: 'Today', ...exact }).click();

@@ -108,10 +108,14 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 		}
 	}
 
-	t.Run("without_an_address", func(t *testing.T) {
+	// Finding M1 of review s1-conform-account-usage. A read that succeeded without an account
+	// address sends an empty identifier, so that the server ends the slot's earlier binding. A
+	// failed read leaves the identifier out, so that the server keeps it.
+	describeWith := func(t *testing.T, lines ...string) *linkv1.HarnessDescription {
+		t.Helper()
 		f := build.describe(t, script, nil, "fixture")
 		launch, _ := f.describer.resolve(f.ctx, true)
-		addUsageCompanion(t, &launch, f.describer.stateDir, claudeCompanionLines("")...)
+		addUsageCompanion(t, &launch, f.describer.stateDir, lines...)
 		f.describer.resolve = func(context.Context, bool) (adapterLaunch, error) { return launch, nil }
 		first := true
 		start := f.describer.start
@@ -123,9 +127,22 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 			return startGuard(ctx, spec)
 		}
 		report, err := f.run()
-		if err != nil || report.GetDescription() == nil || report.GetDescription().AccountId != nil ||
-			report.GetDescription().GetAccountUsage() != nil {
-			t.Fatalf("An unknown identity was reported: %v, %v.", report, err)
+		if err != nil || report.GetDescription() == nil || !report.GetDescription().GetSignedIn() {
+			t.Fatalf("The description failed: %v, %v.", report, err)
+		}
+		return report.GetDescription()
+	}
+	t.Run("without_an_address", func(t *testing.T) {
+		description := describeWith(t, claudeCompanionLines("")...)
+		if description.AccountId == nil || description.GetAccountId() != "" || description.GetAccountUsage() != nil {
+			t.Fatalf("A sign-in without an address was not reported as an unknown identity: %v.", description)
+		}
+	})
+	t.Run("failed_read", func(t *testing.T) {
+		description := describeWith(t, `{"type":"system","subtype":"init"}`,
+			`{"type":"control_response","response":{"subtype":"error","request_id":"lgtm-usage-1","error":"unsupported"}}`)
+		if description.AccountId != nil || description.GetAccountUsage() != nil {
+			t.Fatalf("A failed account read was reported as an identity: %v.", description)
 		}
 	})
 }
@@ -297,10 +314,18 @@ func TestCodexUsageRead(t *testing.T) {
 		t.Fatalf("The single bucket became %+v.", account)
 	}
 
-	// A snapshot without a verified account leaves the identity unknown.
+	// A snapshot without a verified account leaves the identity unknown. The read itself
+	// succeeded, so the description ends the slot's earlier binding (finding M1 of review
+	// s1-conform-account-usage).
 	account, _ = runCodexProbe(t, `{"rateLimits":{"limitId":"codex"},"accountId":null}`)
-	if account.subject != "" || account.read {
+	if account.subject != "" || account.read || !account.known {
 		t.Fatalf("An unverified snapshot was kept: %+v.", account)
+	}
+
+	// A sign-in with an interface key has no plan limits and a known absence of identity.
+	account, methods = runCodexProbeAs(t, `{"type":"apiKey"}`, limits)
+	if account.subject != "" || account.read || !account.known || slices.Contains(methods, "account/rateLimits/read") {
+		t.Fatalf("A sign-in with an interface key became %+v after %q.", account, methods)
 	}
 }
 
@@ -441,6 +466,12 @@ func addUsageCompanion(t *testing.T, launch *adapterLaunch, root string, lines .
 // methods that it called.
 func runCodexProbe(t *testing.T, limits string) (usageAccount, []string) {
 	t.Helper()
+	return runCodexProbeAs(t, `{"type":"chatgpt","email":"x","planType":"pro"}`, limits)
+}
+
+// runCodexProbeAs is runCodexProbe with the account that account/read answers.
+func runCodexProbeAs(t *testing.T, signIn, limits string) (usageAccount, []string) {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	var methods []string
@@ -463,7 +494,7 @@ func runCodexProbe(t *testing.T, limits string) (usageAccount, []string) {
 			case "initialize":
 				answer = `{"method":"account/rateLimits/updated","params":{"rateLimits":{}}}` + "\n" + `{"id":1,"result":{"userAgent":"fixture"}}`
 			case "account/read":
-				answer = `{"id":2,"result":{"account":{"type":"chatgpt","email":"x","planType":"pro"},"requiresOpenaiAuth":true}}`
+				answer = `{"id":2,"result":{"account":` + signIn + `,"requiresOpenaiAuth":true}}`
 			case "account/rateLimits/read":
 				answer = `{"id":3,"result":` + limits + `}`
 			default:
@@ -586,4 +617,83 @@ func TestCodexUsageRelay(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(relay)); !os.IsNotExist(err) {
 		t.Fatal("The relay's folder outlived its start.")
 	}
+}
+
+// Finding m3 of review s1-conform-account-usage. A probe's complete reading carries the time at
+// which its limit request was sent, not the time at which the probe ended, so that a live reading
+// that arrived meanwhile is newer and the server keeps it.
+func TestUsageProbeSampleTime(t *testing.T) {
+	// serve answers each request line of the probe with answer, and waits before the answer to the
+	// limit request, whose line contains limitMethod. It returns when that answer was written.
+	serve := func(t *testing.T, limitMethod string, answer func(line string) string, read func(*guardProcess) (usageAccount, error)) (usageAccount, time.Time, time.Time) {
+		t.Helper()
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		var answered time.Time
+		served := make(chan struct{})
+		go func() {
+			defer close(served)
+			defer outW.Close()
+			scanner := bufio.NewScanner(inR)
+			for scanner.Scan() {
+				line := scanner.Text()
+				reply := answer(line)
+				if reply == "" {
+					continue
+				}
+				if strings.Contains(line, limitMethod) {
+					time.Sleep(100 * time.Millisecond)
+					answered = time.Now()
+				}
+				if _, err := io.WriteString(outW, reply+"\n"); err != nil {
+					return
+				}
+			}
+		}()
+		before := time.Now()
+		account, err := read(&guardProcess{Input: inW, Output: outR})
+		_ = inW.Close()
+		_ = outR.Close()
+		<-served
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account, before, answered
+	}
+	check := func(t *testing.T, account usageAccount, before, answered time.Time) {
+		t.Helper()
+		if !account.read || account.sampledAt.Before(before) || !account.sampledAt.Before(answered.Add(-50*time.Millisecond)) {
+			t.Fatalf("The reading was sampled at %v, want before the answer at %v.", account.sampledAt, answered)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	t.Run("codex", func(t *testing.T) {
+		account, before, answered := serve(t, "account/rateLimits/read", func(line string) string {
+			switch {
+			case strings.Contains(line, `"initialize"`):
+				return `{"id":1,"result":{"userAgent":"fixture"}}`
+			case strings.Contains(line, `"account/read"`):
+				return `{"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}`
+			case strings.Contains(line, `"account/rateLimits/read"`):
+				return `{"id":3,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":5,"windowDurationMins":300,"resetsAt":null}},"accountId":"account-fixture"}}`
+			}
+			return ""
+		}, func(process *guardProcess) (usageAccount, error) { return readCodexAccount(ctx, process, true) })
+		check(t, account, before, answered)
+	})
+	t.Run("claude", func(t *testing.T) {
+		lines := claudeCompanionLines(usageFixtureEmail)
+		account, before, answered := serve(t, "get_usage", func(line string) string {
+			switch {
+			case strings.Contains(line, `"initialize"`):
+				return lines[1]
+			case strings.Contains(line, `"get_usage"`):
+				return lines[2]
+			}
+			return ""
+		}, func(process *guardProcess) (usageAccount, error) { return readClaudeAccount(ctx, process, true) })
+		check(t, account, before, answered)
+	})
 }

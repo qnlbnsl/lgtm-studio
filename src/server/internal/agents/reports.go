@@ -75,7 +75,8 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 
 	// A start that resumed a session without a turn becomes idle, and every other start works on
 	// its opening turn.
-	_, err = tx.Exec(ctx, `
+	var opened *int64
+	err = tx.QueryRow(ctx, `
 UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
     started_at = clock_timestamp(),
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
@@ -83,10 +84,15 @@ UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, m
     start_without_turn = false, state_thread_revision = thread_revision,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
     worktree_path = CASE WHEN branch IS NULL THEN NULL ELSE coalesce($7, worktree_path) END
-WHERE id = $1`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
-		report.WorktreePath)
+WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
+		report.WorktreePath).Scan(&opened)
 	if err != nil {
 		return err
+	}
+	if opened != nil {
+		if err := s.openedTurn(ctx, tx, report.AgentId, report.StartId, *opened); err != nil {
+			return err
+		}
 	}
 	if err := s.projects.RecordLeadBranch(ctx, tx, report.AgentId, report.CheckedOutBranch); err != nil {
 		return err

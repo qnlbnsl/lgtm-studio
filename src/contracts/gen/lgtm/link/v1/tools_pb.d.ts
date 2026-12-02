@@ -2675,6 +2675,15 @@ export declare type StartReviewRoundRequest = Message<"lgtm.link.v1.StartReviewR
    * @generated from field: optional string scope_change = 3;
    */
   scopeChange?: string | undefined;
+
+  /**
+   * True when the lead decided to open a round above the usage guardrail of the sprint's
+   * repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
+   * that needs the owner's approval still waits for it.
+   *
+   * @generated from field: bool over_usage_guardrail = 4;
+   */
+  overUsageGuardrail: boolean;
 };
 
 /**

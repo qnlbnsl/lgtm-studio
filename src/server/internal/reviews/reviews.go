@@ -374,7 +374,9 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 		}
 	}
 	// The usage guardrail of the sprint's repository holds the series at its limit of automated
-	// rounds until the owner approves the next round. It approves nothing and ends no series.
+	// rounds and asks the lead to decide: the lead opens the next round with over_usage_guardrail,
+	// or stops reviewing. The owner's approval of the round also opens it. The guardrail approves
+	// nothing and ends no series (finding m4 of review s1-conform-account-usage).
 	var guardLimit uint32
 	guarded := false
 	if r.roundLimit != nil {
@@ -399,7 +401,8 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 	}
-	if (guarded || needsApproval(settings, round)) && !ownerApproved {
+	held := guarded && !req.GetOverUsageGuardrail()
+	if (held || needsApproval(settings, round)) && !ownerApproved {
 		// A refused tool call commits its write, so the owner now sees the round waiting.
 		if s.State != stateWaiting {
 			if err := setState(ctx, tx, &s, stateWaiting); err != nil {
@@ -409,8 +412,8 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 				return nil, err
 			}
 		}
-		sentence := fmt.Sprintf("Round %d waits for the owner's approval.", round)
-		if guarded {
+		sentence := fmt.Sprintf("Round %d waits for the owner's approval. The owner approves it, or tells you to stop reviewing and go on.", round)
+		if held && !needsApproval(settings, round) {
 			review := "plan review"
 			if kind == kindProduct {
 				review = "product review"
@@ -419,11 +422,11 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			if guardLimit == 1 {
 				rounds = "round"
 			}
-			sentence = fmt.Sprintf("The usage guardrail of this repository allows %d automated %s of a %s, so round %d waits for the owner's approval.",
-				guardLimit, rounds, review, round)
+			sentence = fmt.Sprintf("The usage guardrail of this repository allows %d automated %s of a %s, so round %d waits for your "+
+				"decision. Open it with over_usage_guardrail set when the round is needed, or stop reviewing and go on. "+
+				"The owner can also approve it.", guardLimit, rounds, review, round)
 		}
-		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL,
-			sentence+" The owner approves it, or tells you to stop reviewing and go on.")
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, sentence)
 	}
 	mode := modeBlockers
 	if full {

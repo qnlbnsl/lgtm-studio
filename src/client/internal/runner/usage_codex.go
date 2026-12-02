@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -77,21 +78,25 @@ func readCodexAccount(ctx context.Context, process *guardProcess, withLimits boo
 		return usageAccount{}, err
 	}
 	if read.Account == nil || read.Account.Type != "chatgpt" {
-		// A signed-out harness or a sign-in with an interface key has no plan limits to read.
-		return usageAccount{}, nil
+		// A signed-out harness or a sign-in with an interface key has no plan limits to read, and
+		// its identity is unknown.
+		return usageAccount{known: true}, nil
 	}
 	var limits codexRateLimits
+	sampledAt := time.Now()
 	if err := exchange.codexCall(ctx, 3, "account/rateLimits/read", nil, &limits); err != nil {
 		return usageAccount{}, err
 	}
 	if limits.AccountID == nil || strings.TrimSpace(*limits.AccountID) == "" {
-		return usageAccount{}, nil
+		// A limit read that names no verified account leaves the identity unknown.
+		return usageAccount{known: true}, nil
 	}
-	account := usageAccount{subject: "account\x00" + *limits.AccountID}
+	account := usageAccount{subject: "account\x00" + *limits.AccountID, known: true}
 	if !withLimits {
 		return account, nil
 	}
 	account.read = true
+	account.sampledAt = sampledAt
 	account.ordinary = limits.OrdinaryUsageAllowed
 	if limits.RateLimitsByLimitID != nil {
 		for id, snapshot := range limits.RateLimitsByLimitID {

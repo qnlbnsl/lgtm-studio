@@ -91,9 +91,9 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 	email := strings.TrimSpace(initialized.Account.Email)
 	if email == "" {
 		// Without an account address the identity is unknown.
-		return usageAccount{}, nil
+		return usageAccount{known: true}, nil
 	}
-	account := usageAccount{subject: "email\x00" + strings.ToLower(email) + "\x00organization\x00" + initialized.Account.Organization}
+	account := usageAccount{subject: "email\x00" + strings.ToLower(email) + "\x00organization\x00" + initialized.Account.Organization, known: true}
 	if !withLimits {
 		return account, nil
 	}
@@ -101,6 +101,7 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 		Available  *bool                       `json:"rate_limits_available"`
 		RateLimits map[string]*json.RawMessage `json:"rate_limits"`
 	}
+	sampledAt := time.Now()
 	if err := exchange.claudeControl(ctx, "lgtm-usage-2", map[string]any{"subtype": "get_usage", "skip_behaviors": true}, &usage); err != nil {
 		// A signed-in account without a reading keeps its identity.
 		return account, nil
@@ -109,6 +110,7 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 		return account, nil
 	}
 	account.read = true
+	account.sampledAt = sampledAt
 	for key, raw := range usage.RateLimits {
 		window, known := claudeWindows[key]
 		if !known || raw == nil {

@@ -2417,6 +2417,19 @@ Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` an
 
 Note (2026-12-02, orchestrator): the empty `/tmp/.git` appeared again several times during the afternoon, created by this machine's user and removed within seconds, while no test of the repository had `/tmp` as its working folder. While it exists, `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` in `src/client/internal/app/` fails, because the harness scan does not trust a probe below a folder that holds a `.git` entry. A test that depends on the shared temporary folder having no `.git` entry is therefore not reliable on a machine that runs Codex agents.
 
+## 1883. The paired checks of account usage do not prove the reviewer refusal, the retry, the bell and the stage of a turn
+
+Found on 2026-12-02 by the conformance review of stage 1, part 4 (finding m5). State: open.
+The fixes of that review were made in the server and the client, each with its own unit test. The paired checks in `src/linktest/account_usage_test.go` were left unchanged, because other work held that folder.
+What must hold: each outcome of checks U2, U3 and U4 of the design of account usage has a paired check that runs the real client and server and can fail.
+The missing parts are these.
+- U2 has no reviewer case. With the Codex account at 95 percent and the rule "other required", a reviewer must get the usage refusal and no stored worker.
+- U2 proves a retry that returns the same accepted choice only against a stand-in of the Agents part (`TestToolStartWorkerFallbacks`). The paired check should repeat a worker call with the same call identifier.
+- U3 proves the bell's single entry, its link to the account row and its clearing only against a scripted server (`src/frontend/e2e/account-usage.spec.ts`).
+- U4 requires one stage group with every token. Since the fix, a turn counts under the phase of the sprint whose task its agent holds, or else under its project's phase. U4 should run one turn in a known phase and expect two stage groups.
+Where: `testAccountUsageFallback` and `testAccountUsageLedger` in `src/linktest/account_usage_test.go`.
+It does not block the move.
+
 ## 1887. The browser check of permissions (P7) runs against fixture servers, not against the Go server
 
 Found on 2026-12-02 by the conformance review of stage 1, permissions (finding m2). State: open.

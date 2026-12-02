@@ -544,10 +544,11 @@ var (
 	usageWindowKey = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:-]{0,63}$`)
 )
 
-// validDescribedAccount checks the account of a description. Its first reading must be complete and
-// name the same harness and account as the description.
+// validDescribedAccount checks the account of a description. An empty identifier says that the
+// harness is signed in without a readable identity. Its first reading must be complete and name the
+// same harness and account as the description.
 func validDescribedAccount(harness string, description *linkv1.HarnessDescription) bool {
-	if description.AccountId != nil && !usageAccountID.MatchString(*description.AccountId) {
+	if description.AccountId != nil && *description.AccountId != "" && !usageAccountID.MatchString(*description.AccountId) {
 		return false
 	}
 	reading := description.GetAccountUsage()

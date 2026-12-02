@@ -134,6 +134,15 @@ func TestUsageReportBounds(t *testing.T) {
 	if described(&linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &other, AccountUsage: reading()}) {
 		t.Error("A description whose first reading names another account was accepted.")
 	}
+	// Finding M1 of review s1-conform-account-usage: an empty identifier is a sign-in without a
+	// readable identity, and it carries no reading.
+	empty := ""
+	if !described(&linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &empty}) {
+		t.Error("A description with an empty account identifier was refused.")
+	}
+	if described(&linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &empty, AccountUsage: reading()}) {
+		t.Error("A description with an empty account identifier and a reading was accepted.")
+	}
 	sparse := reading()
 	sparse.Complete = false
 	if described(&linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &account, AccountUsage: sparse}) {

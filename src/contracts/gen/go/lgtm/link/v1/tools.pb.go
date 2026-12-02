@@ -6241,9 +6241,13 @@ type StartReviewRoundRequest struct {
 	Kind ReviewSeriesKind `protobuf:"varint,2,opt,name=kind,proto3,enum=lgtm.link.v1.ReviewSeriesKind" json:"kind,omitempty"`
 	// The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
 	// the changed part, and the round is a full review. Absent without one.
-	ScopeChange   *string `protobuf:"bytes,3,opt,name=scope_change,json=scopeChange,proto3,oneof" json:"scope_change,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ScopeChange *string `protobuf:"bytes,3,opt,name=scope_change,json=scopeChange,proto3,oneof" json:"scope_change,omitempty"`
+	// True when the lead decided to open a round above the usage guardrail of the sprint's
+	// repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
+	// that needs the owner's approval still waits for it.
+	OverUsageGuardrail bool `protobuf:"varint,4,opt,name=over_usage_guardrail,json=overUsageGuardrail,proto3" json:"over_usage_guardrail,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *StartReviewRoundRequest) Reset() {
@@ -6295,6 +6299,13 @@ func (x *StartReviewRoundRequest) GetScopeChange() string {
 		return *x.ScopeChange
 	}
 	return ""
+}
+
+func (x *StartReviewRoundRequest) GetOverUsageGuardrail() bool {
+	if x != nil {
+		return x.OverUsageGuardrail
+	}
+	return false
 }
 
 // StartReviewRoundResult names the series and the round.
@@ -8439,11 +8450,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"output_url\x18\x03 \x01(\tH\x00R\toutputUrl\x88\x01\x01B\r\n" +
 	"\v_output_url\".\n" +
 	"\x11MoveProjectResult\x12\x19\n" +
-	"\bphase_id\x18\x01 \x01(\tR\aphaseId\"\xa3\x01\n" +
+	"\bphase_id\x18\x01 \x01(\tR\aphaseId\"\xd5\x01\n" +
 	"\x17StartReviewRoundRequest\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x122\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1e.lgtm.link.v1.ReviewSeriesKindR\x04kind\x12&\n" +
-	"\fscope_change\x18\x03 \x01(\tH\x00R\vscopeChange\x88\x01\x01B\x0f\n" +
+	"\fscope_change\x18\x03 \x01(\tH\x00R\vscopeChange\x88\x01\x01\x120\n" +
+	"\x14over_usage_guardrail\x18\x04 \x01(\bR\x12overUsageGuardrailB\x0f\n" +
 	"\r_scope_change\"~\n" +
 	"\x16StartReviewRoundResult\x12\x1b\n" +
 	"\tseries_id\x18\x01 \x01(\tR\bseriesId\x12\x14\n" +

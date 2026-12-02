@@ -895,6 +895,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"kind":      words("Whether the round reviews the sprint's plan or its finished product.", "plan", "product"),
 			"scope_change": text(1024, "The reason of the owner's change of the plan's scope. The count starts again for "+
 				"the changed part, and the round is a full review. Absent without one."),
+			"over_usage_guardrail": flag("True when you decided to open a round above the usage guardrail of the " +
+				"repository, after the round was refused for it. It approves nothing that waits for the owner."),
 		}, "sprint_id", "kind")},
 		{"close_review_round", object("Close a round when its reviewers have finished, naming the findings that repeat "+
 			"another. LGTM Studio merges them and adds up the points of each statement: a minor is 1 point, a major 3 and "+

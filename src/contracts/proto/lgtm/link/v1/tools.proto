@@ -957,6 +957,10 @@ message StartReviewRoundRequest {
   // The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
   // the changed part, and the round is a full review. Absent without one.
   optional string scope_change = 3;
+  // True when the lead decided to open a round above the usage guardrail of the sprint's
+  // repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
+  // that needs the owner's approval still waits for it.
+  bool over_usage_guardrail = 4;
 }
 
 // StartReviewRoundResult names the series and the round.

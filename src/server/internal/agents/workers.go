@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -494,12 +495,10 @@ type reviewLaunch struct {
 
 // reviewOffers returns the harnesses of the registry, in the order of its file, that can start a
 // reviewer now: signed in, with a choice that the description offers, and not close to a usage limit.
-// limited is true when usage excluded a harness that offered a choice.
+// limited are the harnesses that offered a choice and that usage excluded, with their vendors.
 func (s *Service) reviewOffers(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (
-	[]selection.Offer, map[string]reviewLaunch, bool, error) {
-	var offers []selection.Offer
-	launches := map[string]reviewLaunch{}
-	limited := false
+	offers []selection.Offer, launches map[string]reviewLaunch, limited []selection.Offer, err error) {
+	launches = map[string]reviewLaunch{}
 	now := time.Now()
 	for _, harness := range selection.Shipped().Harnesses() {
 		if !leadHarness(harness) {
@@ -507,17 +506,28 @@ func (s *Service) reviewOffers(ctx context.Context, tx *store.Tx, machineID stri
 		}
 		launch, accountID, outcome, err := s.launchOn(ctx, tx, machineID, harness, request, role, now)
 		if err != nil {
-			return nil, nil, false, err
+			return nil, nil, nil, err
 		}
 		switch outcome {
 		case selection.Chosen:
 			offers = append(offers, selection.Offer{Harness: harness, Vendor: selection.Shipped().Vendor(harness, launch.Model)})
 			launches[harness] = reviewLaunch{launch: launch, accountID: accountID}
 		case selection.UsageLimited:
-			limited = true
+			limited = append(limited, selection.Offer{Harness: harness, Vendor: selection.Shipped().Vendor(harness, "")})
 		}
 	}
 	return offers, launches, limited, nil
+}
+
+// usageBlockedReview reports whether a harness that usage excluded would have fitted the workflow's
+// rule where the available harnesses do not: then the refusal is the usage refusal, which the lead
+// can wait out, not the refusal of a vendor (finding m1 of review s1-conform-account-usage).
+func usageBlockedReview(offers, limited []selection.Offer, review *ReviewChoice, leadOwn string) bool {
+	if len(limited) == 0 {
+		return false
+	}
+	_, _, ok := selection.PickReview(append(slices.Clone(offers), limited...), review.SubjectVendor, review.Rule, leadOwn)
+	return ok
 }
 
 // chooseReviewLaunch chooses the harness of a reviewer that the lead started without one: the first
@@ -534,10 +544,10 @@ func (s *Service) chooseReviewLaunch(ctx context.Context, tx *store.Tx, machineI
 	case ok:
 		chosen := launches[pick.Harness]
 		return chosen.launch, chosen.accountID, same, nil
+	case usageBlockedReview(offers, limited, request.Review, leadOwn):
+		return selection.Candidate{}, "", false, errWorkerUsageLimit
 	case len(offers) > 0:
 		return selection.Candidate{}, "", false, errWorkerNoOtherVendor
-	case limited:
-		return selection.Candidate{}, "", false, errWorkerUsageLimit
 	default:
 		return selection.Candidate{}, "", false, errWorkerChoice
 	}
@@ -556,7 +566,7 @@ func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineI
 	if review.Rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_ANY {
 		return true, nil
 	}
-	offers, _, _, err := s.reviewOffers(ctx, tx, machineID, request, role)
+	offers, _, limited, err := s.reviewOffers(ctx, tx, machineID, request, role)
 	if err != nil {
 		return false, err
 	}
@@ -567,6 +577,13 @@ func (s *Service) checkNamedReviewer(ctx context.Context, tx *store.Tx, machineI
 		}
 	}
 	if review.Rule == webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED {
+		// A harness of another vendor that usage excluded, the named one among them, makes the
+		// refusal the usage refusal.
+		for _, offer := range limited {
+			if offer.Vendor != review.SubjectVendor {
+				return false, errWorkerUsageLimit
+			}
+		}
 		return false, errWorkerNoOtherVendor
 	}
 	return true, nil
