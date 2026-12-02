@@ -92,7 +92,7 @@ func TestWakeAgent(t *testing.T) {
 	var woken bool
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		woken, err = f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, "", "A question for you.")
+		woken, err = f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, "", "", "A question for you.")
 		return err
 	})
 	if !woken {
@@ -108,7 +108,7 @@ func TestWakeAgent(t *testing.T) {
 	for _, target := range []reportLead{stopped, offline} {
 		f.apply(t, target.machine, func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			woken, err = f.service.WakeAgent(ctx, tx, target.machine, target.agent, lead.agent, "A note.")
+			woken, err = f.service.WakeAgent(ctx, tx, target.machine, target.agent, lead.agent, "", "A note.")
 			return err
 		})
 		if woken {

@@ -57,9 +57,12 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 				return err
 			}
 			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, text)
+			if err != nil {
+				return err
+			}
 			response.Turn, response.Item = delivered.Turn, delivered.Item
-			return err
-		}, append([]string{body}, refs.fields()...)...)
+			return markMessageItem(ctx, tx, agentID, delivered.Item, refs.ordered, "")
+		}, append([]string{body}, refs.ordered...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -74,18 +77,9 @@ const maxMessageReferences = 16
 type messageReferences struct {
 	taskIDs    []string
 	statements []uint32
-}
-
-// fields returns the references for the request's fingerprint, each marked with its kind.
-func (r messageReferences) fields() []string {
-	fields := make([]string, 0, len(r.taskIDs)+len(r.statements))
-	for _, id := range r.taskIDs {
-		fields = append(fields, "task:"+id)
-	}
-	for _, number := range r.statements {
-		fields = append(fields, "statement:"+strconv.FormatUint(uint64(number), 10))
-	}
-	return fields
+	// ordered holds every reference in the message's order, marked with its kind, as the request's
+	// fingerprint and the message's thread item keep it.
+	ordered []string
 }
 
 // checkMessageReferences checks the references of the owner's message before the keyed write, and
@@ -108,11 +102,13 @@ func (s *Service) checkMessageReferences(ctx context.Context, agentID, body stri
 				return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
 			}
 			named.taskIDs = append(named.taskIDs, target.TaskId)
+			named.ordered = append(named.ordered, taskReferencePrefix+target.TaskId)
 		case *webv1.MessageReference_StatementNumber:
 			if target.StatementNumber == 0 || target.StatementNumber > math.MaxInt32 {
 				return named, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
 			}
 			named.statements = append(named.statements, target.StatementNumber)
+			named.ordered = append(named.ordered, statementReferencePrefix+strconv.FormatUint(uint64(target.StatementNumber), 10))
 		default:
 			return named, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task or a statement.")
 		}

@@ -2,8 +2,10 @@ package agents
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,7 +15,8 @@ import (
 
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
-    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id`
+    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id,
+    message_references, post_id`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
 type detailedThreadItemRow struct {
@@ -27,11 +30,15 @@ type detailedThreadItemRow struct {
 	originAgentID *string
 	// requestID names the request of a request's card.
 	requestID *string
+	// references are the tasks and statements that a message names, as markMessageItem stores them.
+	references []string
+	// postID names the post that a delivered message carries.
+	postID *string
 }
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
-		&r.origin, &r.delivery, &r.originAgentID, &r.requestID)...)
+		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.references, &r.postID)...)
 }
 
 func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
@@ -50,6 +57,8 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.Origin = threadMessageOrigins[details.origin]
 		item.Delivery = threadMessageDeliveries[details.delivery]
 		item.OriginAgentId = details.originAgentID
+		item.References = threadMessageReferences(details.references)
+		item.PostId = details.postID
 	}
 	// The card of a request has no content of its own. The Requests part's watch carries it.
 	if details.requestID != nil {
@@ -57,6 +66,47 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.RequestId = details.requestID
 	}
 	return item, nil
+}
+
+// The kinds of a stored message reference.
+const (
+	taskReferencePrefix      = "task:"
+	statementReferencePrefix = "statement:"
+)
+
+// threadMessageReferences reads the stored references of a message in their order. A stored
+// reference of no known kind is left out.
+func threadMessageReferences(stored []string) []*webv1.MessageReference {
+	var references []*webv1.MessageReference
+	for _, ref := range stored {
+		if id, found := strings.CutPrefix(ref, taskReferencePrefix); found {
+			references = append(references, &webv1.MessageReference{Target: &webv1.MessageReference_TaskId{TaskId: id}})
+			continue
+		}
+		number, err := strconv.ParseUint(strings.TrimPrefix(ref, statementReferencePrefix), 10, 32)
+		if strings.HasPrefix(ref, statementReferencePrefix) && err == nil && number > 0 && number <= math.MaxInt32 {
+			references = append(references, &webv1.MessageReference{
+				Target: &webv1.MessageReference_StatementNumber{StatementNumber: uint32(number)},
+			})
+		}
+	}
+	return references
+}
+
+// markMessageItem keeps on a message's stored item the references that the message names and the
+// post that it delivers, in the write that stored the item. The item's change was recorded when it
+// was stored, and every reader rereads the item after the write, so no change is recorded here.
+func markMessageItem(ctx context.Context, tx *store.Tx, agentID string, item uint64, references []string, postID string) error {
+	if len(references) == 0 && postID == "" {
+		return nil
+	}
+	if references == nil {
+		references = []string{}
+	}
+	_, err := tx.Exec(ctx, `
+UPDATE thread_items SET message_references = $3, post_id = NULLIF($4, '')
+WHERE agent_id = $1 AND number = $2 AND kind = 'user'`, agentID, int64(item), references, postID)
+	return err
 }
 
 var threadMessageOrigins = map[string]webv1.MessageOrigin{

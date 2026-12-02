@@ -348,9 +348,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	// A post that needs a reply wakes each agent addressee that can receive a message now. An agent
 	// that cannot, or whose machine is not connected, reads the post with read_posts.
-	work.SetWake(func(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, _, text string) (bool, error) {
-		return agentService.WakeAgent(ctx, tx, machineID, agentID, authorID, text)
-	})
+	// The message's thread item keeps the post's identifier.
+	work.SetWake(agentService.WakeAgent)
 	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
 	tools.SetBoard(work)
 	workService := board.NewService(work, workflows, sessions, follower, st.life)

@@ -160,8 +160,9 @@ func CannotReceive(err error) bool {
 // from the post's author: from an agent when authorID names one, and from the owner otherwise. It
 // steers a working agent's turn and begins a turn of an idle agent. It returns false and no error
 // when the agent cannot receive a message now or its machine is not connected; the post then stays
-// stored, and the agent reads it with read_posts. The caller's write holds the machine's lock.
-func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, text string) (bool, error) {
+// stored, and the agent reads it with read_posts. The caller's write holds the machine's lock. The
+// message's thread item keeps postID, so the website links the message to its post.
+func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, postID, text string) (bool, error) {
 	machine, err := s.registry.Lock(ctx, tx, machineID)
 	if errors.Is(err, machines.ErrNoMachine) {
 		return false, nil
@@ -177,9 +178,12 @@ func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentI
 	if authorID != "" {
 		origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: authorID}
 	}
-	_, err = s.DeliverMessage(ctx, tx, machineID, agentID, origin, text)
+	delivered, err := s.DeliverMessage(ctx, tx, machineID, agentID, origin, text)
 	if CannotReceive(err) {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return true, markMessageItem(ctx, tx, agentID, delivered.Item, nil, postID)
 }
