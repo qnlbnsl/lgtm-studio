@@ -317,7 +317,7 @@ func TestProjectStartupAndFixedRefusals(t *testing.T) {
 	t.Run("Migration", func(t *testing.T) {
 		t.Parallel()
 		f := startProjectApp(t)
-		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=3)
+		if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=4)
 			AND to_regclass('repositories') IS NOT NULL AND to_regclass('repository_folders') IS NOT NULL
 			AND to_regclass('folder_operations') IS NOT NULL AND to_regclass('projects') IS NOT NULL`) {
 			t.Fatal("Startup became ready without applying the Projects migration.")
@@ -558,7 +558,7 @@ func (f *projectApp) rawProjectWatchError(t *testing.T, message []byte) {
 
 func (f *projectApp) requireMigration(t *testing.T) {
 	t.Helper()
-	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=3)") {
+	if !storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM schema_migrations WHERE part='projects' AND version=4)") {
 		t.Fatal("The assembled fixture requires startup to apply the Projects migration.")
 	}
 }
@@ -1419,39 +1419,59 @@ func testProjectAppSocketLag(t *testing.T) {
 	requireProjectSnapshot(t, f.watch(t), f.head(t), []*webv1.Repository{large})
 }
 
-func prepareAppLead(t *testing.T, f *projectApp) (*machinetest.Machine, *projectPeer, *webv1.CreateProjectRequest) {
+// prepareAppLead adds a repository with one folder and returns a request for a project of the
+// given kind. A work project's lead works in a worktree and holds no folder. A repository project's
+// lead, the repository agent, reserves the folder as a lead of sprint 5 did.
+func prepareAppLead(t *testing.T, f *projectApp, kind webv1.ProjectKind) (*machinetest.Machine, *projectPeer, *webv1.CreateProjectRequest) {
 	t.Helper()
 	machine := f.join(t)
 	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2, AgentLimit: 4})
 	describeAppHarness(t, f, peer, machine.ID)
 	facts := projectFacts("/resolved/lead", "lead", "https://git.example.test/team/lead")
 	repository := requireProjectAdd(t, f.add(t, peer, machine.ID, "/resolved/lead", "lead-folder", nil, facts), machine.ID, facts.GetResolvedPath())
-	return machine, peer, &webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "claude"}
+	return machine, peer, &webv1.CreateProjectRequest{
+		ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "claude", Kind: kind,
+	}
 }
 
+// requireAppLeadStart checks the first start of a new project's lead against the committed records.
+// A repository project's lead reserves the project's folder and starts in it. A work project's lead
+// reserves no folder: its start opens the project's folder and names the project's branch and the
+// repository's main branch for its worktree.
 func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *webv1.CreateProjectResponse, goal string) string {
 	t.Helper()
 	command := peer.receive(t).GetCommand()
+	start := command.GetStartAgent()
 	if command.GetId() == "" || command.GetAttempt() != 1 || reply.GetProjectId() == "" || reply.GetLeadAgentId() == "" ||
-		command.GetStartAgent().GetAgentId() != reply.GetLeadAgentId() || command.GetStartAgent().GetGoal() != goal {
+		start.GetAgentId() != reply.GetLeadAgentId() || start.GetGoal() != goal {
 		t.Fatal("The create reply did not identify the first queued start with the exact goal.")
 	}
 	if !storetest.Scalar[bool](t, f.obs, `SELECT EXISTS (
 		SELECT FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
-		JOIN repository_folders f ON f.id=p.folder_id AND f.held_by_agent_id=a.id
+		JOIN repository_folders f ON f.id=p.folder_id
+		JOIN repositories r ON r.id=p.repository_id
 		JOIN thread_items i ON i.agent_id=a.id
 		JOIN link_commands c ON c.id=a.start_id AND c.machine_id=a.machine_id
 		WHERE p.id=$1 AND a.id=$2 AND c.id=$3 AND c.action='start_agent'
 		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$4 AND p.goal=$4
-	)`, reply.GetProjectId(), reply.GetLeadAgentId(), command.GetId(), goal) {
-		t.Fatal("The reply and command did not identify the same committed project, lead, hold and saved goal.")
+		  AND f.resolved_path=$5
+		  AND CASE p.kind
+		      WHEN 'repository' THEN f.held_by_agent_id=a.id AND p.branch IS NULL AND NOT $6
+		      WHEN 'work' THEN f.held_by_agent_id IS NULL
+		          AND NOT EXISTS (SELECT FROM folder_holds WHERE folder_id=f.id)
+		          AND $6 AND p.branch=$7 AND p.merge_target=r.main_branch AND p.merge_target=$8
+		      ELSE false END
+	)`, reply.GetProjectId(), reply.GetLeadAgentId(), command.GetId(), goal, start.GetResolvedPath(),
+		start.WorktreeBranch != nil && start.WorktreeStartPoint != nil, start.GetWorktreeBranch(), start.GetWorktreeStartPoint()) {
+		t.Fatal("The reply and command did not identify the same committed project, lead, saved goal and folder hold or worktree.")
 	}
 	return command.GetId()
 }
 
 func TestCreateProjectIntegratedAtomicity(t *testing.T) {
 	f := startProjectApp(t)
-	_, peer, message := prepareAppLead(t, f)
+	// A work project's lead holds no folder. Its start names the worktree on the project's branch.
+	_, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
 	message.Goal = "Keep this exact goal across the failed bind and retry."
 	const key = "integrated-post-enqueue-bind"
 	const requestFault = "lgtm_app_abort_start_bind"
@@ -1492,9 +1512,10 @@ FOR EACH ROW EXECUTE FUNCTION fixture_project_start_bind();
 		if f.head(t) != head || !storetest.Scalar[bool](t, f.obs, `SELECT
 			NOT EXISTS (SELECT FROM projects) AND NOT EXISTS (SELECT FROM agents)
 			AND NOT EXISTS (SELECT FROM thread_items) AND NOT EXISTS (SELECT FROM repository_folders WHERE held_by_agent_id IS NOT NULL)
+			AND NOT EXISTS (SELECT FROM folder_holds)
 			AND NOT EXISTS (SELECT FROM link_commands WHERE action='start_agent')
 			AND (SELECT count(*) FROM receipts)=$1`, receipts) {
-			t.Fatal("The failed bind committed part of the lead, hold, command, receipt or feed.")
+			t.Fatal("The failed bind committed part of the lead, command, receipt or feed.")
 		}
 	}
 
@@ -1507,12 +1528,13 @@ FOR EACH ROW EXECUTE FUNCTION fixture_project_start_bind();
 	if !storetest.Scalar[bool](t, f.obs, `SELECT
 		(SELECT count(*) FROM projects)=1 AND (SELECT count(*) FROM agents)=1
 		AND (SELECT count(*) FROM thread_items)=1
-		AND (SELECT count(*) FROM repository_folders WHERE held_by_agent_id IS NOT NULL)=1
+		AND NOT EXISTS (SELECT FROM repository_folders WHERE held_by_agent_id IS NOT NULL)
+		AND NOT EXISTS (SELECT FROM folder_holds)
 		AND (SELECT count(*) FROM link_commands WHERE action='start_agent')=1
 		AND (SELECT count(*) FROM receipts)=$1
 		AND (SELECT count(*) FROM feed WHERE position>$2 AND topic='projects' AND key=$3 AND change='saved')=1`,
 		receipts+1, int64(head), reply.Msg.GetProjectId()) {
-		t.Fatal("The retry did not commit exactly one project, lead, hold, start, goal and project feed reference.")
+		t.Fatal("The retry did not commit exactly one project, lead, start, goal and project feed reference, with no folder hold.")
 	}
 	replayed, err := call()
 	if err != nil || replayed == nil || !proto.Equal(replayed.Msg, reply.Msg) {
@@ -1530,7 +1552,7 @@ func TestCreateProjectProtectedReadLimit(t *testing.T) {
 	} {
 		t.Run(encoding.name, func(t *testing.T) {
 			f := startProjectApp(t)
-			_, peer, message := prepareAppLead(t, f)
+			_, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
 			client := lgtmv1connect.NewProjectServiceClient(f.http, f.cfg.PublicURL, encoding.opts...)
 			const goalLimit = 32_768
 			const transportLimit = 256 << 10

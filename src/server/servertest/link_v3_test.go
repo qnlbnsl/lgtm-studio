@@ -1128,10 +1128,13 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		}
 		leads[i].repository = created.reply.Msg.GetRepository().GetId()
 	}
+	// Each lead is the repository agent of its own repository. A repository project's lead reserves
+	// its folder, and this check is about when the inventory releases those folders.
 	for i := range leads {
 		peer.heartbeat(t)
 		reply, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
 			ClientId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeHarness,
+			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		}, fmt.Sprintf("fixture-backlog-project-%02d", i)))
 		if err != nil {
 			t.Fatalf("A backlog project was not created. Received code %s.", connect.CodeOf(err))

@@ -334,7 +334,8 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 		web:      lgtmv1connect.NewProjectServiceClient(owner, cfg.PublicURL),
 		machines: lgtmv1connect.NewClientServiceClient(owner, cfg.PublicURL),
 	}
-	machine, peer, message := prepareAppLead(t, f)
+	// The rollback check is about the release of the folder hold, which a repository project keeps.
+	machine, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 	message.Goal = "Preserve the lead and checkout across an aborted release."
 	reply, err := f.web.CreateProject(t.Context(), projectRequest(message, "integrated-release-rollback"))
 	if err != nil || reply == nil {
@@ -350,7 +351,8 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 // clears its hold, while the project, the goal and the thread stay.
 func TestAgentAppMachineRemoval(t *testing.T) {
 	f := startProjectApp(t)
-	machine, peer, message := prepareAppLead(t, f)
+	// The removal must clear the lead's folder hold, which a repository project keeps.
+	machine, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 	message.Goal = "Keep the conversation after the machine is removed."
 	reply, err := f.web.CreateProject(t.Context(), projectRequest(message, "integrated-removal-working-lead"))
 	if err != nil || reply == nil {

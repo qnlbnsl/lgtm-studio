@@ -36,6 +36,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				ToolSet:            start.ToolSet,
 				InstructionsSha256: bytes.Clone(start.InstructionsSha256),
 				WorktreeBranch:     copyOptionalString(start.WorktreeBranch),
+				WorktreeStartPoint: copyOptionalString(start.WorktreeStartPoint),
 				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),
 				OpeningTurn:        start.OpeningTurn,
 				AccountId:          copyOptionalString(start.AccountId),
@@ -118,8 +119,95 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot,
 			}},
 		}, nil
+	case *linkv1.Command_AnswerRequest:
+		if action == nil {
+			break
+		}
+		if answer := cleanAnswerRequest(action.AnswerRequest); answer != nil {
+			return string(CommandAnswerRequest), &linkv1.Command{
+				Action: &linkv1.Command_AnswerRequest{AnswerRequest: answer},
+			}, nil
+		}
+	case *linkv1.Command_SetLevel:
+		if action == nil || action.SetLevel == nil {
+			break
+		}
+		level := action.SetLevel
+		if !validAgentTarget(level.AgentId, level.StartId) || !validPermissionLevel(level.Level) {
+			break
+		}
+		return string(CommandSetLevel), &linkv1.Command{
+			Action: &linkv1.Command_SetLevel{SetLevel: &linkv1.SetLevel{
+				AgentId: level.AgentId, StartId: level.StartId, Level: level.Level,
+			}},
+		}, nil
 	}
 	return "", nil, ErrInvalidMessage
+}
+
+// The bounds of a request and its answer. Stage 1, part 2.
+const (
+	requestQuestionLimit = 4
+	requestOptionLimit   = 8
+	requestAnswerText    = 4_096
+)
+
+// cleanAnswerRequest returns a copy of a valid answer with only its declared fields, or nil.
+// A decision allows or denies. A choice names any option number of the runner. Answers to a form
+// hold one to four answers, each with distinct option indexes below eight and an optional text.
+func cleanAnswerRequest(answer *linkv1.AnswerRequest) *linkv1.AnswerRequest {
+	if answer == nil || !validAgentTarget(answer.AgentId, answer.StartId) || !validCommandTurn(answer.Request) {
+		return nil
+	}
+	clean := &linkv1.AnswerRequest{AgentId: answer.AgentId, StartId: answer.StartId, Request: answer.Request}
+	switch body := answer.Answer.(type) {
+	case *linkv1.AnswerRequest_Decision:
+		if body == nil || (body.Decision != linkv1.RequestDecision_REQUEST_DECISION_ALLOW &&
+			body.Decision != linkv1.RequestDecision_REQUEST_DECISION_DENY) {
+			return nil
+		}
+		clean.Answer = &linkv1.AnswerRequest_Decision{Decision: body.Decision}
+	case *linkv1.AnswerRequest_Choice:
+		if body == nil {
+			return nil
+		}
+		clean.Answer = &linkv1.AnswerRequest_Choice{Choice: body.Choice}
+	case *linkv1.AnswerRequest_Answers:
+		if body == nil || body.Answers == nil {
+			return nil
+		}
+		given := body.Answers.Answers
+		if len(given) == 0 || len(given) > requestQuestionLimit {
+			return nil
+		}
+		answers := make([]*linkv1.QuestionAnswer, 0, len(given))
+		for _, one := range given {
+			if one == nil || len(one.Options) > requestOptionLimit ||
+				!validOptionalReportText(one.Text, requestAnswerText) {
+				return nil
+			}
+			var seen [requestOptionLimit]bool
+			for _, option := range one.Options {
+				if option >= requestOptionLimit || seen[option] {
+					return nil
+				}
+				seen[option] = true
+			}
+			answers = append(answers, &linkv1.QuestionAnswer{
+				Options: append([]uint32(nil), one.Options...), Text: copyOptionalString(one.Text),
+			})
+		}
+		clean.Answer = &linkv1.AnswerRequest_Answers{Answers: &linkv1.QuestionAnswers{Answers: answers}}
+	default:
+		return nil
+	}
+	return clean
+}
+
+// validPermissionLevel accepts the five levels from Read only through Full access.
+func validPermissionLevel(level linkv1.PermissionLevel) bool {
+	return level >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
+		level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 }
 
 func validStartAgent(start *linkv1.StartAgent) bool {
