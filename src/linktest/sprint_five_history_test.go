@@ -194,7 +194,7 @@ func historyScript(start *linkv1.StartAgent, marker func(string) string) []byte 
 }
 
 type historyLead struct {
-	key, repository, folder, project, agent, start, goal string
+	key, repository, folder, project, agent, start, goal, branch string
 }
 
 func (f *historyFixture) createLead(t *testing.T, repository, goal string) historyLead {
@@ -206,12 +206,25 @@ func (f *historyFixture) createLead(t *testing.T, repository, goal string) histo
 	if lead.project == "" || lead.agent == "" || lead.start == "" {
 		t.Fatal("Project creation did not bind the exact lead and start.")
 	}
-	lead.folder = scalar[string](t, f.db, `SELECT coalesce((SELECT id FROM repository_folders
-WHERE machine_id=$1 AND held_by_agent_id=$2), '')`, f.id, lead.agent)
-	if lead.folder == "" {
-		t.Fatal("Project creation did not reserve the exact lead's checkout.")
+	// Stage 1, part 5 ("A project works in its own worktree and on its own branch" in
+	// docs/specs/2026-12-01-repositories-in-full-design.md): a work project no longer reserves its
+	// folder. Its lead starts in a new worktree on the branch that the server chose for the project.
+	lead.folder, lead.branch = f.projectFolder(t, lead)
+	if lead.folder == "" || lead.branch == "" {
+		t.Fatal("Project creation did not bind the exact lead's folder and branch.")
 	}
 	return lead
+}
+
+// projectFolder returns the folder and the branch of lead's project. The folder is empty when a
+// lead or a hold reserves it.
+func (f *historyFixture) projectFolder(t *testing.T, lead historyLead) (string, string) {
+	t.Helper()
+	folder := scalar[string](t, f.db, `SELECT coalesce((SELECT p.folder_id FROM projects p JOIN repository_folders r
+ON r.id=p.folder_id AND r.machine_id=p.machine_id AND r.held_by_agent_id IS NULL
+WHERE NOT EXISTS (SELECT FROM folder_holds h WHERE h.folder_id=r.id) AND p.id=$1 AND p.lead_agent_id=$2 AND p.machine_id=$3 AND p.kind='work'), '')`, lead.project, lead.agent, f.id)
+	branch := scalar[string](t, f.db, `SELECT coalesce((SELECT branch FROM projects WHERE id=$1), '')`, lead.project)
+	return folder, branch
 }
 
 func (f *historyFixture) createWithKey(t *testing.T, lead historyLead) *webv1.CreateProjectResponse {
@@ -226,7 +239,9 @@ func (f *historyFixture) createWithKey(t *testing.T, lead historyLead) *webv1.Cr
 	return reply
 }
 
-func (f *historyFixture) requireProject(t *testing.T, lead historyLead, branch string) {
+// requireProject checks the project of lead on the watch. Its branch is the project's own from its
+// creation on, because the lead's worktree checks out that branch.
+func (f *historyFixture) requireProject(t *testing.T, lead historyLead) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -237,7 +252,7 @@ func (f *historyFixture) requireProject(t *testing.T, lead historyLead, branch s
 	defer watch.Close()
 	if !watch.Receive() || !slices.ContainsFunc(watch.Msg().GetAll().GetProjects(), func(p *webv1.Project) bool {
 		return p.GetId() == lead.project && p.GetLeadAgentId() == lead.agent && p.GetRepositoryId() == lead.repository &&
-			p.GetFolderId() == lead.folder && p.GetClientId() == f.id && p.GetGoal() == lead.goal && p.GetBranch() == branch && (p.Branch != nil) == (branch != "")
+			p.GetFolderId() == lead.folder && p.GetClientId() == f.id && p.GetGoal() == lead.goal && p.Branch != nil && p.GetBranch() == lead.branch
 	}) {
 		t.Fatal("The protected watch lost the original project, lead, repository or expected branch.")
 	}
@@ -424,9 +439,9 @@ func (f *historyFixture) leadState(t *testing.T, lead historyLead, state webv1.A
 	if agent == nil || agent.GetState() != state || agent.GetActiveTurn() != turn || agent.GetHoldsFolder() != held {
 		t.Fatal("The authenticated lead changed state, exact turn or checkout hold at the wrong boundary.")
 	}
-	if scalar[bool](t, f.db, `SELECT EXISTS (SELECT FROM repository_folders
-WHERE id=$1 AND machine_id=$2 AND held_by_agent_id=$3)`, lead.folder, f.id, lead.agent) != held {
-		t.Fatal("The original repository folder's reservation changed at the wrong boundary.")
+	// The lead of a work project works in its worktree, so the project's folder stays free.
+	if folder, _ := f.projectFolder(t, lead); folder != lead.folder {
+		t.Fatal("The lead's repository folder was reserved, or the project lost it.")
 	}
 	return agent
 }
@@ -571,7 +586,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	openRetained()
 	missing := text.number + historyOutageMargin
 	f.stageMissingSuffix(t, command, missing)
-	f.requireProject(t, lead, "")
+	f.requireProject(t, lead)
 	if timedOut {
 		execute(t, f.db, "UPDATE agents SET created_at=now()-interval '9 minutes' WHERE id=$1", lead.agent)
 		f.web.waitAgent(t, lead.agent, "the ordinary sweep to fail the disconnected lead", lifecycleFailed(
@@ -613,11 +628,11 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 			t.Fatal("The late producer did not bind the historical run.")
 		}
 		f.failedHeld(t, lead, webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_TIMED_OUT, true)
-		f.requireProject(t, lead, "")
+		f.requireProject(t, lead)
 	} else {
 		f.requireProducer(t, start)
 		f.leadState(t, lead, webv1.AgentState_AGENT_STATE_WORKING, 1, true)
-		f.requireProject(t, lead, "main")
+		f.requireProject(t, lead)
 	}
 	f.applyFresh(t, openFresh)
 	f.requireOutcomeTime(t, command.id, "done", settled)
@@ -645,11 +660,11 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 		requireNoHistoryRedelivery(t, f.leg, command.id)
 		if timedOut {
 			f.leadState(t, lead, webv1.AgentState_AGENT_STATE_FAILED, 0, false)
-			f.requireProject(t, lead, "")
+			f.requireProject(t, lead)
 			f.requireNote(t, lead, 1, historyFailedNote, 1)
 		} else {
 			f.leadState(t, lead, webv1.AgentState_AGENT_STATE_WORKING, 1, true)
-			f.requireProject(t, lead, "main")
+			f.requireProject(t, lead)
 		}
 	})
 }
@@ -690,7 +705,7 @@ func testHistoryChangedRun(t *testing.T) {
 	f.requireNote(t, lead, 1, note, 1)
 	f.requireNote(t, lead, 1, historyFailedNote, 0)
 	f.requireAnswer(t, lead)
-	f.requireProject(t, lead, "main")
+	f.requireProject(t, lead)
 	offer.wait(t)
 	offer.open()
 	f.releaseReport(t, start, floor)
@@ -721,7 +736,7 @@ func testHistoryMissingStart(t *testing.T) {
 	before := func() {
 		f.leadState(t, lead, webv1.AgentState_AGENT_STATE_STARTING, 0, true)
 		f.requireNote(t, lead, 1, historyFailedNote, 0)
-		f.requireProject(t, lead, "")
+		f.requireProject(t, lead)
 	}
 	f.loseWelcomeAt(t, through, func(leg *relayLeg) {
 		first = f.ledger(t, lead.start, "history_restored")
@@ -742,7 +757,7 @@ func testHistoryMissingStart(t *testing.T) {
 	f.applyFresh(t, openFresh)
 	f.failedHeld(t, lead, historyStartFailure, true)
 	f.requireNote(t, lead, 1, historyFailedNote, 1)
-	f.requireProject(t, lead, "")
+	f.requireProject(t, lead)
 	f.requireBell(t, "", time.Time{})
 	if reply := f.createWithKey(t, lead); reply.GetProjectId() != lead.project || reply.GetLeadAgentId() != lead.agent {
 		t.Fatal("The original key did not return the same project and lead.")
@@ -839,7 +854,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 	f.leadState(t, lead, webv1.AgentState_AGENT_STATE_WORKING, turn, true)
 	f.requireNote(t, lead, turn, historyPromptNote, 0)
 	f.requireAnswer(t, lead)
-	f.requireProject(t, lead, "main")
+	f.requireProject(t, lead)
 	f.requirePromptReceipt(t, lead, turn, key)
 	requireNoHistoryRedelivery(t, f.leg, command.id)
 	f.signal(t, lead, "end-prompt")
@@ -1201,7 +1216,7 @@ FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3`,
 	waitForAck(t, f.leg, end.number)
 	f.ready(t, f.leg)
 	f.leadState(t, lead, webv1.AgentState_AGENT_STATE_STOPPED, 0, false)
-	f.requireProject(t, lead, "main")
+	f.requireProject(t, lead)
 	f.reconnect(t, func() {
 		f.requireOutcomeTime(t, original, "history_restored", at)
 		f.requireOutcomeTime(t, next, "done", doneAt)

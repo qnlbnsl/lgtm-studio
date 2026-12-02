@@ -70,3 +70,10 @@ func Run(ctx context.Context, opts Options) int {
 	}
 	return app.Run(ctx, app.Options(opts))
 }
+
+// EndAgents ends every agent that a client of stateDir left in a keeper, as the command end-agents
+// does at the removal of a client, and returns its exit status. A keeper outlives its client, so a
+// test that started agents calls it after its client stopped.
+func EndAgents(stateDir string) int {
+	return runner.EndAgentsMain(stateDir)
+}

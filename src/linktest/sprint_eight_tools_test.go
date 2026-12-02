@@ -56,8 +56,8 @@ func TestSprintEightCodexTools(t *testing.T) {
 	}
 
 	journal := f.journal(t, leadStart)
-	secret := sprintEightCodexOpening(t, journal)
 	launch := readSprintSevenFile[sprintSevenLaunch](t, f.marker(leadStart, "mcp-lgtm.json"))
+	secret := sprintEightCodexOpening(t, journal, launch)
 	if !slices.Equal(launch.Env, []string{"LGTM_TOOLS_SECRET=" + secret}) {
 		t.Fatal("The tool server of the Codex lead was not started with exactly the start's secret.")
 	}

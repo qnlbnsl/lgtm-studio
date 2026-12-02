@@ -180,9 +180,20 @@ func startClientExpecting(t *testing.T, opts clienttest.Options, code int) *runn
 	}()
 	t.Cleanup(func() {
 		run.cancel()
+		defer endKeepers(t, opts.StateDir)
 		run.expectExit(t, code)
 	})
 	return run
+}
+
+// endKeepers ends the agents that the client of stateDir left in keepers. Since stage 1, part 1
+// (s1-surv-C1), every agent runs in a keeper that outlives its client, so a stopped client no
+// longer ends its agents. Issue 1863 records keepers that tests left behind for hours.
+func endKeepers(t *testing.T, stateDir string) {
+	t.Helper()
+	if clienttest.EndAgents(stateDir) != 0 {
+		t.Error("Could not end the agents that the client left in keepers.")
+	}
 }
 
 func (r *runningClient) stop(t *testing.T) {

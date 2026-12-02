@@ -41,6 +41,32 @@ type mcpEnv struct {
 	Value string `json:"value"`
 }
 
+// codexConfigServers returns the servers of the table mcp_servers in CODEX_CONFIG. The pinned
+// Codex adapter 2.12.1 passes that configuration on as it is when a session names no server, and
+// the client gives a Codex start its server lgtm in this way (issue 1861).
+func codexConfigServers() []mcpServer {
+	var config struct {
+		Servers map[string]struct {
+			Command string            `json:"command"`
+			Args    []string          `json:"args"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcp_servers"`
+	}
+	if json.Unmarshal([]byte(os.Getenv("CODEX_CONFIG")), &config) != nil {
+		return nil
+	}
+	var servers []mcpServer
+	for name, entry := range config.Servers {
+		server := mcpServer{Name: name, Command: entry.Command, Args: entry.Args}
+		for key, value := range entry.Env {
+			server.Env = append(server.Env, mcpEnv{Name: key, Value: value})
+		}
+		servers = append(servers, server)
+	}
+	slices.SortFunc(servers, func(a, b mcpServer) int { return strings.Compare(a.Name, b.Name) })
+	return servers
+}
+
 // mcpLaunch is what the stand-in started for a server, as the marker file mcp-<name>.json holds
 // it. A check can start the same tool process again after the start ended.
 type mcpLaunch struct {

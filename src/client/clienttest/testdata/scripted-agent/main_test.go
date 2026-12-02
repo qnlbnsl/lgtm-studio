@@ -180,6 +180,16 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 			before: `{"write_frame":` + permission + `},`,
 			input:  `{"jsonrpc":"2.0","id":73,"method":null,"result":` + refusal + `}`,
 		},
+		{
+			name:  "parameter outside its pattern",
+			step:  `{"expect_method":"session/new","expect_params":{"cwd":{"$match":"/fixture/[a-z]+"},"mcpServers":[]}}`,
+			input: `{"jsonrpc":"2.0","id":42,"method":"session/new","params":{"cwd":"/fixture/abc/def","mcpServers":[]}}`,
+		},
+		{
+			name:  "pattern in place of an object",
+			step:  `{"expect_method":"session/new","expect_params":{"cwd":{"$match":".*"},"mcpServers":[]}}`,
+			input: `{"jsonrpc":"2.0","id":42,"method":"session/new","params":{"cwd":{"path":"/fixture"},"mcpServers":[]}}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -197,6 +207,25 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 			p.expectEOF(t)
 		})
 	}
+
+	// An expected object whose only member is $match accepts a string that its pattern matches whole.
+	t.Run("parameter within its pattern", func(t *testing.T) {
+		dir := t.TempDir()
+		accepted := filepath.Join(dir, "accepted")
+		scenario := fmt.Sprintf(`{"steps":[
+			{"expect_method":"session/new","expect_params":{"cwd":{"$match":"/fixture/[a-z]+"},"mcpServers":[]}},
+			{"mark_file":%q},
+			{"exit":0}
+		]}`, accepted)
+		p := startScriptedAgent(t, executable, dir, scenario,
+			`{"jsonrpc":"2.0","id":42,"method":"session/new","params":{"cwd":"/fixture/abc","mcpServers":[]}}`+"\n")
+		if err := p.wait(t); err != nil {
+			t.Fatalf("the fixture refused a parameter within its pattern: %v", err)
+		}
+		if _, err := os.Stat(accepted); err != nil {
+			t.Error("the parameter within its pattern did not reach the next step")
+		}
+	})
 
 	// A closed output ends the reader's input while the agent keeps running.
 	t.Run("closed output keeps the agent running", func(t *testing.T) {

@@ -135,7 +135,12 @@ func testSprintNineLeadCheckout(t *testing.T) {
 	if idle.Branch != nil || idle.WorktreePath != nil {
 		t.Fatal("The worker in its lead's checkout has a branch or a worktree path.")
 	}
-	if sprintSevenRealPath(t, sprintSevenOpening(t, f.journal(t, workerStart)).params(t).CWD) != sprintSevenRealPath(t, f.checkout) {
+	// Since stage 1, part 5, the lead of a work project works in a worktree, and a worker in its
+	// lead's checkout opens the lead's worktree ("The workers of a lead that works in a worktree" in
+	// docs/specs/2026-12-01-repositories-in-full-design.md).
+	leadFolder := f.log.latest(lead).GetWorktreePath()
+	if leadFolder == "" ||
+		sprintSevenRealPath(t, sprintSevenOpening(t, f.journal(t, workerStart)).params(t).CWD) != sprintSevenRealPath(t, leadFolder) {
 		t.Fatal("The worker in its lead's checkout did not start in its lead's folder.")
 	}
 	f.idle(t, lead)

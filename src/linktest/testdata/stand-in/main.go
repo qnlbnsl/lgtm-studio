@@ -391,6 +391,9 @@ func (s *standIn) open(message frame, fresh bool) error {
 	}
 	s.mu.Lock()
 	s.session, s.cwd, s.reports = session, params.CWD, asksForStartReport(params.Meta)
+	if len(params.MCPServers) == 0 {
+		params.MCPServers = codexConfigServers()
+	}
 	s.servers, s.allowed = params.MCPServers, allowRules(params.Meta)
 	s.mu.Unlock()
 	if message.Method == "session/load" {

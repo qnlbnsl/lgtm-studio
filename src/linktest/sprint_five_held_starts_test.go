@@ -996,12 +996,17 @@ func heldCheckpointOf(start sprintFiveRelayReport) func(itemSevenCall) bool {
 	return func(call itemSevenCall) bool { return call.agent == start.agentID && call.id == start.startID }
 }
 
+// requireFolderHold checks the repository's one stored folder and the lead's project on it. Since
+// stage 1, part 5, the lead of a work project works in its worktree and reserves no folder ("A
+// project works in its own worktree and on its own branch" in
+// docs/specs/2026-12-01-repositories-in-full-design.md), so the folder stays free.
 func (f *heldStartsFixture) requireFolderHold(t *testing.T, start sprintFiveRelayReport, repository string) {
 	t.Helper()
 	if !scalar[bool](t, f.db, `
-SELECT count(*)=1 AND bool_and(held_by_agent_id IS NOT DISTINCT FROM $3)
-FROM repository_folders WHERE machine_id=$1 AND repository_id=$2`, f.id, repository, start.agentID) {
-		t.Fatal("The stored repository folder lost the original lead's reservation.")
+SELECT count(*)=1 AND bool_and(r.held_by_agent_id IS NULL) AND bool_and(EXISTS (
+    SELECT FROM projects p WHERE p.folder_id=r.id AND p.lead_agent_id=$3 AND p.kind='work'))
+FROM repository_folders r WHERE r.machine_id=$1 AND r.repository_id=$2`, f.id, repository, start.agentID) {
+		t.Fatal("The stored repository folder was reserved, or the original lead's project lost it.")
 	}
 }
 

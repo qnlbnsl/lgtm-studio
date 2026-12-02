@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"reflect"
+	"regexp"
 	"syscall"
 	"time"
 )
@@ -254,13 +255,55 @@ func validID(id json.RawMessage) bool {
 	return first == '"' || first == '-' || (first >= '0' && first <= '9')
 }
 
-func sameJSON(left, right json.RawMessage) bool {
+// sameJSON reports whether the received JSON equals the expected JSON. In the expected JSON, an
+// object whose only member is "$match" stands for any string that its regular expression matches
+// as a whole. A scenario uses it for a value that the client chooses at random, such as the folder
+// of a keeper's tools socket.
+func sameJSON(expected, received json.RawMessage) bool {
 	var a, b any
-	leftDecoder := json.NewDecoder(bytes.NewReader(left))
-	rightDecoder := json.NewDecoder(bytes.NewReader(right))
-	leftDecoder.UseNumber()
-	rightDecoder.UseNumber()
-	return leftDecoder.Decode(&a) == nil && rightDecoder.Decode(&b) == nil && reflect.DeepEqual(a, b)
+	expectedDecoder := json.NewDecoder(bytes.NewReader(expected))
+	receivedDecoder := json.NewDecoder(bytes.NewReader(received))
+	expectedDecoder.UseNumber()
+	receivedDecoder.UseNumber()
+	return expectedDecoder.Decode(&a) == nil && receivedDecoder.Decode(&b) == nil && matchJSON(a, b)
+}
+
+func matchJSON(expected, received any) bool {
+	switch want := expected.(type) {
+	case map[string]any:
+		if pattern, ok := want["$match"].(string); ok && len(want) == 1 {
+			got, ok := received.(string)
+			if !ok {
+				return false
+			}
+			match, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
+			return err == nil && match.MatchString(got)
+		}
+		got, ok := received.(map[string]any)
+		if !ok || len(got) != len(want) {
+			return false
+		}
+		for key, value := range want {
+			other, present := got[key]
+			if !present || !matchJSON(value, other) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		got, ok := received.([]any)
+		if !ok || len(got) != len(want) {
+			return false
+		}
+		for index := range want {
+			if !matchJSON(want[index], got[index]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return reflect.DeepEqual(expected, received)
+	}
 }
 
 func waitForFile(path string) error {

@@ -155,10 +155,12 @@ ORDER BY tablename`)
 	marker := []byte(reservedResultMarker)
 	for _, table := range tables {
 		qualified := pgx.Identifier{"public", table}.Sanitize()
+		// The body is named through its alias, because a table may have a column body of its own,
+		// as workflow_copies has since stage 1.
 		found := scalar[bool](t, db, `SELECT EXISTS (
 SELECT 1 FROM `+qualified+` AS record
 CROSS JOIN LATERAL (SELECT to_jsonb(record)::text AS body) AS contents
-WHERE strpos(body, $1) > 0 OR strpos(body, $2) > 0 OR strpos(body, $3) > 0
+WHERE strpos(contents.body, $1) > 0 OR strpos(contents.body, $2) > 0 OR strpos(contents.body, $3) > 0
 )`, reservedResultMarker, hex.EncodeToString(marker), base64.StdEncoding.EncodeToString(marker))
 		if found {
 			t.Fatal("The reserved command result field reached a readable database record.")

@@ -269,8 +269,13 @@ func testPairedGrowingAnswer(t *testing.T) {
 	model, effort := "fixture-model", "high"
 	advertisePairedEffort(t, f, model, effort)
 	level := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	// Since stage 1, part 5, only the repository agent works in the repository's checkout itself. A
+	// work project's lead works in a worktree, which an unborn checkout cannot give ("The agent of a
+	// repository is the lead of the repository's own project" in
+	// docs/specs/2026-12-01-repositories-in-full-design.md).
 	p := openPairedConversation(t, f, &webv1.CreateProjectRequest{
 		Goal: pairedFirstGoal, PermissionLevel: &level, ModelId: &model, EffortId: &effort,
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 	}, func(id string, _ *linkv1.StartAgent) []byte {
 		return scenario(func(name string) string { return f.marker(id, name) })
 	})

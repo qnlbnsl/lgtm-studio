@@ -172,9 +172,10 @@ func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Contex
 type sprintSixFixture struct {
 	*lifecycleFixture
 
-	planMu sync.Mutex
-	starts []string
-	plan   func(n int, id string, start *linkv1.StartAgent) sprintSixConfig
+	planMu   sync.Mutex
+	starts   []string
+	commands map[string]*linkv1.StartAgent
+	plan     func(n int, id string, start *linkv1.StartAgent) sprintSixConfig
 }
 
 // newSprintSixFixture follows newLifecycleFixture. Only the adapter and its scripts differ.
@@ -243,6 +244,10 @@ func (s *sprintSixFixture) scenario(id string, start *linkv1.StartAgent) []byte 
 	s.planMu.Lock()
 	n := len(s.starts)
 	s.starts = append(s.starts, id)
+	if s.commands == nil {
+		s.commands = make(map[string]*linkv1.StartAgent)
+	}
+	s.commands[id] = start
 	plan := s.plan
 	s.planMu.Unlock()
 	config := s.standIn(id)
@@ -266,6 +271,18 @@ func (s *sprintSixFixture) standIn(id string) sprintSixConfig {
 		SessionID: sprintSixSession, Sessions: []string{sprintSixSession},
 		Options: session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts),
 	}
+}
+
+// folder returns the folder in which the stand-in of a start opens its session: the worktree of a
+// start with a worktree branch, and the checkout otherwise (see sprintFiveSessionFolder).
+func (s *sprintSixFixture) folder(startID string) string {
+	s.planMu.Lock()
+	start := s.commands[startID]
+	s.planMu.Unlock()
+	if start == nil {
+		return s.checkout
+	}
+	return sprintFiveSessionFolder(s.checkout, start, s.opts)
 }
 
 // start returns the identifier of the nth start whose configuration was written.

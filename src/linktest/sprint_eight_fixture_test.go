@@ -133,8 +133,10 @@ func (f *sprintEightFixture) createCodexLead(t *testing.T, goal string) (agentID
 }
 
 // sprintEightCodexOpening checks the request that opened a Codex lead's session: no option of
-// Claude Code, and the server lgtm with the secret's value. It returns the secret.
-func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame) string {
+// Claude Code and no MCP server. Since issue 1861, the adapter's CODEX_CONFIG holds the server lgtm
+// with the secret's value, and the stand-in starts it from there, as the pinned adapter passes
+// that configuration on. It returns the secret with which the stand-in started the server.
+func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame, launch sprintSevenLaunch) string {
 	t.Helper()
 	opening := sprintSevenOpening(t, journal)
 	var params struct {
@@ -155,11 +157,14 @@ func sprintEightCodexOpening(t *testing.T, journal []sprintSixFrame) string {
 	if params.Meta != nil {
 		t.Fatal("The Codex lead's opening request carried options of Claude Code.")
 	}
-	if len(params.MCPServers) != 1 || params.MCPServers[0].Name != "lgtm" || len(params.MCPServers[0].Args) != 2 ||
-		params.MCPServers[0].Args[0] != "tools" || len(params.MCPServers[0].Env) != 1 || params.MCPServers[0].Env[0].Name != "LGTM_TOOLS_SECRET" {
-		t.Fatal("The Codex lead's session was not given the one server lgtm with the variable of its secret.")
+	if len(params.MCPServers) != 0 {
+		t.Fatal("The Codex lead's session named an MCP server, whose time limit the pinned adapter cannot pass on.")
 	}
-	secret := params.MCPServers[0].Env[0].Value
+	if len(launch.Args) != 2 || launch.Args[0] != "tools" || len(launch.Env) != 1 ||
+		!strings.HasPrefix(launch.Env[0], "LGTM_TOOLS_SECRET=") {
+		t.Fatal("The Codex lead's configuration did not give the one server lgtm with the variable of its secret.")
+	}
+	secret := strings.TrimPrefix(launch.Env[0], "LGTM_TOOLS_SECRET=")
 	if len(secret) != 64 || strings.Trim(secret, "0123456789abcdef") != "" {
 		t.Fatal("The Codex lead's server lgtm did not carry the secret's value, which Codex needs because it expands no reference.")
 	}

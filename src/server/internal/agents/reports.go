@@ -390,6 +390,12 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		return "process_ended"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
 		return "session_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING:
+		return "instructions_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED:
+		// A worker's or a work project lead's worktree could not be made. Without this case the
+		// report was dropped, and the agent stayed starting until the sweep.
+		return "worktree_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
 		// The harness is signed in with another account than the one the start expected. The
 		// watch publishes it as AGENT_FAILURE_REASON_ACCOUNT_CHANGED.

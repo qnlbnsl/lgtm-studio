@@ -211,7 +211,7 @@ func testSprintSixOlderPages(t *testing.T) {
 	}
 }
 
-// M8. The stand-in's folder is replaced before a later turn. The lead is failed with "folder
+// M8. The lead's folder is replaced before a later turn. The lead is failed with "folder
 // changed", and the message never reaches the replaced folder.
 func testSprintSixFolderReplaced(t *testing.T) {
 	const goal, message = "sprint six folder goal", "sprint six message after the replacement"
@@ -234,10 +234,14 @@ func testSprintSixFolderReplaced(t *testing.T) {
 		t.Fatalf("The message to the idle lead was refused (%s).", connect.CodeOf(err))
 	}
 	f.waitMarker(t, start, "later-held")
-	if os.Rename(f.checkout, f.checkout+"-replaced") != nil {
-		t.Fatal("Could not move the checkout away.")
+	// Since stage 1, part 5, the lead of a work project works in its worktree, so the folder that
+	// is replaced is the worktree ("A project works in its own worktree and on its own branch" in
+	// docs/specs/2026-12-01-repositories-in-full-design.md).
+	folder := f.log.latest(lead).GetWorktreePath()
+	if folder == "" || os.Rename(folder, folder+"-replaced") != nil {
+		t.Fatal("Could not move the lead's worktree away.")
 	}
-	sprintFiveGitInit(t, f.checkout)
+	sprintFiveGitInit(t, folder)
 	f.release(t, start, "replaced")
 	f.log.wait(t, sprintSixWait, "the lead to fail with a changed folder", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_FOLDER_CHANGED, false, false))

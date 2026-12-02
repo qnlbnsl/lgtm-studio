@@ -29,7 +29,9 @@ func sprintSixResumable(opensNewSession bool) func(*webv1.Agent) bool {
 }
 
 // requireSprintSixOpened checks how the stand-in of a start opened its session: by the method
-// given, in the saved checkout, and by no other method.
+// given, in the saved checkout, and by no other method. Since stage 1, part 5, the saved checkout
+// of a work project's lead is its worktree, which a resume makes again at the same path ("The
+// workers of a lead that works in a worktree" in docs/specs/2026-12-01-repositories-in-full-design.md).
 func (s *sprintSixFixture) requireOpened(t *testing.T, startID, method, session string) []sprintSixFrame {
 	t.Helper()
 	journal := s.journal(t, startID)
@@ -39,7 +41,7 @@ func (s *sprintSixFixture) requireOpened(t *testing.T, startID, method, session 
 			t.Fatalf("The start used %s where it should use %s.", other, method)
 		}
 	}
-	if len(opened) != 1 || opened[0].params(t).CWD != s.checkout ||
+	if len(opened) != 1 || opened[0].params(t).CWD != s.folder(startID) ||
 		(method != "session/new" && opened[0].params(t).SessionID != session) {
 		t.Fatalf("The start did not use %s once for the saved session in the same folder.", method)
 	}

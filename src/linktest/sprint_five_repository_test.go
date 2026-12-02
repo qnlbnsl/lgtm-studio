@@ -50,6 +50,7 @@ const (
 	itemSevenNameExists    = "That repository name already exists on the machine."
 	itemSevenPathUnusable  = "The folder path cannot be used."
 	itemSevenFolderHeld    = "A lead already holds this folder."
+	itemSevenHasAgent      = "The repository already has an agent."
 	itemSevenAgentLimit    = "The machine has reached its agent limit."
 	itemSevenChoiceMissing = "The selected agent choice is not available on this machine."
 )
@@ -1526,8 +1527,13 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 		t.Fatal("A refused creation changed the repository root or the folder outside it.")
 	}
 
-	// The first commit made in the held checkout is confirmed on release.
-	lead, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repo.GetId(), Goal: "item seven first goal"})
+	// The first commit made in the held checkout is confirmed on release. Since stage 1, part 5, only
+	// the repository agent reserves the repository's checkout and works in it, and a work project's
+	// lead works in a worktree, which an unborn checkout cannot give ("The agent of a repository is
+	// the lead of the repository's own project" and "A project works in its own worktree and on its
+	// own branch" in docs/specs/2026-12-01-repositories-in-full-design.md).
+	lead, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repo.GetId(), Goal: "item seven first goal",
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 	if start.start.GetResolvedPath() != path || start.start.FirstCommit != nil {
 		t.Fatal("The first lead did not start in the unborn saved checkout.")
 	}
@@ -1543,8 +1549,10 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 		folder.GetId(), hash) != 1 {
 		t.Fatal("The folder did not record the first commit with its release.")
 	}
+	// A work project's lead opens the same checkout with its confirmed first commit, and works in a
+	// worktree made from it.
 	second, again := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repo.GetId(), Goal: "item seven second goal"})
-	if again.start.GetResolvedPath() != path || again.start.GetFirstCommit() != hash {
+	if again.start.GetResolvedPath() != path || again.start.GetFirstCommit() != hash || again.start.WorktreeBranch == nil {
 		t.Fatal("The second lead did not start in the same checkout with its confirmed first commit.")
 	}
 	f.projectsSeen.waitItem(t, "the second project on the same folder", func(project *webv1.Project) bool {
@@ -1672,7 +1680,8 @@ func testItemSevenLateReport(t *testing.T, attachFirst bool) {
 	if attachFirst {
 		hash = itemSevenCommit(t, path)
 		attached = f.addCheckout(t, path)
-		lead, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: attached.GetRepository().GetId(), Goal: "item seven attached goal"})
+		lead, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: attached.GetRepository().GetId(), Goal: "item seven attached goal",
+			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 		leadID = lead.GetLeadAgentId()
 	}
 
@@ -1712,7 +1721,8 @@ func testItemSevenLateReport(t *testing.T, attachFirst bool) {
 		if added.GetRepository().GetId() != repoID || added.GetFolder().GetId() != folderID {
 			t.Fatal("Add repository created a second identity for the checkout of the late report.")
 		}
-		lead, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven late goal"})
+		lead, _ := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven late goal",
+			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 		leadID = lead.GetLeadAgentId()
 	}
 	if itemSevenCount(t, f.db, "SELECT count(*) FROM repository_folders WHERE machine_id=$1 AND resolved_path=$2", f.id, path) != 1 ||
@@ -1752,15 +1762,20 @@ func testItemSevenSelection(t *testing.T) {
 		lowest, lowestPath = second.GetId(), clone
 	}
 	repoID := first.GetRepository().GetId()
-	lead, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven selected goal"})
+	// Since stage 1, part 5, the repository agent is the lead that holds a checkout. A second agent of
+	// the repository is refused before any folder is chosen ("The agent of a repository is the lead of
+	// the repository's own project" in docs/specs/2026-12-01-repositories-in-full-design.md).
+	lead, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven selected goal",
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 	if start.start.GetResolvedPath() != lowestPath {
 		t.Fatal("The start did not use the saved folder with the lowest identifier.")
 	}
 	f.projectsSeen.waitItem(t, "the project on the lowest folder", func(project *webv1.Project) bool {
 		return project.GetId() == lead.GetProjectId() && project.GetFolderId() == lowest
 	})
-	_, err = f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven fallback goal"})
-	requireItemSevenRefusal(t, err, connect.CodeAlreadyExists, itemSevenFolderHeld, "CreateProject on a held selected folder")
+	_, err = f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: repoID, Goal: "item seven fallback goal",
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
+	requireItemSevenRefusal(t, err, connect.CodeAlreadyExists, itemSevenHasAgent, "CreateProject on a held selected folder")
 	if f.wire.countCommands(func(c itemSevenCommand) bool { return c.start != nil }) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE repository_id=$1", repoID) != 1 ||
 		itemSevenCount(t, f.db, "SELECT count(*) FROM agents") != 1 {
@@ -1777,10 +1792,12 @@ func testItemSevenSelection(t *testing.T) {
 	lossy := lgtmv1connect.NewProjectServiceClient(client, f.server.URL)
 	key := newPairedID()
 	goal := "item seven goal after a lost reply"
-	if _, err := f.createProject(t.Context(), lossy, key, &webv1.CreateProjectRequest{RepositoryId: otherRepo, Goal: goal}); err == nil {
+	if _, err := f.createProject(t.Context(), lossy, key, &webv1.CreateProjectRequest{RepositoryId: otherRepo, Goal: goal,
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY}); err == nil {
 		t.Fatal("The fixture did not lose the first CreateProject reply.")
 	}
-	retry, err := f.createProject(t.Context(), f.projects, key, &webv1.CreateProjectRequest{RepositoryId: otherRepo, Goal: goal})
+	retry, err := f.createProject(t.Context(), f.projects, key, &webv1.CreateProjectRequest{RepositoryId: otherRepo, Goal: goal,
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY})
 	if err != nil {
 		t.Fatalf("The retried key did not return the original project (%s).", connect.CodeOf(err))
 	}

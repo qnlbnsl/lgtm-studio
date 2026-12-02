@@ -174,8 +174,11 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": meta}
 }
 
-// sprintFiveLeadName is the name that CreateProject gives every lead.
+// sprintFiveLeadName is the name that CreateProject gives the lead of a work project.
 const sprintFiveLeadName = "Project lead"
+
+// sprintFiveRepositoryAgentName is the name that CreateProject gives the lead of a repository project.
+const sprintFiveRepositoryAgentName = "Repository agent"
 
 // sprintFiveUnmatchedInstructions is the expected text when no shipped role file composes the
 // start's hash. No runner sends it, so the scripted agent refuses the session.
@@ -206,9 +209,12 @@ var sprintFiveShippedRoles = sync.OnceValue(func() [][]byte {
 // the session opens.
 func sprintFiveInstructions(digest []byte) string {
 	for _, body := range sprintFiveShippedRoles() {
-		text := "LGTM Studio calls you " + sprintFiveLeadName + ".\n\n" + string(body)
-		if sum := sha256.Sum256([]byte(text)); bytes.Equal(sum[:], digest) {
-			return text
+		// Since stage 1, part 5, the lead of a repository project is called the repository agent.
+		for _, name := range []string{sprintFiveLeadName, sprintFiveRepositoryAgentName} {
+			text := "LGTM Studio calls you " + name + ".\n\n" + string(body)
+			if sum := sha256.Sum256([]byte(text)); bytes.Equal(sum[:], digest) {
+				return text
+			}
 		}
 	}
 	return sprintFiveUnmatchedInstructions
@@ -218,11 +224,12 @@ func sprintFiveInstructions(digest []byte) string {
 // runner of the client of opts sends for that start. The scenarios that are built from a
 // checkout alone then expect what sprint 7 adds: the start's role instructions, and for a start
 // that the server offers tools to, the tool server lgtm with the rule that allows its tools. The
-// tool server is the client's helper with the socket in the runner's state folder, and the
-// adapter receives the start's secret through the environment. A script without a session/new
-// expectation is unchanged.
+// tool server is the client's helper with the socket that the agent's keeper made, and the
+// adapter receives the start's secret through the environment. A start with a worktree branch
+// opens its session in its worktree. A script without a session/new expectation is unchanged.
 func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clienttest.Options) []byte {
-	if len(start.GetInstructionsSha256()) == 0 && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
+	if len(start.GetInstructionsSha256()) == 0 && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
+		start.WorktreeBranch == nil {
 		return script
 	}
 	var scenario map[string]json.RawMessage
@@ -239,7 +246,7 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clientt
 			json.Unmarshal(step["expect_params"], &params) != nil {
 			continue
 		}
-		want := sprintFiveSessionNew(params.CWD, start)
+		want := sprintFiveSessionNew(sprintFiveSessionFolder(params.CWD, start, opts), start)
 		if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 			var helper string
 			if opts.Runner != nil {
@@ -247,7 +254,7 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clientt
 			}
 			want["mcpServers"] = []any{map[string]any{
 				"name": "lgtm", "command": helper,
-				"args": []any{"tools", filepath.Join(opts.StateDir, "runner", "tools.sock")},
+				"args": []any{"tools", map[string]any{"$match": sprintFiveKeeperToolsSocket}},
 				"env":  []any{map[string]any{"name": "LGTM_TOOLS_SECRET", "value": "${LGTM_TOOLS_SECRET}"}},
 			}}
 			options := want["_meta"].(map[string]any)["claudeCode"].(map[string]any)["options"].(map[string]any)
@@ -269,6 +276,42 @@ func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clientt
 		return script
 	}
 	return updated
+}
+
+// sprintFiveKeeperToolsSocket matches the tools socket of an agent's keeper. Since stage 1, part 1
+// (s1-surv-C1), every agent runs in a keeper, and the keeper serves the tools on the socket t.sock
+// in a private folder lgtm-k with a random suffix, outside the state folder, to keep the path short.
+const sprintFiveKeeperToolsSocket = `/.+/lgtm-k[0-9]+/t\.sock`
+
+// sprintFiveSessionFolder returns the folder in which the runner opens the session of start. A
+// start with a worktree branch works in the folder named after its agent in the folder worktrees
+// of the client's repositories folder, the design of stage 1, part 5 (s1-repo-S1 and s1-repo-S2:
+// a work project's lead works in a new worktree on the project's branch). Any other start works
+// in checkout. The repositories folder is the one of the client's settings, and otherwise the
+// client's default, the folder lgtm/repositories in the client's home.
+func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts clienttest.Options) string {
+	if start.WorktreeBranch == nil {
+		return checkout
+	}
+	var root string
+	if opts.Getenv != nil && filepath.IsAbs(opts.Getenv("HOME")) {
+		root = filepath.Join(opts.Getenv("HOME"), "lgtm", "repositories")
+	}
+	body, err := os.ReadFile(filepath.Join(opts.StateDir, "settings.json"))
+	var settings struct {
+		Root string `json:"repositories_folder"`
+	}
+	if err == nil && json.Unmarshal(body, &settings) == nil && settings.Root != "" {
+		root = settings.Root
+	}
+	if root == "" {
+		return checkout
+	}
+	// The runner resolves the folder. A folder that does not exist yet keeps its name.
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	return filepath.Join(root, "worktrees", start.GetAgentId())
 }
 
 // requireSprintFiveStartReport checks the start report that the scripted agent
@@ -1159,6 +1202,7 @@ func runLifecycleClientProcess(path string) int {
 type lifecycleProcess struct {
 	cmd      *exec.Cmd
 	control  string
+	stateDir string
 	pid      int
 	verified bool
 	done     chan struct{}
@@ -1188,7 +1232,7 @@ func startLifecycleProcess(t *testing.T, input lifecycleProcessInput) *lifecycle
 	if cmd.Start() != nil {
 		t.Fatal("Could not start the client subprocess.")
 	}
-	p := &lifecycleProcess{cmd: cmd, control: input.Control, pid: cmd.Process.Pid, done: make(chan struct{})}
+	p := &lifecycleProcess{cmd: cmd, control: input.Control, stateDir: input.StateDir, pid: cmd.Process.Pid, done: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
 		close(p.done)
@@ -1252,7 +1296,9 @@ func (p *lifecycleProcess) terminate(t *testing.T) int {
 	return p.cmd.ProcessState.ExitCode()
 }
 
+// finish stops the client subprocess and then ends the agents that it left in keepers.
 func (p *lifecycleProcess) finish(t *testing.T) {
+	defer endKeepers(t, p.stateDir)
 	if p.exited() {
 		return
 	}
