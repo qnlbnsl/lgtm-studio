@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,7 +35,17 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	return s.queueApprovedStops(ctx, tx, machineID)
 }
 
+// reconcileAgentStarts settles the recorded starts of the machine against its fresh inventory. A
+// kept and living start of a working or idle agent, reported with the run of the current stream,
+// is adopted: that run becomes the agent's run, and its state, active turn and waiting messages
+// stay. The notices that waited while the agent belonged to the older run are then sent. A living
+// start that is reported with the run that the agent already has stays as it is, because the
+// client reports its end. Every other working or idle agent fails with "process not reported".
 func (s *Service) reconcileAgentStarts(ctx context.Context, tx *store.Tx, machineID string, starts []*linkv1.HeldAgentStart) error {
+	currentRun, err := machineCurrentRun(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
 	reported := make(map[stopTarget]*linkv1.HeldAgentStart, len(starts))
 	for _, start := range starts {
 		reported[stopTarget{AgentID: start.GetAgentId(), StartID: start.GetStartId()}] = start
@@ -59,6 +70,7 @@ ORDER BY id`, machineID)
 	}
 
 	requestedAt := time.Now()
+	var adopted []string
 	for _, lead := range leads {
 		start := reported[lead.stopTarget]
 		if lead.HoldsFolder {
@@ -68,6 +80,13 @@ ORDER BY id`, machineID)
 		switch lead.State {
 		case "working", "idle":
 			if start.GetProcessAlive() && lead.RunID != nil && *lead.RunID == start.GetRunId() {
+				continue
+			}
+			if start.GetKept() && start.GetProcessAlive() && currentRun != "" && start.GetRunId() == currentRun {
+				if _, err := tx.Exec(ctx, "UPDATE agents SET run_id = $2 WHERE id = $1", lead.AgentID, currentRun); err != nil {
+					return err
+				}
+				adopted = append(adopted, lead.AgentID)
 				continue
 			}
 			var note webv1.ThreadNoteKind
@@ -101,7 +120,29 @@ ORDER BY id`, machineID)
 			}
 		}
 	}
+
+	// Every lead of the machine is settled now, so a notice finds its lead adopted or final.
+	for _, agentID := range adopted {
+		if err := s.sendWaitingNotices(ctx, tx, machineID, agentID); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// machineCurrentRun returns the run of the machine's current stream, or an empty text when the
+// machine never connected. A restarted client's new process is the current run from its
+// admission on, before its inventory adopts the kept starts of the older run.
+func machineCurrentRun(ctx context.Context, tx *store.Tx, machineID string) (string, error) {
+	var run *string
+	err := tx.QueryRow(ctx, "SELECT admitted_run_id FROM link_machines WHERE machine_id = $1", machineID).Scan(&run)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil || run == nil {
+		return "", err
+	}
+	return *run, nil
 }
 
 // AllowAgentStart supplies the Agents readiness check in Link's machine-locked write.

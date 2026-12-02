@@ -280,20 +280,27 @@ func (f *createProjectFixture) requireCommit(t *testing.T, before [7]int64, repl
 	msg *webv1.CreateProjectRequest, key, name string, folder createProjectFolder) {
 	t.Helper()
 	after := f.snapshot(t)
-	for i := range 6 {
-		if after[i] != before[i]+1 {
-			t.Errorf("A commit must add one project, hold, lead, item, outbox row and receipt. Counts before and after were %v and %v.", before[:6], after[:6])
+	// From stage 1 a work project holds no folder: its lead works in a worktree of its own.
+	for i, want := range [6]int64{1, 0, 1, 1, 1, 1} {
+		if after[i] != before[i]+want {
+			t.Errorf("A commit must add one project, lead, item, outbox row and receipt, and no hold. Counts before and after were %v and %v.", before[:6], after[:6])
 			break
 		}
 	}
 	projectID, leadID := reply.GetProjectId(), reply.GetLeadAgentId()
+	branch := wantProjectBranch(name, projectID)
+	mergeTarget := msg.GetMergeTarget()
+	if msg.MergeTarget == nil {
+		mergeTarget = observeCreateProject[string](t, f, "SELECT main_branch FROM repositories WHERE id = $1", msg.GetRepositoryId())
+	}
 	if !observeCreateProject[bool](t, f, `
 SELECT EXISTS (
     SELECT FROM projects p JOIN repository_folders f ON f.id = p.folder_id
     WHERE p.id = $1 AND p.lead_agent_id = $2 AND p.repository_id = $3 AND p.machine_id = $4
-      AND p.folder_id = $5 AND p.name = $6 AND p.goal = $7 AND p.branch IS NULL AND f.held_by_agent_id = $2
-)`, projectID, leadID, msg.GetRepositoryId(), msg.GetClientId(), folder.id, name, msg.GetGoal()) {
-		t.Error("The project must preserve its selection, goal, name, held lead and absent initial branch.")
+      AND p.folder_id = $5 AND p.name = $6 AND p.goal = $7 AND p.branch = $8 AND p.kind = 'work'
+      AND p.merge_target = $9 AND NOT p.archived AND f.held_by_agent_id IS DISTINCT FROM $2
+)`, projectID, leadID, msg.GetRepositoryId(), msg.GetClientId(), folder.id, name, msg.GetGoal(), branch, mergeTarget) {
+		t.Error("The work project must preserve its selection, goal and name, carry the server's branch and its merge target, and hold no folder.")
 	}
 	if !observeCreateProject[bool](t, f, `
 SELECT EXISTS (
@@ -311,6 +318,7 @@ SELECT EXISTS (
 	if proto.Unmarshal(savedLead, &lead) != nil || lead.GetId() != leadID || lead.GetProjectId() != projectID ||
 		lead.GetClientId() != msg.GetClientId() || lead.GetRole() != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD ||
 		lead.GetName() != "Project lead" || lead.GetState() != webv1.AgentState_AGENT_STATE_STARTING ||
+		lead.GetBranch() != branch ||
 		!lead.GetHoldsFolder() || lead.ActiveTurn != nil || lead.StartedAt != nil ||
 		lead.GetPermissionLevel() != permission || lead.GetHarness() != msg.GetHarness() ||
 		!reflect.DeepEqual(lead.ModelId, msg.ModelId) || !reflect.DeepEqual(lead.EffortId, msg.EffortId) {
@@ -329,6 +337,8 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		OpeningTurn: 1,
 		// From sprint 7 a lead's start offers LGTM Studio's tools.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
+		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
@@ -614,12 +624,16 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 			refuse(t, valid, connect.CodeFailedPrecondition, createNoFolder)
 		})
 	}
+	// From stage 1 only a repository project reserves its folder, so only it is refused a held one.
 	t.Run("HeldFirstFolderBeforeCapacity", func(t *testing.T) {
 		f.applyLimit(t, f.machine, 0)
 		holder := projectMigrationID(t)
 		execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = $2 WHERE id = $1", lower.id, holder)
 		defer execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = NULL WHERE id = $1", lower.id)
-		refuse(t, valid, connect.CodeAlreadyExists, createFolderHeld)
+		repository := proto.CloneOf(valid)
+		repository.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+		refuse(t, repository, connect.CodeAlreadyExists, createFolderHeld)
+		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
 	})
 	unsupported := proto.CloneOf(valid)
 	unsupported.Harness = "gemini"
@@ -754,7 +768,8 @@ func TestCreateProjectMachineLock(t *testing.T) {
 		refusal   connect.Code
 		sentence  string
 	}{
-		{"SameFolder", false, connect.CodeAlreadyExists, createFolderHeld},
+		// From stage 1 a second work project on the same folder is limited only by the machine's slots.
+		{"SameFolder", false, connect.CodeResourceExhausted, createCapacity},
 		{"DifferentRepositoriesOneSlot", true, connect.CodeResourceExhausted, createCapacity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

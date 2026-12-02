@@ -59,6 +59,7 @@ var (
 	errWorkerTask         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
 	errWorkerEnded        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
+	errWorkerLeadWorktree = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
 )
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
@@ -136,10 +137,13 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	var lead struct {
 		role, state, projectID string
 		permission             webv1.PermissionLevel
+		// branch is the project's branch of a lead that works in a worktree of its own, and
+		// worktree is the path that its start reported.
+		branch, worktree *string
 	}
 	err = tx.QueryRow(ctx, `
-SELECT role, state, project_id, permission_level FROM agents WHERE id = $1 AND machine_id = $2`,
-		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.permission)
+SELECT role, state, project_id, permission_level, branch, worktree_path FROM agents WHERE id = $1 AND machine_id = $2`,
+		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.permission, &lead.branch, &lead.worktree)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedWorker{}, errWorkerNotALead
 	}
@@ -194,6 +198,16 @@ FROM projects p JOIN repository_folders f
     ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
 WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderID, &resolvedPath, &firstCommit); err != nil {
 		return StartedWorker{}, err
+	}
+	// A lead that works in a worktree of its own starts its workers from that worktree. A worker's
+	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
+	// lead's worktree.
+	leadInWorktree := lead.branch != nil
+	if leadInWorktree {
+		if lead.worktree == nil {
+			return StartedWorker{}, errWorkerLeadWorktree
+		}
+		resolvedPath = *lead.worktree
 	}
 	var sameRole int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
@@ -270,8 +284,10 @@ INSERT INTO agents (
 		return StartedWorker{}, err
 	}
 	// A worker in the lead's checkout holds its lead's folder beside the lead. Every other worker
-	// works in a worktree of its own, and the lead's folder gets no hold.
-	if worker.Branch == nil {
+	// works in a worktree of its own, and the lead's folder gets no hold. A worker in the checkout
+	// of a lead that works in a worktree gets no hold either, because a worktree is no folder of a
+	// repository: the runner's shared claim keeps the worktree while the worker works in it.
+	if worker.Branch == nil && !leadInWorktree {
 		if err := projects.AddFolderHold(ctx, tx, folderID, workerID, worker.StartID); err != nil {
 			return StartedWorker{}, err
 		}
@@ -448,6 +464,10 @@ type WorkerChange struct {
 	State string
 	// FailureReason is the stored failure reason of a failed worker, such as "process_ended".
 	FailureReason string
+	// ProjectLead is true when the agent is the lead of a project that the repository agent
+	// started. WorkerID then names that lead, and LeadID names the repository agent. The worker
+	// queries leave such a lead out, so the notice names the project instead.
+	ProjectLead bool
 }
 
 // WorkerChangeFunc receives the changes of workers in the write that applies each one. An error
@@ -460,14 +480,15 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 	s.workerChanges = changed
 }
 
-// workerChanged passes a change of an agent to the registered function when the agent is a worker.
+// workerChanged passes a change of an agent to the registered function when another agent started
+// it: a worker, or the lead of a project that the repository agent started.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
 	if s.workerChanges == nil {
 		return nil
 	}
 	var leadID *string
-	if err := tx.QueryRow(ctx, "SELECT machine_id, started_by_agent_id FROM agents WHERE id = $1", agentID).
-		Scan(&change.MachineID, &leadID); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT machine_id, started_by_agent_id, role = 'lead' FROM agents WHERE id = $1", agentID).
+		Scan(&change.MachineID, &leadID, &change.ProjectLead); err != nil {
 		return err
 	}
 	if leadID == nil {
@@ -487,8 +508,9 @@ type Worker struct {
 	// FailureReason is the stored reason of a failed worker.
 	FailureReason *string
 	Branch        *string
-	// Folder is the worker's worktree, or its lead's folder for a worker in the lead's checkout.
-	// It is empty when the worker's worktree was removed.
+	// Folder is the worker's worktree, or its lead's checkout for a worker in the lead's checkout:
+	// the lead's worktree when the lead works in one, and the lead's folder otherwise. It is empty
+	// when the worktree was removed.
 	Folder string
 }
 
@@ -500,8 +522,11 @@ func (w Worker) Final() bool {
 const workerSelect = `
 SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, ''), w.role, w.state,
        w.active_turn, w.failure_reason, w.branch,
-       CASE WHEN w.branch IS NULL THEN f.resolved_path ELSE coalesce(w.worktree_path, '') END
+       CASE WHEN w.branch IS NOT NULL THEN coalesce(w.worktree_path, '')
+            WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
+            ELSE f.resolved_path END
 FROM agents w
+JOIN agents l ON l.id = w.started_by_agent_id
 JOIN projects p ON p.id = w.project_id AND p.machine_id = w.machine_id
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id`
 
@@ -516,10 +541,11 @@ func scanWorker(row pgx.Row) (Worker, error) {
 }
 
 // WorkerOf reads one worker that the lead started. A worker that does not exist, or that another
-// agent started, returns a refusal of the kind unknown worker.
+// agent started, returns a refusal of the kind unknown worker. The lead of a project is no worker,
+// although the repository agent started it.
 func WorkerOf(ctx context.Context, q machines.Querier, leadID, workerID string) (Worker, error) {
 	worker, err := scanWorker(q.QueryRow(ctx, workerSelect+`
-WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
+WHERE w.id = $1 AND w.started_by_agent_id = $2 AND w.role <> 'lead'`, workerID, leadID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Worker{}, errWorkerUnknown
 	}
@@ -527,9 +553,10 @@ WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
 }
 
 // ListWorkers reads the workers that the lead started, at most 256, in the order they were started.
+// It leaves out the leads of projects that the repository agent started.
 func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
 	rows, err := q.Query(ctx, workerSelect+`
-WHERE w.started_by_agent_id = $1 ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
+WHERE w.started_by_agent_id = $1 AND w.role <> 'lead' ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
 	if err != nil {
 		return nil, err
 	}
@@ -587,54 +614,82 @@ func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadI
 	return nil
 }
 
-var errResumeBranchHeld = store.NewDomainError("Another worker's worktree holds the branch.")
+var (
+	errResumeBranchHeld   = store.NewDomainError("Another worker's worktree holds the branch.")
+	errResumeLeadWorktree = store.NewDomainError("The lead's worktree is gone. Resume the lead first.")
+)
 
 // resumedFolder is where a resumed start runs and how it holds its folder.
 type resumedFolder struct {
 	id, goal string
 	// worker is true for a worker. A worker's original goal is its task.
 	worker bool
-	// hold is true when the start holds the folder: a lead, or a worker without a branch.
+	// repository is true for the repository agent, the lead of the repository's own project.
+	repository bool
+	// hold is true when the start holds the folder: a lead without a worktree of its own, or a
+	// worker without a branch whose lead works in the folder.
 	hold bool
 	// beside are the agents whose holds a resumed lead shares: its own workers.
 	beside []string
 }
 
-// resumeFolder reads the folder of an agent's resume and completes the start's place. A worker
-// without a branch shares its lead's claim. A worker with a branch runs in its stored worktree, or
-// makes it again when its first start never reported one. A lead shares the folder with its own
-// living workers, and a worker with its lead and the lead's other workers. Any other hold refuses.
+// resumeFolder reads the folder of an agent's resume and completes the start's place. An agent
+// with a branch, a worker or the lead of a work project, runs in its stored worktree, or makes it
+// again when the runner removed it; a lead's new worktree starts from the project's merge target.
+// A worker without a branch shares its lead's claim, in the lead's worktree when the lead works in
+// one. A lead in its folder shares the folder with its own living workers, and a worker with its
+// lead and the lead's other workers. Any other hold refuses.
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
-	var startedBy, task, branch, worktree *string
+	var role string
+	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget *string
 	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, p.goal, a.started_by_agent_id, a.task, a.branch, a.worktree_path
+SELECT f.id, f.resolved_path, f.first_commit, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
+       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
+LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
-		&folder.id, &start.ResolvedPath, &start.FirstCommit, &folder.goal, &startedBy, &task, &branch, &worktree); err != nil {
+		&folder.id, &start.ResolvedPath, &start.FirstCommit, &folder.goal, &folder.repository, &mergeTarget,
+		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
+	folder.worker = role != "lead"
+	folder.repository = folder.repository && !folder.worker
 	group := agentID
-	if startedBy != nil {
-		folder.worker, folder.goal, group = true, *task, *startedBy
-		if branch != nil {
-			if worktree != nil {
-				start.ResolvedPath = *worktree
-				return folder, nil
-			}
-			held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
-			if err != nil {
-				return resumedFolder{}, err
-			}
-			if held {
-				return resumedFolder{}, errResumeBranchHeld
-			}
-			start.WorktreeBranch = proto.String(*branch)
+	if folder.worker {
+		folder.goal, group = *task, *startedBy
+	}
+	if branch != nil {
+		if worktree != nil {
+			start.ResolvedPath = *worktree
 			return folder, nil
 		}
+		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if held {
+			return resumedFolder{}, errResumeBranchHeld
+		}
+		start.WorktreeBranch = proto.String(*branch)
+		// The branch exists after the lead's first start, and the runner then ignores the start
+		// point. A first start that never made the branch makes it from the merge target.
+		if !folder.worker && mergeTarget != nil && *mergeTarget != "" {
+			start.WorktreeStartPoint = proto.String(*mergeTarget)
+		}
+		return folder, nil
+	}
+	if folder.worker {
 		start.SharedClaimAgentId = proto.String(*startedBy)
+		if leadBranch != nil {
+			if leadWorktree == nil {
+				return resumedFolder{}, errResumeLeadWorktree
+			}
+			start.ResolvedPath = *leadWorktree
+			return folder, nil
+		}
 	}
 	folder.hold = true
 	var own, other bool
@@ -644,7 +699,7 @@ SELECT coalesce(f.held_by_agent_id = $2, false)
        coalesce(f.held_by_agent_id NOT IN ($2, $3), false) OR EXISTS (
            SELECT FROM folder_holds h LEFT JOIN agents ha ON ha.id = h.agent_id
            WHERE h.folder_id = f.id AND h.agent_id <> $2
-               AND coalesce(ha.started_by_agent_id, h.agent_id) <> $3)
+               AND coalesce(CASE WHEN ha.role <> 'lead' THEN ha.started_by_agent_id END, h.agent_id) <> $3)
 FROM repository_folders f WHERE f.id = $1`, folder.id, agentID, group).Scan(&own, &other); err != nil {
 		return resumedFolder{}, err
 	}
@@ -655,7 +710,7 @@ FROM repository_folders f WHERE f.id = $1`, folder.id, agentID, group).Scan(&own
 		return resumedFolder{}, errResumeFolderHeld
 	}
 	if !folder.worker {
-		rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE started_by_agent_id = $1 ORDER BY id", agentID)
+		rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead' ORDER BY id", agentID)
 		if err != nil {
 			return resumedFolder{}, err
 		}

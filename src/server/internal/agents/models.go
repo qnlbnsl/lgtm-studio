@@ -49,7 +49,9 @@ type resumeLead struct {
 	sessionID, modelID, effortID             *string
 	permission                               webv1.PermissionLevel
 	holdsFolder, beforeStart                 bool
-	lastTurn                                 int64
+	// archived is true when the agent's project is archived. Its agents are never resumed.
+	archived bool
+	lastTurn int64
 }
 
 func (lead resumeLead) resumeOpensNewSession() bool {

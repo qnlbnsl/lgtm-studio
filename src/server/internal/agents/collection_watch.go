@@ -34,25 +34,36 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness, a.model_id, a.effort
        a.session_id IS NULL OR a.failure_before_start OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
        (SELECT c.result FROM harness_choices AS c
         WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
-       -- A worker with a branch runs in its own worktree. Any other agent shares the folder only
-       -- with its group: a lead with its own workers, a worker with its lead and their workers.
+       -- An agent with a branch, a worker or the lead of a work project, runs in its own worktree,
+       -- and a worker without a branch shares the worktree of a lead that has one. Any other agent
+       -- shares the folder only with its group: a lead with its own workers, a worker with its lead
+       -- and their workers. The lead of a project that the repository agent started is in no
+       -- group of the repository agent.
        (a.branch IS NOT NULL OR EXISTS (
+           SELECT 1 FROM agents AS l WHERE a.role <> 'lead' AND l.id = a.started_by_agent_id AND l.branch IS NOT NULL
+       ) OR EXISTS (
            SELECT 1 FROM projects AS p JOIN repository_folders AS f
                ON f.id = p.folder_id AND f.machine_id = p.machine_id AND f.repository_id = p.repository_id
            WHERE p.id = a.project_id AND p.machine_id = a.machine_id
-             AND (f.held_by_agent_id IS NULL OR f.held_by_agent_id = a.started_by_agent_id)
+             AND (f.held_by_agent_id IS NULL
+                 OR f.held_by_agent_id = CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id END)
              AND NOT EXISTS (
                  SELECT 1 FROM folder_holds AS h LEFT JOIN agents AS ha ON ha.id = h.agent_id
                  WHERE h.folder_id = f.id AND (h.agent_id = a.id
-                     OR coalesce(ha.started_by_agent_id, h.agent_id) <> coalesce(a.started_by_agent_id, a.id))
+                     OR coalesce(CASE WHEN ha.role <> 'lead' THEN ha.started_by_agent_id END, h.agent_id)
+                         <> CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id ELSE a.id END)
              )
        )) AND NOT EXISTS (
            SELECT 1 FROM link_connections AS c WHERE c.machine_id = a.machine_id AND NOT c.agent_starts_received
        ) AND NOT EXISTS (
            SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
        ),
-       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at
-FROM agents AS a`
+       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at,
+       -- The lead of a repository project is the repository agent. The agents of an archived
+       -- project are never resumed.
+       coalesce(pk.kind = 'repository', false), coalesce(pk.archived, false)
+FROM agents AS a
+LEFT JOIN projects AS pk ON pk.id = a.project_id AND pk.machine_id = a.machine_id`
 
 const choiceCollectionSelect = `SELECT id, machine_id, harness, result FROM harness_choices WHERE present`
 
@@ -120,22 +131,26 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var failure *string
 	var beforeStart bool
 	var started, lastOutput, lost *time.Time
-	var opensNewSession, folderFree bool
+	var opensNewSession, folderFree, repositoryProject, archived bool
 	var choice []byte
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.ClientId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
-		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost)
+		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
+		&repositoryProject, &archived)
 	if err != nil {
 		return nil, err
 	}
 	agent.Role = agentRoles[role]
+	if role == "lead" && repositoryProject {
+		agent.Role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
+	}
 	if state == "stopped" || state == "failed" {
 		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
 		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
-		agent.CanResume = !agent.HoldsFolder && folderFree && choiceSignedIn(choice)
+		agent.CanResume = !agent.HoldsFolder && folderFree && choiceSignedIn(choice) && !archived
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	if failure != nil {

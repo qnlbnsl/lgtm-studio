@@ -184,10 +184,12 @@ func (s *Service) WorkerStall() time.Duration {
 }
 
 // SendNotice stores a notice about a worker as a message to its lead, in the caller's write, which
-// holds the lock of the machine. The lead receives it at once when it is working or idle and its
-// machine is connected. Otherwise the notice waits, and the server sends it once the lead is
-// working or idle: after its start, after a turn, after a resume, after the machine connects, or
-// at the next sweep. Notices to one lead leave in the order they were stored.
+// holds the lock of the machine. The lead receives it at once when it is working or idle, its
+// machine is connected, and it belongs to the run of the machine's current stream. Otherwise the
+// notice waits, and the server sends it once the lead can receive it: after its start, after a
+// turn, after a resume, after the machine connects, after the inventory adopts the lead into the
+// new run of a restarted client, or at the next sweep. Notices to one lead leave in the order
+// they were stored.
 func (s *Service) SendNotice(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) error {
 	if !validMessageText(text) || !leadReportID.MatchString(leadID) || !leadReportID.MatchString(workerID) {
 		return errMessageInvalid
@@ -205,16 +207,26 @@ type waitingNotice struct {
 	LeadID   string
 	WorkerID string
 	Text     string
+	// OlderRun is true while the lead is bound to a run that the machine announced before the run
+	// of its current stream: its client restarted, and the inventory has not adopted or failed it.
+	OlderRun bool
 }
 
 // sendWaitingNotices delivers the waiting notices of one lead, or of every lead of the machine when
 // leadID is empty, in order. A lead that cannot receive a notice keeps it and every later one.
-// The caller's write holds the lock of the machine.
+// A lead that belongs to an older run of the machine cannot receive one yet. The caller's write
+// holds the lock of the machine.
 func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
+	// An older run is one that the machine announced before the run of its current stream.
 	rows, err := tx.Query(ctx, `
-SELECT id, lead_id, worker_id, text FROM agent_waiting_notices
-WHERE machine_id = $1 AND ($2 = '' OR lead_id = $2)
-ORDER BY id`, machineID, leadID)
+SELECT n.id, n.lead_id, n.worker_id, n.text, EXISTS (
+    SELECT FROM agents a
+    JOIN link_runs r ON r.machine_id = n.machine_id AND r.run_id = a.run_id
+    JOIN link_machines m ON m.machine_id = n.machine_id
+    WHERE a.id = n.lead_id AND a.run_id IS DISTINCT FROM m.admitted_run_id)
+FROM agent_waiting_notices n
+WHERE n.machine_id = $1 AND ($2 = '' OR n.lead_id = $2)
+ORDER BY n.id`, machineID, leadID)
 	if err != nil {
 		return err
 	}
@@ -236,6 +248,11 @@ ORDER BY id`, machineID, leadID)
 	blocked := make(map[string]bool)
 	for _, notice := range waiting {
 		if blocked[notice.LeadID] {
+			continue
+		}
+		if notice.OlderRun {
+			// The inventory decides whether the lead was kept, and sends the notice when it is.
+			blocked[notice.LeadID] = true
 			continue
 		}
 		origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE, AgentID: notice.WorkerID}

@@ -2,6 +2,9 @@ package projects
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -54,4 +57,25 @@ WHERE f.id = $1 AND f.held_by_agent_id IS NULL
 		return errProjectFolderHeld
 	}
 	return AddFolderHold(ctx, tx, folderID, agentID, startID)
+}
+
+// LeadWorktree is the worktree of a work project's lead: the project's branch, and the merge
+// target, from whose head the runner creates the branch when it does not exist.
+type LeadWorktree struct {
+	Branch, StartPoint string
+}
+
+// LeadWorktreeOf returns the worktree of the lead of a work project. Such a lead holds no folder.
+// It opens the project's folder without claiming it, and works in a worktree on the branch. The
+// lead of a repository project, and of a project from before stage 1, works in the project's
+// folder itself, and the result is false.
+func LeadWorktreeOf(ctx context.Context, q machines.Querier, agentID string) (LeadWorktree, bool, error) {
+	var worktree LeadWorktree
+	err := q.QueryRow(ctx, `
+SELECT branch, merge_target FROM projects
+WHERE lead_agent_id = $1 AND kind = 'work'`, agentID).Scan(&worktree.Branch, &worktree.StartPoint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LeadWorktree{}, false, nil
+	}
+	return worktree, err == nil, err
 }

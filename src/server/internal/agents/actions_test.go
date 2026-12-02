@@ -422,13 +422,17 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 			t.Error("A second offline stop did not keep one intent with its own empty receipt.")
 		}
 
-		// A run change fails the lead and reuses the owner's intent for cleanup.
+		// A restart of the client fails nothing by itself. Its inventory, which does not report the
+		// lead's start, fails the lead and reuses the owner's intent for cleanup.
 		f.commands.connect(machine)
 		run := recordsID(t)
 		f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: machine, PreviousRunID: lead.run, RunID: run, FirstEventNumber: 1})
+			if err := f.service.RunChanged(ctx, tx, link.RunChange{MachineID: machine, PreviousRunID: lead.run, RunID: run, FirstEventNumber: 1}); err != nil {
+				return err
+			}
+			return f.service.AgentStartsApplied(ctx, tx, machine, &linkv1.AgentStarts{})
 		})
-		f.requireLead(t, lead, "failed", lead.run, 0, "client_restarted", false, true, 2)
+		f.requireLead(t, lead, "failed", lead.run, 0, "process_not_reported", false, true, 2)
 		intent.command = proto.String(f.requireStops(t, lead, 1)[0])
 		f.requireIntent(t, intent, true)
 

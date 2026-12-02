@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -38,6 +39,19 @@ var (
 	errProjectFolderHeld         = store.NewDomainError("A lead already holds this folder.")
 	errProjectAgentLimit         = store.NewDomainError("The machine has reached its agent limit.")
 	errProjectHarnessUnsupported = store.NewDomainError("This harness cannot start a lead yet.")
+	errProjectRepositoryHasAgent = store.NewDomainError("The repository already has an agent.")
+)
+
+// The kinds of a project as the projects table stores them. A project from before stage 1 has none.
+const (
+	projectKindWork       = "work"
+	projectKindRepository = "repository"
+)
+
+// The names of the lead of each kind of project.
+const (
+	projectLeadName    = "Project lead"
+	repositoryLeadName = "Repository agent"
 )
 
 // AgentLifecycle writes the lead and its initial thread item in the caller's transaction.
@@ -65,7 +79,8 @@ type agentStartReadiness interface {
 	AllowAgentStart(context.Context, *store.Tx, string) (bool, error)
 }
 
-// CreateProject reserves the chosen checkout and stores a project, lead, and start in one keyed write.
+// CreateProject stores a project, lead, and start in one keyed write. A work project's lead starts
+// in a new worktree on the project's own branch, and a repository project reserves its checkout.
 func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.CreateProjectRequest]) (*connect.Response[webv1.CreateProjectResponse], error) {
 	msg := req.Msg
 	permission := msg.GetPermissionLevel()
@@ -73,8 +88,12 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		len(msg.Harness) > 32 || !validFolderFactText(msg.Harness) ||
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
-		(msg.PermissionLevel != nil && !validProjectPermission(permission)) {
+		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
+		!validProjectKindChoices(msg) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
+	if msg.MergeTarget != nil && !validBranchName(*msg.MergeTarget) {
+		return nil, projectBranchError()
 	}
 	if len(msg.Goal) > maxProjectGoalBytes || !validFolderFactText(msg.Goal) || strings.TrimSpace(msg.Goal) == "" {
 		return nil, projectError(connect.CodeInvalidArgument, "The goal or message is invalid.")
@@ -101,6 +120,27 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(&response), nil
 }
 
+// validProjectKindChoices accepts a known kind. A repository project carries neither a merge target
+// nor a line of the plan, and a line of the plan is named by an identifier.
+func validProjectKindChoices(msg *webv1.CreateProjectRequest) bool {
+	switch msg.Kind {
+	case webv1.ProjectKind_PROJECT_KIND_UNSPECIFIED, webv1.ProjectKind_PROJECT_KIND_WORK:
+		return msg.PlanGoalId == nil || projectID.MatchString(*msg.PlanGoalId)
+	case webv1.ProjectKind_PROJECT_KIND_REPOSITORY:
+		return msg.MergeTarget == nil && msg.PlanGoalId == nil
+	default:
+		return false
+	}
+}
+
+// projectKind returns the stored kind of a request. Unspecified means work.
+func projectKind(kind webv1.ProjectKind) string {
+	if kind == webv1.ProjectKind_PROJECT_KIND_REPOSITORY {
+		return projectKindRepository
+	}
+	return projectKindWork
+}
+
 func validOptionalProjectText(value *string, maxBytes int) bool {
 	return value == nil || (len(*value) <= maxBytes && validFolderFactText(*value))
 }
@@ -124,7 +164,13 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Req
 	if msg.PermissionLevel != nil {
 		permission = strconv.FormatInt(int64(msg.GetPermissionLevel()), 10)
 	}
-	fields := []string{msg.ClientId, msg.RepositoryId, msg.Goal, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission}
+	mergeTarget := ""
+	if msg.MergeTarget != nil {
+		// A branch name is never empty, so a present target never encodes as absence.
+		mergeTarget = "=" + msg.GetMergeTarget()
+	}
+	fields := []string{msg.ClientId, msg.RepositoryId, msg.Goal, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission,
+		projectKind(msg.Kind), mergeTarget, msg.GetPlanGoalId()}
 	var fingerprint []byte
 	for _, field := range fields {
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(field)))
@@ -142,13 +188,14 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
-	var repositoryExists bool
-	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM repositories WHERE id = $1)", msg.RepositoryId).Scan(&repositoryExists)
+	var repository projectRepository
+	err = tx.QueryRow(ctx, "SELECT name, main_branch FROM repositories WHERE id = $1", msg.RepositoryId).
+		Scan(&repository.name, &repository.mainBranch)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errProjectRepositoryMissing
+	}
 	if err != nil {
 		return nil, err
-	}
-	if !repositoryExists {
-		return nil, errProjectRepositoryMissing
 	}
 	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
 		return nil, errFolderMachineUnavailable
@@ -171,7 +218,13 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !ready {
 		return nil, errProjectStartNotReady
 	}
-	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId)
+	kind := projectKind(msg.Kind)
+	if kind == projectKindRepository {
+		if err := lockRepositoryAgent(ctx, tx, msg.RepositoryId); err != nil {
+			return nil, err
+		}
+	}
+	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +245,35 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if msg.Harness != "claude" && msg.Harness != "codex" {
 		return nil, errProjectHarnessUnsupported
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, folder, permission)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission)
+}
+
+// projectRepository holds the facts of the repository that a new project needs.
+type projectRepository struct {
+	name, mainBranch string
+}
+
+// lockRepositoryAgent locks the repository and refuses a second repository project. The machine
+// lock is taken first, as machine removal does before it locks repositories.
+func lockRepositoryAgent(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	var exists bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM projects p WHERE p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived)
+FROM repositories r WHERE r.id = $1
+FOR UPDATE OF r`, repositoryID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return errProjectRepositoryHasAgent
+	}
+	return nil
+}
+
+// accountStartBinding is the part of Link that binds an agent start to the account of the machine's
+// harness. Stage 1, part 4. A Link without the Usage part leaves the start unchanged.
+type accountStartBinding interface {
+	PrepareAgentStart(context.Context, *store.Tx, string, *linkv1.StartAgent) error
+	AgentStartEnqueued(context.Context, *store.Tx, string, string, *linkv1.StartAgent) error
 }
 
 type projectFolder struct {
@@ -200,7 +281,10 @@ type projectFolder struct {
 	firstCommit      *string
 }
 
-func selectProjectFolder(ctx context.Context, tx *store.Tx, machineID, repositoryID string) (projectFolder, error) {
+// selectProjectFolder selects the repository's main checkout when it is on the machine, and
+// otherwise the folder with the lowest identifier there. Only a repository project, which reserves
+// its folder, is refused a held folder. A work project reads the folder without holding it.
+func selectProjectFolder(ctx context.Context, tx *store.Tx, machineID, repositoryID, kind string) (projectFolder, error) {
 	var folder projectFolder
 	var held bool
 	err := tx.QueryRow(ctx, `
@@ -208,7 +292,10 @@ SELECT f.id, f.resolved_path, f.first_commit, f.held_by_agent_id IS NOT NULL
     OR EXISTS (SELECT FROM folder_holds WHERE folder_id = f.id)
 FROM repository_folders f
 WHERE f.machine_id = $1 AND f.repository_id = $2
-ORDER BY f.id COLLATE "C"
+ORDER BY NOT EXISTS (
+        SELECT FROM projects p
+        WHERE p.folder_id = f.id AND p.repository_id = f.repository_id AND p.kind = 'repository' AND NOT p.archived),
+    f.id COLLATE "C"
 LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folder.firstCommit, &held)
 	if err == pgx.ErrNoRows {
 		return projectFolder{}, errProjectFolderUnusable
@@ -222,13 +309,18 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 		!validOptionalProjectText(folder.firstCommit, 128) {
 		return projectFolder{}, errProjectFolderUnusable
 	}
-	if held {
+	if held && kind == projectKindRepository {
 		return projectFolder{}, errProjectFolderHeld
 	}
 	return folder, nil
 }
 
-func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, folder projectFolder, permission webv1.PermissionLevel) ([]byte, error) {
+// saveProjectAndStart stores the project and its lead, and stages the lead's start. A work project
+// gets the server's branch and its merge target, and its lead starts in a new worktree on that
+// branch, made from the merge target's head. A repository project carries the repository's name,
+// and its lead, the repository agent, reserves the folder and works in it.
+func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel) ([]byte, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
@@ -237,18 +329,30 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 	if err != nil {
 		return nil, err
 	}
+	name, leadName, toolSet := nameFromProjectGoal(msg.Goal), projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	var branch, mergeTarget *string
+	if kind == projectKindRepository {
+		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+	} else {
+		branch = new(projectBranch(name, id))
+		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
+	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		id, msg.RepositoryId, folder.id, msg.ClientId, leadID, nameFromProjectGoal(msg.Goal), msg.Goal)
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal,
+    kind, branch, merge_target, plan_goal_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		id, msg.RepositoryId, folder.id, msg.ClientId, leadID, name, msg.Goal,
+		kind, branch, mergeTarget, msg.PlanGoalId)
 	if err != nil {
 		return nil, err
 	}
+	// The server stores the repository agent with the role of a lead. The public interface shows
+	// its role from the kind of its project.
 	lead := &webv1.Agent{
-		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: "Project lead",
+		Id: leadID, ProjectId: id, ClientId: msg.ClientId, Name: leadName,
 		Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, State: webv1.AgentState_AGENT_STATE_STARTING,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
-		PermissionLevel: permission,
+		PermissionLevel: permission, Branch: branch,
 	}
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
@@ -262,8 +366,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.
 		OpeningTurn: 1,
-		// A lead has LGTM Studio's tools, so the runner gives its session the tool server.
-		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		// A lead has LGTM Studio's tools, so the runner gives its session the tool server. The
+		// repository agent also has the tools for projects and the plan.
+		ToolSet: toolSet,
+		// A work project's lead opens the folder without claiming it, and works in a new worktree.
+		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
 	var instructions roles.Instructions
 	if s.roles != nil {
@@ -271,6 +378,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			return nil, err
 		}
 		start.InstructionsSha256 = instructions.Hash()
+	}
+	// The lead's start expects the account that the machine's harness is bound to now.
+	binding, binds := s.commands.(accountStartBinding)
+	if binds {
+		if err := binding.PrepareAgentStart(ctx, tx, msg.ClientId, start); err != nil {
+			return nil, err
+		}
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
@@ -280,16 +394,23 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 	if err != nil {
 		return nil, err
 	}
+	if binds {
+		if err := binding.AgentStartEnqueued(ctx, tx, msg.ClientId, startID, start); err != nil {
+			return nil, err
+		}
+	}
 	if s.roles != nil {
 		if err := instructions.Save(ctx, tx, msg.ClientId, leadID, startID); err != nil {
 			return nil, err
 		}
 	}
-	if err := ReserveLeadFolder(ctx, tx, folder.id, leadID, startID); err != nil {
-		return nil, err
-	}
-	if err := refreshEarlierLeads(ctx, tx, folder.id, id); err != nil {
-		return nil, err
+	if kind == projectKindRepository {
+		if err := ReserveLeadFolder(ctx, tx, folder.id, leadID, startID); err != nil {
+			return nil, err
+		}
+		if err := refreshEarlierLeads(ctx, tx, folder.id, id); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {
 		return nil, err
@@ -302,7 +423,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 
 func nameFromProjectGoal(goal string) string {
 	words := strings.Fields(goal)
-	name := strings.Join(words[:min(6, len(words))], " ")
+	return projectNameText(strings.Join(words[:min(6, len(words))], " "))
+}
+
+// projectNameText caps a project's name at 128 bytes, at a character boundary.
+func projectNameText(name string) string {
 	if len(name) <= maxProjectNameBytes {
 		return name
 	}
@@ -321,7 +446,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errProjectFolderHeld:
+	case errProjectFolderHeld, errProjectRepositoryHasAgent:
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errProjectAgentLimit:
 		return connect.NewError(connect.CodeResourceExhausted, err)

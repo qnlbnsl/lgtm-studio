@@ -13,7 +13,8 @@ import (
 )
 
 const projectSelect = `
-SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch
+SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch,
+    kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id
 FROM projects`
 
 // WatchProjects streams the project snapshot and subsequent changes for a live session.
@@ -64,9 +65,19 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 
 func scanProject(row pgx.Row) (*webv1.Project, error) {
 	var project webv1.Project
+	var kind *string
 	if err := row.Scan(&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
-		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch); err != nil {
+		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch,
+		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId); err != nil {
 		return nil, err
+	}
+	// A project from before stage 1 has no kind.
+	switch {
+	case kind == nil:
+	case *kind == projectKindWork:
+		project.Kind = webv1.ProjectKind_PROJECT_KIND_WORK
+	case *kind == projectKindRepository:
+		project.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
 	}
 	return &project, nil
 }

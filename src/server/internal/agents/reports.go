@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -232,46 +231,15 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	return s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note)
 }
 
-// RunChanged fails live leads bound to older producers and preserves their holds for cleanup.
-// It fails every lost agent of the machine first, and only then passes the changes of the workers
-// on, so a notice about a worker always finds its lead final and waits for the lead's resume.
+// RunChanged runs when a new client process of the machine becomes its ready run. It fails no
+// agent, because a keeper may have kept the agent's harness session across the restart of the
+// client. The inventory of held starts decides in the write that applies it: it adopts a kept and
+// living start into the new run, and fails a living agent whose start is absent. The client's
+// recovery reports the end of a start whose keeper is gone. RunChanged only queues the stops that
+// waited for a stream that can receive them.
 func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.RunID == change.PreviousRunID {
 		return nil
-	}
-	rows, err := tx.Query(ctx, `
-SELECT id, start_id, COALESCE(active_turn, last_turn) AS turn, holds_folder
-FROM agents
-WHERE machine_id = $1 AND run_id <> $2 AND start_id IS NOT NULL AND state IN ('working', 'idle')
-ORDER BY id`, change.MachineID, change.RunID)
-	if err != nil {
-		return err
-	}
-	type restartedLead struct {
-		ID, StartID string
-		Turn        int64
-		HoldsFolder bool
-	}
-	leads, err := pgx.CollectRows(rows, pgx.RowToStructByPos[restartedLead])
-	if err != nil {
-		return err
-	}
-	for _, lead := range leads {
-		if err := settleLeadState(ctx, tx, lead.ID, "failed", "client_restarted", false, lead.HoldsFolder, lead.Turn,
-			webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED); err != nil {
-			return err
-		}
-		if lead.HoldsFolder {
-			if err := s.putStopIntent(ctx, tx, change.MachineID, lead.ID, lead.StartID, false, nil, time.Now()); err != nil {
-				return err
-			}
-		}
-	}
-	for _, lead := range leads {
-		if err := s.workerChanged(ctx, tx, lead.ID, WorkerChange{Kind: WorkerEnded, Turn: lead.Turn, State: "failed",
-			FailureReason: "client_restarted"}); err != nil {
-			return err
-		}
 	}
 	// Link fences delivery until the promoted stream can receive the command.
 	return s.queueApprovedStops(ctx, tx, change.MachineID)
@@ -375,6 +343,10 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		return "process_ended"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
 		return "session_missing"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
+		// The harness is signed in with another account than the one the start expected. The
+		// watch publishes it as AGENT_FAILURE_REASON_ACCOUNT_CHANGED.
+		return "account_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:

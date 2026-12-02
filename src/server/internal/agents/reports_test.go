@@ -481,9 +481,9 @@ func testLeadCleanupReplay(t *testing.T, promote bool) {
 	connectLeadReportPeer(t, peer, wire, 1)
 	staleStream := f.streamID(t, peer.ID)
 	if promote {
-		f.requireLead(t, lead, "failed", initialRun, 0, "client_restarted", false, true, 2)
+		// The promotion fails nothing. The retained cleanup report decides the lead's end.
+		f.requireLead(t, lead, "working", initialRun, 1, "", false, true, 1)
 		f.requireCheckout(t, lead, true, nil)
-		f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
 	}
 
 	// The scripted peer retains report 2 from the intervening run and replays it before run 3's boundary.
@@ -628,7 +628,8 @@ func TestLeadRunPromotion(t *testing.T) {
 	f.service = NewService(f.db, nil, f.registry, commands, f.projects, nil, t.Context())
 	owner := f.intent(t, working, false, true)
 	existingFinal := f.installIntentCommand(t, f.intent(t, final, false, false))
-	beforeStaying := []reportLead{starting, final, unaffected}
+	// A run change fails no lead. The inventory of the new run decides on each of them.
+	beforeStaying := []reportLead{working, idle, starting, final, unaffected}
 	staying := make([]reportSnapshot, len(beforeStaying))
 	for i, lead := range beforeStaying {
 		staying[i] = f.snapshot(t, lead)
@@ -643,17 +644,13 @@ func TestLeadRunPromotion(t *testing.T) {
 	f.apply(t, machine, promote)
 	for i, lead := range beforeStaying {
 		if f.snapshot(t, lead).rows != staying[i].rows {
-			t.Error("The run change affected an unbound, final or other-machine lead.")
+			t.Error("The run change affected a lead.")
 		}
 	}
 	f.requireIntent(t, existingFinal, true)
-	if len(commands.stops) != 2 {
-		t.Errorf("The promotion enqueued %d stop attempts, want 2.", len(commands.stops))
-	}
-	for _, lead := range []reportLead{working, idle} {
-		f.requireLead(t, lead, "failed", lead.run, 0, "client_restarted", false, true, 2)
-		f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
-		f.requireCheckout(t, lead, true, nil)
+	// Only the owner's stop, which waited for a stream that can receive it, is queued.
+	if len(commands.stops) != 1 {
+		t.Errorf("The promotion enqueued %d stop attempts, want 1.", len(commands.stops))
 	}
 	for _, attempt := range commands.stops {
 		if attempt.stop.GetAgentId() == working.agent && attempt.stop.GetStartId() == working.start {
@@ -669,11 +666,10 @@ SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id
 		t.Error("Promotion made no stop attempt for the exact owner intent.")
 	}
 	f.requireIntent(t, owner, true)
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3
-    AND NOT unknown_start AND owner_requested_by IS NULL AND command_id IS NOT NULL)`,
+	if storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3)`,
 		idle.machine, idle.agent, idle.start) {
-		t.Error("Promotion did not remember the automatic stop and its open attempt.")
+		t.Error("Promotion stopped a lead that the inventory has not decided on.")
 	}
 	attemptsBeforeReconnect := len(commands.stops)
 	f.unchanged(t, working, func(ctx context.Context, tx *store.Tx) error {
@@ -693,8 +689,8 @@ SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id
 	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, machine, working.ended(nextRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
-	f.requireLead(t, working, "failed", working.run, 0, "client_restarted", false, false, 2)
-	f.requireNote(t, working, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
+	f.requireLead(t, working, "stopped", working.run, 0, "", false, false, 2)
+	f.requireNote(t, working, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN)
 	f.requireCheckout(t, working, false, nil)
 	f.requireIntent(t, owner, false)
 
@@ -731,7 +727,8 @@ SELECT to_jsonb(c)::text FROM link_commands c WHERE id = $1 AND outcome IS NULL`
 			MachineID: lead.machine, PreviousRunID: lead.run, RunID: nextRun, FirstEventNumber: 2,
 		})
 	})
-	f.requireLead(t, lead, "failed", lead.run, 0, "client_restarted", false, true, 2)
+	// The run change fails nothing, and it keeps the owner's installed stop as it is.
+	f.requireLead(t, lead, "working", lead.run, 1, "", false, true, 1)
 	f.requireCheckout(t, lead, true, nil)
 	f.requireIntent(t, intent, true)
 	if storetest.Scalar[string](t, f.observer, unsettledCommand, commandID) != original {

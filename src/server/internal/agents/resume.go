@@ -32,7 +32,15 @@ var (
 	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
 	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
 	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+	errResumeArchived       = store.NewDomainError("The project is archived.")
 )
+
+// accountStartBinding is the part of Link that binds an agent start to an account. Stage 1, part 4.
+// A Link without the Usage part leaves the start unchanged.
+type accountStartBinding interface {
+	PrepareAgentStart(context.Context, *store.Tx, string, *linkv1.StartAgent) error
+	AgentStartEnqueued(context.Context, *store.Tx, string, string, *linkv1.StartAgent) error
+}
 
 // ResumeAgent starts a final agent again and stores the turn that opens the new start.
 func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.ResumeAgentRequest]) (*connect.Response[webv1.ResumeAgentResponse], error) {
@@ -107,14 +115,20 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 	var lead resumeLead
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
-       harness, model_id, effort_id, permission_level, last_turn, project_id
+       harness, model_id, effort_id, permission_level, last_turn, project_id,
+       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id AND p.machine_id = agents.machine_id), false)
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
-		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID); err != nil {
+		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
+		&lead.archived); err != nil {
 		return 0, err
 	}
 	if lead.state != "stopped" && lead.state != "failed" {
 		return 0, errResumeAgentLive
+	}
+	// The agents of an archived project are never resumed.
+	if lead.archived {
+		return 0, errResumeArchived
 	}
 	if lead.holdsFolder {
 		return 0, errResumeCleaningUp
@@ -131,8 +145,12 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, err
 	}
 	folderID, originalGoal = folder.id, folder.goal
-	// Only a lead has LGTM Studio's tools in sprint 7, also after a resume.
-	if !folder.worker {
+	// Only a lead has LGTM Studio's tools in sprint 7, also after a resume. The repository agent
+	// has the tools of a lead and the tools for projects and the plan.
+	switch {
+	case folder.repository:
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+	case !folder.worker:
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	}
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
@@ -184,6 +202,13 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if s.roles != nil {
 		start.InstructionsSha256 = instructions.Hash()
 	}
+	// A resume expects the account of the agent's latest start when it is known.
+	binding, binds := s.commands.(accountStartBinding)
+	if binds {
+		if err := binding.PrepareAgentStart(ctx, tx, machineID, start); err != nil {
+			return 0, err
+		}
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, resumeStartTTL)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -191,6 +216,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	if err != nil {
 		return 0, err
+	}
+	if binds {
+		if err := binding.AgentStartEnqueued(ctx, tx, machineID, startID, start); err != nil {
+			return 0, err
+		}
 	}
 	if s.roles != nil {
 		if err := instructions.Save(ctx, tx, machineID, agentID, startID); err != nil {
@@ -254,7 +284,7 @@ func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
-		errors.Is(err, errResumeBranchHeld):
+		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errResumeNotReady):
 		return connect.NewError(connect.CodeUnavailable, err)

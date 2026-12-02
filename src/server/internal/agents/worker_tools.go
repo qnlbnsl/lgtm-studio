@@ -70,3 +70,50 @@ func (s *Service) MessageWorker(ctx context.Context, tx *store.Tx, machineID, le
 		return DeliveredMessage{}, err
 	}
 }
+
+var errProjectUnknown = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT,
+	"The project does not exist, or it is not a work project.")
+
+// StopProject asks the stop of a work project's lead and of every living worker of the project,
+// as the owner's StopAgent does for each, for the repository agent's tool stop_project. The
+// Teams part checks first that the caller is the repository agent of the project's repository. A
+// project on another machine than the caller's is locked here, after the caller's machine. An
+// agent that has already ended is left as it is, so a project whose agents all ended is stopped
+// without a change. A project that does not exist, or a repository project, returns a
+// *WorkerRefusal of the kind unknown project.
+func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	var machineID string
+	err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1 AND kind IS DISTINCT FROM 'repository'", projectID).Scan(&machineID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errProjectUnknown
+	}
+	if err != nil {
+		return err
+	}
+	machine, err := s.registry.Lock(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	// The lead comes first, then its workers in the order they were started.
+	rows, err := tx.Query(ctx, `
+SELECT id, start_id, state, active_turn FROM agents
+WHERE project_id = $1 AND machine_id = $2 AND state NOT IN ('stopped', 'failed')
+ORDER BY role <> 'lead', id`, projectID, machineID)
+	if err != nil {
+		return err
+	}
+	living, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (actionLead, error) {
+		var target actionLead
+		err := row.Scan(&target.agentID, &target.startID, &target.state, &target.activeTurn)
+		return target, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, target := range living {
+		if err := s.stopAgent(ctx, tx, machine, target); err != nil && !errors.Is(err, errActionEnded) {
+			return err
+		}
+	}
+	return nil
+}

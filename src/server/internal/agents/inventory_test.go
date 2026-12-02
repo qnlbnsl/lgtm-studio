@@ -25,13 +25,17 @@ func TestAgentStartsReconcile(t *testing.T) {
 	machine, otherMachine := f.machine(t), f.machine(t)
 	oldRun, run, staleRun := recordsID(t), recordsID(t), recordsID(t)
 
-	// A run change before inventory already failed this lead and queued its cleanup.
+	// A run change before inventory fails nothing. The inventory decides on this lead of the
+	// older run, and it does not report the lead's start.
 	restarted := f.boundLead(t, machine, "working", oldRun)
+	restartedBefore := f.snapshot(t, restarted)
 	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.RunChanged(ctx, tx, link.RunChange{MachineID: machine, PreviousRunID: oldRun, RunID: run, FirstEventNumber: 1})
 	})
-	f.requireLead(t, restarted, "failed", oldRun, 0, "client_restarted", false, true, 2)
-	restartedStop := f.requireCleanup(t, restarted.machine, restarted.agent, restarted.start, false, nil)
+	if f.snapshot(t, restarted).rows != restartedBefore.rows {
+		t.Error("The run change changed a lead of the older run before the inventory.")
+	}
+	f.requireNoCleanup(t, restarted.machine, restarted.agent, restarted.start)
 
 	living := f.boundLead(t, machine, "working", run)
 	missing := f.boundLead(t, machine, "working", run)
@@ -56,7 +60,7 @@ func TestAgentStartsReconcile(t *testing.T) {
 	unchanged := map[string]reportSnapshot{}
 	for name, lead := range map[string]reportLead{
 		"living": living, "neverOffered": neverOffered, "handedOver": handedOver,
-		"finalHeld": finalHeld, "released": released, "ownerLive": ownerLive, "other": other, "restarted": restarted,
+		"finalHeld": finalHeld, "released": released, "ownerLive": ownerLive, "other": other,
 	} {
 		unchanged[name] = f.snapshot(t, lead)
 	}
@@ -106,12 +110,10 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 			t.Error("Inventory replaced the final reason of a held lead.")
 		}
 		f.requireCleanup(t, machine, finalHeld.agent, finalHeld.start, false, nil)
-		if f.snapshot(t, restarted).rows != unchanged["restarted"].rows {
-			t.Error("Inventory replaced the earlier run-change failure.")
-		}
-		if got := f.requireCleanup(t, machine, restarted.agent, restarted.start, false, nil); got != restartedStop {
-			t.Error("Inventory replaced the outstanding cleanup of the restarted lead.")
-		}
+		// The lead of the older run whose start is not reported fails, and its cleanup is queued.
+		f.requireLead(t, restarted, "failed", oldRun, 0, "process_not_reported", false, true, 2)
+		f.requireNote(t, restarted, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
+		f.requireCleanup(t, machine, restarted.agent, restarted.start, false, nil)
 		if f.projects.releaseCalls.Load() != releases {
 			t.Error("Inventory released a reservation.")
 		}

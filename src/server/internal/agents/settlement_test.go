@@ -481,23 +481,18 @@ SELECT count(*) FROM link_commands WHERE machine_id = $1
 			}
 
 			ordinary := webv1.ThreadNoteKind_THREAD_NOTE_KIND_CANCELLATION_NOT_DELIVERED
+			// The promotion fails no lead, also not the lead of the older run. The inventory of
+			// the new run decides on it.
 			for i, lead := range leads {
 				turn := fanoutActiveTurn(i)
-				if promote && i == 0 {
-					f.requireLead(t, lead, "failed", oldRun, 0, "client_restarted", false, true, turn+2)
-					f.requireNote(t, lead, turn+1, turn, turn+1, ordinary)
-					f.requireNote(t, lead, turn+2, turn, turn+2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED)
-					requireSettlementIntent(t, f, lead, true)
-				} else {
-					requireSettlementNotes(t, f, lead, turn, turn, ordinary)
-					requireSettlementIntent(t, f, lead, false)
-				}
+				requireSettlementNotes(t, f, lead, turn, turn, ordinary)
+				requireSettlementIntent(t, f, lead, false)
 			}
-			if promote {
-				f.requireAgentReferences(t, head, "agents//!refresh", "agent_thread//!refresh")
-			} else {
-				f.requireAgentReferences(t, head, "agent_thread//!refresh")
+			if promote && !storetest.Scalar[bool](t, f.observer,
+				"SELECT state = 'working' AND run_id = $2 FROM agents WHERE id = $1", leads[0].agent, oldRun) {
+				t.Error("The promotion changed the lead of the older run.")
 			}
+			f.requireAgentReferences(t, head, "agent_thread//!refresh")
 			requireSettlementFeedBound(t, f, head)
 		})
 	}

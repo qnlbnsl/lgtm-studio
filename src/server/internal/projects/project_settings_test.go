@@ -1,0 +1,257 @@
+package projects_test
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+const (
+	settingsHasAgent      = "The repository already has an agent."
+	settingsBranchInvalid = "The branch name is invalid."
+	settingsNoProject     = "The project was not found."
+	settingsNoMergeTarget = "This project has no merge target."
+	settingsArchiveOwn    = "The repository's own project cannot be archived."
+	settingsAgentsLiving  = "An agent of the project has not stopped."
+)
+
+var branchNonWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// wantProjectBranch derives the server's branch of a work project from its name and identifier,
+// independently of the server's own code.
+func wantProjectBranch(name, projectID string) string {
+	words := strings.Fields(name)
+	slug := strings.Trim(branchNonWord.ReplaceAllString(strings.ToLower(strings.Join(words[:min(4, len(words))], " ")), "-"), "-")
+	slug = strings.TrimRight(slug[:min(40, len(slug))], "-")
+	if slug == "" {
+		slug = "project"
+	}
+	digits := strings.ReplaceAll(projectID, "-", "")
+	return "lgtm/" + slug + "-" + digits[len(digits)-6:]
+}
+
+// leadStart reads the StartAgent that the project's write staged for a lead.
+func (f *createProjectFixture) leadStart(t *testing.T, leadID string) *linkv1.StartAgent {
+	t.Helper()
+	payload := observeCreateProject[[]byte](t, f, `
+SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = c.id WHERE a.id = $1`, leadID)
+	var command linkv1.Command
+	if proto.Unmarshal(payload, &command) != nil || command.GetStartAgent() == nil {
+		t.Fatal("The lead's staged command must be a StartAgent.")
+	}
+	return command.GetStartAgent()
+}
+
+func (f *createProjectFixture) savedLead(t *testing.T, leadID string) *webv1.Agent {
+	t.Helper()
+	var lead webv1.Agent
+	if proto.Unmarshal(observeCreateProject[[]byte](t, f, "SELECT agent FROM project_test_leads WHERE id = $1", leadID), &lead) != nil {
+		t.Fatal("The fixture could not read the lead that Projects passed to Agents.")
+	}
+	return &lead
+}
+
+func runProjectCall[Req, Res any](ctx context.Context, call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error),
+	msg *Req, keys ...string) operationResult {
+	req := connect.NewRequest(msg)
+	for _, key := range keys {
+		req.Header().Add(store.RequestKeyHeader, key)
+	}
+	res, err := call(ctx, req)
+	if res == nil || res.Msg == nil {
+		return operationResult{err: err}
+	}
+	reply, _ := any(res.Msg).(proto.Message)
+	return operationResult{reply: reply, err: err}
+}
+
+// TestProjectsInWorktrees checks that work projects on one repository and machine each get a
+// branch and a worktree of their own, made from the merge target, while the repository's agent
+// holds the main checkout.
+func TestProjectsInWorktrees(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 8)
+	s := f.projectService(t, f.db, f.commands)
+	repo := seedSprintFiveRepository(t, f.observer)
+	// The main checkout has the higher identifier. The lower folder is added after the repository
+	// project, so that only the main checkout rule can select the higher one for a work project.
+	main := createProjectFolder{"019ae900-0000-7aba-8000-000000000022", "/work/main", new("main-commit")}
+	lower := createProjectFolder{"019ae900-0000-7aba-8000-000000000021", "/work/lower", new("lower-commit")}
+	f.insertFolder(t, f.machine, repo, main)
+
+	repositoryMsg := createProjectRequest(f.machine, repo)
+	repositoryMsg.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	agent := requireCreatedProject(t, runCreateProject(t.Context(), s, repositoryMsg, "repository-agent"))
+	if !observeCreateProject[bool](t, f, `
+SELECT EXISTS (
+    SELECT FROM projects p JOIN repository_folders f ON f.id = p.folder_id
+    WHERE p.id = $1 AND p.kind = 'repository' AND p.name = 'sample' AND p.branch IS NULL
+      AND p.merge_target IS NULL AND p.folder_id = $2 AND f.held_by_agent_id = $3
+)`, agent.GetProjectId(), main.id, agent.GetLeadAgentId()) {
+		t.Error("The repository project must carry the repository's name and reserve the main checkout for its agent.")
+	}
+	if lead := f.savedLead(t, agent.GetLeadAgentId()); lead.GetName() != "Repository agent" ||
+		lead.GetRole() != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD || lead.Branch != nil {
+		t.Error("The repository agent must be stored as a lead named Repository agent, without a branch.")
+	}
+	if start := f.leadStart(t, agent.GetLeadAgentId()); start.GetResolvedPath() != main.path ||
+		start.WorktreeBranch != nil || start.WorktreeStartPoint != nil ||
+		start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
+		t.Error("The repository agent must start in the main checkout itself, with the repository's tool set.")
+	}
+	t.Run("SecondRepositoryAgentRefused", func(t *testing.T) {
+		before := f.snapshot(t)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, repositoryMsg, "repository-agent-again"),
+			connect.CodeAlreadyExists, settingsHasAgent)
+		f.requireUnchanged(t, before)
+	})
+	t.Run("RepositoryProjectTakesNoMergeTarget", func(t *testing.T) {
+		msg := proto.CloneOf(repositoryMsg)
+		msg.MergeTarget = new("main")
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "repository-target"),
+			connect.CodeInvalidArgument, createInvalidChoice)
+	})
+	f.insertFolder(t, f.machine, repo, lower)
+
+	work := createProjectRequest(f.machine, repo)
+	branches := map[string]bool{}
+	for i, key := range []string{"work-first", "work-second"} {
+		before := f.snapshot(t)
+		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, work, key))
+		f.requireCommit(t, before, reply, work, key, createName, main)
+		branch := wantProjectBranch(createName, reply.GetProjectId())
+		if !strings.HasPrefix(branch, "lgtm/review-the-chosen-checkout-") || branches[branch] {
+			t.Errorf("Work project %d must get a branch of its own.", i+1)
+		}
+		branches[branch] = true
+	}
+	if observeCreateProject[string](t, f, "SELECT held_by_agent_id FROM repository_folders WHERE id = $1", main.id) !=
+		agent.GetLeadAgentId() {
+		t.Error("The repository agent must keep its hold on the main checkout while work projects start.")
+	}
+
+	t.Run("MergeTargetIsTheStartPoint", func(t *testing.T) {
+		msg := createProjectRequest(f.machine, repo)
+		msg.MergeTarget = new("release/1")
+		msg.PlanGoalId = new(projectMigrationID(t))
+		before := f.snapshot(t)
+		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "work-release"))
+		f.requireCommit(t, before, reply, msg, "work-release", createName, main)
+		if start := f.leadStart(t, reply.GetLeadAgentId()); start.GetWorktreeStartPoint() != "release/1" {
+			t.Error("The lead's worktree must start from the chosen merge target.")
+		}
+		if observeCreateProject[string](t, f, "SELECT plan_goal_id FROM projects WHERE id = $1", reply.GetProjectId()) != msg.GetPlanGoalId() {
+			t.Error("The project must keep the line of the plan that it carries.")
+		}
+	})
+	t.Run("InvalidMergeTarget", func(t *testing.T) {
+		for _, target := range []string{"a..b", "", strings.Repeat("b", 256)} {
+			msg := createProjectRequest(f.machine, repo)
+			msg.MergeTarget = new(target)
+			before := f.snapshot(t)
+			requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "work-invalid-target"),
+				connect.CodeInvalidArgument, settingsBranchInvalid)
+			f.requireUnchanged(t, before)
+		}
+	})
+	t.Run("InvalidKindAndPlanLine", func(t *testing.T) {
+		kind := createProjectRequest(f.machine, repo)
+		kind.Kind = webv1.ProjectKind(7)
+		line := createProjectRequest(f.machine, repo)
+		line.PlanGoalId = new("not-an-identifier")
+		for _, msg := range []*webv1.CreateProjectRequest{kind, line} {
+			requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "work-invalid-kind"),
+				connect.CodeInvalidArgument, createInvalidChoice)
+		}
+	})
+}
+
+// TestProjectSettingsAndArchive checks UpdateProject and ArchiveProject with their refusals.
+func TestProjectSettingsAndArchive(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	s := f.projectService(t, f.db, f.commands)
+	// The Agents part owns this table on the server. The fixture keeps only what an archive reads.
+	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL)")
+	repo := seedSprintFiveRepository(t, f.observer)
+	f.addFolder(t, f.machine, repo, "/work/settings", nil)
+	repositoryMsg := createProjectRequest(f.machine, repo)
+	repositoryMsg.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	agent := requireCreatedProject(t, runCreateProject(t.Context(), s, repositoryMsg, "settings-agent"))
+	work := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "settings-work"))
+	branch := wantProjectBranch(createName, work.GetProjectId())
+
+	t.Run("UpdateMergeTarget", func(t *testing.T) {
+		msg := &webv1.UpdateProjectRequest{ProjectId: work.GetProjectId(), MergeTarget: "develop"}
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.UpdateProject, msg), connect.CodeInvalidArgument)
+		result := runProjectCall(t.Context(), s.UpdateProject, msg, "update-develop")
+		reply, ok := result.reply.(*webv1.UpdateProjectResponse)
+		project := reply.GetProject()
+		if result.err != nil || !ok || project.GetId() != work.GetProjectId() || project.GetMergeTarget() != "develop" ||
+			project.GetKind() != webv1.ProjectKind_PROJECT_KIND_WORK || project.GetBranch() != branch || project.GetArchived() {
+			t.Fatal("UpdateProject must return the work project with its new merge target and its branch.")
+		}
+		if observeCreateProject[string](t, f, "SELECT merge_target FROM projects WHERE id = $1", work.GetProjectId()) != "develop" {
+			t.Error("UpdateProject must store the new merge target.")
+		}
+		replay := runProjectCall(t.Context(), s.UpdateProject, msg, "update-develop")
+		if replay.err != nil || !proto.Equal(replay.reply, reply) {
+			t.Error("A replay of UpdateProject must return the original reply.")
+		}
+	})
+	t.Run("UpdateRefusals", func(t *testing.T) {
+		for _, tc := range []struct {
+			msg      *webv1.UpdateProjectRequest
+			code     connect.Code
+			sentence string
+		}{
+			{&webv1.UpdateProjectRequest{ProjectId: work.GetProjectId(), MergeTarget: "a..b"}, connect.CodeInvalidArgument, settingsBranchInvalid},
+			{&webv1.UpdateProjectRequest{ProjectId: agent.GetProjectId(), MergeTarget: "main"}, connect.CodeInvalidArgument, settingsNoMergeTarget},
+			{&webv1.UpdateProjectRequest{ProjectId: projectMigrationID(t), MergeTarget: "main"}, connect.CodeNotFound, settingsNoProject},
+			{&webv1.UpdateProjectRequest{ProjectId: "not-an-identifier", MergeTarget: "main"}, connect.CodeInvalidArgument, createInvalidChoice},
+		} {
+			requireOperationRefusal(t, runProjectCall(t.Context(), s.UpdateProject, tc.msg, "update-refused-"+tc.msg.GetMergeTarget()+tc.msg.GetProjectId()),
+				tc.code, tc.sentence)
+		}
+	})
+	t.Run("Archive", func(t *testing.T) {
+		msg := &webv1.ArchiveProjectRequest{ProjectId: work.GetProjectId()}
+		execProjectMigrationSQL(t, f.observer, "INSERT INTO agents (id, project_id, state) VALUES ($1, $2, 'idle'), ($3, $2, 'failed')",
+			work.GetLeadAgentId(), work.GetProjectId(), projectMigrationID(t))
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.ArchiveProject, msg, "archive-living"),
+			connect.CodeFailedPrecondition, settingsAgentsLiving)
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: agent.GetProjectId()},
+			"archive-repository"), connect.CodeInvalidArgument, settingsArchiveOwn)
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: projectMigrationID(t)},
+			"archive-unknown"), connect.CodeNotFound, settingsNoProject)
+
+		execProjectMigrationSQL(t, f.observer, "UPDATE agents SET state = 'stopped' WHERE id = $1", work.GetLeadAgentId())
+		result := runProjectCall(t.Context(), s.ArchiveProject, msg, "archive-final")
+		reply, ok := result.reply.(*webv1.ArchiveProjectResponse)
+		if result.err != nil || !ok || !reply.GetProject().GetArchived() || reply.GetProject().GetId() != work.GetProjectId() {
+			t.Fatal("ArchiveProject must archive a work project whose agents are all final.")
+		}
+		if !observeCreateProject[bool](t, f, `
+SELECT p.archived AND EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = p.id)
+    AND EXISTS (SELECT FROM feed WHERE topic = 'agents' AND key = '!refresh')
+FROM projects p WHERE p.id = $1`, work.GetProjectId()) {
+			t.Error("An archive must store the project as archived, and publish the project and a refresh of the agents.")
+		}
+		again := runProjectCall(t.Context(), s.ArchiveProject, msg, "archive-again")
+		if again.err != nil || !again.reply.(*webv1.ArchiveProjectResponse).GetProject().GetArchived() {
+			t.Error("Archiving an archived project must return it archived.")
+		}
+	})
+}
