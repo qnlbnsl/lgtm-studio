@@ -157,7 +157,7 @@ func TestToolSetLists(t *testing.T) {
 	}{
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
-		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantLeadTools},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, append(slices.Clone(wantLeadTools), wantProjectTools...)},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -317,6 +317,9 @@ func TestBoardToolSchemas(t *testing.T) {
 	listed := 0
 	for _, definition := range toolDefinitions() {
 		name, _ := definition["name"].(string)
+		if slices.Contains(wantProjectTools, name) {
+			continue
+		}
 		if !slices.Contains(wantLeadTools, name) && !slices.Contains(wantWorkerTools, name) {
 			t.Fatalf("the tool server defines %s, which no set of sprint A holds", name)
 		}

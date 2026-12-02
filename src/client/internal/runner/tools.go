@@ -278,8 +278,12 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			fields["branch"] = read.GetBranch()
 		}
 		value = fields
-	case *linkv1.CallToolResponse_StopWorker:
+	case *linkv1.CallToolResponse_StopWorker, *linkv1.CallToolResponse_StopProject:
 		value = map[string]any{"stop": "asked"}
+	case *linkv1.CallToolResponse_ArchiveProject:
+		value = map[string]any{"archived": true}
+	case *linkv1.CallToolResponse_RemovePlanGoal:
+		value = map[string]any{"removed": true}
 	case *linkv1.CallToolResponse_ListWorkers:
 		workers := make([]map[string]any, 0, len(result.ListWorkers.GetWorkers()))
 		for _, worker := range result.ListWorkers.GetWorkers() {
@@ -292,10 +296,11 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		}
 		value = map[string]any{"workers": workers}
 	default:
-		// A result of the board is written field by field, under the contract's names.
+		// A result of the board or of the tools of a repository is written field by field, under the
+		// contract's names.
 		message := response.ProtoReflect()
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
-		if field == nil || !boardTools[string(field.Name())] || field.Message() == nil {
+		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())]) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -341,6 +346,13 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	}
 	if boardTools[name] {
 		return boardToolRequest(name, raw)
+	}
+	if projectTools[name] {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal == "" {
+			clearEmptyOptionalText(request.ProtoReflect())
+		}
+		return request, refusal
 	}
 	request := &linkv1.CallToolRequest{}
 	var arguments struct {
@@ -493,7 +505,7 @@ func toolDefinitions() []map[string]any {
 		{"stop_worker", object("Ask one of your workers to stop.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state.", map[string]any{})},
 	}
-	for _, tool := range boardToolDefinitions(str, object) {
+	for _, tool := range append(boardToolDefinitions(str, object), projectToolDefinitions(str, object)...) {
 		tools = append(tools, struct {
 			name   string
 			schema map[string]any
@@ -580,15 +592,18 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
 }
 
-// The tools of each set (item s1-loop-A-C1). A lead has its workers' tools and every tool of the
-// board except claim_task and finish_task. A worker has the tools of its tasks and the posts. The
-// agent of a repository has the set of a lead here; the tools of projects and of the plan belong to
-// part 5.
+// The tools of each set (items s1-loop-A-C1 and s1-repo-C3). A lead has its workers' tools and
+// every tool of the board except claim_task and finish_task. A worker has the tools of its tasks and
+// the posts. The agent of a repository has the set of a lead and the ten tools of projects and of
+// the plan.
 var (
 	leadToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts"}
-	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+	workerToolNames     = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
+	repositoryToolNames = append(slices.Clone(leadToolNames), "start_project", "list_projects", "read_project",
+		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
+		"remove_plan_goal")
 )
 
 // boardTools are the twelve tools of the board. Their requests and results are written field by
@@ -599,13 +614,23 @@ var boardTools = map[string]bool{
 	"post": true, "read_posts": true,
 }
 
+// projectTools are the ten tools of the agent of a repository (item s1-repo-C3). Their requests
+// and results are written field by field like those of the board, and an empty optional text is
+// absent, as for start_worker.
+var projectTools = map[string]bool{
+	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
+	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+}
+
 // toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A
 // start without tools lists none.
 func toolsOfSet(set linkv1.AgentToolSet) []map[string]any {
 	var names []string
 	switch set {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		names = leadToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
+		names = repositoryToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
 		names = workerToolNames
 	}
@@ -756,7 +781,87 @@ func boardToolDefinitions(str func(string) map[string]any,
 	}
 }
 
-// boardToolRequest turns the arguments of a tool of the board into its typed request. The tool's
+// projectToolDefinitions returns the schemas of the ten tools of the agent of a repository. str
+// and object are the helpers of toolDefinitions. The names of the arguments are the names of the
+// contract's fields, because boardToolRequest fills the request by them.
+func projectToolDefinitions(str func(string) map[string]any,
+	object func(string, map[string]any, ...string) map[string]any) []toolSchema {
+	text := func(limit int, description string) map[string]any {
+		return map[string]any{"type": "string", "maxLength": limit, "description": description}
+	}
+	words := func(description string, values ...string) map[string]any {
+		return map[string]any{"type": "string", "enum": values, "description": description}
+	}
+	project := map[string]any{"project_id": str("The identifier of a work project of your repository.")}
+	return []toolSchema{
+		{"start_project", object("Start a work project of your repository on your machine, with a lead of its own. The lead "+
+			"works in a new worktree of your main checkout, on a branch of the project's own made from the head of the merge "+
+			"target. Start a project only for work that the owner asked for. Returns the project's identifier, name and branch, "+
+			"the lead's identifier, and the lead's model and effort; an empty model_id or effort_id is the harness's default.", map[string]any{
+			"goal":    text(32768, "The project's goal. It is the lead's first message."),
+			"harness": map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
+			"complexity": words("How demanding the project is: low, medium or high. LGTM Studio chooses the lead's model and effort "+
+				"from it.", "low", "medium", "high"),
+			"model_id":  str("The lead's model. Absent for LGTM Studio's choice by complexity."),
+			"effort_id": str("The lead's effort. Absent for LGTM Studio's choice by complexity."),
+			"permission_level": words("The lead's permission level, at most your own. Absent for automatic_review, or your level when "+
+				"that is narrower.", "read_only", "ask_before_every_change", "edit_without_asking", "automatic_review", "full_access"),
+			"merge_target": text(255, "The branch that the project merges into. Absent for the repository's main branch."),
+			"plan_goal_id": str("A line of the plan that the project carries. Absent without one."),
+		}, "goal", "harness", "complexity")},
+		{"list_projects", object("List each work project of your repository that is not archived, with its identifier, name, "+
+			"the lead's state, its branch, the state of its merge, and whether you started it.", map[string]any{})},
+		{"read_project", object("Read a work project: the lead's state, active turn and failure, the branch, the folder of its "+
+			"worktree, the merge target, the state of its merge with its commit or its conflicted files, the lead's last answer, "+
+			"and each worker.", project, "project_id")},
+		{"message_project", object("Send a message to a project's lead. It steers the lead's running turn or begins a turn.", map[string]any{
+			"project_id": project["project_id"],
+			"text":       text(32768, "The message."),
+		}, "project_id", "text")},
+		{"stop_project", object("Ask a project's lead and each of its living workers to stop.", project, "project_id")},
+		{"merge_project", object("Merge a project's branch into its merge target in your main checkout, without fast-forward. A "+
+			"merge into the repository's main branch waits for the owner's approval; a merge into another branch is sent at once. "+
+			"A conflict is undone, and its files reach you in a notice. Returns sent, waiting_for_owner or already_merged.", map[string]any{
+			"project_id": project["project_id"],
+			"message":    text(4096, "The message of the merge commit. Absent for a message that names the project's branch."),
+		}, "project_id")},
+		{"archive_project", object("Archive a work project whose lead and workers have all stopped or failed. It leaves the tree, "+
+			"and its agents cannot be resumed.", project, "project_id")},
+		{"list_plan", object("List every line of your repository's plan, in its order, with its identifier, title, state, note "+
+			"and the project that carries it.", map[string]any{})},
+		{"set_plan_goal", object("Add a line to your repository's plan, at most 100 lines, or rewrite one line whole. Returns the "+
+			"line's identifier.", map[string]any{
+			"goal_id": str("The line to rewrite. Absent adds a line."),
+			"title":   text(256, "The line's title."),
+			"state":   words("Whether the line is open or done. Absent for open.", "open", "done"),
+			"note":    text(512, "A note on the line. Absent for none."),
+		}, "title")},
+		{"remove_plan_goal", object("Remove a line of your repository's plan.", map[string]any{
+			"goal_id": str("The identifier of the line."),
+		}, "goal_id")},
+	}
+}
+
+// clearEmptyOptionalText makes an optional text field that holds an empty text absent, in message
+// and in every message it holds.
+func clearEmptyOptionalText(message protoreflect.Message) {
+	var empty []protoreflect.FieldDescriptor
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.Kind() == protoreflect.StringKind && field.HasOptionalKeyword() && value.String() == "":
+			empty = append(empty, field)
+		case field.Message() != nil && !field.IsList() && !field.IsMap():
+			clearEmptyOptionalText(value.Message())
+		}
+		return true
+	})
+	for _, field := range empty {
+		message.Clear(field)
+	}
+}
+
+// boardToolRequest turns the arguments of a tool of the board, or of the tools of a repository,
+// into its typed request. The tool's
 // schema names the arguments that it takes, and each argument fills the field of the same name.
 // A word of an enumeration names its value. A list fills a field that wraps one list.
 func boardToolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, string) {

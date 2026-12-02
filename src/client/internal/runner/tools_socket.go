@@ -324,6 +324,13 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_FinishTask, *linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
+		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
+		*linkv1.CallToolRequest_RemovePlanGoal:
+		// The tools of the agent of a repository (item s1-repo-C3). The server refuses them to any
+		// other caller with NOT_A_REPOSITORY_AGENT.
+		request.Tool = call.GetTool()
 	default:
 		return nil, errToolsRefused
 	}
