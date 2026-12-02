@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -64,6 +65,14 @@ func testSurvivalUpdateHandover(t *testing.T) {
 	if survivalProgram(keeper.KeeperPID) != older {
 		t.Fatal("The keeper of the lead does not run the older build.")
 	}
+	// The update comes after the server knows that the lead works, so that the client of the
+	// current build finds a working lead and its inventory adopts the kept start. Without this
+	// wait, the older client could end before it delivered the start report. The new client then
+	// delivered that report, which set the run and the working state in one write, and the check
+	// below read the watch before the watch showed the state (issue 1880).
+	f.log.wait(t, sprintSixWait, "the server to show the lead working before the update", lead, func(agent *webv1.Agent) bool {
+		return agent.GetState() == webv1.AgentState_AGENT_STATE_WORKING
+	})
 
 	// The update: the client of the current build replaces the client of the older build.
 	// Check V1 requires a clean exit on SIGTERM. Here the exit status is only logged, because this
@@ -87,14 +96,18 @@ func testSurvivalUpdateHandover(t *testing.T) {
 	f.release(t, leadStart, "go")
 	f.idle(t, lead)
 	var moved survivalKeeperRecord
-	waitFor(t, sprintSixWait, "a keeper of the current build for the same start", func() bool {
+	for deadline := time.Now().Add(sprintSixWait); moved.KeeperPID == 0; time.Sleep(20 * time.Millisecond) {
 		record, ok := readSurvivalKeeper(f.opts.StateDir, leadStart)
 		if ok && record.Phase == survivalKeptPhase && record.KeeperPID != keeper.KeeperPID &&
 			survivalProgram(record.KeeperPID) == current {
 			moved = record
+		} else if time.Now().After(deadline) {
+			t.Fatalf("Timed out waiting for a keeper of the current build for the same start. The start's record: %+v (found %v), its keeper's program %q, the older keeper alive %v. The lead on the server: %s. The end of the client's log: %s",
+				record, ok, survivalProgram(record.KeeperPID), lifecycleProcessAlive(keeper.KeeperPID),
+				scalar[string](t, f.db, "SELECT format('%s, start %s, run %s', state, start_id, run_id) FROM agents WHERE id=$1", lead),
+				survivalClientLog(f.proc))
 		}
-		return moved.KeeperPID != 0
-	})
+	}
 	waitFor(t, sprintSixWait, "the older keeper to exit", func() bool { return !lifecycleProcessAlive(keeper.KeeperPID) })
 	var resumed []sprintSixFrame
 	waitFor(t, sprintSixWait, "the resume of the session under the keeper of the current build", func() bool {

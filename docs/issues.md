@@ -2417,20 +2417,6 @@ Cause found on 2026-12-02. Codex 0.172.0 protects `.git`, `.agents`, `.codex` an
 
 Note (2026-12-02, orchestrator): the empty `/tmp/.git` appeared again several times during the afternoon, created by this machine's user and removed within seconds, while no test of the repository had `/tmp` as its working folder. While it exists, `TestOutgoingFilterExecutable/startup_and_rotation_on_the_approved_stream` in `src/client/internal/app/` fails, because the harness scan does not trust a probe below a folder that holds a `.git` entry. A test that depends on the shared temporary folder having no `.git` entry is therefore not reliable on a machine that runs Codex agents.
 
-## 1879. The echoed text of a steered turn was missing from the thread once after a client restart
-
-Found on 2026-12-02 by the repair of issue 1872. State: open, not examined.
-In one of 31 loaded runs of `TestSurvivalCommandsAcrossRestart/SteerHandedToKeeper` after that repair, the Steer settled done and the lead went idle. The case then failed at its check of the lead's first turn with "The lead's first turn holds the piece "survival heard: survival steer message" 0 times, want once." The thread's items were not captured.
-What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-Where: the reports of the keeper that the restarted client numbers after the Steer, and the text of turn 1 in the lead's thread.
-
-## 1880. The update case of survival finds the lead not working after the move to the new client
-
-Found on 2026-12-02 by the repair of issue 1872. State: open, not examined.
-`TestSurvivalUpdate/NextIdleMoment` in `src/linktest/` failed in two of three runs on HEAD `ebb1476f`, once on a clean copy of HEAD and once on HEAD with the repair of issue 1872, after about 10.5 seconds each. It failed with "The lead did not stay working under its keeper of the older build while its turn ran." That check follows the wait for the inventory to adopt the kept start into the new run, and it requires the lead's latest state to be working and its keeper of the older build to live.
-What must hold: the case passes in ten runs alone and in the whole pool, or its failure is a fault of the product that gets its own issue.
-Where: the check after the update in `src/linktest/survival_update_test.go`, and the adoption of a kept start by the client of the current build.
-
 ## 1881. On a server, the Board, a sprint's page, the End result and the tree name no team, and a sprint's page names no gate
 
 Found on 2026-12-02 by the check of the website checklist against stage 1 (s1-retick). State: open.
@@ -2446,3 +2432,11 @@ A task names its section of the plan by name, and the plan on a server is text w
 What must hold: the design of part 3 (`docs/specs/2026-12-01-teams-tasks-build-loop-design.md`, "The lines of the website checklist") placed the team, the conditions of a lane and the active teams of the End result in sprint B. Each of these screens shows them on a server, and a sprint's page offers the override of an unmet gate as the Overview does.
 Where: `src/frontend/src/screens/project.tsx` (`SprintCard`, `ServerCardFoot`, `TableView`, `BoardView`, `SprintPage`), `src/frontend/src/screens/mission.tsx` (`ServerEndResult`), the tree in `src/frontend/src/app.tsx`, and `src/frontend/src/server/work-records.ts`.
 It does not block the build.
+
+## 1882. The update case of survival once found no keeper of the current build after the turn ended
+
+Found on 2026-12-02 by the repair of issue 1880. State: open, not examined.
+In one of 51 runs of `TestSurvivalUpdate/NextIdleMoment`, the lead went idle after its turn, and no keeper of the current build took the same start within 45 seconds. The case failed with "Timed out waiting for a keeper of the current build for the same start." The run gave no further detail. The case now names the start's record, its keeper's program, the lead on the server and the end of the client's log at that point.
+What must hold: an agent under a keeper of another build moves to a keeper of the current build at its next idle moment, or its failure is a fault of the product that gets its own issue.
+Where: `handOverLocked`, `handedOver` and `resumeHandover` in `src/client/internal/runner/keeper_client.go`, and the wait for the moved keeper in `src/linktest/survival_update_test.go`.
+It blocks the move, because survival of an update is part 1 of stage 1.

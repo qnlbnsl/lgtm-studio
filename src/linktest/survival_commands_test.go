@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -92,6 +93,11 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 		t.Fatalf("The lead's session received the message %d times, want once.", len(steering))
 	}
 	items := f.thread(t, lead)
+	if strings.Count(sprintFiveJoinedText(sprintFiveAgentItems(items, 1)), echo+message) != 1 {
+		// Issue 1879 saw the echoed text missing once and could not say where it went.
+		t.Fatalf("The lead's first turn does not hold the echoed message once. The thread: %s. The end of the restarted client's log: %s",
+			survivalThread(items), survivalClientLog(f.proc))
+	}
 	survivalPieces(t, "lead's first turn", sprintFiveJoinedText(sprintFiveAgentItems(items, 1)), echo+message)
 	sent := sprintSixItem(items, sprintSixUser(message))
 	if sent == nil || sent.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED {
@@ -108,6 +114,15 @@ func testSurvivalSteerHandedToKeeper(t *testing.T) {
 			}
 		}
 	}
+}
+
+// survivalThread describes each item of a thread in one line, for a failure's message.
+func survivalThread(items []*webv1.ThreadItem) string {
+	lines := make([]string, 0, len(items))
+	for _, item := range items {
+		lines = append(lines, fmt.Sprintf("#%d turn %d %s %s %q", item.GetNumber(), item.GetTurn(), item.GetKind(), item.GetDelivery(), item.GetText()))
+	}
+	return strings.Join(lines, "; ")
 }
 
 // testSurvivalToolCallOutage lets a lead call start_worker while the client is down (V2) or while
