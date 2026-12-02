@@ -107,6 +107,9 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	if method == acpCancelRequestMethod {
 		return s.readWithdrawal(ctx, reader)
 	}
+	if method == acpElicitationMethod {
+		return s.readElicitation(ctx, reader, pending)
+	}
 
 	if pending.needsProof() && pending.output == nil {
 		if err := s.controlCredit.Acquire(ctx, acpTurnProofRoom); err != nil {

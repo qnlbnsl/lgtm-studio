@@ -227,12 +227,16 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	// terminal_output_delta gives a command's output a channel of its own, which toolMeta reads.
 	// Without it, the pinned Codex adapter sends an AIR client no output of a shell command, and the
 	// pinned Claude Code adapter sends the command's description and a Markdown console block.
-	capabilities := map[string]any{"_meta": map[string]any{
-		"terminal_output_delta": true,
-		"jetbrains": map[string]any{"air": map[string]any{
-			"version": 1, "capabilities": []string{"sessionFailure"},
-		}},
-	}}
+	// The capability of a form elicitation lets a harness ask the owner a question (elicitation.go).
+	capabilities := map[string]any{
+		"elicitation": map[string]any{"form": map[string]any{}},
+		"_meta": map[string]any{
+			"terminal_output_delta": true,
+			"jetbrains": map[string]any{"air": map[string]any{
+				"version": 1, "capabilities": []string{"sessionFailure"},
+			}},
+		},
+	}
 	if err := s.call(ctx, "initialize", map[string]any{
 		"protocolVersion": 1, "clientCapabilities": capabilities,
 	}, &init, nil); err != nil {

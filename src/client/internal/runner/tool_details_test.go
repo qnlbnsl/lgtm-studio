@@ -201,11 +201,15 @@ func TestSprint6CodexCommandOutput(t *testing.T) {
 // extension with sessionFailure makes both pinned adapters follow AIR's tool call contract.
 // terminal_output_delta gives a command's output a channel of its own: without it, Codex 2.12.1
 // sends an AIR client no output of a shell command at all, and Claude Code 0.113.0 sends the
-// command's description and a Markdown console block as content.
-var acpTerminalCapabilities = acpFields{"_meta": acpFields{
-	"terminal_output_delta": true,
-	"jetbrains":             acpFields{"air": acpFields{"version": 1, "capabilities": []string{"sessionFailure"}}},
-}}
+// command's description and a Markdown console block as content. The capability of a form
+// elicitation lets a harness ask the owner a question (item s1-perm-C2).
+var acpTerminalCapabilities = acpFields{
+	"elicitation": acpFields{"form": acpFields{}},
+	"_meta": acpFields{
+		"terminal_output_delta": true,
+		"jetbrains":             acpFields{"air": acpFields{"version": 1, "capabilities": []string{"sessionFailure"}}},
+	},
+}
 
 // TestSprint6TerminalDeclaration checks that the runner declares acpTerminalCapabilities to both
 // harnesses, so that the replayed frames are the ones that the pinned adapters send.

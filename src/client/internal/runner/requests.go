@@ -70,6 +70,8 @@ type heldRequest struct {
 	mode    bool
 	choices []string
 	levels  []linkv1.PermissionLevel
+	// question is a harness's form, which the owner answers with answers (elicitation.go).
+	question *heldQuestion
 }
 
 // setLevel records the agent's level, which bounds the choices of a request to change the mode.
@@ -213,6 +215,9 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 	if held == nil {
 		return false, nil
 	}
+	if held.question != nil {
+		return s.answerQuestion(ctx, held, answer)
+	}
 	option, offered := held.option(answer, level)
 	if !offered {
 		option = held.deny
@@ -274,7 +279,7 @@ func (s *acpSession) cancelRequests(ctx context.Context, turn uint64) error {
 	slices.SortFunc(ended, func(a, b *heldRequest) int { return compareNumbers(a.number, b.number) })
 	var first error
 	for _, held := range ended {
-		if err := s.writeRequestOutcome(ctx, held.id, ""); err != nil && first == nil {
+		if err := s.writeHeldCancel(ctx, held); err != nil && first == nil {
 			first = err
 		}
 	}
@@ -343,7 +348,7 @@ func (s *acpSession) readWithdrawal(ctx context.Context, reader *bufio.Reader) e
 	if withdrawn == nil {
 		return nil
 	}
-	if err := s.writeRequestOutcome(ctx, withdrawn.id, ""); err != nil {
+	if err := s.writeHeldCancel(ctx, withdrawn); err != nil {
 		return err
 	}
 	if turn.emit != nil {
