@@ -318,7 +318,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	// The Teams part answers the two calls beside the stream: the tools and the role instructions.
-	if err := teams.New(agentService).Register(state); err != nil {
+	// The Board part is installed in it below, before the server serves.
+	tools := teams.New(agentService)
+	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
 	// The Usage part reads account limits and turn tokens, and binds each agent start to an account.
@@ -334,6 +336,13 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
+	// A post that needs a reply wakes each agent addressee that can receive a message now. An agent
+	// that cannot, or whose machine is not connected, reads the post with read_posts.
+	work.SetWake(func(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, _, text string) (bool, error) {
+		return agentService.WakeAgent(ctx, tx, machineID, agentID, authorID, text)
+	})
+	// The tools of the Board reach its sprints, tasks and posts through the Teams part.
+	tools.SetBoard(work)
 	workService := board.NewService(work, workflows, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
 	connectionService, err := connections.NewService(s, client, connections.Options{})

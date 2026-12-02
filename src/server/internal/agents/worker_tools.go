@@ -117,3 +117,69 @@ ORDER BY role <> 'lead', id`, projectID, machineID)
 	}
 	return nil
 }
+
+var (
+	errToolAgentUnknown = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		"The calling agent is not an agent of this machine with LGTM Studio's tools.")
+	errToolAgentNotWorking = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING,
+		"A tool works only during the agent's turn.")
+)
+
+// CheckToolAgent checks the caller of one of the Board's tools against its record: it is a lead or
+// a worker of the machine, and it is working, because a tool is called inside a turn. It returns
+// the stored role: "lead", "builder", "test_writer" or "reviewer". The tools of one set refuse the
+// other role by that role. A caller that breaks a rule returns a *WorkerRefusal.
+func CheckToolAgent(ctx context.Context, q machines.Querier, machineID, agentID string) (string, error) {
+	var role, state string
+	err := q.QueryRow(ctx, "SELECT role, state FROM agents WHERE id = $1 AND machine_id = $2",
+		agentID, machineID).Scan(&role, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errToolAgentUnknown
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, known := agentRoles[role]; !known {
+		return "", errToolAgentUnknown
+	}
+	if state != "working" {
+		return "", errToolAgentNotWorking
+	}
+	return role, nil
+}
+
+// CannotReceive reports whether DeliverMessage refused a message because the agent cannot receive
+// one now: it has ended, it is starting or stopping, eight earlier messages wait, or it does not
+// exist. These refusals come before anything is written, so the caller's write stays usable.
+func CannotReceive(err error) bool {
+	return errors.Is(err, errActionEnded) || errors.Is(err, errActionStarting) || errors.Is(err, errActionStopping) ||
+		errors.Is(err, errActionMessagesWaiting) || errors.Is(err, errActionNoAgent)
+}
+
+// WakeAgent delivers the text of a post that needs a reply to one of its addressees, as a message
+// from the post's author: from an agent when authorID names one, and from the owner otherwise. It
+// steers a working agent's turn and begins a turn of an idle agent. It returns false and no error
+// when the agent cannot receive a message now or its machine is not connected; the post then stays
+// stored, and the agent reads it with read_posts. The caller's write holds the machine's lock.
+func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, text string) (bool, error) {
+	machine, err := s.registry.Lock(ctx, tx, machineID)
+	if errors.Is(err, machines.ErrNoMachine) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	held, err := s.actionMachineHeld(ctx, tx, machine)
+	if err != nil || !held {
+		return false, err
+	}
+	origin := ownerMessage
+	if authorID != "" {
+		origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: authorID}
+	}
+	_, err = s.DeliverMessage(ctx, tx, machineID, agentID, origin, text)
+	if CannotReceive(err) {
+		return false, nil
+	}
+	return err == nil, err
+}

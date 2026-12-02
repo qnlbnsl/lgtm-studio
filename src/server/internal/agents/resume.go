@@ -23,6 +23,10 @@ import (
 const (
 	resumeStartTTL = 5 * time.Minute
 	carryOnMessage = "LGTM Studio resumed this conversation after it ended. Continue the work where it stopped."
+	// restartMessage opens the turn of an agent that resumed by itself after a restart of the
+	// machine or after a new client program could not keep it.
+	restartMessage = "The machine restarted during your last turn, and LGTM Studio resumed this conversation. " +
+		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
 )
 
 var (
@@ -111,7 +115,32 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 	if !held {
 		return 0, errActionOffline
 	}
+	return s.resumeLocked(ctx, tx, machineID, agentID, resumeRequest{message: message})
+}
 
+// resumeRequest says how a final agent resumes.
+type resumeRequest struct {
+	// message is the owner's message. It is empty for the carry-on message of LGTM Studio.
+	message string
+	// automatic is a resume that LGTM Studio begins by itself after a restart of the machine or
+	// after a new client program could not keep the agent.
+	automatic bool
+	// withoutTurn resumes the saved session of an idle agent and writes no message. It applies only
+	// to an automatic resume of an agent that has a saved session.
+	withoutTurn bool
+}
+
+// carriedMessage is a message that waited for its delivery when the agent ended, and that an
+// automatic resume sends again after the opening message.
+type carriedMessage struct {
+	Item int64
+	Text string
+}
+
+// resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
+// comes before the first write, so a refused automatic resume leaves the write unchanged.
+func (s *Service) resumeLocked(ctx context.Context, tx *store.Tx, machineID, agentID string, req resumeRequest) (int64, error) {
+	message := req.message
 	var lead resumeLead
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
@@ -145,12 +174,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		return 0, err
 	}
 	folderID, originalGoal = folder.id, folder.goal
-	// Only a lead has LGTM Studio's tools in sprint 7, also after a resume. The repository agent
-	// has the tools of a lead and the tools for projects and the plan.
+	// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
+	// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
 	switch {
 	case folder.repository:
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
-	case !folder.worker:
+	case folder.worker:
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	default:
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	}
 	description, err := readLeadHarnessDescription(ctx, tx, machineID, lead.harness)
@@ -165,35 +196,56 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
+	withoutTurn := req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
+	var carried, dropped []carriedMessage
 	start.Goal = message
-	if lead.resumeOpensNewSession() {
+	switch {
+	case lead.resumeOpensNewSession():
+		// A start that never began, or whose session is gone, opens a new session with the
+		// original goal, also when it resumes by itself.
 		start.Goal = originalGoal
 		if message != "" {
 			start.Goal += "\n\n" + message
 		}
-	} else {
+	case withoutTurn:
+		// The runner resumes the session and writes nothing, so the start opens no turn.
+		start.ResumeSessionId = lead.sessionID
+		start.Goal = ""
+	case req.automatic:
+		// The resumed turn opens with the fixed message of a restart. The messages that never
+		// reported their delivery follow it in the order of their items.
+		start.ResumeSessionId = lead.sessionID
+		message = restartMessage
+		carried, dropped, err = readCarriedMessages(ctx, tx, agentID)
+		if err != nil {
+			return 0, err
+		}
+		start.Goal = restartMessage
+		for _, waiting := range carried {
+			start.Goal += "\n\n" + waiting.Text
+		}
+	default:
 		start.ResumeSessionId = lead.sessionID
 		if message == "" {
 			start.Goal = carryOnMessage
 		}
 	}
-	if !validMessageText(start.Goal) {
+	if !withoutTurn && !validMessageText(start.Goal) {
 		return 0, errMessageInvalid
 	}
 	if message == "" {
 		message = carryOnMessage
 	}
 
-	// The resumed note comes first, so the opening message's item follows it and the command
-	// can name that item as the turn that opens the new start.
-	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
-		return 0, err
-	}
+	// The resumed note comes first, and the opening message's item follows it, so the command
+	// names that item as the turn that opens the new start. A start without a turn opens none.
 	var lastItem int64
 	if err := tx.QueryRow(ctx, "SELECT last_item_number FROM agents WHERE id = $1", agentID).Scan(&lastItem); err != nil {
 		return 0, err
 	}
-	start.OpeningTurn = uint64(lastItem + 1)
+	if !withoutTurn {
+		start.OpeningTurn = uint64(lastItem + 2)
+	}
 
 	instructions, err := s.composeResumeInstructions(ctx, tx, agentID)
 	if err != nil {
@@ -217,6 +269,8 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if err != nil {
 		return 0, err
 	}
+
+	// Every write of the resume follows the stored command.
 	if binds {
 		if err := binding.AgentStartEnqueued(ctx, tx, machineID, startID, start); err != nil {
 			return 0, err
@@ -233,22 +287,31 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
 		return 0, err
 	}
+	if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
+		return 0, err
+	}
 
 	// The saved session stays until AgentStarted names the session of the new start. A stop that
 	// reaches the start before then leaves it for the next Resume. A start that opens a new
-	// session forgets the old one.
+	// session forgets the old one. A start without a turn keeps the agent's turns as they are.
 	var turn, revision int64
 	err = tx.QueryRow(ctx, `
 UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
+    resume_mark = NULL, start_without_turn = $4,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
-    start_turn = last_item_number + 1, last_turn = last_item_number + 1,
-    last_item_number = last_item_number + 1, thread_revision = thread_revision + 1,
-    state_thread_revision = thread_revision + 1
-WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil).Scan(&turn, &revision)
+    start_turn = CASE WHEN $4 THEN start_turn ELSE last_item_number + 1 END,
+    last_turn = CASE WHEN $4 THEN last_turn ELSE last_item_number + 1 END,
+    last_item_number = CASE WHEN $4 THEN last_item_number ELSE last_item_number + 1 END,
+    thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END,
+    state_thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END
+WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
+	}
+	if withoutTurn {
+		return 0, recordLeadReference(tx, false, "agents", "", agentID)
 	}
 	if uint64(turn) != start.OpeningTurn {
 		return 0, errActionInternal
@@ -256,7 +319,170 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err := insertMessageItem(ctx, tx, agentID, startID, turn, turn, revision, origin, message); err != nil {
 		return 0, err
 	}
+	if err := settleCarriedMessages(ctx, tx, agentID, carried, dropped); err != nil {
+		return 0, err
+	}
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
+}
+
+// readCarriedMessages reads the messages of an agent that never reported their delivery, in the
+// order of their items. The messages that fit beside the fixed message of a restart are carried,
+// and the rest are dropped.
+func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, dropped []carriedMessage, err error) {
+	rows, err := tx.Query(ctx, `
+SELECT w.item, t.text FROM agent_waiting_messages w
+JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+WHERE w.agent_id = $1 ORDER BY w.item`, agentID)
+	if err != nil {
+		return nil, nil, err
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
+	if err != nil {
+		return nil, nil, err
+	}
+	size := len(restartMessage)
+	for _, message := range waiting {
+		size += 2 + len(message.Text)
+		if size > messageTextLimit {
+			dropped = append(dropped, message)
+			continue
+		}
+		carried = append(carried, message)
+	}
+	return carried, dropped, nil
+}
+
+// settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
+// their delivery, because the resumed start sends them again. A message that did not fit into the
+// opening message is marked as not delivered with its note.
+func settleCarriedMessages(ctx context.Context, tx *store.Tx, agentID string, carried, dropped []carriedMessage) error {
+	for _, message := range carried {
+		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2",
+			agentID, message.Item); err != nil {
+			return err
+		}
+	}
+	for _, message := range dropped {
+		var startID string
+		err := tx.QueryRow(ctx, "SELECT start_id FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2",
+			agentID, message.Item).Scan(&startID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		turn, found, err := settleWaitingMessage(ctx, tx, agentID, startID, message.Item, "not_delivered")
+		if err != nil || !found {
+			return err
+		}
+		if err := appendLeadNote(ctx, tx, agentID, turn,
+			webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resumeMarkedAgentsWhenReady resumes the marked agents of the machine once the inventory of its
+// current stream has applied. Before that, the inventory's own write resumes them.
+func (s *Service) resumeMarkedAgentsWhenReady(ctx context.Context, tx *store.Tx, machineID string) error {
+	var received bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM link_connections WHERE machine_id = $1 AND agent_starts_received)`, machineID).Scan(&received)
+	if err != nil || !received {
+		return err
+	}
+	return s.resumeMarkedAgents(ctx, tx, machineID)
+}
+
+// resumeMarkedAgents resumes by itself every agent of the machine that a restart of the machine or
+// a new client program ended: leads first and then workers, each in the order of its identifier.
+// The caller's write holds the machine's lock. An automatic resume follows the rules of
+// ResumeAgent. While the start gate is closed, every mark stays for a later write. A refused
+// resume leaves the agent failed with its loss marked, as sprint 9 does.
+func (s *Service) resumeMarkedAgents(ctx context.Context, tx *store.Tx, machineID string) error {
+	if s.commands == nil {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+SELECT id, resume_mark FROM agents WHERE machine_id = $1 AND resume_mark IS NOT NULL
+ORDER BY role <> 'lead', id`, machineID)
+	if err != nil {
+		return err
+	}
+	type markedAgent struct {
+		ID, Mark string
+	}
+	marked, err := pgx.CollectRows(rows, pgx.RowToStructByPos[markedAgent])
+	if err != nil {
+		return err
+	}
+	for _, agent := range marked {
+		// A savepoint keeps a refusal that comes after a write from leaving any part of it.
+		if _, err := tx.Exec(ctx, "SAVEPOINT automatic_resume"); err != nil {
+			return err
+		}
+		_, err := s.resumeLocked(ctx, tx, machineID, agent.ID, resumeRequest{automatic: true, withoutTurn: agent.Mark == "without_turn"})
+		switch {
+		case err == nil:
+			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {
+				return err
+			}
+		case errors.Is(err, errResumeNotReady):
+			// The start gate is closed for the whole machine, so every mark waits.
+			_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume")
+			return err
+		case automaticResumeRefused(err):
+			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
+				return err
+			}
+			if err := s.refuseAutomaticResume(ctx, tx, agent.ID); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
+// automaticResumeRefused reports whether an error refuses an automatic resume, as it would refuse
+// the owner's Resume, rather than fail the write.
+func automaticResumeRefused(err error) bool {
+	for _, refusal := range []error{
+		errResumeAgentLive, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
+	} {
+		if errors.Is(err, refusal) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseAutomaticResume clears the mark of an agent whose automatic resume was refused. The agent
+// stays failed with its loss marked, so the bell names it. Its waiting messages are marked as not
+// delivered, and its lead hears of its end, as in sprint 9.
+func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string) error {
+	var reason string
+	var lastTurn int64
+	err := tx.QueryRow(ctx, `
+UPDATE agents SET resume_mark = NULL WHERE id = $1 AND resume_mark IS NOT NULL
+RETURNING failure_reason, last_turn`, agentID).Scan(&reason, &lastTurn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		return err
+	}
+	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
+		return err
+	}
+	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "failed", FailureReason: reason})
 }
 
 // composeResumeInstructions composes the instructions of the agent's role again, from the files

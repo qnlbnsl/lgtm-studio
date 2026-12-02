@@ -277,7 +277,10 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 
 // withholdWaitingMessages marks every message of an agent that still waits as not delivered and
 // adds its note. An agent that ended will never receive such a message: after a client restart
-// the old runner may have died before it wrote it, and no MessageDelivered follows.
+// the old runner may have died before it wrote it, and no MessageDelivered follows. An agent that
+// is marked to resume by itself keeps its waiting messages instead, because its automatic resume
+// sends them again: settleLeadState leaves them, and only a refused automatic resume withholds
+// them here.
 func withholdWaitingMessages(ctx context.Context, tx *store.Tx, agentID string) error {
 	rows, err := tx.Query(ctx, "SELECT item, start_id FROM agent_waiting_messages WHERE agent_id = $1 ORDER BY item", agentID)
 	if err != nil {

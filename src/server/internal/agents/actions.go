@@ -7,7 +7,9 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -43,17 +45,115 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	if !validMessageText(body) {
 		return nil, agentActionError(connect.CodeInvalidArgument, "The goal or message is invalid.")
 	}
+	taskIDs, err := s.checkMessageReferences(ctx, agentID, body, req.Msg.GetReferences())
+	if err != nil {
+		return nil, err
+	}
 	response := new(webv1.SendMessageResponse)
-	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
+	err = s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
-			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, body)
+			text, err := referencedText(ctx, tx, agentID, body, taskIDs)
+			if err != nil {
+				return err
+			}
+			delivered, err := s.deliverMessage(ctx, tx, machine.ID, lead, ownerMessage, text)
 			response.Turn, response.Item = delivered.Turn, delivered.Item
 			return err
-		}, body)
+		}, append([]string{body}, taskIDs...)...)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
+}
+
+// maxMessageReferences is the most references that one message of the owner carries.
+const maxMessageReferences = 16
+
+// checkMessageReferences checks the references of the owner's message before the keyed write, and
+// returns the identifiers of the tasks that they name, in their order. In sprint A a reference
+// names a task of the agent's project. A message and the block of its tasks together stay within
+// the limit of a message. A reference that breaks a rule is refused with invalid_argument.
+func (s *Service) checkMessageReferences(ctx context.Context, agentID, body string, refs []*webv1.MessageReference) ([]string, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	if len(refs) > maxMessageReferences {
+		return nil, agentActionError(connect.CodeInvalidArgument, "A message names at most 16 tasks.")
+	}
+	taskIDs := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		id := ref.GetTaskId()
+		if !validTaskReference(id) {
+			return nil, agentActionError(connect.CodeInvalidArgument, "Each reference must name a task.")
+		}
+		taskIDs = append(taskIDs, id)
+	}
+	var text string
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		text, err = referencedText(ctx, tx, agentID, body, taskIDs)
+		return err
+	})
+	switch {
+	case errors.Is(err, errReferenceUnknown):
+		return nil, agentActionError(connect.CodeInvalidArgument, errReferenceUnknown.Error())
+	case err != nil:
+		return nil, agentActionWriteError(err)
+	case !validMessageText(text):
+		return nil, agentActionError(connect.CodeInvalidArgument, "The message and the lines of its tasks are longer than 32,768 bytes.")
+	}
+	return taskIDs, nil
+}
+
+var errReferenceUnknown = store.NewDomainError("A reference names no task of the agent's project.")
+
+// validTaskReference reports whether a reference's identifier can name a task.
+func validTaskReference(id string) bool {
+	return id != "" && len(id) <= 128 && utf8.ValidString(id) &&
+		!strings.ContainsFunc(id, func(r rune) bool { return r < 0x21 || r == 0x7f })
+}
+
+// referencedText adds the fixed block of the referenced tasks to the owner's message: each task's
+// label, title, state and holder, as they are in the caller's transaction. The Board part owns the
+// tables of sprints and tasks. A message whose block would pass the limit of a message is cut to it.
+func referencedText(ctx context.Context, q machines.Querier, agentID, body string, taskIDs []string) (string, error) {
+	if len(taskIDs) == 0 {
+		return body, nil
+	}
+	var b strings.Builder
+	b.WriteString(body + "\n\nThe message names these tasks of the project:")
+	for _, id := range taskIDs {
+		var sprint, number int
+		var title, state string
+		var holder *string
+		err := q.QueryRow(ctx, `
+SELECT s.number, t.number, t.title, t.state, h.name
+FROM tasks t
+JOIN sprints s ON s.id = t.sprint_id
+JOIN agents a ON a.id = $2 AND a.project_id = t.project_id
+LEFT JOIN agents h ON h.id = t.holder_agent_id
+WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", errReferenceUnknown
+		}
+		if err != nil {
+			return "", err
+		}
+		held := "held by no agent"
+		if holder != nil {
+			held = "held by " + *holder
+		}
+		b.WriteString("\n- Task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " + state + ", " + held + ".")
+	}
+	text := b.String()
+	if len(text) > messageTextLimit {
+		end := messageTextLimit
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
+	}
+	return text, nil
 }
 
 // CancelReply queues cancellation only for the exact active turn named in the request.

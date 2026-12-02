@@ -73,10 +73,14 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 		return nil
 	}
 
+	// A start that resumed a session without a turn becomes idle, and every other start works on
+	// its opening turn.
 	_, err = tx.Exec(ctx, `
 UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
-    started_at = clock_timestamp(), state = 'working', active_turn = start_turn,
-    state_thread_revision = thread_revision,
+    started_at = clock_timestamp(),
+    state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
+    active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
+    start_without_turn = false, state_thread_revision = thread_revision,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
     worktree_path = CASE WHEN branch IS NULL THEN NULL ELSE coalesce($7, worktree_path) END
 WHERE id = $1`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
@@ -180,7 +184,11 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 		return err
 	}
 	if intent != nil && intent.unknownStart {
-		return s.deleteStopIntent(ctx, tx, machineID, agentID, startID)
+		if err := s.deleteStopIntent(ctx, tx, machineID, agentID, startID); err != nil {
+			return err
+		}
+		// The cleanup of an unknown start may open the start gate that held the automatic resumes.
+		return s.resumeMarkedAgentsWhenReady(ctx, tx, machineID)
 	}
 
 	lead, err := readLeadForReport(ctx, tx, machineID, agentID, startID)
@@ -225,10 +233,29 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		}
 	case reason == "client_restarted":
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_RESTARTED
+	case reason == "machine_restarted":
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_MACHINE_RESTARTED
+	case reason == "client_updated":
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_CLIENT_UPDATED
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
-	return s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note)
+	if err := s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note); err != nil {
+		return err
+	}
+	if state != "failed" || !resumesByItself(reason) {
+		return nil
+	}
+	// The agent is marked to resume by itself. Before the inventory of the current stream the
+	// start gate is closed, and the inventory resumes it. A report that arrives after the
+	// inventory, such as a failed handover, resumes it now.
+	return s.resumeMarkedAgentsWhenReady(ctx, tx, machineID)
+}
+
+// resumesByItself reports whether an agent that failed for the stored reason resumes by itself:
+// after a restart of the machine, and after a new client program could not keep it.
+func resumesByItself(reason string) bool {
+	return reason == "machine_restarted" || reason == "client_updated"
 }
 
 // RunChanged runs when a new client process of the machine becomes its ready run. It fails no
@@ -258,11 +285,15 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 }
 
 // settleLeadState stores an agent's new state and note without passing a worker's end on. A
-// failure of a restart of the client, "client restarted" or "start interrupted", marks the time of
-// the loss, which a resume clears.
+// failure of a restart, "client restarted", "start interrupted", "machine restarted" or "client
+// updated", marks the time of the loss, which a resume clears. A failure that resumes by itself
+// also marks the agent to be resumed: with a turn when a turn was active, a message waited or the
+// start never began, and without a turn otherwise. Its waiting messages then stay, so that the
+// automatic resume sends them again.
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind) error {
 	refresh := link.UseFeedRefresh(ctx)
-	if state == "failed" || state == "stopped" {
+	marked := state == "failed" && resumesByItself(reason)
+	if (state == "failed" || state == "stopped") && !marked {
 		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
 			return err
 		}
@@ -277,12 +308,20 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 			return err
 		}
 	}
+	// The mark reads the active turn as it was before this write.
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
-    lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('client_restarted', 'start_interrupted')
-        THEN transaction_timestamp() ELSE lost_at END
-WHERE id = $1`, agentID, state, reason, beforeStart, held)
+    start_without_turn = false,
+    lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('client_restarted', 'start_interrupted', 'machine_restarted', 'client_updated')
+        THEN transaction_timestamp() ELSE lost_at END,
+    resume_mark = CASE
+        WHEN NOT $6 THEN NULL
+        WHEN active_turn IS NULL AND NOT $4 AND session_id IS NOT NULL
+            AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1) THEN 'without_turn'
+        ELSE 'with_turn'
+    END
+WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 	if err != nil {
 		return err
 	}
@@ -347,6 +386,9 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		// The harness is signed in with another account than the one the start expected. The
 		// watch publishes it as AGENT_FAILURE_REASON_ACCOUNT_CHANGED.
 		return "account_changed"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
+		// The machine restarted before the start finished. The agent resumes by itself.
+		return "machine_restarted"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:
@@ -368,6 +410,12 @@ func leadEndReason(reason linkv1.AgentReportReason) string {
 		return "cancel_ignored"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_RESTARTED:
 		return "client_restarted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
+		// The machine restarted under the agent. The agent resumes by itself.
+		return "machine_restarted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CLIENT_UPDATED:
+		// A new client program could not keep the agent. The agent resumes by itself.
+		return "client_updated"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:
 		return "other"
 	default:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
 const (
@@ -60,6 +62,10 @@ var (
 	errWorkerUnknown      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
 	errWorkerEnded        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
 	errWorkerLeadWorktree = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
+	errWorkerFallbacks    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
+		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
+	errWorkerUsageLimit = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT, "Every permitted harness, model "+
+		"and effort is close to a usage limit of its account.")
 )
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
@@ -72,6 +78,9 @@ type WorkerStart struct {
 	Task string
 	// Harness is the harness slug, claude or codex. It may differ from the lead's.
 	Harness string
+	// FallbackHarnesses are the harnesses to try in order when every choice of Harness is close to
+	// a usage limit. They cannot be combined with ModelID or EffortID.
+	FallbackHarnesses []string
 	// ModelID and EffortID are what the lead named. When ModelID is absent, the selection
 	// registry chooses the model and the effort by harness, role and Complexity, and a named
 	// EffortID overrides the registry's effort.
@@ -98,6 +107,9 @@ type StartedWorker struct {
 	// ModelID and EffortID are what the worker starts with, whether the lead named them or the
 	// registry chose them. They are empty for the adapter's defaults.
 	ModelID, EffortID string
+	// Harness is the harness that the worker starts on: the named one, or a fallback that usage
+	// selected.
+	Harness string
 }
 
 // StartWorker stores a worker, its first item, its start, its hold, its role instructions and the
@@ -128,6 +140,10 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	}
 	if request.PermissionLevel != webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED && !validPermissionLevel(request.PermissionLevel) {
 		return StartedWorker{}, errWorkerLevelTooHigh
+	}
+	if !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
+		request.ModelID != nil || request.EffortID != nil) {
+		return StartedWorker{}, errWorkerFallbacks
 	}
 	machine, err := s.registry.Lock(ctx, tx, machineID)
 	if err != nil {
@@ -165,18 +181,13 @@ SELECT role, state, project_id, permission_level, branch, worktree_path FROM age
 		return StartedWorker{}, errWorkerLevelTooHigh
 	}
 	// A worker runs on any harness that a lead can run on, whatever its lead's harness is. The
-	// model and the effort must be in the machine's latest description, as for CreateProject.
-	if !leadHarness(request.Harness) {
-		return StartedWorker{}, errWorkerChoice
-	}
-	description, err := readLeadHarnessDescription(ctx, tx, machineID, request.Harness)
+	// model and the effort must be in the machine's latest description, as for CreateProject, and
+	// the account of the harness must not be close to a usage limit.
+	launch, accountID, err := s.chooseWorkerLaunch(ctx, tx, machineID, request, roleText)
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	modelID, effortID := selectWorkerChoice(request, roleText, description)
-	if !supportsLeadSelection(request.Harness, description, modelID.id(), effortID.id()) {
-		return StartedWorker{}, errWorkerChoice
-	}
+	modelID, effortID := optionalChoice(launch.Model), optionalChoice(launch.Effort)
 
 	var facts linkv1.Facts
 	if err := proto.Unmarshal(machine.Facts, &facts); err != nil {
@@ -220,7 +231,7 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	}
 	worker := StartedWorker{
 		ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
-		ModelID: modelID.id(), EffortID: effortID.id(),
+		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness,
 	}
 	if !request.InLeadCheckout {
 		if worker.Branch == nil {
@@ -236,11 +247,13 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 	}
 
 	start := &linkv1.StartAgent{
-		AgentId: workerID, Harness: request.Harness, ResolvedPath: resolvedPath, FirstCommit: firstCommit,
-		Goal: request.Task, ModelId: modelID.pointer(), EffortId: effortID.pointer(),
+		AgentId: workerID, Harness: launch.Harness, ResolvedPath: resolvedPath, FirstCommit: firstCommit,
+		Goal: request.Task, ModelId: modelID, EffortId: effortID,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// The task is the worker's first thread item, so it opens turn 1.
 		OpeningTurn: 1,
+		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
+		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
@@ -254,6 +267,11 @@ WHERE p.id = $1 AND p.machine_id = $2`, lead.projectID, machineID).Scan(&folderI
 		}
 		start.InstructionsSha256 = instructions.Hash()
 	}
+	// The start expects the account whose usage the choice was checked against.
+	if accountID != "" {
+		start.AccountId = proto.String(accountID)
+	}
+	binding, binds := s.commands.(accountStartBinding)
 
 	const firstTurn, firstRevision int64 = 1, 1
 	if _, err := tx.Exec(ctx, `
@@ -262,7 +280,7 @@ INSERT INTO agents (
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision,
     role, started_by_agent_id, task, branch
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
-		workerID, lead.projectID, machineID, worker.Name, request.Harness, modelID.pointer(), effortID.pointer(),
+		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch); err != nil {
 		return StartedWorker{}, err
 	}
@@ -273,6 +291,11 @@ INSERT INTO agents (
 	}
 	if err := s.BindLeadStart(ctx, tx, workerID, worker.StartID); err != nil {
 		return StartedWorker{}, err
+	}
+	if binds {
+		if err := binding.AgentStartEnqueued(ctx, tx, machineID, worker.StartID, start); err != nil {
+			return StartedWorker{}, err
+		}
 	}
 	if s.roles != nil {
 		if err := instructions.Save(ctx, tx, machineID, workerID, worker.StartID); err != nil {
@@ -314,49 +337,75 @@ func (r WorkerStart) GetEffortID() string {
 	return *r.EffortID
 }
 
-// workerChoice is a model or an effort that may be absent for the adapter's default.
-type workerChoice struct {
-	value   string
-	present bool
-}
-
-func namedChoice(id *string) workerChoice {
-	if id == nil {
-		return workerChoice{}
-	}
-	return workerChoice{value: *id, present: true}
-}
-
-// id returns the identifier, or an empty string for the adapter's default.
-func (c workerChoice) id() string { return c.value }
-
-func (c workerChoice) pointer() *string {
-	if !c.present {
+// optionalChoice turns a chosen model or effort into the start's field: absent for the adapter's
+// default.
+func optionalChoice(id string) *string {
+	if id == "" {
 		return nil
 	}
-	return proto.String(c.value)
+	return proto.String(id)
 }
 
-// selectWorkerChoice returns the model and the effort that a worker starts with. A lead that
-// names a model chooses both parts itself. Otherwise the first entry of the selection registry
-// whose model and effort the description offers is taken, with a named effort in place of the
-// entry's effort. When no entry is offered, the adapter's default model is used with the named
-// effort, if any. The caller checks the result against the description.
-func selectWorkerChoice(request WorkerStart, role string, description *webv1.HarnessDescription) (model, effort workerChoice) {
-	model, effort = namedChoice(request.ModelID), namedChoice(request.EffortID)
-	if model.present {
-		return model, effort
+// chooseWorkerLaunch returns the harness, the model and the effort that a worker starts with, and
+// the account that its start expects. For each harness, a named model is the only choice;
+// otherwise the selection registry's entries come first, with a named effort in place of an
+// entry's effort, and the adapter's default model last. The first choice that the machine's latest
+// description offers and that its account's usage does not exclude is taken.
+//
+// The named harness comes first. Only when usage excluded every choice that it offers are the
+// lead's fallbacks tried, in order; a fallback that offers no choice is passed over. When no
+// fallback remains, the refusal is the usage refusal. A named harness that offers no choice keeps
+// the refusal of the choice.
+//
+// Link's account binding names the account of each harness, and the Usage part, when registered,
+// provides it. An account of unknown identity, or without a reading, excludes nothing.
+func (s *Service) chooseWorkerLaunch(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart, role string) (selection.Candidate, string, error) {
+	if !leadHarness(request.Harness) {
+		return selection.Candidate{}, "", errWorkerChoice
 	}
-	for _, choice := range selection.Shipped().Choices(request.Harness, role, request.Complexity) {
-		candidate := workerChoice{value: choice.Effort, present: true}
-		if effort.present {
-			candidate = effort
+	now := time.Now()
+	for i, harness := range append([]string{request.Harness}, request.FallbackHarnesses...) {
+		description, err := readLeadHarnessDescription(ctx, tx, machineID, harness)
+		if err != nil {
+			return selection.Candidate{}, "", err
 		}
-		if supportsLeadSelection(request.Harness, description, choice.Model, candidate.value) {
-			return workerChoice{value: choice.Model, present: true}, candidate
+		accountID, limits, err := s.workerAccount(ctx, tx, machineID, harness)
+		if err != nil {
+			return selection.Candidate{}, "", err
+		}
+		launch, outcome := selection.Choose(
+			selection.Shipped().Candidates(harness, role, request.Complexity, request.ModelID, request.EffortID), now,
+			func(candidate selection.Candidate) bool {
+				return supportsLeadSelection(harness, description, candidate.Model, candidate.Effort)
+			}, limits)
+		switch {
+		case outcome == selection.Chosen:
+			return launch, accountID, nil
+		case outcome == selection.Unavailable && i == 0:
+			return selection.Candidate{}, "", errWorkerChoice
 		}
 	}
-	return model, effort
+	return selection.Candidate{}, "", errWorkerUsageLimit
+}
+
+// workerAccount returns the account that a new start of the harness would expect, and its usage.
+// Link's binding names the slot's current account; without a binding, or for an account of unknown
+// identity, both are empty and nothing is excluded.
+func (s *Service) workerAccount(ctx context.Context, tx *store.Tx, machineID, harness string) (string, selection.Usage, error) {
+	binding, binds := s.commands.(accountStartBinding)
+	if !binds {
+		return "", nil, nil
+	}
+	// A start without an agent of its own has no earlier binding, so the slot's binding answers.
+	probe := &linkv1.StartAgent{Harness: harness}
+	if err := binding.PrepareAgentStart(ctx, tx, machineID, probe); err != nil || probe.GetAccountId() == "" {
+		return "", nil, err
+	}
+	account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
+	if err != nil || !found || account.AccountID != probe.GetAccountId() {
+		return probe.GetAccountId(), nil, err
+	}
+	return account.AccountID, account, nil
 }
 
 // serverBranch is the branch that the server chooses for a worker without one, such as
@@ -481,17 +530,21 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 }
 
 // workerChanged passes a change of an agent to the registered function when another agent started
-// it: a worker, or the lead of a project that the repository agent started.
+// it: a worker, or the lead of a project that the repository agent started. The end of an agent
+// that is marked to resume by itself is not passed on: its lead hears of it only when the
+// automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
 	if s.workerChanges == nil {
 		return nil
 	}
 	var leadID *string
-	if err := tx.QueryRow(ctx, "SELECT machine_id, started_by_agent_id, role = 'lead' FROM agents WHERE id = $1", agentID).
-		Scan(&change.MachineID, &leadID, &change.ProjectLead); err != nil {
+	var resumesByItself bool
+	if err := tx.QueryRow(ctx, `
+SELECT machine_id, started_by_agent_id, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
+		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself); err != nil {
 		return err
 	}
-	if leadID == nil {
+	if leadID == nil || (change.Kind == WorkerEnded && resumesByItself) {
 		return nil
 	}
 	change.WorkerID, change.LeadID = agentID, *leadID

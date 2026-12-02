@@ -2,11 +2,16 @@ package teams
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -57,7 +62,89 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 	if text == "" {
 		return nil
 	}
-	return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, text)
+	lines, err := noticeTaskLines(ctx, tx, change)
+	if err != nil {
+		return err
+	}
+	return n.sender.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, withTaskLines(text, lines))
+}
+
+// noticeTaskLines composes the lines of a notice about the worker's tasks on the board. The notice
+// of a turn names each task that the worker finished in that turn with its outcome, and the task it
+// still holds unfinished. The notice of a worker that stopped or failed names the task whose claim
+// stays with it. Other notices have no such lines. The Board part owns the tables of tasks.
+func noticeTaskLines(ctx context.Context, tx *store.Tx, change agents.WorkerChange) (string, error) {
+	var lines []string
+	switch change.Kind {
+	case agents.WorkerTurnEnded:
+		// A task was finished in the turn when the worker's finish came after the turn's first item.
+		rows, err := tx.Query(ctx, `
+SELECT s.number, t.number, t.title, e.outcome
+FROM task_events e
+JOIN tasks t ON t.id = e.task_id
+JOIN sprints s ON s.id = t.sprint_id
+WHERE e.agent_id = $1 AND e.kind = $3 AND e.outcome IS NOT NULL
+    AND e.at >= (SELECT min(i.began_at) FROM thread_items i WHERE i.agent_id = $1 AND i.turn = $2)
+ORDER BY e.at, s.number, t.number, e.number`, change.WorkerID, change.Turn, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED))
+		if err != nil {
+			return "", err
+		}
+		finished, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+			var sprint, number int
+			var title string
+			var outcome int32
+			err := row.Scan(&sprint, &number, &title, &outcome)
+			return "It finished task " + strconv.Itoa(sprint) + "." + strconv.Itoa(number) + ", " + title + ": " +
+				outcomeWord(linkv1.TaskOutcome(outcome)) + ".", err
+		})
+		if err != nil {
+			return "", err
+		}
+		lines = finished
+		held, found, err := board.HeldTask(ctx, tx, change.WorkerID)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			lines = append(lines, "It still holds task "+held.Label+", "+held.Title+", unfinished.")
+		}
+	case agents.WorkerEnded:
+		held, found, err := board.HeldTask(ctx, tx, change.WorkerID)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			lines = append(lines, "Its claim of task "+held.Label+", "+held.Title+", stays with it.")
+		}
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// withTaskLines puts the task lines of a notice after its first line, so that the worker's answer
+// still follows after an empty line.
+func withTaskLines(text, lines string) string {
+	if lines == "" {
+		return text
+	}
+	first, rest, found := strings.Cut(text, "\n")
+	if !found {
+		return text + "\n" + lines
+	}
+	return first + "\n" + lines + "\n" + rest
+}
+
+// outcomeWord names the outcome of a finished task in a notice.
+func outcomeWord(outcome linkv1.TaskOutcome) string {
+	switch outcome {
+	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
+		return "complete"
+	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
+		return "blocked"
+	case linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF:
+		return "handoff"
+	default:
+		return "finished"
+	}
 }
 
 // noticeText composes the server's fixed notice of one change. Its first line names the worker,

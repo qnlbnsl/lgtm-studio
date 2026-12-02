@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -13,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -100,35 +103,55 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: refusal.Kind, Sentence: refusal.Sentence,
 		}}}, nil
 	}
+	var boardRefusal *board.Refusal
+	if errors.As(err, &boardRefusal) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+			Kind: boardRefusal.Kind, Sentence: boardRefusal.Sentence,
+		}}}, nil
+	}
 	return reply, err
 }
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
+	if set, ok := boardToolSet(req); ok {
+		return p.runBoard(ctx, tx, machineID, leadID, set, req)
+	}
 	if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
 		return nil, err
 	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
+		// A worker started on a task of the board receives the task's brief as its first message.
+		task, err := p.startTask(ctx, tx, leadID, request)
+		if err != nil {
+			return nil, err
+		}
 		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
-			LeadID:          leadID,
-			Role:            agentRole(request.GetRole()),
-			Task:            request.GetTask(),
-			Harness:         request.GetHarness(),
-			ModelID:         request.ModelId,
-			EffortID:        request.EffortId,
-			Complexity:      request.GetComplexity(),
-			PermissionLevel: webv1.PermissionLevel(request.GetPermissionLevel()),
-			Branch:          request.Branch,
-			InLeadCheckout:  request.GetInLeadCheckout(),
+			LeadID:  leadID,
+			Role:    agentRole(request.GetRole()),
+			Task:    task,
+			Harness: request.GetHarness(),
+			// The fallbacks are passed as the lead ordered them. The Agents part checks the list.
+			FallbackHarnesses: request.GetFallbackHarnesses(),
+			ModelID:           request.ModelId,
+			EffortID:          request.EffortId,
+			Complexity:        request.GetComplexity(),
+			PermissionLevel:   webv1.PermissionLevel(request.GetPermissionLevel()),
+			Branch:            request.Branch,
+			InLeadCheckout:    request.GetInLeadCheckout(),
 		})
+		if err != nil {
+			return nil, err
+		}
+		label, err := p.holdStartTask(ctx, tx, leadID, request, started.ID)
 		if err != nil {
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
-			ModelId: started.ModelID, EffortId: started.EffortID,
+			ModelId: started.ModelID, EffortId: started.EffortID, Harness: started.Harness, TaskLabel: label,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:
@@ -190,7 +213,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: result}}, nil
 
 	default:
-		// Link admits only the five tools, so this is a request that Link would have refused.
+		// Link admits only the tools of the contract, so this is a request that Link would have refused.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The call names no tool."))
 	}
 }
@@ -260,6 +283,7 @@ var failureSentences = map[string]string{
 	"session_missing":        "The saved session is missing.",
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
+	"account_changed":        "The harness is signed in with another account than the one the start expected.",
 }
 
 // FailureSentence returns the server's fixed sentence for a stored failure reason of an agent.
@@ -268,4 +292,269 @@ func FailureSentence(reason string) string {
 		return sentence
 	}
 	return "The agent errored for another reason."
+}
+
+// The tools of the Board, from stage 1, part 3.
+
+// toolSet is the set of tools that a tool of the Board belongs to.
+type toolSet int
+
+const (
+	// setLead holds the tools of a lead only.
+	setLead toolSet = iota + 1
+	// setWorker holds the tools of a worker only.
+	setWorker
+	// setEvery holds the tools that every agent with tools has.
+	setEvery
+)
+
+var (
+	errBoardMissing = errors.New("The Board part is not installed.")
+	errNotALead     = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, Sentence: "Only a lead has this tool."}
+	errNotAWorker   = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER, Sentence: "Only a worker has this tool."}
+)
+
+// withBoard carries the Board part beside the record of workers. SetBoard installs it.
+type withBoard struct {
+	Workers
+	work *board.Board
+}
+
+// SetBoard installs the Board part, whose sprints, tasks and posts the tools of the Board use, and
+// which keeps the task of a worker that start_worker starts on a task. Call it once, before the
+// server serves. Without it, those tools answer that the Board is not installed.
+func (p *Part) SetBoard(work *board.Board) {
+	if wrapped, ok := p.workers.(withBoard); ok {
+		p.workers = wrapped.Workers
+	}
+	p.workers = withBoard{Workers: p.workers, work: work}
+}
+
+// work returns the installed Board part, or nil.
+func (p *Part) work() *board.Board {
+	if wrapped, ok := p.workers.(withBoard); ok {
+		return wrapped.work
+	}
+	return nil
+}
+
+// boardToolSet returns the set of a tool of the Board, or false for another tool.
+func boardToolSet(req *linkv1.CallToolRequest) (toolSet, bool) {
+	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
+		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask:
+		return setLead, true
+	case *linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask:
+		return setWorker, true
+	case *linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask,
+		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
+		return setEvery, true
+	default:
+		return 0, false
+	}
+}
+
+// runBoard answers a tool of the Board. The caller is a working lead or worker of the machine. A
+// tool of the other set is refused as "not a lead" or "not a worker". The Board checks every other
+// rule, and its refusal becomes the reply's refusal.
+func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID string, set toolSet, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	work := p.work()
+	if work == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errBoardMissing)
+	}
+	role, err := agents.CheckToolAgent(ctx, tx, machineID, callerID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case set == setLead && role != "lead":
+		return nil, errNotALead
+	case set == setWorker && role == "lead":
+		return nil, errNotAWorker
+	}
+
+	reply := &linkv1.CallToolResponse{}
+	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_PlanSprint:
+		result, err := work.PlanSprint(ctx, tx, callerID, tool.PlanSprint)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_PlanSprint{PlanSprint: result}
+	case *linkv1.CallToolRequest_UpdateSprint:
+		result, err := work.UpdateSprint(ctx, tx, callerID, tool.UpdateSprint)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_UpdateSprint{UpdateSprint: result}
+	case *linkv1.CallToolRequest_MoveSprint:
+		result, err := work.MoveSprint(ctx, tx, callerID, tool.MoveSprint)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_MoveSprint{MoveSprint: result}
+	case *linkv1.CallToolRequest_AddTasks:
+		result, err := work.AddTasks(ctx, tx, callerID, tool.AddTasks)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_AddTasks{AddTasks: result}
+	case *linkv1.CallToolRequest_UpdateTask:
+		result, err := work.UpdateTask(ctx, tx, callerID, tool.UpdateTask)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_UpdateTask{UpdateTask: result}
+	case *linkv1.CallToolRequest_AssignTask:
+		result, err := p.assignTask(ctx, tx, work, machineID, callerID, tool.AssignTask)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_AssignTask{AssignTask: result}
+	case *linkv1.CallToolRequest_ListTasks:
+		result, err := work.ListTasks(ctx, tx, callerID, tool.ListTasks)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_ListTasks{ListTasks: result}
+	case *linkv1.CallToolRequest_ReadTask:
+		result, err := work.ReadTask(ctx, tx, callerID, tool.ReadTask)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_ReadTask{ReadTask: result}
+	case *linkv1.CallToolRequest_ClaimTask:
+		result, err := work.ClaimTask(ctx, tx, callerID, tool.ClaimTask)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_ClaimTask{ClaimTask: result}
+	case *linkv1.CallToolRequest_FinishTask:
+		result, err := work.FinishTask(ctx, tx, callerID, tool.FinishTask)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_FinishTask{FinishTask: result}
+	case *linkv1.CallToolRequest_Post:
+		result, err := work.Post(ctx, tx, callerID, tool.Post)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_Post{Post: result}
+	case *linkv1.CallToolRequest_ReadPosts:
+		result, err := work.ReadPosts(ctx, tx, callerID, tool.ReadPosts)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_ReadPosts{ReadPosts: result}
+	}
+	return reply, nil
+}
+
+// assignTask gives a task to a living worker of the lead that holds none. The Board checks the
+// rules first, so the brief is delivered only when the assignment will hold. The brief steers the
+// worker's turn, or begins a turn of an idle worker.
+func (p *Part) assignTask(ctx context.Context, tx *store.Tx, work *board.Board, machineID, leadID string, req *linkv1.AssignTaskRequest) (*linkv1.AssignTaskResult, error) {
+	if err := work.CheckAssignTask(ctx, tx, leadID, req); err != nil {
+		return nil, err
+	}
+	brief, err := board.Brief(ctx, tx, req.GetTaskId())
+	if err != nil {
+		return nil, err
+	}
+	delivered, err := p.workers.MessageWorker(ctx, tx, machineID, leadID, req.GetWorkerId(), brief)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := work.AssignTask(ctx, tx, leadID, req); err != nil {
+		return nil, err
+	}
+	delivery := linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED
+	if delivered.Turn == delivered.Item {
+		delivery = linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN
+	}
+	return &linkv1.AssignTaskResult{Delivery: delivery, Turn: delivered.Turn}, nil
+}
+
+// maxFirstMessageBytes is the largest first message of a worker, as StartWorker allows.
+const maxFirstMessageBytes = 32_768
+
+// startTask returns the first message of a worker that start_worker starts: the lead's task, or,
+// for a task of the board, the brief that the server composes, followed by the lead's words when it
+// wrote any. The Board refuses a task that the role cannot take or that is not ready, before the
+// worker exists. A role that is not a worker's role is left to StartWorker's refusal.
+func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
+	if request.TaskId == nil {
+		return request.GetTask(), nil
+	}
+	work := p.work()
+	if work == nil {
+		return "", connect.NewError(connect.CodeUnimplemented, errBoardMissing)
+	}
+	role := storedRole(request.GetRole())
+	if role == "" {
+		return request.GetTask(), nil
+	}
+	if err := work.CheckStartTask(ctx, tx, leadID, request.GetTaskId(), role); err != nil {
+		return "", err
+	}
+	brief, err := board.Brief(ctx, tx, request.GetTaskId())
+	if err != nil {
+		return "", err
+	}
+	words := strings.TrimSpace(request.GetTask())
+	if words == "" {
+		return brief, nil
+	}
+	const heading = "\n\nYour lead adds:\n"
+	room := maxFirstMessageBytes - len(brief) - len(heading)
+	if room <= 0 {
+		return brief, nil
+	}
+	return brief + heading + cutText(words, room), nil
+}
+
+// holdStartTask gives the task of start_worker to the worker that it started, and returns the
+// task's label. It makes the team's channel on the Message board, so the new worker shows among its
+// members. Without a task it returns no label.
+func (p *Part) holdStartTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest, workerID string) (*string, error) {
+	work := p.work()
+	if work == nil {
+		return nil, nil
+	}
+	var label *string
+	if request.TaskId != nil {
+		assigned, err := work.AssignTask(ctx, tx, leadID, &linkv1.AssignTaskRequest{TaskId: request.GetTaskId(), WorkerId: workerID})
+		if err != nil {
+			return nil, err
+		}
+		label = proto.String(assigned.Label)
+	}
+	return label, board.TeamChanged(ctx, tx, workerID)
+}
+
+// storedRole maps a role of the tools to the stored role of a worker, which the Board reads.
+func storedRole(role linkv1.WorkerRole) string {
+	switch role {
+	case linkv1.WorkerRole_WORKER_ROLE_BUILDER:
+		return "builder"
+	case linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER:
+		return "test_writer"
+	case linkv1.WorkerRole_WORKER_ROLE_REVIEWER:
+		return "reviewer"
+	default:
+		return ""
+	}
+}
+
+// cutText cuts text to at most limit bytes at a complete character.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := max(limit, 0)
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end]
 }

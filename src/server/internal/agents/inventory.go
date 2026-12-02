@@ -32,7 +32,13 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	if err := recordMachineFinalLeads(ctx, tx, machineID); err != nil {
 		return err
 	}
-	return s.queueApprovedStops(ctx, tx, machineID)
+	if err := s.queueApprovedStops(ctx, tx, machineID); err != nil {
+		return err
+	}
+	// Every report of the client's recovery has applied before its inventory, so each agent that a
+	// restart of the machine or a new client program ended is marked by now. The start gate opens
+	// in this write, and the marked agents resume in it.
+	return s.resumeMarkedAgents(ctx, tx, machineID)
 }
 
 // reconcileAgentStarts settles the recorded starts of the machine against its fresh inventory. A
