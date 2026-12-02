@@ -17507,3 +17507,15 @@ What happens: since the keeper (s1-surv-C1), the runner of an agent's session ru
 What must hold: a test can hold a step of a runner inside a keeper, as it could before the keeper.
 Where: `keeper.go`, and a way for the keeper to pass checkpoints to a test, such as a keeper frame or a file hold like the client subprocess's.
 Closed on 2026-12-02: the keeper now relays the checkpoints that only its own runner reaches (`before-prompt-write`, `before-startup-teardown` and `stop-latched`) to the client in a new keeper frame `Checkpoint`, when the client that started it runs with checkpoints. The client gives each one to its own `Checkpoint` and answers with `CheckpointPassed`. A keeper without a client holds the checkpoint for the next client. The client already reaches the other checkpoints of a kept start itself. `TestSprintFiveConversation`, `TestSprintFiveHistoryEffects/LostPromptResult` and `TestSprintFiveTermination/StartupFailureWithChild` pass, and the check in the runner is `TestKeeperRelaysCheckpointToClient`. `TestSprintFiveOutputFilter/Rotation` holds no checkpoint and still fails for issue 1867.
+
+## 1873. The client's link refused every tool call with a list of numbers or enumeration words
+
+Found on 2026-12-02 by item s1-loop-B-X1. State: closed.
+What happened: `OutgoingFilter.reportTextSafe` in `src/client/internal/link/filter.go` treated a repeated field that is neither a message nor a string as unsafe. Every call of `finish_task` with `flags`, `plan_sprint` or `update_sprint` with `statements`, `write_end_result` with `remove_numbers`, and `list_tasks` with `states` was refused before it reached the server, and the agent read "LGTM Studio's server refused the call."
+Closed on 2026-12-02: lists of numbers, enumerations and booleans carry no text and pass the filter; `TestPartThreeBEndResult` and `TestPartThreeBReview` prove it.
+
+## 1874. The client's link refused the note "mode set back"
+
+Found on 2026-12-02 by item s1-perm-X1. State: closed.
+What happened: `validReport` in `src/client/internal/link/replay.go` accepted only the note "permission refused", while the runner emits "mode set back" when it sets back a mode above the agent's level. The refused report also kept the client, and another in-process client of the same test, from exiting within 15 seconds when stopped.
+Closed on 2026-12-02: the link accepts both notes; the permission checks P2 and P4 prove it. Why one client's refused report held another client's exit is not yet explained.

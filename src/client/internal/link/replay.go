@@ -629,7 +629,8 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 		}
 		note := part.Note
 		return note != nil && output.GetKind() == linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE &&
-			note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED &&
+			(note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED ||
+				note.GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK) &&
 			validOptionalReportString(note.Subject, noteSubjectLimit)
 	default:
 		return false

@@ -699,6 +699,9 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 				for i := 0; safe && i < list.Len(); i++ {
 					safe = !f.containsSecret(list.Get(i).String())
 				}
+			case protoreflect.EnumKind, protoreflect.Uint32Kind, protoreflect.Int32Kind, protoreflect.Uint64Kind,
+				protoreflect.Int64Kind, protoreflect.BoolKind:
+				// Numbers and enumerations carry no text, such as the statements and flags of a tool call.
 			default:
 				safe = false
 			}
