@@ -56,6 +56,8 @@ const (
 	maxPagesPerSearch = 4
 	// maxGitHubPage bounds the page number that a page token may carry.
 	maxGitHubPage = 1000
+	// forgetTimeout bounds the removal of a token whose account did not commit.
+	forgetTimeout = 10 * time.Second
 )
 
 // The fixed sentences of the refusals. None of them repeats a value of the request.
@@ -133,26 +135,34 @@ func (s *Service) ConnectGitHub(ctx context.Context, req *connect.Request[lgtmv1
 		return nil, publicError(err)
 	}
 	loginKey := strings.ToLower(login)
-	// The token is kept before the account is stored, so a stored account always had a token.
-	if err := s.secrets.WriteSecret(ctx, secretName(loginKey), []byte(token)); err != nil {
-		return nil, publicError(errVault)
-	}
 	// The fingerprint names the account and not the token, so no part of the token reaches the
-	// receipt. A retry with the same key and a token of the same account returns the receipt.
+	// receipt. A retry with the same key and a token of the same account returns the receipt and
+	// writes nothing, and a key of another request writes nothing either. The token is written
+	// only by the first call of a key, under the lock of the account's row and before the row
+	// commits, so a stored account always had a token.
 	write := receipt(key, lgtmv1connect.ConnectionServiceConnectGitHubProcedure, loginKey)
+	wroteNew := false
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var a account
+		var inserted bool
 		err := tx.QueryRow(ctx, `
 INSERT INTO github_accounts (login_key, login, connected_at, refused)
 VALUES ($1, $2, clock_timestamp(), false)
 ON CONFLICT (login_key) DO UPDATE SET login = EXCLUDED.login, connected_at = EXCLUDED.connected_at, refused = false
-RETURNING login_key, login, connected_at, refused`, loginKey, login).Scan(&a.key, &a.login, &a.connectedAt, &a.refused)
+RETURNING login_key, login, connected_at, refused, xmax = 0`, loginKey, login).Scan(&a.key, &a.login, &a.connectedAt, &a.refused, &inserted)
 		if err != nil {
 			return nil, err
 		}
+		if err := s.secrets.WriteSecret(ctx, secretName(loginKey), []byte(token)); err != nil {
+			return nil, errVault
+		}
+		wroteNew = inserted
 		return proto.Marshal(&lgtmv1.ConnectGitHubResponse{Account: a.message()})
 	})
 	if err != nil {
+		if wroteNew {
+			s.forgetUnstoredToken(ctx, loginKey, err)
+		}
 		return nil, publicError(err)
 	}
 	response := &lgtmv1.ConnectGitHubResponse{}
@@ -160,6 +170,26 @@ RETURNING login_key, login, connected_at, refused`, loginKey, login).Scan(&a.key
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// forgetUnstoredToken deletes the token of a new account whose row did not commit, so that no
+// token stays in OpenBao without a connected account. When the database could not say whether the
+// write committed, or another call stored the account since, the token stays.
+func (s *Service) forgetUnstoredToken(ctx context.Context, loginKey string, cause error) {
+	var failed *store.Error
+	if errors.As(cause, &failed) && failed.Outcome() == store.OutcomeUnknown {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
+	defer cancel()
+	stored := true
+	err := s.store.Read(cleanup, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_accounts WHERE login_key = $1)`, loginKey).Scan(&stored)
+	})
+	if err != nil || stored {
+		return
+	}
+	_ = s.secrets.DeleteSecret(cleanup, secretName(loginKey))
 }
 
 // DisconnectGitHub deletes an account's token from OpenBao and removes the account.

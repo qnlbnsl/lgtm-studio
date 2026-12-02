@@ -173,7 +173,9 @@ SELECT EXISTS (SELECT FROM harness_choices
 		if err := bindAccount(ctx, tx, machineID, harness, description.GetAccountId()); err != nil {
 			return err
 		}
-		if reading := description.GetAccountUsage(); reading != nil && reading.GetAccountId() != "" {
+		// The description's reading counts only for the account that the same description names.
+		if reading := description.GetAccountUsage(); reading != nil && reading.GetAccountId() != "" &&
+			reading.GetAccountId() == description.GetAccountId() {
 			return applyReading(ctx, tx, machineID, reading)
 		}
 		return nil
@@ -273,15 +275,18 @@ VALUES ($1, $2, $3, $4, $5) ON CONFLICT (start_id) DO NOTHING`,
 	return err
 }
 
-// bindAccount points the slot at the described account. A changed or unknown account starts with
-// no reading, no provider decision and no denial; the same account keeps them.
+// bindAccount points the slot at the described account. A changed account, which always carries
+// its own identifier, starts with no reading, no provider decision and no denial; the same account
+// keeps them. A signed-in description without an identifier is a failed read of the account, so a
+// slot that is bound to a known account keeps its binding, its readings, the provider's decision
+// and its denial, as the design's rules for a failed read require.
 func bindAccount(ctx context.Context, tx *store.Tx, machineID, harness, accountID string) error {
 	id := SlotID(machineID, harness)
 	var current string
 	var signedIn bool
 	err := tx.QueryRow(ctx, "SELECT account_id, signed_in FROM usage_accounts WHERE id = $1", id).Scan(&current, &signedIn)
 	switch {
-	case err == nil && signedIn && current == accountID && accountID != "":
+	case err == nil && signedIn && current != "" && (accountID == "" || current == accountID):
 		return nil
 	case err != nil && !errors.Is(err, pgx.ErrNoRows):
 		return err

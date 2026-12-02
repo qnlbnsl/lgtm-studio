@@ -140,6 +140,7 @@ type fixture struct {
 	service *connections.Service
 	github  *gitHub
 	secrets *memorySecrets
+	apiBase string
 }
 
 func newFixture(t *testing.T, schema string) *fixture {
@@ -162,7 +163,7 @@ func newFixture(t *testing.T, schema string) *fixture {
 	if err != nil {
 		t.Fatalf("NewService refused the loopback stand-in: %v", err)
 	}
-	return &fixture{store: s, service: service, github: gh, secrets: secrets}
+	return &fixture{store: s, service: service, github: gh, secrets: secrets, apiBase: api.URL}
 }
 
 func keyed[T any](msg *T, key string) *connect.Request[T] {
@@ -420,5 +421,64 @@ func TestNewServiceChecksTheAPIAddress(t *testing.T) {
 		if _, err := connections.NewService(nil, &memorySecrets{}, connections.Options{APIBase: base}); err != nil {
 			t.Errorf("NewService refused the address %q: %v", base, err)
 		}
+	}
+}
+
+// cancelingSecrets keeps a secret and then cancels the call, so that the account's row does not
+// commit after the token was written.
+type cancelingSecrets struct {
+	*memorySecrets
+	cancel context.CancelFunc
+}
+
+func (c *cancelingSecrets) WriteSecret(ctx context.Context, name string, value []byte) error {
+	err := c.memorySecrets.WriteSecret(ctx, name, value)
+	c.cancel()
+	return err
+}
+
+// TestKeyedConnectWritesTheTokenOnce covers finding m4 of review s1-review-server-usage-api. A
+// request key that was used for another account, and a late retry of an earlier connection, change
+// nothing in OpenBao. A new account whose row does not commit leaves no token behind.
+func TestKeyedConnectWritesTheTokenOnce(t *testing.T) {
+	f := newFixture(t, "connections_keyed")
+	ctx := t.Context()
+	const newerOctoToken = "ghp_octoNEWERtokenThatReplacesTheOld4"
+	f.github.setToken(octoToken, "Octo")
+	f.github.setToken(newerOctoToken, "Octo")
+	f.github.setToken(hubotToken, "Hubot")
+
+	if _, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: octoToken}, "connect-a")); err != nil {
+		t.Fatalf("ConnectGitHub failed: %v", err)
+	}
+	_, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: hubotToken}, "connect-a"))
+	requireCode(t, err, connect.CodeAlreadyExists)
+	if _, ok, _ := f.secrets.ReadSecret(ctx, "github/hubot"); ok {
+		t.Error("A request key of another account left that account's token in OpenBao.")
+	}
+
+	if _, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: newerOctoToken}, "connect-b")); err != nil {
+		t.Fatalf("The newer connection failed: %v", err)
+	}
+	// A late retry of the first connection returns its receipt and keeps the newer token.
+	if _, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: octoToken}, "connect-a")); err != nil {
+		t.Fatalf("The late retry returned %v, want the receipt.", err)
+	}
+	if value, _, _ := f.secrets.ReadSecret(ctx, "github/octo"); !bytes.Equal(value, []byte(newerOctoToken)) {
+		t.Error("A late retry of an earlier connection wrote its token over the newer one.")
+	}
+
+	canceled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	secrets := &cancelingSecrets{memorySecrets: &memorySecrets{values: map[string][]byte{}}, cancel: cancel}
+	service, err := connections.NewService(f.store, secrets, connections.Options{APIBase: f.apiBase})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ConnectGitHub(canceled, keyed(&lgtmv1.ConnectGitHubRequest{Token: hubotToken}, "connect-c")); err == nil {
+		t.Fatal("A connection whose call ended before its row committed succeeded.")
+	}
+	if names := secrets.names(); len(names) != 0 {
+		t.Errorf("A new account whose row did not commit left the secrets %v in OpenBao.", names)
 	}
 }

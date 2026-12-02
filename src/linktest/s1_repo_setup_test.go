@@ -220,8 +220,8 @@ func TestS1RepoBaseBranchAndPlan(t *testing.T) {
 }
 
 // The mounted part of P8. The server lists the ConnectionService, the owner's list of GitHub
-// accounts answers, and a token above its limit is refused before GitHub is asked. The rest of P8
-// needs a stand-in of GitHub's API, and the server has no setting that points it there yet.
+// accounts answers, and a token above its limit is refused before GitHub is asked. The rest of P8,
+// against a stand-in of GitHub's API, is TestS1RepoGitHubAccounts.
 func TestS1RepoGitHubMounted(t *testing.T) {
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})

@@ -114,6 +114,9 @@ type LinkSeams struct {
 	Limits Limits
 	// Listen, when set, opens the listener in place of net.Listen, at the same step of the start.
 	Listen func(network, address string) (net.Listener, error)
+	// GitHubAPI, when set, is the base address of a stand-in of GitHub's API for the Connections
+	// service. Empty means GitHub.
+	GitHubAPI string
 }
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
@@ -361,7 +364,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetReviews(rounds)
 	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
-	connectionService, err := connections.NewService(s, client, connections.Options{})
+	connectionService, err := connections.NewService(s, client, connections.Options{APIBase: seams.GitHubAPI})
 	if err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -417,6 +420,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Connections: connectionService,
 		Requests:    requestService,
 		Streams:     true,
+		// A stop ends each shared stream as promptly as a direct watch.
+		StreamShutdown: st.life,
 	})
 
 	// The last probe comes immediately before the listener opens.

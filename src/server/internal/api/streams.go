@@ -36,8 +36,12 @@ import (
 )
 
 const (
-	// maxSharedStreams bounds the shared streams of one session, such as one for each open tab.
-	maxSharedStreams = 8
+	// maxSharedStreams bounds the shared streams of one session, one for each open tab. Over
+	// HTTP/1.1 the browser's own bound of six connections to one server stops tabs long before
+	// this bound. Over HTTP/2 every tab shares one connection, and this bound is the only one, so
+	// it leaves room for many open tabs. A shared stream costs one goroutine and its watches, and
+	// each of its watches is bounded by maxStreamWatches.
+	maxSharedStreams = 64
 	// maxStreamWatches bounds the live watches of one shared stream. The bell alone holds one watch
 	// of reviews for each project that is not archived, so the bound leaves room for many projects.
 	maxStreamWatches = 512
@@ -51,6 +55,7 @@ const (
 
 const (
 	messageStreamEnded    = "The shared stream has ended."
+	messageServerStopping = "The server is stopping."
 	messageStreamFull     = "The shared stream holds as many watches as it may."
 	messageStreamsFull    = "This session holds as many shared streams as it may."
 	messageNotAWatch      = "The procedure is not a watch of the website."
@@ -66,6 +71,8 @@ type streamHub struct {
 	router   http.Handler
 	sessions *auth.Sessions
 	interval time.Duration
+	// shutdown ends every shared stream when it ends. A nil context never ends.
+	shutdown context.Context
 
 	mu      sync.Mutex
 	streams map[string]*sharedStream
@@ -78,14 +85,23 @@ type sharedStream struct {
 
 	mu      sync.Mutex
 	watches map[uint32]*streamWatch
+	// runs counts the goroutines of the stream's watches. OpenStreams waits for them, so that the
+	// server's join of active handlers also covers the watches of a shared stream.
+	runs sync.WaitGroup
 }
 
 type streamWatch struct {
 	cancel context.CancelFunc
 }
 
-func newStreamHub(router http.Handler, sessions *auth.Sessions) *streamHub {
-	return &streamHub{router: router, sessions: sessions, interval: streamSessionInterval, streams: make(map[string]*sharedStream)}
+func newStreamHub(router http.Handler, sessions *auth.Sessions, shutdown context.Context, interval time.Duration) *streamHub {
+	if shutdown == nil {
+		shutdown = context.Background()
+	}
+	if interval <= 0 {
+		interval = streamSessionInterval
+	}
+	return &streamHub{router: router, sessions: sessions, interval: interval, shutdown: shutdown, streams: make(map[string]*sharedStream)}
 }
 
 // OpenStreams names a new shared stream and then forwards the responses and ends of its watches.
@@ -105,6 +121,14 @@ func (h *streamHub) OpenStreams(ctx context.Context, _ *connect.Request[lgtmv1.O
 		return err
 	}
 	defer h.remove(id)
+	defer func() {
+		// StartStream checks the stream's context under the same lock, so after this cancel it
+		// registers no watch, and every watch that it registered before is counted in runs.
+		shared.mu.Lock()
+		cancel()
+		shared.mu.Unlock()
+		shared.runs.Wait()
+	}()
 
 	send := func(msg *lgtmv1.OpenStreamsResponse) error {
 		return transport.Send(ctx, func() error { return stream.Send(msg) })
@@ -118,6 +142,8 @@ func (h *streamHub) OpenStreams(ctx context.Context, _ *connect.Request[lgtmv1.O
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-h.shutdown.Done():
+			return connect.NewError(connect.CodeUnavailable, errors.New(messageServerStopping))
 		case msg := <-shared.out:
 			if err := send(msg); err != nil {
 				return err
@@ -166,6 +192,7 @@ func (h *streamHub) StartStream(ctx context.Context, req *connect.Request[lgtmv1
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New(messageStreamFull))
 	}
 	shared.watches[id] = watch
+	shared.runs.Add(1)
 	shared.mu.Unlock()
 
 	header := make(http.Header)
@@ -230,6 +257,7 @@ func (h *streamHub) find(id string, verifier auth.Verifier) *sharedStream {
 
 // run forwards one watch until it ends, and sends its end unless the website stopped it.
 func (h *streamHub) run(ctx context.Context, shared *sharedStream, id uint32, watch *streamWatch, procedure string, request []byte, header http.Header) {
+	defer shared.runs.Done()
 	defer watch.cancel()
 	code, message := h.follow(ctx, procedure, request, header, func(frame []byte) bool {
 		return shared.deliver(ctx, &lgtmv1.OpenStreamsResponse{Change: &lgtmv1.OpenStreamsResponse_Frame{
@@ -280,6 +308,10 @@ func (h *streamHub) follow(ctx context.Context, procedure string, request []byte
 	go func() {
 		defer close(served)
 		defer serverEnd.Close()
+		// A direct call's panic ends only its connection, because net/http recovers it. The same
+		// panic here ends only this watch: the pipe closes, and readWatch ends the watch with
+		// internal and its fixed sentence.
+		defer func() { _ = recover() }()
 		h.router.ServeHTTP(w, req)
 	}()
 	stopReading := context.AfterFunc(ctx, func() { _ = readEnd.Close() })

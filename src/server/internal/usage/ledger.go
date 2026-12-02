@@ -83,6 +83,12 @@ func recordTurn(ctx context.Context, tx *store.Tx, machineID, harness, projectID
 		accountKey = SlotID(machineID, harness)
 	}
 	agentID, startID, turn := report.GetAgentId(), report.GetStartId(), int64(report.GetTurn())
+	// Writers of turns take this lock before the sequence gives the turn its number, and hold it
+	// until they commit. Turns therefore become visible in the order of their numbers, so a page's
+	// cutoff names exactly the turns that its first page saw. The lock does not block readers.
+	if _, err := tx.Exec(ctx, "LOCK TABLE usage_turns IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `
 INSERT INTO usage_turns (agent_id, start_id, turn, machine_id, harness, project_id, repository_id, account_id,
     account_key, recorded_at, price_version, has_counts, tokens, priced_tokens, cost_pico_usd)
@@ -243,7 +249,8 @@ func encodePageToken(token pageToken) string {
 }
 
 // readUsage answers a checked query in one read. The first page takes the newest ingested turn as
-// its cutoff, so a turn recorded later never moves a continued page.
+// its cutoff, so a turn recorded later never moves a continued page. recordTurn makes turns visible
+// in the order of their numbers, so no turn below the cutoff commits after the first page.
 func readUsage(ctx context.Context, tx *store.ReadTx, query usageQuery, finding *findingScope) (*webv1.GetUsageResponse, error) {
 	if query.cutoff == 0 {
 		if err := tx.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM usage_turns").Scan(&query.cutoff); err != nil {

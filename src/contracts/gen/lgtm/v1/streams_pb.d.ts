@@ -252,7 +252,7 @@ export declare const StreamService: GenService<{
   /**
    * OpenStreams opens a shared stream. The first response names it. Later responses carry the
    * responses and the ends of its watches. The stream ends with `unauthenticated` when the
-   * session ends. A session holds at most eight shared streams, and a ninth is refused with
+   * session ends. A session holds at most 64 shared streams, and a 65th is refused with
    * `resource_exhausted`.
    *
    * @generated from rpc lgtm.v1.StreamService.OpenStreams

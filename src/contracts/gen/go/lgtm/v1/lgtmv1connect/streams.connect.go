@@ -53,7 +53,7 @@ const (
 type StreamServiceClient interface {
 	// OpenStreams opens a shared stream. The first response names it. Later responses carry the
 	// responses and the ends of its watches. The stream ends with `unauthenticated` when the
-	// session ends. A session holds at most eight shared streams, and a ninth is refused with
+	// session ends. A session holds at most 64 shared streams, and a 65th is refused with
 	// `resource_exhausted`.
 	OpenStreams(context.Context, *connect.Request[v1.OpenStreamsRequest]) (*connect.ServerStreamForClient[v1.OpenStreamsResponse], error)
 	// StartStream starts one watch on a shared stream of the same session. A shared stream that
@@ -126,7 +126,7 @@ func (c *streamServiceClient) StopStream(ctx context.Context, req *connect.Reque
 type StreamServiceHandler interface {
 	// OpenStreams opens a shared stream. The first response names it. Later responses carry the
 	// responses and the ends of its watches. The stream ends with `unauthenticated` when the
-	// session ends. A session holds at most eight shared streams, and a ninth is refused with
+	// session ends. A session holds at most 64 shared streams, and a 65th is refused with
 	// `resource_exhausted`.
 	OpenStreams(context.Context, *connect.Request[v1.OpenStreamsRequest], *connect.ServerStream[v1.OpenStreamsResponse]) error
 	// StartStream starts one watch on a shared stream of the same session. A shared stream that

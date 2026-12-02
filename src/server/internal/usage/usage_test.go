@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
@@ -438,5 +440,144 @@ func TestTurnLedger(t *testing.T) {
 	}
 	if totals := f.usage(t, period).GetPeriodTotal(); totals.GetTurnsWithoutTokenCounts() != 1 {
 		t.Errorf("The turn without counts was counted %d times.", totals.GetTurnsWithoutTokenCounts())
+	}
+}
+
+// TestFailedAccountReadKeepsTheDenial covers finding M1 of review s1-review-server-usage-api. A
+// signed-in description whose account read failed carries no account identifier. It must keep the
+// slot's binding, the provider's refusal and an exhaustion denial, so that selection still skips
+// the account, and a new start still expects the bound account.
+func TestFailedAccountReadKeepsTheDenial(t *testing.T) {
+	f := newUsageFixture(t, "usage_failed_read")
+	refused := false
+	codexAccount, claudeAccount, other := accountID(), accountID(), accountID()
+
+	f.describe(t, "codex", &linkv1.HarnessDescription{
+		AdapterVersion: "1", SignedIn: true, AccountId: &codexAccount,
+		AccountUsage: &linkv1.AccountUsageObserved{
+			Harness: "codex", AccountId: codexAccount, Complete: true, OrdinaryUsageAllowed: &refused,
+			ObservedAt: timestamppb.New(time.Now()),
+		},
+	})
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &claudeAccount})
+	lead := f.seedAgent(t, "claude", "Exhausted")
+	f.bind(t, lead, "claude")
+	f.endTurn(t, lead, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT)
+	if !f.account(t, "claude").Denied {
+		t.Fatal("An unexplained exhaustion did not deny the account.")
+	}
+
+	// The owner rescans, and both account reads fail.
+	f.describe(t, "codex", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true})
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true})
+	codex := f.account(t, "codex")
+	if codex.AccountID != codexAccount || codex.OrdinaryUsageAllowed == nil || *codex.OrdinaryUsageAllowed || !codex.Blocks(time.Now(), "") {
+		t.Errorf("A failed account read cleared the provider's refusal: %+v.", codex)
+	}
+	claude := f.account(t, "claude")
+	if claude.AccountID != claudeAccount || !claude.Denied || !claude.Blocks(time.Now(), "") {
+		t.Errorf("A failed account read cleared the exhaustion denial: %+v.", claude)
+	}
+	if start := f.bind(t, f.seedAgent(t, "claude", "Next"), "claude"); start.GetAccountId() != claudeAccount {
+		t.Errorf("A new start after a failed read expected the account %q, want the kept binding.", start.GetAccountId())
+	}
+
+	// A reading inside a description without an identifier does not reach the kept binding.
+	f.describe(t, "codex", &linkv1.HarnessDescription{
+		AdapterVersion: "1", SignedIn: true,
+		AccountUsage: &linkv1.AccountUsageObserved{
+			Harness: "codex", AccountId: codexAccount, Complete: true, OrdinaryUsageAllowed: proto.Bool(true),
+			ObservedAt: timestamppb.New(time.Now()),
+		},
+	})
+	if codex := f.account(t, "codex"); codex.OrdinaryUsageAllowed == nil || *codex.OrdinaryUsageAllowed {
+		t.Errorf("A reading of a description without an account cleared the refusal: %+v.", codex)
+	}
+
+	// A changed account carries its own identifier and starts without the earlier denial.
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &other})
+	if claude := f.account(t, "claude"); claude.AccountID != other || claude.Denied {
+		t.Errorf("A changed account inherited the earlier binding: %+v.", claude)
+	}
+}
+
+// TestContinuedPageIgnoresTurnsCommittedOutOfOrder covers finding m3 of review
+// s1-review-server-usage-api. Turn A takes its number first and commits last, while turn B of
+// another machine commits between them. The first page is read while A is still open, so the
+// continued page must count neither turn, and both pages must show the same totals.
+func TestContinuedPageIgnoresTurnsCommittedOutOfOrder(t *testing.T) {
+	f := newUsageFixture(t, "usage_commit_order")
+	claudeAccount := accountID()
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &claudeAccount})
+	alpha, beta, gamma, delta := f.seedAgent(t, "claude", "Alpha"), f.seedAgent(t, "claude", "Beta"),
+		f.seedAgent(t, "claude", "Gamma"), f.seedAgent(t, "claude", "Delta")
+	for _, a := range []ledgerAgent{alpha, beta, gamma, delta} {
+		f.bind(t, a, "claude")
+	}
+	tokens := func(n uint64) *linkv1.TurnModelUsage {
+		return &linkv1.TurnModelUsage{ModelId: text("x"), InputTokens: count(n)}
+	}
+	f.endTurn(t, alpha, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, tokens(1000))
+	f.endTurn(t, beta, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, tokens(500))
+	ended := func(a ledgerAgent, n uint64) *linkv1.TurnEnded {
+		return &linkv1.TurnEnded{AgentId: a.agent, StartId: a.start, RunId: a.run, Turn: 1,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, Usage: []*linkv1.TurnModelUsage{tokens(n)}}
+	}
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseA := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseA)
+	doneA, doneB := make(chan error, 1), make(chan error, 1)
+	go func() {
+		doneA <- f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if err := f.service.ApplyTurnEnded(ctx, tx, f.machine, ended(gamma, 300)); err != nil {
+				return err
+			}
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+	go func() {
+		doneB <- f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyTurnEnded(ctx, tx, f.machine, ended(delta, 200))
+		})
+	}()
+	// Turn B either commits or waits behind turn A.
+	storetest.Poll(t, "turn B committed or waiting behind turn A", func() bool {
+		select {
+		case err := <-doneB:
+			doneB <- err
+			return true
+		default:
+		}
+		var waiting bool
+		err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND locktype = 'relation' AND relation = 'usage_turns'::regclass)`).Scan(&waiting)
+		})
+		return err == nil && waiting
+	})
+
+	byProject := &webv1.GetUsageRequest{
+		From: timestamppb.New(time.Now().Add(-time.Hour)), Until: timestamppb.New(time.Now().Add(time.Hour)),
+		GroupBy: webv1.UsageDimension_USAGE_DIMENSION_PROJECT, PageSize: 1,
+	}
+	first := f.usage(t, byProject)
+	if first.GetNextPageToken() == "" {
+		t.Fatalf("The first page reads %v, want a next page.", first)
+	}
+	releaseA()
+	for _, done := range []chan error{doneA, doneB} {
+		if err := <-done; err != nil {
+			t.Fatalf("A turn end failed: %v", err)
+		}
+	}
+	byProject.PageToken = first.GetNextPageToken()
+	next := f.usage(t, byProject)
+	if !proto.Equal(next.GetPeriodTotal(), first.GetPeriodTotal()) {
+		t.Errorf("The continued page reads the period total %v, the first page read %v.", next.GetPeriodTotal(), first.GetPeriodTotal())
 	}
 }

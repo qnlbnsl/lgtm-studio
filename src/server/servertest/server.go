@@ -43,6 +43,9 @@ type Options struct {
 	Limits app.Limits
 	// RolesFolder names the folder whose role files replace the shipped role instructions.
 	RolesFolder string
+	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
+	// Empty means GitHub.
+	GitHubAPI string
 }
 
 // LinkSeams lets tests observe link phases.
@@ -71,6 +74,7 @@ type Server struct {
 	linkSeams         LinkSeams
 	limits            app.Limits
 	configurePostgres func(*pgxpool.Config)
+	gitHubAPI         string
 	app               *app.Server
 	port              *portHold
 }
@@ -142,6 +146,7 @@ func Start(t testing.TB, options Options) *Server {
 		linkSeams:         options.LinkSeams,
 		limits:            options.Limits,
 		configurePostgres: options.ConfigurePostgres,
+		gitHubAPI:         options.GitHubAPI,
 		port:              port,
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
@@ -201,6 +206,7 @@ func (s *Server) launch(t testing.TB) {
 		BeforeCommandSend: s.linkSeams.BeforeCommandSend,
 		Limits:            s.limits,
 		Listen:            s.port.listen,
+		GitHubAPI:         s.gitHubAPI,
 	}
 	server, err := app.StartWithLinkSeams(t.Context(), cfg, s.log, seams)
 	if err != nil {

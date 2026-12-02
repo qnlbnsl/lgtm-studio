@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -68,6 +69,12 @@ type Options struct {
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
+	// StreamShutdown ends every shared stream with `unavailable` when it ends, as the server's
+	// lifetime ends each direct watch. The server passes its lifetime. Nil never ends.
+	StreamShutdown context.Context
+	// StreamSessionCheck is how often an idle shared stream checks its session. Zero means 30
+	// seconds; a test sets less.
+	StreamSessionCheck time.Duration
 }
 
 // sessionReadMaxBytes bounds every message that the Session service reads, after decompression.
@@ -389,7 +396,7 @@ func NewHandler(options Options) http.Handler {
 	}
 	if options.Streams {
 		// A watch on the shared stream runs through this router, with the checks of a direct call.
-		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions),
+		_, handler := lgtmv1connect.NewStreamServiceHandler(newStreamHub(r, options.Sessions, options.StreamShutdown, options.StreamSessionCheck),
 			protocol, guard, connect.WithReadMaxBytes(protectedReadMaxBytes), redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.StreamServiceOpenStreamsProcedure,
