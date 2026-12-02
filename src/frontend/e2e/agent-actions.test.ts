@@ -780,6 +780,67 @@ actionTest('lead latches end after a restore without their evidence', async ({ p
   });
 });
 
+// Review today-website, finding m1: another view of the lead opens its own thread, and that thread's snapshot is
+// not a restore of the thread on which a latch was set.
+actionTest('lead latches survive a change of view', async ({ page, withPeer }) => {
+  // As on a screen, the new view binds its actions before its thread's first snapshot arrives.
+  const reopen = async (peer: Peer, frame: Frame, revision: bigint) => {
+    await page.evaluate(() => window.agentActionsProbe.closeThread());
+    await openThread(page, peer, undefined);
+    await bind(page);
+    await sendThread(page, peer, frame, revision);
+    await expect.poll(() => view(page)).toMatchObject({ ready: true });
+    // The latches are released on a watch's delivery: a frame about another lead runs that release on the new view.
+    await sendAgent(page, peer, idle(4n, otherLead), 850n);
+  };
+
+  await test.step('A stop acknowledged after another view of the lead opened keeps its latch', async () => {
+    await withPeer(async (peer) => {
+      const window = snapshot(12n, [goal, firstAnswer, user(3n, 12n, 'A working turn.')]);
+      await sendAgent(page, peer, working(3n, 12n), 800n, true);
+      await openThread(page, peer, window);
+      await bind(page);
+      await expect.poll(() => state(page)).toMatchObject({ canStop: true });
+      await hold(page, stopAgent);
+      await act(page, 'stop');
+      const call = await callAt(peer.halt.calls, 0, 'StopAgent from the first view');
+      expect(call.reply({})).toBe(true);
+
+      await reopen(peer, window, 12n);
+      await release(page);
+      await replied(page, peer, stopAgent, 1);
+      expect(await state(page), 'The stop keeps its latch in the view opened before the reply.').toMatchObject({ canStop: false });
+      await noFresh(page, peer, peer.halt.calls, 'stop', undefined, 'The acknowledged stop is not sent again.');
+      await sendAgent(page, peer, { ...working(3n, 12n), stopping: true }, 801n);
+      expect(await state(page)).toMatchObject({ canStop: false });
+    });
+  });
+
+  await test.step('An accepted send keeps its latch when another view of the lead opens before the turn shows', async () => {
+    await withPeer(async (peer) => {
+      const window = snapshot(10n, [goal, firstAnswer]);
+      await sendAgent(page, peer, idle(10n), 800n, true);
+      await openThread(page, peer, window);
+      await bind(page);
+      await setDraft(page, 'Sent before the change of view.');
+      await act(page, 'send');
+      const call = await callAt(peer.send.calls, 0, 'SendMessage from the first view');
+      expect(call.reply({ turn: 3n })).toBe(true);
+      await replied(page, peer, sendMessage, 1);
+
+      await reopen(peer, window, 10n);
+      await setDraft(page, 'Written in the second view.');
+      await settle(page, peer);
+      expect(await state(page), 'The second view keeps the latch of the accepted send.').toMatchObject({ canSend: false });
+      await noFresh(page, peer, peer.send.calls, 'send', undefined, 'No second send before the watch shows the accepted turn.');
+
+      await sendThread(page, peer, saved(user(3n, 11n, 'Sent before the change of view.')), 11n);
+      await expect.poll(() => state(page), { message: 'The latch ends once the second view shows the accepted turn.' })
+        .toMatchObject({ draft: 'Written in the second view.', canSend: true });
+    });
+  });
+});
+
 actionTest('issue 1785: two guards of the lead actions', async ({ page, withPeer }) => {
   await test.step('An agent record ahead of the shown thread opens no fresh send and no cancel', async () => {
     await withPeer(async (peer) => {

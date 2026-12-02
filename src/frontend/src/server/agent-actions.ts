@@ -131,8 +131,11 @@ type LeadRequest =
   };
 type LeadIntent = LeadRequest & Retained & { pending: boolean };
 
-/** Where a latch was set: the lead's thread revision and the snapshot attempt of the shown thread. */
-interface Latch { readonly revision: bigint; readonly attempt: object | undefined }
+/**
+ * Where a latch was set: the lead's thread revision, and the binding and snapshot attempt of the thread shown then.
+ * The attempt is undefined while that thread has no snapshot yet.
+ */
+interface Latch { readonly revision: bigint; readonly binding: number; readonly attempt: object | undefined }
 
 interface LeadActionState {
   draft: string;
@@ -152,6 +155,8 @@ interface LeadActionState {
   resumeAcknowledged?: bigint | undefined;
   /** The thread of the newest binding of the lead. The release of the latches reads it. */
   thread?: (() => LeadThreadView) | undefined;
+  /** Counts the bindings of the lead, so a latch knows whether the thread it was set on is still the one shown. */
+  binding: number;
 }
 
 const leadActionsBySession = new WeakMap<SessionScope, Map<string, LeadActionState>>();
@@ -177,7 +182,7 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
   }
   let state = leads.get(agentId);
   if (!state) {
-    const created: LeadActionState = { draft: '', generation: 0, cancellations: new Map() };
+    const created: LeadActionState = { draft: '', generation: 0, cancellations: new Map(), binding: 0 };
     leads.set(agentId, created);
     observeWatchUpdates(scope, () => releaseLatches(scope, agentId, created));
     state = created;
@@ -189,7 +194,8 @@ function leadActionState(scope: SessionScope, agentId: string): LeadActionState 
  * Ends the latches of one lead. It runs when a watch delivers and when a reply sets a latch, never while a screen reads
  * the actions. A latch ends on the watched evidence of its action. It also ends when the lead's thread revision falls
  * below the revision at which it was set, or when a new snapshot of the thread replaces the one it was set on: after a
- * restore, the evidence may never come.
+ * restore, the evidence may never come. A thread that another view opened later is not a replacement: its first
+ * snapshot anchors the latch, as does the first snapshot of a thread that had none when the latch was set.
  */
 function releaseLatches(scope: SessionScope, agentId: string, state: LeadActionState): void {
   const current = currentLead(scope, agentId);
@@ -197,6 +203,11 @@ function releaseLatches(scope: SessionScope, agentId: string, state: LeadActionS
   const view = state.thread?.();
   const record = current ? current.agent : retained ? retained.agent : view?.eligibleAgent;
   const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
+  const anchored = <T extends Latch>(latch: T | undefined): T | undefined =>
+    latch && view?.ready && (latch.binding !== state.binding || latch.attempt === undefined)
+      ? { ...latch, binding: state.binding, attempt: view.attempt } : latch;
+  state.stopAcknowledged = anchored(state.stopAcknowledged);
+  state.acceptedTurn = anchored(state.acceptedTurn);
   const restored = (latch: Latch) => !!record && record.threadRevision < latch.revision ||
     !!view?.ready && view.attempt !== latch.attempt;
   if (state.stopAcknowledged && (record?.stopping || final || restored(state.stopAcknowledged))) {
@@ -222,11 +233,15 @@ export function bindRealLeadActions(
 ): () => LeadActions {
   const state = leadActionState(scope, agentId);
   state.thread = thread;
+  state.binding++;
   const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
   const visible = () => isCurrent() && isVisible();
+  // A reply can arrive after another view of the lead was opened. The latch then belongs to the thread shown now,
+  // which is the one that releaseLatches reads.
   const latchHere = (): Latch => ({
     revision: (currentLead(scope, agentId)?.agent ?? retainedAgent(scope, agentId)?.agent)?.threadRevision ?? 0n,
-    attempt: thread().attempt,
+    binding: state.binding,
+    attempt: state.thread?.().attempt,
   });
 
   function readiness() {

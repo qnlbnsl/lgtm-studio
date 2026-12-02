@@ -167,15 +167,15 @@ textTest('1798: every note kind of the contract has a sentence and an unknown ki
 });
 
 textTest('1798: direction and control characters of a message are shown as marks', async ({ page, rig }) => {
-  const text = 'Safe \u202Edesrever\u202C text\u0007 and `co\u2066de\u2069`';
+  const text = 'Safe \u202Edesrever\u202C text\u0007 and `co\u2066de\u2069`, next\u0085line \u009B1m';
   await openLead(page, rig, idle(2n), [goal, answer(2n, text, 2n)], 2n);
 
   const body = prose(page);
   await expect(body).toContainText('Safe');
   const shown = (await body.textContent()) ?? '';
   expect(shown, 'No direction control reaches the page as a character.').not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
-  expect(shown, 'No control character reaches the page as a character.').not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F]/);
-  for (const mark of ['RLO', 'PDF', 'LRI', 'PDI']) await expect(body.locator('.ctl', { hasText: mark })).toHaveCount(1);
+  expect(shown, 'No control character reaches the page as a character.').not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/);
+  for (const mark of ['RLO', 'PDF', 'LRI', 'PDI', 'U+0085', 'U+009B']) await expect(body.locator('.ctl', { hasText: mark })).toHaveCount(1);
   await expect(body.getByText('\u2407')).toBeVisible();
 });
 

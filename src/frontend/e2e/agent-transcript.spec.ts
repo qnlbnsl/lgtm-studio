@@ -1027,22 +1027,42 @@ async function scrollAboveEnd(page: Page, marker: string, distance: number) {
   await frames(page);
 }
 
-/** Records the distance from the end at the first change of the column that shows the text, before any frame. */
-async function armArrival(page: Page, text: string) {
+/** What the page did around a change of the transcript that brings the given text. */
+interface Arrival {
+  /** The distance from the end when the case armed the record. */
+  start: number;
+  /** The page moved the transcript before the text arrived, so the reader was no longer where the case put them. */
+  moved: boolean;
+  /** The distance from the end at the first change of the column that shows the text, before any frame. */
+  arrival?: number;
+}
+
+/**
+ * Records the distance from the end when the text arrives, and every move of the transcript by the page before it.
+ * Any render of the thread view while the reader is within the follow distance moves the reader to the end, and a
+ * page on a loaded host can render late for reasons of its own, so a case needs to know that no such move came first.
+ */
+async function armArrival(page: Page, text: string): Promise<() => Promise<Arrival>> {
   await region(page).evaluate((column, text) => {
-    const record = window as unknown as { transcriptArrival?: number };
-    delete record.transcriptArrival;
+    const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
+      /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1)!;
+    const fromEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight;
+    const record: { start: number; moved: boolean; arrival?: number } = { start: fromEnd(), moved: false };
+    (window as unknown as { transcriptArrival?: typeof record }).transcriptArrival = record;
+    const scrollable = box as HTMLElement & { transcriptScroll?: HTMLElement['scrollTo'] };
+    const original = scrollable.transcriptScroll ??= box.scrollTo.bind(box);
+    box.scrollTo = ((...args: Parameters<HTMLElement['scrollTo']>) => {
+      if (!(column.textContent ?? '').includes(text)) record.moved = true;
+      return (original as (...rest: unknown[]) => void)(...args);
+    }) as HTMLElement['scrollTo'];
     const observer = new MutationObserver(() => {
       if (!(column.textContent ?? '').includes(text)) return;
       observer.disconnect();
-      const box = [column, ...Array.from(column.querySelectorAll<HTMLElement>('*'))].find((element) =>
-        /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1
-        && (element.textContent ?? '').includes(text))!;
-      record.transcriptArrival = box.scrollHeight - box.scrollTop - box.clientHeight;
+      record.arrival = fromEnd();
     });
     observer.observe(column, { childList: true, characterData: true, subtree: true });
   }, text);
-  return () => page.evaluate(() => (window as unknown as { transcriptArrival?: number }).transcriptArrival);
+  return () => page.evaluate(() => ({ ...(window as unknown as { transcriptArrival: Arrival }).transcriptArrival }));
 }
 
 transcriptTest('issue 1795: the reader follows within 60 pixels of the end, holds beyond them, and moves without animation',
@@ -1055,15 +1075,27 @@ transcriptTest('issue 1795: the reader follows within 60 pixels of the end, hold
     await expect(region(page).getByText(start, exact)).toBeVisible();
     await atEnd(page, start, 'The transcript opens at its end.');
     const growth = ' It adds a sentence that makes the answer longer.'.repeat(8);
+    let revision = 4n;
 
     await test.step('A reader 30 pixels above the end follows the growth at once', async () => {
-      await scrollAboveEnd(page, start, 30);
-      expect((await reading(page, start)).fromEnd).toBeGreaterThan(20);
-      const near = start + growth + ' Near the end.';
-      const arrival = await armArrival(page, 'Near the end.');
-      threadChange(peer, 0, answer(50n, 49n, near, 5n));
-      await expect(region(page).getByText('Near the end.', { exact: false })).toBeVisible();
-      expect(await arrival(), 'The transcript reaches the end in the change that grows it, without an animation.')
+      // The page may render late on a loaded host, and that render alone takes a reader within 60 pixels to
+      // the end. Only an attempt in which nothing moved the reader before the growth judges the follow; an
+      // attempt that a late render spoiled grows the answer again. The verdict does not depend on timing.
+      const deadline = Date.now() + 30_000;
+      let judged: Arrival | undefined;
+      for (let attempt = 1; !judged; attempt++) {
+        expect(Date.now(), 'An attempt kept the reader 30 pixels above the end until the growth arrived.')
+          .toBeLessThan(deadline);
+        await scrollAboveEnd(page, start, 30);
+        const marker = 'Near the end, attempt ' + attempt + '.';
+        const arrival = await armArrival(page, marker);
+        threadChange(peer, 0, answer(50n, 49n, start + growth + ' ' + marker, ++revision));
+        await expect(region(page).getByText(marker, { exact: false })).toBeVisible();
+        const seen = await arrival();
+        if (!seen.moved && seen.start > 20 && seen.arrival !== undefined) judged = seen;
+      }
+      expect(judged!.start, 'The reader was 30 pixels above the end when the growth arrived.').toBeLessThanOrEqual(32);
+      expect(judged!.arrival, 'The transcript reaches the end in the change that grows it, without an animation.')
         .toBeLessThanOrEqual(2);
       await atEnd(page, start, 'A reader near the end follows the growth.');
     });
@@ -1072,7 +1104,7 @@ transcriptTest('issue 1795: the reader follows within 60 pixels of the end, hold
       await scrollAboveEnd(page, start, 100);
       const away = await reading(page, start);
       expect(away.fromEnd).toBeGreaterThan(90);
-      threadChange(peer, 0, answer(50n, 49n, start + growth + ' Near the end.' + growth + ' Above the follow distance.', 6n));
+      threadChange(peer, 0, answer(50n, 49n, start + growth + ' Near the end.' + growth + ' Above the follow distance.', ++revision));
       await expect(region(page).getByText('Above the follow distance.', { exact: false })).toBeVisible();
       await frames(page, 8);
       const after = await reading(page, start);

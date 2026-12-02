@@ -76,19 +76,21 @@ export function AgentLine({ s, agent, link = true }: AgentLineProps) {
 // ---- text ---------------------------------------------------------------------
 // Direction controls and other control characters are drawn as visible marks, so stored text cannot reorder or
 // hide what the page shows. A control character of C0 becomes its control picture; a direction control its name.
+// A control character of C1 has no control picture, so it shows its code point.
 const DIRECTION: Record<string, string> = {
   '\u061C': 'ALM', '\u200E': 'LRM', '\u200F': 'RLM', '\u202A': 'LRE', '\u202B': 'RLE', '\u202C': 'PDF', '\u202D': 'LRO',
   '\u202E': 'RLO', '\u2066': 'LRI', '\u2067': 'RLI', '\u2068': 'FSI', '\u2069': 'PDI',
 };
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 function marks(text: string): string | (string | VNode)[] {
   if (!text.match(CONTROL)) return text;
   const out: (string | VNode)[] = []; let at = 0;
   for (const m of text.matchAll(CONTROL)) {
     if (m.index > at) out.push(text.slice(at, m.index));
-    const name = DIRECTION[m[0]];
     const code = m[0].codePointAt(0)!;
-    out.push(name ? <span class="ctl" title={'U+' + code.toString(16).toUpperCase().padStart(4, '0')}>{name}</span>
+    const point = 'U+' + code.toString(16).toUpperCase().padStart(4, '0');
+    const name = DIRECTION[m[0]] ?? (code >= 0x80 && code <= 0x9F ? point : undefined);
+    out.push(name ? <span class="ctl" title={point}>{name}</span>
       : String.fromCodePoint(code === 0x7F ? 0x2421 : 0x2400 + code));
     at = m.index + m[0].length;
   }
