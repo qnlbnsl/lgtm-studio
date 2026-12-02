@@ -40,6 +40,9 @@ type Service struct {
 	roles *roles.Library
 	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
 	mergeNotices MergeNotices
+	// projectCreated places a new work project in the first project phase of its workflow, in the
+	// write that creates it. Without it the project gets its phase at the first write that needs it.
+	projectCreated ProjectCreated
 }
 
 // NewService creates a Projects service for one server with an optional set of limits.

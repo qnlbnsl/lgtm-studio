@@ -80,6 +80,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 		if !validRepositoryCreationName(request.requestedName) {
 			return projectError(connect.CodeInvalidArgument, "The repository name is invalid.")
 		}
+		if reservedRepositoryName(request.requestedName) {
+			return connect.NewError(connect.CodeInvalidArgument, errRepositoryNameReserved)
+		}
 	} else if !validTypedFolderPath(request.typedPath) || (request.targetID != nil && !projectID.MatchString(*request.targetID)) {
 		return invalidFolderInput()
 	}

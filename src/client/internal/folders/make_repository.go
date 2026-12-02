@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -175,9 +176,20 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	}, noRepositoryRefusal, nil
 }
 
+// reservedRepositoryFolders are the folders that the client keeps in its repositories folder: the
+// temporary worktrees of merges and the worktrees of agents, which the runner makes in its folder
+// "worktrees". A new repository or a clone never takes one of these names, in any case, because a
+// macOS file system ignores case by default.
+var reservedRepositoryFolders = []string{mergesFolder, "worktrees"}
+
 func validRepositoryName(name string) bool {
 	if len(name) < 1 || len(name) > 128 || name == "." || name == ".." {
 		return false
+	}
+	for _, reserved := range reservedRepositoryFolders {
+		if strings.EqualFold(name, reserved) {
+			return false
+		}
 	}
 	for i := range len(name) {
 		c := name[i]

@@ -186,6 +186,7 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		{errProjectRepositoryKind, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
 		{ErrMergeUnknownProject, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
 		{errProjectAgentsNotStopped, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_LIVING},
+		{errProjectMergeOpen, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{ErrMergeUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE},
 		{ErrMergeMessageInvalid, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
 		{ErrPlanFull, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL},

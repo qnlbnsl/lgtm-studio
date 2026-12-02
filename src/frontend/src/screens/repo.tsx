@@ -17,7 +17,7 @@ import { FilesTab } from './files';
 import { GitTab } from './git';
 import { RepoCenter, RepoWidgets } from './center';
 import { TerminalPanel } from './terminal';
-import { RepoSetup } from './service';
+import { RepoSetup, cloneFailure } from './service';
 import { RepoBoard } from './project';
 import { RepoScreens, mocksOf } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
@@ -202,6 +202,10 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
   const ready = !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
+  // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
+  const { setup } = repoTracking(r);
+  const setupFailure = setup?.state === 'failed'
+    ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
   const start = async () => {
     if (!scope || phase !== 'idle' || !goal.trim()) return;
@@ -232,6 +236,7 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
   return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
     onSubmit={(e) => { e.preventDefault(); void start(); }}>
     <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>
+    {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
     {field('ra-goal', t('repositories.page.first_message'), <textarea id="ra-goal" class="textarea" rows={4} value={goal}
       onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />)}
     {field('ra-machine', t('repositories.page.run_on'), <select id="ra-machine" class="select" value={clientId}

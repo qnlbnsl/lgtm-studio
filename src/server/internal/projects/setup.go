@@ -125,6 +125,9 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if !ok {
 		return nil, errRepositoryRootUnusable
 	}
+	if reservedRepositoryName(parsed.name) {
+		return nil, errRepositoryNameReserved
+	}
 	root, err := s.repositoryCreationRoot(ctx, tx, machine.ID, parsed.name)
 	if err != nil {
 		return nil, err

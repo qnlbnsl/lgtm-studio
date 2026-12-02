@@ -69,6 +69,17 @@ func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 	s.agents = lifecycle
 }
 
+// ProjectCreated runs in the write that creates a work project, after its lead and the lead's start
+// are stored. The write holds the lock of the project's machine.
+type ProjectCreated func(ctx context.Context, tx *store.Tx, projectID string) error
+
+// SetProjectCreated installs the Board's part of a new work project before the service starts
+// serving: the project enters the first project phase of its workflow, and its lead hears the
+// steps of that phase.
+func (s *Service) SetProjectCreated(created ProjectCreated) {
+	s.projectCreated = created
+}
+
 // SetRoles installs the role instructions before the service starts serving. The lead's start
 // then carries the hash of its composed instructions, and the text is stored with the start.
 func (s *Service) SetRoles(library *roles.Library) {
@@ -457,6 +468,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	if err := s.agents.BindLeadStart(ctx, tx, leadID, startID); err != nil {
 		return nil, err
+	}
+	if kind == projectKindWork && s.projectCreated != nil {
+		if err := s.projectCreated(ctx, tx, id); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err

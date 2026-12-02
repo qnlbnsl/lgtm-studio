@@ -1184,7 +1184,7 @@ function RealTrackRepository({ s, d }: DialogProps) {
 }
 
 /** The sentence of a failed clone. */
-function cloneFailure(reason: CloneFailureReason, name: string, machine: string): string {
+export function cloneFailure(reason: CloneFailureReason, name: string, machine: string): string {
   switch (reason) {
     case CloneFailureReason.NAME_EXISTS: return tx('repositories.tracking.clone_name_exists', { name, machine });
     case CloneFailureReason.PATH_NOT_USABLE: return tx('repositories.tracking.clone_path_not_usable', { machine });

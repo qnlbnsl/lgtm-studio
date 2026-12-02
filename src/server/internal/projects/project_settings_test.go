@@ -21,6 +21,7 @@ const (
 	settingsNoProject     = "The project was not found."
 	settingsNoMergeTarget = "This project has no merge target."
 	settingsArchiveOwn    = "The repository's own project cannot be archived."
+	settingsMergeOpen     = "A merge of the project has not ended."
 	settingsAgentsLiving  = "An agent of the project has not stopped."
 )
 
@@ -283,6 +284,23 @@ INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1,
 			"archive-unknown"), connect.CodeNotFound, settingsNoProject)
 
 		execProjectMigrationSQL(t, f.observer, "UPDATE agents SET state = 'stopped' WHERE id = $1", work.GetLeadAgentId())
+		// A merge that waits for the owner, runs, or keeps the owner's approval after a refusal
+		// stops the archive, because the command center leaves out archived projects (m2 of the
+		// second conformance review of repositories in full).
+		for _, open := range []struct{ state, approved string }{{"waiting", "false"}, {"merging", "true"}, {"refused", "true"}} {
+			execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_merges (project_id, state, target, approved, requested_at, machine_id, operation_id, command_id, refusal)
+VALUES ($1, $2, 'main', $3, now(), 'machine', 'operation-' || $2, 'command-' || $2, CASE WHEN $2 = 'refused' THEN 1 END)`,
+				work.GetProjectId(), open.state, open.approved)
+			requireOperationRefusal(t, runProjectCall(t.Context(), s.ArchiveProject, msg, "archive-merge-"+open.state),
+				connect.CodeFailedPrecondition, settingsMergeOpen)
+			execProjectMigrationSQL(t, f.observer, "DELETE FROM project_merges WHERE project_id = $1", work.GetProjectId())
+		}
+		// A merge that ended, or a refusal without an approval, lets the project be archived.
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_merges (project_id, state, target, approved, requested_at, refusal) VALUES ($1, 'refused', 'main', false, now(), 1)`,
+			work.GetProjectId())
+		defer execProjectMigrationSQL(t, f.observer, "DELETE FROM project_merges WHERE project_id = $1", work.GetProjectId())
 		result := runProjectCall(t.Context(), s.ArchiveProject, msg, "archive-final")
 		reply, ok := result.reply.(*webv1.ArchiveProjectResponse)
 		if result.err != nil || !ok || !reply.GetProject().GetArchived() || reply.GetProject().GetId() != work.GetProjectId() {

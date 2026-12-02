@@ -269,6 +269,15 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 	requireOperationRefusal(t, runProjectCall(t.Context(), f.service.UntrackRepository,
 		&webv1.UntrackRepositoryRequest{RepositoryId: repository}, "untrack-set-up"), connect.CodeFailedPrecondition, trackHasFolder)
 	requireOperationRefusal(t, f.setUp(t, repository, "setup-again"), connect.CodeAlreadyExists, setupFolderOnHost)
+
+	// A repository named like a folder that the client keeps beside its repositories is tracked,
+	// and its set-up is refused before a clone is sent (m3 of the second conformance review of
+	// repositories in full).
+	reserved := f.track(t, "https://example.test/owner/Worktrees.git", "track-reserved").GetId()
+	requireOperationRefusal(t, f.setUp(t, reserved, "setup-reserved"), connect.CodeFailedPrecondition, repositoryNameReserved)
+	if f.repository(t, reserved).Setup != nil {
+		t.Error("A refused set-up must store no set-up.")
+	}
 }
 
 // TestSetUpRepositoryAgentRefused checks a clone whose repository agent cannot start: the folder

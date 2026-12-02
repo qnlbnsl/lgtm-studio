@@ -33,6 +33,10 @@ var (
 	errProjectMainBranchUnusable = store.NewDomainError("The repository's main branch is not a valid branch name.")
 	errProjectRepositoryKind     = store.NewDomainError("The repository's own project cannot be archived.")
 	errProjectAgentsNotStopped   = store.NewDomainError("An agent of the project has not stopped.")
+	// errProjectMergeOpen refuses to archive a project whose merge waits for the owner, runs, or
+	// holds the owner's approval after a refusal. The command center leaves out archived projects,
+	// so such a merge could be neither seen nor declined.
+	errProjectMergeOpen = store.NewDomainError("A merge of the project has not ended.")
 )
 
 func projectBranchError() error {
@@ -187,6 +191,16 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 		if living {
 			return nil, errProjectAgentsNotStopped
 		}
+		// Every writer of a merge locks the project's row first, which this transaction holds.
+		var mergeOpen bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM project_merges WHERE project_id = $1
+    AND (state IN ('waiting', 'merging') OR (state = 'refused' AND approved)))`, id).Scan(&mergeOpen); err != nil {
+			return nil, err
+		}
+		if mergeOpen {
+			return nil, errProjectMergeOpen
+		}
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", id); err != nil {
 			return nil, err
 		}
@@ -240,7 +254,7 @@ func projectSettingsError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectNoMergeTarget, errProjectRepositoryKind:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errProjectAgentsNotStopped:
+	case errProjectAgentsNotStopped, errProjectMergeOpen:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)

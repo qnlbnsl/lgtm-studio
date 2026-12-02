@@ -167,6 +167,12 @@ FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND a.id
 		requireAgentToolRefusal(t, archive(repo, agent.GetProjectId()), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
 		requireAgentToolRefusal(t, archive(other, owners.GetProjectId()), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
 		execProjectMigrationSQL(t, f.observer, "UPDATE agents SET state = 'stopped' WHERE id = $1", started.LeadID)
+		// archive_project refuses a project whose merge waits for the owner (m2 of the second
+		// conformance review of repositories in full).
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1, 'waiting', 'main', now())`, started.ProjectID)
+		requireAgentToolRefusal(t, archive(repo, started.ProjectID), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+		execProjectMigrationSQL(t, f.observer, "DELETE FROM project_merges WHERE project_id = $1", started.ProjectID)
 		if err := archive(repo, started.ProjectID); err != nil {
 			t.Fatalf("A project whose agents are all final must be archived: %v", err)
 		}

@@ -343,10 +343,8 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
     ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.NAME_EXISTS, startedAt: setupAt },
   } } });
   await expect(page.getByText('A folder named shop already exists on Track machine.', exact)).toBeVisible();
-  watch.send({ change: { case: 'saved', value: {
-    ...tracked, setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.AGENT_REFUSED, startedAt: setupAt },
-  } } });
-  await expect(page.getByText('The clone on Track machine is stored, but the repository agent could not start on it.', exact)).toBeVisible();
+  // A refused repository agent leaves the clone's folder stored, so its reason shows on the repository page instead
+  // (repository-page.spec.ts).
   await expect(page.getByRole('button', { name: 'Set up on Track machine', ...exact }), 'A failed clone can be set up again.').toBeEnabled();
 
   await page.getByRole('button', { name: 'Stop tracking', ...exact }).click();

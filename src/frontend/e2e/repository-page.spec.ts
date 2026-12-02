@@ -8,7 +8,9 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { PlanGoalState, ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema, type RepositorySchema } from '@lgtm/api/projects';
+import {
+  CloneFailureReason, PlanGoalState, ProjectKind, ProjectMergeState, ProjectService, RepositorySetupState, type ProjectSchema, type RepositorySchema,
+} from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
@@ -201,6 +203,23 @@ pageTest('a refused start keeps the form and shows the server sentence', async (
   peer.createProject.calls[0]!.refuse(new ConnectError('A lead already holds this folder.', Code.AlreadyExists));
   await expect(column.getByText('A lead already holds this folder.', exact)).toBeVisible();
   await expect(column.getByLabel('First message', exact)).toHaveValue('Read the repository.');
+});
+
+// m1 of the second conformance review of repositories in full: a set-up stores the clone's folder and keeps the reason
+// "agent refused" when the repository agent cannot start, so the page shows the agent's start with that reason.
+pageTest.describe('a set-up whose repository agent was refused', () => {
+  pageTest.use({
+    repositories: [{
+      ...repository, folders: [mainFolder], tracked: true, cloneLink: 'git@github.com:acme/shop.git',
+      setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.AGENT_REFUSED, startedAt: started },
+    }],
+  });
+  pageTest('shows its reason above the start of the repository agent', async ({ page, peer }, info) => {
+    await open(page, peer, `/r/${repository.id}`, [], []);
+    const column = await agentColumn(page, info.project.name === 'phone');
+    await expect(column.getByText('The clone on Page machine is stored, but the repository agent could not start on it.', exact)).toBeVisible();
+    await expect(column.getByLabel('First message', exact), 'The agent starts on the stored folder.').toBeVisible();
+  });
 });
 
 pageTest('the command center lists the projects, approves and declines waiting merges, and shows checkouts and the base branch', async ({ page, peer }, info) => {

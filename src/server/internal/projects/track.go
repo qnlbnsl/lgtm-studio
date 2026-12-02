@@ -222,7 +222,8 @@ func trackError(err error) error {
 	case errors.Is(err, errTrackRepositoryMissing):
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasFolder), errors.Is(err, errTrackSettingUp),
-		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported):
+		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
+		errors.Is(err, errRepositoryNameReserved):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errSetupFolderOnMachine), errors.Is(err, errProjectRepositoryHasAgent):
 		return connect.NewError(connect.CodeAlreadyExists, err)

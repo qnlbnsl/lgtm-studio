@@ -415,6 +415,19 @@ func TestCloneRepository(t *testing.T) {
 		if _, refusal, _ := CloneRepository(t.Context(), repositories, command, opts); refusal != linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE {
 			t.Errorf("another expected root: refusal = %s, want PATH_NOT_USABLE", refusal)
 		}
+		// The client keeps the temporary worktrees of merges and the worktrees of agents in these
+		// folders of its repositories folder, so a clone never takes their names (m3 of the second
+		// conformance review of repositories in full).
+		for _, name := range []string{"merges", "worktrees", "Merges", "WORKTREES"} {
+			command := &linkv1.CloneRepository{OperationId: testOperation, CloneLink: "https://git.example.invalid/team/demo.git",
+				Name: name, ExpectedRoot: repositories}
+			if _, refusal, _ := CloneRepository(t.Context(), repositories, command, opts); refusal != linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE {
+				t.Errorf("reserved name %q: refusal = %s, want PATH_NOT_USABLE", name, refusal)
+			}
+			if names := cloneEntries(t, repositories); len(names) != 0 {
+				t.Errorf("reserved name %q: repository folder holds %q", name, names)
+			}
+		}
 	})
 
 	t.Run("the next start removes the temporary folder of a clone that was cut off", func(t *testing.T) {

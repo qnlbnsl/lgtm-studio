@@ -29,6 +29,7 @@ import (
 
 const (
 	repositoryCreationInvalidName = "The repository name is invalid."
+	repositoryNameReserved        = "A repository on a machine cannot be named merges or worktrees."
 	repositoryCreationInvalidPath = "The folder path cannot be used."
 	repositoryCreationUnknown     = "The outcome of the folder request is unknown."
 )
@@ -207,6 +208,15 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 		t.Run(tc.label, func(t *testing.T) {
 			call := createRepositoryCall{key: key, machine: f.machine, name: tc.name}
 			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, repositoryCreationInvalidName)
+		})
+	}
+	// The client keeps the temporary worktrees of merges and the worktrees of agents in these
+	// folders of its repositories folder (m3 of the second conformance review of repositories in
+	// full). A macOS file system ignores case, so every case is refused.
+	for _, name := range []string{"merges", "worktrees", "Merges", "WORKTREES"} {
+		t.Run("Reserved"+name, func(t *testing.T) {
+			call := createRepositoryCall{key: key, machine: f.machine, name: name}
+			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, repositoryNameReserved)
 		})
 	}
 	for _, tc := range []struct {

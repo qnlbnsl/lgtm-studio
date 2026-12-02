@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 	"regexp"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -15,7 +16,25 @@ import (
 var (
 	repositoryNamePattern     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	errRepositoryRootUnusable = store.NewDomainError("The folder path cannot be used.")
+	// errRepositoryNameReserved refuses to make or clone a repository whose folder would take a
+	// folder that the client keeps in its repositories folder.
+	errRepositoryNameReserved = store.NewDomainError("A repository on a machine cannot be named merges or worktrees.")
 )
+
+// reservedRepositoryFolders are the folders that the client keeps in its repositories folder: the
+// temporary worktrees of merges and the worktrees of agents. A clone or a new repository under one
+// of these names would share its folder with them. The names count in any case, because a macOS
+// file system ignores case by default.
+var reservedRepositoryFolders = []string{"merges", "worktrees"}
+
+func reservedRepositoryName(name string) bool {
+	for _, reserved := range reservedRepositoryFolders {
+		if strings.EqualFold(name, reserved) {
+			return true
+		}
+	}
+	return false
+}
 
 type repositoryRootReader interface {
 	CurrentRepositoryRoot(context.Context, *store.Tx, string) (string, error)
